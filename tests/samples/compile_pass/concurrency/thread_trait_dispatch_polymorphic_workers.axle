@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // CROSSING: threads × trait dispatch × RTTI × `Shared<T>` receivers.
 //
 // Four OS threads run one function over a trait-typed `Reader`, dispatching

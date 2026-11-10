@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A view of an exception's `message` bound to a `string | null` is the view
 // under another name: the nullable slot carries the same pointer, so the copy
 // is owed where that binding leaves the handler. Without it the outer binding

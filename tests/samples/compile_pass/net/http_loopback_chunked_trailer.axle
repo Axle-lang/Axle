@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // The trailer section after a chunked body, and the bytes that follow it.
 //
 // A terminating chunk may be followed by trailer field lines and then an empty

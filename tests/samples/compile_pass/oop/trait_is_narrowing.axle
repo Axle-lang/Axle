@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 37
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // Cross-trait downcast narrowing (A6): a value typed as one trait
 // (`dyn Mob`) is queried at runtime for a *different* trait capability.
 // `m is Flies` loads the object's `__type_id` and tests membership in the

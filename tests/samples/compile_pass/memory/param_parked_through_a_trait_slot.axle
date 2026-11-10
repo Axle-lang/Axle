@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 11
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A parameter forwarded to a callee the compiler cannot NAME is retained too.
 //
 // `mid` hands `xs` to `s.take(...)`, a trait slot: the interprocedural

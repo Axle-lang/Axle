@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // The case where promotion must NOT fire: the object crosses a thread.
 //
 // The worker reads `c` on another thread after the inner scope is gone. A

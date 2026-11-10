@@ -35,8 +35,122 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
 | `§435` | Un thread préparé par `Thread::create` et jamais lancé laisse fuir son bloc d'arguments | 🟢 | codegen + runtime · spawn |
 | `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | 🟡 | sema · drop_insertion |
+| `§535` | Une valeur tenue derrière un trait n'est jamais libérée | 🟡 | sema · drop_insertion × traits |
+| `§536` | Le chemin d'exception laisse une allocation sans libération | 🟡 | sema · drop_insertion × exceptions ; runtime · exception |
+| `§537` | Le client HTTP laisse des tampons sans libération | 🟡 | stdlib · net ; sema · drop_insertion |
+| `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
+| `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
+| `§540` | Douze échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 
 ## Fuites et libérations de mémoire
+
+### §535 — Une valeur tenue derrière un trait n'est jamais libérée 🟡
+
+Un objet, un struct, un enum ou un primitif rangé dans un emplacement typé par un trait (`let s : Shape = new Circle();`, un argument `dyn`, un élément d'un tableau de traits) est alloué — l'objet lui-même, ou la boîte qui porte son `__type_id` — et rien ne le libère à la sortie de portée. C'est la famille la plus large : un programme qui se contente d'un appel dispatché fuit une allocation par valeur.
+
+**Repro** : les 30 échantillons de `tests/samples/compile_pass/` qui portent
+`// ALLOC_UNBALANCED: a value held behind a trait is not released`, par exemple
+`concurrency/thread_trait_dispatch_polymorphic_workers.axle`, `enums/enum_implements_trait.axle`, `enums/enum_trait_default_inherited.axle`, `generics/dyn_trait_array_class_only.axle`, `generics/dyn_trait_array_param.axle`, `generics/dyn_trait_dispatch.axle`.
+Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_destroy.rs` (la fonction de libération par trait existe) ; `hir_passes/memory/drop_insertion/` (aucune libération n'est déposée pour une liaison typée trait qui possède sa valeur) ; la boîte d'un type valeur vient de `hir_builder/expr/dispatch/calls/traits/trait_box/`.
+
+**Garde** : le balayage `every_run_sample_releases_what_it_allocates_or_says_why_not`
+(`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). Un échantillon corrigé
+qui garde sa marque fait échouer le balayage : la correction retire les marques et
+abaisse `UNBALANCED_CEILING` d'autant.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
+
+### §536 — Le chemin d'exception laisse une allocation sans libération 🟡
+
+Un message d'exception lu, relayé ou reconstruit (`e.message` dans un autre `throw`, une vue du message liée à un local, lue dans une lambda), ou une exception levée par une fonction de la stdlib avec un message emprunté, laisse un tampon ou l'objet d'exception sans libération. Les échantillons qui lèvent en boucle fuient une allocation par tour.
+
+**Repro** : les 20 échantillons de `tests/samples/compile_pass/` qui portent
+`// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased`, par exemple
+`concurrency/async_catch_reads_exception_field.axle`, `concurrency/async_throw_with_a_borrowed_message_then_cancel.axle`, `concurrency/await_all_throws_first.axle`, `concurrency/thread_entry_throws_a_borrowed_message.axle`, `exceptions/catch_rethrows_its_message_in_another_exception.axle`, `exceptions/caught_exception_message_reads_field_zero.axle`.
+Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/exception_message.rs` ; `crates/4-runtime/axle_runtime/src/exception/` (`free.rs`, `native_throw`) ; `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/caught_object.rs`.
+
+**Garde** : le balayage `every_run_sample_releases_what_it_allocates_or_says_why_not`
+(`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). Un échantillon corrigé
+qui garde sa marque fait échouer le balayage : la correction retire les marques et
+abaisse `UNBALANCED_CEILING` d'autant.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
+
+### §537 — Le client HTTP laisse des tampons sans libération 🟡
+
+Chaque échange du client HTTP (requête construite, réponse lue, corps découpé, redirection, délai) laisse une dizaine de tampons ou plus sans libération. La fuite est dans le code Axle de la stdlib et dans ce que le compilateur émet pour lui, pas dans l'échantillon.
+
+**Repro** : les 16 échantillons de `tests/samples/compile_pass/` qui portent
+`// ALLOC_UNBALANCED: the http client leaves buffers unreleased`, par exemple
+`net/http_loopback_binary_body.axle`, `net/http_loopback_bodyless_responses.axle`, `net/http_loopback_chunked.axle`, `net/http_loopback_chunked_trailer.axle`, `net/http_loopback_conflicting_length.axle`, `net/http_loopback_content_length.axle`.
+Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
+
+**Où** : `crates/5-stdlib/axle_stdlib/axle/` (modules `net` du client HTTP) ; les familles de ce fichier qui touchent les chaînes rangées dans un conteneur et le chemin d'exception y contribuent sans doute.
+
+**Garde** : le balayage `every_run_sample_releases_what_it_allocates_or_says_why_not`
+(`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). Un échantillon corrigé
+qui garde sa marque fait échouer le balayage : la correction retire les marques et
+abaisse `UNBALANCED_CEILING` d'autant.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
+
+### §538 — Une tâche, un lancement ou sa valeur de résultat n'est pas libéré 🟡
+
+Un argument objet remis à un lancement, un résultat de tâche abandonné, annulé ou attendu par `await all`, un `Future` rangé puis abandonné sur un chemin : l'un d'eux reste alloué. Plusieurs échantillons portent un nom qui affirme le contraire (`…_is_released_once`) et comptent pourtant une allocation de plus que de libérations, ce qui demande de vérifier d'abord si le compteur voit la libération faite dans le runtime.
+
+**Repro** : les 26 échantillons de `tests/samples/compile_pass/` qui portent
+`// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released`, par exemple
+`concurrency/abandoned_task_result_is_released_once.axle`, `concurrency/arena_across_suspend.axle`, `concurrency/async_await_in_assign_index_target.axle`, `concurrency/async_cancel_releases_owned_frame_field.axle`, `concurrency/await_all_basic.axle`, `concurrency/await_all_boxed_element_with_arena_mark.axle`.
+Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_analyses/memory/launch_result.rs`, `hir_passes/memory/escape/handover/`, `hir_passes/concurrency/async_lowering/` ; `crates/4-runtime/axle_runtime/src/concurrency/result_drop.rs` ; le compteur : `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` (`ALLOC_STATS_REDIRECTS`).
+
+**Garde** : le balayage `every_run_sample_releases_what_it_allocates_or_says_why_not`
+(`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). Un échantillon corrigé
+qui garde sa marque fait échouer le balayage : la correction retire les marques et
+abaisse `UNBALANCED_CEILING` d'autant.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
+
+### §539 — Une chaîne ou un élément partagé avec un conteneur n'est pas libéré 🟡
+
+Une chaîne clé ou élément copiée dans une `HashMap`, un `HashSet` ou une `ArrayList`, un élément lu puis conservé pendant qu'un appel le déplace, un tableau de tableaux ré-aliasé : une des copies reste sans libération.
+
+**Repro** : les 15 échantillons de `tests/samples/compile_pass/` qui portent
+`// ALLOC_UNBALANCED: a string or an element shared with a container is not released`, par exemple
+`collections/hashmap_string_key_outlives_its_pool.axle`, `memory/element_read_kept_across_a_displacing_call.axle`, `memory/element_read_kept_across_a_loop_that_displaces.axle`, `memory/element_read_kept_for_a_deferred_read.axle`, `memory/owned_class_element_aliased_between_buffers.axle`, `memory/shared_array_element_balanced.axle`.
+Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/string_acquire/`, `hir_passes/memory/drop_insertion/elements/` ; les corps portés des collections dans `crates/5-stdlib/axle_stdlib/axle/`.
+
+**Garde** : le balayage `every_run_sample_releases_what_it_allocates_or_says_why_not`
+(`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). Un échantillon corrigé
+qui garde sa marque fait échouer le balayage : la correction retire les marques et
+abaisse `UNBALANCED_CEILING` d'autant.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
+
+### §540 — Douze échantillons déséquilibrés dont la cause n'est pas classée 🟡
+
+Douze échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue.
+
+**Repro** : les 12 échantillons de `tests/samples/compile_pass/` qui portent
+`// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified`, par exemple
+`collections/upsert_fusion_answers_the_same.axle`, `imports/use_selects_the_module_it_names.axle`, `memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `oop/static_method_across_modules.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
+Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
+
+**Où** : à déterminer échantillon par échantillon ; partir de `axle build -O 0 --alloc-stats` puis de `AXLE_OWNERSHIP_AUDIT=1 axle check`.
+
+**Garde** : le balayage `every_run_sample_releases_what_it_allocates_or_says_why_not`
+(`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). Un échantillon corrigé
+qui garde sa marque fait échouer le balayage : la correction retire les marques et
+abaisse `UNBALANCED_CEILING` d'autant.
+
+**Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
 
 ### §474 — `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place
 

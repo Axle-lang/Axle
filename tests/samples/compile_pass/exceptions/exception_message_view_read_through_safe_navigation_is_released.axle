@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // `e?.message` is the same read of the exception's `message` as `e.message`,
 // with the null guard written inline: the value is the buffer the exception
 // frees with itself. Read into a `string | null` and stored out of the handler,

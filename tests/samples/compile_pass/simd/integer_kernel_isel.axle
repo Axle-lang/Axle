@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // The lane operations an integer image kernel is written in — the multiply-add
 // of a colour transform, the reciprocal multiply of a quantiser, the saturating
 // pack back to 16 bits, the byte widening of a sample load, the per-lane bit

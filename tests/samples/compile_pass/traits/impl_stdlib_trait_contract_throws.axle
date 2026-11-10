@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A user class implementing a *stdlib* trait whose contract declares
 // `! IOException`, and declaring exactly that.
 //

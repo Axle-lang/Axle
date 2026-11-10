@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 25
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // An enum is a value type (an inline tagged union) with no RTTI header, yet
 // it can implement a trait: flowing into a trait-typed slot boxes it into a
 // tagged class-box whose `__type_id` drives dispatch. The unbox shim passes

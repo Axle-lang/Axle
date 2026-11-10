@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // The option record is the same thing everywhere a request is sent.
 //
 // Three send paths exist — the short verb, the chain, and the two `…Async`

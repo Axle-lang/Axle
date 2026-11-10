@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // Reassignment matrix — `a = c` moves ONE name, over a array of arrays.
 //
 // The outer buffer holds pointers to inner buffers, and releasing the outer

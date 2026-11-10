@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A `use` names a module, and that module says which declaration it means.
 //
 // `std/io` declares `trait InputStream` (`read(self) : i32`) and `std/net`

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A monitor on an object that a task also locks must keep its lock, even when
 // the only thing that hands the object to the task is a function that borrows
 // it as a parameter. `launch` spawns `bump` on its parameter, so `main`'s

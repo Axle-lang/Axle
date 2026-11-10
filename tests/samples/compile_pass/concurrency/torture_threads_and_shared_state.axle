@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // THE threading torture — worker bodies on real OS threads (`Thread::run` →
 // `join()`) crossed with the
 // bounds-elision machinery, shared atomics, and a lock-guarded critical section.

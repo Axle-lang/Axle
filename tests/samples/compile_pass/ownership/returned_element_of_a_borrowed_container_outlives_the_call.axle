@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // A `string` a callee reads out of a container it was handed is storage that
 // container still owns. The caller's exit must keep the container alive, or the
 // exit frees the very bytes it has just handed back.

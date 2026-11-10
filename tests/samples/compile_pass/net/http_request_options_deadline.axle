@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // The option record's two scalars, each read where it can be believed.
 //
 // `timeoutMillis` is read off the **clock**, not off the raise: a silent

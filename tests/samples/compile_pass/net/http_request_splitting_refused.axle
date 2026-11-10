@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // Caller data never becomes the request's framing.
 //
 // A header value is a `string` the caller supplies, and it is routinely

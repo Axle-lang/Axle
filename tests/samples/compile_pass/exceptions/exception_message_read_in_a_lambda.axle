@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A lambda whose body is a read of an exception's `message` hands its caller a
 // view of a buffer the exception frees with itself, exactly like a function
 // that returns the field. The copy has to be made where the value leaves the

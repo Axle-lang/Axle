@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // A `Shared<U>` stored into a heap array element is co-ownership, refcounted
 // soundly: `refcount_balance` emits a `RefcountInc` at the `arr[i] = shared`
 // store, and the array's scope-exit per-element `FreeArray { RefcountDec }`

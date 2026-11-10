@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A `Closeable` produced by a fallible constructor and bound through an
 // inline `catch` is closed by the binding the user wrote.
 //

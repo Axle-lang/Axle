@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 46
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // The unified `:` header carries BOTH a base class and a trait in one
 // supertype list: `class Sprite : Shape, Renderable`. Sema splits the
 // list — the class supertype becomes the `:` parent (struct layout

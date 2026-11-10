@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A struct is a value type with no RTTI header, yet it can implement a
 // trait: flowing into a trait-typed slot boxes it into a tagged class-box
 // whose leading `__type_id` drives the same RTTI dispatch a class uses. The

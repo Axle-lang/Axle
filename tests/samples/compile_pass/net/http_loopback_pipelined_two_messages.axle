@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // Two complete HTTP messages read off one connection.
 //
 // A reader pulls in bites, not in messages: the read that finds the first

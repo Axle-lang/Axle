@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // `dyn Trait` is the explicit trait-object form. A trait-typed value
 // already dispatches dynamically off the RTTI header, so `dyn Reader` is
 // the familiar, explicit spelling of the same `Reader` receiver type —

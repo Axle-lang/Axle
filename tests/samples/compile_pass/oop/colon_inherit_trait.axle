@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 9
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // `class Square : Drawable` — the `:` form replacing `:`. Sema
 // classifies `Drawable` (not a class) as a trait, so `Square` satisfies
 // it and dispatches through a `Drawable`-typed receiver. 3*3 = 9.

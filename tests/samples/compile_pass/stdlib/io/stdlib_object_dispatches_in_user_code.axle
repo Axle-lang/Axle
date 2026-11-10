@@ -18,6 +18,7 @@
 // The tag is now derived from the class's qualified name, the identity that
 // already survives leaving a compilation.
 // EXPECTED_EXIT: 11
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // UNIX_ONLY
 use std::io::File;
 use std::io::FileOutputStream;

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A trait default body must be reachable through a *trait-typed* receiver
 // (dynamic dispatch), not only on a concrete value. `Counter` defaults
 // `doubled()`; `C` provides `base()` but omits `doubled()`, so the default

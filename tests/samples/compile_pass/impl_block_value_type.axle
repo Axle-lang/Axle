@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 13
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A struct equipped by an impl block is reached directly (pointer `self`)
 // and through a box when it flows into a trait slot.
 struct Rect {

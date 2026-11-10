@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 12
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // Calling a SUPER-trait method through a SUB-trait-typed receiver: `s.base()`
 // where `s : Sub` and `trait Sub : Base`. The call resolves against `Base` (the
 // declaring trait) so its method_index lines up with `Base`'s vtable row, and

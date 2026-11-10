@@ -249,7 +249,12 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | [`tooling.md`](tooling.md) |
-| `§532` | L'équilibre des allocations n'est exigé que d'un échantillon exécuté sur neuf | [`tooling.md`](tooling.md) |
+| `§535` | Une valeur tenue derrière un trait n'est jamais libérée | [`bugs.md`](bugs.md) |
+| `§536` | Le chemin d'exception laisse une allocation sans libération | [`bugs.md`](bugs.md) |
+| `§537` | Le client HTTP laisse des tampons sans libération | [`bugs.md`](bugs.md) |
+| `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | [`bugs.md`](bugs.md) |
+| `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | [`bugs.md`](bugs.md) |
+| `§540` | Douze échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |

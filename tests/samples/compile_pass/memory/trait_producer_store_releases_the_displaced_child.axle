@@ -6,6 +6,7 @@
 // child must release nothing.
 //
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 
 trait Widget {
     fn cost(self) : i32;

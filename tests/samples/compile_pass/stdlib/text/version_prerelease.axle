@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // std/version — prerelease/build suffixes + prerelease ordering.
 use std::text::version::versionPrerelease;
 use std::text::version::versionBuild;

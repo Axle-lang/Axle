@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 1
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // Primitive→trait coercion. `42` where a `D`-typed parameter is expected is
 // boxed so it carries the `__type_id` header dispatch reads; `x.d()` runs
 // the `i32` impl-block body. The box does not escape `take`, so the escape

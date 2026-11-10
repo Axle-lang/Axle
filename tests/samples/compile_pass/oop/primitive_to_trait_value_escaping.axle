@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // Primitive→trait coercion, escaping case. The boxed primitive flows through
 // an `own` parameter into a field of `Holder`, which is returned — so the box
 // escapes and stays on the heap. 50 iterations turn any use-after-free into a
