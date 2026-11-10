@@ -85,6 +85,10 @@ under **Breaking**.
   (`STATUS_HEAP_CORRUPTION` on Windows). The handler now keeps those values, and they are
   released once, whether the exception is caught there or leaves the function.
 
+- **A link the linker gives up on is reported (Windows).** When the linker met an input it
+  could not read at all, such as a damaged `.lib` passed with `--link-lib`, `axle build` ended
+  with exit code 1 and printed nothing. It now prints the linker's own message.
+
 - **An io stream kept in a field is closed when its owner dies.** `FileInputStream`,
   `FileOutputStream`, `BufferedReader`, `BufferedWriter` and `PrintWriter` now release their
   descriptor (writers flush first) when an object holding one is destroyed without `close()`,

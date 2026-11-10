@@ -319,7 +319,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | [`bugs.md`](bugs.md) |
 | `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | [`bugs.md`](bugs.md) |
 | `§528` | Sema analyse chaque fonction de la stdlib, atteinte ou non | [`perf.md`](perf.md) |
-| `§529` | Un lien refusé par LLD termine `axle` sans message | [`bugs.md`](bugs.md) |
 | `§530` | Les faits d'un passage sont reconstruits dans la passe qui les lit ; `drop_insertion` pèse près de 300 ms | [`perf.md`](perf.md) |
 | `§482` | Une libération manuelle qui ne couvre pas tous les chemins fuit sur ceux qu'elle manque | [`bugs.md`](bugs.md) |
 | `§470` | Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` | [`perf.md`](perf.md) |

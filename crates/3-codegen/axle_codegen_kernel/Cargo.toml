@@ -15,3 +15,7 @@ axle_common.workspace = true
 [dependencies]
 inkwell.workspace = true
 axle_common.workspace = true
+
+[dev-dependencies]
+# A scratch directory for the link the fatal-error test refuses.
+tempfile.workspace = true

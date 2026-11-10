@@ -21,7 +21,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
 | `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | 🟢 | sema · loops / try |
-| `§529` | Un lien refusé par LLD termine `axle` sans message | 🟡 | codegen · lien en processus |
 | `§108` | Handle dont l'index sort en `i64` garde sa place de registre | 🟢 | sema · drop_insertion / stdlib net |
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : résultat écarté sans libération | 🟢 | sema · launch_result / async_drop |
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
@@ -780,36 +779,6 @@ que le plancher d'IR fige.
 **Garde** : à écrire avec le repro.
 
 **Sévérité** : 🟢 (miscompile dans une fenêtre étroite ; non confirmée).
-
-### §529 — Un lien refusé par LLD termine `axle` sans message 🟡
-
-Quand l'exécutable de sortie est tenu ouvert par un processus (le programme compilé par un
-build précédent, encore lancé), `axle build` s'arrête avec le code 1 et n'affiche rien :
-ni `error[CODEGEN]`, ni la ligne de LLD. Le CLI refuse désormais ce cas avant de compiler
-(`commands/output_path.rs`) ; l'échec du lien lui-même, lui, reste muet.
-
-> **À reconfirmer :** la cause. Aucun `eprintln!` du chemin d'erreur du CLI n'est atteint
-> (`consume_codegen` ne voit pas d'`Err`), ce qui laisse supposer que LLD termine le
-> processus au lieu de rendre son code. `axle_lld_link_coff` compte sur `lldMain` pour
-> convertir une erreur fatale en code de retour ; la page de LLD sur `exitLld` n'a pas
-> été relue pour la version embarquée.
-
-**Repro** (Windows) : tenir ouvert le fichier de sortie avec un handle sans partage, puis
-`axle build hello.axle -o <ce fichier>` ; sortie : `Building … → …`, code 1, rien d'autre.
-
-**Où** : `crates/3-codegen/axle_codegen_kernel/lld_shim.cpp` (`axle_lld_link_coff`),
-`crates/3-codegen/axle_codegen/src/binary/linker.rs` (`failed_link`).
-
-**Docs** : `.claude/docs/codegen/` (émission binaire et lien en processus).
-
-**Ce qui bloque** : confirmer où le processus se termine ; si c'est LLD, le shim doit
-installer ce qui fait revenir `exitLld` au lieu de quitter.
-
-**Garde** : un test d'intégration qui lie vers un fichier tenu ouvert et exige un message
-non vide et un code non nul.
-
-**Sévérité** : 🟡.
-
 
 ## Stdlib, runtime et surface
 

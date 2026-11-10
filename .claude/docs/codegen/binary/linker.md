@@ -216,6 +216,25 @@ naming the remedy (run the command again) rather than run on state LLD has
 disowned. The direction is deliberate: a refused build is recoverable, an image
 linked from corrupt state is not, and nothing about it looks wrong.
 
+## A fatal linker error
+
+LLD has two kinds of failure. An ordinary error (an undefined symbol, an unknown
+option) is counted, reported, and the driver returns its code. A **fatal** one
+(a malformed archive, an output it cannot open) leaves the driver at once,
+through LLVM's `Process::Exit`. Inside `lldMain` that exit is turned into a
+return only when a crash-recovery context is current, and LLVM's contexts are
+inert until `CrashRecoveryContext::Enable()` has been called for the process:
+the `lld` executable does it in its `main`, a host linking the library must do
+it itself. `lld_shim.cpp` holds the switch on for the span of the call and off
+again afterwards, so the compiler's own faults keep their default handling.
+
+Without it the compiler ends with LLD's exit code and prints nothing: the report
+was written to the stream the shim owns, and the process is gone before the
+caller reads it. With it the fatal error is `LldError::Unusable`, carrying
+LLD's text, and the process-wide flag is raised as for any spent state. The
+guard is `axle_codegen_kernel/tests/lld_fatal_error.rs`, a test binary of its
+own because the link it runs spends the linker for its process.
+
 ## See also
 
 - [`object-emit.md`](object-emit.md) — produces the object file we link
