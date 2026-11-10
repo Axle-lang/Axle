@@ -312,6 +312,7 @@ mod tests {
                 ),
                 thrown_class: None,
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             Span::dummy(),
         );
@@ -389,6 +390,7 @@ mod tests {
                     value: throw_expr,
                     thrown_class: None,
                     value_owned: false,
+                    withheld: Vec::new(),
                 }),
                 Span::dummy(),
             )],

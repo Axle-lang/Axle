@@ -648,6 +648,7 @@ mod tests {
                 value: local(1, HirType::String),
                 thrown_class: None,
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         ));

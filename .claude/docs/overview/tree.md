@@ -380,7 +380,7 @@ src/
     splice.rs                                147
     type_id_rewrite.rs                       334
     type_id_rewrite/                           0  (1 fichiers)
-      tests.rs                              1159  [test]
+      tests.rs                              1161  [test]
   decision/                                 1125  (5 fichiers)
     blocker.rs                               339
     fields.rs                                296
@@ -506,7 +506,7 @@ src/
       function_export.rs                     162
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     2065  (13 fichiers)
+  stmt/                                     2084  (13 fichiers)
     block.rs                                 115
     bounds_precheck.rs                       127
     element_cleanup.rs                       355
@@ -516,9 +516,9 @@ src/
     scope_state.rs                            53
     select_diamond.rs                        201
     trip_count.rs                             39
-    payloads/                                572  (4 fichiers)
+    payloads/                                591  (4 fichiers)
       arrays.rs                              142
-      control.rs                             251
+      control.rs                             270
       loops.rs                               165
       mod.rs                                  14
   tables/                                   1236  (8 fichiers)

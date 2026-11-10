@@ -45,6 +45,7 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
             thrown_class,
             // `drop_insertion` decides this, once the drop plan says who owns what.
             value_owned: false,
+            withheld: Vec::new(),
         }),
         span,
     )

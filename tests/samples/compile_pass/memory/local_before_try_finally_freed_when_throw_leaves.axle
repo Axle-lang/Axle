@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A buffer declared before a `try … finally` whose body throws. The `finally`
+// may read the buffer, so the `throw` leaves it alone; once the exception has
+// crossed the `finally` and leaves `leave`, the buffer is owed its release
+// there. The count is what tells: one buffer per round, each one freed.
+use std::lang::IOException;
+
+const ROUNDS : i32 = 200;
+
+fn leave(seed : i32) : i32 ! IOException {
+    let mut buf : i32[] = new i32[20000];
+    buf[0] = seed;
+    try {
+        throw IOException("boom");
+    } finally {
+        buf[1] = buf[0] + 1;
+    }
+    return buf[1];
+}
+
+fn main() : i32 {
+    let mut caught : i32 = 0;
+    for (round of 0..ROUNDS) {
+        try {
+            caught = caught + leave(round);
+        } catch e : IOException {
+            caught = caught + 1;
+        }
+    }
+    return caught - ROUNDS;
+}

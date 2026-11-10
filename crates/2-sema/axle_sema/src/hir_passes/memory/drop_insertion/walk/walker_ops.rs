@@ -133,15 +133,19 @@ impl Walker<'_> {
     /// frame receives is handled here, so only the bindings that body
     /// registered are released — the handler reads the rest. One no `try`
     /// receives leaves the function, and every binding goes.
+    ///
+    /// Returns the floor it released from, which is where the withheld list of
+    /// the same `throw` stops.
     pub(super) fn emit_throw_exit_decs(
         &mut self,
         out: &mut Vec<HirStmt>,
         skip: &HashSet<LocalId>,
         raised: &Raised,
         span: Span,
-    ) {
+    ) -> usize {
         let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
         self.emit_decs_from(floor, out, skip, span);
+        floor
     }
 
     /// The decs of scopes `[floor..]`, skipping the bindings in `skip`, until

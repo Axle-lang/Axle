@@ -588,8 +588,7 @@ releases a binding the handler still reads. The ignorances:
 - a callee declaring no `throws` at all;
 - a clause whose type names no class;
 - a `try` carrying a `finally`: it runs on the way out and may read below the
-  floor, while a `throw` statement's releases are ordinary statements emitted
-  before it.
+  floor.
 
 **A `try` carrying a `finally` withholds the releases below it on every path
 out**, the call-site edge included:
@@ -602,11 +601,18 @@ out**, the call-site edge included:
   returning stale data.
 - The release is owed *after* the last `finally`, on the path where the
   exception leaves the frame. A call site stamps those withheld releases beside
-  its own list (`UnwindCleanups::withheld`), and the rethrow tail with no scope
-  left replays the list of the site the exception carries; see
+  its own list (`UnwindCleanups::withheld`), a `throw` statement on its own
+  payload (`HirThrowStmt::withheld`), and the rethrow tail with no scope left
+  replays the list of the site the exception carries; see
   [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md).
-  A `throw` statement, an allocation and an `await` stamp none, and an `async fn`
-  stamps none, so those paths still leave the locals unreleased.
+- A `throw` leaves out of its list every binding the thrown value reads, as the
+  releases ahead of it do: one of them may be the exception in flight.
+  `memory/local_before_try_finally_freed_when_throw_leaves.axle` counts the
+  release on the leaving path, and
+  `memory/local_before_try_kept_when_throw_is_caught_in_frame.axle` the path
+  where an enclosing `try` of the frame catches it and nothing is owed.
+- An allocation and an `await` stamp none, and an `async fn` stamps none, so
+  those paths still leave the locals unreleased.
 
 When the throwing site is a suspension **inside an `async fn`'s own
 machine**, the snapshot needs two more steps: `drop_insertion` stamped it
@@ -632,5 +638,5 @@ against a stale `LocalId` (a UAF) once the machine resumes.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Owned-class (`HeapOwned`) elements of a generic collection | Refused with E0604 at instantiation (`hir_builder::stdlib_class::instantiate::bounds`). The `DtorThenFree` disposition exists but is unreachable from a collection. A `dyn Trait` element **is** supported: `slot_ownership::classify` stamps the move-in (`ContainerMove::Consumes`) and the `TraitObject` release, and the instance destructor's field walk dispatches on the slot's tag. | Lifting the gate needs the element's store-side acquisition stamped and the element fields stamped in `hir_builder::synth_dtor` for monomorphised instances, read by `field_cleanup::owned_field_cleanup`. |
-| Release of owned locals when an exception leaves a `try` that has a `finally` | Withheld. The releases below the `try` are not freed on that exit, so the path leaks. The release is owed after the last `finally`, which the shared rethrow block cannot carry. | The exit shape in [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md). |
+| Release of owned locals when an exception leaves a `try` that has a `finally` | Built for a call and for a `throw` statement in a synchronous body. An allocation, an `await`, an `async fn`, and a local declared inside the outermost `try` still leak on that exit. | The exit release in [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md). |
 | Thread entries that return an owned value | Released on the worker by the launch thunk. A shape with no stamped release (a tuple with owned fields, a handle class) is left alone, which leaks. | `hir_codegen/concurrency/discard.rs` and the stamped `SpawnResult::Discarded`. |

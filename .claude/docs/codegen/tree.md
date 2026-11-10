@@ -298,7 +298,7 @@ src/
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38096  (290 fichiers)
+  hir_codegen/                             38100  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -415,15 +415,15 @@ src/
         dispatch.rs                           36
         mod.rs                                49
         steps.rs                             121
-    exceptions/                             1597  (13 fichiers)
+    exceptions/                             1601  (13 fichiers)
       caught_object.rs                       134
       dispatch.rs                            273
       exit_release.rs                        109
       finally.rs                             136
       mod.rs                                  42
       post_call_check.rs                     179
-      tests.rs                              1040  [test]
-      throw.rs                               192
+      tests.rs                              1045  [test]
+      throw.rs                               196
       try_catch.rs                            52
       try_layout.rs                          102
       unwind.rs                              137

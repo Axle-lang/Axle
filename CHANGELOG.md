@@ -85,6 +85,12 @@ under **Breaking**.
   (`STATUS_HEAP_CORRUPTION` on Windows). The handler now keeps those values, and they are
   released once, whether the exception is caught there or leaves the function.
 
+- **A `throw` past a `finally` releases what was declared before the `try`.** In
+  `let buf = new i32[n]; try { throw E("x"); } finally { … }`, when no handler of the function
+  caught the exception, `buf` was never freed. It is now released once the exception has
+  crossed the `finally` and leaves the function, as it already was when the exception came from
+  a call.
+
 - **A link the linker gives up on is reported (Windows).** When the linker met an input it
   could not read at all, such as a damaged `.lib` passed with `--link-lib`, `axle build` ended
   with exit code 1 and printed nothing. It now prints the linker's own message.

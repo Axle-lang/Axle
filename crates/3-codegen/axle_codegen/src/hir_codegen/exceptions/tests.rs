@@ -297,6 +297,7 @@ fn test_catch_abrupt_exit_frees_object_rethrow_does_not() {
                 ),
                 thrown_class: Some(TypeId::new(class)),
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         )
@@ -332,6 +333,7 @@ fn test_catch_abrupt_exit_frees_object_rethrow_does_not() {
                 ),
                 thrown_class: Some(TypeId::new(1)),
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         ),
@@ -372,6 +374,7 @@ fn test_throw_to_a_try_inside_a_handler_leaves_the_outer_object_alone() {
                 ),
                 thrown_class: Some(TypeId::new(2)),
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         )]),
@@ -861,8 +864,8 @@ fn test_exit_release_that_returns_skips_what_follows_it() {
     );
 }
 
-/// A `throw` routed into a `try` of the same frame registers no exit release, so
-/// it writes the selector that says so beside the exception: a slot left at the
+/// A `throw` with nothing withheld, routed into a `try` of the same frame, writes
+/// the selector that owes nothing beside the exception: a slot left at the
 /// previous exception's selector would replay another site's release.
 #[test]
 fn test_throw_into_a_try_stores_the_owes_nothing_selector() {
@@ -876,6 +879,7 @@ fn test_throw_into_a_try_stores_the_owes_nothing_selector() {
             ),
             thrown_class: Some(TypeId::new(2)),
             value_owned: false,
+            withheld: Vec::new(),
         }),
         sp(),
     );
@@ -937,6 +941,7 @@ fn uncaught_throw_ir(class_is_stdlib: bool) -> String {
             ),
             thrown_class: Some(class),
             value_owned: false,
+            withheld: Vec::new(),
         }),
         sp(),
     );

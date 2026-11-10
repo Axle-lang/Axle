@@ -162,7 +162,11 @@ impl Walker<'_> {
                 // The class this `throw` names decides which enclosing `try`
                 // receives it, and therefore how far down the releases reach.
                 let raised = Raised::from_thrown_class(throw.thrown_class);
-                self.emit_throw_exit_decs(out, &referenced, &raised, span);
+                let floor = self.emit_throw_exit_decs(out, &referenced, &raised, span);
+                // What sits below the floor is kept for the handlers and the
+                // `finally` bodies of this frame, and is owed only once the
+                // exception has left them all behind.
+                throw.set_withheld(self.withheld_throw_decs(floor, &referenced, span));
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
             }
             HirStmtKind::While(mut s) => {

@@ -430,7 +430,7 @@ src/
         scan.rs                              368
         spine.rs                             117
         scan/                                  0  (1 fichiers)
-          tests.rs                           175  [test]
+          tests.rs                           176  [test]
       range/                                3220  (23 fichiers)
         callees.rs                           122
         carry.rs                             165
@@ -686,7 +686,7 @@ src/
         mod.rs                                53
         origin.rs                            236
         run.rs                                41
-        tests.rs                             689  [test]
+        tests.rs                             690  [test]
       thread_locality/                       899  (6 fichiers)
         cause.rs                              81
         field_types.rs                       167
@@ -714,7 +714,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             45848  (279 fichiers)
+  hir_builder/                             45849  (279 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -969,12 +969,12 @@ src/
           mod.rs                             255
           rewrite.rs                         412
           verify.rs                          176
-    stmt/                                   2716  (18 fichiers)
+    stmt/                                   2717  (18 fichiers)
       block.rs                               113
       defer.rs                                15
       destructure.rs                         166
       drop_statement.rs                       31
-      exceptions.rs                          269
+      exceptions.rs                          270
       if_stmt.rs                              67
       loops.rs                               341
       mod.rs                                 186
@@ -1124,7 +1124,7 @@ src/
       range_check.rs                          80
       return_type.rs                         108
       shared_value_type.rs                    55
-  hir_passes/                              39941  (229 fichiers)
+  hir_passes/                              39982  (229 fichiers)
     mod.rs                                    54
     pipeline.rs                              275
     temp_local.rs                            114
@@ -1219,7 +1219,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                20889  (127 fichiers)
+    memory/                                20930  (127 fichiers)
       alias_pair_journal.rs                   86
       exception_message.rs                   323
       materialize_temps.rs                   332
@@ -1229,7 +1229,7 @@ src/
       payload_binder_move.rs                 327
       ptr_offset.rs                          255
       refcount_balance.rs                    423
-      drop_insertion/                      13062  (75 fichiers)
+      drop_insertion/                      13103  (75 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            118
         exit_scene.rs                        293  [test]
@@ -1295,12 +1295,12 @@ src/
           reassign.rs                        256
           shared_reclaim.rs                   74
           string_reclaim.rs                  185
-        unwind/                              320  (4 fichiers)
+        unwind/                              353  (4 fichiers)
           mod.rs                              10
           unwind_reach.rs                    207
           unwind_stamp.rs                     46
-          unwind_withheld.rs                  57
-        walk/                               3167  (14 fichiers)
+          unwind_withheld.rs                  90
+        walk/                               3175  (14 fichiers)
           block_tail.rs                      362
           decl.rs                            385
           element_store.rs                   197
@@ -1311,10 +1311,10 @@ src/
           mod.rs                              19
           return_exit.rs                     114
           rewrite.rs                         145
-          stmt.rs                            291
+          stmt.rs                            295
           terminates.rs                       31
           walker.rs                          398
-          walker_ops.rs                      435
+          walker_ops.rs                      439
       escape/                               3335  (25 fichiers)
         frame_confinement.rs                 111
         mod.rs                               178
@@ -1324,7 +1324,7 @@ src/
         promoter.rs                          162
         seal.rs                              163
         stamp.rs                              63
-        tests.rs                            1395  [test]
+        tests.rs                            1396  [test]
         arena/                               790  (8 fichiers)
           mod.rs                              64
           promote.rs                         107
@@ -1416,7 +1416,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   14011  (58 fichiers)  [test]
+  tests/                                   14063  (58 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1454,7 +1454,7 @@ src/
     relational_unsat_state.rs                 94
     relational_whole_program.rs              276
     relational_write_shape.rs                310
-    same_frame_try_release.rs                 76
+    same_frame_try_release.rs                128
     sealed_callees.rs                        111
     short_trip_loops.rs                      110
     stdlib_factory_release.rs                 55

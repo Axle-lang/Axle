@@ -484,6 +484,10 @@ the site.
   - A `try` deeper than the scope stack is a drifted stack and is reported as
     `drop_insertion_scope_imbalance`, never clamped.
   - They follow the batch order of the site's own list.
+- A **`throw`** statement inside a `try` carries the same list on its payload
+  (`HirThrowStmt::withheld`), built by `withheld_throw_decs` from the floor its
+  own releases stopped at. A binding the thrown value reads is left out of both:
+  it may be the exception itself.
   - An `async fn` has none: its locals move into the coroutine frame after this pass.
 
 ## Value-position blocks

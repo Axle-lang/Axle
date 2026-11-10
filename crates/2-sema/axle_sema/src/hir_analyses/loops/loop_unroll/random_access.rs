@@ -666,6 +666,7 @@ mod tests {
                 value: index_read(2, local(1)),
                 thrown_class: None,
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             Span::dummy(),
         );

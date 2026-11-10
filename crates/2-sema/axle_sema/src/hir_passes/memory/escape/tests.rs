@@ -1091,6 +1091,7 @@ fn test_escape_thrown_heap_alloc_stays_heap_alloc() {
             value: heap_node(60, ty),
             thrown_class: Some(ty),
             value_owned: false,
+            withheld: Vec::new(),
         }),
         sp(),
     );

@@ -646,6 +646,10 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld list**.
 - It is stamped on a call site as `UnwindCleanups::withheld` and handed to
   codegen as `UnwindReplay::withheld`, beside the `[floor..]` list the site
   replays on its own edge.
+- A `throw` statement carries it as `HirThrowStmt::withheld`
+  (`unwind_withheld::withheld_throw_decs`). Its `[floor..]` releases are
+  ordinary statements ahead of the `throw`, so the payload holds the withheld
+  half alone, minus every binding the thrown value reads.
 - A body that is an `async fn` stamps none: its locals become coroutine-frame
   fields afterwards.
 
@@ -653,9 +657,9 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld list**.
 
 - Every `try` scope owns an `exit_release_slot` beside its value and class slots,
   and `PendingException` carries the selector, so no route into a scope can leave
-  the previous exception's selector behind. A call site that registers a withheld
-  list stores its function-unique `ExitReleaseId`; a `throw` statement, and a site
-  with nothing withheld, store `0`.
+  the previous exception's selector behind. A call site or a `throw` that
+  registers a withheld list stores its function-unique `ExitReleaseId`; a site
+  with nothing withheld stores `0`.
 - The releases registered by the sites routed into a scope are kept in
   `ScopeStacks`, one list per open `try`. When the rethrow tail hands the
   exception to an enclosing `try`, its releases and its selector move to that
@@ -674,9 +678,9 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld list**.
 - Only on the path where the exception **leaves the frame**. A rethrow that
   routes into an enclosing `try` must not run it, because that handler reads
   below the outer floor and the withheld locals are still live.
-- A `throw` statement registers nothing, so a throw past a `finally` still
-  leaves what the `try` was entered with unreleased, as does any other raising
-  node (an allocation, an `await`) — only a call carries the list.
+- A call and a `throw` statement carry the list. Any other raising node (an
+  allocation, an `await`) registers nothing, so its exception past a `finally`
+  still leaves what the `try` was entered with unreleased.
 
 ## Class registration
 

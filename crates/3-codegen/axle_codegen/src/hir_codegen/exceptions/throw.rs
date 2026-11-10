@@ -8,7 +8,7 @@
 use axle_common::abi::{
     symbol, EXCEPTION_CLASS_ID_KIND, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID,
 };
-use axle_hir::{HirThrowStmt, TypeId};
+use axle_hir::{HirStmt, HirThrowStmt, TypeId};
 
 use axle_codegen_kernel::ir::{Int, Pointer};
 
@@ -41,12 +41,14 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
 }
 
 /// The instance a `throw` raises, with what the routes below need to know of it.
-struct Thrown<'ctx> {
+struct Thrown<'ctx, 'hir> {
     object: Pointer<'ctx>,
     /// The class sema resolved; `None` for a non-class throw.
     class_id: Option<TypeId>,
     /// Whether the frame may release the instance where it hands none on.
     ownership: InstanceOwnership,
+    /// What the exception owes if no `try` of the frame handles it.
+    withheld: &'hir [HirStmt],
 }
 
 /// Who owns a thrown instance.
@@ -58,10 +60,10 @@ enum InstanceOwnership {
     Borrowed,
 }
 
-impl<'ctx> Thrown<'ctx> {
+impl<'ctx, 'hir> Thrown<'ctx, 'hir> {
     fn lowered(
         cg: &mut ProgramCodegen<'ctx, '_>,
-        throw: &HirThrowStmt,
+        throw: &'hir HirThrowStmt,
     ) -> Result<Self, CodegenError> {
         let value = cg.lower_expr(&throw.value)?;
         let object = value
@@ -75,6 +77,7 @@ impl<'ctx> Thrown<'ctx> {
             } else {
                 InstanceOwnership::Borrowed
             },
+            withheld: &throw.withheld,
         })
     }
 
@@ -106,11 +109,12 @@ impl<'ctx> Thrown<'ctx> {
         // released; a rethrow pushed no owner, and a throw routed to a `try`
         // nested in the handler sits below the floor.
         cg.emit_caught_exception_frees_above_depth(scope.caught_exception_depth)?;
-        // A `throw` registers no exit release, so it owes nothing.
+        // The locals declared before the `try` stay live for its handlers; the
+        // exception carries the selector of their release for the rethrow tail.
         let exception = PendingException {
             object: self.object,
             class_id: self.class_id_value(cg),
-            exit_release: cg.owes_nothing_selector(),
+            exit_release: cg.register_exit_release(self.withheld)?,
         };
         scope.receive(cg, exception)
     }

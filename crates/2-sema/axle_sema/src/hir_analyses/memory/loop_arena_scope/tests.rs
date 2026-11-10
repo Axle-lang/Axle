@@ -591,6 +591,7 @@ fn test_throw_in_body_disqualifies() {
             value: mk_expr(HirExprKind::NullLiteral, HirType::Unit),
             thrown_class: None,
             value_owned: false,
+            withheld: Vec::new(),
         }),
         sp(),
     );

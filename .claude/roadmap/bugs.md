@@ -26,7 +26,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§174` | Quatre résultats de `Thread` restent en fuite par choix (tuple, alias, slot de trait, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
-| `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | 🟢 | sema · drop_insertion |
+| `§342` | Un local déclaré dans le `try` extérieur fuit quand un `try` intérieur lève au-delà d'un `finally` | 🟢 | sema · drop_insertion |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
@@ -552,39 +552,27 @@ refuse, à écrire.
 
 ## Conventions
 
-### §342 — Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` 🟢
+### §342 — Un local déclaré dans le `try` extérieur fuit quand un `try` intérieur lève au-delà d'un `finally` 🟢
 
 La liste que le rejeu de sortie de frame (`exit release`) exécute après les `finally`
-ne vient que d'un site d'appel (`UnwindCleanups::withheld`) et ne couvre que les
-locaux déclarés *avant* le `try` extérieur. Deux formes restent donc sans libération
-quand l'exception quitte la frame :
+ne couvre que les locaux déclarés *avant* le `try` extérieur : ce sont les seuls
+définis sur tous les chemins vers la queue de rethrow où elle est rejouée. Un local
+déclaré dans le corps du `try` **extérieur**, quand le site qui lève est dans un `try`
+**intérieur**, reste donc sans libération quand l'exception quitte la frame. Un appel
+et un `throw` portent la liste ; une allocation, un `await` et une `async fn` n'en
+portent aucune.
 
-- un local déclaré **avant** un `try … finally` dont le site qui lève est un `throw`
-  (un `throw` n'est pas un appel : il ne porte aucune liste) ;
-- un local déclaré dans le corps du `try` **extérieur** quand le site qui lève est dans
-  un `try` **intérieur**.
-
-Une allocation, un `await` et une `async fn` sont, eux aussi, des sites qui lèvent sans
-porter la liste.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (`unwind/`) ;
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/unwind/unwind_withheld.rs`
+(`withheld_end`) ;
 `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/exit_release.rs`.
 
 **Docs** : `.claude/docs/codegen/lowering/exceptions.md` (« What a `finally` withholds »,
 « When the release is owed »).
 
 **Repro** : 1 000 itérations sous `axle build -O 0 --alloc-stats`, avec
-`new i32[20000]` pour sortir de la pile ; la ligne « fuit » ne libère que les
-exceptions.
+`new i32[20000]` pour sortir de la pile : 2 000 allocations, 1 000 libérations.
 
 ```axle
-fn leaveA() : i32 ! IOException {
-    let mut buf : i32[] = new i32[20000];   // avant le try
-    buf[0] = 1;
-    try { throw IOException("boom"); } finally { print(""); }
-    return buf[0];
-}
-
 fn leaveB() : i32 ! IOException {
     try {
         let mut buf : i32[] = new i32[20000];   // dans le try extérieur
@@ -595,18 +583,17 @@ fn leaveB() : i32 ! IOException {
 }
 ```
 
-| Forme | allocs / frees |
-|---|---|
-| `leaveA` : local avant le `try`, site = `throw` | 2 000 / 1 000 (fuit) |
-| `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / 1 000 (fuit) |
-| `leaveA` dont le site est un **appel** (`boom();`) | 2 000 / 2 000 |
-| local dans l'unique `try`, site = `throw` ou appel | 2 000 / 2 000 |
+**Ce qui bloque** : la liste est rejouée en un seul point, la queue de rethrow du `try`
+le plus extérieur, que `buf` ne domine pas. Le point juste est la queue de rethrow du
+`try` **intérieur**, après son `finally` : elle est dans la portée de `buf`, et ni le
+`catch` ni le `finally` du `try` extérieur ne peuvent le lire. Il faut donc une liste
+par niveau de `try` traversé (les portées entre le plancher du `try` quitté et celui
+du corps qui l'entoure), rejouée par le sélecteur à chaque queue de rethrow et non à la
+dernière seulement.
 
-**Ce qui bloque** : seul un site d'appel porte `withheld`, et seuls les locaux définis
-sur tous les chemins vers la queue de rethrow y sont listés.
-
-**Garde** : à écrire — deux échantillons `compile_pass` à `ALLOC_BALANCED`, `leaveA` et
-`leaveB` ci-dessus, lancés dans une boucle sous un `try`/`catch`.
+**Garde** : à écrire — un échantillon `compile_pass` à `ALLOC_BALANCED` de `leaveB`,
+lancé dans une boucle sous un `try`/`catch` ; son jumeau pour un local d'avant le `try`
+est `memory/local_before_try_finally_freed_when_throw_leaves.axle`.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
@@ -940,7 +927,7 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§174` | ouvert | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) présents ; les trois tests cités existent (`handover/tests.rs`, `launch_result_ir.rs` ×2) ; les deux échantillons de résultat `string` existent sous `tests/samples/compile_pass/memory/`. |
 | `§340` | ouvert | `axle check` sur le repro : `E0001 class ListIterator is not generic`. Garde `compile_fail/generics/mutual_generic_cycle.axle` ajoutée. |
 | `§281` | ouvert | `KEYWORDS` contient `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) et `of` (l. 87) ; `let of : i32 = 1;` : « expected an identifier, found `of` ». |
-| `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
+| `§342` | ouvert, forme `throw` corrigée | Un `throw` porte sa liste retenue (`HirThrowStmt::withheld`) : `leaveA` est équilibré. Reste `leaveB`, mesurée ci-dessous. |
 | `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `drop b`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
 | `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
 | `§351` | ouvert | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; le test `test_named_instance_unregistered_name_reports_internal_error` existe (`types/tests.rs:92`). |
@@ -953,7 +940,6 @@ mention.
 
 | Entrée | Programme | allocs / frees |
 |---|---|---|
-| `§342` | `leaveA` : local avant le `try`, site = `throw` | 2 000 / **1 000** |
 | `§342` | `leaveB` : local dans le `try` extérieur, site dans un `try` intérieur | 2 000 / **1 000** |
 | `§342` | témoins : site = appel ; local dans l'unique `try` | 2 000 / 2 000 |
 
