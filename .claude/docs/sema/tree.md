@@ -1124,7 +1124,7 @@ src/
       range_check.rs                          80
       return_type.rs                         108
       shared_value_type.rs                    55
-  hir_passes/                              39982  (229 fichiers)
+  hir_passes/                              40069  (229 fichiers)
     mod.rs                                    54
     pipeline.rs                              275
     temp_local.rs                            114
@@ -1219,7 +1219,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                20930  (127 fichiers)
+    memory/                                21017  (127 fichiers)
       alias_pair_journal.rs                   86
       exception_message.rs                   323
       materialize_temps.rs                   332
@@ -1229,15 +1229,15 @@ src/
       payload_binder_move.rs                 327
       ptr_offset.rs                          255
       refcount_balance.rs                    423
-      drop_insertion/                      13103  (75 fichiers)
+      drop_insertion/                      13190  (75 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            118
         exit_scene.rs                        293  [test]
         mod.rs                                82
         test_support.rs                      182  [test]
         tests.rs                            2032  [test]
-        bindings/                           1714  (11 fichiers)
-          borrow_alias.rs                     80
+        bindings/                           1776  (11 fichiers)
+          borrow_alias.rs                    142
           classify.rs                        152
           explicit_free.rs                   215
           mod.rs                              16
@@ -1300,14 +1300,14 @@ src/
           unwind_reach.rs                    207
           unwind_stamp.rs                     46
           unwind_withheld.rs                  90
-        walk/                               3175  (14 fichiers)
+        walk/                               3200  (14 fichiers)
           block_tail.rs                      362
           decl.rs                            385
           element_store.rs                   197
           emit_dec.rs                        260
-          exit_retention.rs                  174
+          exit_retention.rs                  196
           first_store.rs                     146
-          for_function.rs                    210
+          for_function.rs                    213
           mod.rs                              19
           return_exit.rs                     114
           rewrite.rs                         145
@@ -1416,7 +1416,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   14063  (58 fichiers)  [test]
+  tests/                                   14150  (59 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1437,8 +1437,9 @@ src/
     local_nullability.rs                     402
     loop_hoist_displaced.rs                  434
     loop_hoist_purity.rs                     379
+    match_scrutinee_release.rs                86
     method_return_summary.rs                 377
-    mod.rs                                   220
+    mod.rs                                   221
     nesting_limits.rs                        111
     never_returning_call.rs                  191
     nullable_owner_release.rs                 99

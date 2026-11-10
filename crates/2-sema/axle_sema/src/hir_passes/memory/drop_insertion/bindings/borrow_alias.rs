@@ -17,9 +17,21 @@
 //! the escape itself is refused. Every other conservatism in this pass errs in
 //! that direction; the one it replaces did not.
 
+//!
+//! A `match` states the same relation without a `let`. A pattern binder is a
+//! projection of the scrutinee: `Slot::Full(g)` reads the payload out of the
+//! scrutinee's storage, so a value read through `g` may be that payload. The
+//! one binder for which it is not is a payload binder the partial move gave
+//! the payload to (`HirLocal::binder_owns_payload`): the scrutinee's slot is
+//! cleared for it, and what it names is no longer the scrutinee's. Seeding the
+//! relation from the patterns is what lets an exit stop keeping a scrutinee
+//! alive for having been scrutinised, and keep it exactly when a value still
+//! names its storage.
+
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::LocalId;
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirMatch, LocalId};
 
 use axle_sema_kernel::dataflow;
 
@@ -29,7 +41,57 @@ pub(in super::super) struct BorrowAliases {
     of: HashMap<LocalId, HashSet<LocalId>>,
 }
 
+/// The walk that seeds [`BorrowAliases`] from a body's `match` patterns.
+struct PatternBinders<'a> {
+    aliases: BorrowAliases,
+    /// The payload binders a partial move made the owner of what they bind.
+    payload_owners: &'a HashSet<LocalId>,
+}
+
+impl PatternBinders<'_> {
+    /// Record each read-only binder of `matched` as naming the storage of the
+    /// local it scrutinises. A scrutinee that is not a bare local has no
+    /// binding to keep alive, and its match says nothing here.
+    fn note(&mut self, matched: &HirMatch) {
+        let Some(scrutinee) = matched.scrutinised_local() else {
+            return;
+        };
+        for arm in &matched.arms {
+            for binder in arm.pattern.bound_locals() {
+                if self.payload_owners.contains(&binder) {
+                    continue;
+                }
+                self.aliases.record(binder, HashSet::from([scrutinee]));
+            }
+        }
+    }
+}
+
+impl HirVisit for PatternBinders<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Match(matched) = &expr.kind {
+            self.note(matched);
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
 impl BorrowAliases {
+    /// The relations `body`'s patterns state before any declaration is read:
+    /// every pattern binder names the storage of the local its `match`
+    /// scrutinises, except a payload binder in `payload_owners`.
+    pub(in super::super) fn of_pattern_binders(
+        body: &HirBlock,
+        payload_owners: &HashSet<LocalId>,
+    ) -> Self {
+        let mut binders = PatternBinders {
+            aliases: Self::default(),
+            payload_owners,
+        };
+        binders.visit_block(body);
+        binders.aliases
+    }
+
     /// Record that a value read through `local` may name storage one of
     /// `sources` owns. `local` is dropped from its own set — a binding is not
     /// its own alias — and a binding left with no source is not recorded at

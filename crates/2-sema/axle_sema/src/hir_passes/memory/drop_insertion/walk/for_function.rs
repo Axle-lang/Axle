@@ -163,7 +163,10 @@ impl<'a> Walker<'a> {
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
             handed_on: HashSet::new(),
-            borrow_aliases: BorrowAliases::default(),
+            borrow_aliases: BorrowAliases::of_pattern_binders(
+                &f.body,
+                &f.locals_stamped(|l| l.binder_owns_payload),
+            ),
             field_aliases: HashMap::new(),
             field_plan: tables.field_plan,
             field_stores: FieldStoreRule::for_function(f),

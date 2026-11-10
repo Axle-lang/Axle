@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A function builds an enum and returns one of two things from a `match` over
+// it: the payload of `A`, moved out, or a fresh object. When the value is the
+// fresh object, the payload of `B` is still in the enum and nothing the caller
+// receives names it, so the enum's own teardown releases it at the exit. The
+// count tells: two objects per round, both freed.
+class Guard {
+    pub cell : i64;
+    constructor(cell : i64) { self.cell = cell; }
+}
+
+enum Slot {
+    A(Guard),
+    B(Guard),
+}
+
+const ROUNDS : i32 = 200;
+
+fn pick(other : i64) : Guard {
+    let s : Slot = Slot::B(new Guard(1));
+    return match s {
+        Slot::A(x) => x,
+        Slot::B(y) => new Guard(other),
+    };
+}
+
+fn take(held : i64) : Guard {
+    let s : Slot = Slot::A(new Guard(held));
+    return match s {
+        Slot::A(x) => x,
+        Slot::B(y) => new Guard(0),
+    };
+}
+
+fn main() : i32 {
+    let mut total : i64 = 0;
+    for (round of 0..ROUNDS) {
+        let fresh : Guard = pick(2);
+        let moved : Guard = take(3);
+        total = total + fresh.cell + moved.cell;
+    }
+    return (total - 5 * (ROUNDS as i64)) as i32;
+}

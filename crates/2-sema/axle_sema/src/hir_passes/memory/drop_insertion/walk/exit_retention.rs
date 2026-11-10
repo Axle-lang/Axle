@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirType, LocalId};
+use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirType, LocalId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
@@ -91,6 +91,9 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // other. Keeping it would leave the block's strong count one too
             // high — the object would never be destroyed.
             HirExprKind::Downgrade(_) | HirExprKind::UpgradeWeak(_) => {}
+            HirExprKind::Match(matched) if matched.scrutinised_local().is_some() => {
+                self.visit_arm_values(matched);
+            }
             // Tail `arr[i] = s` yields `s`, and walking the target's receiver
             // would suppress the array's buffer free. Gated on `string`: an
             // owning element's per-slot cleanup would free the value that just
@@ -110,6 +113,25 @@ impl HirVisit for ExitEscapeCollector<'_> {
 }
 
 impl ExitEscapeCollector<'_> {
+    /// What a `match` over a local hands out: one of its arm values, and
+    /// nothing of the scrutinee for having been scrutinised.
+    ///
+    /// The scrutinee's storage is reached only through a binder, and a binder
+    /// an arm value reads is kept like any other local. Whether that binder
+    /// still names the scrutinee's storage is `bindings::borrow_alias`'s
+    /// relation, which every reader of this set expands through: a read-only
+    /// binder brings the scrutinee back, a binder that took the payload does
+    /// not. A guard is a `bool`, so it hands nothing out and is not read.
+    ///
+    /// Keeping the scrutinee whenever it was matched left an enum whose payload
+    /// an arm had moved out unreleased at the exit, with the payloads of its
+    /// other variants.
+    fn visit_arm_values(&mut self, matched: &HirMatch) {
+        for arm in &matched.arms {
+            self.visit_expr(&arm.body);
+        }
+    }
+
     /// `true` when this call's result may name storage one of its own operands
     /// owns — the only ground on which those operands are withheld from the
     /// scope-exit release.

@@ -190,6 +190,7 @@ mod invariants;
 mod local_nullability;
 mod loop_hoist_displaced;
 mod loop_hoist_purity;
+mod match_scrutinee_release;
 mod method_return_summary;
 mod nesting_limits;
 mod never_returning_call;

@@ -85,6 +85,12 @@ under **Breaking**.
   (`STATUS_HEAP_CORRUPTION` on Windows). The handler now keeps those values, and they are
   released once, whether the exception is caught there or leaves the function.
 
+- **`return match s { … }` releases the enum it matched.** A function that built an enum and
+  returned a value from a `match` over it never released the enum: when an arm moved its
+  payload out (`Slot::A(x) => x`) and another returned something else, the payload of the
+  variant that did not match was leaked on every call. The enum is now released once the
+  returned value is computed, unless that value still points into it.
+
 - **A `spawn` the platform refuses no longer leaks its arguments.** When a task, a
   `Thread::run` or the `run()` of a created thread could not be started (no stack, no thread)
   and raised

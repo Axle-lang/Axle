@@ -371,7 +371,7 @@ src/
   lib.rs                                     183
   naming.rs                                   57
   ops.rs                                     196
-  pattern.rs                                 140
+  pattern.rs                                 182
   suspension.rs                              167
   build/                                     682  (6 fichiers)
     id_refresh.rs                            115
@@ -387,7 +387,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     5478  (31 fichiers)
+  expr/                                     5492  (31 fichiers)
     access_bytes.rs                          132
     allocation.rs                            112
     arg_mem.rs                               155
@@ -410,12 +410,12 @@ src/
     vector_op.rs                             314
     vector_shape.rs                          310
     writes.rs                                155
-    payloads/                               1157  (9 fichiers)
+    payloads/                               1171  (9 fichiers)
       access.rs                              103
       alloc.rs                               280
       call.rs                                 23
       concurrency.rs                         410
-      control.rs                             110
+      control.rs                             124
       mod.rs                                  25
       operators.rs                           206
       tests.rs                               149  [test]

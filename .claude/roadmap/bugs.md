@@ -391,21 +391,32 @@ le scruté porte la variante `B`, le payload de `B` n'est rendu ni libéré par
 personne : le callee ne lie `y` que pour ne pas l'utiliser, et le caller a
 renoncé à l'enum.
 
+La même forme sur un enum **local** au corps est corrigée : la sortie ne garde plus
+un scruté pour avoir été scruté, et libère l'enum après avoir calculé la valeur
+(`exit_retention`, `bindings::borrow_alias`). Reste le scruté **paramètre**.
+
 **Où** : `crates/2-sema/axle_hir_facts/src/ownership/param/store_away/payload_transfer.rs`
 (`Keep::Sole` posé dès qu'une arme rend son binder), lu par la libération du
-caller dans `drop_insertion`.
+caller dans `drop_insertion` ;
+`crates/2-sema/axle_sema/src/hir_passes/memory/payload_binder_move.rs` (le tampon
+`binder_owns_payload` ne couvre qu'un local construit par `EnumCtor`).
 
-**Repro** : une enum `Slot { A(Guard), B(Guard) }` dont `Guard` a un `drop()` qui
-incrémente une cellule `libc_malloc`, `pick(Slot::B(new Guard(cell)), cell2)` dans
-un bloc, puis lecture de `cell` : elle vaut 0 (le `Guard` de `B` n'est jamais
-détruit) au lieu de 1. Aucun double free, aucun crash.
+**Repro** : `pick(Slot::B(new Guard(1)), 2)` en boucle sous `--alloc-stats` : deux
+allocations par tour, une libération.
 
-**Ce qui bloque** : la libération des variantes non rendues doit migrer côté callee
-(un `DropEnumPayload` par arme qui ne rend pas son binder) ou le caller doit garder
-la libération conditionnelle à la variante.
+**Ce qui bloque** : le callee doit adopter l'enum que le caller lui abandonne. Trois
+pièces, qui doivent lire le même prédicat que `store_away` (« une arme rend son propre
+binder ») pour que les deux côtés ne puissent pas diverger :
+1. `payload_binder_move` tamponne le binder rendu quand le scruté est ce paramètre ;
+2. `drop_insertion` donne au paramètre une liaison d'entrée (comme pour un paramètre
+   `own`) et y redirige ses lectures, ce qui dépose le `DropEnumPayload` de sortie et
+   fait du scruté un local, que la correction du cas local libère alors ;
+3. l'adoption n'a lieu que si le paramètre n'est lu que comme scruté d'un seul
+   `match` : une seconde lecture verrait le slot vidé.
 
-**Garde** : un sample `compile_pass` à `EXPECTED_EXIT: 0` qui lit la cellule du
-payload non rendu et exige 1, avec `// ALLOC_BALANCED`.
+**Garde** : un sample `compile_pass` à `EXPECTED_EXIT: 0` et `// ALLOC_BALANCED` sur la
+forme paramètre ; `memory/returned_match_releases_the_unmatched_payload.axle` tient la
+forme locale.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct ; le sens sûr).
 

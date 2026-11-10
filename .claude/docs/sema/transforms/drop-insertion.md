@@ -533,6 +533,19 @@ to a new owner, `hir_passes::payload_binder_move` states the **partial move** by
 stamping `HirLocal::binder_owns_payload`; codegen then clears the union slot when
 the arm body starts, and this pass files the binder itself as the arm's release.
 
+- **The scrutinee is released at the exit its `match` is returned from.** A
+  `match` hands out one of its arm values, so `ExitRetention` reads the arm
+  bodies and not the scrutinee: a local is not kept alive for having been
+  scrutinised. What ties a value back to the scrutinee is the binder it reads,
+  and `bindings::borrow_alias` seeds that relation from every pattern before
+  the walk (`BorrowAliases::of_pattern_binders`): a read-only binder names the
+  storage of the local its `match` scrutinises, a binder stamped
+  `binder_owns_payload` does not. So `return match s { A(x) => x, B(y) => new
+  T() }` hoists the value, then runs `s`'s `DropEnumPayload` — the payload of
+  `A` is `x`'s and its slot is cleared, the payload of `B` is released there —
+  while `B(y) => y.tags` keeps `s` alive, because the buffer handed out is in
+  the payload `s` still owns. A scrutinee that is not a bare local is read as
+  before.
 - `Walker::rewrite_arm_body` gives the arm body a block when it was a bare
   expression, sets `pending_binders`, and `rewrite_block` drains them into that
   block's frame. The release therefore fires at the arm's end, before the arm's

@@ -454,6 +454,23 @@ HirExprKind::SharedAlloc(...) → AllocKind::Shared → axle_shared_alloc
 
 See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
+## What a `match` hands out
+
+A `match` in an exit value is one of its arm values. The exit therefore keeps
+what the arm bodies keep, and the scrutinee only through them
+(`ExitEscapeCollector::visit_arm_values`): reading a local to pick an arm hands
+none of its storage out. A pattern binder is the one way an arm reaches the
+scrutinee's storage, and the relation is recorded where it is stated, in the
+pattern (`drop_insertion::bindings::borrow_alias`): a binder that reads the
+payload in place names the scrutinee's storage, a payload binder the partial
+move made the owner (`HirLocal::binder_owns_payload`) names its own. Every
+reader of the exit set expands it through that relation, so a returned
+read-only binder, or anything bound from one, brings the scrutinee back.
+
+Kept for being scrutinised, an enum whose matched payload had been moved out
+was never released at that exit, and the payloads of its other variants leaked
+with it (`memory/returned_match_releases_the_unmatched_payload.axle`).
+
 ## What a call's result may be made of
 
 A scope exit has to know which of its locals the returned value may name, and

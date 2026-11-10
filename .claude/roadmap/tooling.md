@@ -28,6 +28,7 @@
 | `§X9` | Profils de test : environnement, redirection réseau, serveurs à démarrer | 🟡 | Tests, fuzzing et CI |
 | `§X13` | Suite d'évaluation agents, avec cliquet | 🟡 | Tests, fuzzing et CI |
 | `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | 🟢 | Tests, fuzzing et CI |
+| `§532` | L'équilibre des allocations n'est exigé que d'un échantillon exécuté sur neuf | 🟠 | Tests, fuzzing et CI |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | 🟡 | Tests, fuzzing et CI |
 | `§471` | Le formateur reconstruit commentaires, lignes vides et étendues depuis les octets | 🟡 | CLI, projet et chaîne de build |
 | `§16.2` | Property-based tests (proptest) | — | Tests, fuzzing et CI |
@@ -571,6 +572,41 @@ redirection ne compte pas, comme pour la chaîne ci-dessus. Les deux derniers
 libérations n'a pas la même cause qu'un tampon que le runtime libère.
 **Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
 
+
+### §532 — L'équilibre des allocations n'est exigé que d'un échantillon exécuté sur neuf 🟠
+
+Le corpus affirme des codes de sortie, et une fuite n'en change aucun. Le seul
+filet est `// ALLOC_BALANCED`, une marque que l'on **ajoute** : au 2026-11-10,
+199 des 1 761 échantillons exécutés la portent. Les 1 562 autres peuvent fuir sur
+un chemin correct sans rien rougir, et c'est ainsi qu'arrivent les fuites qu'un
+programme réel découvre ensuite : en une session, quatre ont été trouvées par
+lecture ou par un programme externe (`throw` au-delà d'un `finally`, `spawn`
+refusé, `return match` sur un enum, `catch` d'une sous-classe), aucune par le
+corpus. Le code de possession documente par ailleurs 26 choix « dans le doute, on
+garde vivant » (`grep "leak, never"` et variantes sous
+`hir_passes/memory` et `axle_hir_facts/src/ownership`) : chacun est une fuite
+voulue, et aucune liste ne dit lesquels sont encore atteints.
+
+**Où** : `crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs` (`MARKER`,
+`is_marked`).
+
+**Ce qui bloque** : inverser le défaut. Tout échantillon à `EXPECTED_EXIT` est
+compté, et celui qui fuit pour une raison connue porte une marque de sortie qui
+la nomme (`// ALLOC_UNBALANCED: <raison>`), ce qui fait de la liste des fuites
+voulues un inventaire lisible et qui ne peut que décroître. Deux préalables :
+1. le compteur doit voir les libérations faites dans le runtime (objets d'exception,
+   chaînes poolées), sinon une famille entière se lit comme déséquilibrée sans
+   l'être — c'est la lecture `foreign_frees` que §276 demande déjà ;
+2. un premier balayage qui classe les 1 562 échantillons : équilibrés (ils prennent
+   la garde sans rien changer), fuite connue (marque de sortie et renvoi à son
+   entrée), fuite inconnue (une entrée de `bugs.md` chacune).
+
+**Garde** : le balayage lui-même, plus un test qui refuse une marque de sortie sans
+raison.
+
+**Sévérité** : 🟠 (c'est la raison pour laquelle les fuites reviennent).
+
+**Dépendances** : §276 (la lecture `foreign_frees`), §362.
 
 ### §362 — Deux échantillons « parked then returned » fuient à `-O1` 🟡
 
