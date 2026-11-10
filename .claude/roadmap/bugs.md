@@ -41,6 +41,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
 | `§540` | Douze échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
+| `§541` | Le codegen recompare la taille d'un tableau à `STACK_ALLOC_BYTES_MAX` au lieu de lire la décision de sema | 🟡 | codegen · alloc |
 
 ## Fuites et libérations de mémoire
 
@@ -799,6 +800,33 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
 ## Codegen — caches, IR et émission
+
+### §541 — Le codegen recompare la taille d'un tableau à `STACK_ALLOC_BYTES_MAX` au lieu de lire la décision de sema 🟡
+
+`try_stack_alloc_buffer` calcule `elem_size * count` et le compare lui-même à
+`STACK_ALLOC_BYTES_MAX` pour décider si le tampon d'un `new T[k]` va sur la pile.
+Le seuil est bien la constante partagée de `axle_common::limits`, mais le **test**
+est refait dans le codegen : c'est une décision de forme dérivée deux fois
+(CONV-001), et les deux côtés divergeront le jour où `alloc_routing` ajoutera une
+condition que le codegen ne connaît pas (un tableau confiné mais partagé avec un
+lancement, par exemple).
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/alloc.rs`
+(`try_stack_alloc_buffer`) ; la décision de sema est dans
+`crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs`
+(`decide_new_array`).
+
+**Docs** : `.claude/docs/memory/tiers/stack.md` et
+`.claude/docs/codegen/lowering/memory/allocation.md` le disent dans leur table des limites.
+
+**Ce qui bloque** : rien. Le verdict de pile est à porter par la stratégie que
+`alloc_routing` estampille déjà sur le nœud ; le codegen la lit et ne recalcule pas.
+
+**Garde** : le lint `hir-fact-call-in-codegen` étendu à la comparaison d'une taille
+dérivée à une constante de `limits`, ou un test d'IR où sema refuse la pile pour un
+tableau sous le seuil.
+
+**Sévérité** : 🟡 (aucun mauvais code aujourd'hui ; une dérive silencieuse en attente).
 
 ## Stdlib, runtime et surface
 

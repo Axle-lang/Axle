@@ -20,6 +20,26 @@ ProgramCodegen::typed_load / store_with(addr, hir_ty, AliasTag)
 post-load stampers: !nonnull, !dereferenceable, !invariant.load, struct-path field tag
 ```
 
+## Fact table
+
+"Stamped by" names the pass that concluded the fact. A codegen-owned row is a
+property of the representation, not a flow fact, so no sema pass writes it.
+
+| Metadata | Emitted on | Licensing fact | Stamped by | Read by |
+|---|---|---|---|---|
+| `!tbaa` (flat leaf or struct path) | typed `load` / `store` | the `AccessBytes` verdict on the access (`AliasTag`); the struct layout | `hir_analyses::layout::access_bytes` for the verdict; codegen builds the struct node from the layout | `metadata/tbaa/` via `ProgramCodegen::load_with` / `store_with` |
+| `!range` (Bool, Char, length) | `typed_load` of a Bool or Char; the length load of a `T[]` header | the representation of the type; the non-negative header count | codegen, from the type representation | `metadata/range_md.rs::attach_for_hir_load`, `attach_int_range` |
+| `!nonnull` | a load of a statically non-null pointer | `HirFieldExpr.load_attrs.nonnull`, `HirLocal.load_nonnull` | sema, the nullability proof | `metadata/nonnull_md.rs` |
+| `!invariant.load` | a class-id load; the array length header | the header is write-once in the program | sema, `read::program::array_header_is_write_once` | `metadata/invariant_md.rs`, `mem/index/length.rs` |
+| `!invariant.group` | the hash-seed store and its loads | a single store in the prologue | codegen (`builtins/hash.rs`) | `metadata/invariant_md.rs` |
+| `!dereferenceable(N)` | a field-pointer load of a sized class | the class id; the ABI size | sema stamps the class; codegen reads `TargetData` | `metadata/dereferenceable_md.rs` |
+| `!align A` | a pointer-valued `typed_load` | `HirType::loaded_pointer_alignment` (`Shared` only) | sema, through the type classification | `metadata/align_md.rs` |
+| `!noundef` | a scalar `typed_load` | the init-at-decl invariant | codegen policy | `metadata/noundef_md.rs` |
+| `!prof` `branch_weights` | `br` / `switch` | `HirLoopMeta::trip_count`, `HirProgram::cold_if_arms`; codegen's runtime-guard sites | sema for `LoopContinuation` and `UserColdArm`; codegen for the rest | `metadata/branch_weights.rs` |
+| `!unpredictable` | the conditional `br` of an `if` | `HirProgram::unpredictable_branches` | `hir_analyses::loops::unpredictable_branch` | `metadata/unpredictable_md.rs`, via `stmt/if_stmt.rs::attach_hints` |
+| `!llvm.loop` (`distinct`) | the latch of a vectorised loop | the loop's `@vectorize` hint | sema, from the hint | `hir_codegen/loops/metadata.rs::attach_loop_metadata` |
+| fast-math flags | float `fadd` / `fsub` / `fmul` / `fdiv` / `frem`, lane arithmetic, float compares | `HirFunction.fp_mode`, from `@float` | sema, through the annotation engine | `intrinsics/fast_math.rs::flags_for`, then `Instruction::stamp_fast_math` |
+
 ## SSOT — metadata-kind names + the load probe
 
 The metadata-kind names handed to `context.get_kind_id(…)` and the TBAA
@@ -428,7 +448,7 @@ LLVM can hoist these loads out of loops.
 | `!nonnull` | `nonnull_md.rs` | loads of statically non-null pointers | sema-stamped field `HirFieldExpr.load_attrs.nonnull` (via `load_abi_attrs`), or `HirLocal.load_nonnull` for locals; never recomputed (CONV-001) |
 | `!dereferenceable(N)` | `dereferenceable_md.rs` | field-pointer loads to sized user classes | sema stamps the class id; codegen reads `TargetData::abi_size`, so `N` drifts only toward larger and cannot create UB |
 | `!noundef` | `noundef_md.rs` | scalar loads (int / float / ptr) via `typed_load`, gated by `is_scalar_load` | Axle enforces init-at-decl. Aggregate loads carry undef padding, so `!noundef` on them would be UB |
-| `!align` | `align_md.rs` | a pointer-valued `typed_load` whose kind proves an alignment | describes the loaded pointer's alignment. Only a `Shared` handle earns it (its payload follows a 16-byte header in a 16-aligned block). Every other pointer kind states none. The verdict is `HirType::loaded_pointer_alignment`, read and never re-derived (CONV-001). LLVM's verifier rejects `!align` on non-pointer loads |
+| `!align` | `align_md.rs` | a pointer-valued `typed_load` whose kind proves an alignment | describes the loaded pointer's alignment. Only a `Shared` handle earns it (the shared allocator places the payload in a block it aligns to the allocation alignment, which is what `ProvenAlign::Sixteen` states). Every other pointer kind states none. The verdict is `HirType::loaded_pointer_alignment`, read and never re-derived (CONV-001). LLVM's verifier rejects `!align` on non-pointer loads |
 
 ## `!prof` — branch weights
 

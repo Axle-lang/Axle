@@ -177,15 +177,15 @@ for ownership rules around throw paths.
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| `class C : Exception { }` | a throwable is declared with `exception` | E0001 |
-| `throw new X()` | `new` is redundant in throw position | E0001 (`throw_new_redundant`) |
-| `catch e : Object` | the catch type does not derive `Exception` | E0001 (`catch_non_throwable`) |
-| `A \| B` with a member outside `Exception` | a multi-catch member is not throwable | E0001 |
-| `read()?` | `?` does not propagate a failure | parse error (`ERR_POSTFIX_QUESTION_UNSUPPORTED`) |
-| `read()!` | postfix `!` is reserved, not built | parse error (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`) |
-| a throw or call that escapes its `!` set and is not caught | unwitnessed failure | E0005 |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| `class C : Exception { }` | a throwable is declared with `exception` | E0001 | `compile_fail/classes/class_extends_exception_forbidden.axle` |
+| `throw new X()` | `new` is redundant in throw position | E0001 (`throw_new_redundant`) | `compile_fail/exceptions/throw_new_rejected.axle` |
+| `catch e : Object` | the catch type does not derive `Exception` | E0001 (`catch_non_throwable`) | none |
+| `A \| B` with a member outside `Exception` | a multi-catch member is not throwable | E0001 | `compile_fail/exceptions/multi_catch_non_throwable.axle` |
+| `read()?` | `?` does not propagate a failure | parse error (`ERR_POSTFIX_QUESTION_UNSUPPORTED`) | `compile_fail/exceptions/question_in_a_statement.axle` |
+| `read()!` | postfix `!` is reserved, not built | parse error (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`) | none; unit test `postfix_bang_on_identifier_is_rejected_as_capture` in `crates/1-frontend/axle_parser/src/expressions/tests.rs` |
+| a throw or call that escapes its `!` set and is not caught | unwitnessed failure | E0005 | `compile_fail/exceptions/unhandled_checked_exception.axle`, `compile_fail/exceptions/finally_throws_unhandled.axle` |
 
 ## See also
 

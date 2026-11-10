@@ -85,11 +85,6 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     }
 }
 
-/// Apply any `is`-narrowing proof in scope to a binding read. Returns
-/// the narrowed type only when the proven class is a **strict subclass**
-/// of the declared one — never widening to a superclass nor crossing to
-/// an unrelated class — so a redundant `if (dog is Animal)` can't
-/// downgrade `dog`'s view to `Animal`.
 /// Nullable smart-cast: when `declared` is `T | null` and the flow has
 /// proved the binding non-null in the current scope (`if (v != null)`,
 /// or the else of `if (v == null) return`), read it as `T` — the base
@@ -138,6 +133,11 @@ fn nullable_smart_cast(
     ))
 }
 
+/// Apply any `is`-narrowing proof in scope to a binding read. Returns
+/// the narrowed type only when the proven class is a **strict subclass**
+/// of the declared one — never widening to a superclass nor crossing to
+/// an unrelated class — so a redundant `if (dog is Animal)` can't
+/// downgrade `dog`'s view to `Animal`.
 fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> HirType {
     let key = match kind {
         HirExprKind::Local(id) => TypeKey::Local(*id),

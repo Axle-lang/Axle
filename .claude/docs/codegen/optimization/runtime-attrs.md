@@ -26,6 +26,16 @@ declaration does not have is refused at the stamping site rather than at a
 module-wide `verify()` a hundred functions later. The three are therefore
 fallible; their callers propagate.
 
+```text
+CATALOG row (catalogue.rs, keyed by axle_common::abi::symbol::*)
+   |  RuntimeAttrSet::plan(symbol) -> FnAttrPlan          (plan.rs)
+   v
+apply / apply_if_readonly_query / apply_if_native_producer
+   |  apply_fn_plan screens the plan whole, then attaches it
+   v
+LLVM declaration attributes      +   writes_nothing(row) -> RuntimeCall arena sync
+```
+
 ## Why a separate catalogue
 
 Runtime fns (`axle_arena_alloc_slow`, `__axle_runtime_huge_alloc`, `axle_shared_alloc`, `axle_throw`, `axle_mutex_lock`, …) have **fixed, known** semantics. No need to infer via sema analyses — we hardcode the attribute set per symbol.
@@ -136,6 +146,18 @@ verdict read through `MemoryEffect::writes_nothing` — lifts both for a callee
 that can do neither: the exception poll, the string header reads, the pure
 `memory(none)` helpers. An uncatalogued symbol answers `false` and keeps the
 sync. The local load cache is still dropped around every runtime call.
+
+## Fact table
+
+Every row is a fact codegen states about a symbol it did not compile. The
+catalogue is the stamping source, so "stamped by" is the table itself.
+
+| Entry point | Attached to | Licensing fact | Read by |
+|---|---|---|---|
+| `apply` | every runtime symbol declared through `declare_named` (`declare_runtime`, `declare_shaped_fn`) | the symbol's `CATALOG` row, whose `memory` verdict is typed | `plan.rs` projection, then `apply_fn_plan` |
+| `apply_if_readonly_query` | a native `@link(symbol)` declaration whose row is `ReadOnly` | the row's `memory` verdict | `functions/declare.rs::apply_native_readonly_query` |
+| `apply_if_native_producer` | a native string producer whose row sets `native_producer` | the producer flag | the same declaration path |
+| `writes_nothing` | every runtime call | the row's `memory` verdict, through `MemoryEffect::writes_nothing` | `runtime/call_builder.rs`, which skips the arena sync |
 
 ## What lands per symbol
 

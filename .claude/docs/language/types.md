@@ -291,22 +291,22 @@ confined".
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| `let x : u8 = 300;` | a literal outside the slot's range | E0001 |
-| `let x : i8 = 100 + 100;` | a constant expression past its slot | E0001 |
-| `a + b` with `i32` and `u32` | signed and unsigned in one operation | E0037 |
-| `-x` on an unsigned value | unary minus on an unsigned type | E0038 |
-| `300 as i8` | a narrowing no value of the width can hold | E0001 |
-| `let n : i32 = 3.14;` | an implicit float to int conversion | E0001 |
-| `x / 0` with a literal zero | division by a literal zero | E0019 |
-| `narrowChecked<i8>(x)` where `x` is provably 300 | a trap that always fires | E0001 |
-| dereferencing a `ptr<T>` outside `unsafe` | a raw-pointer operation | E0707 |
-| `s.depth` on a tuple typed `(w: i32, h: i32)` | a name the type does not carry | E0016 |
-| `let (a, b) = t;` where `t` has three elements | the name list does not cover the tuple | E0755 |
-| `let (a, b) = 5;` | a non-tuple initialiser | E0754 |
-| `struct S { s : string }` as the `T` of `T \| null` | a value type that owns a resource | E0001 |
-| `let u : usize = 1;` | a name no table resolves | E0014 |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| `let x : u8 = 300;` | a literal outside the slot's range | E0001 | `compile_fail/types/unsigned_literal_out_of_range.axle` |
+| `let x : i8 = 100 + 100;` | a constant expression past its slot | E0001 | none located |
+| `a + b` with `i32` and `u32` | signed and unsigned in one operation | E0037 | `compile_fail/types/signed_unsigned_mix.axle` |
+| `-x` on an unsigned value | unary minus on an unsigned type | E0038 | `compile_fail/types/negate_unsigned.axle` |
+| `300 as i8` | a narrowing no value of the width can hold | E0001 | `compile_fail/types/narrowing_cast_literal_out_of_range.axle` |
+| `let n : i32 = 3.14;` | an implicit float to int conversion | E0001 | `compile_fail/types/float_to_int_no_cast.axle` |
+| `x / 0` with a literal zero | division by a literal zero | E0019 | `compile_fail/division_by_zero.axle` |
+| `narrowChecked<i8>(x)` where `x` is provably 300 | a trap that always fires | E0001 | `compile_fail/types/checked_narrow_always_traps.axle` |
+| dereferencing a `ptr<T>` outside `unsafe` | a raw-pointer operation | E0707 | `compile_fail/unsafe/deref_read_outside_unsafe.axle` |
+| `s.depth` on a tuple typed `(w: i32, h: i32)` | a name the type does not carry | E0016 | `compile_fail/tuples/label_not_declared.axle` |
+| `let (a, b) = t;` where `t` has three elements | the name list does not cover the tuple | E0755 | `compile_fail/tuples/destructure_arity_mismatch.axle` |
+| `let (a, b) = 5;` | a non-tuple initialiser | E0754 | `compile_fail/tuples/destructure_of_non_tuple.axle` |
+| `struct S { s : string }` as the `T` of `T \| null` | a value type that owns a resource | E0001 | `compile_fail/types/nullable_owning_struct.axle` |
+| `let u : usize = 1;` | a name no table resolves | E0014 | none located |
 
 ## See also
 

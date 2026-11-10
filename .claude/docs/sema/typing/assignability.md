@@ -2,6 +2,44 @@
 
 `crates/2-sema/axle_sema/src/assignability/` — rules for deciding whether `T` is assignable to `U`, and what coercion to apply.
 
+**What this page answers:** given a lowered value of type `from` reaching a slot
+of type `to` in a given `AssignContext`, is the flow legal, and what coercion must
+the lowering stamp so codegen sees a value of the slot's shape. **Why it is one
+decision:** every HIR builder call site (`let`, call argument, `return`, struct
+literal field, ternary, match arm) asks the same `is_assignable_checked`, and the
+context is the only axis that differs, so `return` and `==` do not drift apart.
+**How to read it:** the decision order below says which rule answers first; the
+coercion categories say what each accepted flow materialises; the numeric
+promotion section is the binary-operator twin of the same table.
+
+## Decision order
+
+`rules.rs::is_assignable_dyn` tries its rules in this order. The first rule that
+returns a verdict wins; a rule that answers "not mine" falls through.
+
+```text
+is_assignable_dyn(from, to, ctx)
+  1  from == to                                   -> true
+  2  either side HirType::Error                   -> true   (already diagnosed)
+  3  nullable_absorbs(from, to, ctx)              -> true   (else fall through)
+  4  unit_verdict(from, to, ctx)                  -> Some(v) returns v
+  5  numeric_assignable(from, to, ctx)            -> true   (else fall through)
+  6  User -> User                                 -> class_base(a, b)
+  7  TraitObject -> TraitObject / User            -> class_base / args
+  8  peels_pointers(ctx)?  no -> false
+        (ternary, match arm, element and comparison contexts stop here)
+  9  pointer_wrapper_compatible(from, to, ctx)    -> Some(v) returns v
+ 10  Future<A> -> Future<B>                       -> owning layer peeled, equal?
+ 11  array_compatible_for_init(from, to, ctx)     -> Some(v) returns v
+ 12  otherwise                                    -> false
+```
+
+Two consequences to keep in mind when reading a row below. Rule 8 is where the
+context enters: pointer peeling is a property of the three storage contexts
+(`VariableInit`, `CallArgument`, `Return`), not of every flow. Rule 5 is where the
+numeric policy enters: its signedness and float-to-int refusals run before the
+context arm, so no context can accept them.
+
 ## Coercion categories
 
 ### Identity
@@ -21,20 +59,20 @@ No implicit narrowing — `i64 → i32` requires explicit `as`.
 No implicit signedness change between two integer types, in any context.
 `u32 → i64` is refused even though it loses no value, and `u32 → i32` is
 refused because it changes what a value with the high bit set means.
-`numeric_assignable` (`rules.rs`) checks this before any context rule runs,
+`numeric_assignable` (`rules.rs`) checks this before its per-context arm runs,
 so the refusal is one line rather than a per-context exception.
 
 No implicit `float → int` — in **every** context (including the loose
 ones below). The rounding has to be named: `x as i32` truncates toward zero
 and saturates out of range, and `round()` / `floorToInt()` / `ceilToInt()`
 name the other three. The implicit path emits
-`implicit_float_to_int_forbidden` at the call / return / coercion boundary,
+`implicit_float_to_int_forbidden` (E0001) at the call / return / coercion boundary,
 so `g(3.9)` into an `i32` param and `return 3.9;` from an `i32` function are
 rejected. `numeric_assignable` (`rules.rs`) refuses the `(float, int)` pair
 before any context-specific rule runs.
 
-**An `int → float` widening is implicit when it is exact**
-(`rules.rs::int_fits_float_exactly`). The criterion is the significand: an
+**In `VariableInit`, an `int → float` widening is implicit when it is exact**
+(`rules.rs::int_fits_float_exactly`; the loose contexts below need no such test). The criterion is the significand: an
 `f32` holds 24 bits and an `f64` holds 53, so `i32 → f64` is implicit while
 `i32 → f32` and `i64 → f64` are not — the first drops bits the second would
 keep. Exactness is what earns the silence: nothing at the site can read a
@@ -97,6 +135,29 @@ asks the same question before wrapping.)
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. In a pointer-peeling context (`pointer_wrapper_compatible` in `rules.rs`), `HeapOwned<T>` and `HeapShared<T>` interchange with a bare `T` in either direction, and a pair of the same wrapper flows when its inners do. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
 - **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `new T[n]` buffer reaches a `T[]` parameter by identity — it *is* a `T[]`. What such a bridge would carry is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
 - `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. Being `VariableInit`-only, the rule also admits shapes it was not aimed at: a bare `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`, a different imprecision from the argument-position rule above.
+
+### Struct address (`read_through_address`)
+
+A struct method takes `self` as the address of its receiver's storage, typed
+`HeapOwned<User(S)>`. That address stands where the struct `S` is declared, and
+the lowering reads the struct through it at the slot boundary, so the callee
+receives the fields and not the pointer. A class is exempt: its value already
+is its object's address, so no read is inserted.
+
+| From | To | Context | Allowed | Materialised by |
+|---|---|---|---|---|
+| `HeapOwned<User(S)>`, `S` a struct | `User(S)` | `VariableInit`, `CallArgument`, `Return` | yes | `Deref` of the address, by `struct_value::read_through_address` |
+| `HeapOwned<User(S)>`, `S` a struct | `User(S)` | `TernaryBranch`, `MatchArm`, element, comparison | no (rule 8 stops the peel) | none, the flow is refused |
+| `HeapOwned<User(C)>`, `C` a class | `User(C)` | peeling contexts | yes | none: the object address is the class value |
+| `HeapOwned<User(S)>` | `User(T)`, `T ≠ S` | any | no | none |
+| the receiver of a method call (the `self` slot) | the struct | call | not read through | the slot index guard in `coerce_call_args` skips the receiver slots |
+
+The insertion happens at the four doors where a lowered value meets a declared
+slot, and nowhere else: `lower_into_slot` (`let`, store, `return`, struct-literal
+field), `coerce_call_args` (non-receiver arguments), `lower_enum_ctor` (payload
+fields) and `check_contract_args` (trait-contract arguments). Without the read, a
+call such as `self.dot(self)` would pass an address where the callee declares a
+struct, and nothing downstream reconciles the two.
 
 ### Arrays
 
@@ -220,6 +281,16 @@ operand whose lanes already match, an `i1` widened with `zext` not
 - [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T | null`
 - [`bounds-analysis.md`](bounds-analysis.md) — ranges for checks
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — ownership rules on heap variants
+
+## See also
+
+- [`type-narrowing.md`](type-narrowing.md) — the flow facts that let a downcast or a nullable read pass
+- [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T | null`, the one direction refused here
+- [`bounds-analysis.md`](bounds-analysis.md) — ranges for checks, and the narrowing-cast refusal that reads them
+- [`traits-and-generics.md`](traits-and-generics.md) — trait and generic instantiation, which decide the class-base walker used in rules 6 and 7
+- [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — ownership rules on heap variants
+- [`../checks/unsafe-gate.md`](../checks/unsafe-gate.md) — the `unsafe` gate and the array-cast rules that complement the cast section
+- [`../lowering/ast-to-hir-contract.md`](../lowering/ast-to-hir-contract.md) — the lowering guarantees the coercions above satisfy
 
 ## Limits / Uncabled
 

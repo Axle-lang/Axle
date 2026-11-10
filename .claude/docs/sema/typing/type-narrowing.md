@@ -1,6 +1,7 @@
 # Type narrowing — `is` smart-cast (flow-sensitive)
 
-An `is` test proves that a class binding holds a subclass. The proof narrows
+An `is` test proves that a class binding holds a subclass. The page answers what
+the test proves, in which lexical scope, and what ends the proof. The proof narrows
 the binding's type, for the lexical scope where the proof holds, so member
 calls resolve against the subclass. The mechanism lives in
 `hir_builder/narrowing/`: `type_propagate.rs` reads the condition and
@@ -61,6 +62,24 @@ Driven from `if` / loop conditions by `type_propagate.rs`:
   `x is T`. A bare `x is T` known *false* gives no positive type, so it
   narrows nothing.
 
+## What a proof does and when it ends
+
+| Test | Binding reads as | Holds until | Refused with |
+|---|---|---|---|
+| `x is Sub` (then-branch) | `Sub`, only when `Sub` is a strict subclass of the declared type | the frame pops, or `x` is reassigned | `x as Sub` without a covering `is`: E0001 (`downcast_without_is_proof`) |
+| `x is Trait` (then-branch) | a `dyn Trait` view, unless the declared type already satisfies `Trait` | the same | a trait cast without a covering `is`: E0001 |
+| `x !is T` (else-branch) | `T`, by double negation | the same | — |
+
+```
+  enclosing frame  { s : Shape }
+        │
+  if (s is Square) {          push TypeScope frame: s -> Square
+        s.area()              ──▶ resolves on Square (rvalue read)
+        s = other;            ──▶ invalidate_type_narrowing: proof removed
+  }                           pop frame
+        s.area()              ──▶ resolves on Shape again
+```
+
 ## Consumption
 
 The narrowing is consumed at the **rvalue read** in
@@ -104,7 +123,7 @@ for (i of 0..n) {
 - `x is TraitB` is a runtime membership test: is `x`'s concrete
   `__type_id` in the set of types that implement `TraitB`? Accepted for
   any trait-object or class scrutinee (the concrete type is a runtime
-  fact). `type_ops::type_check` lowers it to the same `HirTypeCheck`
+  fact). `expr::coerce::type_ops::type_check` lowers it to the same `HirTypeCheck`
   node as the class `is`; codegen reads the trait's implementer set (see the
   RTTI notes in [`../../codegen/pipeline/dispatch.md`](../../codegen/pipeline/dispatch.md)).
 - Inside `if (x is TraitB)` the binding reads as `dyn TraitB`

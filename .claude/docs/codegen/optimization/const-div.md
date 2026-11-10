@@ -239,6 +239,14 @@ the stand-alone, the compound and the vector form alike. The lane-wise guard of
 `ops/vector_div_guard.rs` is integer-only; it folds its per-lane mask to one
 `i1`.
 
+## Fact table
+
+| Lowering | Emitted on | Licensing fact | Stamped by | Read by |
+|---|---|---|---|---|
+| constant strength reduction | `/` `%` by an LLVM constant other than `0`, `±1` | the divisor is a compile-time constant (a codegen test on the operand; no sema stamp) | codegen | `ops/const_div.rs::const_int_div_strength_reduce` |
+| loop-invariant runtime magic | a signed `i64` `/` `%` in a loop, at `-O2` and `-O3` on a host target that is not Win64 | `DivGuard::uses_magic_multiply` on the node; the operands are not both proven `>= 0` | `hir_analyses::arithmetic::loop_invariant_divisor`, fused by `hir_analyses::shared::div_facts` | `ops/magic_div.rs::try_lower` |
+| guard elision | a signed or unsigned `/` `%` with a runtime guard | the stamped `DivGuard` proves the divisor `>= 1`; a `DivFacts` operand interval proves `>= 0` | `hir_analyses::arithmetic::{div_guard, positive_range}`, `hir_analyses::range` | `ops/div_guard.rs::plan` and `clauses_of` |
+
 ## Facts read off the HIR (CONV-001)
 
 | Fact | Source field | Producer |

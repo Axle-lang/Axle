@@ -1,5 +1,10 @@
 # Generics and bounds
 
+Sema instantiates every generic class and free function once per distinct
+concrete argument list, and checks each bound at that instantiation. This page
+covers the instantiation cache, the stdlib path, the bound paths, `when` blocks
+and the refusals. Dispatch through a bound is in [`dispatch.md`](dispatch.md).
+
 ## Full monomorphisation
 
 A generic class `Box<T>` is a **template**. Each distinct `Box<C>` use site
@@ -11,7 +16,15 @@ bodies. The instantiation cache is keyed on the **concrete argument tuple**
 the return type of a generic method is the substituted type, not a frozen
 placeholder. Template method bodies still carry `TypeParam`; they are never
 emitted — codegen skips them via the `is_template_body` flag
-(`hir_analyses::template_body`).
+(`hir_analyses::dispatch::template_body`).
+
+```
+  class Box<T>        template: bodies carry TypeParam, never emitted
+        │
+        ├── Box<i32>     key (Box, [i32])     BodySubstituter: T := i32    emitted
+        ├── Box<string>  key (Box, [string])  second cache entry            emitted
+        └── Box<i32>     key (Box, [i32])     cache hit: the same instance
+```
 
 ### A generic class naming another on its own parameter
 
@@ -77,9 +90,8 @@ concrete one (`OptionalCell<i32>` → `Optional<i32>`), as for a user class.
 ## Bounds `<T: A + B>`
 
 A type-parameter bound is verified **at instantiation**, not at the
-template. `stdlib_class/instantiate/bounds.rs::verify` calls the unified
-predicate (`axle_hir::program::query::queries`) which accepts the argument when it
-satisfies the trait by any of three paths:
+template. `stdlib_class/instantiate/bounds.rs::verify` checks each bound with
+`bounds::satisfies`, which accepts the argument by any of three paths:
 
 1. **`class_implements`** — the class declares the trait via `:`.
 2. **`trait_impl_targets`** — a primitive, `string`, `struct` or `enum`
@@ -97,10 +109,19 @@ satisfies the trait by any of three paths:
    class providing a real body for **every** contract method
    (`class_provides_all_trait_methods`).
 
-A bound the argument cannot satisfy is **E0601**. A bound's methods are
+| Path | Accepted when | Recorded as | Refused with |
+|---|---|---|---|
+| `class_implements` | the class names the trait in its `:` clause | the declared `traits` list | E0601 |
+| `trait_impl_targets` | the type is equipped by an `impl` block that answers every method | the block's arms | E0601 |
+| structural | the class has every contract method with a matching signature | a `(bound, class)` dispatch row, grafted when every method has a body | E0606 if it leans on a default, else E0601 |
+
+A bound the argument cannot satisfy is **E0601**. A structural class that omits a
+method the trait supplies only as a default is refused with **E0606**
+(`structural_default_reliance`): the default body is grafted only for a declared
+implementor. A bound's methods are
 **callable through the type parameter**: `self.v.mark()` where `v : T`
 resolves against the bound contract via
-`calls::trait_fallback::try_bound_param_method` and dispatches to the type
+`expr::dispatch::calls::traits::trait_fallback::try_bound_param_method` and dispatches to the type
 argument's method (`HirCallTarget::TraitMethod` — a class argument dispatches
 off its RTTI header). A direct call on a concrete primitive (`(42).double()`)
 dispatches through the impl-block arm, and a primitive flowing into a
@@ -108,7 +129,7 @@ trait-typed slot coerces via the box above. A **primitive**
 type-argument receiving a bound method *through* the parameter
 (`Caller<i32>.apply` calling `item.mark()`) also works: instantiation clones
 the body's `TraitMethod` target, and the post-pass
-`hir_passes::bound_dispatch` then retargets every value-receiver
+`hir_passes::dispatch::bound_dispatch` then retargets every value-receiver
 `TraitMethod` (primitive, `string`, `struct`, `enum`) to the static impl-block
 body (mirroring `try_impl_method`), since such a value carries no RTTI row to
 dispatch on. A struct's body takes `self` by pointer, so the pass wraps the
@@ -136,7 +157,7 @@ holds for the concrete argument (reusing the shared `bounds::satisfies`
 predicate) onto the instance's method table, and leaves out the rest (a call
 on a non-satisfying instantiation stays `E0015`). A bound's methods *are* callable
 through the type parameter (`item.mark()` where `item : T` →
-`calls::trait_fallback::try_bound_param_method` resolves it against the bound
+`expr::dispatch::calls::traits::trait_fallback::try_bound_param_method` resolves it against the bound
 contract and emits `HirCallTarget::TraitMethod`; a class argument dispatches
 off its RTTI header, a primitive argument through its coercion box).
 
@@ -156,6 +177,7 @@ parameter inferable from no argument is `E0603`.
 |---|---|---|
 | A generic trait carrying an `impl` block | refused with E0780: a generic bound does not bind its arguments yet | bound-argument binding, then `impl Type : Source<i32>` |
 | A class as an `impl` block target | refused with E0784: a class carries its own `: Trait` clause | an order-independent impl edge on the program |
+| A float key in a hashing collection, or a nullable `struct` / `enum` element in a carried-body collection | refused with E0790 (`float_key_in_hashing_collection`) and E0791 (`nullable_value_in_carried_collection`), at the instantiation that names it | the element rule of the collection |
 | Per-instance cleanup of a generic stdlib collection's owned elements | gated with E0604 for by-value owned class elements | the owned-collections design (see [`../../lowering/stdlib-generic-monomorphisation.md`](../../lowering/stdlib-generic-monomorphisation.md)) |
 | A library class that holds another generic class which in turn holds it back (`ArrayList<T>` and an iterator over it) | refused like any cycle between generic classes (next row) | completing an abstract instance after both classes are lowered |
 | A generic function called with a value typed `Wrapper<T>` inside `Box<T>` | refused by name (`generic_call_on_open_class_argument`) | rebinding the function's specialised copy per instantiation of the class, as `instantiate::free_fn` already re-cuts one for a bare `T` |

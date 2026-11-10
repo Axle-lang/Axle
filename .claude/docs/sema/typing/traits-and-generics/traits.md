@@ -1,5 +1,14 @@
 # Traits
 
+**What this page answers:** what a trait is at the HIR level, how a class, struct
+or enum is checked against a contract, how a header-less value is boxed into a
+trait-typed slot, and how a trait application carries its type arguments. **Why
+it is shaped this way:** a trait-typed call dispatches by the receiver's RTTI word
+through a per-`(trait, class)` row, so every pair must have a row, and every
+coercion that changes representation must build a box. **How to read it:** the
+contract and default-method rules come first; the value-to-trait coercion section
+is the representation decision; the generic-trait section covers the arguments.
+
 ## Traits are the capability contract
 
 A `trait` lowers to `HirTypeDef::Trait` — the one internal representation
@@ -145,6 +154,20 @@ service the contract:
 
 ## Value→trait coercion (box-on-coercion)
 
+The decision a trait-typed slot makes about an incoming value:
+
+```text
+value of type T flows into a trait-typed slot
+  T is a class (object header carries __type_id)  -> no box: the object pointer
+                                                     is the trait value (zero cost)
+  T is a primitive, struct or enum (no header)
+      boxable_shape(trait, T)?   no  -> no box is built for the pair
+      T a struct/enum?           yes -> classify: is_copy_safe_value?
+                                        no  -> no box (the copy would own a resource)
+                                        yes -> try_box_coercion: HeapAlloc<box>,
+                                               unbox shim per contract method
+```
+
 A header-less value that *satisfies* a trait also **coerces into a trait-typed
 slot**. This covers a **primitive** and a **value type** — a `struct` / `enum`,
 both stored inline with no `__type_id` header — equipped by an impl block, or a
@@ -232,9 +255,9 @@ owned-trait representation (the box owning and freeing its field exactly once).
 The parser stores the supertype list and leaves `base_class = None` as the
 marker; sema (`type_def/class_inherit.rs` `lower_class_inheritance`) classifies each
 resolved supertype as **base class** vs **trait** using the
-`name → DeclarationKind` registry populated in pass 1 (`preregister_ids`) —
-*not* the `HirTypeDef`, which may still be the pre-pass `Struct` placeholder
-at that point. More than one base class is **E0033**. The `:` clause is the
+`class_type_ids` set stamped in pass 1 (`preregister_ids`), read through
+`ClassEdges::resolve` — *not* the `HirTypeDef`, which may still be the pre-pass
+`Struct` placeholder at that point. More than one base class is **E0033**. The `:` clause is the
 only supertype syntax; there is no separate base-class or trait keyword.
 
 A trait may itself name **super-traits** (`trait Reader : Closeable`), and
@@ -283,7 +306,7 @@ A `struct` or `enum` clause takes bare names, so type arguments on one are a par
 
 **The application carries the arguments.** `fn drain(s : Source<i32>)` writes the trait applied, and that is a type: `HirType::TraitObject { trait_id, args }`, built by the resolver (`ResolveCtx::trait_application`) wherever the name appears — a parameter, a field, a local, a return, an argument, and nested inside another type (`Source<i32>[]`, `Source<i32> | null`), because the resolver is the one place every position goes through.
 
-- A **bare** reference writes no arguments and stays `HirType::User(trait_id)`: the contract it names is the trait's own, and its `TypeParam` slots have nothing to bind them.
+- A **bare** reference writes no arguments and stays `HirType::User(trait_id)`: the contract it names is the trait's own, and its `TypeParam` slots have nothing to bind them. `ResolveCtx::trait_application` builds the applied form; the one-door compatibility test for a class value is `HirProgram::serves_trait_application`.
 - A trait is **not monomorphised** the way a class is. `Box<i32>` is a second `HirTypeDef` with its own `TypeId`, which is where its arguments live; a trait application has no such second id — one declaration carries the dispatch rows, the conformance edges and the RTTI path — so the arguments ride on the type instead.
 - A call through the value binds the contract with them (`HirTraitMethod::with_type_params_bound`): `Source<i32>`'s `pull(self) : T` is an `i32` at that site, and `push(self, v : T)` takes one. Only a slot that *is* a type parameter is rewritten; one nested in another type (`Wrapper<T>`) is that type's own argument list, which no edge records — see the Limits table below.
 - A method reached through `extends` is written over the **declaring** trait's parameters, and a supertrait edge records no arguments, so its slots stay unbound.

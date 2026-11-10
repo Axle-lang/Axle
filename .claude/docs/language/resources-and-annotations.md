@@ -90,16 +90,18 @@ looked-up value, typically. Anything else is left exactly as written.
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| a `Closeable` local with no visible `close()` and not returned | the resource leaks at scope exit | E0511 (`closeable_not_closed`) |
-| `@upsert("…")` with a word the language does not have | the fusion was asked for and cannot be read | E0001 (`malformed_upsert_role`) |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| a `Closeable` local with no visible `close()` and not returned | the resource leaks at scope exit | E0511 (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
+| `@upsert("…")` with a word the language does not have | the fusion was asked for and cannot be read | E0001 (`malformed_upsert_role`) | none; the five words are `UpsertRole::from_word` in `crates/0-base/axle_hir/src/program/model/binding.rs` |
+
+`std::collections::HashMap` declares all five roles (`crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle`), which is what makes the `getOrDefault` / `put` idiom fuse in user code.
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A `close()` on one branch of an `if` clears the local on the other path too | Not modelled: the E0511 check is structural and does not follow branches. | The branch lattice of `ownership/flow/`, read by `ownership/closeable_check.rs`. |
-| A `Closeable` stored in a struct field or a global | Not tracked: only locals are. | `ownership/closeable_check.rs`, extended to field and global places. |
-| A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `ownership/closeable_check.rs`, reading the catch temporary's obligation from `expr/ctrl/catch_expr.rs`. |
-| An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |
+| A `close()` on one branch of an `if` clears the local on the other path too | Not modelled: the E0511 check is structural and does not follow branches. | The branch lattice of `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`, read by `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`. |
+| A `Closeable` stored in a struct field or a global | Not tracked: only locals are. | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`, extended to field and global places. |
+| A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`, reading the catch temporary's obligation from `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/catch_expr.rs`. |
+| An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |

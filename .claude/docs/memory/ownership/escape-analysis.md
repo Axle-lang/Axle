@@ -41,10 +41,10 @@ every HeapAlloc(node_id), by default
    enum payload, collection, ShareOwned, try-resources, conditional
    branch, spawn, container-read-then-escape, reassign-then-escape)
         │
-   HashSet<HirNodeId> of escaped allocs
+   the escaped set, written as the AllocEscape stamp (escape/stamp.rs)
         ▼
-2. StackPromoter  (HirVisitMut)
-   node_id ∉ escaped set?  ── yes ──▶ HeapAlloc → StackAlloc (payload verbatim)
+2. StackPromoter  (HirVisitMut, reads the stamp only)
+   stamp == Confined?  ── yes ──▶ HeapAlloc → StackAlloc (payload verbatim)
         │ no
         ▼
    stays HeapAlloc
@@ -122,7 +122,8 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   `OriginMap` (`escape/origin.rs`) records, at each `VariableDecl`, the
   alloc `HirNodeId` a binding's init ultimately points at — peeling a
   `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf`
-  chain back to the alloc node (`OriginMap::resolve`). A `Closure` init is
+  chain, or the tail of a value-position `Block`, back to the alloc node
+  (`OriginMap::resolve`). A `Closure` init is
   itself an origin (its heap environment escapes exactly like a `HeapAlloc`,
   so `let f = <closure>; return f` reaches the closure node through the
   binding). It records that origin only at the `VariableDecl` (`let q = p`),
@@ -176,12 +177,15 @@ binding or stores it into a field, an array element or through a pointer.
 Withdraw it and a callee could hold a referent the caller's frame has already
 promoted and reused.
 
-Collects a `HashSet<HirNodeId>` of escaped allocs.
+The collector's set does not outlive the stamping: `stamp_escapes` turns each
+member into `AllocEscape::Escapes` and every other allocation into `Confined`. A
+set keyed on node ids would not survive the inlining that renumbers nodes, which
+is why the verdict is carried on the node.
 
 ### 2. `StackPromoter`
 
-Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the
-escaped set, rewrites in place to `HirExprKind::StackAlloc(...)`. The
+Mutates the HIR. For each `HirExprKind::HeapAlloc` whose `AllocEscape` stamp is
+`Confined`, rewrites in place to `HirExprKind::StackAlloc(...)`. The
 `HirAllocation` payload is preserved verbatim — codegen dispatches on the
 variant, not the type.
 
@@ -224,7 +228,7 @@ HeapAlloc(node_id, ty), not already frame-escaped by the fixpoint below
    ty is a stdlib handle class?               ── yes ──▶ stay HeapAlloc
         │ no                                             (value is an i64
         ▼                                                 registry handle,
-   Finalization::of(ty):                                  not a real struct)
+   finalization_of(teardown, ty):                         not a real struct)
      Trivial            → finalizer = None
      FieldRelease /      → teardown.get(ty).dtor:
      UserEffecting          Some(f) → finalizer = Some(f)
@@ -467,9 +471,9 @@ move made the owner (`HirLocal::binder_owns_payload`) names its own. Every
 reader of the exit set expands it through that relation, so a returned
 read-only binder, or anything bound from one, brings the scrutinee back.
 
-Kept for being scrutinised, an enum whose matched payload had been moved out
-was never released at that exit, and the payloads of its other variants leaked
-with it (`memory/returned_match_releases_the_unmatched_payload.axle`).
+An enum whose matched payload was moved out is released at that exit with the
+payloads of its other variants
+(`tests/samples/compile_pass/memory/returned_match_releases_the_unmatched_payload.axle`).
 
 ## What a call's result may be made of
 
@@ -570,7 +574,8 @@ The corpus covers the withholding from both sides:
 and
 `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle`
 (an element of a container, reached through the receiver and through an
-argument — the exit that pruned it on the argument's convention).
+argument). The rule is stated where it is applied, in
+`ExitEscapeCollector::result_may_name_an_operand`.
 
 ### A dependence fact reaches a fresh result, never a projection
 

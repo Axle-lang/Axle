@@ -75,11 +75,11 @@ tests in `flow/state.rs` pin both properties.
 | E0506 | A `drop` that covers some paths only — `if (c) { drop a; }` — reported where `a` leaves its scope or the function returns, and on any read of it. The release a `drop` withdraws is withdrawn on every path, so the path that did not drop would release nothing. An early `return` placed before the `drop`, and a `drop` inside an arm that itself returns, are not seen |
 | E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, or of the alias/field pair after `drop` through the other spelling |
 
-**Reserved in the same range, never minted**: E0503 and E0507. E0507 is held for an unreachable `free`, a rule that needs a reachability analysis this walk does not perform. E0503 carries no rule. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
+**Reserved in the same range, never minted**: E0503, E0507 and E0508. The slots are held because the refcount nodes they would count are inserted after this walk, so the walk cannot see them. The authoritative source is `axle_sema::error::code::ErrorCode` (`crates/2-sema/axle_sema/src/error/code.rs`, mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
 ## `defer` semantics
 
-`defer { stmt }` pushes a clone onto the tracker's `deferred_frames` stack (LIFO per scope).
+`defer { stmt }` registers the statement on the tracker's `deferred_frames` stack, one frame per block, drained LIFO when the block is left.
 
 **Execution model**: the defer body does **not** run at registration — it runs at scope exit. The walker drains the frame LIFO and walks each body on the post-scope state. A `defer { consume(x); }` after a path that consumed `x` surfaces **E0501** (double-consume).
 
@@ -169,7 +169,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| E0507 unreachable `free` | Reserved, never minted. | A reachability analysis feeding the walker. |
+| E0503, E0507, E0508 | Reserved, never minted. | A walk that counts `RefcountInc` / `RefcountDec` nodes, which exist only after this walk. |
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
 | Loop fixpoint cap | A loop cycle that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a cycle needs it, with a sample that proves the need. |
 | Exception classes vs `catch` clauses | A nested `try` with clauses is taken to answer everything its protected block raises, so a class it does not cover is not forwarded to the enclosing handler. | Match each raising site's class against the clauses, once the walk reads the same throws sets `may_throw` does. |

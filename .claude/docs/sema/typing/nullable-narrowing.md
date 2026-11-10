@@ -5,6 +5,12 @@ null. The narrowing lives in `hir_builder/narrowing/`: `null_propagate.rs`
 reads the condition and `null_scope.rs` holds the frame stack. It is the
 null-side twin of [`type-narrowing.md`](type-narrowing.md).
 
+The page answers two questions: which conditions prove a binding non-null, and
+what ends that proof. The proof is lexical. A guard frame opens with the
+condition, and everything it proved is gone when the frame pops or when the
+binding is reassigned a possibly-null value (see
+[What ends a narrowing](#what-ends-a-narrowing)).
+
 ## The need
 
 ```axle
@@ -37,7 +43,9 @@ binding is non-null iff *any* frame on the stack contains its key
 (`is_non_null`), so an outer-frame narrowing stays visible inside a
 pushed inner frame.
 
-Push on `if` / `while` / `match`-arm body entry, pop on exit — popping a
+A guard frame is pushed by an `if`, `while` or C-style `for` condition and by the
+right operand of `&&` / `||`; every block also opens a frame through `with_scope`,
+which holds no narrowing until a guard writes into it. Popping a
 frame discards every narrowing it established, so a fact proven in a
 then-branch never leaks into siblings or the enclosing scope.
 
@@ -98,7 +106,7 @@ Driven from `if` conditions by `null_propagate.rs`:
 The right operand of `&&` (and of `||`, under the negated left operand) is
 lowered inside the same guard frame (`expr/binary/dispatch.rs`), so
 `x != null && x.field == 0` reads `x` as `T` in its right side. `while`
-bodies get the guard frame too (`stmt/loops.rs`).
+and C-style `for` bodies get the guard frame too (`stmt/loops.rs`).
 
 `?? default` and `x?.field` produce a `T` result value at the
 expression level but do not register a `NullScope` narrowing for `x`.
@@ -145,11 +153,14 @@ Limit: a user wrapper (`fn die(m) { panicMsg(m); }`) is not inferred — its bod
 is not known while its callers are lowered, and Axle has no `Never` type or
 annotation to declare it.
 
-## De-narrowing
+## What ends a narrowing
 
-The only de-narrowing is frame pop on scope exit: there is no special handling
-for re-assignment or an aliasing call, because the narrowing is purely
-lexical-frame-scoped.
+| Ends | Effect | Where |
+|---|---|---|
+| Frame pop | every proof the frame established is dropped | `NullScope` pop |
+| Reassignment to a possibly-null value (a `T \| null` value or the `null` literal) | the proof is cleared in every live frame, so a later read is refused again | `expr/assignment/narrowing.rs` (`invalidate_null_narrowing`) |
+| Reassignment to a provably non-null value | the proof stands | same function |
+| A call, including one that aliases the binding | no effect: the narrowing is not tracked across calls | — |
 
 ## Limits
 
@@ -188,7 +199,7 @@ store is well-formed IR.
 
 [`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
 
-## Limits
+## `?.` over every receiver kind
 
 - `?.` reaches a **method** and a **field** on every receiver and field kind
   alike. Over a value payload the result is the tagged `{ i1, T }` pair, built

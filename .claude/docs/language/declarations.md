@@ -78,14 +78,14 @@ task table and reactor.
 **What the body refuses.** Each gate is scoped to an `async fn` body — the same
 shapes are legal in an ordinary function:
 
-| Code | Refuses |
-|---|---|
-| E0721 | `await` inside a loop |
-| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` — a bare `try`/`catch` around an `await` is allowed (the NodeJS model). A `try (r : T = …)` resource's close is a `defer`, so the rule reaches it through the `defer` spelling, not the `try` — except when the form carries its own `finally`, which is a `try`-with-`finally` and refused as one |
-| E0723 | `async fn main` |
-| E0725 | an arena allocation |
-| E0726 | a body with no suspension point |
-| E0767 | anything that parks the task driving the machine: a `synchronized` block, or a call reaching a function that waits |
+| Code | Refuses | Sample (under `tests/samples/compile_fail/concurrency/`) |
+|---|---|---|
+| E0721 | `await` inside a loop | `async_await_in_loop.axle` |
+| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` — a bare `try`/`catch` around an `await` is allowed (the NodeJS model). A `try (r : T = …)` resource's close is a `defer`, so the rule reaches it through the `defer` spelling, not the `try` — except when the form carries its own `finally`, which is a `try`-with-`finally` and refused as one | `async_await_in_try_finally.axle` |
+| E0723 | `async fn main` | `async_main.axle` |
+| E0725 | an arena allocation (no sample; unit test `test_async_check_arena_alloc_in_async_emits_e0725`) | none |
+| E0726 | a body with no suspension point | `async_no_suspension.axle` |
+| E0767 | anything that parks the task driving the machine: a `synchronized` block, or a call reaching a function that waits | `async_fn_enters_synchronized_is_e0767.axle` |
 
 E0724 (`spawn` of an `async fn`) is retired and never emitted: `spawn` of an
 `async fn` drives the coroutine on the spawned task, and an `async fn` may
@@ -204,7 +204,7 @@ binding is a `let`, and being immutable is what a `let` already is.
 The initialiser must be a compile-time constant: a literal, an operator over
 constants (arithmetic, bitwise, shifts, comparisons, `&&` / `||`, `-` / `!` /
 `~`), or the name of another constant. Pass 1 folds it
-(`passes/global_const_eval.rs`, literals in `global_const_literals.rs`,
+(`crates/2-sema/axle_sema/src/hir_builder/passes/global_const_eval.rs`, literals in `global_const_literals.rs`,
 operators in `global_const_fold.rs` and `global_const_operands.rs`, names in
 `global_constants.rs`), so a name resolves to a constant declared **above or
 below** — a forward read folds the other constant on demand and registration
@@ -309,6 +309,22 @@ one, which is the failure the feature exists to prevent.
 |---|---|---|
 | `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. There is no fd the reactor can watch for a regular file. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
 | Default values on parameters (`p : T = v`) | Not implemented: `Parameter` carries a name, a type, an ownership kind, a span and a `noalias` flag, and the parser reads no `=`. The stdlib uses name families (`appendI32`, `appendI64`) instead. | `Parameter` in `crates/0-base/axle_ast/src/declaration/function.rs`, with the constant-only rule of E0760 reused for the default. |
-| Reordering arguments by label (`f(b: 1, a: 2)`) | Refused with E0745: a label names a position and does not move the value. The open question is evaluation order. | `expr/dispatch/calls/args/named_args.rs`, by binding each argument to a temporary in source order before the call. |
-| Assignment to a class `static` field | A static field is read through `::` as a class-scoped constant. Whether a write has any form is **Unverified**: no search reached the write path. | The lvalue path in `expr/access_grp/lvalue.rs`, beside `enforce_field_writable`. |
+| Reordering arguments by label (`f(b: 1, a: 2)`) | Refused with E0745: a label names a position and does not move the value. The open question is evaluation order. | `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/args/named_args.rs`, by binding each argument to a temporary in source order before the call. |
+| Assignment to a class `static` field | A static field is read through `::` as a class-scoped constant. Whether a write has any form is **Unverified**: no search reached the write path. | The lvalue path in `crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/lvalue.rs`, beside `enforce_field_writable`. |
+
+## Diagnostics at a glance
+
+| Form | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|
+| assignment to an immutable `let` binding | E0004 | `compile_fail/functions/const_reassignment.axle` |
+| the try-with-resources binding is written | E0004 | `compile_fail/exceptions/try_resource_binding_is_immutable.axle` |
+| a top-level initialiser that is not a constant | E0720 | `compile_fail/globals/non_const_initializer.axle` |
+| a top-level constant that reads a file-scope `let mut` or forms a cycle | E0720 | `compile_fail/globals/const_mutable_global.axle`, `compile_fail/globals/const_cycle.axle` |
+| an integer constant divided by zero | E0019 | `compile_fail/globals/const_division_by_zero.axle` |
+| a non-`pub` global read from another crate | E0028 | none; held by the unit test `test_workspace_cross_crate_private_global_import_is_rejected` in `crates/2-sema/axle_sema/src/tests/workspace.rs` |
+| a `const` written inside a body | parse error `ERR_CONST_LOCAL_IS_LET` | none |
+| a label that names no parameter, or a label out of position | E0745 | `compile_fail/functions/named_argument_out_of_order.axle` |
+| `@inline(always)` with `@heat(cold)` | E0001 | `compile_fail/functions/inline_always_declared_cold.axle` |
+| `Async::all` on a value that is not `Future<T>[]` | E0738 | `compile_fail/concurrency/async_all_not_array.axle` |
+| `Async::all` with the wrong number of arguments | E0739 | none |
 

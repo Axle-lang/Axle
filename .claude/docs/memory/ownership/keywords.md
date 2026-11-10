@@ -2,8 +2,9 @@
 
 **What.** A function parameter may carry one of two prefix keywords, `mut` or
 `own`. With no keyword, the parameter is a borrow that is read-only by
-contract: enforced for the receiver, not yet for an ordinary parameter. The keyword
-records the contract the caller and callee agree on. For a class, an exception or
+contract: enforced for the receiver and for a struct parameter (**E0283**). A class or
+an array parameter is an address, so a write through it reaches the caller and is not
+checked. The keyword records the contract the caller and callee agree on. For a class, an exception or
 a trait it does not change the runtime representation.
 
 **Why.** Three contracts cover read, mutate and consume. For a class they all
@@ -24,7 +25,7 @@ distinct, so it is a type (see the last section).
 | Form | Semantics | Compile-time enforcement |
 |---|---|---|
 | `x : T` (no keyword) | Borrow, read-only by contract. The caller keeps ownership. | For a **struct** parameter, a field write through it or a call to a `mut self` / `own self` method on it is **E0283** (the write would land in a private copy); the receiver follows the same rule (below). For a class or an array the write reaches the caller's object and is not checked. Reassigning the parameter as a whole is not a write through it. |
-| `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body, a hand-over to another by-address parameter counting as a mutation (`hir_checks/ownership/mutate.rs`). |
+| `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body, a hand-over to another by-address parameter, or a lend to a callee that takes it `mut`, counting as a mutation (`hir_checks/ownership/mutate.rs`). |
 | `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0506**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
 For a class, an exception or a trait the three forms share one runtime
@@ -82,7 +83,7 @@ class Counter {
 - Passing a borrow of a caller's local into `spawn` (`spawn f(&local)`) is
   rejected with **E0509**. The task can outlive the caller's frame.
 - A lambda cannot yet capture an owning or non-scalar value by value: **E0731**,
-  an unsupported-feature refusal. Only by-value scalars are captured today.
+  an unsupported-feature refusal. Only by-value scalars and `Shared<T>` handles are captured today.
 - **E0280** was the counter-based check that predates the flow walker. It is
   retired and its slot is not reused. **E0501** covers the same family with
   branch awareness.

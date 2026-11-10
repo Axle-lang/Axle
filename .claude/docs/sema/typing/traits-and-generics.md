@@ -6,6 +6,19 @@ contract holds throughout: **sema decides, codegen transcribes** — none of
 these constructs reaches codegen as a distinct shape; each is resolved to
 an already-handled HIR form by an `axle_sema` pass.
 
+## How to read this folder
+
+Each construct is decided once by a sema pass, which stamps an ordinary HIR form.
+Codegen reads that form and does not decide the shape again. The master summary
+names the pass for each row.
+
+```
+  source construct ──▶ sema pass stamps the HIR form ──▶ codegen reads the form
+  generic class        instantiate: one clone per arg list      plain definition
+  trait-typed call     bound_dispatch / trait_dispatch rows     direct call or table
+  match type           fold_concrete / match_type_fold          no node survives
+```
+
 ## Pages
 
 | Page | Covers |
