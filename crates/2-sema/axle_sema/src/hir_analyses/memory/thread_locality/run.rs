@@ -18,7 +18,7 @@ use super::stamp;
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
 
-    let mut seeds = EscapeSeeds::default();
+    let mut seeds = EscapeSeeds::for_program(program);
     seed::seed_spawn_sites(program, &ownership, &mut seeds);
     seed::seed_native_functions(program, &mut seeds);
     seed::close_over_field_graph(program, &mut seeds);

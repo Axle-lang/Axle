@@ -376,7 +376,7 @@ src/
       tuple.rs                                55
       types.rs                               434
       unsupported.rs                         163
-  hir_analyses/                            41688  (285 fichiers)
+  hir_analyses/                            41782  (285 fichiers)
     mod.rs                                   143
     schedule.rs                              386
     schedule_bounds.rs                       108
@@ -647,7 +647,7 @@ src/
           tests.rs                           320  [test]
       short_trip/                              0  (1 fichiers)
         tests.rs                             421  [test]
-    memory/                                 5945  (40 fichiers)
+    memory/                                 6039  (40 fichiers)
       address_taken.rs                       201
       array_count_check_downgrade.rs          90
       ctor_init.rs                           201
@@ -687,12 +687,12 @@ src/
         origin.rs                            236
         run.rs                                41
         tests.rs                             690  [test]
-      thread_locality/                       899  (6 fichiers)
-        cause.rs                              81
+      thread_locality/                       993  (6 fichiers)
+        cause.rs                              88
         field_types.rs                       167
-        mod.rs                                51
+        mod.rs                                54
         run.rs                                42
-        seed.rs                              279
+        seed.rs                              363
         stamp.rs                             279
     shared/                                 2884  (17 fichiers)
       call_graph.rs                           70

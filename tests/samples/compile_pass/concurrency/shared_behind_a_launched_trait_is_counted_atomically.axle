@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// A pool takes its work as a trait, the way a job system does: the launch sees
+// `Job` and nothing else. The class behind it holds a `Shared<Table>` that the
+// launching thread holds too, and both retain and release it in a loop. `Table`
+// is named by no type that crosses the launch, yet two threads count it, so its
+// count must be atomic. A plain count loses an update now and then and frees the
+// table under its users; the emitted IR is what says which one was compiled
+// (`thread_local_shared_rc`), since a lost update rarely shows in one run.
+use std::concurrent::{CountDownLatch, Thread};
+use std::lang::{IllegalStateException, InterruptedException};
+
+const TURNS : i32 = 200000;
+const VALUE : i32 = 7;
+
+class Table {
+    pub value : i32 = VALUE;
+}
+
+trait Job {
+    fn spin(mut self) : void;
+}
+
+class Gate {
+    pub done : CountDownLatch;
+
+    constructor() {
+        self.done = new CountDownLatch(1);
+    }
+}
+
+class Work : Job {
+    pub table : Shared<Table>;
+    pub spare : Shared<Table>;
+    pub held : Shared<Table>;
+    pub sum : i64 = 0;
+
+    constructor(table : Shared<Table>) {
+        self.table = table;
+        self.spare = share new Table();
+        self.held = self.spare;
+    }
+
+    // Each turn retains and releases `table` once.
+    pub fn spin(mut self) : void {
+        for (turn of 0..TURNS) {
+            self.held = self.table;
+            self.sum = self.sum + (self.held.value as i64);
+            self.held = self.spare;
+        }
+    }
+}
+
+fn worker(gate : Gate, job : Job) : void {
+    job.spin();
+    gate.done.countDown();
+}
+
+class Pool {
+    gate : Gate;
+
+    constructor(job : Job) {
+        self.gate = new Gate();
+        try {
+            Thread::run(worker, self.gate, job);
+        } catch e : IllegalStateException {
+        }
+    }
+
+    pub fn wait(self) : void {
+        try {
+            self.gate.done.waitFor();
+        } catch e : InterruptedException {
+        }
+    }
+}
+
+fn main() : i32 {
+    let table : Shared<Table> = share new Table();
+    let launched : Work = new Work(table);
+    let mut local : Work = new Work(table);
+    let pool : Pool = new Pool(launched);
+    local.spin();
+    pool.wait();
+    let expected : i64 = (TURNS as i64) * (VALUE as i64);
+    if (launched.sum != expected) { return 1; }
+    if (local.sum != expected) { return 2; }
+    return 0;
+}

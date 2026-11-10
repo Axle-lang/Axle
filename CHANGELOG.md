@@ -78,6 +78,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `Shared<T>` held by an object passed to a thread as a trait is counted atomically.** When
+  a thread was launched with an argument typed by a trait (`Thread::run(worker, gate, job)` with
+  `job : Job`), a `Shared<T>` held by the class behind the trait kept the non-atomic reference
+  count as long as `T` appeared in no type crossing the launch. Both threads then updated the
+  count without synchronisation, an update was lost now and then, and the object was freed while
+  in use (`shared refcount: strong count underflow`, or a crash). The same held for an argument
+  typed by a base class whose subclass held the handle. Such classes now keep the atomic count.
 - **A local declared between two nested `try` blocks is released when an exception leaves
   the inner one.** With `try { let buf = new i32[n]; try { fails(); } finally { … } } …`,
   an exception crossing the inner `finally` left `buf` allocated on every such path, whether

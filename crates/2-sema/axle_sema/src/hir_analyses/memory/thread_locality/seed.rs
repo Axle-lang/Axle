@@ -3,6 +3,15 @@
 //! closure that propagates a seed through owned/shared fields. See
 //! [`super`] for the algorithm overview.
 //!
+//! A type annotation names what a value is **declared** as, and the object
+//! behind it may be more: a value typed by a trait is an instance of some
+//! class implementing it, a value typed by a class may be an instance of a
+//! subclass. Those concrete classes carry fields the declared type does not
+//! have, so every class that escapes brings with it every class an instance
+//! declared as it may be ([`DynamicTypes`]) — at the seeds and along the field
+//! graph alike. Reading the declared type alone leaves a `Shared<T>` held by an
+//! implementer on the plain count while two threads use it.
+//!
 //! Every class that enters the set arrives with the first [`EscapeCause`] that
 //! put it there. Seeds and the closure only ever *add* to the set; the cause is
 //! bookkeeping beside it and no step reads it back to decide.
@@ -11,22 +20,73 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, SpawnRuntime, TypeId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, SpawnRuntime,
+    TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use axle_sema_kernel::dataflow;
+use axle_sema_kernel::ownership::Reach;
 
 use super::cause::EscapeCause;
 use crate::hir_analyses::thread_locality::{
     collect_nested_class_ids, collect_shared_weak_class_ids, type_fields,
 };
 
+/// `declared type → the concrete types an instance declared as it may be`.
+///
+/// Three edges, each read off a declaration: a class under each class of its
+/// `base` chain, a type under each trait it lists, and a trait under each trait
+/// it extends. The dispatch rows add the implementers a declaration does not
+/// list itself — the box a value type is wrapped in to stand behind a trait.
+#[derive(Default)]
+pub(super) struct DynamicTypes {
+    instances: Reach<TypeId>,
+}
+
+impl DynamicTypes {
+    /// The relation for every type `program` declares.
+    pub(super) fn of(program: &HirProgram) -> Self {
+        let mut instances = Reach::new();
+        for (id, def) in &program.types {
+            for base in program.base_chain(*id) {
+                instances.record(base, [*id]);
+            }
+            for declared in declared_above(def) {
+                instances.record(*declared, [*id]);
+            }
+        }
+        for (iface, implementer) in program.trait_dispatch_rows.keys() {
+            instances.record(*iface, [*implementer]);
+        }
+        Self { instances }
+    }
+
+    /// `declared`, then every concrete type an instance declared as it may be.
+    fn of_declared(&self, declared: TypeId) -> HashSet<TypeId> {
+        self.instances.closure_of([declared])
+    }
+}
+
+/// The traits `def` lists: the ones a type implements, or the ones a trait
+/// extends. A value of `def` may stand wherever one of them is declared.
+fn declared_above(def: &HirTypeDef) -> &[TypeId] {
+    match def {
+        HirTypeDef::Class { traits, .. } | HirTypeDef::Exception { traits, .. } => traits,
+        HirTypeDef::Struct { implements, .. } | HirTypeDef::Enum { implements, .. } => implements,
+        HirTypeDef::Trait { extends, .. } => extends,
+        HirTypeDef::Alias { .. } => &[],
+    }
+}
+
 /// The working state of the seeding: the classes that escape, the classes the
 /// field-graph closure has reached, the classes still to explore, and why each
 /// escaping class is escaping.
 #[derive(Default)]
 pub(super) struct EscapeSeeds {
+    /// What an instance declared as each type may be.
+    dynamic: DynamicTypes,
     /// Every class that can reach another thread. Grows only.
     pub(super) escaping: HashSet<TypeId>,
     /// Every class already queued for the field-graph closure.
@@ -38,15 +98,30 @@ pub(super) struct EscapeSeeds {
 }
 
 impl EscapeSeeds {
-    /// Record `id` as escaping and, if newly discovered, queue it for the
+    /// The seeds of `program`, empty, knowing what each declared type may be.
+    pub(super) fn for_program(program: &HirProgram) -> Self {
+        Self {
+            dynamic: DynamicTypes::of(program),
+            ..Self::default()
+        }
+    }
+
+    /// Record `declared` as escaping, with every concrete class an instance
+    /// declared as it may be, and queue each newly discovered one for the
     /// field-graph closure. The single mutator every seed / closure step
     /// funnels through, so "escaping" and "reachable but not yet explored"
     /// can never drift apart.
-    fn seed_class(&mut self, id: TypeId, cause: EscapeCause) {
-        self.escaping.insert(id);
-        self.causes.entry(id).or_insert(cause);
-        if self.reachable.insert(id) {
-            self.worklist.push(id);
+    fn seed_class(&mut self, declared: TypeId, cause: EscapeCause) {
+        for id in self.dynamic.of_declared(declared) {
+            let cause = match id == declared {
+                true => cause,
+                false => EscapeCause::InstanceOf { declared },
+            };
+            self.escaping.insert(id);
+            self.causes.entry(id).or_insert(cause);
+            if self.reachable.insert(id) {
+                self.worklist.push(id);
+            }
         }
     }
 
@@ -222,19 +297,24 @@ fn seed_spawn_target(
     }
 }
 
-/// The class ids one field-graph hop from `class_id`: every class nested in a
-/// field of the class and its inherited bases (via [`HirProgram::base_chain`])
-/// or an enum-variant payload — through the pointer / array wrappers and the
-/// `Tuple` / `Future` composites ([`collect_nested_class_ids`]). This
-/// is the successor relation the reachability taint follows.
-fn field_successors(program: &HirProgram, class_id: TypeId) -> Vec<u32> {
-    let mut children = Vec::new();
+/// The class ids one hop from `class_id`: every class nested in a field of the
+/// class and its inherited bases (via [`HirProgram::base_chain`]) or an
+/// enum-variant payload — through the pointer / array wrappers and the `Tuple`
+/// / `Future` composites ([`collect_nested_class_ids`]) — each with the concrete
+/// classes a value declared as it may be. This is the successor relation the
+/// reachability taint follows.
+fn field_successors(program: &HirProgram, dynamic: &DynamicTypes, class_id: TypeId) -> Vec<u32> {
+    let mut declared = Vec::new();
     for base in program.base_chain(class_id) {
         for field in type_fields(program.type_def(base)) {
-            collect_nested_class_ids(field.ty, &mut children);
+            collect_nested_class_ids(field.ty, &mut declared);
         }
     }
-    children.into_iter().map(|id| id.0).collect()
+    declared
+        .into_iter()
+        .flat_map(|id| dynamic.of_declared(id))
+        .map(|id| id.0)
+        .collect()
 }
 
 /// Close the seeded `escaping` set over the class-field graph. Reachability
@@ -247,8 +327,9 @@ fn field_successors(program: &HirProgram, class_id: TypeId) -> Vec<u32> {
 /// included) — an edge-local property of the reachable set, not of the path
 /// taken to it, so the mark can never drift from the reachability it rides on.
 pub(super) fn close_over_field_graph(program: &HirProgram, seeds: &mut EscapeSeeds) {
-    let reached = dataflow::propagate(seeds.worklist.drain(..).map(|class| class.0), |raw| {
-        field_successors(program, TypeId::new(raw))
+    let pending: Vec<u32> = seeds.worklist.drain(..).map(|class| class.0).collect();
+    let reached = dataflow::propagate(pending, |raw| {
+        field_successors(program, &seeds.dynamic, TypeId::new(raw))
     });
 
     for &raw in &reached {
@@ -260,15 +341,18 @@ pub(super) fn close_over_field_graph(program: &HirProgram, seeds: &mut EscapeSee
                 // promote a nested `Shared<D>` to a non-atomic count shared across threads.
                 let mut shared = Vec::new();
                 collect_shared_weak_class_ids(field.ty, &mut shared);
-                for class in shared {
-                    seeds.escaping.insert(class);
-                    seeds
-                        .causes
-                        .entry(class)
-                        .or_insert_with(|| EscapeCause::SharedField {
-                            owner: base,
-                            field: index,
-                        });
+                for declared in shared {
+                    // The handle co-owns whatever the object really is.
+                    for class in seeds.dynamic.of_declared(declared) {
+                        seeds.escaping.insert(class);
+                        seeds
+                            .causes
+                            .entry(class)
+                            .or_insert_with(|| EscapeCause::SharedField {
+                                owner: base,
+                                field: index,
+                            });
+                    }
                 }
             }
         }

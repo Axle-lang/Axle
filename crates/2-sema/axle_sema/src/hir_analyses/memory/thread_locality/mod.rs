@@ -29,6 +29,9 @@
 //! [`seed`] descends the field graph of every class reachable from a `spawn`,
 //! including the composite carriers (`Tuple` / `Task` / `Future`) a `Shared<T>`
 //! can travel inside, so a class held only through one of those is still seen.
+//! A reached type brings every concrete class a value declared as it may be:
+//! the implementers of a trait, the subclasses of a class. They hold fields the
+//! declared type does not show.
 //! Anything not reached stays non-thread-local by default — the conservative
 //! direction is "keep the atomics", never "drop a needed one": a missed
 //! disqualification would be a data race, a missed promotion only costs a
@@ -728,6 +731,234 @@ mod tests {
         assert_eq!(
             quiet.thread_local_shared_classes,
             noisy.thread_local_shared_classes
+        );
+    }
+
+    // ── what a declared type may really be ────────────────────────────────
+
+    /// A class named `name`, deriving from `base` and listing `traits`.
+    fn class_under(
+        name: &str,
+        base: Option<TypeId>,
+        traits: Vec<TypeId>,
+        fields: Vec<HirField>,
+    ) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: name.into(),
+            base,
+            traits,
+            fields,
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        }
+    }
+
+    fn trait_def(name: &str, extends: Vec<TypeId>) -> HirTypeDef {
+        HirTypeDef::Trait {
+            name: name.into(),
+            type_params: Vec::new(),
+            methods: Vec::new(),
+            extends,
+            span: sp(),
+        }
+    }
+
+    /// Add to `p` a `worker(job : <launched>)` launched from `main`, which also
+    /// holds a refcount site on `counted` — the site that puts `counted` in the
+    /// universe, so a verdict about it is not vacuous.
+    fn launch_a_worker_taking(p: &mut HirProgram, launched: HirType, counted: TypeId) {
+        let worker = p.push_function(leaf_fn(0, "worker", vec![param("job", launched)]));
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(worker),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
+        );
+        let handle = HirType::HeapShared(Box::new(HirType::User(counted)));
+        let inc = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            handle.clone(),
+            HirExprKind::RefcountInc {
+                nullability: Default::default(),
+                class_id: Some(counted),
+                atomicity: Default::default(),
+                inner: Box::new(HirExpr::new(
+                    HirNodeId::new(3),
+                    sp(),
+                    handle,
+                    HirExprKind::NullLiteral,
+                )),
+            },
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(spawn), sp()),
+                    HirStmt::new(HirStmtKind::Expression(inc), sp()),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+    }
+
+    fn trait_object(trait_id: TypeId) -> HirType {
+        HirType::TraitObject {
+            trait_id,
+            args: Vec::new(),
+        }
+    }
+
+    /// The launch sees only the trait. The class behind it holds a
+    /// `Shared<Table>`, which both threads then count: `Table` must stay
+    /// atomic, though it appears in no type that crosses the launch.
+    #[test]
+    fn test_thread_locality_shared_held_by_an_implementer_of_a_launched_trait_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let job = p.push_type(trait_def("Job", Vec::new()));
+        p.push_type(class_under(
+            "Work",
+            None,
+            vec![job],
+            vec![heap_shared_field("table", table)],
+        ));
+        launch_a_worker_taking(&mut p, trait_object(job), table);
+
+        run(&mut p);
+        assert!(
+            !p.thread_local_shared_classes.contains(&table),
+            "an implementer of the launched trait holds `Table` through a shared handle"
+        );
+    }
+
+    /// The same through a trait the launched one extends: the implementer lists
+    /// the derived trait and stands behind the base one.
+    #[test]
+    fn test_thread_locality_shared_held_behind_a_supertrait_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let job = p.push_type(trait_def("Job", Vec::new()));
+        let timed_job = p.push_type(trait_def("TimedJob", vec![job]));
+        p.push_type(class_under(
+            "Work",
+            None,
+            vec![timed_job],
+            vec![heap_shared_field("table", table)],
+        ));
+        launch_a_worker_taking(&mut p, trait_object(job), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A value declared as a class may be an instance of a subclass, whose
+    /// fields the declared class does not show.
+    #[test]
+    fn test_thread_locality_shared_held_by_a_subclass_of_a_launched_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let base = p.push_type(class_def("Base", vec![]));
+        p.push_type(class_under(
+            "Derived",
+            Some(base),
+            Vec::new(),
+            vec![heap_shared_field("table", table)],
+        ));
+        let launched = HirType::HeapOwned(Box::new(HirType::User(base)));
+        launch_a_worker_taking(&mut p, launched, table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A trait-typed **field** of a launched class reaches its implementers the
+    /// same way a trait-typed argument does.
+    #[test]
+    fn test_thread_locality_shared_held_behind_a_trait_typed_field_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let job = p.push_type(trait_def("Job", Vec::new()));
+        p.push_type(class_under(
+            "Work",
+            None,
+            vec![job],
+            vec![heap_shared_field("table", table)],
+        ));
+        let pool = p.push_type(class_def(
+            "Pool",
+            vec![HirField {
+                name: "job".into(),
+                ty: trait_object(job),
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+        ));
+        let launched = HirType::HeapOwned(Box::new(HirType::User(pool)));
+        launch_a_worker_taking(&mut p, launched, table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// The control: a class that implements the launched trait is what brings
+    /// `Table` across. One that implements nothing launched leaves it on the
+    /// plain count.
+    #[test]
+    fn test_thread_locality_shared_held_by_an_unrelated_class_stays_thread_local() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let job = p.push_type(trait_def("Job", Vec::new()));
+        p.push_type(class_def(
+            "Bystander",
+            vec![heap_shared_field("table", table)],
+        ));
+        launch_a_worker_taking(&mut p, trait_object(job), table);
+
+        run(&mut p);
+        assert!(
+            p.thread_local_shared_classes.contains(&table),
+            "no implementer of the launched trait reaches `Table`"
+        );
+    }
+
+    /// The refusal says which declared type the class stands behind.
+    #[test]
+    fn test_thread_locality_refusal_names_the_declared_type_an_implementer_stands_behind() {
+        let mut p = HirProgram::new();
+        let job = p.push_type(trait_def("Job", Vec::new()));
+        let work = p.push_type(class_under("Work", None, vec![job], Vec::new()));
+        launch_a_worker_taking(&mut p, trait_object(job), work);
+
+        let recording = axle_hir::decision::recorder().expect("a fresh thread is not recording");
+        run(&mut p);
+        let log = recording.take();
+        assert!(!p.thread_local_shared_classes.contains(&work));
+        assert!(
+            log.iter().any(|decision| decision
+                .detail
+                .contains("declared as `Job` crosses a thread")
+                && decision.detail.contains("`Work`")),
+            "a refusal names the trait `Work` stands behind"
         );
     }
 }
