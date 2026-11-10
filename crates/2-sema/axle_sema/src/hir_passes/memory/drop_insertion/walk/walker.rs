@@ -28,7 +28,7 @@ use axle_hir::{
     NodeIdAllocator, ParamId, PointerNullability, TypeId, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
-use axle_sema_kernel::ownership::{Closed, ReleaseLedger};
+use axle_sema_kernel::ownership::{Closed, ExitFrames, ReleaseLedger};
 
 use super::exit_retention::ExitRetention;
 use crate::error::SemanticError;
@@ -45,7 +45,7 @@ use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupScope, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
@@ -90,17 +90,22 @@ pub(in super::super) struct Walker<'a> {
     /// the initialiser's *shape* cannot show, a bare parameter being neither an
     /// allocation nor a call.
     pub(in super::super) adopted_params: HashSet<LocalId>,
-    /// Stack of per-block bindings flagged for cleanup, in emission order.
+    /// The frames of the blocks the walk is inside, the loop bodies and `try`
+    /// bodies it is under, and what each way out of them runs.
     ///
     /// Each entry stores the local id alone: the release *shape* is resolved at
     /// emit time from `local_tys` and the plan the ledger holds, and whether the
     /// entry still owes anything at all is the ledger's answer too. Nothing is
-    /// pushed here except through `register_cleanup*`, and nothing leaves except
+    /// filed here except through `register_cleanup*`, and nothing leaves except
     /// through `drop_scope_entry` — the doors that keep this order and the
     /// ledger saying the same thing about who releases what.
-    pub(in super::super) scopes: Vec<CleanupScope>,
-    /// The serial the next pushed block takes. See [`CleanupScope::serial`].
-    pub(in super::super) next_scope_serial: ScopeSerial,
+    ///
+    /// A `try` is entered with the classes it receives: an exception it
+    /// receives is handled in this frame, so the site releases only what the
+    /// `try` body registered and the handler reads the rest; one no `try`
+    /// receives leaves the function and releases every frame
+    /// (`unwind::unwind_reach`).
+    pub(in super::super) exits: ExitFrames<CleanupEntry, TryFrame>,
     /// The position of the block `rewrite_block` is about to enter — see
     /// [`BlockPosition`]. Read and reset at that entry, so a block nested in a
     /// statement position never inherits the value position of the one around it.
@@ -143,19 +148,6 @@ pub(in super::super) struct Walker<'a> {
     /// in the scope stack. Defends against a pre-pass drift ; never
     /// fires in a sema-clean compilation.
     pub(in super::super) fn_span: Span,
-    /// Snapshot of `scopes.len()` taken at the entry of each
-    /// enclosing loop body. `Break` / `Continue` flush every
-    /// binding registered above the top of this stack so the
-    /// allocation each loop iteration owned releases before the
-    /// branch out of the loop.
-    pub(super) loop_scope_depth: Vec<usize>,
-    /// The enclosing `try` bodies, innermost last: where each one's scopes
-    /// start, and which classes it receives. An exception a frame receives is
-    /// handled in this frame, so it releases only the bindings registered
-    /// above that frame's floor — the handler still reads everything below.
-    /// One no frame receives leaves the function and releases all of them
-    /// (`unwind::unwind_reach`).
-    pub(in super::super) try_frames: Vec<TryFrame>,
     /// Per-`FunctionId.0` declared `throws` classes — what a call to that
     /// function can raise. Read to ask the question above of a call site,
     /// where the `throw` statement reads its own stamp instead.

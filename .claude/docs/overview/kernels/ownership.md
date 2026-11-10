@@ -15,10 +15,12 @@ release and drops the answer may still emit it.
 | `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
 | `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
+| `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
 
-Ordering is deliberately *not* here. Releases fire in the consumer's own order
-— LIFO within a scope, before a `return`, at a `break` — and a structure that
-owned both would have to model scopes, which is the consumer's language.
+The ledger answers *whether* a storage is released and *with what plan*; it
+holds no order. Where a release runs is the exit frames' answer, kept apart
+because it is a different structure: a stack that follows the nesting of
+blocks, not a partition of names.
 
 ## The failure it removes
 
@@ -319,6 +321,49 @@ prove a store unique files it as `Source::Place`, and being wrong costs a count,
 never a double release. What counts as *fresh* or *moved* is the producer's
 policy; the kernel holds the lattice only.
 
+## Where a release runs: the exit frames
+
+A body has several ways out, and each releases a different slice of the blocks
+it is inside. A consumer that slices its own stack per exit gets one slice
+wrong without any signal: the entries it missed are simply not released, and a
+leak changes no exit code. `ExitFrames<E, H>` holds the stack and takes the
+slicing away from the consumer.
+
+```text
+  the walk says                         the stack answers
+  ─────────────                         ─────────────────
+  open() / close()            a block   close()        → what the block owed
+  register(e) / register_in   an entry  leaving_body() → every frame        (return)
+  enter_loop() / leave_loop() a loop    leaving_loop() → the loop body's    (break, continue)
+  enter_handler(h) / leave    a `try`   raising(pred)  → released + withheld (a raise)
+```
+
+- **`E`** is one thing a block owes. **`H`** is what a handler receives; only the
+  predicate handed to `raising` reads it, so the kernel never learns what an
+  exception class is.
+- **Order.** Every answer lists entries innermost frame first and last
+  registration first — the order they run.
+- **`raising`** finds the innermost handler the predicate accepts. `released`
+  is every frame from that handler's floor; `withheld` is every frame below
+  both that floor and the outermost handler — the entries each handler on the
+  way still reads, owed only once the exception has left the body. The two
+  never share a frame, and a site no handler receives withholds nothing, since
+  `released` is then every frame.
+- **`FrameSerial`** names a block independently of depth: a sibling reopens at
+  the same depth, so an entry decided away from its block
+  (`register_in`) is filed against a serial, and refused when that block has
+  closed.
+- **Refusals.** `ExitFault` names what the stack could not do — no frame open, a
+  serial that names no open frame, a region left without having been entered,
+  a frame closed under a region still open — and the stack is left unchanged.
+  A region's floor therefore never exceeds the depth, which is why no exit can
+  be asked about a slice that does not exist.
+
+The frames between the outermost handler's floor and the receiving handler's
+floor are in neither list of a `Raise`: a handler in between may still run, so
+the site cannot release them, and they are not defined on every path to the
+point where the withheld list is replayed.
+
 ## What rides it
 
 `axle_sema::hir_passes::drop_insertion` — see
@@ -350,5 +395,6 @@ ceiling runs between them: both cannot be granted.
 |---|---|---|
 | Storage released elsewhere but never filed (a `rebind` abandoning a value, a call's returned value, an `own` parameter a body returns) | Still listed by `unaccounted()`. Each shape must file its own `withhold` or claim. | The producer for each shape in `hir_passes::memory::drop_insertion`. |
 | Dropping a `Claim` answer | Not stopped by the compiler: `Claim` is not `#[must_use]`, unlike `Displaced` and `Repointed`. | The attribute on `Claim` in `crates/2-sema/axle_sema_kernel/src/ownership/ledger/report.rs`, once every caller reads the verdict. |
+| Entries between two handlers on a leaving exception | In neither list of a `Raise`: released only when the body is left another way. | A per-handler withheld list on `Raise`, replayed at each handler's own rethrow point. |
 | `unaccounted()` as an assertion | Not enforced. A non-empty answer is a trace, not a diagnostic. | A check in `drop_insertion::driver::run`, once the set above is empty. |
 

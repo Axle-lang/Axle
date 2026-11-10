@@ -263,7 +263,7 @@ mod tests {
 
     use super::ScopeSerial;
     use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupScope;
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};
     use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -285,7 +285,7 @@ mod tests {
     fn declare_owner(w: &mut Walker<'_>, slot: u32) {
         let name = Backed::Local(LocalId::new(slot));
         w.releases.originate(name, Origin::Acquired);
-        w.releases.claim(name, ReleasePlan::ByType);
+        assert!(w.releases.claim(name, ReleasePlan::ByType).is_granted());
         w.register_cleanup(LocalId::new(slot));
         w.decl_scope.insert(LocalId::new(slot), w.current_scope());
     }
@@ -301,18 +301,15 @@ mod tests {
     }
 
     fn push_scope(w: &mut Walker<'_>) -> ScopeSerial {
-        let serial = w.next_scope_serial;
-        w.scopes.push(CleanupScope {
-            serial,
-            entries: Vec::new(),
-        });
-        w.next_scope_serial = serial.next();
-        serial
+        w.exits.open().expect("a serial is available")
     }
 
     /// Every local the open scopes would release, innermost frame last.
     fn pending(w: &Walker<'_>) -> Vec<LocalId> {
-        w.scopes.iter().flat_map(|s| s.releases()).collect()
+        w.exits
+            .entries()
+            .filter_map(CleanupEntry::released_local)
+            .collect()
     }
 
     /// `let a = m; let b = a; let c = m; a = c;` — `b` still holds the old
@@ -412,7 +409,7 @@ mod tests {
             declare_owner(w, 0);
             push_scope(w);
             declare_alias(w, 1, 0);
-            w.scopes.pop();
+            w.exits.close().expect("the inner block closes");
             declare_owner(w, 2);
             w.defuse_realiased_assigns(&assign(0, 2));
             assert_eq!(

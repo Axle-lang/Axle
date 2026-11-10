@@ -8,7 +8,6 @@
 //! and the owning-type predicates stay in [`super`].
 
 use std::collections::HashSet;
-use std::ops::Range;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
@@ -20,19 +19,33 @@ use axle_hir::{
 
 use axle_hir_facts::cfg::unwind;
 
+use axle_sema_kernel::ownership::Raise;
+
 use super::terminates;
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
-use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{self, Raised};
+use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
-/// What a raising site releases itself: its list, the set that list is, and the
-/// first scope it starts at.
+/// What a raising site releases itself — its list and the set that list is —
+/// and the entries withheld from it for the handlers of this frame.
 struct ActiveUnwind {
     stmts: Vec<HirStmt>,
     set: CleanupSetId,
-    floor: usize,
+    withheld: Vec<CleanupEntry>,
+}
+
+/// The releases of `entries` that `keep` accepts, with every deferred body.
+///
+/// A deferred body always runs: it is source the user wrote for this exit, and
+/// the escape analysis that spares a binding the exit value aliases has nothing
+/// to say about it.
+fn kept(entries: Vec<CleanupEntry>, keep: impl Fn(LocalId) -> bool) -> Vec<CleanupEntry> {
+    entries
+        .into_iter()
+        .filter(|entry| entry.released_local().is_none_or(&keep))
+        .collect()
 }
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
@@ -43,45 +56,28 @@ fn ret_temp_name(id: LocalId) -> String {
 }
 
 impl Walker<'_> {
-    /// What runs at a scope exit, in LIFO order (innermost scope first,
-    /// reverse registration within each scope), across scopes `[from..]`.
-    ///
-    /// `keep` filters the *releases* only. A deferred body always runs: it
-    /// is source the user wrote for this exit, and the escape analysis that
-    /// spares a binding the exit value aliases has nothing to say about it.
-    /// Shared core of the three scope-exit emitters.
-    fn entries_to_emit(
-        &mut self,
-        from: usize,
-        keep: impl Fn(LocalId) -> bool,
-    ) -> Vec<CleanupEntry> {
-        let depth = self.scopes.len();
-        self.entries_lifo(from..depth)
-            .into_iter()
-            .filter(|e| match e {
-                CleanupEntry::Release(id) => keep(*id),
-                CleanupEntry::Defer(_) => true,
-            })
-            .collect()
+    /// Report a frame stack that drifted from the block structure. The kernel
+    /// refused the operation and changed nothing, so nothing is released from a
+    /// slice that does not exist.
+    pub(in super::super) fn report_drift(&mut self) {
+        self.errors
+            .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
     }
 
-    /// The entries of the scopes in `range`, innermost scope first and last
-    /// registration first within each — the order they run on an exit.
-    ///
-    /// A range the scope stack does not hold is a drifted stack: it is reported
-    /// as `drop_insertion_scope_imbalance` and nothing is released from it,
-    /// never clamped.
-    pub(in super::super) fn entries_lifo(&mut self, range: Range<usize>) -> Vec<CleanupEntry> {
-        let Some(scopes) = self.scopes.get(range) else {
-            self.errors
-                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
-            return Vec::new();
-        };
-        scopes
-            .iter()
-            .rev()
-            .flat_map(|s| s.entries.iter().rev().cloned())
-            .collect()
+    /// What a site raising `raised` owes, split by who runs it: the innermost
+    /// `try` that receives it sets the floor.
+    fn raise_of(&self, raised: &Raised) -> Raise<CleanupEntry> {
+        let types = self.types;
+        self.exits.raising(|frame| frame.receives(raised, types))
+    }
+
+    /// Emit `entries` in the order given, until one leaves the function.
+    fn emit_entries(&mut self, out: &mut Vec<HirStmt>, entries: Vec<CleanupEntry>, span: Span) {
+        for entry in self.batch(entries) {
+            if self.push_entry(out, entry, span) {
+                return;
+            }
+        }
     }
 
     /// Append one frame entry to `out` and report whether it left the
@@ -126,7 +122,8 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        self.emit_decs_from(0, out, skip, span);
+        let entries = kept(self.exits.leaving_body(), |id| !skip.contains(&id));
+        self.emit_entries(out, entries, span);
     }
 
     /// [`Self::emit_exit_decs`] for a `throw`: an exception a `try` in this
@@ -134,51 +131,33 @@ impl Walker<'_> {
     /// registered are released — the handler reads the rest. One no `try`
     /// receives leaves the function, and every binding goes.
     ///
-    /// Returns the floor it released from, which is where the withheld list of
-    /// the same `throw` stops.
+    /// Returns what the same `throw` withholds for the handlers of this frame.
     pub(super) fn emit_throw_exit_decs(
         &mut self,
         out: &mut Vec<HirStmt>,
         skip: &HashSet<LocalId>,
         raised: &Raised,
         span: Span,
-    ) -> usize {
-        let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
-        self.emit_decs_from(floor, out, skip, span);
-        floor
-    }
-
-    /// The decs of scopes `[floor..]`, skipping the bindings in `skip`, until
-    /// one entry leaves the function.
-    fn emit_decs_from(
-        &mut self,
-        floor: usize,
-        out: &mut Vec<HirStmt>,
-        skip: &HashSet<LocalId>,
-        span: Span,
-    ) {
-        let entries = self.entries_to_emit(floor, |id| !skip.contains(&id));
-        for entry in self.batch(entries) {
-            if self.push_entry(out, entry, span) {
-                return;
-            }
-        }
+    ) -> Vec<CleanupEntry> {
+        let raise = self.raise_of(raised);
+        let released = kept(raise.released, |id| !skip.contains(&id));
+        self.emit_entries(out, released, span);
+        raise.withheld
     }
 
     /// The scope-exit cleanups active at a site raising `raised`, down to the
-    /// floor `unwind::unwind_reach::floor_for` gives it, built rather than
-    /// emitted. Codegen replays them on the post-call unwind edge, which
-    /// either dispatches into a `try` of this frame or propagates out of it —
-    /// the floor is what makes the one list right for both. Each call mints
-    /// fresh node ids, so two sites get independent statement copies.
+    /// floor of the `try` that receives it, built rather than emitted. Codegen
+    /// replays them on the post-call unwind edge, which either dispatches into
+    /// a `try` of this frame or propagates out of it — the floor is what makes
+    /// the one list right for both. Each call mints fresh node ids, so two
+    /// sites get independent statement copies.
     fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> ActiveUnwind {
-        let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
-        let entries = self.entries_to_emit(floor, |_| true);
-        let set = self.cleanup_set_of(&entries);
+        let raise = self.raise_of(raised);
+        let set = self.cleanup_set_of(&raise.released);
         ActiveUnwind {
-            stmts: self.release_batch(entries, span),
+            stmts: self.release_batch(raise.released, span),
             set,
-            floor,
+            withheld: raise.withheld,
         }
     }
 
@@ -203,10 +182,9 @@ impl Walker<'_> {
             let is_call = target.is_some();
             let raised = self.raised_at(target);
             let active = self.active_unwind_decs(&raised, span);
-            let withheld = if is_call {
-                self.withheld_unwind_decs(active.floor, span)
-            } else {
-                Vec::new()
+            let withheld = match is_call {
+                true => self.withheld_unwind_decs(active.withheld, span),
+                false => Vec::new(),
             };
             self.unwind_stamps.insert(
                 id,
@@ -227,11 +205,7 @@ impl Walker<'_> {
         span: Span,
     ) -> Vec<HirStmt> {
         let mut out = Vec::new();
-        for entry in self.batch(entries) {
-            if self.push_entry(&mut out, entry, span) {
-                break;
-            }
-        }
+        self.emit_entries(&mut out, entries, span);
         out
     }
 
@@ -252,9 +226,11 @@ impl Walker<'_> {
     /// walk short-circuits because each loop kind owns its own
     /// `walk_loop_body` call.
     pub(super) fn walk_loop_body(&mut self, body: &mut HirBlock) {
-        self.loop_scope_depth.push(self.scopes.len());
+        self.exits.enter_loop();
         self.rewrite_block(body);
-        self.loop_scope_depth.pop();
+        if self.exits.leave_loop().is_err() {
+            self.report_drift();
+        }
     }
 
     /// Emit decs for every binding registered inside the enclosing
@@ -264,15 +240,10 @@ impl Walker<'_> {
     /// by their own scope's fall-through or by the function-exit
     /// chain on `Return` / `Throw`.
     pub(super) fn emit_loop_exit_decs(&mut self, out: &mut Vec<HirStmt>, span: Span) {
-        let Some(&floor) = self.loop_scope_depth.last() else {
+        let Ok(entries) = self.exits.leaving_loop() else {
             return;
         };
-        let entries = self.entries_to_emit(floor, |_| true);
-        for entry in self.batch(entries) {
-            if self.push_entry(out, entry, span) {
-                return;
-            }
-        }
+        self.emit_entries(out, entries, span);
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the
@@ -322,11 +293,9 @@ impl Walker<'_> {
     /// an aliasing relation this conservative pass does not track. Drives
     /// the return-value POD hoist.
     pub(super) fn has_owning_binding_in_scope(&self) -> bool {
-        self.scopes
-            .iter()
-            .flat_map(|s| s.releases())
-            .next()
-            .is_some()
+        self.exits
+            .entries()
+            .any(|entry| entry.released_local().is_some())
     }
 
     /// `true` when some open frame still owes a deferred body at this exit.
@@ -337,10 +306,9 @@ impl Walker<'_> {
     /// evaluated after it, and `return x` would report what the deferred
     /// body wrote rather than what the source read.
     pub(super) fn has_pending_defer(&self) -> bool {
-        self.scopes
-            .iter()
-            .flat_map(|s| s.entries.iter())
-            .any(|e| matches!(e, CleanupEntry::Defer(_)))
+        self.exits
+            .entries()
+            .any(|entry| matches!(entry, CleanupEntry::Defer(_)))
     }
 
     /// `true` when `expr` reads an owning binding that does **not** alias
@@ -354,9 +322,9 @@ impl Walker<'_> {
         escaping: &HashSet<LocalId>,
     ) -> bool {
         let read = self.reads_through(expr);
-        self.scopes
-            .iter()
-            .flat_map(|s| s.releases())
+        self.exits
+            .entries()
+            .filter_map(CleanupEntry::released_local)
             .any(|id| read.contains(&id) && !escaping.contains(&id))
     }
 
@@ -445,8 +413,6 @@ mod tests {
     };
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupScope;
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
     use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
 
@@ -596,26 +562,61 @@ mod tests {
         );
     }
 
+    /// A `try` entered once `entered_at` scopes are open.
+    struct TryAt {
+        entered_at: usize,
+        frame: TryFrame,
+    }
+
+    /// A `try` carrying a `finally`, which receives every class.
+    fn try_with_finally(entered_at: usize) -> TryAt {
+        TryAt {
+            entered_at,
+            frame: TryFrame::open(&[], Finally::Present),
+        }
+    }
+
     /// A walker over `fx` with `scopes` open, innermost last, each owing a
-    /// release for its locals, and `local_tys` typed — the state a throwing
-    /// site is reached in.
+    /// release for its locals and entered under the `tries` of its depth, and
+    /// `local_tys` typed — the state a throwing site is reached in.
+    fn walker_under(
+        fx: &mut Fixture,
+        scopes: Vec<Vec<LocalId>>,
+        tries: Vec<TryAt>,
+        local_tys: Vec<(LocalId, HirType)>,
+    ) -> Walker<'_> {
+        let mut w = Fixture::walker(fx);
+        for (depth, locals) in scopes.into_iter().enumerate() {
+            for entered in tries.iter().filter(|t| t.entered_at == depth) {
+                w.exits.enter_handler(entered.frame.clone());
+            }
+            w.exits.open().expect("a serial is available");
+            for local in locals {
+                w.register_cleanup(local);
+            }
+        }
+        w.local_tys = local_tys.into_iter().collect();
+        w
+    }
+
+    /// [`walker_under`] with no `try` around any scope.
     fn walker_with(
         fx: &mut Fixture,
         scopes: Vec<Vec<LocalId>>,
         local_tys: Vec<(LocalId, HirType)>,
     ) -> Walker<'_> {
-        let mut w = Fixture::walker(fx);
-        w.scopes = scopes
-            .into_iter()
-            .enumerate()
-            .map(|(i, entries)| CleanupScope {
-                serial: ScopeSerial::nth(i),
-                entries: entries.into_iter().map(CleanupEntry::Release).collect(),
-            })
-            .collect();
-        w.next_scope_serial = ScopeSerial::nth(w.scopes.len());
-        w.local_tys = local_tys.into_iter().collect();
-        w
+        walker_under(fx, scopes, Vec::new(), local_tys)
+    }
+
+    /// Three scopes, one `Shared` local each, under `tries`.
+    fn three_scopes_under(fx: &mut Fixture, tries: Vec<TryAt>) -> Walker<'_> {
+        let locals: Vec<LocalId> = (0..3).map(LocalId::new).collect();
+        walker_under(
+            fx,
+            locals.iter().map(|local| vec![*local]).collect(),
+            tries,
+            locals.iter().map(|local| (*local, shared_ty())).collect(),
+        )
     }
 
     /// Three scopes under two nested `try`s: the outer opened with one scope
@@ -623,15 +624,13 @@ mod tests {
     /// locals declared before the **outermost** `try` — the only ones whose
     /// definition reaches the point codegen replays them at.
     fn scopes_under_two_nested_tries(fx: &mut Fixture) -> Walker<'_> {
-        let locals: Vec<LocalId> = (0..3).map(LocalId::new).collect();
-        let mut w = walker_with(
-            fx,
-            locals.iter().map(|local| vec![*local]).collect(),
-            locals.iter().map(|local| (*local, shared_ty())).collect(),
-        );
-        w.try_frames.push(TryFrame::open(1, &[], Finally::Present));
-        w.try_frames.push(TryFrame::open(2, &[], Finally::Present));
-        w
+        three_scopes_under(fx, vec![try_with_finally(1), try_with_finally(2)])
+    }
+
+    /// The withheld list of a site the innermost `try` receives.
+    fn withheld_at_a_received_site(w: &mut Walker<'_>) -> Vec<HirStmt> {
+        let withheld = w.exits.raising(|_| true).withheld;
+        w.withheld_unwind_decs(withheld, sp())
     }
 
     fn released_locals(stmts: &[HirStmt]) -> Vec<LocalId> {
@@ -650,15 +649,11 @@ mod tests {
             .collect()
     }
 
-    /// The floor the inner `try` of [`scopes_under_two_nested_tries`] gives a
-    /// site it receives.
-    const INNER_TRY_FLOOR: usize = 2;
-
     #[test]
     fn test_withheld_unwind_decs_stops_at_the_outermost_try() {
         let mut fx = Fixture::new();
         let mut w = scopes_under_two_nested_tries(&mut fx);
-        let withheld = w.withheld_unwind_decs(INNER_TRY_FLOOR, sp());
+        let withheld = withheld_at_a_received_site(&mut w);
         assert_eq!(released_locals(&withheld), vec![LocalId::new(0)]);
     }
 
@@ -669,7 +664,8 @@ mod tests {
     fn test_withheld_unwind_decs_for_a_site_no_try_receives_is_empty() {
         let mut fx = Fixture::new();
         let mut w = scopes_under_two_nested_tries(&mut fx);
-        assert!(w.withheld_unwind_decs(0, sp()).is_empty());
+        let withheld = w.exits.raising(|_| false).withheld;
+        assert!(w.withheld_unwind_decs(withheld, sp()).is_empty());
     }
 
     /// With no `try` in the frame nothing is owed after the fact: the site's own
@@ -677,9 +673,8 @@ mod tests {
     #[test]
     fn test_withheld_unwind_decs_without_a_try_is_empty() {
         let mut fx = Fixture::new();
-        let mut w = scopes_under_two_nested_tries(&mut fx);
-        w.try_frames.clear();
-        assert!(w.withheld_unwind_decs(INNER_TRY_FLOOR, sp()).is_empty());
+        let mut w = three_scopes_under(&mut fx, Vec::new());
+        assert!(withheld_at_a_received_site(&mut w).is_empty());
     }
 
     /// An `async fn`'s locals move into the coroutine frame after this pass, so a
@@ -689,21 +684,7 @@ mod tests {
         let mut fx = Fixture::new();
         let mut w = scopes_under_two_nested_tries(&mut fx);
         w.in_async_body = true;
-        assert!(w.withheld_unwind_decs(INNER_TRY_FLOOR, sp()).is_empty());
-    }
-
-    /// A `try` frame opened deeper than the scopes the walk holds is a drifted
-    /// scope stack: it is reported, not clamped.
-    #[test]
-    fn test_withheld_unwind_decs_reports_a_try_deeper_than_the_scope_stack() {
-        const BEYOND_THE_STACK: usize = 9;
-        let mut fx = Fixture::new();
-        let mut w = scopes_under_two_nested_tries(&mut fx);
-        w.try_frames.clear();
-        w.try_frames
-            .push(TryFrame::open(BEYOND_THE_STACK, &[], Finally::Present));
-        assert!(w.withheld_unwind_decs(BEYOND_THE_STACK, sp()).is_empty());
-        assert_eq!(fx.errors.len(), 1);
+        assert!(withheld_at_a_received_site(&mut w).is_empty());
     }
 
     /// A catch clause accepting exactly the class `class`.
@@ -728,10 +709,11 @@ mod tests {
         const CAUGHT: TypeId = TypeId::new(2);
         let mut fx = Fixture::new();
         fx.declared_throws = vec![Raised::Declared(vec![RAISED])];
-        let mut w = scopes_under_two_nested_tries(&mut fx);
-        w.try_frames.clear();
-        w.try_frames
-            .push(TryFrame::open(1, &[catch_clause(CAUGHT)], Finally::Absent));
+        let narrow_try = TryAt {
+            entered_at: 1,
+            frame: TryFrame::open(&[catch_clause(CAUGHT)], Finally::Absent),
+        };
+        let mut w = three_scopes_under(&mut fx, vec![narrow_try]);
         w.stamp_throwing_calls(&call_expr(7), sp());
         let stamp = &fx.unwind_stamps[&HirNodeId::new(7)];
         assert_eq!(released_locals(&stamp.stmts).len(), 3);

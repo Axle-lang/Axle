@@ -216,7 +216,7 @@ impl Walker<'_> {
         if !is_pure_place(receiver) {
             return Verdict::Leave(Decline::ImpureReceiver);
         }
-        let straight_line = self.scopes.len() == 1;
+        let straight_line = self.exits.depth() == 1;
         match &mut self.field_stores {
             FieldStoreRule::General {
                 inlined_containers,
@@ -355,7 +355,7 @@ mod tests {
     use crate::hir_builder::synth_dtor::field_cleanup::FieldCleanup;
     use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldRelease};
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupScope, ScopeSerial};
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
     use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
     use crate::hir_passes::memory::drop_insertion::test_support::with_field_plan;
 
@@ -412,13 +412,7 @@ mod tests {
     }
 
     fn open_scope(w: &mut Walker<'_>) -> ScopeSerial {
-        let serial = w.next_scope_serial;
-        w.scopes.push(CleanupScope {
-            serial,
-            entries: Vec::new(),
-        });
-        w.next_scope_serial = serial.next();
-        serial
+        w.exits.open().expect("a serial is available")
     }
 
     /// How many statements the store splices ahead of itself.

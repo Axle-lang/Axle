@@ -506,12 +506,14 @@ arena cleanups handled separately on the same edge.
 
 An exception caught by a `try` of the **same** function does not leave the
 frame, and the catch still reads every binding declared before the `try`. So
-what an exception releases is bounded, not the whole frame: the walker records
-`scopes.len()` at the entry of each `try` body (`Walker::try_frames`), and both
-the snapshot a throwing site is stamped with and the releases a `throw`
-statement emits (`emit_throw_exit_decs`) start at the innermost floor.
-The floor is computed by `floor_for` in `drop_insertion::unwind::unwind_reach`. The catches and the `finally` are not inside the `try` they
-belong to, and see the enclosing floor.
+what an exception releases is bounded, not the whole frame: the walker enters
+each `try` body as a handler of its exit frames (`Walker::exits`), and both the
+snapshot a throwing site is stamped with and the releases a `throw` statement
+emits (`emit_throw_exit_decs`) start at the floor of the innermost `try` that
+receives the exception. Which `try` receives it is `TryFrame::receives` in
+`drop_insertion::unwind::unwind_reach`; the floor is the kernel's
+(`ExitFrames::raising`). The catches and the `finally` are not inside the `try`
+they belong to, and see the enclosing floor.
 
 Codegen replays the stamped list on whichever edge it takes. With no enclosing
 `try` it is `propagate_out_of_frame`, and the floor is 0, so the list is the

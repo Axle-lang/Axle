@@ -585,7 +585,7 @@ src/
   bounds.rs                                  323
   claim.rs                                    86
   error.rs                                   333
-  lib.rs                                      98
+  lib.rs                                     101
   pass.rs                                     63
   provenance.rs                              139
   scope.rs                                   155
@@ -650,16 +650,22 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                 888  [test]
     transfers.rs                             310
-  ownership/                                1274  (10 fichiers)
+  ownership/                                1745  (15 fichiers)
     backing.rs                               302
     close.rs                                  89
-    mod.rs                                    41
+    mod.rs                                    45
     resource.rs                              247
     sharing.rs                               244
-    ledger/                                  351  (5 fichiers)
+    exits/                                   466  (5 fichiers)
+      fault.rs                                96
+      frames.rs                              201
+      leave.rs                               130
+      mod.rs                                  39
+      tests.rs                               386  [test]
+    ledger/                                  352  (5 fichiers)
       mod.rs                                 136
       read.rs                                 99
-      report.rs                              116
+      report.rs                              117
       tests.rs                               930  [test]
       write.rs                               230  [test]
   pass/                                      750  (3 fichiers)

@@ -21,6 +21,8 @@ use axle_hir::{
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 
+use axle_sema_kernel::ownership::ExitFrames;
+
 use super::walker::{BlockPosition, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
@@ -36,7 +38,6 @@ use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRu
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_alias_roots;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
 use crate::hir_passes::memory::drop_insertion::ledger::withheld::{
     withheld_by_name, withheld_ledger,
 };
@@ -135,8 +136,7 @@ impl<'a> Walker<'a> {
         abandoned_futures.extend(handle_stores.handles());
         Walker {
             ids,
-            scopes: Vec::new(),
-            next_scope_serial: ScopeSerial::FIRST,
+            exits: ExitFrames::new(),
             block_position: BlockPosition::of_body(f),
             self_param: f.receiver_param(),
             adopted_params: HashSet::new(),
@@ -154,8 +154,6 @@ impl<'a> Walker<'a> {
             shared_roots,
             ruled_out: HashSet::new(),
             unwind_sets: HashMap::new(),
-            loop_scope_depth: Vec::new(),
-            try_frames: Vec::new(),
             declared_throws: tables.declared_throws,
             types: tables.types,
             trait_ids: tables.trait_ids,

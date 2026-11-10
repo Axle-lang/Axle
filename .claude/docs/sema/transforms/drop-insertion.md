@@ -73,8 +73,14 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one
   mutable pass over the bodies.
-- `walk/walker.rs` holds the per-function state the pass threads, and the block walk
-  that keeps the scope stack balanced; `walk/for_function.rs` builds it.
+- `walk/walker.rs` holds the per-function state the pass threads; `walk/for_function.rs`
+  builds it.
+- The frames of the open blocks, the loop bodies and the `try` bodies live in the
+  kernel's `ExitFrames` (`Walker::exits`). The walk opens and closes a frame per block
+  and enters a region per loop and per `try`; every exit asks the frames for its list
+  (`leaving_body` at a `return`, `leaving_loop` at a `break` or `continue`, `raising`
+  at a throwing site, `close` at the end of a block), and never slices the stack
+  itself. See [`../../overview/kernels/ownership.md`](../../overview/kernels/ownership.md).
 - Two folders carry the reclaim: `fields/` for owned **fields**, `reclaim/` for owned
   **locals**.
 - `elements/` carries the third: the object an **element store** displaces.
@@ -481,12 +487,13 @@ the site.
   - They are owed only if the exception is not handled and leaves the frame, and
     then after every `finally` it crosses. Codegen's exit release replays them there
     (see [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
-  - A `try` deeper than the scope stack is a drifted stack and is reported as
-    `drop_insertion_scope_imbalance`, never clamped.
+  - The split is the kernel's (`Raise::released`, `Raise::withheld`), so the two lists
+    cannot overlap. An operation the frames refuse is a drifted walk and is reported
+    as `drop_insertion_scope_imbalance`.
   - They follow the batch order of the site's own list.
 - A **`throw`** statement inside a `try` carries the same list on its payload
-  (`HirThrowStmt::withheld`), built by `withheld_throw_decs` from the floor its
-  own releases stopped at. A binding the thrown value reads is left out of both:
+  (`HirThrowStmt::withheld`), built by `withheld_throw_decs` from the withheld half
+  of the same `Raise` its own releases came from. A binding the thrown value reads is left out of both:
   it may be the exception itself.
   - An `async fn` has none: its locals move into the coroutine frame after this pass.
 

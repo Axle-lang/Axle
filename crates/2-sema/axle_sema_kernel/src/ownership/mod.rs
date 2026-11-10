@@ -22,20 +22,24 @@
 //!   ledger above bounds releases per backing; it cannot see a slot that
 //!   receives an object another place already holds.
 //!
-//! The consumer keeps *ordering* (LIFO within a scope, before a `return`, at a
-//! `break`) — the ledger answers whether and what, never when.
+//! * [`exits`] — **where**. The frames a walk is inside and the regions it is
+//!   under ([`ExitFrames`]), and the entries each way out of them runs: the end
+//!   of a block, a `return`, a jump out of a loop, a raise. The ledger answers
+//!   whether and what; this answers on which exits, in which order.
 //!
 //! Language-agnostic (L0, R-09): the name and the release plan are caller
 //! generics. Nothing here names an Axle type.
 
 pub mod backing;
 pub mod close;
+pub mod exits;
 pub mod ledger;
 pub mod resource;
 pub mod sharing;
 
 pub use backing::{BackingId, Backings, Merge, Moved};
 pub use close::Closed;
+pub use exits::{ExitFault, ExitFrames, FrameSerial, Raise, Region};
 pub use ledger::{Claim, Displaced, Origin, ReleaseLedger, Repointed};
 pub use resource::{Resource, ResourceState};
 pub use sharing::{Arity, Sharing, SharingLedger, Source};

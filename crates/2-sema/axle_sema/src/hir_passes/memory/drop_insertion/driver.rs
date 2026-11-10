@@ -106,6 +106,9 @@ impl FunctionRewriter<'_> {
         join_ownership::stamp_collected(&mut f.body, &walker.awaited);
         walker.enter_body(f);
         walker.rewrite_block(&mut f.body);
+        if !walker.exits.is_settled() {
+            walker.report_drift();
+        }
         walker.audit_hand_overs(f);
         // The ledger's floor — never *no* release — is a property of the walk and
         // is only answered here; the ceiling — never two — is a property of the

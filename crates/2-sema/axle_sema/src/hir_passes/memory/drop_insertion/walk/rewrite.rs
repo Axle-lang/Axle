@@ -13,7 +13,6 @@ use axle_hir::{HirBlock, HirMatch, HirStmt, HirStmtKind};
 
 use super::block_tail::ArmPosition;
 use super::walker::{BlockPosition, Walker};
-use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupScope;
 
 impl Walker<'_> {
     /// Run `reach` with every block it enters read as a value position — the
@@ -48,11 +47,9 @@ impl HirStmtRewrite for Walker<'_> {
         if position == BlockPosition::Statement {
             self.settle_tail_stores(block);
         }
-        self.scopes.push(CleanupScope {
-            serial: self.next_scope_serial,
-            entries: Vec::new(),
-        });
-        self.next_scope_serial = self.next_scope_serial.next();
+        if self.exits.open().is_err() {
+            self.report_drift();
+        }
         // An arm body's binders are filed in the frame of the block that is
         // the arm: the release runs at the arm's end, where the binder is live,
         // and a nested block below never inherits it.
@@ -96,7 +93,7 @@ impl HirStmtRewrite for Walker<'_> {
             // the statement walk never sees the store: file the acquisition it
             // hands a value-less buffer here, before the ledger move.
             self.claim_store_release(result);
-            if let Some(serial) = self.scopes.last().map(|s| s.serial) {
+            if let Some(serial) = self.exits.innermost() {
                 self.defuse_tail_realiased_assigns(result, serial);
             }
             self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
