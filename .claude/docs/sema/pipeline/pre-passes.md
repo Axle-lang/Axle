@@ -20,7 +20,7 @@ AST ─► preregister_ids ─► preregister_signatures ─► preregister_fiel
 | [`preregister_signatures`](#preregister_signatures) | Resolve parameter and return types so call sites see signatures before bodies are walked. |
 | [`preregister_field_layouts`](#preregister_field_layouts) | Compute the flattened, base-first field layout of every class body. |
 | [`preregister_method_tables`](#preregister_method_tables) | Install the method table of every type that declares methods. |
-| `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
+| `check_inheritance` | Validate the inheritance graph once every type id is registered, independent of declaration order. Rejects any inheritance cycle (E0032); a chain that exhausts the depth bound is refused as too deep rather than called a cycle. The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. Whether a `base` edge crosses between the class and exception circuits is a different question, answered later by `hir_checks::type_circuit` (E0001), where a synthesised base carries the variant that decides it. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
 
 **A refused declaration is skipped by every later pass.** When pass 1 refuses a
@@ -95,12 +95,12 @@ the body takes the view rather than one of the two nodes — `preregister_ids`
 (through `reserve_member`), the field layouts, the method tables, the
 inheritance graph, the port surface, the stdlib pre-discovery, the `pub static`
 fields `record_exports` publishes to a dependent crate. Matching one variant
-there is precisely how a pass stops seeing the other without a word: the
-statics reader matched `Class` alone, so an exception's published constants
-were visible inside its own crate and nowhere else.
+there is how a pass stops seeing the other without a word: a reader that
+matches `Class` alone never publishes an exception's `pub static` constants to
+a dependent crate.
 
-What is not shared has its own door: `type_def::class_def` and
-`type_def::exception_def` both call `lower_shared_body`, then each states what
+What is not shared has its own door: `class_def` and `exception_def`, both in
+`type_def/class.rs`, call `lower_shared_body`, then each states what
 only it can — a class's type parameters and their bounds, an exception's
 refusal of the clause it may not write (E0001) and its distinct
 `HirTypeDef::Exception` circuit.
@@ -114,18 +114,18 @@ still a reservation — and a lowering-time rule that asks about one of those ge
 its answer from the reservation.
 
 So the reservation carries the **declared kind**
-([`HirTypeDef::reserved`](../../../../crates/0-base/axle_hir/src/program/model/type_def.rs)).
-A kind-blind one — every declaration reserved as an empty `Struct` — answered
-two rules wrongly for anything declared below its use:
+([`HirTypeDef::reserved`](../../../../crates/0-base/axle_hir/src/program/model/type_def_accessors.rs)).
+A kind-blind reservation — every declaration reserved as an empty `Struct` —
+would answer two rules wrongly for anything declared below its use:
 
-- `b as i32` on an `enum`: `cast_classify::is_enum_type` said "not an enum", the
-  `EnumToInt` arm was skipped, and the program was refused with
-  `invalid cast: cannot cast Btn to i32`. Moving the enum up compiled it.
+- `b as i32` on an `enum`: `cast_classify::is_enum_type` would answer "not an
+  enum", the `EnumToInt` arm would be skipped, and the program would be refused
+  with `invalid cast: cannot cast Btn to i32`.
 - `Box { x: 7 }` on a `class`: the refusal that keeps a class from being
   brace-initialised (E0741 — a class carries a runtime type tag brace-init
-  cannot populate) asks whether the type is a class, so it did not fire. The
-  object came out **untagged** and `c is Box` answered `false`. A silently wrong
-  program, not a bad diagnostic.
+  cannot populate) asks whether the type is a class, so it would not fire. The
+  object would come out **untagged** and `c is Box` would answer `false`: a
+  silently wrong program, not a bad diagnostic.
 
 What a reservation does **not** carry is contents, and that half is held by
 `HirProgram::resolved_def`, which returns `None` for one. Every predicate that

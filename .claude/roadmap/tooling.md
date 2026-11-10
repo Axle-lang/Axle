@@ -100,6 +100,7 @@
 | `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | — | Gates de documentation et de lint |
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | — | Gates de documentation et de lint |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | 🟢 | Tests, fuzzing et CI |
+| `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | 🟢 | Serveur de langage et éditeur |
 
 ---
 
@@ -1934,6 +1935,31 @@ dont l'en-tête dit lui-même « recouvrement à trancher avant de reprendre ».
 ## Serveur de langage et éditeur
 
 Le périmètre détaillé du serveur est dans `lsp-roadmap.md` ; ici, les décisions d'architecture et de positions qui le traversent.
+
+### §543 — Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte 🟢
+
+`SemaPipeline::build` choisit `PipelineConfig::for_lsp()` quand aucun code n'est émis, puis,
+si les passes optionnelles sont coupées, remplace **toute** la table par
+`TransformsToggle::floor()`. Le plancher garde chaque transformation de palier `Lower`, et
+trois d'entre elles (`CtorInline`, `FactoryInline`, `SelfTailCall`) sont dans la liste
+`SPAN_REWRITING` que `for_lsp()` désactive parce que l'index de positions de l'éditeur ne
+peut pas les suivre. La page `.claude/docs/sema/pipeline/config.md` dit que l'éditeur au
+plancher « drops both sets » ; le code fait l'inverse pour ces trois-là.
+
+Latent : `axle_lsp` ne coupe jamais les passes optionnelles. Le jour où une option
+d'éditeur le permet, le survol et l'aller-à-la-définition résolvent vers des nœuds que
+l'utilisateur n'a pas écrits.
+
+**Repro** : un test de `hir_passes/pipeline.rs` qui construit la configuration pour
+(aucun code émis, passes optionnelles coupées) et vérifie qu'aucune transformation de
+`SPAN_REWRITING` n'est active.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/pipeline/orchestrate.rs` (`build`),
+`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` (`SPAN_REWRITING`, `floor`). À
+trancher aussi : une transformation `Lower` que l'éditeur désactive est-elle vraiment
+obligatoire, ou son palier est-il faux ?
+
+**Garde** : le test du repro. **Taille** : S.
 
 ### §X3 — Deux couches Salsa prévues, une de trop ? (§7 et §15.2) 🟡
 

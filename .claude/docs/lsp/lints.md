@@ -51,7 +51,7 @@ for each local  l:  not in usage.locals            → axle.unused
                          and slot_class == Direct  → axle.unused-mut
 ```
 
-Two names are exempt from the unused check, through `skip_name`: a binding whose name starts with `_`, and the implicit `self` receiver. The unused message suggests the `_` prefix as the silencing idiom.
+Three kinds of name are exempt from the unused check, through `skip_name`: a binding whose name starts with `_`, a compiler-synthesised name (`naming::is_internal`), and the implicit `self` receiver. The unused message suggests the `_` prefix as the silencing idiom.
 
 ## Wire-up
 

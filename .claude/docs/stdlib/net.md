@@ -533,7 +533,7 @@ past the buffer is an `IOException`, never a write past the end.
 | `readBytes(buf, offset, len)` | `(i8[], i64, i64) : i64` — `0` at end of stream; a window wider than one native call carries is served a call's worth at a time | `IOException` |
 | `writeString(data)` | `(string) : void` — all of it | `IOException` |
 
-**What TLS costs.** `axle_tls` is a staticlib of its own, on every link
+**What TLS costs.** The secure branch of `Wire` calls the TLS natives declared in `axle/net/tls.axle` (`tlsConnect`, `tlsRead`, `tlsWrite`, `tlsClose`, `tlsLastErrorInto`); they are not public. `axle_tls` is a staticlib of its own, on every link
 line and pulled by nothing but a program that names one of its symbols —
 the linker's unit of inclusion is the object. So a program that never
 touches `HttpClient` pays zero. A program that does links the TLS stack

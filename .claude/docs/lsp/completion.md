@@ -18,16 +18,16 @@ completion::items(doc, pos, snippets)
         │   CompletionContext
         │        │
         ▼        ▼
-   match ───────────────────────────────────────────────┐
-        │                                               │
-        ├─ AfterDot    → members::member_items          │ current_analysis
-        ├─ AfterScope  → members::scoped_items          │ (offset-sensitive)
-        ├─ InImport    → import::import_items           │
-        ├─ AfterColon  → scope::type_position_items     │ names_analysis
-        ├─ AfterNew    → scope::new_position_items      │ (current or last-good)
-        ├─ AfterAt     → doc_tags::at_items             │
-        ├─ BareIdent   → scope::bare_items              │
-        └─ InString / InComment → []                    │
+   match
+        │
+        ├─ AfterDot    → members::member_items          receiver: current_analysis, name fallback
+        ├─ AfterScope  → scoped::scoped_items           names_analysis
+        ├─ InImport    → import::import_items           stdlib metadata, project modules
+        ├─ AfterColon  → scope::type_position_items     names_analysis
+        ├─ AfterNew    → scope::new_position_items      names_analysis
+        ├─ AfterAt     → doc_tags::at_items             tags and annotation names
+        ├─ BareIdent   → scope::bare_items              locals: current_analysis; the rest: names_analysis
+        └─ InString / InComment → []
 ```
 
 ## Module decomposition
@@ -47,8 +47,8 @@ completion::items(doc, pos, snippets)
 
 The two selectors encode the policy that the table above depends on:
 
-- **Name-level** producers (scope, import, type and `new` positions) read `names_analysis`. A name still resolves after a broken edit because the last good analysis answers.
-- **Offset-sensitive** producers (member access, in-scope locals) read `current_analysis` only. A byte offset taken from a stale analysis would resolve the wrong receiver, so these return `[]` while the file does not compile.
+- **Name-level** producers (`Namespace::`, import, type and `new` positions, and the user and stdlib names of bare completion) read `names_analysis`. A name still resolves after a broken edit because the last good analysis answers.
+- **Offset-sensitive** reads (the receiver of `.`, the in-scope locals of bare completion) read `current_analysis` only. A byte offset taken from a stale analysis would resolve the wrong receiver, so these never use the last good analysis. Member access falls back to a receiver lookup by name in `names_analysis` when the current analysis does not resolve the receiver (see [Receiver type resolution](#receiver-type-resolution-afterdot)); in-scope locals are omitted while the file does not compile.
 
 ## Trigger characters
 
@@ -66,7 +66,7 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | Variant | Trigger | Producer |
 |---|---|---|
 | `AfterDot { receiver_end }` | `<expr>.` | `member_items`: fields and methods of the receiver type, with inheritance through `base` and `traits`. A `string` or numeric receiver also gets its primitive-method rows. |
-| `AfterScope { namespace_text }` | `<Ident>::` | `scoped_items`: enum variants of a user enum, or the method names of a stdlib class. |
+| `AfterScope { namespace_text }` | `<Ident>::` | `scoped_items`: the variants of a user enum; the `static fn` methods of a user class or exception; the static exports of a stdlib class, and the statics the compiler lowers on that namespace (`naming::COMPILER_STATICS`). |
 | `InImport { segments }` | line starts with `use ` | `import_items`: child modules at the typed prefix, then exports at the leaf level. |
 | `AfterColon` | `:` not preceded by `:` | `type_position_items`: primitives, user types, stdlib types and classes. |
 | `AfterNew` | the word `new` before the cursor | `new_position_items`: user classes and exceptions, and stdlib classes. |
@@ -75,7 +75,7 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 | `InString` | inside an open `"…"` on the line | `[]` (no completion). |
 | `InComment` | a `//` line comment before the cursor | `[]` (no completion). |
 
-`detect_context` checks in this order: string, then `@`, then line comment, then `use`, then `::`, then `.`, then `new`, then `:`. The order matters: a string suppresses an `@` inside it, and an `@` tag still completes inside a `///` doc comment.
+`detect_context` checks in this order: string, then `@`, then line comment, then `use`, then `::`, then `.`, then `new`, then `:`; a partial name after `Namespace::` is `AfterScope` too. The order matters: a string suppresses an `@` inside it, and an `@` tag still completes inside a `///` doc comment.
 
 ## Receiver type resolution (AfterDot)
 
@@ -83,10 +83,10 @@ trigger_characters: Some(vec![".".into(), ":".into()])
 
 | Receiver type | Producer |
 |---|---|
-| `User(TypeId)` | Dispatch on `hir.types[id]`. `Class` and `Exception` return fields and methods, plus inherited members through `base` and each `trait`, walking at most `limits::MAX_INHERITANCE_DEPTH` (64) steps. `Struct` returns its fields. `Trait` returns its methods and inherited trait methods. `Enum` returns nothing: variants are reached as `Enum::Variant`, not `e.Variant`. |
+| `User(TypeId)` | Dispatch on `hir.types[id]`. `Class` and `Exception` return fields and instance methods, plus inherited members through `base` and each `trait`, walking at most `limits::MAX_INHERITANCE_DEPTH` (64) steps. Static methods are left out: they are reached through `::`. `Struct` returns its fields. `Trait` returns its methods and inherited trait methods. `Enum` returns nothing: variants are reached as `Enum::Variant`, not `e.Variant`. |
 | `String` | `axle_hir::primitive_methods::STRING_METHODS`, the same table sema dispatches against. |
 | `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` | Unwrap and recurse on the inner type. |
-| `i32`, `i64`, `f64`, `bool` | `NUMERIC_METHODS` filtered by **exact** receiver equality, so `i32` never offers an `f64` row. |
+| Any receiver a `NUMERIC_METHODS` row names | The table's rows filtered by **exact** receiver equality, so `i32` never offers an `f64` row. |
 
 Built-in properties such as `arr.length` and `string.length` come from `axle_hir::builtin_properties`, the table sema resolves member access against.
 
@@ -106,7 +106,7 @@ Leaf exports appear only once at least `SYMBOL_PREFIX_DEPTH = 2` segments are ty
 
 ## Snippets
 
-`bare_items` serves a table of snippet templates, each with tab-stop placeholders (`${1:name}`) and a description. The table covers the common shapes (`main`, `mainv`, `fn`, `class`, `trait`, `let`, `if`, `while`, `for`, `match`, `try`, `throw`, `defer`, `spawn`, `awaitall`, `synchronized`, `extern`, `struct`, `slit`, and more).
+`bare_items` serves a table of snippet templates, each with tab-stop placeholders (`${1:name}`) and a description. The table covers the common shapes (`main`, `mainv`, `fn`, `class`, `trait`, `let`, `if`, `while`, `for`, `match`, `try`, `throw`, `defer`, `spawn`, `awaitall`, `sync`, `extern`, `struct`, `slit`, and more).
 
 Snippets appear only in `BareIdent` context, so they never pollute member, scoped, import or type positions.
 

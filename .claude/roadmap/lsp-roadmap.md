@@ -110,8 +110,8 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 ## 2. Editing assistance
 
 - [ ] **Code actions for `E0014` / `E0015` / `E0016`.** `code_actions.rs`
-      offers fixes for `E0002` (typo suggestion and stdlib auto-import) and the
-      unused-`mut` lint. Undefined type (`E0014`), method not found (`E0015`)
+      offers fixes for `E0002` (typo suggestion and stdlib auto-import), the
+      unused-`mut` and unused-binding lints, and the generative cursor actions. Undefined type (`E0014`), method not found (`E0015`)
       and field not found (`E0016`) have none.
       - **Où** `crates/6-tools/axle_lsp/src/code_actions.rs`
       - **Docs** `.claude/docs/lsp/capabilities.md` (Editing), `.claude/docs/lsp/completion.md`
