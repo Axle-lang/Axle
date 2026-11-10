@@ -28,7 +28,9 @@ use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
 use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{ContainerMove, HirCallTarget, HirExpr, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{
+    ContainerMove, FunctionId, HirCallTarget, HirExpr, HirProgram, HirType, HirTypeDef, TypeId,
+};
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::ownership::param::keep::{Keep, StoredTypes};
@@ -272,6 +274,20 @@ impl OwnershipFacts {
             // rejects valid programs.
             .unwrap_or(Keep::Retained);
         stored.join(declared)
+    }
+
+    /// What `function`'s **body** does with its parameter at `index`, the
+    /// declaration left out.
+    ///
+    /// The callee's side of [`Self::keep_of`]: a caller acts on the joined rung,
+    /// and a body that takes over a `borrowed` parameter its callers surrender
+    /// must read the very rung that made them surrender it.
+    pub fn body_keep_of_param(&self, function: FunctionId, index: usize) -> Keep {
+        self.store_away
+            .get(function.0 as usize)
+            .and_then(|params| params.get(index))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The escape-pass variant of [`Self::retains_arg`]: an `async` callee retains

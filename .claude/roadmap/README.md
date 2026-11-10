@@ -318,7 +318,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§372` | Les méthodes de classe se choisissent sur la classe réelle, `@override` exigé (comportement Java/JS) | [`features.md`](features.md) |
 | `§466` | Un pool de cellules réutilisées fuit ses cellules déplacées : la remise en place d'une grille grandit sans fin | [`bugs.md`](bugs.md) |
 | `§467` | netaudit s'arrête au bout de 10–30 s : index hors bornes sur une longueur 0, ou SIGSEGV | [`bugs.md`](bugs.md) |
-| `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | [`bugs.md`](bugs.md) |
 | `§474` | `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place | [`bugs.md`](bugs.md) |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | [`bugs.md`](bugs.md) |
 | `§525` | Un paramètre non `mut` prêté à un paramètre `mut` n'est pas lu comme une écriture, et une classe ou un tableau en lecture seule s'écrivent | [`bugs.md`](bugs.md) |

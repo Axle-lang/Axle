@@ -77,16 +77,18 @@ the arm body starts, and this pass files the binder itself as the arm's release.
 - A `T[]` binder classifies its slots with `ElementOwnership::owns_objects`,
   the same evidence `drop_enum` reads on the union field: the variant owned the
   payload outright, so the arm's release walks the elements.
-- The stamp covers a top-level `EnumVariant` binder whose scrutinee is a local
-  the body initialises with an `EnumCtor`. Every other binder keeps the
-  ownership check's E0502 and never reaches this pass. The scrutinee local is
+- The stamp covers a top-level `EnumVariant` binder whose scrutinee this body
+  releases: a local the body initialises with an `EnumCtor`, or a parameter its
+  callers surrender (below). Every other binder keeps the ownership check's
+  E0502 and never reaches this pass. The scrutinee local is
   stamped `payload_moved_out` alongside the binder, and the ownership flow
   refuses any later read of it (E0501): the slot is cleared, so a second match
   or a pass by value would carry null.
 - The **arm value** is a binder transfer when an arm yields its binder
   (`match s { Slot::Full(x) => x }`). Over a parameter, `store_away` marks the
   parameter `Sole` and `returns_fresh` proves the yielded value the caller's, so
-  the caller surrenders the enum and releases the result. Over a **local**
+  the caller surrenders the enum and releases the result. The callee then
+  **takes the enum over** (next section). Over a **local**
   scrutinee the same proof holds only for a stamped binder: the stamp cleared the
   union slot, so the local's `DropEnumPayload` does not release the payload and
   `returns_fresh::match_storage` proves the result `SoleOwner`. The leaving walk
@@ -94,6 +96,44 @@ the arm body starts, and this pass files the binder itself as the arm's release.
   `return match s { … => x, … }` stamps exactly as `return x` inside the arm
   does. An unstamped local still releases the payload; the result stays unproven
   — a leak, never a double free.
+
+## A parameter the callers surrender
+
+`fn pick(s : Slot, n : i64) : Guard { return match s { Slot::A(x) => x, Slot::B(y) => new Guard(n) }; }`
+hands the payload of `A` back, so every caller gives the whole enum up. The
+payload of `B` then has no releaser unless the callee is one.
+
+```
+store_away (body rung)      payload_binder_move            drop_insertion (enter_body)
+  an arm yields its binder    the parameter is borrowed,     a `match` over a parameter
+  → the parameter is `Sole`   never written, read once,      has a stamped binder
+  → callers withhold their    as the scrutinee of that       → entry binding
+    release of the enum       match, and its rung is `Sole`    `let s' : Slot = s;`
+                              → stamp the leaving binder       reads retargeted onto s'
+                                                               → `DropEnumPayload(s')`
+```
+
+| Step | Who | What it guarantees |
+|---|---|---|
+| The callers give the enum up | `axle_hir_facts` `store_away`, read by each caller through `OwnershipFacts::keep_of` | Nobody outside the callee releases the enum or its payloads |
+| The binder is stamped | `payload_binder_move`, from `OwnershipFacts::body_keep_of_param` (the same rung) and the one-reading test | The stamp exists only where every caller surrendered and no second reading can meet the cleared slot |
+| The callee takes the enum over | `drop_insertion::bindings::own_params`, which reads **the stamp** and nothing else | The entry binding is the scrutinee; its tag-keyed release frees the payload of the arm that yielded nothing and finds the yielded arm's slot cleared |
+
+Inside `drop_insertion` the answer is asked twice and computed once
+(`SurrenderedScrutinees::of`): the ledger's seeding, which withholds every other
+borrowed parameter as the caller's, leaves this one unspoken for, and
+`enter_body` files it as acquired. A release withheld there and claimed here
+would come back refused, silently — the leak with one more step.
+
+The take-over is keyed by the stamp so the two passes cannot disagree: no stamp,
+no entry binding, and the parameter stays a borrow whose unyielded payload leaks
+— the safe direction. A parameter read a second time, written, declared `mut` or
+`own`, or matched through a projection is left out.
+
+Guards: `tests/samples/compile_pass/memory/parameter_match_releases_the_unyielded_payload.axle`
+(run, and held to allocation balance), and the three functions of
+`test_drop_insertion_enum_parameter_handed_back_by_a_match_is_released_by_the_callee`
+and its twin in `crates/2-sema/axle_sema/src/tests/param_alias_release.rs`.
 
 ## Limits
 

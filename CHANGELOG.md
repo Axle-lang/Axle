@@ -78,6 +78,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A function that hands back one variant's payload no longer leaks the others.**
+  `fn pick(s : Slot, n : i64) : Guard { return match s { Slot::A(x) => x, Slot::B(y) => new Guard(n) }; }`
+  released nothing when called with a `Slot::B`: the caller had given the enum up, and the
+  function ignored the payload it did not return. The function now releases it.
+
 - **A struct can be passed to its own method.** `self.dot(self)` inside a struct method, or
   `let copy : Q = self;`, failed with an LLVM verification error and no source line: the
   receiver's address was passed where the struct value was expected. `self` is now read and

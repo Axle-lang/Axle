@@ -1126,7 +1126,7 @@ src/
       range_check.rs                          80
       return_type.rs                         108
       shared_value_type.rs                    55
-  hir_passes/                              39907  (229 fichiers)
+  hir_passes/                              40126  (229 fichiers)
     mod.rs                                    54
     pipeline.rs                              275
     temp_local.rs                            114
@@ -1221,31 +1221,31 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                20853  (127 fichiers)
+    memory/                                21072  (127 fichiers)
       alias_pair_journal.rs                   86
       exception_message.rs                   323
       materialize_temps.rs                   332
       mod.rs                                  24
       own_arg_temps.rs                       411
       param_rc_convention.rs                 367
-      payload_binder_move.rs                 327
+      payload_binder_move.rs                 431
       ptr_offset.rs                          255
       refcount_balance.rs                    423
-      drop_insertion/                      13026  (75 fichiers)
+      drop_insertion/                      13141  (75 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            123
         exit_scene.rs                        293  [test]
         mod.rs                                82
         test_support.rs                      182  [test]
         tests.rs                            2032  [test]
-        bindings/                           1697  (11 fichiers)
+        bindings/                           1804  (11 fichiers)
           borrow_alias.rs                     87
           classify.rs                        152
           explicit_free.rs                   215
           mod.rs                              16
           moved_out.rs                       368
           net_zero_alias.rs                   69
-          own_params.rs                      291
+          own_params.rs                      398
           parked_locals.rs                   196
           reclaimable_ty.rs                   86
           sole_use_temps.rs                  128
@@ -1268,14 +1268,14 @@ src/
           abandoned.rs                       341
           mod.rs                               9
           stores.rs                          206
-        ledger/                             1218  (8 fichiers)
+        ledger/                             1226  (8 fichiers)
           acquisition.rs                     226
           mod.rs                              14
           release.rs                         438
           release_audit.rs                    94
           release_order.rs                   190
           scope.rs                            61
-          withheld.rs                        110
+          withheld.rs                        118
           release/                            85  (1 fichiers)
             vocab.rs                          85
         program/                            1484  (9 fichiers)
@@ -1418,7 +1418,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   14150  (59 fichiers)  [test]
+  tests/                                   14220  (59 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1447,7 +1447,7 @@ src/
     nullable_owner_release.rs                 99
     object_sharing.rs                        193
     ownership_verbs.rs                       201
-    param_alias_release.rs                   298
+    param_alias_release.rs                   368
     param_passing.rs                         179
     pipeline_gating.rs                        64
     relational_class_invariant_stamp.rs      313
@@ -1516,13 +1516,13 @@ src/
     cursor.rs                                259
     mod.rs                                    29
     tests.rs                                 289  [test]
-  ownership/                                2977  (16 fichiers)
+  ownership/                                2993  (16 fichiers)
     escape.rs                                104
     index_only.rs                            116
     mod.rs                                    46
     rc.rs                                    373
     reclaim.rs                               336
-    retention.rs                             412
+    retention.rs                             428
     strings.rs                               114
     param/                                  1416  (8 fichiers)
       keep.rs                                187

@@ -26,6 +26,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::ReleaseLedger;
 
 use super::release::{Backed, ReleasePlan, Withheld};
+use crate::hir_passes::memory::drop_insertion::bindings::own_params::SurrenderedScrutinees;
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     collect_explicit_freed, collect_handle_index_escapes, collect_transition_consumed,
 };
@@ -87,7 +88,8 @@ pub(in super::super) fn withheld_by_name(
 ///   reached through one is released at the call site and must not be released
 ///   here as well. An `own` parameter is deliberately left undeclared: this
 ///   scope *is* its owner, so a binding that reaches it claims the release and
-///   is granted it.
+///   is granted it. So is a borrowed enum its callers surrendered
+///   ([`SurrenderedScrutinees`]): no caller releases it either.
 pub(in super::super) fn withheld_ledger(
     f: &HirFunction,
     released: &[(LocalId, Withheld)],
@@ -103,7 +105,13 @@ pub(in super::super) fn withheld_ledger(
     // The caller's names, filed before any claim so the order the two facts are
     // discovered in does not matter — a `let b = xs` reached later collapses
     // onto a backing that is already spoken for.
-    for p in f.params.iter().filter(|p| !p.ownership.retains_argument()) {
+    let surrendered = SurrenderedScrutinees::of(f);
+    let callers = f
+        .params
+        .iter()
+        .filter(|p| !p.ownership.retains_argument())
+        .filter(|p| !surrendered.contains(&p.id));
+    for p in callers {
         let _ = ledger.withhold(Backed::Param(p.id), Withheld::CallerOwned);
     }
     ledger

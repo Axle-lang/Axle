@@ -34,7 +34,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | 🟢 | stdlib · macros |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
 | `§435` | Un thread préparé par `Thread::create` et jamais lancé laisse fuir son bloc d'arguments | 🟢 | codegen + runtime · spawn |
-| `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | 🟡 | sema · drop_insertion |
 | `§535` | Une valeur tenue derrière un trait n'est jamais libérée | 🟡 | sema · drop_insertion × traits |
 | `§536` | Le chemin d'exception laisse une allocation sans libération | 🟡 | sema · drop_insertion × exceptions ; runtime · exception |
 | `§537` | Le client HTTP laisse des tampons sans libération | 🟡 | stdlib · net ; sema · drop_insertion |
@@ -495,44 +494,6 @@ avec son sample et son `EXPECTED_EXIT`.
 `compile_pass` à `EXPECTED_EXIT: 0` qui reproduit la forme de la lecture.
 
 **Sévérité** : 🟡 (arrêt du programme ; pas de corruption silencieuse constatée).
-
-### §468 — Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer 🟡
-
-`fn pick(s : Slot, other : i64) : Guard { return match s { Slot::A(x) => x, Slot::B(y) => new Guard(other) }; }`
-rend le payload de `A` : le callee en prend la possession, et le caller abandonne
-l'enum (sa libération est retenue, `store_away` marque le paramètre `Sole`). Quand
-le scruté porte la variante `B`, le payload de `B` n'est rendu ni libéré par
-personne : le callee ne lie `y` que pour ne pas l'utiliser, et le caller a
-renoncé à l'enum.
-
-La même forme sur un enum **local** au corps est corrigée : la sortie ne garde plus
-un scruté pour avoir été scruté, et libère l'enum après avoir calculé la valeur
-(`exit_retention`, `bindings::borrow_alias`). Reste le scruté **paramètre**.
-
-**Où** : `crates/2-sema/axle_hir_facts/src/ownership/param/store_away/payload_transfer.rs`
-(`Keep::Sole` posé dès qu'une arme rend son binder), lu par la libération du
-caller dans `drop_insertion` ;
-`crates/2-sema/axle_sema/src/hir_passes/memory/payload_binder_move.rs` (le tampon
-`binder_owns_payload` ne couvre qu'un local construit par `EnumCtor`).
-
-**Repro** : `pick(Slot::B(new Guard(1)), 2)` en boucle sous `--alloc-stats` : deux
-allocations par tour, une libération.
-
-**Ce qui bloque** : le callee doit adopter l'enum que le caller lui abandonne. Trois
-pièces, qui doivent lire le même prédicat que `store_away` (« une arme rend son propre
-binder ») pour que les deux côtés ne puissent pas diverger :
-1. `payload_binder_move` tamponne le binder rendu quand le scruté est ce paramètre ;
-2. `drop_insertion` donne au paramètre une liaison d'entrée (comme pour un paramètre
-   `own`) et y redirige ses lectures, ce qui dépose le `DropEnumPayload` de sortie et
-   fait du scruté un local, que la correction du cas local libère alors ;
-3. l'adoption n'a lieu que si le paramètre n'est lu que comme scruté d'un seul
-   `match` : une seconde lecture verrait le slot vidé.
-
-**Garde** : un sample `compile_pass` à `EXPECTED_EXIT: 0` et `// ALLOC_BALANCED` sur la
-forme paramètre ; `memory/returned_match_releases_the_unmatched_payload.axle` tient la
-forme locale.
-
-**Sévérité** : 🟡 (fuite sur un chemin correct ; le sens sûr).
 
 ## Concurrence et runtime
 

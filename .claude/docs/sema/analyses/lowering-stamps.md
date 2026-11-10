@@ -318,9 +318,11 @@ two owners, one allocation.
 `hir_passes::payload_binder_move` therefore states the **partial move** on the
 binder local: `HirLocal::binder_owns_payload` says the union slot was cleared
 for this arm and the binder is the payload's releaser. The pass covers only a
-top-level `EnumVariant` binder whose scrutinee is a local this body initialises
-with an `EnumCtor` — the local the `DropEnumPayload` is filed against. Any other
-binder shape keeps the ownership check's E0502 refusal.
+top-level `EnumVariant` binder whose scrutinee this body releases: a local it
+initialises with an `EnumCtor` — the local the `DropEnumPayload` is filed
+against — or a `borrowed` parameter its callers surrender, read once, as the
+scrutinee of that match. Any other binder shape keeps the ownership check's
+E0502 refusal.
 
 The stamp is read three times: `hir_checks::ownership::flow::binders` drops the
 binder from its "second releaser" set; `drop_insertion`'s arm walk
@@ -341,7 +343,11 @@ The **arm-value** shape (`match s { Slot::Full(x) => x }`) is deliberately not
 a binder transfer: over a local, the enum still releases the payload and the
 yielded value is an alias; over a parameter, `store_away` records the parameter
 at the `Sole` rung and `returns_fresh` proves the yielded value the caller's,
-so the caller surrenders the enum and releases the result.
+so the caller surrenders the enum and releases the result. When that yielded
+binder is also in a leaving position (`return match s { … => x, … }`) it is
+stamped, and the stamp is what makes `drop_insertion` take the surrendered enum
+over and release the payloads the match did not yield
+([`../transforms/drop-insertion/match-and-value-blocks.md`](../transforms/drop-insertion/match-and-value-blocks.md#a-parameter-the-callers-surrender)).
 
 ## See also
 
