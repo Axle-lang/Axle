@@ -31,6 +31,10 @@ under **Breaking**.
   parameter is an address and its writes still reach the caller; reassigning a parameter as a
   whole (`n = n + 1`) is unchanged.
 
+- **`return call();` in a `void` function is refused (E0001).** `fn forward() : void { return touch(); }`
+  returned the callee's empty value and broke code generation. Migration: call the function on its
+  own line, then write a bare `return;`.
+
 ### Added
 
 - **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,

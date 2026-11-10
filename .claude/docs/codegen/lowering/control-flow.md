@@ -211,8 +211,8 @@ ordered list shared with the throw path:
 After the list come the profiler exit hook (empty outside profiling builds),
 the alloca lifetime ends, and the terminator (`ret value` / `ret void`, or
 `__axle_exit(code)` in `main`). A function declared `void` always ends in
-`ret void`: a value handed to it (`return touch();`, a self-call left in
-`Return` position) is a call run for its effect and is dropped, except in an
+`ret void`: a value handed to it (a self-call the tail-call rewrite left in
+`Return` position; sema refuses `return call();` itself) is a call run for its effect and is dropped, except in an
 async resume machine, which answers through the i64 ABI.
 
 **A source `defer` is not a step in this chain, and cannot be.** A
