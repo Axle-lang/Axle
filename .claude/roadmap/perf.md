@@ -45,6 +45,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
 | 528 | Sema analyse chaque fonction de la stdlib, atteinte ou non | 🔴 | sema bornes + pipeline |
+| 530 | Les faits d'un passage sont reconstruits dans la passe qui les lit ; `drop_insertion` pèse près de 300 ms | 🟡 | sema mémoire |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
 | 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
 | 6.3 | `!dereferenceable` résiduel et `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
@@ -1757,6 +1758,50 @@ test qui retire une racine et doit voir un contrôle de bornes revenir.
 
 **Coût** 🔴 (temps de compilation de tout projet, proportionnel à la stdlib et non
 au programme).
+
+---
+
+### 530. Les faits d'un passage sont reconstruits dans la passe qui les lit, et `drop_insertion` pèse près de 300 ms 🟡
+
+**Le fait.** `OwnershipFacts::build` est un instantané de tout le programme, d'environ
+15 ms ; une compilation en construit une vingtaine, une par passe qui en a besoin,
+sur un programme qui n'a pas changé depuis la construction précédente de la même
+passe. `drop_insertion` en est le cas le plus lisible : `ProgramFacts::of` construit
+l'instantané, puis `FieldPlan::build` appelle `owned_string_fields`, qui en reconstruit
+un second (avec les producteurs de chaînes) dans `OwnedStringFacts::build`.
+
+Mesuré sur un projet de taille modeste qui dépend de la stdlib, la passe pèse
+280 ms environ : `ProgramFacts::of` 135 à 145 ms (`OwnershipFacts` 15, `returns_fresh`
+22, `owned_arrays` 10, `FieldPlan::build` 60 dont `owned_string_fields` 28,
+`fields_with_shared_slots` 10, la marche de disqualification 10 et `never_read` 12,
+`FieldElementOwners::of` 19), la boucle par fonction 120 ms sans aucun corps au-delà de
+0,6 ms, et l'estampillage des nettoyages de déroulement 13 ms.
+
+**Repro.** `axle build --verbose` : lire la ligne `drop_insertion` de l'arbre de temps ;
+un `Instant` autour de chaque champ de `ProgramFacts::of` donne le découpage ci-dessus.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/program_facts.rs`
+(`ProgramFacts::of`), `.../drop_insertion/fields/field_plan.rs` (`FieldPlan::build`),
+`crates/2-sema/axle_sema/src/hir_builder/synth_dtor/owned_string_fields.rs`,
+`crates/2-sema/axle_sema/src/hir_analyses/memory/ffi_string_ownership/facts.rs`
+(`OwnedStringFacts::build`).
+
+**Docs.** `.claude/docs/sema/transforms/drop-insertion.md`.
+
+**Ce qui bloque.** Deux niveaux, de risque différent. Dans une passe, partager
+l'instantané déjà construit avec `owned_string_fields` est exact (le programme n'a pas
+bougé entre les deux constructions) mais change trois signatures, pour une vingtaine de
+millisecondes. Entre passes, un cache n'est correct que si chaque passe qui modifie des
+corps l'invalide : `escape_promote`, `drop_insertion` et `synth_destructors` en font
+partie, et un instantané périmé se paie en fuite ou en double libération.
+`OwnedStringFacts` relit en outre `CalleeVerdicts::from_stamps`, qui dépend des
+estampilles que `drop_insertion` pose après `ProgramFacts::of` : le partage ne peut donc
+porter que sur `OwnershipFacts` et `OwnedStringProducers`, pas sur la structure entière.
+
+**Garde.** Le corpus compile-et-exécute et `opt_floor_equivalence` inchangés ; un test
+qui construit deux fois l'instantané sur un programme intact et exige l'égalité des deux.
+
+**Coût** 🟡 (temps de compilation, de l'ordre de 5 % d'une compilation).
 
 ---
 
