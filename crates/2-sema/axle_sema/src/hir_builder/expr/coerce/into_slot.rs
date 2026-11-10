@@ -33,6 +33,7 @@ use axle_hir::{ArraySize, HirExpr, HirType};
 
 use crate::assignability::AssignContext;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::collections::{ArrayRepeatSlot, LiteralStorage};
 use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
 use crate::hir_builder::expr::{self, convert_expression};
@@ -79,6 +80,7 @@ pub(crate) fn lower_into_slot(
     };
     let declared_ty = Some(declared);
     let mut lowered = lower_by_shape(ctx, e, declared_ty, kind);
+    struct_value::read_through_address(ctx, &mut lowered, declared);
     wrap_for_nullable_slot(ctx, &mut lowered, declared);
     lowered
 }

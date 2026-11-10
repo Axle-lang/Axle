@@ -78,6 +78,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **A struct can be passed to its own method.** `self.dot(self)` inside a struct method, or
+  `let copy : Q = self;`, failed with an LLVM verification error and no source line: the
+  receiver's address was passed where the struct value was expected. `self` is now read and
+  copied wherever the struct itself is expected.
 - **A `Shared<T>` held by an object passed to a thread as a trait is counted atomically.** When
   a thread was launched with an argument typed by a trait (`Thread::run(worker, gate, job)` with
   `job : Job`), a `Shared<T>` held by the class behind the trait kept the non-atomic reference

@@ -7,13 +7,14 @@ use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{
     builtins, CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator,
-    ScalarSignedness,
+    ParamId, ScalarSignedness,
 };
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::classify_cast;
+use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::dispatch::calls::traits::trait_box;
 use crate::hir_builder::expr::{literals, thin_fn};
 use crate::hir_builder::stdlib_class;
@@ -85,6 +86,7 @@ pub(crate) fn check_call_signature_subst(
     let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
         return;
     };
+    let receiver = LeadingReceiver::of(func.receiver_param());
     let expected = func.params.len();
     let found = args.len();
     if expected != found {
@@ -104,7 +106,38 @@ pub(crate) fn check_call_signature_subst(
             .map(|p| stdlib_class::substitute(p, subst))
             .collect()
     };
-    coerce_call_args(ctx, &params, args);
+    coerce_call_args(ctx, &params, args, receiver);
+}
+
+/// Whether a call's first argument is its receiver.
+///
+/// A receiver is passed as the address of its storage whatever its parameter
+/// is declared as — a signature read before its method is lowered still types
+/// `self` as the value — so it is never read through as a struct argument is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LeadingReceiver {
+    /// `args[0]` is the receiver.
+    Present,
+    /// Every argument is an ordinary one.
+    Absent,
+}
+
+impl LeadingReceiver {
+    /// The verdict for a callee whose receiver parameter is `receiver`.
+    fn of(receiver: Option<ParamId>) -> Self {
+        match receiver {
+            Some(_) => Self::Present,
+            None => Self::Absent,
+        }
+    }
+
+    /// How many leading arguments are the receiver's.
+    fn slots(self) -> usize {
+        match self {
+            Self::Present => 1,
+            Self::Absent => 0,
+        }
+    }
 }
 
 /// Coerce each call argument into its parameter slot, in order: primitive→
@@ -125,8 +158,13 @@ pub(crate) fn check_call_signature_subst(
 /// `{ i1, T }` representation a value flowing into a `T | null` slot needs;
 /// without it a value-primitive nullable parameter receives a bare scalar (a
 /// silent miscompile).
-pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mut [HirExpr]) {
-    for (arg, pty) in args.iter_mut().zip(params.iter()) {
+pub(crate) fn coerce_call_args(
+    ctx: &mut LowerCtx,
+    params: &[HirType],
+    args: &mut [HirExpr],
+    receiver: LeadingReceiver,
+) {
+    for (slot, (arg, pty)) in args.iter_mut().zip(params.iter()).enumerate() {
         if trait_box::try_box_coercion(ctx, arg, pty) {
             continue;
         }
@@ -155,6 +193,9 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
             ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
             continue;
         }
+        if slot >= receiver.slots() {
+            struct_value::read_through_address(ctx, arg, pty);
+        }
         wrap_implicit_widening(ctx.node_ids(), arg, pty);
         wrap_nullable_param(ctx.node_ids(), arg, pty);
     }
@@ -179,7 +220,7 @@ pub(crate) fn check_indirect_signature(
         ));
         return;
     }
-    coerce_call_args(ctx, &sig.params, args);
+    coerce_call_args(ctx, &sig.params, args, LeadingReceiver::Absent);
 }
 
 /// Wrap an argument that widens into a `T | null` parameter in a

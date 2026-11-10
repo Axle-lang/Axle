@@ -714,7 +714,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             45849  (279 fichiers)
+  hir_builder/                             45956  (280 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -747,7 +747,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16734  (109 fichiers)
+    expr/                                  16841  (110 fichiers)
       layout_query.rs                        154
       mod.rs                                 382
       tests.rs                               324  [test]
@@ -774,13 +774,14 @@ src/
         mod.rs                                73
         range.rs                              81
         shift_count.rs                        92
-      coerce/                               1301  (8 fichiers)
+      coerce/                               1356  (9 fichiers)
         cast_classify.rs                     211
         const_int.rs                          86
         fn_ptr_cast.rs                        63
-        into_slot.rs                         268
-        mod.rs                                19
+        into_slot.rs                         270
+        mod.rs                                21
         string_concat.rs                     226
+        struct_value.rs                       51
         type_ops.rs                          273
         unary.rs                             155
       ctrl/                                 2029  (9 fichiers)
@@ -794,21 +795,21 @@ src/
           mod.rs                             265
           pattern_lower.rs                   380
           pattern_variant.rs                 158
-      dispatch/                             6615  (53 fichiers)
+      dispatch/                             6662  (53 fichiers)
         concurrency.rs                       156
         mod.rs                                 6
-        calls/                              6453  (51 fichiers)
+        calls/                              6500  (51 fichiers)
           called_method.rs                    19
           method.rs                          344
           mod.rs                              49
           thread_call.rs                      87
-          args/                              921  (6 fichiers)
+          args/                              962  (6 fichiers)
             arg_slots.rs                     154
             mod.rs                            23
             named_args.rs                    146
             resolution.rs                    192
             return_ty.rs                     141
-            signature.rs                     265
+            signature.rs                     306
           intrinsics/                       2677  (22 fichiers)
             async_call.rs                    102
             checked_narrow.rs                139
@@ -840,8 +841,8 @@ src/
             shared_receiver.rs                85
             static_call.rs                   210
             struct_receiver.rs                35
-          path/                              675  (4 fichiers)
-            enum_ctor.rs                     138
+          path/                              677  (4 fichiers)
+            enum_ctor.rs                     140
             free_function.rs                 314
             mod.rs                            12
             scoped_call.rs                   211
@@ -850,10 +851,10 @@ src/
             handle_verbs.rs                  135
             method_dispatch.rs               519
             mod.rs                            24
-          traits/                            992  (5 fichiers)
+          traits/                            996  (5 fichiers)
             mod.rs                            13
-            trait_dispatch.rs                197
-            trait_fallback.rs                168
+            trait_dispatch.rs                199
+            trait_fallback.rs                170
             trait_box/                       614  (2 fichiers)
               mod.rs                         292
               synth.rs                       322
@@ -863,14 +864,14 @@ src/
         mod.rs                                 8
         scoped_path.rs                       297
         self_expr.rs                          57
-      mem/                                  2533  (11 fichiers)
+      mem/                                  2538  (11 fichiers)
         allocation.rs                        305
         allocation_tests.rs                  151
         array_buf_binding.rs                 188
         array_concat.rs                      338
         array_repeat.rs                      272
         collections.rs                       345
-        ctor_check.rs                        330
+        ctor_check.rs                        335
         mod.rs                                18
         ownership_verbs.rs                    67
         shared_array.rs                      107

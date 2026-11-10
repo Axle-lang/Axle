@@ -10,6 +10,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
 
@@ -122,6 +123,7 @@ fn lower_enum_ctor(
         // A payload field is an assignment slot: the operand is widened into it
         // here, else an `i32` accepted into an `i64` field is a four-byte store
         // into an eight-byte slot.
+        struct_value::read_through_address(ctx, arg, fty);
         wrap_implicit_widening(ctx.node_ids(), arg, fty);
         wrap_nullable_param(ctx.node_ids(), arg, fty);
     }

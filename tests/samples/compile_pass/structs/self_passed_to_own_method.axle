@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// Inside a struct method `self` is the address of the receiver's storage, and a
+// parameter of the struct's own type holds the fields. Passing `self` where the
+// struct is expected therefore reads the receiver through its address: as an
+// argument, into an annotated local, as a returned value, into a field of a
+// literal. Each form copies, so a write through a `mut self` afterwards does
+// not reach the copy.
+//
+// exit codes:
+//   1 — `self` passed as an argument of the method's own type
+//   2 — `self` bound to a local of the struct type, then passed
+//   3 — `self` returned as a value
+//   4 — `self` stored in a field of another struct
+//   5 — a copy taken from `self` followed a later write to the receiver
+//   6 — a `mut self` method called on `self` did not write the receiver
+
+struct Pair {
+    pub first : Q;
+    pub second : Q;
+}
+
+struct Q {
+    pub x : i32;
+    pub y : i32;
+
+    pub fn dot(self, o : Q) : i32 { return self.x * o.x + self.y * o.y; }
+
+    pub fn norm2(self) : i32 { return self.dot(self); }
+
+    pub fn norm2_through_a_local(self) : i32 {
+        let copy : Q = self;
+        return copy.dot(copy);
+    }
+
+    pub fn copied(self) : Q { return self; }
+
+    pub fn paired(self) : Pair { return Pair { first: self, second: self }; }
+
+    pub fn grow(mut self) : void { self.x = self.x + 1; }
+
+    pub fn copy_then_grow(mut self) : i32 {
+        let before : Q = self;
+        self.grow();
+        return before.x;
+    }
+}
+
+fn main() : i32 {
+    let mut q : Q = Q { x: 3, y: 4 };
+    if (q.norm2() != 25) { return 1; }
+    if (q.norm2_through_a_local() != 25) { return 2; }
+    let c : Q = q.copied();
+    if (c.x != 3 || c.y != 4) { return 3; }
+    let p : Pair = q.paired();
+    if (p.first.x + p.second.y != 7) { return 4; }
+    if (q.copy_then_grow() != 3) { return 5; }
+    if (q.x != 4) { return 6; }
+    return 0;
+}

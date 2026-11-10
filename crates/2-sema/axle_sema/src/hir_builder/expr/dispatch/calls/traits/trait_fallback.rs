@@ -20,7 +20,9 @@ use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
 use super::trait_dispatch;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::args::signature::coerce_call_args;
+use crate::hir_builder::expr::dispatch::calls::args::signature::{
+    coerce_call_args, LeadingReceiver,
+};
 use crate::hir_builder::expr::dispatch::calls::method::struct_receiver::value_receiver_as_ptr;
 use crate::hir_builder::expr::dispatch::calls::CalledMethod;
 
@@ -61,7 +63,7 @@ pub(crate) fn try_impl_method(
         ));
         return Some(ctx.make_error(span, HirType::Error));
     }
-    coerce_call_args(ctx, &params, &mut call_args);
+    coerce_call_args(ctx, &params, &mut call_args, LeadingReceiver::Present);
     Some(ctx.make_call(
         span,
         contract.return_type,
@@ -157,7 +159,7 @@ pub(crate) fn try_trait_default_method(
         ));
         return Some(ctx.make_error(span, HirType::Error));
     }
-    coerce_call_args(ctx, &params, &mut call_args);
+    coerce_call_args(ctx, &params, &mut call_args, LeadingReceiver::Present);
     Some(ctx.make_call(
         span,
         contract.return_type,

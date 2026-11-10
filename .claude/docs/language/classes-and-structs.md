@@ -150,6 +150,13 @@ p.shift(10);                            // `mut self` — the write is visible o
   place (a local, a field, an element); a temporary is lent a copy
   (`tests/samples/compile_pass/structs/mut_param_writes_through_to_the_caller_local.axle`,
   [`../memory/ownership/aggregates.md`](../memory/ownership/aggregates.md)).
+- **`self` as a value.** Inside a struct method `self` is the address of the
+  receiver's storage, which is what lets a `mut self` method write through to
+  the caller. Where the struct itself is expected — an argument
+  (`self.dot(self)`), an annotated `let`, a `return`, a field of a literal —
+  the receiver is read through that address and copied, like any other struct
+  value (`hir_builder::expr::coerce::struct_value`;
+  `tests/samples/compile_pass/structs/self_passed_to_own_method.axle`).
 - **Field writes** through a local persist (`p.x = 7;`) and may reach into
   nested struct fields (`outer.inner.x = 1;` —
   `nested_field_write.axle`). The write mutates that local's copy only.
