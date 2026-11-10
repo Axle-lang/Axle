@@ -181,7 +181,7 @@ A slot is a position in the collection's own storage: an index for the list, a t
 - Sema writes the loop as the `while` an author would write over those two calls ([`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md)).
 - The loop binding is a **borrow of the slot's element**, as `get(i)`'s result is.
 
-`elementAt` carries no `!` clause, because the desugared loop is ordinary code and a raising read would force the exception into every enclosing `for` body. Its argument is what `nextSlot` answered. A program holding a slot from any other source calls **`elementAtChecked(slot)`**, which validates the position — the list's element count, or the hash containers' control byte — and raises `IndexOutOfBoundsException`. `elementAt` on an out-of-contract slot is a caller error the class does not detect: for the list it may read an allocated-but-unwritten slot, and for a hash container it may read a tombstone whose key was released.
+`elementAt` carries no `!` clause, because the desugared loop is ordinary code and a raising read would force the exception into every enclosing `for` body. Its argument is what `nextSlot` answered. A program holding a slot from any other source calls **`elementAtChecked(slot)`**, which validates the position — the list's element count, or the hash containers' control byte — and raises `IndexOutOfBoundsException`. `elementAt` on an out-of-contract slot aborts the process with a message (the list checks the slot against its length, a hash container against its control byte) rather than reading an unwritten slot or a released key; it still cannot raise, which is why the checked read exists.
 
 ### The binding after a mutation
 

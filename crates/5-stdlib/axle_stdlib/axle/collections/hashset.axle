@@ -22,6 +22,8 @@
  * an `f64` key. Collect floats in an `ArrayList<f64>` instead.
  */
 
+use std::ffi::runtime::panicMsg;
+
 class HashSet<T> {
     meta       : i8[];
     keys       : T[];
@@ -96,12 +98,16 @@ class HashSet<T> {
 
     /**
      * The element in `slot`, a value `nextSlot` returned. This is the iteration
-     * protocol's read: it cannot raise. Use `elementAtChecked` for any other
+     * protocol's read: it cannot raise, and a slot `nextSlot` did not return aborts
+     * the process with a message instead of reading a released key. Use `elementAtChecked` for any other
      * slot.
      *
      * @param slot  an occupied position `nextSlot` returned
      */
     pub fn elementAt(self, slot : i64) : T {
+        if (slot < 0 || slot >= self.cap || (self.meta[slot] as i32) < 0) {
+            panicMsg("HashSet.elementAt: slot is not an occupied position nextSlot returned");
+        }
         return self.keys[slot];
     }
 

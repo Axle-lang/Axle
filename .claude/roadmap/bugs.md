@@ -30,7 +30,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | 🟢 | sema · drop_insertion |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
-| `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
 | `§414` | TLS : tous les échecs indistinguables, timeout négatif non spécifié | 🟢 | tls |
@@ -676,30 +675,6 @@ de supertrait de mauvaise arité.
 
 **Dépendances** : aucune.
 
-### §347 — `elementAt(slot)` est public et non validé sur les collections 🟡
-
-`ArrayList.elementAt` contrôle la capacité, pas la longueur ; `HashSet` et `HashMap`
-rendent une clé libérée sur un slot tombstone. `elementAtChecked(slot)` est la
-lecture validée ; `elementAt` reste la lecture non gardée du protocole d'itération,
-publique.
-
-**Où** : `crates/5-stdlib/axle_stdlib/` (`ArrayList`, `HashSet`, `HashMap`).
-
-**Docs** : `.claude/docs/stdlib/collections.md`.
-
-**Repro** : `list.elementAt(list.capacity() - 1)` sur une liste plus courte lit un slot
-non initialisé ; `set.elementAt(slot)` après `set.remove(k)` rend `k` libérée.
-
-**Ce qui bloque** : le protocole d'itération passe par un curseur entier public ; le
-rendre privé retire la surface au code utilisateur.
-
-**Garde** : `element_at_checked_refuses_a_dead_slot.axle` tient la voie validée ;
-reste à refuser (ou rendre privée) la lecture non gardée.
-
-**Sévérité** : 🟡 (lecture hors bornes, clé libérée).
-
-**Dépendances** : aucune.
-
 ### §351 — Un nom d'instance est une chaîne que le résolveur doit relire 🟢
 
 Une occurrence imbriquée (`Shared<Model<i32>>`, `Model<i32>[]`) est réécrite en nom
@@ -1017,7 +992,6 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
 | `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `drop b`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
 | `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
-| `§347` | ouvert | `elementAt` reste non gardé (`ArrayList` borné par la capacité, `HashSet` / `HashMap` sans lecture de l'octet de contrôle) ; `elementAtChecked` est la voie validée. |
 | `§351` | ouvert | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; le test `test_named_instance_unregistered_name_reports_internal_error` existe (`types/tests.rs:92`). |
 | `§354` | ouvert | `trait_default_not_carried` (`error/msg/oop.rs:111`, raisons `carry_reason::*`) ; `trait_default_carry.rs` ; les deux tests cités existent (`src/tests/workspace_traits.rs`). |
 

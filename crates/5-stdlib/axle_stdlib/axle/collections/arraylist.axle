@@ -27,6 +27,8 @@
  * is kept) and the live buffer when the list itself is dropped.
  */
 
+use std::ffi::runtime::panicMsg;
+
 /** Sort direction for `ArrayList<T>.sort(dir)`. */
 enum Sort {
     Up,
@@ -109,12 +111,16 @@ class ArrayList<T> {
 
     /**
      * The element in `slot`, a value `nextSlot` returned. This is the iteration
-     * protocol's read: it cannot raise. Use `elementAtChecked` for any other
-     * slot.
+     * protocol's read: it cannot raise, and a slot `nextSlot` did not return
+     * aborts the process with a message instead of reading what the slot holds.
+     * Use `elementAtChecked` for any other slot.
      *
      * @param slot  position to read, the value `nextSlot` returned
      */
     pub fn elementAt(self, slot : i64) : T {
+        if (slot < 0 || slot >= self.len) {
+            panicMsg("ArrayList.elementAt: slot is not a position nextSlot returned");
+        }
         return self.data[slot];
     }
 

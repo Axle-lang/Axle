@@ -47,6 +47,10 @@ under **Breaking**.
   stays allowed: read what you need from the element first. Only a collection held in a local or a
   parameter is checked.
 
+- **`elementAt` on a slot `nextSlot` did not return no longer reads released memory.** On `ArrayList`,
+  `HashSet` and `HashMap` it read an unwritten slot or a removed key. It now aborts with a message;
+  use `elementAtChecked` to get an `IndexOutOfBoundsException` instead.
+
 ### Added
 
 - **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,

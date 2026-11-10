@@ -7,6 +7,8 @@
 
 // ─── HashMap<K, V> — pure-Axle SwissTable ─────────────────────
 
+use std::ffi::runtime::panicMsg;
+
 /**
  * `get(K) : V | null` returns `null` on a miss — `null` is a distinct
  * type, so `V | null` is a sound union over any `V` (a value-primitive
@@ -126,12 +128,16 @@ class HashMap<K, V> {
 
     /**
      * The key in `slot`, an occupied slot `nextSlot` returned. This is the
-     * iteration protocol's read: it cannot raise. Use `elementAtChecked` for
+     * iteration protocol's read: it cannot raise, and a slot `nextSlot` did not return aborts
+     * the process with a message instead of reading a released key. Use `elementAtChecked` for
      * any other slot.
      *
      * @param slot  an occupied position `nextSlot` returned
      */
     pub fn elementAt(self, slot : i64) : K {
+        if (slot < 0 || slot >= self.cap || (self.meta[slot] as i32) < 0) {
+            panicMsg("HashMap.elementAt: slot is not an occupied position nextSlot returned");
+        }
         return self.keys[slot];
     }
 
