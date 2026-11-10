@@ -1032,7 +1032,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10576  (77 fichiers)
+  hir_checks/                              10583  (77 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1083,7 +1083,7 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              4101  (21 fichiers)
+    ownership/                              4108  (21 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
       mod.rs                                  40
@@ -1091,10 +1091,10 @@ src/
       projection.rs                           40
       receiver_move.rs                       231
       receiver_mut.rs                        186
-      flow/                                 2995  (14 fichiers)
+      flow/                                 3002  (14 fichiers)
         binders.rs                           215
         diagnostics.rs                       232
-        element_views.rs                     112
+        element_views.rs                     119
         explicit_drops.rs                     56
         field_aliases.rs                     113
         field_chain.rs                        96

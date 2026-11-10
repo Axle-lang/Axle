@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{naming, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use axle_hir::{naming, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType};
 use axle_hir_facts::place::alias::peel_transparent;
 
 use super::state::BindingKey;
@@ -62,7 +62,7 @@ impl ElementViews {
             let Some(init) = &decl.init else {
                 continue;
             };
-            if call_receiver(init) == Some(container) {
+            if call_receiver(init) == Some(container) && views_storage(&decl.ty) {
                 self.views_of
                     .entry(container)
                     .or_default()
@@ -80,6 +80,13 @@ impl HirVisit for ElementViews {
         }
         walk_hir_stmt(self, stmt);
     }
+}
+
+/// Whether a loop variable of this type can be left naming released storage.
+/// A scalar element is copied out of its slot, so it outlives any change to the
+/// container; a string, an object or a handle is a pointer into it.
+fn views_storage(ty: &HirType) -> bool {
+    ty.can_carry_storage() || matches!(ty, HirType::HeapShared(_))
 }
 
 /// The container a loop's first statement reads a slot off, when that statement
