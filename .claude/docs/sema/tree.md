@@ -348,12 +348,12 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4410  (26 fichiers)
+  error/                                    4422  (26 fichiers)
     code.rs                                  403
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    3754  (22 fichiers)
+    msg/                                    3766  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
       arith.rs                               130
@@ -369,12 +369,12 @@ src/
       mod.rs                                  27
       name.rs                                217
       oop.rs                                 433
-      ownership.rs                           135
+      ownership.rs                           142
       pattern.rs                              75
       simd.rs                                157
       target.rs                               64
       tuple.rs                                55
-      types.rs                               429
+      types.rs                               434
       unsupported.rs                         163
   hir_analyses/                            41688  (285 fichiers)
     mod.rs                                   143
@@ -1031,7 +1031,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10282  (75 fichiers)
+  hir_checks/                              10431  (76 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1082,7 +1082,7 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              3817  (19 fichiers)
+    ownership/                              3956  (20 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
       mod.rs                                  40
@@ -1090,15 +1090,16 @@ src/
       projection.rs                           40
       receiver_move.rs                       231
       receiver_mut.rs                        186
-      flow/                                 2711  (12 fichiers)
+      flow/                                 2850  (13 fichiers)
         binders.rs                           215
-        diagnostics.rs                       224
+        diagnostics.rs                       229
+        explicit_drops.rs                     56
         field_aliases.rs                     113
         field_chain.rs                        96
-        mod.rs                               125
-        state.rs                             389
-        tracker.rs                           175
-        transfers.rs                         333
+        mod.rs                               130
+        state.rs                             427
+        tracker.rs                           209
+        transfers.rs                         334
         walk/                               1041  (4 fichiers)
           branches.rs                        177
           expr.rs                            385
@@ -1112,14 +1113,14 @@ src/
       trait_field_gate.rs                     93
       trait_handle_dispatch.rs               119
       value_trait_use.rs                      80
-    types/                                   652  (8 fichiers)
+    types/                                   662  (8 fichiers)
       aggregate_equality.rs                  145
       enum_payload.rs                         45
       mod.rs                                  18
       nullable_repr.rs                       148
       print_args.rs                           63
       range_check.rs                          80
-      return_type.rs                          98
+      return_type.rs                         108
       shared_value_type.rs                    55
   hir_passes/                              39909  (229 fichiers)
     mod.rs                                    54

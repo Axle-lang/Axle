@@ -93,12 +93,12 @@ declare it, so a caller passing a shared receiver knows what can change.
 ### The lattice and its `meet`
 
 Each binding sits in one of five states (`flow/state.rs`): `LiveOwned`,
-`LiveBorrow`, `Consumed { at }`, `Dropped { at }`, and `MaybeConsumed { at }`
+`LiveBorrow`, `Consumed { at }`, `Dropped { at }`, `MaybeDropped { at }`, and `MaybeConsumed { at }`
 — the "consumed on some paths but not others" state a branch join produces.
 `State::meet` is the branch-join reduction, defined arm-by-arm rather than by a
 catch-all: a `Consumed` on one side against a still-readable other widens to
 `MaybeConsumed` (the conditional-consume that fires E0505 on the next read);
-`Dropped` dominates any pairing (use-after-free already surfaced); a
+`Dropped` against a readable side widens to `MaybeDropped` (a `drop` on some paths only, reported where the binding leaves scope); a
 `MaybeConsumed` on either side sticks; and — the arm the catch-all would
 otherwise swallow — `Consumed × Consumed` stays `Consumed`, keeping the
 **earliest** span so the double-move diagnostic points at the first move

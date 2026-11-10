@@ -177,49 +177,36 @@ règle (n'interdire que l'élément struct).
 **Sévérité** : 🟢.
 
 
-### §482 — Une libération manuelle conditionnelle d'un local non nullable fuit sur le chemin qui ne l'exécute pas 🟡
+### §482 — Une libération manuelle qui ne couvre pas tous les chemins fuit sur ceux qu'elle manque 🟡
 
-`collect_explicit_freed` et `collect_transition_consumed` retiennent le backing dès qu'ils
-voient un `drop local` ou un `share local`, **quel que soit le chemin**. Quand la consommation
-est conditionnelle, la libération de portée est retirée sur les deux chemins, et celui qui n'a
-pas consommé fuit.
+Un `drop` retire la libération de portée du binding sur **tous** les chemins. Le treillis de flux
+refuse maintenant le `drop` conditionnel d'un local non nullable (`MaybeDropped`, E0506). Restent
+les formes que le treillis ne voit pas, et qui fuient en silence :
 
 ```axle
-let mut a : i32[] = new i32[20000];
-if (cond()) { drop a; }        // cond() faux : a n'est libéré par personne
-```
-```axle
-fn go(x : i32) : i32 {
-    let c = new C();
-    if (x > 0) { let s : Shared<C> = share c; }
-    return 0;                    // x <= 0 : c n'est libéré par personne
+fn go(c : bool) : i32 {
+    let mut a : i32[] = new i32[20000];
+    if (c) { return 1; }       // sortie anticipée avant le drop : a n'est libéré par personne
+    drop a;
+    return 0;
 }
 ```
-Un `return` placé avant le `drop` est le même défaut : la sortie anticipée ne libère rien.
-Le passage à un consommateur `own` (`if (c) { release(a); }`) a la même fuite silencieuse, et
-`share` aussi : `collect_moved_out` et `collect_transition_consumed` retiennent le backing
-quel que soit le chemin.
-
-**Ce qui est tranché** : une libération sur un seul chemin s'écrit `x = null` sur un local
-`T | null`, qui possède ce qu'il tient tant qu'il n'est pas null (`let mut a : i32[] | null`,
-`if (cond()) { a = null; }`). Le type est le contrat que la variable peut être vide ; la
-libération de portée teste la nullité. Cette voie marche pour un local (garde :
-`tests/nullable_owner_release.rs`). `drop` d'un opérande nullable est refusé (`E0001`).
-
-**Ce qui reste** : un local **non nullable** libéré sous un `if` fuit encore en silence. La
-réponse est un refus à la compilation, qui demande de distinguer « libéré sur certains chemins »
-de « libéré partout » : le treillis de flux joint `Dropped` à tout état en `Dropped`
-(`flow/state.rs`, `BindingState::join`), donc l'information est perdue au join. Même défaut pour
-`share local` sous condition.
+- un `return` placé avant le `drop` (la règle « tout binding droppé quelque part doit l'être à
+  chaque sortie » refuse trop de programmes valides : les tests écrivent `return 13;` avant leur
+  `drop` final) ;
+- un `drop` dans une branche qui sort elle-même (`if (c) { drop a; return 0; }`), dont l'état ne
+  rejoint pas le join ;
+- `share local` et le passage à un consommateur `own` sous condition (`collect_moved_out`,
+  `collect_transition_consumed` retiennent le backing quel que soit le chemin).
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/collectors.rs`,
-`.../drop_insertion/ledger/withheld.rs`, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/state.rs`.
+`.../drop_insertion/ledger/withheld.rs`, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`.
 
 **Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Withholdings »),
 `.claude/docs/memory/runtime/destructors.md` (« An explicit `drop` »), `docs/src/memory/memory.md`.
 
-**Garde** : un `compile_fail` pour `if (c) { drop a; }` sur un `T[]` non nullable ; un
-`compile_fail` pour `share` sous condition.
+**Garde** : un `compile_fail` par forme restante, une fois le refus décidé (le plus propre : faire
+libérer à `drop_insertion` le chemin qui n'a pas droppé, ce qui rend la règle inutile).
 
 **Sévérité** : 🟡 (fuite sur une branche, jamais un double free).
 

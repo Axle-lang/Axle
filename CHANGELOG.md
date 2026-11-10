@@ -35,6 +35,11 @@ under **Breaking**.
   returned the callee's empty value and broke code generation. Migration: call the function on its
   own line, then write a bare `return;`.
 
+- **A `drop` that covers only some paths is refused (E0506).** `if (cond()) { drop a; }` on a
+  non-nullable local used to compile and leak on the path that did not drop. Migration: drop on
+  every path, leave the release to the scope end, or declare the local `T | null` and assign `null`
+  on the path that releases.
+
 ### Added
 
 - **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,

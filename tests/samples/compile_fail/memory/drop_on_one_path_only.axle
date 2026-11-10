@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0506
+// A `drop` withdraws the automatic release of the buffer on every path, so the
+// path where the condition is false would release nothing.
+fn cond() : bool {
+    return false;
+}
+
+fn main() : i32 {
+    let mut a : i32[] = new i32[20000];
+    if (cond()) {
+        drop a;
+    }
+    return 0;
+}

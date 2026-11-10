@@ -83,6 +83,13 @@ impl SemanticError {
     );
 
     def_error!(
+        conditional_drop(name: &str) = E0506,
+        "'{name}' is dropped on some paths only — a path that leaves it alive releases nothing",
+        hint = "A `drop` withdraws the automatic release of '{name}' on every path, so drop it on all of them, or leave the release to the scope end. \
+                To release it conditionally, declare it `T | null` and assign `null`."
+    );
+
+    def_error!(
         use_after_drop(name: &str) = E0506,
         "Use of '{name}' after drop — the binding was released earlier on this path",
         hint = "Move the read above the `drop` statement, or rebind the value before reading it."

@@ -108,6 +108,12 @@ pub(super) enum BindingState {
     MaybeConsumed {
         at: Span,
     },
+    /// Branch join where one path dropped the binding by hand and another left
+    /// it alive: the path that did not drop releases nothing, because the
+    /// explicit `drop` withdraws the scope-end release on every path.
+    MaybeDropped {
+        at: Span,
+    },
 }
 
 /// The per-binding algebra: what two branches meeting on one binding
@@ -138,13 +144,32 @@ impl BindingState {
         // branches is association-independent and the double-move diagnostic
         // does not name whichever arm came last.
         match (*self, *other) {
-            // A drop wins: a live branch must not hide a use-after-free on the
-            // other. The span is the earliest **drop**, never a `Consumed` one,
-            // which would report a move as the release.
+            // A drop on some paths only: absorbs every other state, so neither
+            // the use-after-free nor the leak the surviving path carries is
+            // hidden. The span is the earliest **drop**, never a `Consumed`
+            // one, which would report a move as the release.
+            (MaybeDropped { at: a }, MaybeDropped { at: b })
+            | (MaybeDropped { at: a }, Dropped { at: b })
+            | (Dropped { at: a }, MaybeDropped { at: b }) => MaybeDropped {
+                at: earliest(Some(a), Some(b)).unwrap_or(a),
+            },
+            (
+                MaybeDropped { at },
+                LiveOwned | LiveBorrow | Consumed { .. } | MaybeConsumed { .. },
+            )
+            | (
+                LiveOwned | LiveBorrow | Consumed { .. } | MaybeConsumed { .. },
+                MaybeDropped { at },
+            ) => MaybeDropped { at },
             (Dropped { at: a }, Dropped { at: b }) => Dropped {
                 at: earliest(Some(a), Some(b)).unwrap_or(a),
             },
-            (Dropped { at }, _) | (_, Dropped { at }) => Dropped { at },
+            // Released on both paths, by a drop and by a move: gone either way.
+            (Dropped { at }, Consumed { .. }) | (Consumed { .. }, Dropped { at }) => Dropped { at },
+            (Dropped { at }, LiveOwned | LiveBorrow | MaybeConsumed { .. })
+            | (LiveOwned | LiveBorrow | MaybeConsumed { .. }, Dropped { at }) => {
+                MaybeDropped { at }
+            }
             // Consumed on one path, readable on the other — the case this
             // lattice exists for. The readable states are enumerated, not
             // guarded, so a third one breaks this match instead of falling
@@ -172,6 +197,7 @@ impl BindingState {
             BindingState::LiveOwned | BindingState::LiveBorrow => None,
             BindingState::Consumed { at }
             | BindingState::Dropped { at }
+            | BindingState::MaybeDropped { at }
             | BindingState::MaybeConsumed { at } => Some(at),
         }
     }
@@ -221,6 +247,15 @@ pub(super) struct State {
 impl State {
     pub(super) fn get(&self, key: BindingKey) -> Option<BindingState> {
         self.binds.get(&key).copied()
+    }
+
+    /// Every local and parameter binding with its state, fields and slots left
+    /// out: the bindings whose own release a function exit owes.
+    pub(super) fn whole_bindings(&self) -> impl Iterator<Item = (BindingKey, BindingState)> + '_ {
+        self.binds.iter().filter_map(|(&key, &state)| match key {
+            BindingKey::Local(_) | BindingKey::Param(_) => Some((key, state)),
+            BindingKey::Field { .. } | BindingKey::Element { .. } => None,
+        })
     }
 
     pub(super) fn set(&mut self, key: BindingKey, s: BindingState) {
@@ -308,7 +343,10 @@ impl State {
             | (BindingKey::Field { .. }, BindingState::MaybeConsumed { at }) => Some((key, *at)),
             (
                 BindingKey::Field { .. },
-                BindingState::LiveOwned | BindingState::LiveBorrow | BindingState::Dropped { .. },
+                BindingState::LiveOwned
+                | BindingState::LiveBorrow
+                | BindingState::Dropped { .. }
+                | BindingState::MaybeDropped { .. },
             )
             | (BindingKey::Local(_) | BindingKey::Param(_) | BindingKey::Element { .. }, _) => None,
         })
@@ -459,16 +497,31 @@ mod tests {
     /// that path, and letting a live branch pull the join back down would hide
     /// it behind whichever branch the reader looked at.
     #[test]
-    fn test_join_with_a_dropped_binding_stays_dropped() {
+    fn test_join_of_a_drop_and_a_move_is_dropped() {
+        let dropped = BindingState::Dropped { at: at(7) };
+        let moved = BindingState::Consumed { at: at(1) };
+        assert_eq!(dropped.join(&moved), BindingState::Dropped { at: at(7) });
+        assert_eq!(moved.join(&dropped), BindingState::Dropped { at: at(7) });
+    }
+
+    /// A drop on one path and a live binding on the other is dropped on some
+    /// paths only: the span stays the drop's, whatever the other side carries.
+    #[test]
+    fn test_join_of_a_drop_and_a_live_path_is_maybe_dropped() {
         let dropped = BindingState::Dropped { at: at(7) };
         for other in [
             BindingState::LiveOwned,
             BindingState::LiveBorrow,
-            BindingState::Consumed { at: at(1) },
             BindingState::MaybeConsumed { at: at(2) },
         ] {
-            assert_eq!(dropped.join(&other), BindingState::Dropped { at: at(7) });
-            assert!(matches!(other.join(&dropped), BindingState::Dropped { .. }));
+            assert_eq!(
+                dropped.join(&other),
+                BindingState::MaybeDropped { at: at(7) }
+            );
+            assert_eq!(
+                other.join(&dropped),
+                BindingState::MaybeDropped { at: at(7) }
+            );
         }
     }
 

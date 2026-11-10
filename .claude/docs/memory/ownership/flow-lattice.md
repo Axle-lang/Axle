@@ -41,6 +41,8 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
               │MaybeConsumed │   E0505 on any subsequent read
               │ {at}         │
               └──────────────┘
+   and "dropped on one path, alive on the other" to `MaybeDropped`,
+   E0506 on any read and where the binding leaves its scope
 ```
 
 There is no separate `LiveShared` lattice state, and the walk does not count refcounts: the `RefcountInc` statements come from `hir_passes::refcount_balance` and the `RefcountDec` statements from `hir_passes::drop_insertion`, both of which run after this walk.
@@ -49,14 +51,16 @@ A binding is **branch-aware** : it can be `Consumed` on one path and readable on
 
 | Left branch | Right branch | `meet` result | Why |
 |---|---|---|---|
-| `Dropped` | anything | `Dropped` | use-after-free already a known error, so it wins |
+| `Dropped` | `Dropped` / `Consumed` | `Dropped` | released on both paths |
+| `Dropped` | `LiveOwned` / `LiveBorrow` / `MaybeConsumed` | `MaybeDropped` | dropped on some paths only: the path that did not drop releases nothing, because the `drop` withdrew the scope-end release |
+| `MaybeDropped` | anything | `MaybeDropped` | sticks once reached, keeping the earliest **drop** span |
 | `MaybeConsumed` | anything | `MaybeConsumed` | sticks once reached |
 | `Consumed` | `LiveOwned` / `LiveBorrow` | `MaybeConsumed` | E0505 on any subsequent read |
 | `Consumed` | `Consumed` | `Consumed`, keeping the **earliest** span | so a double-move diagnostic points at the first move |
 | `LiveOwned` | `LiveBorrow` | `LiveBorrow` | the weaker claim, so the next consume is what reports |
 | any state | missing (the binding exists on one path only) | kept as it is | a consume on one branch is not dropped by the join |
 
-The `Dropped` and `MaybeConsumed` rows read left to right, and the join is
+The `Dropped`, `MaybeDropped` and `MaybeConsumed` rows read left to right, and the join is
 total and associative over the span it keeps (the earliest one); the unit
 tests in `flow/state.rs` pin both properties.
 
@@ -68,6 +72,7 @@ tests in `flow/state.rs` pin both properties.
 | E0502 | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Raised once per still-charged field when its object's binding is torn down (block end, loop turn, `return`, end of body), at the span of the transfer. The transfer is keyed on the **field chain** (`h.buf`, `p.l.buf` ≠ `p.r.buf`), so the object stays readable and a refilled field is cleared; a read of the vacated field afterwards is E0501 |
 | E0504 | `own<T>` argument transferred from a borrowed binding (same guard for `Consumes` container params) |
 | E0505 | Conditional consume — one path taken, another bypassed, later read merges to `MaybeConsumed` |
+| E0506 | A `drop` that covers some paths only — `if (c) { drop a; }` — reported where `a` leaves its scope or the function returns, and on any read of it. The release a `drop` withdraws is withdrawn on every path, so the path that did not drop would release nothing. An early `return` placed before the `drop`, and a `drop` inside an arm that itself returns, are not seen |
 | E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, or of the alias/field pair after `drop` through the other spelling |
 
 **Reserved in the same range, never minted**: E0503 and E0507. E0507 is held for an unreachable `free`, a rule that needs a reachability analysis this walk does not perform. E0503 carries no rule. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).

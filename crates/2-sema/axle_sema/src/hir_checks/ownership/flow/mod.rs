@@ -16,7 +16,8 @@
 //!
 //! Each binding (local or parameter) sits in one of five states: `LiveOwned` /
 //! `LiveBorrow` (a readable binding), `Consumed` (an `own<T>` passed / moved),
-//! `Dropped` (an explicit `drop x`), and `MaybeConsumed` — the meet of two
+//! `Dropped` (an explicit `drop x`), `MaybeDropped` (a drop on some paths only,
+//! reported where the binding leaves scope) and `MaybeConsumed` — the meet of two
 //! branches that disagree, which is what makes the walk branch-aware.
 //!
 //! ## Diagnostics emitted
@@ -35,7 +36,8 @@
 //! - **E0504** — `own<T>` argument from a `LiveBorrow` binding.
 //! - **E0505** — conditional consume: one branch consumed, another did not, and
 //!   a later read merges into `MaybeConsumed`.
-//! - **E0506** — use after `drop x`.
+//! - **E0506** — use after `drop x`, or a `drop x` that does not cover every
+//!   path that leaves `x`.
 //!
 //! E0280 is an alias of E0501. E0507 (free in an unreachable branch)
 //! needs full reachability analysis, which this walk does not perform. The
@@ -54,6 +56,7 @@
 
 mod binders;
 mod diagnostics;
+mod explicit_drops;
 mod field_aliases;
 mod field_chain;
 mod state;
@@ -61,7 +64,7 @@ mod tracker;
 mod transfers;
 mod walk;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -102,6 +105,8 @@ pub(super) fn check_function(
             program, &f.body, &f.locals,
         ),
         field_aliases: field_aliases::FieldAliases::collect(&f.body),
+        explicit_drops: explicit_drops::ExplicitDrops::collect(&f.body),
+        reported_partial_drops: HashSet::new(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
