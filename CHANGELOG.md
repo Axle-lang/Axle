@@ -67,6 +67,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **An io stream kept in a field is closed when its owner dies.** `FileInputStream`,
+  `FileOutputStream`, `BufferedReader`, `BufferedWriter` and `PrintWriter` now release their
+  descriptor (writers flush first) when an object holding one is destroyed without `close()`,
+  where the descriptor used to stay open until exit. `close()` is unchanged and still idempotent.
+
 - **`axle build` says why it cannot replace its output.** When the executable a previous
   build produced is still running, the build used to stop with exit code 1 and no
   message, after seconds of compiling. It now refuses first, naming the file:

@@ -1019,6 +1019,9 @@ fn prediscover_stdlib_classes(
                 // sema'd during the stdlib's own build sees an exception as
                 // an exception rather than as a plain class.
                 is_exception,
+                // Settled from the lowered methods in `build_modules::metadata`,
+                // which sees the `drop()` the shallow pass does not.
+                has_destructor: false,
             });
         }
 

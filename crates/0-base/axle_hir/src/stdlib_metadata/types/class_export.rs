@@ -134,6 +134,16 @@ pub struct HirClassExport {
     /// wire-compatibility mechanism (see the schema-version note above).
     #[serde(default)]
     pub is_exception: bool,
+    /// Whether a non-generic class declares its own `drop()`, compiled into
+    /// `stdlib.bc` as `Class::__dtor`. User-compilation sema binds it as the
+    /// class's destructor rather than synthesising one from the exported
+    /// fields: the body decides what is released (a descriptor, a buffer), and
+    /// only the declaration knows.
+    ///
+    /// `#[serde(default)]` keeps the derive total; it is not a
+    /// wire-compatibility mechanism (see the schema-version note above).
+    #[serde(default)]
+    pub has_destructor: bool,
 }
 
 /// A generic class applied to type parameters of the class that names it —

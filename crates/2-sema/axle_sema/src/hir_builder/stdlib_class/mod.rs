@@ -35,6 +35,7 @@ mod handle_verdict;
 mod instantiate;
 mod native_fn;
 mod register;
+mod register_dtor;
 mod register_methods;
 mod synthesize;
 mod synthesize_const;

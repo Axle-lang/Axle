@@ -392,6 +392,7 @@ fn class_export(
         abstract_instances: generic_abstract_instances(hir, fields, methods, type_params),
         doc: module_docs.and_then(|d| d.for_type(name)),
         is_exception,
+        has_destructor: declares_destructor(hir, methods, type_params),
     })
 }
 
@@ -410,14 +411,35 @@ fn export_fields(hir: &axle_hir::HirProgram, fields: &[axle_hir::HirField]) -> V
         .collect()
 }
 
-/// Unqualified method names (the HIR mangles them `Class.method`). The ctor is
-/// excluded: user sema rebuilds it from the factory signature, and a `__ctor`
-/// entry here would trigger a spurious `<Class>.__ctor` lookup (E0015).
+/// Whether a non-generic class declares its own `drop()`: the user side then
+/// binds the destructor compiled into `stdlib.bc` instead of synthesising one
+/// from the exported fields, which cannot know what the body releases.
+///
+/// A generic class carries its bodies whole and is instantiated locally, so its
+/// destructor travels with them.
+fn declares_destructor(
+    hir: &axle_hir::HirProgram,
+    methods: &[axle_hir::FunctionId],
+    type_params: &[String],
+) -> bool {
+    type_params.is_empty()
+        && methods
+            .iter()
+            .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+            .any(|f| matches!(f.kind, HirFunctionKind::Destructor { .. }))
+}
+
+/// Unqualified method names (the HIR mangles them `Class.method`). The ctor and
+/// the dtor are excluded: user sema rebuilds the ctor from the factory
+/// signature and binds the dtor from [`HirClassExport::has_destructor`], and an
+/// entry for either here would trigger a spurious `<Class>.__ctor` lookup
+/// (E0015).
 fn class_method_names(hir: &axle_hir::HirProgram, methods: &[axle_hir::FunctionId]) -> Vec<String> {
     methods
         .iter()
         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
         .filter(|f| !f.name.ends_with(naming::CTOR_SUFFIX))
+        .filter(|f| !f.name.ends_with(naming::DTOR_SUFFIX))
         .filter(|f| f.name != naming::CTOR_NAME)
         .map(|f| {
             f.name

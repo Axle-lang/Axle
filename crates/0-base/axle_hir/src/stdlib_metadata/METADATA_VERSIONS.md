@@ -1287,3 +1287,22 @@ padding the struct carries beside its pointer-sized `site`. `returns`
 also carries `#[serde(default)]` like its sibling `buffer_bytes`, which keeps a
 hand-written fixture decoding; it cannot rescue a positional blob of the old
 version.
+
+## 79 — a class export states whether it declares its own destructor
+
+**What changed:** the serialized `HirClassExport` gains `has_destructor: bool`,
+placed after `is_exception`. The stdlib build sets it for a non-generic class
+whose `drop()` is compiled into `stdlib.bc`; the class's `methods` list no
+longer names `Class::__dtor`.
+
+**Why the bytes move:** an appended field of a struct carried in every module
+export: bincode is positional, so a stale v78 blob has the next class export's
+first field where the flag is read, and every later class of the module reads
+one position out.
+
+**What the mis-decode would have cost:** every stdlib class after the first
+decoded one byte off: wrong field layouts and method tables, silently. No
+`#[serde(default)]` helps: bincode reports no missing field.
+
+**Snapshot:** `HirClassExport` grows by one `bool`; the `size_of` pin for the
+carried types is expected to move with it.

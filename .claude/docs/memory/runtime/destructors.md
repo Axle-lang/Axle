@@ -26,6 +26,12 @@ below). A heap field the explicit body forgets to release is therefore leaked,
 not auto-freed: the synthesised per-field cleanup exists only for classes with
 **no** `drop()`.
 
+A non-generic **stdlib** class that declares `drop()` (the `FILE*`-backed io
+classes) reaches a user program as an extern `Destructor` bound to the body
+compiled into `stdlib.bc` (`HirClassExport::has_destructor`); `synth_dtor` sees
+the class as having an explicit destructor and adds none, so an object holding
+one in a field closes it at teardown.
+
 ### Synthesised destructors
 
 A class that **owns heap fields** (`T[]`, `Shared<U>`, `HeapOwned<U>`,

@@ -495,12 +495,12 @@ src/
     mod.rs                                   107
     pass.rs                                   69
     reason.rs                                186
-  stdlib_metadata/                          1466  (9 fichiers)
+  stdlib_metadata/                          1476  (9 fichiers)
     defaults.rs                               92
     mod.rs                                   205
     queries.rs                               351
-    types/                                   818  (6 fichiers)
-      class_export.rs                        220
+    types/                                   828  (6 fichiers)
+      class_export.rs                        230
       container.rs                           165
       exports.rs                             122
       function_export.rs                     162

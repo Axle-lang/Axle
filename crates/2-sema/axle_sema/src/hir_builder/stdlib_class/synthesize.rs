@@ -20,6 +20,7 @@ use super::register::{
     register_ctor_table_entry, register_empty_ctor, register_exception_ctor,
     register_external_ctor, register_synthetic_ctor, CtorSite,
 };
+use super::register_dtor::{register_external_dtor, DtorSite};
 use super::register_methods::register_methods;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, ParentBlock};
@@ -186,6 +187,9 @@ impl ClassSite<'_> {
         {
             method_ids.push(ctor_fid);
             self.record_handle_ctor(ctx, ctor_fid);
+        }
+        if let Some(dtor_fid) = self.register_destructor(ctx) {
+            method_ids.push(dtor_fid);
         }
 
         if let Some(
@@ -355,6 +359,22 @@ impl ClassSite<'_> {
         {
             facts.handle_ctor = Some(ctor_fid);
         }
+    }
+
+    /// Bind the destructor the class declares, when its export says it has one.
+    /// A handle class releases through its registry teardown instead.
+    fn register_destructor(&self, ctx: &mut LowerCtx) -> Option<FunctionId> {
+        let declared = self.export.has_destructor;
+        if !declared || ctx.program.stdlib_handle_classes.contains(&self.type_id) {
+            return None;
+        }
+        let site = DtorSite {
+            class_id: self.type_id,
+            class_name: self.class_name,
+            module_path: &self.module_path,
+            span: self.span,
+        };
+        Some(register_external_dtor(ctx, &site))
     }
 
     /// A handle class declaring the registry-release method registers it in

@@ -348,12 +348,12 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4422  (26 fichiers)
-    code.rs                                  403
+  error/                                    4432  (26 fichiers)
+    code.rs                                  406
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    3766  (22 fichiers)
+    msg/                                    3773  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
       arith.rs                               130
@@ -369,7 +369,7 @@ src/
       mod.rs                                  27
       name.rs                                217
       oop.rs                                 433
-      ownership.rs                           142
+      ownership.rs                           149
       pattern.rs                              75
       simd.rs                                157
       target.rs                               64
@@ -714,7 +714,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             45758  (278 fichiers)
+  hir_builder/                             45848  (279 fichiers)
     api.rs                                   410
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -928,7 +928,7 @@ src/
       orchestrate.rs                         178
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           7684  (37 fichiers)
+    stdlib_class/                           7774  (38 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
       ctor_shape.rs                          118
@@ -936,11 +936,12 @@ src/
       free_function.rs                       221
       generic_template.rs                    341
       handle_verdict.rs                      156
-      mod.rs                                 178
+      mod.rs                                 179
       native_fn.rs                           185
       register.rs                            363
+      register_dtor.rs                        69
       register_methods.rs                    112
-      synthesize.rs                          383
+      synthesize.rs                          403
       synthesize_const.rs                     72
       synthesize_struct.rs                   130
       synthesize_trait.rs                    203
@@ -1031,7 +1032,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10431  (76 fichiers)
+  hir_checks/                              10561  (77 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1082,10 +1083,11 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              3956  (20 fichiers)
+    ownership/                              4086  (21 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
-      mod.rs                                  40
+      iteration_mutation.rs                  128
+      mod.rs                                  42
       mutate.rs                               78
       projection.rs                           40
       receiver_move.rs                       231

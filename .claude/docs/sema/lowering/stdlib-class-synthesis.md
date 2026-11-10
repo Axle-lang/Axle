@@ -23,6 +23,10 @@ stdlib_class/
 ├── definition.rs            — the parts of the type definition itself: the reserved
 │                              placeholder, the lowered fields, the provenance stamp,
 │                              and the retraction that leaves a class dispatching nothing
+├── register_dtor.rs         — bind the `drop()` a non-generic class declares as an extern
+│                              `Destructor` linked to the `__dtor` compiled into
+│                              `stdlib.bc`, so the registry reports it and `synth_dtor`
+│                              synthesises none
 ├── register_methods.rs      — register each synthesised class's methods as functions;
 │                              a method it cannot register abandons the whole table
 │                              (a compacted one would mis-seat every later overload)

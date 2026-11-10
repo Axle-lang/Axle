@@ -36,38 +36,12 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
 | `§414` | TLS : tous les échecs indistinguables, timeout négatif non spécifié | 🟢 | tls |
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | 🟢 | stdlib · macros |
-| `§420` | Les cinq classes io tiennent un `FILE*` sans destructeur : fuite de fd quand l'objet vit dans un champ | 🟡 | stdlib · io |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
 | `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | 🟡 | codegen + runtime · spawn |
 | `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | 🟡 | sema · drop_insertion |
 | `§469` | Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local | 🟢 | codegen · args |
 
 ## Fuites et libérations de mémoire
-
-### §420 — Les cinq classes io tiennent un `FILE*` sans destructeur : fuite de fd quand l'objet vit dans un champ 🟡
-
-Les cinq classes io (`FileInputStream`, `FileOutputStream`, `BufferedReader`,
-`BufferedWriter`, `PrintWriter`) tiennent un `FILE*` libc dans un champ `i64` et
-ne libèrent rien au dernier drop. Une **variable locale** abandonnée sans
-`close()` est déjà refusée (E0511, `Closeable`), donc la fuite vit dans les
-formes qu'E0511 ne couvre pas : un objet rangé dans un **champ** ou un global,
-dont le teardown de la classe ne ferme pas le descripteur. Un serveur qui garde
-des fichiers ouverts dans un objet long-vivant épuise sa table de descripteurs.
-
-**Où** : `crates/5-stdlib/axle_stdlib/axle/io/io.axle` (les cinq classes, un champ `handle : i64`, aucun `drop()`), contre `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/` (le teardown d'une classe est synthétisé depuis ses **champs**, et un `i64` n'own rien) et `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/synthesize.rs` (`__release` n'est enregistré que pour une classe **handle** — celle qui déclare une méthode d'instance native ; ces cinq classes n'en déclarent aucune, donc le mécanisme `__release` ne les atteint pas).
-
-**Docs** : `.claude/docs/stdlib/io.md` (le contrat manuel « close() »), `.claude/docs/stdlib/net.md` (le drop ferme), et E0511 (`errors/codes/ownership-and-bounds.md`).
-
-**Repro** : un champ `r : BufferedReader` sur un objet qui survit à la fonction qui l'a ouvert, sans `close()` sur aucun chemin — le descripteur reste ouvert jusqu'à `exit`.
-
-**Ce qui bloque** : deux voies, toutes deux plus qu'un one-liner.
-(a) Porter un **destructeur** à travers les métadonnées stdlib : le build doit exporter le `drop()` de la classe (donc `CURRENT_SCHEMA_VERSION`, `METADATA_VERSIONS.md` et la reconstruction des quatre staticlibs), et la synthèse utilisateur doit le matérialiser en `HirFunctionKind::Destructor` alors qu'elle ne crée que `Method` / `Constructor`. (b) Faire passer les cinq classes sur le **circuit handle natif** (`handles::register` + `__release`), ce qui déplace leurs corps `.axle` vers des shims Rust. Déclarer `__release` sur une classe `RegularHeap` ne suffit pas : `register_handle_teardown` sort tôt sur `stdlib_handle_classes`, et la classe n'y entre pas sans méthode d'instance native. La politique doc est tranchée : le drop ferme, `close()` reste la porte idempotente et E0511 garde les locaux.
-
-**Garde** : un test de surface « drop sans close » par classe, sur un objet rangé dans un champ — plus `io.md` mis à jour pour dire que le drop ferme.
-
-**Sévérité** : 🟡 (fuite de descripteur sur la forme champ/global).
-
-**Dépendances** : §417 (le filet du même build stdlib).
 
 ### §474 — `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place
 
