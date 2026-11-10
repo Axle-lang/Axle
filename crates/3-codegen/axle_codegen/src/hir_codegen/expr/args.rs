@@ -202,17 +202,14 @@ fn array_arg_pointer<'ctx>(
                 }
             }
         }
+        // Every occurrence is lowered and spilled for itself. A node id is
+        // not an identity to memoise on: synthesised nodes share one, and an
+        // occurrence skipped for another's spill would hand the callee that
+        // other argument, or drop an evaluation the program wrote.
         _ => {
-            // A computed array temp reuses the spill of an earlier lowering of
-            // this node in the block (a transform can clone a subtree without
-            // fresh `HirNodeId`s).
-            if let Some(ptr) = cg.cached_array_arg_spill(arg.id) {
-                return Ok(ptr.into());
-            }
             let v = cg.lower_expr(arg)?;
             let ty = v.repr();
             let ptr = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?.ptr();
-            cg.record_array_arg_spill(arg.id, ptr);
             Ok(ptr.into())
         }
     }
@@ -490,33 +487,40 @@ mod tests {
         );
     }
 
-    /// A computed (non-`Local`/non-`Param`) array temp is spilled into a
-    /// fresh entry alloca the first time it's addressed; a second
-    /// `array_arg_pointer` call on the exact same node id must reuse
-    /// that cached spill rather than allocate + store again.
+    /// Two different computed arguments that carry one node id — the id every
+    /// synthesised node shares — each get their own spill holding their own
+    /// value. Memoising the spill on the id hands the second call the first
+    /// argument's storage.
     #[test]
-    fn test_array_arg_pointer_computed_temp_spills_once_and_reuses_cache() {
+    fn test_array_arg_pointer_spills_each_computed_argument_for_itself() {
+        const SHARED_NODE_ID: u32 = 0;
+        const FIRST_VALUE: i128 = 42;
+        const SECOND_VALUE: i128 = 77;
+
         let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
+        let computed = |value: i128| {
+            HirExpr::new(
+                HirNodeId::new(SHARED_NODE_ID),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(value),
+            )
+        };
 
-        let arg = HirExpr::new(
-            HirNodeId::new(7),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::IntLiteral(42),
-        );
-        let first = array_arg_pointer(&mut cg, &arg).expect("first spill must succeed");
-        let second = array_arg_pointer(&mut cg, &arg).expect("second call must reuse the cache");
-        assert_eq!(
+        let first = array_arg_pointer(&mut cg, &computed(FIRST_VALUE)).expect("the first spills");
+        let second =
+            array_arg_pointer(&mut cg, &computed(SECOND_VALUE)).expect("the second spills");
+
+        assert_ne!(
             first, second,
-            "a repeated call for the same node id must return the same cached pointer"
+            "two arguments must not share one spill because they share a node id"
         );
         let ir = cg.mcg.module.ir_text();
-        assert_eq!(
-            ir.matches(" alloca ").count(),
-            1,
-            "a repeated computed-arg node id must not re-spill:\n{ir}"
+        assert!(
+            ir.contains(&format!("store i32 {SECOND_VALUE}")),
+            "the second argument's own value must reach its spill:\n{ir}"
         );
     }
 

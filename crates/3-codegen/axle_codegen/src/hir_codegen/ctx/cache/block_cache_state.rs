@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{CleanupSetId, HirNodeId};
+use axle_hir::CleanupSetId;
 
 use axle_codegen_kernel::caches::{BlockScoped, FnScoped, ScopedCacheSet, SsaId};
 use axle_codegen_kernel::ir::{Block, Instruction, Int, Pointer, Value};
@@ -90,13 +90,6 @@ pub(crate) struct BlockCaches<'ctx> {
     /// unless a real load, an alias-leaking call or a block change intervened:
     /// only the `local_load_cache` forward consumed it, not an LLVM load.
     pub(crate) pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>,
-    /// Per-basic-block cache of `expr::args::array_arg_pointer`'s spill: the
-    /// entry alloca backing a computed static-array argument, keyed by the
-    /// argument's `HirNodeId`. A node lowered twice in one block (a transform
-    /// can clone a subtree without minting fresh ids) reuses the first spill.
-    /// Sound because the alloca dominates every block and nothing else writes
-    /// through it; rotation and alias-leaking calls still flush it.
-    pub(crate) array_arg_spill_cache: BlockScoped<HashMap<HirNodeId, Pointer<'ctx>>>,
     /// Per-function memo of the unwind arm emitted for a [`CleanupSetId`].
     ///
     /// **Not a value cache, and not in [`Self::scoped`]**: no call can
@@ -124,7 +117,6 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             arith_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             cast_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             pending_local_stores: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
-            array_arg_spill_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             unwind_arms: HashMap::new(),
         }
     }
@@ -158,7 +150,6 @@ impl<'ctx> BlockCaches<'ctx> {
             .add(&mut self.arith_cache)
             .add(&mut self.cast_cache)
             .add(&mut self.pending_local_stores)
-            .add(&mut self.array_arg_spill_cache)
             .add(&mut self.heap_ptr_cache_fn)
             .add(&mut self.llc_bytes);
         set

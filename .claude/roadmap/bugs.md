@@ -36,7 +36,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
 | `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | 🟡 | codegen + runtime · spawn |
 | `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | 🟡 | sema · drop_insertion |
-| `§469` | Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local | 🟢 | codegen · args |
 
 ## Fuites et libérations de mémoire
 
@@ -723,31 +722,6 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
 ## Codegen — caches, IR et émission
-
-### §469 — Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local 🟢
-
-Le spill d'un argument tableau calculé est clé sur `HirNodeId` et réutilisé par
-la seconde occurrence du même nœud dans un bloc. Il est vidé à la rotation de
-bloc et par `invalidate_loads_through_buffer` (les idiomes `memset` / `memcpy`),
-mais **pas** par les autres portes qui vident les caches de valeur
-(`invalidate_all_gep_values`, `invalidate_field_loads`, `invalidate_local_load`).
-Si un transform duplique un sous-arbre sans `HirNodeId` neuf et qu'une écriture
-d'élément, de champ ou de local s'intercale, la seconde occurrence relit la
-copie de la première.
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/cache/cache_api.rs`,
-`cache_api_addresses.rs`, `expr/args.rs` (le spill).
-
-**Repro** : non reproduite — il faut un transform qui re-matérialise un argument
-tableau calculé dans le même bloc sans id neuf, avec une écriture entre les deux.
-
-**Ce qui bloque** : nommer ce transform. Vider le spill dans les trois autres
-portes est sans risque pour la correction mais change des comptes d'instructions
-que le plancher d'IR fige.
-
-**Garde** : à écrire avec le repro.
-
-**Sévérité** : 🟢 (miscompile dans une fenêtre étroite ; non confirmée).
 
 ## Stdlib, runtime et surface
 

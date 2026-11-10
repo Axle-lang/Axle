@@ -281,16 +281,14 @@ the seeding in the tests fills exactly what the registration carries.
 - `pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>` —
   recent store-to-local instruction, eraseable when no real load /
   alias-leaking call / block transition intervened.
-- `array_arg_spill_cache: BlockScoped<HashMap<HirNodeId, Pointer<'ctx>>>` —
-  per-block cache of `expr::args::array_arg_pointer`'s non-lvalue
-  spill (a computed static-array argument's entry alloca), keyed by
-  the argument expression's `HirNodeId` (`cg.cached_array_arg_spill` /
-  `record_array_arg_spill`). If the same argument node is ever lowered
-  a second time in the same block — a transform pass can clone a
-  subtree without minting fresh `HirNodeId`s, as `auto_vectorize`'s
-  documented duplication contract already does elsewhere in the
-  pipeline — this reuses the first spill instead of re-emitting an
-  alloca + store.
+
+No cache is keyed on a `HirNodeId`. A node id is not an identity: synthesised
+nodes share the zero placeholder, and a transform may clone a pure subtree
+without renumbering it. A memo keyed on it serves one node's value for another
+that happens to carry the same id, and skips an evaluation the program wrote.
+Every key above is an SSA identity (`SsaId`), a slot, or a local's own id.
+`expr::args::array_arg_pointer` therefore spills each computed static-array
+argument for itself, with no memo.
 
 ## Block-scoped cache invalidation
 
@@ -324,7 +322,6 @@ changes what memory holds, so the value caches go and the address ones stay.
 |---|---|
 | `ctx/cache/cache_api.rs` | the mechanism, plus the value caches — a local load, an arith result, a cast, a pending store |
 | `ctx/cache/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
-| `ctx/cache/cache_api_array_spill.rs` | the array-argument spill |
 
 Five accessors in the address half carry a body of their own and say why:
 `record_gep_value` invalidates every other entry (a store through one SSA GEP
