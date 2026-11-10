@@ -171,7 +171,7 @@ fn test_wrong_verb_both_directions_preserve_the_entry() {
         5
     }
     unsafe {
-        let t = crate::thread::axle_thread_spawn(worker, ptr::null_mut());
+        let t = crate::thread::axle_thread_spawn(worker, ptr::null_mut(), None);
         assert_eq!(axle_coro_await(t), 0);
         assert!(exception::axle_has_exception());
         exception::axle_take_exception();

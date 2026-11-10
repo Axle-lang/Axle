@@ -18,6 +18,12 @@
 //! slots and the loop that follows overwrites every one of them. O2 folds the
 //! zero-fill into that loop; O1 keeps the `memset` call and its size arithmetic.
 //!
+//! `spawn_await_throughput` at O1 records a cost too: a launch that packs
+//! arguments is handed the function that gives its block back when the runtime
+//! refuses it, and that function is in the module whether or not a refusal ever
+//! happens. With nothing owed to the arguments it frees the block and returns.
+//! The row is what the compiler emits with it.
+//!
 /// What one optimisation level may emit for one benchmark.
 pub(super) struct Level {
     /// `call void @axle_panic_oob` sites left in the module.
@@ -81,7 +87,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "simd_sort", o1: Level { traps: 3, instructions: 142 }, o2: Level { traps: 3, instructions: 182 } },
     Budget { bench: "sliding_window_distinct", o1: Level { traps: 4, instructions: 697 }, o2: Level { traps: 3, instructions: 576 } },
     Budget { bench: "sort_int", o1: Level { traps: 3, instructions: 329 }, o2: Level { traps: 2, instructions: 369 } },
-    Budget { bench: "spawn_await_throughput", o1: Level { traps: 0, instructions: 29 }, o2: Level { traps: 0, instructions: 28 } },
+    Budget { bench: "spawn_await_throughput", o1: Level { traps: 0, instructions: 33 }, o2: Level { traps: 0, instructions: 28 } },
     Budget { bench: "spawn_burst", o1: Level { traps: 7, instructions: 703 }, o2: Level { traps: 1, instructions: 1447 } },
     Budget { bench: "strmap_intensive", o1: Level { traps: 5, instructions: 764 }, o2: Level { traps: 5, instructions: 721 } },
     Budget { bench: "wake_hops", o1: Level { traps: 5, instructions: 706 }, o2: Level { traps: 2, instructions: 1013 } },

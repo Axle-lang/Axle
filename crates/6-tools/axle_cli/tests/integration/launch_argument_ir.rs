@@ -58,19 +58,33 @@ fn test_a_shared_argument_handed_to_a_task_is_raised_atomically() {
     );
 }
 
-/// A buffer the frame hands to a task is released *by the worker*, inside the
-/// thunk that unpacks the argument block — the frame's own release is what the
-/// transfer replaced.
+/// The body that releases what a launch of `sample` handed over.
+fn handed_release(ir: &str, sample: &str) -> String {
+    let defined = format!("define internal void @{}", symbol::SPAWN_RELEASE_PREFIX);
+    function_bodies(ir)
+        .into_iter()
+        .find(|body| body.contains(&defined))
+        .unwrap_or_else(|| panic!("{sample} builds no release of its arguments:\n{ir}"))
+}
+
+/// A buffer the frame hands to a task is released *by the worker*: the thunk
+/// that unpacks the argument block passes it to the release of what the launch
+/// handed over — the frame's own release is what the transfer replaced.
 #[test]
 fn test_a_buffer_handed_to_a_task_is_released_by_its_worker() {
     let ir = raw_ir(HANDED_BUFFER);
     let thunk = thunk(&ir, HANDED_BUFFER);
+    let released = thunk
+        .lines()
+        .find(|l| l.contains(&format!("call void @{}", symbol::SPAWN_RELEASE_PREFIX)))
+        .unwrap_or_else(|| panic!("the worker must release what it was handed:\n{thunk}"));
     assert!(
-        thunk.contains("arr.free"),
-        "the worker must free the handed buffer:\n{thunk}"
+        released.contains("thunk_arg"),
+        "the release must be of the unpacked argument: {released}"
     );
+    let release = handed_release(&ir, HANDED_BUFFER);
     assert!(
-        thunk.contains("thunk_arg"),
-        "the free must be of the unpacked argument:\n{thunk}"
+        release.contains("arr.free"),
+        "the release must free the handed buffer:\n{release}"
     );
 }

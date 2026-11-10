@@ -403,7 +403,13 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::TASK_SPAWN_RELEASING,
-        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64, ParamTy::Ptr],
+        params: &[
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::I64,
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+        ],
         ret: ReturnTy::I64,
     },
     RuntimeFnDef {
@@ -476,13 +482,13 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::THREAD_SPAWN,
-        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::I64,
     },
     RuntimeFnDef {
         axle_name: None,
         llvm_symbol: symbol::THREAD_CREATE,
-        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::Ptr],
         ret: ReturnTy::I64,
     },
     RuntimeFnDef {

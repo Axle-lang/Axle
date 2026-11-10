@@ -19,6 +19,10 @@ pub const JOIN_RESUME_FRAME_PARAM_IS_A_POINTER: &str = "join-resume frame param 
 /// The site "join result array" in a downcast refusal.
 pub const JOIN_RESULT_ARRAY: &str = "join result array";
 
+/// The site "the launch reclaim takes the argument block" in a downcast refusal.
+pub const THE_LAUNCH_RECLAIM_TAKES_THE_ARGUMENT_BLOCK: &str =
+    "the launch reclaim takes the argument block";
+
 /// The site "spawn thunk args-struct param is a pointer" in a downcast refusal.
 pub const SPAWN_THUNK_ARGS_STRUCT_PARAM_IS_A_POINTER: &str =
     "spawn thunk args-struct param is a pointer";

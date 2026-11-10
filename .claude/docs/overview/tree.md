@@ -202,7 +202,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3637  (29 fichiers)
+  abi/                                      3669  (29 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -228,10 +228,10 @@ src/
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
-    symbol.rs                                608
+    symbol.rs                                634
     symbol_dispatch.rs                        40
-    runtime_fn/                              752  (2 fichiers)
-      catalogue.rs                           616
+    runtime_fn/                              758  (2 fichiers)
+      catalogue.rs                           622
       mod.rs                                 136
 ```
 
@@ -381,11 +381,11 @@ src/
     type_id_rewrite.rs                       334
     type_id_rewrite/                           0  (1 fichiers)
       tests.rs                              1161  [test]
-  decision/                                 1125  (5 fichiers)
+  decision/                                 1129  (5 fichiers)
     blocker.rs                               339
     fields.rs                                296
     mod.rs                                   138
-    repair.rs                                232
+    repair.rs                                236
     subject.rs                               120
   expr/                                     5478  (31 fichiers)
     access_bytes.rs                          132

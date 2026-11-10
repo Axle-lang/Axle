@@ -5,7 +5,7 @@
 use crate::carrier_registry;
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::os_time::Monotonic;
-use crate::refusal::{self, Door, Refusal};
+use crate::refusal::{self, Door, LaunchReclaim, Refusal};
 use crate::spawn_latch::{mark_threads_spawned, retract_threads_spawned};
 use crate::task::tcb::current_task_handle;
 use crate::task_table::{TaskEntry, ThreadOutcome, UnstartedThread};
@@ -30,14 +30,24 @@ use super::{file_into_tasks, with_tasks};
 /// A refusal (`RLIMIT_NPROC`, a pid cap…) raises `IllegalStateException` and
 /// answers the sentinel `0`; codegen polls the slot right after the call, so a
 /// program can catch it and back off. No handle is filed for a body that never
-/// runs, and the args block is leaked: only the thunk knows its size, and a
-/// leak is the safe direction against a free of the wrong length. The platform
+/// runs, and the args block goes back to `reclaim`: only the launching site
+/// knows its size and what each argument is owed, so it hands over the
+/// function that frees the one and releases the other. The platform
 /// seam ([`crate::os_thread::spawn_then`]) answers `None` rather than
 /// panicking across `extern "C"`.
 #[no_mangle]
-pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
+pub unsafe extern "C" fn axle_thread_spawn(
+    f: extern "C" fn(*mut u8) -> i64,
+    arg: *mut u8,
+    reclaim: Option<extern "C" fn(*mut u8)>,
+) -> i64 {
     let id = mint_handle(HandleOwner::current());
-    if launch(Door::ThreadRun, id, f, arg) {
+    let body = ThreadBody {
+        entry: f,
+        arg,
+        reclaim: LaunchReclaim::new(reclaim),
+    };
+    if launch(Door::ThreadRun, id, body) {
         id
     } else {
         0
@@ -55,7 +65,11 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
 /// As for [`axle_thread_spawn`], with the argument block kept live until the
 /// thread started from this handle exits.
 #[no_mangle]
-pub unsafe extern "C" fn axle_thread_create(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
+pub unsafe extern "C" fn axle_thread_create(
+    f: extern "C" fn(*mut u8) -> i64,
+    arg: *mut u8,
+    reclaim: Option<extern "C" fn(*mut u8)>,
+) -> i64 {
     let id = mint_handle(HandleOwner::current());
     file_into_tasks(|t| {
         t.insert_unstarted_thread(
@@ -63,6 +77,7 @@ pub unsafe extern "C" fn axle_thread_create(f: extern "C" fn(*mut u8) -> i64, ar
             UnstartedThread {
                 entry: f,
                 arg: arg as usize,
+                reclaim: LaunchReclaim::new(reclaim),
             },
         )
     });
@@ -81,14 +96,32 @@ pub fn start_created_thread(handle: i64) {
         refusal::raise(Door::Run, Refusal::NotStartable);
         return;
     };
-    launch(Door::Run, handle, prepared.entry, prepared.arg as *mut u8);
+    let body = ThreadBody {
+        entry: prepared.entry,
+        arg: prepared.arg as *mut u8,
+        reclaim: prepared.reclaim,
+    };
+    launch(Door::Run, handle, body);
 }
 
-/// Launch `f(arg)` on an OS thread and file it under `id`; `false`, with the
-/// refusal raised under `door`, when the platform will not create the thread.
-/// `door` is the caller's because two constructs launch: `Thread::run` and a
-/// created thread's `.run()`.
-fn launch(door: Door, id: i64, f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> bool {
+/// What one OS-thread launch runs, and what gives its block back if the
+/// platform refuses the thread.
+struct ThreadBody {
+    entry: extern "C" fn(*mut u8) -> i64,
+    arg: *mut u8,
+    reclaim: LaunchReclaim,
+}
+
+/// Launch `body` on an OS thread and file it under `id`; `false`, with the
+/// block handed back and the refusal raised under `door`, when the platform
+/// will not create the thread. `door` is the caller's because two constructs
+/// launch: `Thread::run` and a created thread's `.run()`.
+fn launch(door: Door, id: i64, body: ThreadBody) -> bool {
+    let ThreadBody {
+        entry: f,
+        arg,
+        reclaim,
+    } = body;
     // Before the launch: the spawn carries it to the worker. The previous value
     // is kept for the refusal path.
     let announced = mark_threads_spawned();
@@ -108,9 +141,8 @@ fn launch(door: Door, id: i64, f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -
     });
     let Some(jh) = spawned else {
         // A program that catches the raise stays on the single-threaded path.
-        // `arg` is leaked — see the doc above.
         retract_threads_spawned(announced);
-        refusal::raise(door, Refusal::ThreadRefused);
+        reclaim.refuse(arg, door, Refusal::ThreadRefused);
         return false;
     };
     // The filing thread's loop polls this entry, so the body's end must wake it:

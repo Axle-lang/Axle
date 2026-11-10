@@ -335,7 +335,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§418` | Le scan natif de `build.rs` ne vérifie que le nom et l'arité : ni les types de paramètres, ni l'ordre, ni le type de retour | [`tooling.md`](tooling.md) |
 | `§426` | `program.lambdas` est une table morte en prod, et dix-sept consommateurs plus quatre pages docs y rattachent des faits | [`refactor.md`](refactor.md) |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | [`bugs.md`](bugs.md) |
-| `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | [`bugs.md`](bugs.md) |
+| `§435` | Un thread préparé par `Thread::create` et jamais lancé laisse fuir son bloc d'arguments | [`bugs.md`](bugs.md) |
 | `§449` | `loop_bounds_hoist` est déclaré `StampPass` « n'ajoute jamais » mais réécrit `check` et retargete `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Trois arêtes `requires` manquantes dans le schedule : l'ordre dépend de la déclaration, pas du contrat | [`refactor.md`](refactor.md) |
 | `§451` | `cold_if_arms` : une onzième écriture de production sans porte (le compte de §365 a bougé) | [`refactor.md`](refactor.md) |

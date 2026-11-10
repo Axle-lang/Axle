@@ -173,6 +173,34 @@ fn thunk_body(ir: &str, n: u32) -> String {
     ir[start..end].to_string()
 }
 
+/// The text of the module's one function releasing handed-over arguments.
+fn release_body(ir: &str) -> String {
+    definition_of(ir, symbol::SPAWN_RELEASE_PREFIX)
+        .unwrap_or_else(|| panic!("a release function must be defined — IR:\n{ir}"))
+}
+
+/// The call a thunk or a reclaim makes to release what it was handed.
+fn released_through() -> String {
+    format!("call void @{}", symbol::SPAWN_RELEASE_PREFIX)
+}
+
+/// The text of the first definition whose name starts with `prefix`.
+fn definition_of(ir: &str, prefix: &str) -> Option<String> {
+    let start = ir
+        .lines()
+        .scan(0, |offset, line| {
+            let at = *offset;
+            *offset += line.len() + 1;
+            Some((at, line))
+        })
+        .find(|(_, line)| line.starts_with("define") && line.contains(prefix))
+        .map(|(at, _)| at)?;
+    let end = ir[start..]
+        .find("\n}\n")
+        .map_or(ir.len(), |len| start + len);
+    Some(ir[start..end].to_string())
+}
+
 /// The text of `launcher`'s definition.
 fn launcher_body(ir: &str) -> String {
     let start = ir
@@ -220,13 +248,18 @@ fn test_launches_differing_in_an_argument_fate_get_two_thunks() {
     let lent = thunk_body(&ir, 1);
     let handed = thunk_body(&ir, 2);
     assert!(
-        !lent.contains("Cell::__dtor"),
-        "a lent object is the frame's; its thunk must not destruct it:\n{lent}"
+        !lent.contains(symbol::SPAWN_RELEASE_PREFIX),
+        "a lent object is the frame's; its thunk releases nothing:\n{lent}"
     );
     assert!(
-        handed.contains("call void @\"Cell::__dtor\"(ptr")
-            && handed.contains(&format!("call void @{}(ptr", symbol::FREE)),
-        "a handed object is destructed and freed by the worker:\n{handed}"
+        handed.contains(&released_through()),
+        "a handed object is released once the target returns:\n{handed}"
+    );
+    let release = release_body(&ir);
+    assert!(
+        release.contains("call void @\"Cell::__dtor\"(ptr")
+            && release.contains(&format!("call void @{}(ptr", symbol::FREE)),
+        "a handed object is destructed and freed by the worker:\n{release}"
     );
 }
 
@@ -256,8 +289,13 @@ fn test_co_owned_shared_argument_is_raised_by_the_frame_and_dropped_by_the_worke
     );
     let thunk = thunk_body(&ir, 1);
     assert!(
-        thunk.contains("atomicrmw sub"),
-        "the worker drops its reference once the target returns:\n{thunk}"
+        thunk.contains(&released_through()),
+        "the worker releases its arguments once the target returns:\n{thunk}"
+    );
+    let release = release_body(&ir);
+    assert!(
+        release.contains("atomicrmw sub"),
+        "the worker drops its reference:\n{release}"
     );
 }
 
@@ -278,7 +316,8 @@ fn test_handed_shared_count_is_not_raised_by_the_frame() {
         !launcher.contains("atomicrmw add"),
         "a handed count already belongs to the task:\n{launcher}"
     );
-    assert!(thunk_body(&ir, 1).contains("atomicrmw sub"));
+    assert!(thunk_body(&ir, 1).contains(&released_through()));
+    assert!(release_body(&ir).contains("atomicrmw sub"));
 }
 
 /// The argument block is released before the target runs, and no release
@@ -347,4 +386,134 @@ fn test_thread_door_takes_no_release_pair() {
         !ir.contains(&format!("call i64 @{}(", symbol::TASK_SPAWN_RELEASING)),
         "a thread never reaches the task door:\n{ir}"
     );
+}
+
+/// How many reclaim functions the module defines.
+fn reclaim_definitions(ir: &str) -> usize {
+    ir.lines()
+        .filter(|l| l.starts_with("define") && l.contains(symbol::SPAWN_RECLAIM_PREFIX))
+        .count()
+}
+
+/// The text of the module's one reclaim function.
+fn reclaim_body(ir: &str) -> String {
+    definition_of(ir, symbol::SPAWN_RECLAIM_PREFIX)
+        .unwrap_or_else(|| panic!("a reclaim function must be defined — IR:\n{ir}"))
+}
+
+/// Every door is handed the reclaim of the block it publishes: a refused
+/// launch runs no worker, and without it the raised count and the block are
+/// left with nobody. No test of the handle follows the launch — the door calls
+/// the reclaim itself.
+#[test]
+fn test_launch_door_is_handed_the_reclaim_of_its_block() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        shared(cell),
+        vec![Launch::task(ArgHandover::CoOwned {
+            class: Some(cell),
+            count: CountSource::Raised,
+        })],
+    );
+    let launcher = launcher_body(&ir);
+    let door = launcher
+        .lines()
+        .find(|l| l.contains(&format!("@{}(", symbol::TASK_SPAWN_RELEASING)))
+        .unwrap_or_else(|| panic!("the launch must reach the task door:\n{launcher}"));
+    assert!(
+        door.contains(&format!("ptr @{}", symbol::SPAWN_RECLAIM_PREFIX)),
+        "the door must be handed the reclaim: {door}"
+    );
+    assert!(
+        !launcher.contains("icmp eq i64"),
+        "the frame does not test the handle; the door reclaims:\n{launcher}"
+    );
+
+    let reclaim = reclaim_body(&ir);
+    assert!(
+        reclaim.contains(&format!("@{}(", symbol::SPAWN_ARGS_FREE)),
+        "the reclaim frees the argument block:\n{reclaim}"
+    );
+    assert!(
+        reclaim.contains(&released_through()),
+        "the reclaim releases what the worker would have:\n{reclaim}"
+    );
+    assert!(
+        release_body(&ir).contains("atomicrmw sub"),
+        "which drops the count the frame raised for the task:\n{ir}"
+    );
+}
+
+/// A transferred object has no owner left once the launch is refused: the
+/// reclaim releases it the way the worker would have.
+#[test]
+fn test_refused_launch_releases_a_transferred_object() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        owned(cell),
+        vec![Launch::task(ArgHandover::Transferred(
+            HandedRelease::Object(Some(cell)),
+        ))],
+    );
+    let reclaim = reclaim_body(&ir);
+    assert!(
+        reclaim.contains(&released_through()),
+        "a handed object is released by the reclaim:\n{reclaim}"
+    );
+    let release_bodies = ir
+        .lines()
+        .filter(|l| l.starts_with("define") && l.contains(symbol::SPAWN_RELEASE_PREFIX))
+        .count();
+    assert_eq!(
+        release_bodies, 1,
+        "the thunk and the reclaim share one release body:\n{ir}"
+    );
+}
+
+/// The control: a lent argument stays the frame's. The reclaim frees the block
+/// and touches nothing the frame still releases itself.
+#[test]
+fn test_refused_launch_leaves_a_lent_argument_to_the_frame() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(hir, owned(cell), vec![Launch::task(ArgHandover::Lent)]);
+    let reclaim = reclaim_body(&ir);
+    assert!(
+        reclaim.contains(&format!("@{}(", symbol::SPAWN_ARGS_FREE)),
+        "the block is freed whatever the arguments owe:\n{reclaim}"
+    );
+    assert!(
+        !ir.contains(symbol::SPAWN_RELEASE_PREFIX),
+        "a lent object is released by its frame; no release body exists:\n{ir}"
+    );
+}
+
+/// Launches of one argument shape share one reclaim function, whichever door
+/// they go through — a created thread's included, which keeps it for `run()`.
+#[test]
+fn test_launches_of_one_argument_shape_share_one_reclaim() {
+    let (hir, cell) = program_with_cell();
+    let ir = compile_launches(
+        hir,
+        owned(cell),
+        vec![
+            Launch::task(ArgHandover::Lent),
+            Launch {
+                runtime: SpawnRuntime::OsThread,
+                handover: ArgHandover::Lent,
+                unclaimed: None,
+            },
+            Launch {
+                runtime: SpawnRuntime::OsThreadCreated,
+                handover: ArgHandover::Lent,
+                unclaimed: None,
+            },
+        ],
+    );
+    assert_eq!(reclaim_definitions(&ir), 1, "one shape, one reclaim:\n{ir}");
+    let handed = launcher_body(&ir)
+        .matches(&format!("ptr @{}", symbol::SPAWN_RECLAIM_PREFIX))
+        .count();
+    assert_eq!(handed, 3, "each door is handed it:\n{ir}");
 }

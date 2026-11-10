@@ -85,6 +85,13 @@ under **Breaking**.
   (`STATUS_HEAP_CORRUPTION` on Windows). The handler now keeps those values, and they are
   released once, whether the exception is caught there or leaves the function.
 
+- **A `spawn` the platform refuses no longer leaks its arguments.** When a task, a
+  `Thread::run` or the `run()` of a created thread could not be started (no stack, no thread)
+  and raised
+  `IllegalStateException`, a `Shared<T>` passed to it kept one reference forever, a value handed
+  over to it was never released, and the argument block was lost. A program that catches the
+  refusal and retries now gets all of it back each time.
+
 - **A `throw` past a `finally` releases what was declared before the `try`.** In
   `let buf = new i32[n]; try { throw E("x"); } finally { … }`, when no handler of the function
   caught the exception, `buf` was never freed. It is now released once the exception has
@@ -96,7 +103,7 @@ under **Breaking**.
   with exit code 1 and printed nothing. It now prints the linker's own message.
 
 - **Four help texts lost the hole in the middle of their sentence.** The hint of
-  "`drop` cannot release a `T | null`" and three answers of `axle why` printed a run of spaces
+  "`drop` cannot release a `T | null`" and three answers of the decision journal (`--emit=decisions`) printed a run of spaces
   where a source line had been continued.
 
 - **An io stream kept in a field is closed when its owner dies.** `FileInputStream`,

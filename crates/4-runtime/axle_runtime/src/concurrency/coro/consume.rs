@@ -284,7 +284,7 @@ mod tests {
         }
         // SAFETY: `worker` is valid for the spawned thread's lifetime; no
         // argument pointer is passed.
-        let h = unsafe { axle_thread_spawn(worker, ptr::null_mut()) };
+        let h = unsafe { axle_thread_spawn(worker, ptr::null_mut(), None) };
         assert!(matches!(try_consume(h), Consume::WrongVerb));
         // A failed consumption attempt must not remove the entry — a real
         // `.join()` via `axle_thread_await` must still succeed afterwards.

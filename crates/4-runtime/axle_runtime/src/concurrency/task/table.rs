@@ -47,6 +47,7 @@ use crate::coro::types::ResultDrop;
 use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
 use crate::hash::FxBuildHasher;
 use crate::os_time::Monotonic;
+use crate::refusal::LaunchReclaim;
 use crate::task::tcb::TaskControlBlock;
 use crate::thread_finish::ThreadHandle;
 
@@ -153,13 +154,15 @@ pub(crate) struct RunnableCoro {
 /// handle's `run()` launches them.
 ///
 /// Dropped unstarted — the table cleared at the end of the thread body — the
-/// argument block is leaked: only the thunk that never ran knows its size, and
-/// a leak is the safe direction against a free of the wrong length.
+/// argument block is leaked: its reclaim is called by a refused `run()` and by
+/// nothing else.
 pub(crate) struct UnstartedThread {
     pub(crate) entry: extern "C" fn(*mut u8) -> i64,
     /// The argument block's address, carried as an integer because a pointer
     /// is not `Send` and the block crosses to the thread that runs it.
     pub(crate) arg: usize,
+    /// What gives the block back if `run()` is refused.
+    pub(crate) reclaim: LaunchReclaim,
 }
 
 #[derive(Default)]

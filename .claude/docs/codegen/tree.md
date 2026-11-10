@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              366
-  error/                                    2178  (16 fichiers)
+  error/                                    2182  (16 fichiers)
     mod.rs                                   152
-    msg/                                    2026  (15 fichiers)
+    msg/                                    2030  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,15 +290,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1073  (7 fichiers)
+      invariants/                           1077  (7 fichiers)
         concurrency.rs                       137
         control_flow.rs                      191
         hir_contract.rs                      176
-        lowering_sites.rs                    214
+        lowering_sites.rs                    218
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38100  (290 fichiers)
+  hir_codegen/                             38451  (292 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -368,49 +368,51 @@ src/
       drop_env.rs                             85
       env_layout.rs                           29
       mod.rs                                  26
-    concurrency/                            2978  (20 fichiers)
+    concurrency/                            3376  (23 fichiers)
       abi64_map.rs                           108
+      args_block.rs                          118
       array_drop.rs                          112
       await_op.rs                            236
       contract_tests.rs                      899  [test]
       coro_create.rs                         158
       discard.rs                             229
       drop_table.rs                          218
+      handed_release.rs                      182
       handover.rs                            142
-      handover_tests.rs                      350  [test]
+      handover_tests.rs                      519  [test]
       join_create.rs                         163
       join_narrow.rs                         109
       join_resume.rs                         320
-      mod.rs                                  63
+      mod.rs                                  68
       raw_alloc.rs                            24
-      spawn.rs                               438
-      spawn_args_layout.rs                    46
-      spawn_door.rs                           86
+      refused_launch.rs                      150
+      spawn.rs                               403
+      spawn_args_layout.rs                    45
+      spawn_door.rs                           88
       tests.rs                               513  [test]
-      thunk.rs                               440
+      thunk.rs                               417
       thunk_cache.rs                          86
-    ctx/                                    2988  (23 fichiers)
+    ctx/                                    2944  (22 fichiers)
       cleanup_chain.rs                       194
       emit_fn_ctx.rs                          63
       emit_state.rs                          148
       llvm_helpers.rs                        315
       local_index.rs                         101
       mod.rs                                  53
-      module_cg.rs                           148
+      module_cg.rs                           158
       module_target.rs                        28
       program_codegen.rs                     231
       resolve.rs                             254
       runtime_decl.rs                        113
       scope_stacks.rs                        338
       synth_state.rs                          31
-      cache/                                 765  (7 fichiers)
-        block_cache_state.rs                 166
+      cache/                                 711  (6 fichiers)
+        block_cache_state.rs                 157
         block_caches.rs                       53
-        cache_api.rs                         181
+        cache_api.rs                         176
         cache_api_addresses.rs               190
-        cache_api_array_spill.rs              38
         cache_keys.rs                        110
-        mod.rs                                27
+        mod.rs                                25
       cleanup/                               206  (3 fichiers)
         dispatch.rs                           36
         mod.rs                                49
@@ -434,8 +436,8 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3701  (27 fichiers)
-      args.rs                                220
+    expr/                                   3698  (27 fichiers)
+      args.rs                                217
       calls.rs                               311
       casts.rs                               302
       control.rs                             198
@@ -626,12 +628,12 @@ src/
       reduce.rs                              228
       runtime_kernel.rs                       50
       splat.rs                                73
-  labels/                                   1583  (20 fichiers)
+  labels/                                   1585  (20 fichiers)
     access.rs                                 43
     aggregates.rs                            163
     allocation.rs                            179
     builtins.rs                               80
-    concurrency.rs                           140
+    concurrency.rs                           142
     control_flow.rs                          125
     exceptions.rs                             88
     factories.rs                             125

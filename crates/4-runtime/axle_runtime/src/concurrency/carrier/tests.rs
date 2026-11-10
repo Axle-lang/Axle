@@ -342,6 +342,7 @@ fn test_an_abandoned_task_releases_its_owned_result_once() {
             core::ptr::null_mut(),
             axle_common::abi::ASYNC_DROP_OWNED,
             Some(count_release),
+            None,
         )
     };
     assert_ne!(handle, 0, "the carrier hosts the task");

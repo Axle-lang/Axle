@@ -1140,9 +1140,13 @@ that does not exist.
   [`../../concurrency/thread-world.md`](../../concurrency/thread-world.md)), so
   a program that backs off stays on the
   single-threaded fast paths.
-- The args block is **leaked** on that path, because `axle_spawn_args_free` needs
-  the `size` only the never-run thunk holds, and one leaked block on a failing
-  path is the safe direction against a free of the wrong length.
+- The args block goes back to the launching site's **reclaim** on that path:
+  `axle_spawn_args_free` needs the `size` only that site holds, so every
+  launch door takes the function that frees the block and releases what was
+  handed over, and calls it before it raises (`LaunchReclaim::refuse`; see
+  [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#a-launch-the-door-refuses)).
+  `axle_thread_create` files it with the prepared thread, so a refusal at
+  `run()` gives the block back as well.
 
 `axle_thread_await` joins it once the thread has finished. Until then it waits
 on the body's finish state (`ThreadHandle::wait_finished`, a `wait::wait_until`

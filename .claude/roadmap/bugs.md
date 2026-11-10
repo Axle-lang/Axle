@@ -34,7 +34,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§414` | TLS : tous les échecs indistinguables, timeout négatif non spécifié | 🟢 | tls |
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | 🟢 | stdlib · macros |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
-| `§435` | Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui | 🟡 | codegen + runtime · spawn |
+| `§435` | Un thread préparé par `Thread::create` et jamais lancé laisse fuir son bloc d'arguments | 🟢 | codegen + runtime · spawn |
 | `§468` | Un callee qui rend le binder d'une variante garde les payloads des autres variantes sans les libérer | 🟡 | sema · drop_insertion |
 
 ## Fuites et libérations de mémoire
@@ -853,37 +853,37 @@ l'instance.
 
 **Dépendances** : §342 (la même liste, autre fenêtre).
 
-### §435 — Un launch refusé laisse les raises co-owned orphelins et le bloc d'args fui 🟡
+### §435 — Un thread préparé par `Thread::create` et jamais lancé laisse fuir son bloc d'arguments 🟢
 
-`spawn_expr` évalue les args, incrémente le refcount de chaque argument
-co-owned (`handover::raise_co_owned`), alloue le bloc d'args, puis lance. Côté
-runtime, les quatre chemins de refus de la porte Task font `refusal::raise(...)`
-puis `return 0` **sans** compenser les incréments ni toucher le bloc : le
-worker qui exécuterait `release_handed` ne tournera jamais. Chaque argument
-`Shared<T>` co-owned gagne un +1 permanent, le bloc d'args est fui. La porte
-OS-thread documente la fuite du bloc comme choix délibéré (« a leak is the safe
-direction ») — la porte Task et la moitié refcount ne portent aucun commentaire
-de ce genre. Le poll post-launch ne rejoue que les cleanups sema des locaux
-HIR : le raise et l'alloc codegen-side sont invisibles de sema.
+Un launch que sa porte refuse rend ce qu'il avait remis : chaque porte reçoit la
+fonction de reprise du bloc qu'elle publie et l'appelle avant de lever
+(`LaunchReclaim::refuse`), y compris au `run()` d'un thread préparé. Reste le thread
+préparé par `Thread::create` dont `run()` n'est jamais appelé : son entrée est jetée avec
+la table à la fin du thread qui l'a rangée, et le bloc et les arguments remis (un
+compteur `Shared` relevé, une valeur transférée) fuient.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn.rs` (`raise_co_owned`, `pack_args`, l'ordre avant le launch), `crates/4-runtime/axle_runtime/src/concurrency/carrier/spawn.rs` (les quatre refus), `spawn_door.rs`.
+**Où** : `crates/4-runtime/axle_runtime/src/concurrency/task/table.rs`
+(`UnstartedThread`), `crates/4-runtime/axle_runtime/src/concurrency/thread/os_pair.rs`
+(`axle_thread_create`).
 
-**Docs** : `.claude/docs/concurrency/thread-world.md`,
-`.claude/docs/codegen/lowering/concurrency.md`.
+**Docs** : `.claude/docs/codegen/lowering/concurrency.md` (« A launch the door refuses »).
 
-**Repro** : sous pression de pool (ou plateforme refusant le fault handler) : `try { spawn worker(sharedObj); } catch (e : IllegalStateException) { }` en boucle — fuite monotone de l'objet et du bloc.
+**Repro** : `let t = Thread::create(worker, sharedObj);` sans `t.run()`, en boucle dans un
+thread de travail qui se termine : l'objet garde un compteur relevé et le bloc n'est
+jamais rendu.
 
-**Ce qui bloque** : réordonner raise/pack autour d'un launch réussi (le refus
-ne laisse alors rien à libérer), ou documenter le contrat de fuite dans
-`spawn_door.rs` comme la porte OS-thread le fait.
+**Ce qui bloque** : décider où la reprise tourne. Elle exécute des destructeurs du
+programme ; à la destruction de la table d'un thread, l'état que ces destructeurs lisent
+(table de tâches, arène, cellules par thread) est en cours de démontage. Le bon point est
+la sortie de portée du handle `Thread` non lancé, côté sema, comme pour un handle de
+tâche abandonné (§280).
 
-**Garde** : un test runtime — mocker le refus, spawn avec un arg `Shared`,
-compter les libérations.
+**Garde** : un test du runtime qui range un thread, ne le lance pas, et compte l'appel de
+la reprise à l'endroit retenu.
 
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+**Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
-**Dépendances** : §174 (l'autre moitié de la famille « chemin d'erreur du
-launch »), §280.
+**Dépendances** : §280 (le handle abandonné), §174.
 
 ## Preuves et contexte
 

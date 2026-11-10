@@ -496,7 +496,7 @@ fn test_a_task_joining_a_thread_lets_its_siblings_run() {
 
     // SAFETY: the entry is this test's own and takes no argument.
     let thread =
-        unsafe { crate::thread::axle_thread_spawn(waits_for_sibling, core::ptr::null_mut()) };
+        unsafe { crate::thread::axle_thread_spawn(waits_for_sibling, core::ptr::null_mut(), None) };
     THREAD.store(thread, Ordering::SeqCst);
     let join = spawn(joiner, core::ptr::null());
     // The joiner runs and parks: on the thread's end, or on a timer between two

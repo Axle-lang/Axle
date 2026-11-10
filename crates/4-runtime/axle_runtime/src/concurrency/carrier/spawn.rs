@@ -5,7 +5,7 @@ use core::cell::Cell;
 
 use crate::carrier_registry::Lender;
 use crate::handle_bind::{self, HandleOwner};
-use crate::refusal::{self, Door, Refusal};
+use crate::refusal::{Door, LaunchReclaim, Refusal};
 use crate::stack::block::StackLayout;
 use crate::stack::pool;
 use crate::task::fault::arm_task_faults;
@@ -37,7 +37,11 @@ pub unsafe extern "C" fn axle_task_spawn(
     entry: extern "C" fn(*mut u8) -> i64,
     arg: *mut u8,
 ) -> i64 {
-    spawn(TaskBody { entry, arg }, ResultRelease::NONE)
+    spawn(
+        TaskBody { entry, arg },
+        ResultRelease::NONE,
+        LaunchReclaim::NONE,
+    )
 }
 
 /// Spawn a task and return its handle, or 0 when this thread could not host
@@ -55,36 +59,46 @@ pub unsafe extern "C" fn axle_task_spawn(
 ///
 /// 0 is the sentinel the caller reads as "there is nothing to await", and every
 /// path that answers it raises first, so a program sees the reason rather than
-/// an empty handle.
+/// an empty handle. `entry` never runs on those paths, and `arg` goes back to
+/// `reclaim` — the caller's own function for freeing the block and releasing
+/// what it handed over, null when it packed nothing.
 ///
 /// # Safety
 ///
 /// `entry` must be a function this program's codegen emitted, with the task ABI
 /// — one pointer in, the task's widened result out — and `arg` must point to
 /// storage that stays live and valid for as long as the task runs.
-/// `result_dtor`, when non-null, must be a valid `extern "C" fn(*mut u8)` for
-/// the process lifetime.
+/// `result_dtor` and `reclaim`, when non-null, must each be a valid
+/// `extern "C" fn(*mut u8)` for the process lifetime, and `reclaim` must accept
+/// `arg`.
 #[no_mangle]
 pub unsafe extern "C" fn axle_task_spawn_releasing(
     entry: extern "C" fn(*mut u8) -> i64,
     arg: *mut u8,
     result_kind: i64,
     result_dtor: Option<extern "C" fn(*mut u8)>,
+    reclaim: Option<extern "C" fn(*mut u8)>,
 ) -> i64 {
     let release = ResultRelease {
         kind: result_kind,
         dtor: result_dtor,
     };
-    spawn(TaskBody { entry, arg }, release)
+    spawn(
+        TaskBody { entry, arg },
+        release,
+        LaunchReclaim::new(reclaim),
+    )
 }
 
-/// The spawn both entries share.
-fn spawn(body: TaskBody, release: ResultRelease) -> i64 {
+/// The spawn both entries share. Every refusal goes through `reclaim`, taken
+/// before the block is built or filed, so `body.arg` is still the caller's.
+fn spawn(body: TaskBody, release: ResultRelease, reclaim: LaunchReclaim) -> i64 {
+    let arg = body.arg;
     // Armed here rather than at the first switch so the refusal lands where a
     // program can catch it: the block is never built, rather than one running on
     // a stack whose overflow cannot be told from a stray write.
     if !arm_once() {
-        refusal::raise(Door::Spawn, Refusal::StackFaultHandlerRefused);
+        reclaim.refuse(arg, Door::Spawn, Refusal::StackFaultHandlerRefused);
         return 0;
     }
     // A handle is bound to the owner whose table holds its row.
@@ -94,7 +108,7 @@ fn spawn(body: TaskBody, release: ResultRelease) -> i64 {
             Lender::OutsideThePool => HandleOwner::Unbound,
         });
     let Some(stack) = pool::take_idle(StackLayout::DEFAULT) else {
-        refusal::raise(Door::Spawn, Refusal::StackRefused);
+        reclaim.refuse(arg, Door::Spawn, Refusal::StackRefused);
         return 0;
     };
     // Minted past the stack, so a refused spawn leaves the sequence untouched.
@@ -105,7 +119,7 @@ fn spawn(body: TaskBody, release: ResultRelease) -> i64 {
         body,
         resume_into_task,
     ) else {
-        refusal::raise(Door::Spawn, Refusal::StackTooSmall);
+        reclaim.refuse(arg, Door::Spawn, Refusal::StackTooSmall);
         return 0;
     };
     block.set_result_release(release);
@@ -118,7 +132,7 @@ fn spawn(body: TaskBody, release: ResultRelease) -> i64 {
     // No table: this thread's locals are being destroyed, and the block went
     // with the closure that would have filed it.
     if filed.is_none() {
-        refusal::raise(Door::Spawn, Refusal::TaskTableDestroyed);
+        reclaim.refuse(arg, Door::Spawn, Refusal::TaskTableDestroyed);
         return 0;
     }
     handle

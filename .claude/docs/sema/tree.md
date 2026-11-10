@@ -348,12 +348,12 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4429  (26 fichiers)
+  error/                                    4431  (26 fichiers)
     code.rs                                  403
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    3773  (22 fichiers)
+    msg/                                    3775  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
       arith.rs                               130
@@ -361,7 +361,7 @@ src/
       bounds.rs                               49
       concurrency.rs                         139
       exception.rs                           128
-      flow.rs                                408
+      flow.rs                                410
       globals.rs                              37
       internal.rs                            200
       layout.rs                              159

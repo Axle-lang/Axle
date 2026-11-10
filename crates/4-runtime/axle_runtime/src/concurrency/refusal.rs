@@ -17,6 +17,12 @@
 //! A leaf above `marshal` and `stackfmt`: every module that refuses names this
 //! one, and this one names none of them.
 //!
+//! A launch that is refused has one more thing to settle than its message: the
+//! arguments its caller packed for a worker that will never run.
+//! [`LaunchReclaim`] is the caller's own function for giving them back, and
+//! [`LaunchReclaim::refuse`] is the one way a launch door refuses, so no door
+//! can raise and leave the block behind.
+//!
 //! Entry: a door and a reason. Exit: the message composed on the stack, or
 //! raised on this thread's exception slot.
 
@@ -160,10 +166,85 @@ pub(crate) fn raise(door: Door, refusal: Refusal) {
     );
 }
 
+/// How a launch door gives its caller's argument block back when it refuses.
+///
+/// The block's size and what each argument is owed are known only to the code
+/// that packed it, so the caller hands the door a function that unpacks the
+/// block, frees it and releases what it handed over. A launch that packed
+/// nothing passes none.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LaunchReclaim {
+    hand_back: Option<extern "C" fn(*mut u8)>,
+}
+
+impl LaunchReclaim {
+    /// The reclaim of a launch that packed no argument.
+    pub(crate) const NONE: Self = Self { hand_back: None };
+
+    /// The reclaim a launch door was handed, null included.
+    pub(crate) const fn new(hand_back: Option<extern "C" fn(*mut u8)>) -> Self {
+        Self { hand_back }
+    }
+
+    /// Refuse the launch that published `arg`: give the block back to its
+    /// caller's function, then raise `reason` under `door`.
+    ///
+    /// The block goes back first, so the destructors it runs find an empty
+    /// exception slot, and the raise is what the caller's poll then reads.
+    /// The door must not have run or published the launch: after this call
+    /// `arg` is freed.
+    pub(crate) fn refuse(self, arg: *mut u8, door: Door, reason: Refusal) {
+        if let Some(hand_back) = self.hand_back {
+            hand_back(arg);
+        }
+        raise(door, reason);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
     use crate::marshal::AxleException;
+
+    /// The block a refused launch handed back, as the address it was given.
+    static HANDED_BACK: AtomicUsize = AtomicUsize::new(0);
+
+    /// An address no allocation has, standing for an argument block.
+    const BLOCK_ADDRESS: usize = 0x5a5a_0000;
+
+    extern "C" fn records_the_block(arg: *mut u8) {
+        HANDED_BACK.store(arg as usize, Ordering::SeqCst);
+    }
+
+    /// A refused launch hands its block back and raises, in one step: a door
+    /// that only raised would leave the block and its arguments with nobody.
+    #[test]
+    fn test_refuse_hands_the_block_back_and_raises() {
+        HANDED_BACK.store(0, Ordering::SeqCst);
+        AxleException::reset_last_raised();
+
+        let reclaim = LaunchReclaim::new(Some(records_the_block));
+        reclaim.refuse(BLOCK_ADDRESS as *mut u8, Door::Spawn, Refusal::StackRefused);
+
+        assert_eq!(HANDED_BACK.load(Ordering::SeqCst), BLOCK_ADDRESS);
+        let (class, text) = AxleException::last_raised().expect("refuse must raise");
+        assert_eq!(class, exception_name::ILLEGAL_STATE);
+        assert_eq!(text, "spawn: the platform refused to reserve a stack");
+    }
+
+    /// A launch that packed nothing passes no function and still raises.
+    #[test]
+    fn test_refuse_without_a_reclaim_only_raises() {
+        AxleException::reset_last_raised();
+        LaunchReclaim::NONE.refuse(
+            core::ptr::null_mut(),
+            Door::ThreadRun,
+            Refusal::ThreadRefused,
+        );
+        assert!(AxleException::last_raised().is_some());
+    }
 
     const DOORS: [Door; 9] = [
         Door::Await,

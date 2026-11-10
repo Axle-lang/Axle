@@ -291,6 +291,11 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
                 && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
+                // The two companions of that thunk, defined and named the same
+                // way: what gives a refused launch's argument block back, and
+                // the one body that releases what a launch handed over.
+                && !n.starts_with(symbol::SPAWN_RECLAIM_PREFIX)
+                && !n.starts_with(symbol::SPAWN_RELEASE_PREFIX)
                 // The release of an owned `T[]` coroutine frame slot, defined
                 // for the same reason and named by the same builder family.
                 && !n.starts_with(symbol::ARRAY_DROP_THUNK_PREFIX)
