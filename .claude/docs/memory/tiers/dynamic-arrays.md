@@ -114,7 +114,7 @@ freeing a stack address corrupts the allocator.
 A hand `drop arr` takes the row's **scope-exit** release (a local operand reaches
 the very statement the scope exit would have emitted). A hand `drop arr[i]`
 releases the one element and empties its slot, so the walk below still visits
-the siblings and skips it; see [`../runtime/destructors.md`](../runtime/destructors.md#an-explicit-drop).
+the siblings and skips it; see [`../runtime/explicit-drop.md`](../runtime/explicit-drop.md).
 
 | `T` in `new T[n]` | `arr[i] = x` | `drop arr` | Notes |
 |---|---|---|---|

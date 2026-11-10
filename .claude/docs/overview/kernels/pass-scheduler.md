@@ -6,6 +6,8 @@ invalidation domain `Inv`, and the driver validates the table's shape and runs i
 in declared order. Which facts exist, and what a pass does, are the consumer's
 questions (R-09, `check_l0_purity.sh`).
 
+**What it is.** A table of passes, validated once and then run in order. **Why it matters.** A rewrite makes facts derived from the old shape stale; the driver is the one place that invalidates them, so no pass can forget. **How to read it.** The diagram shows the run loop; the tier and adapter tables say what each row may do; the refusal table says what a malformed table never becomes.
+
 ```
 table (authored order)
    │
@@ -21,6 +23,16 @@ Pipeline::run ──▶ for each entry, in order
                                      └─ then on_ran(unit) publishes what the pass produced
 ```
 
+## Where the code is
+
+| File | Holds |
+|---|---|
+| `pass/order.rs` | `PassTier`, `OrderSpec`, `check_order`, `OrderError` — the table's well-formedness rules |
+| `pass/pipeline.rs` | `Pipeline`, `PipelineEntry`, `Drive`, the run loop and the invalidation call |
+| `pass/contract.rs` | `ScheduledPass`, `Changed`, and the four adapters |
+| `pass.rs` | the module surface, and `PassObserver` |
+| `error.rs` | `KernelError`, and the `From<OrderError>` mapping |
+
 ## An entry
 
 `PipelineEntry<U, S, C, Inv>` — the row. Its order-relevant face is projected onto
@@ -33,7 +45,7 @@ scheduler:
 | `tier` | what the row is permitted to do — see below |
 | `requires` | labels that must be available before this row runs |
 | `provides` | labels this row makes available beyond its own |
-| `forbids` | labels that must **not** have run yet — a negative precondition |
+| `forbids` | labels that must **not** run earlier in the table — a negative precondition |
 | `gate` | whether this row runs: a predicate over the context and the sink so far |
 | `pass` | the body, built from one of four adapters |
 | `on_ran` | publishes what the pass produced, so the fact is set by the row rather than by a statement someone can forget |
@@ -45,7 +57,7 @@ default, so every row states a tier.
 
 | Tier | Permitted | Meaning |
 |---|---|---|
-| `Verify` | reads the unit, reports into the sink, **rewrites nothing** | a check. Structural, not a label: a `Verify` row is built from `VerifyPass`, whose body takes `&HirProgram` — a check that tried to rewrite would not compile |
+| `Verify` | reads the unit, reports into the sink, **rewrites nothing** | a check. Structural, not a label: a `Verify` row is built from `VerifyPass`, whose body takes `&U` — a check that tried to rewrite would not compile |
 | `Lower` | rewrites, and runs in **every** configuration | the unit is not correct without it. Also the tier of a pass whose output some *mandatory* pass reads — that dependency is what makes it mandatory, whatever the pass would otherwise be called |
 | `Optimise` | rewrites, and is **removable** | with the row absent the result is still correct and every `Verify` row reports the same thing. A pass that cannot claim that is `Lower` |
 
@@ -65,10 +77,10 @@ The tier is structural because the adapter constrains the body's signature.
 
 | Adapter | Body sees | Declares invalidation | For |
 |---|---|---|---|
-| `VerifyPass` | `&U`, `&S` | no | a check — cannot rewrite, by type |
+| `VerifyPass` | `&U`, `&mut S` (the sink is written, the unit is not) | no (`Changed::No` by construction) | a check — cannot rewrite, by type |
 | `StampPass` | `&mut U` | no (empty by construction) | a pass that derives facts and writes them onto the unit; reports `Changed::No`, which invalidates exactly as much as `Yes` would |
-| `RewritePass` | `&mut U` | **yes** | a pass that rewrites and must say what that destroys |
-| `FnPass` | `&mut U`, `&mut S` | yes | both derives and rewrites, or has something to report |
+| `RewritePass` | `&mut U` | **yes**, on every run | a pass that rewrites and must say what that destroys |
+| `FnPass` | `&mut U`, `&mut S` | **yes**, on a real rewrite | both derives and rewrites, or has something to report |
 
 `StampPass` reporting `Changed::No` is not a white lie: `Changed::Yes` means
 "apply my declared invalidation", not "did I touch anything". A stamping pass
@@ -94,13 +106,26 @@ The kernel never panics on a malformed table. Axle's side turns the error into
 the internal diagnostic `SemanticError::pass_schedule_invalid` through
 `axle_sema::pass::report`.
 
+`check_order` walks the table once, in run order. A row's `requires` are checked
+against the labels already seen and their tiers, then its `forbids`, then its own
+tier rule; only then does its label join the seen set. A refused row therefore
+contributes nothing to the rows behind it.
+
 ## Observation
 
-The `PassObserver<U>` trait sits on the run loop and reports, per row, whether it ran, was
-gated out, or ran and left every decision field as it found it. The kernel stays
-language-agnostic because it never inspects `U` — the caller supplies the
-fingerprint. See
+The `PassObserver<U>` trait sits on the run loop (`run_observed`, which takes a
+`Drive`) and reports, per row, whether it ran, was gated out, or ran and left every
+decision field as it found it. The kernel stays language-agnostic because it never
+inspects `U` — the caller supplies the fingerprint. See
 [`../../sema/analyses/decision-journal.md`](../../sema/analyses/decision-journal.md).
+
+## See also
+
+- [`dataflow.md`](dataflow.md) — the fixpoint engines a pass body may use
+- [`induction.md`](induction.md) — the index algebra a bounds pass proves its precheck with
+- [`../../sema/pipeline/overview.md`](../../sema/pipeline/overview.md) — the four Axle tables that ride this driver
+- [`../../sema/transforms/overview.md`](../../sema/transforms/overview.md) — how `PassTier` and `Transform::tier` differ, and why
+- [`../../sema/analyses/decision-journal.md`](../../sema/analyses/decision-journal.md) — what the observer reports
 
 ## Limits
 
@@ -125,10 +150,3 @@ fingerprint. See
 |---|---|---|
 | Cross-phase `requires` across the four sema tables (`alloc_routing` after `unzeroed_alloc`, `trip_count` after `auto_vectorize`, `realloc_idiom` after `drop_insertion`) | Stated in row comments only. `whole_order` checks the concatenated specs, but these three edges are not `requires` entries. | One table in which the barriers between the four become rows, so the rows can name each other. |
 | Driver statements outside every table | Not ordered by `check_order`. `tools/watchdogs/check_pass_is_scheduled.sh` stops a new one from joining them. | Rows in one of the four schedule tables. |
-
-## See also
-
-- [`dataflow.md`](dataflow.md) — the fixpoint engines a pass body may use
-- [`../../sema/pipeline/overview.md`](../../sema/pipeline/overview.md) — the four Axle tables that ride this driver
-- [`../../sema/transforms/overview.md`](../../sema/transforms/overview.md) — how `PassTier` and `Transform::tier` differ, and why
-- [`../../sema/analyses/decision-journal.md`](../../sema/analyses/decision-journal.md) — what the observer reports

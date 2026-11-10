@@ -142,7 +142,7 @@ walk. Each one carries its reason (`Withheld`, in `ledger/release/vocab.rs`):
 2. **released by hand**: a `drop local` the author wrote. A second release of the
    same handle would be a double free. The release itself is lowered by
    `bindings/explicit_free` through the scope exit's own chooser, and empties the
-   field or slot it names (see [`destructors.md`](../../../memory/runtime/destructors.md#an-explicit-drop));
+   field or slot it names (see [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md));
 3. **consumed by a transition**: an `own ↔ Shared` transition
    (`share`, `unshare`) reclaims the operand in its own lowering;
 4. **handle index escaped**: a stdlib handle whose registry index the body read out

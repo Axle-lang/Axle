@@ -2,7 +2,27 @@
 
 `axle_sema_kernel::{interval, relational, bounds}` — the value and relation domains.
 
-**What it is.** The abstract values a range or relation analysis computes with. **Why it matters.** An abstract value that is too wide proves nothing, and one that is too narrow is unsound, so each domain states exactly which of its operations are sound. **How to use it.** Pick the domain that can express your fact: `interval` for one value's range, `relational` for the difference between two values, `bounds` to ask whether an access is in range.
+**What it is.** The abstract values a range or relation analysis computes with. **Why it matters.** An abstract value that is too wide proves nothing, and one that is too narrow is unsound, so each domain states exactly which of its operations are sound. **How to use it.** Pick the domain that can express your fact: `interval` for one value's range, `relational` for the difference between two values, `bounds` to ask whether an access is in range, `provenance` to report why an answer is what it is.
+
+| Domain | Value | Kernel guarantees | Caller must guarantee | Consumers |
+|---|---|---|---|---|
+| `interval` | `Interval` (`Empty` or `[lo, hi]`, `i128`) | every operation over-approximates the concrete set; arithmetic saturates to ∓∞; `fit_in` never tightens to a wrapped window | the transfer chosen matches the HIR operator; the widening ladder names landmarks the body re-establishes | `hir_analyses::bounds::range` (`driver`, `place::maybe_elide`), `range::sealed_tables::declared`, `arithmetic::positive_range` |
+| `relational` | `Dbc`, difference constraints `hi − lo ≤ c` over `u32` keys | canonical zone (absent = ⊤); a hop-capped closure that never over-claims; `query_diff_bound` reports `Infeasible` for the witnesses it can see | terms are interned through `KeyIntern` (sentinel κ0 at key 0); the hop budget is the caller's | `hir_analyses::bounds::relational` (`dataflow::flow`, `graph::extract`, `invariant`, `container`) |
+| `bounds` | `Obligation` (`0 ≤ index < bound`) and `Verdict` | `false` means unproven, never violated; ⊥ proves nothing in either store; each half is the minimum of the two stores | both stores share one key space; the caller keeps the check when `discharge` is `false` | `hir_analyses::shared::nonneg_facts` (`FactStore`, `is_nonneg`, `lower_of`, `discharge`) |
+| `provenance` | `Why`, `Proven<T>` | a refusal names its cause (`HopBudgetExhausted`, `RefusedVacuous`, `Unbounded`) | the traced entry points are used only where the reason is read | the traced kernel entry points; no sema reader located |
+
+```
+Obligation { index = base + shift + off, bound }      0 ≤ index < bound
+        │
+        ├─ lower half ──▶ diff_ub(κ0, index) ≤ 0     ─┐
+        └─ upper half ──▶ diff_ub(index, bound) ≤ −1 ─┤
+                              │                      │
+   diff_ub(hi, lo) = min( interval_hi(hi) − interval_lo(lo),  query_diff(hi, lo) )
+                                                       │
+                              Verdict { lower, upper } ─▶ proven = both
+                                                       │
+                       the caller elides its check only when proven
+```
 
 ## `interval` — the integer interval lattice
 
@@ -19,7 +39,7 @@ side", which is sound (a superset of the concrete set).
 
 | Op | Meaning |
 |---|---|
-| `top()` / `empty()` / `constant(c)` / `range(lo, hi)` | ⊤ / ⊥ / singleton / normalised range |
+| `top()` / `empty()` / `constant(c)` / `range(lo, hi)` | ⊤ / ⊥ / singleton / normalised range (a crossed `lo > hi` becomes ⊥) |
 | `le` | lattice order `⊑` (subset) |
 | `join` (⊔) / `meet` (⊓) | smallest covering range / intersection |
 | `widen` (▽) | termination: outward-moving endpoint jumps to ∓∞ |
@@ -44,11 +64,14 @@ The monotone transfer functions map an HIR arithmetic node onto the domain:
 
 | Transfer | Effect |
 |---|---|
-| `add` / `sub` / `neg` | range of endpoint products |
+| `add` / `sub` / `neg` | range of endpoint sums and differences, saturating |
 | `mul` | min/max of the four endpoint products |
 | `and_mask(c)` | non-negative constant mask bounds result to `[0, mask]` |
 | `rem_const(c)` | `[0, \|c\|-1]` for proven-non-negative dividend, signed remainder else |
-| `shl_const(shift)` | = `× 2^shift` |
+| `shl_const(shift)` | `× 2^shift` |
+
+The bitwise and division transfers also take intervals for their operands; the
+constant forms are projections of those.
 
 ### Storage cells
 
@@ -76,6 +99,8 @@ of every wrapped result. `axle_sema`'s `range/sealed_tables` is the consumer: se
 | `excludes_neg_one` | no `INT_MIN / -1` overflow |
 | `fits_index(len)` | valid `[0, len)` index — bounds-check-elision fact |
 
+Each predicate answering `true` holds of every concrete member of the interval;
+a consumer that drops a runtime guard on one of them relies on exactly that.
 The kernel owns the algebra and the convergence; `axle_sema` maps HIR
 expressions onto it, picks the thresholds, and drives it to a fixpoint with
 `dataflow`.
@@ -110,6 +135,11 @@ edges; relaxing in place would make the result depend on how the caller numbered
 its keys. A round that skips the nodes the previous round left unchanged gives
 the same answer: those nodes offer nothing they did not already offer.
 
+`query_diff_bound` is the proof form of the same query: a store that is
+contradictory from the row's source — a ⊥ edge composed into the walk, or a
+negative cycle through the source — reports `Infeasible` instead of the number it
+implies.
+
 ### Transfer functions
 
 Zone transfers that move a state along a program:
@@ -127,7 +157,8 @@ call a caller makes per call site, applying the renamed summary to the caller's
 zone through `tighten_into`. Together they compose zones across call boundaries.
 
 `KeyIntern` — the term → key table with a reserved sentinel, a hard cap and
-deterministic iteration.
+deterministic iteration. A term minted past the cap is refused as `None`, and the
+caller leaves that term unrelated, so its checks stay in.
 
 ## `bounds` — access obligation, discharged from both stores
 
@@ -160,7 +191,8 @@ access and every other access on the term. But ⊥ can be *arrived at* rather th
 asserted: `Interval::range` normalises a crossed `lo > hi` to it, so a floor and
 a ceiling computed independently and never cross-checked produce one by accident.
 Since the elision it would buy applies only to code that never runs, the trade is
-a silent unguarded write against nothing, and the store declines it.
+a silent unguarded write against nothing, and the store declines it. A
+difference store that is contradictory is read the same way.
 
 ### FactStore composability
 
@@ -190,8 +222,8 @@ instead of chosen by hand at the consumer.
 | `Why::HopBudgetExhausted` | `hi`, `lo`, `budget` | walk stopped on budget; a larger one may reach |
 | `Why::RefusedVacuous` | `key` | the store contradicts itself |
 
-Those three collapse into one `false`, and into one `POS_INF`, in the numeric
-API; they call for three different reactions.
+Those three refusals collapse into one `false`, and into one `POS_INF`, in the
+numeric API; they call for three different reactions.
 
 `relational::query_diff_bound_traced` / `relax_from_traced` and
 `bounds::nonneg_proof` are the traced entry points — the boolean and numeric
@@ -201,6 +233,10 @@ paths stay the hot ones and pay nothing for the extra answer.
 
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`dataflow.md`](dataflow.md) — the fixpoint engines these domains feed
+- [`graph.md`](graph.md) — the graph a relational or interval fact is read at
+- [`induction.md`](induction.md) — the index algebra that proves a whole loop's accesses in one precheck
+- [`../../sema/analyses/value-range/interval-domain.md`](../../sema/analyses/value-range/interval-domain.md) — the interval lattice as sema reads it
+- [`../../sema/analyses/relational/domain.md`](../../sema/analyses/relational/domain.md) — the difference-bound domain as sema reads it
 - `crates/2-sema/axle_sema_kernel/src/interval/mod.rs` — interval implementation
 - `crates/2-sema/axle_sema_kernel/src/relational/mod.rs` — relational implementation
 - `crates/2-sema/axle_sema_kernel/src/bounds.rs` — access obligation

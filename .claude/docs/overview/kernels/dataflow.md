@@ -2,20 +2,33 @@
 
 `axle_sema_kernel::dataflow` — the reusable iterative solvers every analysis repeats.
 
-**What it is.** A solver repeats a step over a graph until nothing changes. **Why it matters.** Termination is decided here once, so each analysis only states its lattice and its transfer function. **How to choose.** Pick the engine from the table by the shape of your question: a set, a reachability walk, a forward state, or a candidate refinement.
+**What it is.** A solver repeats a step over a graph, a set or a lattice until nothing changes. **Why it matters.** Termination is decided here once, so each analysis only states its lattice and its transfer function. **How to read it.** Pick the engine by the shape of the answer, then check the guarantees and the caller obligations in the table below before wiring a consumer.
 
-| Engine | Direction | Terminates by | Argument | Outcome |
+```
+what is the answer shaped as?
+   │
+   ├─ a set of ids closed under a rule ──▶ grow_fixpoint · grow_worklist
+   ├─ a set reached along edges ─────────▶ propagate · propagate_bounded · propagate_joined
+   ├─ a state per CFG node, least, fwd ──▶ solve_forward · forward_dataflow[_converged|_widened]
+   ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
+   ├─ a state folded round by round ─────▶ iterate_to_fixpoint
+   └─ which nodes lie on a cycle ────────▶ nodes_on_cycle
+```
+
+## Engines, guarantees and obligations
+
+| Engine | Solves | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|---|
-| `grow_fixpoint` | forward | bounded working set | membership predicate | `HashSet<u32>` (all members) |
-| `propagate` | backward | sparse traversal | successor relation | reachability set |
-| `solve_forward` (`worklist`) | forward | proved budget `nodes·(h+1)+1` | `BuiltCfg` + `ForwardPlan` | `Solved` — fixpoint / truncated / non-monotone |
-| `iterate_to_fixpoint` | forward | iteration cap or fixpoint | step function | (state, round count, converged?) |
-| `forward_dataflow` | forward | height + 1 rounds | predecessor lists of a `graph::cfg::CfgGraph` (`push`, back edges by `add_edge`) + meet + transfer | final state |
-| `forward_dataflow_converged` | forward | height + 1 rounds | CFG + meet + transfer | (state, converged?) |
-| `forward_dataflow_widened` | forward | iteration cap | a `WidenedSolve` (CFG + entry/init states + widening nodes and delay + meet + widen + transfer) | final state |
-| `refine_greatest_fixpoint` | backward | bounded candidate set | check predicate | refined candidates |
-| `refine_greatest_fixpoint_batch` | backward | bounded candidate set | check predicate | refined candidates (batched) |
-| `assume_verify_loop_invariants` | forward | iteration cap | candidate + verify | surviving candidates |
+| `grow_fixpoint` | least fixpoint of a membership predicate | at most `candidates.len()` productive rounds, whatever the predicate | `admits` monotone, so the result does not depend on order | `memory::returns_owned_string`, `relational::dataflow::nonneg` |
+| `propagate` / `propagate_bounded` | reachability over an edge relation | each node enqueued once, `O(nodes + edges)`; no budget to exhaust | the successor relation names ids of the universe (`propagate` does not filter them; `propagate_bounded` drops them) | `propagate`: `idioms::upsert_idiom::slot_preserving`, `layout::field_inline::gate`, `relational::graph::extract`, `relational::graph::cfg`; `propagate_bounded`: `memory::escape::seal` |
+| `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves; height bound | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_hir_facts::ownership::param::store_away` |
+| `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
+| `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes · (height + 1) + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
+| `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters`; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
+| `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
+| `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
+| `assume_verify_loop_invariants` | greatest fixpoint: assume at header, verify at back edge | at most `n + 1` solves; the active set strictly shrinks | `solve` returns `n` verdicts and is monotone in the assumed set | `bounds::relational::interproc::whole_program::fixpoint` |
+| `nodes_on_cycle` | nodes lying on a directed cycle | one iterative DFS per node, `O(V · (V + E))` | the caller keeps indices in range (an out-of-range index is followed nowhere) | `hir_analyses::shared::call_graph::recursive_functions` |
 
 ## `grow_fixpoint` — least fixpoint of membership
 
@@ -32,11 +45,11 @@ counter's own increment.
 
 Worklist reachability over a sparse edge relation; each node enqueued once,
 `O(nodes + edges)`. Consumers: `upsert_idiom::slot_preserving`'s disturbance
-taint along inverse call edges, `field_inline::gate`'s `reaches`, asking whether an inlined child leads back to
-its host over the `(class, field) -> child` edges, `relational::graph::extract`'s
-self-alias closure over `let s = r` bindings, and `relational::graph::cfg`'s
-`index_keys`, carrying a counter's bound across binding↔binding equalities
-(each equality being two edges, since it is symmetric).
+taint along inverse call edges, `field_inline::gate`'s `reaches`, asking whether an
+inlined child leads back to its host over the `(class, field) -> child` edges,
+`relational::graph::extract`'s self-alias closure over `let s = r` bindings, and
+`relational::graph::cfg`'s `index_keys`, carrying a counter's bound across
+binding↔binding equalities (each equality being two edges, since it is symmetric).
 
 All of them are the same shape — a fact established at a few nodes, inherited by
 everything that feeds them — which is why none owns the walk. None reads a
@@ -45,11 +58,12 @@ there is no unconverged answer for a consumer to distrust.
 
 A walk whose nodes carry a **label**, not just membership, uses the labelled
 sibling `propagate_joined`, which joins every label that reaches a node. It is
-the engine behind `may_throw`, which labels each taint with the kind of edge it
-came along, and behind `axle_hir_facts::ownership::param::store_away`, whose
-nodes are `(function, parameter)` pairs, whose edges are argument forwardings,
-and whose labels are the retention a parameter inherits. `propagate` returns
-only the set, so a label-carrying consumer cannot ride it.
+the engine behind `may_throw`, which labels each node with the set of exception
+classes that can escape it (`ErrorMask`, joined by union), and behind
+`axle_hir_facts::ownership::param::store_away`, whose nodes are `(function,
+parameter)` pairs, whose edges are argument forwardings, and whose labels are
+the retention a parameter inherits. `propagate` returns only the set, so a
+label-carrying consumer cannot ride it.
 
 The result is a **set**, and that is the eligibility test a consumer must pass
 to ride it. A walk whose *order* is read cannot delegate here, however plainly
@@ -58,7 +72,7 @@ its body looks like a reachability search: the trait-closure walks in
 the order is the answer rather than a way of reaching it (see
 [the traits page](../../sema/typing/traits-and-generics/traits.md)).
 
-## `worklist` — general fixpoint
+## `solve_forward` — general fixpoint over a CFG
 
 The general fixpoint: re-evaluates only the nodes a change can reach, and
 returns an **outcome** rather than a bare result. A round-based solver
@@ -120,9 +134,9 @@ solve converges within `nodes · (2·slots + 1) + 1` re-evaluations.
 
 ## `nodes_on_cycle` — recursion detector
 
-Which nodes lie on a directed cycle (a recursion / feedback-loop test);
-iterative DFS per node. Consumer: the "always inline" stamp excluding
-recursive definitions.
+Which nodes lie on a directed cycle (a recursion / feedback-loop test); one
+iterative DFS per node. Consumer: `recursive_functions`, which excludes every
+function on a call cycle from the "always inline" stamp.
 
 **It answers about nodes, not edges**, and the two differ. In `1 ↔ 2`, `3 ↔ 4`
 plus a bridge `2 → 3`, every node is on a cycle while the bridge is on none. A
@@ -136,20 +150,23 @@ divergences.
 ## `iterate_to_fixpoint` — bounded monotone fold
 
 A bounded monotone fixpoint over an arbitrary lattice `S: PartialEq`, folding
-`step` until a round leaves the state unchanged or the cap elapses. Returns the
-state, the round count, and whether it converged. Hitting the cap is sound — the
-caller receives the last widening, never a half-updated state.
+`step` until a round leaves the state unchanged or the cap elapses. It returns a
+`Fixpoint` carrying the state, the round count and whether it converged; the state
+is read through `trusted()` for a proof, or `widened()` for a monotone walk that
+keeps a cap-exhausted widening. Hitting the cap is sound — the caller receives the
+last widening, never a half-updated state.
 
 **Every consumer must decide what an unconverged run means to it**, and say so
 where it rides the engine; reading the state as a proof without that decision is
-the failure mode the flag exists to prevent. The two `axle_sema` consumers whose
-state is not a lattice value but a *growth counter* both answer "the run stopped
+the failure mode the flag exists to prevent. The three `axle_sema` consumers whose
+state is not a lattice value but a *growth counter* all answer "the run stopped
 short of an optimisation, never short of a correct result":
 
 | Consumer | State | Cap | An exhausted cap means |
 |---|---|---|---|
-| `nonneg_params::run` | `(marks, summaries)` — the two fact-table sizes | 8 tours | Seeding stopped one call hop short. Every seed applied is still proven (growth is monotone, a seed is applied only on proof); the divisions not reached keep their signed lowering and their guards. |
-| `relational::fault::fault_lower`'s `inline_locals` | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
+| `nonneg_params::run` (`arithmetic/nonneg_params/tours.rs`) | `(marks, summaries)` — the two fact-table sizes | `MAX_SEED_TOURS` tours | Seeding stopped one call hop short. Every seed applied is still proven (growth is monotone, a seed is applied only on proof); the divisions not reached keep their signed lowering and their guards. |
+| `relational::fault::fault_lower`'s `inline_locals` (`bounds/relational/fault/fault_lower/write.rs`) | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
+| `inline_trivial::inline_to_fixpoint` (`hir_passes/dispatch/inline_trivial/mod.rs`) | rounds that substituted something | `max_rounds` | Each substitution is a semantics-preserving rewrite on its own, so a call site stays un-open-coded: a folded shape is lost, never a wrong program. |
 
 ## Forward dataflow family
 
@@ -160,7 +177,7 @@ A forward dataflow fixpoint over an explicit CFG given by predecessor adjacency:
 ```
 forward_dataflow(ForwardSolve { preds, entry, init, meet, transfer, max_iters })
   │
-  ├─ preds: predecessor lists (CFG shape)
+  ├─ preds: predecessor lists (CFG shape; `CfgGraph::preds()` is the usual source)
   ├─ entry: in-state at the entry block
   ├─ init: per-block state initializer (ℤ, ⊤, …)
   ├─ meet: branch merge (⊓)
@@ -188,18 +205,20 @@ re-evaluates only what a change reached, its budget is a proved bound rather
 than a caller-chosen round count, and its outcome type refuses a truncated
 ascent instead of returning it behind a flag.
 
-## `refine_greatest_fixpoint` — candidate refinement
+## `refine_greatest_fixpoint` and `assume_verify_loop_invariants` — downward drivers
 
 The dual direction: refine a *candidate* set down to its largest
 self-consistent subset, dropping any candidate whose own check fails under the
-others. Consumers: the relational class-invariant verify and the positivity
-tier.
+others (`dataflow/gfp.rs`). Consumers: the relational class-invariant verify
+(`refine_greatest_fixpoint_batch`) and the positivity tier.
 
-## `assume_verify_loop_invariants` — guess-and-verify
-
-Guess-and-verify around a loop: assume the candidate at the header, verify it
-at the back edge, drop what does not survive. Consumer: the relational
+`assume_verify_loop_invariants` (`dataflow/loop_invariant.rs`) is the same
+greatest-fixpoint shape around a loop: assume the candidate at the header, verify
+it at the back edge, drop what does not survive. Consumer: the relational
 whole-program tier.
+
+These engines exist for facts that are mutually inductive with no base case, which
+a least fixpoint from "nothing proven" can never bootstrap.
 
 ## Soundness responsibility split
 
@@ -211,18 +230,27 @@ domain).
 A non-monotone consumer still terminates; it merely converges to an order-dependent
 result. The kernel states this contract explicitly in every interface.
 
+## Where the code is
+
+- `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — `grow_fixpoint`, `propagate`, `iterate_to_fixpoint`, `nodes_on_cycle`.
+- `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` / `grow_worklist` (`sets.rs`).
+- `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs` — the `forward_dataflow` family.
+- `crates/2-sema/axle_sema_kernel/src/dataflow/gfp.rs` and `dataflow/loop_invariant.rs` — the downward drivers.
+
 ## See also
 
 - [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`graph.md`](graph.md) — the `BuiltCfg` these solvers read
 - [`domains.md`](domains.md) — the `interval` and `relational` domains that ride these engines
+- [`induction.md`](induction.md) — the index algebra a loop consumer builds on the same kernel
+- [`pass-scheduler.md`](pass-scheduler.md) — the driver a pass body that uses these engines runs under
 - [`../../sema/analyses/value-range.md`](../../sema/analyses/value-range.md) — range analysis example
 - [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) — ownership flow example
-- `crates/2-sema/axle_sema_kernel/src/dataflow/` — implementation (`mod.rs` the set-growth and bounded engines, `forward.rs` the forward solves)
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `forward_dataflow`, `forward_dataflow_converged`, `forward_dataflow_widened` | Only `forward_dataflow_widened` has a reader, `hir_analyses::bounds::relational::dataflow::flow` in sema; the other two are built and tested with no reader outside the kernel. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
-| `worklist::grow_worklist` | Built and tested; no reader in `axle_sema` or `axle_codegen`. `propagate_bounded` and `propagate_joined` are its two siblings. | An analysis that grows a set whose dependency edges are handed to the engine. |
+| `forward_dataflow`, `forward_dataflow_converged` | Built and tested; the only sema reader is `forward_dataflow_widened`, via `hir_analyses::bounds::relational::dataflow::flow`. New forward analyses are directed to `solve_forward`. | `solve_forward` in `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/forward.rs`, once that one caller is ported. |
+| `worklist::grow_worklist` | Built and tested; no reader in `axle_sema`, `axle_hir_facts` or `axle_codegen`. Its siblings `propagate_bounded` and `propagate_joined` have readers (see the table above). | An analysis that grows a set whose dependency edges are handed to the engine. |
 | A linear SCC decomposition for `nodes_on_cycle` on very large, dense graphs | Not built. The current search is one DFS per node. | A second strategy beside `nodes_on_cycle` in `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs`, chosen by the caller. |

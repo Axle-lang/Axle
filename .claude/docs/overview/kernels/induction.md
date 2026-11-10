@@ -5,11 +5,23 @@ to say which indices a group of accesses reaches over a nest, and when one check
 before the nest stands for a guard on every access. It knows nothing about
 loops, arrays or traps: keys are the caller's own opaque values.
 
-| module | carries |
-|---|---|
-| `poly` | `Poly<K>` — a sparse integer polynomial over opaque keys, so two spellings of one invariant value compare equal. Checked `add` / `sub` / `scale` / `mul` / `shl`, capped in terms, degree and coefficient size. |
-| `recurrence` | `Recurrence<K>` — `invariant + Σ stride_l · j_l`, the value an induction, a cursor or any index built from them by `+`, `−`, a literal factor or shift takes on iteration `j` of each level. Strides are literal: a product of two moving values has no form. |
-| `span` | `wrap_exact_limit` and `admit` — when a precheck over the span a group reaches is exact in wrapping arithmetic, and the ceiling it must also hold; `span_width` — the narrowest `SpanWidth` the span stays exact in. |
+**What it is.** Three modules: a polynomial algebra for loop-invariant values, an affine recurrence for values that move with the loop counters, and the span arithmetic that decides when one precheck is exact. **Why it matters.** A precheck over a whole nest replaces a guard on every access, but only when the machine's wrapping arithmetic cannot make an access formed differently from its true value. **How to read it.** Start with the table, then the wrap argument.
+
+| Module | Carries | Kernel guarantees | Caller must guarantee | Consumers |
+|---|---|---|---|---|
+| `poly` (`Poly`, `Monomial`) | sparse integer polynomial over opaque keys; `add` / `sub` / `scale` / `mul` / `shl` | equal polynomials compute equal machine values at every width; every operation is checked and answers `None` past `COEFF_BOUND`, `MAX_TERMS` or `MAX_DEGREE` | a key denotes a value the loop does not write | `axle_hir_facts::loops::canon`, `axle_sema::hir_analyses::loops::loop_bounds_hoist::groups` |
+| `recurrence` (`Recurrence`, `LevelId`) | `invariant + Σ stride_l · j_l` with literal strides | a product of two moving values is refused (`None`); opposite strides cancel | the counter `j_l` is the iteration number of the level it names | `axle_hir_facts::loops::canon` (builds the recurrences from HIR) |
+| `span` (`wrap_exact_limit`, `admit`, `span_width`) | when one precheck over the reached span is exact in wrapping arithmetic, and the ceiling it must also hold | `admit` refuses a depth past `MAX_DEPTH`, a stride or window past `STRIDE_BOUND` / `WINDOW_BOUND`, or a width outside `2..=64`; `span_width` names the narrowest exact width | one signed width for the whole index; the precheck is taken before the nest and the accesses are the group's members | `axle_sema::hir_analyses::loops::loop_bounds_hoist::groups` (`precheck`, `width_of`), `axle_sema::hir_passes::loops::auto_vectorize::bounds` |
+
+```
+value of the index on each iteration (width b bits, L = 2^(b-1))
+
+  ─┼───────────┼────────────────────┼──────────────┼─────────▶ value
+  -L           0               min(len, L)        L
+   │ trap      │◀── every formed index exact, in bounds ──▶│  trap
+             a failing precheck: the first value outside [0, min(len, L))
+             is one stride from an in-range one, so the original loop traps too
+```
 
 ## The wrap argument
 
@@ -29,7 +41,9 @@ overflowed, because `+`, `−` and a literal `·` are ring operations. With
 The claim is tested exhaustively on four bits in `span`'s own tests. What it
 needs of the consumer is one signed width for the whole index: a narrow value
 extended into a wider sum is not its residue, and an unsigned wrap lands
-inside the buffer instead of below it. `loop_bounds_hoist::groups` refuses both.
+inside the buffer instead of below it. `loop_bounds_hoist::groups` refuses both:
+a group whose nodes compute in mixed widths, or in an unsigned one, keeps its
+guards.
 
 `admit` also holds the span's own arithmetic inside `i128`: at most `MAX_DEPTH`
 levels, strides and windows below `2^32`, so the codegen transcription
@@ -38,13 +52,29 @@ width that is still exact — `Bits64` when `2^b + max(|lo|, |hi|) + Σ 2^(b+1)�
 + extent + 1` stays under `2^63` for operands of `b` bits, `Bits128` otherwise —
 and the width travels as `axle_common::span_width::SpanWidth` on the precheck.
 
+`admit` answers `Some(L)` as the ceiling only for a width below 64 bits; a 64-bit
+index needs no ceiling, because a length is already at most `2^63 − 1`. An index
+that is an exact integer (an induction, a place) has no width and no ceiling at all.
+
 ## Consumers
 
 - `axle_hir_facts::loops::canon` builds the recurrences from HIR (the
-  canonicaliser), keyed by places and loop-entry values.
-- `axle_sema::hir_analyses::loop_bounds_hoist` groups them, admits each group
+  canonicaliser), keyed by places and loop-entry values, and reports the integer
+  kinds the moving nodes compute in.
+- `axle_sema::hir_analyses::loops::loop_bounds_hoist` groups them, admits each group
   through `span::admit`, and stamps `HirBoundsPrecheck`
   ([`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md)).
+- `axle_sema::hir_passes::loops::auto_vectorize::bounds` builds the one precheck a
+  vectorised loop needs, with `span_width` on its width.
+
+## See also
+
+- [`../kernels.md`](../kernels.md) — the L0 kernels overview
+- [`domains.md`](domains.md) — the interval and relational domains a bounds analysis proves with
+- [`dataflow.md`](dataflow.md) — the fixpoints a loop-carried fact is solved by
+- [`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md) — the bounds analyses that consume the precheck
+- [`../../codegen/lowering/loops.md`](../../codegen/lowering/loops.md) — the codegen transcription of the precheck
+- `crates/2-sema/axle_sema_kernel/src/induction/` — `poly.rs`, `recurrence.rs`, `span.rs`
 
 ## Limits / Uncabled
 
