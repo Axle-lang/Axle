@@ -239,6 +239,10 @@ impl Walker<'_> {
     /// loop entry ; bindings declared in outer scopes are released
     /// by their own scope's fall-through or by the function-exit
     /// chain on `Return` / `Throw`.
+    ///
+    /// A jump with no loop around it releases nothing and reports nothing
+    /// here: `flow::check` runs after this pass and refuses it for the user
+    /// (E0008), so a drift report would put an internal error beside theirs.
     pub(super) fn emit_loop_exit_decs(&mut self, out: &mut Vec<HirStmt>, span: Span) {
         let Ok(entries) = self.exits.leaving_loop() else {
             return;

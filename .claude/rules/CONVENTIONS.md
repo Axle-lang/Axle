@@ -189,7 +189,7 @@ wording change.
 sites: `Err(unsupported(msg::super_base_no_ctor(base_id)))`
 (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/super_call.rs`).
 
-**❌**: `Err(CodegenError::Unsupported { message: format!("…") })` at the site.
+**❌**: `Err(CodegenError::Unsupported { feature: format!("…") })` at the site.
 
 **Enforcement**: `axle_internal_lint`, rule `diag-message-inline` — a `format!`
 holding prose, reached from a diagnostic construction, plus the

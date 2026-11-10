@@ -216,8 +216,8 @@ protocol holds them.
 | `E0035` | a `use dep::NAME` of a non-`pub` global; it now binds and reads as private (E0028) | retired | `error/code.rs` header |
 | `E0280` | a legacy alias for the ownership-flow family, superseded by `E0501` | retired | `error/code.rs` header |
 | `E0295` | an opt-in strict bounds check, never allocated | reserved | `error/code.rs` header |
-| `E0503` | a flow-sensitive ownership rule awaiting a lattice refinement | reserved | `error/code.rs` header |
-| `E0507` | a flow-sensitive ownership rule awaiting a lattice refinement | reserved | `error/code.rs` header |
+| `E0503` | no rule: the live flow set is E0501, E0502, E0504, E0505, E0506 | reserved | `error/code.rs` header |
+| `E0507` | an unreachable-`free` rule, which needs a reachability analysis the flow walk does not perform | reserved | `error/code.rs` header |
 | `E0520` | `unshare` of a `Shared<T>` whose uniqueness is not provable | reserved | `codes/ownership-and-bounds.md` |
 | `E0521` | `share` of a borrowed value | reserved | `codes/ownership-and-bounds.md` |
 | `E0522` | `share` of a value already consumed on this path | reserved | `codes/ownership-and-bounds.md` |

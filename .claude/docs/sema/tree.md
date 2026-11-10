@@ -1126,7 +1126,7 @@ src/
       range_check.rs                          80
       return_type.rs                         108
       shared_value_type.rs                    55
-  hir_passes/                              39903  (229 fichiers)
+  hir_passes/                              39907  (229 fichiers)
     mod.rs                                    54
     pipeline.rs                              275
     temp_local.rs                            114
@@ -1221,7 +1221,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                20849  (127 fichiers)
+    memory/                                20853  (127 fichiers)
       alias_pair_journal.rs                   86
       exception_message.rs                   323
       materialize_temps.rs                   332
@@ -1231,7 +1231,7 @@ src/
       payload_binder_move.rs                 327
       ptr_offset.rs                          255
       refcount_balance.rs                    423
-      drop_insertion/                      13022  (75 fichiers)
+      drop_insertion/                      13026  (75 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            123
         exit_scene.rs                        293  [test]
@@ -1302,7 +1302,7 @@ src/
           unwind_reach.rs                    185
           unwind_stamp.rs                     46
           unwind_withheld.rs                  95
-        walk/                               3152  (14 fichiers)
+        walk/                               3156  (14 fichiers)
           block_tail.rs                      354
           decl.rs                            385
           element_store.rs                   197
@@ -1316,7 +1316,7 @@ src/
           stmt.rs                            286
           terminates.rs                       31
           walker.rs                          389
-          walker_ops.rs                      407
+          walker_ops.rs                      411
       escape/                               3335  (25 fichiers)
         frame_confinement.rs                 111
         mod.rs                               178

@@ -99,6 +99,7 @@
 | `§X14` | `llms.txt` et doc condensée, tenus par `axle_doccheck` | 🟢 | Gates de documentation et de lint |
 | `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | — | Gates de documentation et de lint |
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | — | Gates de documentation et de lint |
+| `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | 🟢 | Tests, fuzzing et CI |
 
 ---
 
@@ -299,6 +300,36 @@ une preuve de sema (les analyses de bornes de `.claude/docs/sema/analyses/loweri
 ## Tests, fuzzing et CI
 
 Infrastructure de tests (propriétés, instantanés, fuzzing), couverture des gates, exécuteur de tests utilisateur et volumes de runner.
+
+### §542 — Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle 🟢
+
+Quatre écarts entre le catalogue des diagnostics et ce qui est prouvé ou affiché, relevés
+en relisant les pages contre le code :
+
+- **E0711** (`spawn` d'une méthode de classe-poignée de la stdlib,
+  `hir_checks/unsupported_features.rs`) n'a aucun échantillon sous
+  `tests/samples/compile_fail/` : rien ne tient le code ni le texte.
+- **E0709** (champ typé par un trait dont un implémenteur est une classe) n'a pas
+  d'échantillon non plus, et `compile_fail/oop/trait_typed_field.axle`, qui écrit exactement
+  cette forme, attend **E0513**. Soit E0513 passe avant et E0709 est inatteignable pour cette
+  forme, soit les deux pages (`errors/codes/unimplemented.md`, `language/traits-and-generics.md`)
+  décrivent une règle que le compilateur n'applique pas. À trancher en réduisant le cas.
+- **E0770** refuse aussi un type valeur (struct, enum) comme opérande de `synchronized`,
+  mais son indice (`error/msg/async_rules.rs`) ne les nomme pas.
+- **E0292** dit « this machine » alors que le plafond de voies suit `--target`,
+  `--target-cpu` et `--target-features` (`axle_cli/src/pipeline/mod.rs`,
+  `simd_capabilities`) : en compilation croisée le texte désigne la mauvaise machine.
+
+**Repro** : `grep -rl E0711 tests/samples/compile_fail` ne renvoie rien ; la première ligne
+de `tests/samples/compile_fail/oop/trait_typed_field.axle` est `// EXPECT_ERROR: E0513`.
+
+**Garde** : un échantillon `compile_fail` par code (E0711, E0709 ou la suppression de sa
+ligne au catalogue), un pour `synchronized` sur un struct, et un test du texte de E0292
+construit avec une cible autre que l'hôte.
+
+**Où** : `crates/2-sema/axle_sema/src/error/msg/{unsupported,async_rules,simd}.rs`,
+`.claude/docs/errors/catalogue.md`, `.claude/docs/errors/codes/`.
+**Taille** : S.
 
 ### 23.1. Volumes de runner résiduels — le disque du VPS se remplit 🟠
 
