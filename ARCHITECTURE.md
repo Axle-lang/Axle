@@ -70,7 +70,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 
 | Layer | Crate | Role |
 |---|---|---|
-| **L0** kernel | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval domain, CFG/dominators, scope stack — reusable apart from Axle |
+| **L0** kernel | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval and relational domains, CFG/dominators, scope stack, and the ownership engines (the release ledger, the exit frames, the reach relation) — reusable apart from Axle |
 | | [`axle_codegen_kernel`](crates/3-codegen/axle_codegen_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
 | **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
 | | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceId` / `SourceMap` / `SourceSpan` |
@@ -113,9 +113,9 @@ Escape analysis routes every allocation to one of four tiers, and the compiler i
 | **Stack** | The value provably stays local | Frame pop |
 | **Arena** | Scoped / short-lived | O(1) bulk reset |
 | **Owned heap** | Escapes its frame | Compiler-inserted free at the owner's scope exit |
-| **Shared** | Crosses threads / aliased | Atomic refcount, `Weak<T>` for cycles |
+| **Shared** | Crosses threads / aliased | Refcount, atomic only for a class that can reach another thread; `Weak<T>` for cycles |
 
-Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Full model: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
+Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Underneath, one kernel ledger grants at most one release per storage and reports storage acquired and never released, and one kernel structure answers which releases each way out of a scope runs — a return, a loop jump, a raise — so no pass slices the scope stack by hand. Full model: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
 
 ---
 

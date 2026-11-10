@@ -55,6 +55,7 @@ The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/C
 - **Files ≤ 450 production lines**, one responsibility per file, folders by language taxonomy.
 - **Comments explain *why*, not *what*** — and carry no temporal/process markers ("TODO", "for now", "previously", audit tags).
 - **Newtype every id** (`TypeId`, `LocalId`, …) — never a bare `u32` in a signature.
+- **A mechanism is written once.** A walk, a pairing or a scope stack that a second site would have to get right again belongs in one of the two kernels (`axle_sema_kernel`, `axle_codegen_kernel`) as an engine that answers or refuses every input; sema and codegen wire it.
 
 ---
 
@@ -65,6 +66,7 @@ Tests are written **as you code**, not after. A test that cannot fail is worse t
 - **Unit tests** live in-crate (`#[cfg(test)] mod tests`), named `test_<unit>_<scenario>_<expected>`, covering the happy path **and** at least one error case.
 - **The language contract** is the sample corpus: [`tests/samples/{compile_pass,compile_fail,pending_features}`](tests/samples/) plus the cross-pass invariants in `crates/2-sema/axle_sema/tests/invariants.rs`. These are authoritative on what compiles and what fails; a change must preserve them.
 - **A test must be shown to fail without the fix.** If you add a guard, break the code and watch the test go red before you trust it.
+- **A runnable sample releases what it allocates.** Every sample carrying `// EXPECTED_EXIT` is also built with the allocation counter and held to as many releases as allocations (the `alloc_balanced` sweep). A sample that is known to leak says so with `// ALLOC_UNBALANCED: <reason>`; the count of those has a ceiling that only goes down, and a fix removes the markers it made false.
 - **A runnable sample is a function of its inputs.** A sample carrying `// EXPECTED_EXIT` is compiled, run, and held to that exit code. Two tasks sharing state, or an assertion on which of them reaches a point first, makes the code depend on a schedule the program does not control: the sample then passes by luck, and a guard reading that luck reports it as a defect of the compiler. Assert something invariant instead — a total a lock makes exact, or a rendezvous that forces the order. The rule stated as a program is [`torture_threads_and_shared_state.axle`](tests/samples/compile_pass/concurrency/torture_threads_and_shared_state.axle). A sample that disagrees with itself is reported as unstable, never as a wrong expectation — and unstable has two causes the harness cannot tell apart: the sample races on a schedule it does not control, or the compiler or runtime does (a double free, a use after free or a scheduler race answers differently from one run to the next exactly as a racy sample does). Rule out the second before rewriting the sample. One corpus guard repeats a sample that missed before believing the miss, and the other runs each optimisation level more than once and names a level that contradicts itself.
 
 ---

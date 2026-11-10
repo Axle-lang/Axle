@@ -13,6 +13,19 @@ cargo run -p axle_cli -- check tests/samples/compile_pass/hello.axle
 
 # Inspect an intermediate artefact instead of a binary
 cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle --emit llvm -o hello.ll
+
+# Count allocations against releases when the program exits
+cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle --alloc-stats -o hello
+```
+
+A program of more than one file is a project (`axle new`, then `axle run` inside
+it): see [`docs/src/getting-started/projects.md`](docs/src/getting-started/projects.md).
+
+The compiler links four static archives into every binary, and nothing builds
+them for you:
+
+```bash
+cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 ```
 
 Toolchain setup (LLVM 21, `LLVM_SYS_211_PREFIX`, `lld`) lives in
