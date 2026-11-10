@@ -16,53 +16,30 @@
 //! Entry: the body's net-zero stamps and its declarations. Exit: a table from
 //! each alias to the locals its initialiser named.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{collect_local_reads, HirExpr, HirFunction, HirStmt, HirStmtKind, LocalId};
-use axle_sema_kernel::dataflow;
+
+use axle_sema_kernel::ownership::Reach;
 
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
-/// `alias → the locals its initialiser read`, for the net-zero aliases only.
-#[derive(Debug, Default)]
-pub(in super::super) struct NetZeroSources {
-    of: HashMap<LocalId, HashSet<LocalId>>,
-}
-
-impl NetZeroSources {
-    /// The table for `f`'s body, over the bindings `net_zero` names.
-    pub(in super::super) fn of_function(f: &HirFunction, net_zero: &HashSet<LocalId>) -> Self {
-        let mut declarations = Declarations {
-            net_zero,
-            of: HashMap::new(),
-        };
-        visitor::walk_hir_block(&mut declarations, &f.body);
-        NetZeroSources {
-            of: declarations.of,
-        }
-    }
-
-    /// Add to `reads` every source reachable from an alias already in it.
-    ///
-    /// The kernel worklist, for the reason `bindings::borrow_alias::BorrowAliases`
-    /// gives: each local is enqueued once, so an alias of an alias drains.
-    fn reach(&self, reads: &mut HashSet<LocalId>) {
-        let reached = dataflow::propagate(reads.iter().map(|l| l.0), |n| {
-            self.of
-                .get(&LocalId::new(n))
-                .into_iter()
-                .flatten()
-                .map(|l| l.0)
-        });
-        reads.extend(reached.into_iter().map(LocalId::new));
-    }
+/// `alias → the locals its initialiser read`, for the bindings `net_zero`
+/// names in `f`'s body.
+pub(in super::super) fn sources_of(f: &HirFunction, net_zero: &HashSet<LocalId>) -> Reach<LocalId> {
+    let mut declarations = Declarations {
+        net_zero,
+        sources: Reach::new(),
+    };
+    visitor::walk_hir_block(&mut declarations, &f.body);
+    declarations.sources
 }
 
 struct Declarations<'a> {
     net_zero: &'a HashSet<LocalId>,
-    of: HashMap<LocalId, HashSet<LocalId>>,
+    sources: Reach<LocalId>,
 }
 
 impl HirVisit for Declarations<'_> {
@@ -70,7 +47,7 @@ impl HirVisit for Declarations<'_> {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = &decl.init {
                 if self.net_zero.contains(&decl.local) {
-                    self.of.insert(decl.local, collect_local_reads(init));
+                    self.sources.record(decl.local, collect_local_reads(init));
                 }
             }
         }
@@ -86,46 +63,7 @@ impl Walker<'_> {
     /// expression names only through an alias is still read by it.
     pub(in super::super) fn reads_through(&self, expr: &HirExpr) -> HashSet<LocalId> {
         let mut reads = collect_locals(expr);
-        self.net_zero_sources.reach(&mut reads);
+        self.net_zero_sources.close(&mut reads);
         reads
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn set(ids: &[u32]) -> HashSet<LocalId> {
-        ids.iter().copied().map(LocalId::new).collect()
-    }
-
-    fn table(entries: &[(u32, &[u32])]) -> NetZeroSources {
-        NetZeroSources {
-            of: entries
-                .iter()
-                .map(|(alias, sources)| (LocalId::new(*alias), set(sources)))
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn test_reach_adds_the_source_behind_an_alias() {
-        let mut reads = set(&[1]);
-        table(&[(1, &[0])]).reach(&mut reads);
-        assert_eq!(reads, set(&[0, 1]));
-    }
-
-    #[test]
-    fn test_reach_follows_an_alias_of_an_alias() {
-        let mut reads = set(&[2]);
-        table(&[(2, &[1]), (1, &[0])]).reach(&mut reads);
-        assert_eq!(reads, set(&[0, 1, 2]));
-    }
-
-    #[test]
-    fn test_reach_leaves_an_ordinary_local_alone() {
-        let mut reads = set(&[5]);
-        table(&[(1, &[0])]).reach(&mut reads);
-        assert_eq!(reads, set(&[5]));
     }
 }

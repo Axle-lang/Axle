@@ -15,6 +15,7 @@ release and drops the answer may still emit it.
 | `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
 | `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
+| `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
 
 The ledger answers *whether* a storage is released and *with what plan*; it
@@ -323,6 +324,27 @@ order, witnesses sorted). It leans towards counting: a producer that cannot
 prove a store unique files it as `Source::Place`, and being wrong costs a count,
 never a double release. What counts as *fresh* or *moved* is the producer's
 policy; the kernel holds the lattice only.
+
+## Pointing into: the reach relation
+
+`Backings` says two names are one storage. `Reach<K>` holds the weaker fact: a
+name whose value may point **into** storage another name owns. Such a name owes
+no release, which is what hides it — an exit handing it out reads a name with
+nothing to release, while the owner it points into is released on the way out.
+
+- `record(name, sources)` adds edges, drops a name's edge onto itself, and keeps
+  no entry for a name with no source, so a consumer may ask it of every
+  declaration.
+- `withdraw(name, unreachable)` removes the sources no value computed from the
+  name can reach.
+- `close(seed)` adds everything reachable from the seed. Each name is expanded
+  once, so a cyclic relation drains.
+
+`drop_insertion` keeps two of them per function: what a `let` or a pattern
+binder points into (`bindings::borrow_alias`), and what a net-zero `Shared<T>`
+alias reads through (`bindings::net_zero_alias`). Every exit closes its set of
+kept bindings through the first by one door (`Walker::kept_at_exit`,
+`Walker::read_at_exit`).
 
 ## Where a release runs: the exit frames
 

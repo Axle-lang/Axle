@@ -69,7 +69,8 @@
 //!   files at most one release against each, carrying the plan its allocation
 //!   determined. A second filing is **refused** ([`ownership::Claim::Held`]), so
 //!   a double free stops being a defect a producer must remember to avoid and
-//!   becomes a state the structure cannot hold. Beside it,
+//!   becomes a state the structure cannot hold. [`ownership::Reach`] holds
+//!   which names a value read through a name may point into. Beside them,
 //!   [`ownership::ExitFrames`] holds the blocks, loops and handlers a walk is
 //!   inside and answers which entries each way out runs, so no exit is served
 //!   from a slice the consumer computed itself.

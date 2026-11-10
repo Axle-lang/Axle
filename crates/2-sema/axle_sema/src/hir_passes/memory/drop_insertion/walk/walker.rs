@@ -28,13 +28,11 @@ use axle_hir::{
     NodeIdAllocator, ParamId, PointerNullability, TypeId, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
-use axle_sema_kernel::ownership::{Closed, ExitFrames, ReleaseLedger};
+use axle_sema_kernel::ownership::{Closed, ExitFrames, Reach, ReleaseLedger};
 
 use super::exit_retention::ExitRetention;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
-use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
-use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias::NetZeroSources;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     FieldElementOwners, LocalElementOwners,
@@ -127,7 +125,7 @@ pub(in super::super) struct Walker<'a> {
     /// What each of those aliases reads through, so an exit that reads one also
     /// reads the binding whose release would free it — see
     /// [`Self::reads_through`].
-    pub(in super::super) net_zero_sources: NetZeroSources,
+    pub(in super::super) net_zero_sources: Reach<LocalId>,
     /// The source of each `Shared<T>` alias's share — see
     /// [`shared_alias_roots`]. Read by [`Self::mark_release_order`].
     pub(in super::super) shared_roots: HashMap<LocalId, LocalId>,
@@ -173,11 +171,12 @@ pub(in super::super) struct Walker<'a> {
     /// [`Self::decl_scope`]; until one runs, the null is what an early exit
     /// releases.
     pub(in super::super) awaiting_store_release: HashSet<LocalId>,
-    /// Which local names storage another local owns — the relation a `let`
-    /// carries and a returned expression cannot show. Read at every exit, so
+    /// Which local names storage another local owns — the relation a `let` or
+    /// a pattern carries and a returned expression cannot show
+    /// (`bindings::borrow_alias`). Read at every exit, so
     /// `let d = h.field(); return d;` keeps `h` alive exactly as
     /// `return h.field();` does.
-    pub(in super::super) borrow_aliases: borrow_alias::BorrowAliases,
+    pub(in super::super) borrow_aliases: Reach<LocalId>,
     /// Projection-alias locals of an owned-array field (`let old = self.f`).
     /// Reassigning `self.f` displaces that buffer, so the alias is offered its
     /// release, owed at its own scope exit (`field_store`).

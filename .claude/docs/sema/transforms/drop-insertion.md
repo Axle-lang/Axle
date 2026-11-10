@@ -547,7 +547,7 @@ the arm body starts, and this pass files the binder itself as the arm's release.
   bodies and not the scrutinee: a local is not kept alive for having been
   scrutinised. What ties a value back to the scrutinee is the binder it reads,
   and `bindings::borrow_alias` seeds that relation from every pattern before
-  the walk (`BorrowAliases::of_pattern_binders`): a read-only binder names the
+  the walk (`borrow_alias::of_pattern_binders`): a read-only binder names the
   storage of the local its `match` scrutinises, a binder stamped
   `binder_owns_payload` does not. So `return match s { A(x) => x, B(y) => new
   T() }` hoists the value, then runs `s`'s `DropEnumPayload` — the payload of

@@ -17,8 +17,10 @@ use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirType, 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 
 /// What an exit retains: the locals that must outlive the scope-exit cleanup
 /// because the value being handed out may name storage they own, or because a
@@ -54,6 +56,30 @@ impl ExitRetention<'_> {
         };
         collector.visit_expr(result);
         collector.locals
+    }
+}
+
+impl Walker<'_> {
+    /// `seed` with everything an exit holding it must hold too: every adopted
+    /// `own` parameter, since a value may carry a pointer read through one and
+    /// no `LocalId` test sees that read, and the owner each name points into
+    /// (`bindings::borrow_alias`).
+    fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
+        seed.extend(self.adopted_params.iter().copied());
+        self.borrow_aliases.close(&mut seed);
+        seed
+    }
+
+    /// The bindings an exit handing out `value` must not release: the ones the
+    /// value may name storage of.
+    pub(in super::super) fn kept_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
+        self.held_with(self.exit_retention.locals_kept_by(value))
+    }
+
+    /// The bindings an exit must not release while `value` is still to be
+    /// evaluated: every one it reads.
+    pub(in super::super) fn read_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
+        self.held_with(collect_locals(value))
     }
 }
 

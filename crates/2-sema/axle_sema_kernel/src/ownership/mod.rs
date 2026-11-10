@@ -22,6 +22,11 @@
 //!   ledger above bounds releases per backing; it cannot see a slot that
 //!   receives an object another place already holds.
 //!
+//! * [`reach`] — **pointing into**. Which names a value read through a name may
+//!   reach ([`Reach`]): a projection parked in a local, a pattern binder, a
+//!   second name for a counted object. Such a name owes no release, so an exit
+//!   handing it out has to be told whose storage it points into.
+//!
 //! * [`exits`] — **where**. The frames a walk is inside and the regions it is
 //!   under ([`ExitFrames`]), and the entries each way out of them runs: the end
 //!   of a block, a `return`, a jump out of a loop, a raise. The ledger answers
@@ -34,6 +39,7 @@ pub mod backing;
 pub mod close;
 pub mod exits;
 pub mod ledger;
+pub mod reach;
 pub mod resource;
 pub mod sharing;
 
@@ -41,5 +47,6 @@ pub use backing::{BackingId, Backings, Merge, Moved};
 pub use close::Closed;
 pub use exits::{ExitFault, ExitFrames, FrameSerial, Raise, Region};
 pub use ledger::{Claim, Displaced, Origin, ReleaseLedger, Repointed};
+pub use reach::Reach;
 pub use resource::{Resource, ResourceState};
 pub use sharing::{Arity, Sharing, SharingLedger, Source};

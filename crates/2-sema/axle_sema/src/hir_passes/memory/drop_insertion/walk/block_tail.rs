@@ -343,11 +343,7 @@ impl Walker<'_> {
         if result.ty.is_value_primitive() {
             return HashSet::new();
         }
-        let mut kept = self.exit_retention.locals_kept_by(result);
-        if self.exit_may_read_adopted() {
-            kept.extend(self.adopted_params.iter().copied());
-        }
-        self.borrow_aliases.expand(&mut kept);
+        let mut kept = self.kept_at_exit(result);
         let yielded = match &result.kind {
             HirExprKind::Local(local) => Some(*local),
             _ => None,
