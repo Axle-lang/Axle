@@ -4,7 +4,7 @@
 
 **Why.** Every lowerer needs the same answer for a type. Sizes, layouts and ABI shapes are decided in one mapper, so two lowerers cannot disagree about a width.
 
-**How.** `HirTypeMapper::map` matches each variant once. The sections below cover the representations that need more than one line: strings, enums, tags, field order and inline children.
+**How.** `HirTypeMapper::map` matches each variant once. The sections below cover the representations that need more than one line: strings and enums in full, and the RTTI slot and struct layout on their own pages.
 
 `types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
@@ -19,7 +19,7 @@
 | `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see [String representation](#string-representation)) |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`callable_fn_type` special-case) |
 | `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is a stdlib **handle** class (the `i64`-handle exception, `HirTypeMapper::wraps_handle_class`) |
-| `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `axle_hir::nullable::is_tagged` holds for `T` — every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class; otherwise an opaque `PointerRepr` in which `null` is the sentinel. The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
+| `Nullable<T>` | a **tagged `{ i1 present, T value }` struct** when `axle_hir::nullable::is_tagged` holds for `T` — every value primitive, every inline aggregate the type alone names (a tuple, a static `T[N]`, a function value, a SIMD vector), and every value type (`struct` / `enum`) other than a stdlib handle class. A handle class's `T \| null` is the `i64` of the handle, as above. Otherwise an opaque `PointerRepr` in which `null` is the sentinel. The rule is answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks/types/nullable_repr.rs`) — the tagged form has no teardown |
 | `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
 | `Array { elem, size: Dynamic }` | opaque `PointerRepr` (ptr to header + data) |
@@ -174,148 +174,32 @@ from being asked.
 User struct/class types are declared in **topological order** at Pass 1 (`decl_types::declare_all`). `struct A { b: B }` resolves `B` before `A`'s body emits.
 
 `declare_all` then refuses a program in which two tagged classes derive to one
-runtime tag (see the next section). It returns an internal error naming both
-classes, so the build stops instead of an `is` answering true for the wrong class.
+runtime tag. It returns an internal error naming both classes, so the build stops
+instead of an `is` answering true for the wrong class. See
+[`rtti-tag.md`](rtti-tag.md).
 
 ## The `__type_id` tag of a normal class is keyed by name, not by `TypeId`
 
-A polymorphic class carries a hidden `__type_id` header at slot 0; a throwable
-one carries it trailing, and a class sema proved monomorphic
-(`ClassFacts::rtti` is `Tagless`) carries none. `types/rtti_tag.rs` owns the slot's
-placement, its **width** and its value, so the allocation that stamps it and
-every reader (`x is T`, trait dispatch) cannot drift. Its write sites are
-`alloc::heap::stamp_type_id` and `concurrency::thunk`; its read sites are
-`expr::rtti::type_check` and trait dispatch. Structs, enums and coroutine
-frames carry no tag at all.
-
-Three doors carry that ownership, and between them no lowering site names a
-width or an offset of its own:
-
-| door | answers |
-|---|---|
-| `tag_slot_ptr` | the slot of a receiver whose concrete class is known — index 0, or the trailing slot for a throwable class |
-| `header_tag_ptr` | the slot of a receiver known only through a trait or a base — the object's own address, since every such receiver is a header class (E0609) |
-| `rtti_tag_const` | the number, as a constant of the declared width |
-
-The width is `abi::rtti::TAG_KIND`, named beside `tag_for_name` and asserted to
-be that function's own. A throwable class's trailing slot answers to a different
-contract and takes `abi::EXCEPTION_CLASS_ID_KIND`: it holds the id the runtime's
-registry hands back, not a name-derived tag. The two happen to share a width,
-which is exactly why each placement reads its own constant — one spelling for
-both would be the reader's word for it rather than either contract's.
-
-The value is `axle_common::abi::rtti::tag_for_name` — FNV-1a over the class's
-qualified name (`"std/io.FileInputStream"`), with `0` reserved so zeroed memory
-is an instance of nothing. It is **not** the class's `TypeId`, because an object
-can be built by one compilation and dispatched by another: the standard library
-compiles each module to its own bitcode blob, and a `TypeId` is a dense index
-minted in registration order *within* one compilation, so the two units would
-mean different numbers by the same header. The qualified name is the identity
-that already survives leaving a compilation — the same key the TBAA type nodes
-are built from, for the same reason, and the reason
-`check_no_local_id_in_metadata_label.sh` exists.
-
-The algorithm is written out in `axle_common` rather than taken from a library
-because it is **ABI**: a blob built by one compiler must dispatch against a program
-built by another, so changing it invalidates every `stdlib.bc` already built.
-
-A derivation is not an injection, so `decl_types::declare_all` checks the
-program's tagged classes for two names landing on one tag and refuses to build.
-A **throwable** class keeps its `TypeId` in the trailing slot, the number
-`types/rtti_tag.rs::rtti_tag_value` returns for it. The contract:
-
-- the tag is `TypeId.0` in the compilation that emits the class, which is also
-  the id the runtime's exception-class registry binds to the class name;
-- `main`'s prologue registers the `(name, id)` rows in one
-  `axle_register_exception_classes` call
-  (`read::class::exception_registrations`);
-- `throw` hands that id to the runtime, except for a stdlib exception, which is
-  thrown by name (`read::class::stdlib_exception_name`) because its id differs
-  between the stdlib build and a user build;
-- `catch` resolves through the registry by name, so it crosses units;
-- an `is` against a throwable compares the slot to the comparing unit's own
-  `TypeId`, which agrees only where both units numbered the class alike.
-
-The seam is guarded end to end by
-`tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`,
-which hands a stream the stdlib's blob allocated to a user function typed by the
-trait and asserts its exit code.
-
-The width is guarded separately, by
-`crates/3-codegen/axle_codegen/tests/rtti_tag_width.rs`: it reads the raw module
-and refuses any stamp, load, `switch` or compare that reaches the slot at a
-width `TAG_KIND` does not declare. LLVM's own verifier already rejects a
-*one-sided* change — `switch i64` over `i32` labels does not verify. What it
-accepts is a reader re-spelled consistently, which reads eight bytes where four
-were stamped and makes every case miss; that is the gate's subject.
+The slot, its width and its value are owned by `types/rtti_tag.rs`, and the
+page for them is [`rtti-tag.md`](rtti-tag.md). In short: a polymorphic class
+holds a hidden `__type_id` word, its value is the FNV-1a hash of its qualified
+name, and every stamp and every read goes through three doors (`tag_slot_ptr`,
+`header_tag_ptr`, `rtti_tag_const`), so no lowering site spells a width or an
+offset of its own.
 
 ## Field order is a stamped decision, not the declaration
 
-A type's fields are emitted in the order **sema assigned**, not the order they
-were written. `hir_analyses::layout::field_layout` packs each type by descending
-alignment and records the permutation in `HirProgram::field_slots`; codegen
-reads it and emits the body in slot order.
-
-```text
-struct M { a : i8; b : i64; c : i8; }
-  as declared   { i8, i64, i8 }   24 bytes, 14 of them padding
-  as emitted    { i64, i8, i8 }   16 bytes
-```
-
-Three properties hold this together:
-
-- **One translation point.** `HirFieldExpr.index` still counts in declaration
-  order everywhere — sema, the synthesised destructor, the stdlib metadata.
-  `ProgramCodegen::phys_field_index` is the single place it becomes a slot, and
-  it composes two independent displacements: sema's permutation among the user
-  fields, then the `__type_id` header in front of all of them. Reading a header
-  count off `phys_field_index(ty, 0)` was correct only while the map was a
-  shift; `class_header_slots` answers it as a fact instead.
-- **Absent means identity.** A type sema declined to permute has no entry, and
-  no entry *is* declaration order — so an un-run analysis, or an excluded type,
-  lays out exactly as before. A layout optimisation degrades to no optimisation,
-  never to a wrong offset.
-- **What is excluded, and why.** Stdlib types (layout frozen in the embedded
-  `stdlib.bc` — the same exclusion `rtti_layout` makes, for the same reason),
-  throwable classes (the runtime's `ExceptionPayload { message@0, type_id@8 }`
-  ABI), `async fn` frames (an ABI shared with the coroutine runtime, which
-  resumes a frame it did not lay out), classes in an inheritance chain (a base's
-  fields are flattened into the child, so one permutation would have to hold for
-  both), and anything declared `extern "C" struct` /
-  `extern "C" class` — the one exclusion the compiler cannot infer, because a type
-  whose offsets C computes looks exactly like any other. See
-  [`../../sema/analyses/object-layout.md`](../../sema/analyses/object-layout.md).
+Sema permutes each type's fields by descending alignment, and codegen emits the
+body in the stamped slot order. The page is [`field-layout.md`](field-layout.md),
+which also carries the exclusions and the one translation point,
+`ProgramCodegen::phys_field_index`.
 
 ## An owned child can live inside its parent
 
-A class-typed field is a pointer to a separate allocation — unless
-`hir_analyses::layout::field_inline` proved the child is created by the parent and
-never observed apart from it, in which case the parent holds it **by value**:
-
-```text
-class Pair { a : Wrap; b : Wrap; }
-  as declared   { ptr, ptr }              three allocations, two indirections
-  as emitted    { %T.Wrap, %T.Wrap }      one allocation, one cache line
-```
-
-`read::class::inlined_child` is the single reader of that decision, and four
-sites consult it: `map_field_types` emits the child's struct type instead of a
-pointer, `mem::field` returns the GEP instead of loading through it (a class
-value *is* its address, so a sub-object's value is its address in the parent),
-the assignment path constructs into that GEP instead of allocating, and the
-`Free` arm of the statement dispatcher emits nothing for such a field.
-
-Two consequences for this file specifically:
-
-- **Bodies are emitted in topological order.** A Phase-1 opaque struct is a
-  perfectly good *pointee*, which is what makes mutual recursion work; it is not
-  a member LLVM can size. `decl_types::body_order` walks the inline edges —
-  which `field_inline` already proved acyclic — and the payload types of enum
-  variants, whose storage is measured from them, so a child's body exists before
-  its parent references it.
-- **The set is per-program and user-only.** Stdlib types, throwables, async
-  frames, `extern "C"` types and anything in a class hierarchy are excluded; an
-  absent entry is the pointer field every class had before.
+A class-typed field is a pointer to a separate allocation, unless sema proved the
+child is created by the parent and never observed apart from it. Then the parent
+holds the child **by value**. `read::class::inlined_child` is the single reader of
+that decision. The page is [`field-layout.md`](field-layout.md).
 
 ## Caching
 
@@ -328,12 +212,12 @@ handle class is `i64` and a trait is a pointer, whatever is registered for them.
 
 - [`naming.md`](naming.md) — qualify / ctor_of / dtor_of
 - [`labels.md`](labels.md) — LLVM labels
+- [`rtti-tag.md`](rtti-tag.md) — the `__type_id` slot in full
+- [`field-layout.md`](field-layout.md) — the field permutation and inline children in full
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `memory/drop_insertion`, then the refusal in `types/nullable_repr.rs` lifted |
-| The `rtti_tag_width` gate does not read the width of the slot in the emitted class body, only the stamps, loads, switches and compares | Out of scope by the gate's own design | A struct-body check in `crates/3-codegen/axle_codegen/tests/rtti_tag_width.rs` once LLVM's named class bodies are read back |
-| The collision refusal in `decl_types::declare_all` is exercised on a synthetic pair; no real program reaches it | Covered by a unit test on `first_tag_collision` only | A corpus sample whose two class names derive one FNV-1a tag, if a pair is found |
+| A `T \| null` over a resource-owning value type is refused by E0001, because the drop path has no release gated on the present flag | Refused, not represented | A present-flag-gated release form in `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion`, then the refusal in `crates/2-sema/axle_sema/src/hir_checks/types/nullable_repr.rs` lifted |
 | The `STRING_HEADER_SIZE` doc in `axle_common/src/limits.rs` still describes the header's block as a libc allocation | Stale comment outside this page | The doc of `STRING_HEADER_SIZE` in `crates/0-base/axle_common/src/limits.rs` |

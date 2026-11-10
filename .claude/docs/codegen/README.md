@@ -111,7 +111,10 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`pipeline/overview.md`](pipeline/overview.md) — the 3-pass structure
   - [`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md) — folding the stdlib / runtime bitcode by need, in blob order
   - [`pipeline/state-carriers.md`](pipeline/state-carriers.md) — `EmitState`
+  - [`pipeline/ir-kernel.md`](pipeline/ir-kernel.md) — the L0 IR kernel behind `cg.ir()`: the emission guard, φ seals, regions, element addresses, entry slots
 - [`types/`](types/) — type mapping, naming, labels
+  - [`types/rtti-tag.md`](types/rtti-tag.md) — the `__type_id` slot: where it lives, its width and its value
+  - [`types/field-layout.md`](types/field-layout.md) — where a field sits: the stamped permutation and inline children
 - [`lowering/`](lowering/) — control-flow, loops, memory, calls, exceptions, concurrency
   - [`lowering/calls.md`](lowering/calls.md) — the call boundary: parameter/return shape, argument adaptation, what the site reads off the stamps
   - [`lowering/control-flow.md`](lowering/control-flow.md) — `if`, `match` and the value forms; [`lowering/scope-exit.md`](lowering/scope-exit.md) — `break`, `continue`, `return` and their cleanup order; [`lowering/narrow-checked.md`](lowering/narrow-checked.md) — the checked narrowing

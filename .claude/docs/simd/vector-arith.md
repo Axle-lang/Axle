@@ -6,6 +6,20 @@
 
 **How.** Sema checks the operand shapes, then the operator lowers the same way a scalar does, with a vector type.
 
+```text
+a + b          both operands Vec<f32, 8>
+  │ sema: expr::binary::arith::check     same elem and lanes, no broadcast
+  ▼ ArithBinary, typed Vec<f32, 8>
+  │ codegen: ops/arith.rs::arith → arith_vector → build_float_op
+  ▼ fadd <8 x float>        (integer lanes: build_int_op; / and % guarded lane-wise)
+
+v >> n         n a scalar of the lane type
+  │ sema: bit::check → shift_count::confine → bit_vector::check_operands → broadcast_count
+  ▼ BitBinary on Vec, its count a Splat built by sema
+  │ codegen: ops::bit → bit_vector::bit_vector
+  ▼ ashr <8 x i32> or lshr <8 x i32>, by the stamped ScalarSignedness
+```
+
 The binary operators between `Vec<elem, lanes>` operands, and `~` on an
 integer-lane vector, lower as lane-wise `<lanes x elem>` instructions. Neither
 family has an HIR opcode of its own: a vector `a + b` is an `ArithBinary`, a

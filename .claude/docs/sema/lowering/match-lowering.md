@@ -220,6 +220,25 @@ is rejected before it can reach codegen.
 
 ## Arm orchestration (`check`)
 
+```
+scrutinee ──► lower once
+   │
+   ▼  for each arm, inside its own scope
+pattern (convert_pattern) ─► guard (must be Bool) ─► body
+   │
+   ▼
+result type settled (first non-Error arm; any unit arm makes the match Unit)
+   │
+   ▼
+arm types checked assignable (match_arm_mismatch)
+   │
+   ▼
+exhaustiveness (is_match_exhaustive / missing_enum_variants)
+   │
+   ▼
+reachability (unreachable_match_arm, duplicate_match_arm) ─► HirMatch
+```
+
 Each arm is lowered inside its own scope (`with_scope`) so a `Binding` from
 one arm cannot leak into the next; the guard **and** body are lowered
 inside that scope so a guard sees the arm's bindings (`Some(x) if x > 0`).

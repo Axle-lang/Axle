@@ -59,6 +59,9 @@ exact spelling of the factories and the cross-family uniqueness guards).
 
 ## Constants
 
+The block below shows the spelling convention on a few names; the family files
+listed above are the complete list.
+
 ```rust
 pub const LL_ENTRY_BB: &str = "entry";
 pub const LL_IF_THEN: &str = "if.then";
@@ -173,7 +176,8 @@ lowering site:
   `BITREVERSE` / `BSWAP` / `FSHL` / `FSHR` hold the name **without** a width
   (`llvm.cttz`). The width belongs to the call site, and LLVM's mangling
   joins the two in one kernel function,
-  `axle_codegen_kernel::module::int_intrinsic_symbol(stem, bits)` →
+  `axle_codegen_kernel::module::int_intrinsic_symbol(stem, bits)` (defined in
+  `crates/3-codegen/axle_codegen_kernel/src/intrinsics.rs`) →
   `llvm.cttz.i32`, so a symbol cannot be built at one width while its
   signature is built at another. `labels::tests` pins that no stem carries a
   width suffix and that the near-twins (`cttz`/`ctlz`, `fshl`/`fshr`) stay

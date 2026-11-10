@@ -6,6 +6,21 @@
 
 **How.** Sema decides whether the lock can be observed at all (the exclusion verdict). Codegen reads that verdict and emits either the lock calls or the body alone.
 
+```
+ sema  hir_analyses/memory/monitor_exclusion.rs
+   │  stamps HirSynchronizedStmt::exclusion  (Observable | Vacuous)
+   ▼
+ codegen  hir_codegen/runtime/synchronized.rs  lower_synchronized
+   │
+   ├── Vacuous  ──► lower the body alone (no call, no cleanup frame)
+   │
+   └── Observable ─► axle_mutex_lock(ptr)
+                     push Cleanup::MutexUnlock on cleanup_stack
+                     body
+                     pop frame; axle_mutex_unlock(ptr) on fall-through
+                     (return / break / throw emit the same unlock first)
+```
+
 ## The block
 
 ```axle
@@ -25,7 +40,7 @@ Sema enforces that the operand has one: `synchronized` takes a reference —
 
 That predicate answers the parameter-ABI question and is not on its own the
 question here, so two further shapes are refused beside it, under the same
-diagnostic (`stmt/synchronized.rs`):
+diagnostic (`crates/2-sema/axle_sema/src/hir_builder/stmt/synchronized.rs`):
 
 * **a value type** — a `struct` or an `enum`. `is_escapable_ref` answers `true`
   for every `User(_)`, but a value type's value *is* the aggregate, not an
@@ -79,8 +94,8 @@ store i32 %c.inc, ptr %counter
 call void @axle_mutex_unlock(ptr %m_ptr)
 ```
 
-`axle_mutex_lock` / `_unlock` are `#[no_mangle]` in `concurrency/synchronized/entries.rs`,
-which the runtime mounts as its `mutex` module (`pub(crate)`). Each live key holds
+`axle_mutex_lock` / `_unlock` are `#[no_mangle]` in `concurrency/synchronized/entries.rs`, a child of `concurrency/synchronized.rs`,
+which `crates/4-runtime/axle_runtime/src/lib.rs` mounts as `pub(crate) mod mutex`. Each live key holds
 one `Arc<wait::TaskLock>` in the registry.
 
 **The lock is re-entrant, and its owner is the running task** — or, outside

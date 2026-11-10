@@ -27,6 +27,24 @@ This folder documents the entire SIMD subsystem end-to-end (lexer →
 sema → HIR → codegen → runtime). The matching user-facing pages live
 under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispatch.md`.
 
+The main path, from a scalar loop or a surface call to the machine code that runs:
+
+```text
+for i of lo..hi { d[i] = a[i] * s + b[i]; }      scalar source loop
+        │  sema: hir_passes::loops::auto_vectorize (path 1)
+        ▼
+vector main loop (Load, ArithBinary on Vec, Store) + scalar tail
+        │  HirCallTarget::VectorBuiltin { shape, op }
+        ▼  codegen: hir_codegen::vector_builtins::lower
+        ├─ Fma / Sum / Max / Min on float lanes of a RuntimeKernel shape
+        │     call __axle_simd_<op>_<shape> ──► trampoline: Acquire load of the slot,
+        │                                       indirect call to the kernel installed at startup
+        └─ every other op or shape ──► inline LLVM vector IR (llvm.fma, llvm.vector.reduce.*, …)
+```
+
+FMA takes the runtime path only when the compiled target has no FMA unit; with one,
+`llvm.fma` is a single instruction and the trampoline would only add cost.
+
 ## Status
 
 | Capability | Pipeline reach | Status |
@@ -60,7 +78,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 
 | Page | Topic |
 |---|---|
-| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the ten lane elem kinds (signed/unsigned ints + floats), the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), `VectorElem` / `VectorShape` helpers in `axle_hir::expr::vector_op` |
+| [`vec-types.md`](vec-types.md) | `HirType::Vec` shape, the ten lane elem kinds (signed/unsigned ints + floats), the `parse_simd_vec_name` grammar (lane bit-widths × total bit-width), `VectorElem` / `VectorShape` helpers in `axle_hir::expr::vector_shape` |
 | [`builtins.md`](builtins.md) | Every `VectorOp` variant — arity, sema validators, codegen lowering, LLVM intrinsics, error codes |
 | [`vector-arith.md`](vector-arith.md) | `+ - * / %` and `& \| ^ ~ << >> >>>` on `Vec<elem, lanes>` — shape rule, the scalar shift count's `Splat`, sema check + codegen path |
 | [`cpu-dispatch.md`](cpu-dispatch.md) | `axle_runtime::simd_dispatch` — `cpuid` probe, `CpuLevel` (Baseline / V2 / V3 / V4), per-shape `AtomicPtr<()>` install/load, trampoline ABI, `uses_simd` gate |

@@ -70,8 +70,9 @@ Env var names and the stems come from `axle_common::abi::libraries`
 exposed as `TargetSpec::runtime_lib_paths` so the driver's build cache can fold
 the archives it will link against into its key.
 
-`TargetSpec::verify_runtime_libs_available` runs the same lookup as a
-pre-flight from `compile_hir_to_binary`, so a missing staticlib
+`TargetSpec::verify_runtime_libs_available` (`crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs`) runs the
+same lookup as a pre-flight from `compile_hir_to_binary` (`crates/3-codegen/axle_codegen/src/compiler/emit.rs`),
+so a missing staticlib
 surfaces as a typed error before any LLVM work instead of a doomed
 link step.
 

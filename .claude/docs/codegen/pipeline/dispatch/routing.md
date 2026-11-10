@@ -26,7 +26,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 | `Return(opt)` | `return_stmt` | `lower_return` |
 | `Expression(e)` | `expr` | `lower` (value discarded) |
 | `VariableDecl(v)` | `var_decl` | `lower_variable_decl` |
-| `If(i)` | `if_stmt` | `lower_if` |
+| `If(i)` | `if_stmt` | `lower_if_stmt` |
 | `While(w)` | `loops` | `lower_while` |
 | `DoWhile(dw)` | `loops` | `lower_do_while` |
 | `Break` | `break_continue` | `lower_break` |
@@ -44,6 +44,7 @@ The module is re-exported to the rest of `hir_codegen` as `dispatch_stmt`.
 | `StackDtor { class, ptr }` | `cleanup` | `lower_stack_dtor` |
 | `DropOwnedObject { … }` | `free_stmt` (`alloc/free.rs`) | `lower_drop_owned_object` |
 | `DropArray { … }` | `free_stmt` (`alloc/free.rs`) | `lower_drop_array` |
+| `DropTraitObject { … }` | `free_stmt` (`alloc/free.rs`) | `lower_drop_trait_object` (the tag dispatch in `alloc/trait_drop.rs`) |
 | `DropEnumPayload { … }` | `drop_enum` | `lower_drop_enum_payload` |
 | `ReclaimSlot { place, cleanup }` | `mem` | `reclaim_slot::lower` |
 | `DropClosureEnv { … }` | `closures` | `lower_drop_closure_env` |
@@ -329,7 +330,7 @@ it: the object may have been built by another compilation — `openRead` allocat
 inside `std/io`'s blob while the `switch` is emitted where the call is written —
 and a `TypeId` is a dense index minted in registration order *within* one
 compilation, so the two units would hold different numbers for one class and
-every case would miss. See [`../../types/type-mapping.md`](../../types/type-mapping.md)
+every case would miss. See [`../../types/rtti-tag.md`](../../types/rtti-tag.md)
 for the slot and the value it holds. Each case calls the concrete `FunctionId` read from
 `program.trait_dispatch_rows[(trait, class)][method_index]` (filled by sema's
 `trait_dispatch_rows` analysis); a non-Unit result funnels through a stack slot

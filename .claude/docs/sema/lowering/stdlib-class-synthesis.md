@@ -1,5 +1,15 @@
 # Stdlib class synthesis
 
+**What.** How sema turns a stdlib class, trait, enum, struct or generic
+application named by user code into a definition of the program being
+compiled. **Why.** The stdlib metadata blob is the only description of the
+library a user unit has, so each stdlib name must become a program-local
+`HirTypeDef` whose layout, constructor shape and FFI symbols match what the
+library was compiled against. **How to read.** The roster below names the
+files; [How it works](#how-it-works) gives the sequence; the generic
+instantiation and value-type sections cover the two harder cases; the
+Limits table lists what is not wired.
+
 `hir_builder/stdlib_class/` synthesises `HirType` for stdlib classes referenced by user code without explicit `use`. Split into role-specific sub-modules:
 
 ```
@@ -101,6 +111,20 @@ operation about a single value is a method on the value
 and one with no receiver to invent is a free function of its module.
 
 ## How it works
+
+```
+name written in user code (annotation, catch, throw, `!` clause, call)
+        │
+        ▼
+stdlib metadata lookup
+        ├── class / exception  ──► synthesize.rs      reserve TypeId, lower parent,
+        │                                             fields, ctor, method tables
+        ├── trait              ──► synthesize_trait.rs
+        ├── enum / struct      ──► synthesize_value_type (one door, two synthesisers)
+        └── miss               ──► stdlib_metadata_unknown_type (E0001)
+
+generic application ──► instantiate/   clone the template per concrete arguments
+```
 
 1. When `resolve_type` or a `catch e : X` encounters a `Named { "IOException" }` not resolved locally, `type_ref::lower_type_ref` checks `stdlib_meta.find_class_any_module("IOException")`.
 2. If found, `synthesize::synthesize` materialises a type-def in the current program — a `HirTypeDef::Exception` when the export carries `is_exception` (or its parent is already throwable), a `HirTypeDef::Class` otherwise — registers it in the `IdTable` at a new `TypeId`, and returns `HirType::User(id)`. The flag is the `exception` keyword's verdict, written by the stdlib / runtime build; the circuit is read, never re-derived from the class's name. `HirProgram::class_is_throwable` reads the variant directly.
@@ -317,7 +341,7 @@ by handle-class-ness mirrors `ctor_self_param`: a heap ctor keyed under
 
 `synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — the metadata answers that as one question, `declares_type_anywhere`, over its three type namespaces: class, trait, and value type (enum or struct). A function whose signature bottoms out in something the blob does not carry as a type — a type alias — stays reachable only through an explicit `use std::module::fn;`.
 
-The question is asked of the metadata rather than spelled as a disjunction at the call site, and the reason is the one that made this paragraph wrong before: a call site listing three namespaces goes on answering "no" for the fourth, silently, on the day a fourth is added. Structs were exactly that day.
+The question is asked of the metadata rather than spelled as a disjunction at the call site. A call site that lists the type namespaces itself answers "no" silently for any namespace it does not list, so a new namespace added to the metadata would be missed wherever the list was copied. One metadata query covers every namespace at once.
 
 ## Generic instantiation — full monomorphisation
 
@@ -449,6 +473,9 @@ string. See `crates/5-stdlib/axle_stdlib/README.md` (step 2) for FFI detail.
 ## See also
 
 - [`type-resolution.md`](type-resolution.md) — IdTable + ScopeEnv (main path)
+- [`lower-ctx.md`](lower-ctx.md) — `GenericsCtx` and `SynthesisGuards`, the state these synthesisers read and write
+- [`stdlib-generic-monomorphisation.md`](stdlib-generic-monomorphisation.md) — the full-body generic classes that instantiation clones
+- [`../analyses/effects.md`](../analyses/effects.md) — why a handle class's constructor may not declare an error set
 - `crates/5-stdlib/axle_stdlib/README.md` — FFI mangling + prelude.toml
 - `crates/0-base/axle_hir/README.md` — HirType::User + HirTypeDef::Class (step 2)
 
@@ -502,4 +529,4 @@ boundary; without the freeze the first argument load faults.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Handle class whose whole instance surface is Axle façades | reads as a regular class (no `extern "C" fn` to key the verdict on) | a flag on `HirClassExport` written by the stdlib build from the Rust `_new` shim |
-| Stdlib trait default body beyond the self-referential primitive shape | not grafted cross-crate: `default_body_graftable` admits only the primitive shape the build carries | a shared id remapper for the carried body (`type_def/trait_default.rs`, module `//!`) |
+| Stdlib trait default body beyond the self-referential primitive shape | not grafted cross-crate: `default_body_graftable` admits only the primitive shape the build carries | a shared id remapper for the carried body (`hir_builder/type_def/trait_default.rs`, module `//!`) |

@@ -102,10 +102,10 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 8 | `string_acquire::run` | 1 | hand | ✅ |
 | 9 | `returns_owned_string::compute` (after `string-acquire`) | 1 | hand | ✅ |
 | 10 | `materialize_temps::run` | 1 | hand | ✅ |
-| 11 | blocking checks + interleaved transforms | 28 | `Pipeline` (`checks_schedule`) | ✅ per row |
+| 11 | blocking checks + interleaved transforms | 35 | `Pipeline` (`checks_schedule`) | ✅ per row |
 | 12 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
 | 13 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
-| 14 | `async_lowering::run` (only when trivial inlining is enabled; off on the LSP path) | 1 | hand | ❌ |
+| 14 | `async_lowering::run` (only when the build emits code, `LoweringOptions::emits_code`; off on the LSP path) | 1 | hand | ❌ |
 | 15 | post-check transforms | 16 | `Pipeline` (`post_check::post_check_schedule`) | ✅ per row |
 | 16 | analyses | 63 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
 | 17 | `assert_invariants` (debug builds only), then `value_trait_use` + `trait_field_gate` (only when the entry point is required and not a stdlib module), then `trait_handle_dispatch` (always) | 4 | hand | ❌ |
@@ -113,18 +113,19 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 Stages 11–13 and 16 do not appear in `axle build --verbose`. They hold seven
 steps with no timing row: three in stages 11–13 and four in stage 16.
 
-### Stage 10 — blocking checks (32 rows)
+### Stage 11 — blocking checks (35 rows)
 
-24 diagnostic-only checks (`main_present` among them, gated) and 8
+26 diagnostic-only checks (`main_present` among them, gated) and 9
 HIR-rewriting transforms, interleaved:
 
 ```
+⟂payload_binder_move
 ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂local_nullability
 ⟂refcount_balance · ⟂shared_trait_call · ⟂drop_insertion · ⟂shared_trait_destroy
 exception_check · flow · ctor_field_init · return_type
 ⟂return_widening · range_check · double_await · async_check · closeable_check
 closure_capture · trait_edge_arity · trait_conformance · impl_method_ambiguity · impl_target_shape
-type_circuit · enum_payload · nullable_repr · shared_value_type
+impl_unsupported_call · type_circuit · enum_payload · nullable_repr · shared_value_type
 extern_layout · catalogued_import · unsupported_features · aggregate_equality
 print_args · allocation_count
 main_present(gated)

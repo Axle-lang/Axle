@@ -5,6 +5,11 @@ written to trust this contract: it re-checks no types, re-resolves no ids and
 re-derives no shape. Each guarantee below is a fact that sema has already
 settled before the handover.
 
+**How to read.** Each numbered guarantee names the property, the code that
+settles it and the consumer that relies on it. Items 15 and 16 are the long
+ones: 15 is the single door every typed slot passes, 16 the primitive-method
+tables. The Limits table at the end lists what is not yet cabled.
+
 ```
   AST (what the author wrote)
     │  sema lowers, resolves, checks, stamps
@@ -89,7 +94,8 @@ settled before the handover.
 15. **A value that meets a declared type was lowered against it.** Every
     boundary with a slot type — a `let` annotation, a store into a binding,
     a store into a **field**, a store into an **array element**, a struct
-    literal's field, a call argument, a `return` — goes through
+    literal's field, a `return`, and a call argument for the shapes named
+    further down — goes through
     `hir_builder::expr::coerce::into_slot::lower_into_slot`, which is the
     single producer of the shapes that have no type of their own until a
     target gives them one: an integer literal's width (reaching through a

@@ -1,5 +1,9 @@
 # Dispatch contract — exhaustiveness, addressing unpackers, CONV facts
 
+**What.** The rules the two dispatchers and their lowerers are held to: no
+wildcard arm, the nine files allowed to match on a HIR kind, and the stamped facts a
+lowerer reads instead of deriving them.
+
 ## Exhaustiveness invariant (CONV-003)
 
 No wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR

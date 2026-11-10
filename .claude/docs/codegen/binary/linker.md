@@ -6,6 +6,21 @@
 
 **How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
 
+```
+ objects (one per unit) + four archives (lib-lookup.md)
+      │
+      ▼
+ linker::link_to_executable ── argv.rs: Vec<OsString>, the same order on both platforms
+      │
+      ├── Windows ─► axle_codegen_kernel::lld::link  (in-process lld-link, no subprocess)
+      │                 └─ refused re-entry / fatal error ─► LldError ─► CodegenError
+      │
+      └── Unix ────► cc | gcc | clang  -fuse-ld=lld  ─► ld.lld  (subprocess, crt1.o from the driver)
+      │
+      ▼
+ executable  ─► deploy_link_dlls copies each [link] lib's <lib>.dll beside it, when one is found
+```
+
 `crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
 into an executable. The linker is selected by **target** (not host), so
 cross-compiling to Windows links a PE image even from a Linux runner.

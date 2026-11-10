@@ -39,6 +39,15 @@ a.fma(b, c)  ──► build_fma (float lanes, else E0718)
        no  ─► call llvm.fma.v<lanes>f<bits>
 ```
 
+## Summary by operation
+
+| Builtin | Operands | Runtime kernel (float lanes, `RuntimeKernel` shapes) | Inline LLVM, float lanes | Inline LLVM, integer lanes |
+|---|---|---|---|---|
+| `Fma` | `a, b, c : Vec<elem, lanes>` (float only, E0718) | `__axle_simd_fma_<elem>x<lanes>`, only when the target has no FMA | `llvm.fma.v<lanes>f<bits>` | not built (E0718 in sema) |
+| `Sum` | `v` | `__axle_simd_reduce_fadd_<shape>` | `llvm.vector.reduce.fadd`, seeded `0.0` | `llvm.vector.reduce.add`, no seed |
+| `Max` | `v` | `__axle_simd_reduce_fmax_<shape>` | `llvm.vector.reduce.fmax` | `llvm.vector.reduce.smax` / `umax` by lane signedness |
+| `Min` | `v` | `__axle_simd_reduce_fmin_<shape>` | `llvm.vector.reduce.fmin` | `llvm.vector.reduce.smin` / `umin` by lane signedness |
+
 ## Reduction operations — `Sum`, `Max`, `Min`
 
 All three horizontal-reduction operations take a single vector and produce the lane scalar.

@@ -1,5 +1,15 @@
 # Sema pipeline — staged orchestration
 
+**What.** The order in which sema runs its phases, from the AST to the stamped
+HIR codegen reads: stdlib synthesis, pre-passes, lowering, blocking checks,
+transforms, analyses. **Why.** Each phase relies on an invariant the phase
+before it established (a check must see the natural body, a transform must not
+run on a HIR a check rejected, an optional rewrite must not change a verdict),
+so the order is part of the contract, not a tuning choice. **How to read.** The
+diagram in the Gating paragraph below is the whole sequence; the sections after it
+explain the two gates, the tier rules that make a pass removable, and the
+blocking-check table.
+
 `SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator. Its public entry is `build_with_ctx` (in `hir_builder/api.rs`), which delegates to `SemaPipeline::new(ast, ctx, profiler).run()`.
 
 **Module split:** `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, body lowering) and `pipeline/exports.rs` the export recording and crate-symbol mangling; `pipeline/orchestrate.rs` holds the driver (lower, freeze, gate) and `pipeline/clean_program.rs` the late phases (schedules, async lowering, invariants).
@@ -26,12 +36,12 @@ run_recovering()
  └─ gate 1: no errors so far?
      ├─ synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
      ├─ pre-check transforms  (param_passing, const_fold … escape_promote)
-     ├─ returns_owned_string → upsert_idiom → string_acquire → materialize_temps
-     ├─ blocking checks       (32 rows, ⟂ rows are mutating transforms)
+     ├─ returns_owned_string → upsert_idiom → string_acquire → returns_owned_string → materialize_temps
+     ├─ blocking checks       (35 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
      └─ gate 2: no errors after the blocking checks?
          ├─ ffi_string_ownership::compute_array_elems
-         ├─ async lowering    (only when inline_trivial is on)
+         ├─ async lowering    (skipped when no code is emitted, e.g. LSP)
          ├─ post-check transforms
          ├─ analyses          (hir_analyses::run_all)
          ├─ debug invariants  (debug builds only)
@@ -44,7 +54,7 @@ check has rejected. No phase ever runs on a HIR a preceding check has rejected. 
 
 The ordered sequences themselves (blocking checks, transforms, analyses) are authored as **pass tables** run by the L0 kernel driver `axle_sema_kernel::pass::Pipeline`: each row is a `PipelineEntry { label, tier, requires, provides, forbids, gate, pass, on_ran }`, `Pipeline::try_new` rejects a table whose edges are unmet or duplicated (in every build profile — a malformed table surfaces as the internal diagnostic `SemanticError::pass_schedule_invalid` via `axle_sema::pass::report` instead of running out of order), and execution follows the declared order, never re-sorting.
 
-Each row declares a **`PassTier`** — what it is permitted to do — and `check_order` enforces the two rules stated over that axis: no `Optimise` row precedes a `Verify` row, and no `Verify` / `Lower` row `requires` an `Optimise` row. The second is what makes an optional pass genuinely removable: if mandatory work reads what an optional pass produced, disabling it removes a fact rather than a refinement. A row's `pass` is built from one of four adapters, so the tier is structural rather than a label — a check is a `VerifyPass`, whose body takes `&HirProgram`, so a check that tried to rewrite the program would not compile.
+Each row declares a **`PassTier`** — what it is permitted to do — and `check_order` enforces the two rules stated over that axis: no `Optimise` row precedes a `Verify` row, and no `Verify` / `Lower` row `requires` an `Optimise` row. The second is what makes an optional pass genuinely removable: if mandatory work reads what an optional pass produced, disabling it removes a fact rather than a refinement. A row's `pass` is built by an adapter that matches its tier (`VerifyPass` for a check; `RewritePass` or `FnPass` for a transform), so the tier is structural rather than a label — a check is a `VerifyPass`, whose body takes `&HirProgram`, so a check that tried to rewrite the program would not compile.
 
 **What a rewrite destroys.** A row that rewrites the HIR declares which derived
 facts it spoils (`axle_sema::pass::facts::FactSet`), and the driver applies the
@@ -58,7 +68,7 @@ so clearing before the producer costs nothing and clearing after it leaves the
 bit false to the end of sema, where `HirProgram::assert_analyses_ran` names it —
 instead of the program freeing a frame address.
 
-**The `-O0` floor.** `AnalyzeOptions::optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for every runnable sample, built at both levels). The `Lower` transforms are `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
+**The `-O0` floor.** `AnalyzeOptions::optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for every runnable sample, built at both levels). The `Lower` transforms are `param_passing`, `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
@@ -125,8 +135,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 34 table     │
-│     rows: 25 read-only checks + 9 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 35 table     │
+│     rows: 26 read-only checks + 9 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    payload_binder_move::run — stamp a binder that owns     │
 │                               the scrutinee payload slot   │
@@ -146,6 +156,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               StackDtor / DropOwnedObject /│
 │                               DropEnumPayload / WeakDec)   │
 │                               at every exit edge           │
+│    ⟂ shared_trait_destroy::run — one release per trait     │
 │    exception_check::check   — E0005 / E0014                │
 │    flow::check              — E0001/E0008/E0009/E0010/     │
 │                               E0013                         │
@@ -161,6 +172,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    trait_conformance::check — E0026 / E0029 / E0030        │
 │    impl_method_ambiguity::check — E0785                    │
 │    impl_target_shape::check — E0783 / E0784                │
+│    impl_unsupported_call::check                            │
 │    type_circuit::check      — E0001 (class/exception edge) │
 │    enum_payload::check      — E0001 (unsupported payload)  │
 │    nullable_repr::check     — E0001 (owning `T | null`)    │
@@ -182,7 +194,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │     compute_array_elems — a local `string[]`'s release     │
 │     becomes a per-slot free where the scope owns them all  │
 ├────────────────────────────────────────────────────────────┤
-│ 4a. Async lowering (lower_async, gated on inline_trivial)  │
+│ 4a. Async lowering (lower_async, skipped with no code out) │
 │     async_lowering::run — every `async fn` → coroutine     │
 │                           state machine; calls → CoroCreate│
 ├────────────────────────────────────────────────────────────┤
@@ -343,7 +355,7 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: thirty-five table rows — twenty-six read-only checks plus nine interleaved mutating transforms (`payload_binder_move`, `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion`, `shared_trait_destroy`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The eight interleaved transforms sit inside the check block by design — listed
+The nine interleaved transforms sit inside the check block by design — listed
 here with `exception_check`, the one check whose position depends on one of
 them:
 
@@ -393,7 +405,7 @@ text:
 The full rule is
 [`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md#e0767--the-async-reach).
 
-`main_present` is the one gated row (`gate_main_present`): it executes only when `entry_point required && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it.
+`main_present` is gated by `gate_main_present`: it executes only when `entry_point required && !is_stdlib_module`, so stdlib modules and LSP / partial-edit analysis skip it. The two shared-dispatch rows above gate on `!is_stdlib_module` for the same family of reasons.
 
 `escape::promote_arena_allocations` is chained off `promote_stack_allocations` rather than exposed as a separate transform row / toggle — the two passes share one `OwnershipFacts` build and the collector results (via the shared `OriginMap`) and would re-walk the program redundantly if split.
 
