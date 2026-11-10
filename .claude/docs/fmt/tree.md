@@ -16,8 +16,8 @@ tree it describes, counted.
 
 Formatting stops at the **parser**. `format_source` tokenizes and parses exactly
 as the front end does, lowers the AST to a `Doc`, and lays that out; the crate
-depends only on `axle_common`, `axle_ast`, `axle_lexer` and `axle_parser`, so it
-can reach neither sema nor codegen. That boundary is the design and not an
+depends on `axle_common`, `axle_ast`, `axle_lexer`, `axle_parser` and, for the
+`[fmt]` table of a manifest, `axle_project`: it can reach neither sema's passes nor codegen. That boundary is the design and not an
 omission: a formatter that consulted semantic facts would produce different text
 once a type resolved differently, and reformatting is meant to be a function of
 the source alone.

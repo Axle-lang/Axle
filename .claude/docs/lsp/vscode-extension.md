@@ -35,7 +35,7 @@ VS Code
 | `contributes.grammars` | The TextMate grammar, `syntaxes/axle.tmLanguage.json`. It colours the file before semantic tokens arrive, and it is the only syntax layer when no language client is running. |
 | *(snippets, served by the server)* | Snippets come from `textDocument/completion`, in bare-identifier position only (`axle_lsp::completion::snippets`). They never appear after `.`, `::` or `:`. The extension ships no `contributes.snippets` file. |
 | `contributes.semanticTokenScopes` | Maps the 15 semantic-token types onto TextMate scopes, so any theme colours Axle without per-theme rules. |
-| `contributes.configurationDefaults` | Default `editor.semanticTokenColorCustomizations` rules, scoped to `[axle]`. |
+| `contributes.configurationDefaults` | The `[axle]` editor defaults (parameter hints, inlay hints, snippets sorted last), and the default `editor.semanticTokenColorCustomizations` rules for the `:axle` token scopes, for Dark+ and Light+. |
 | `contributes.taskDefinitions` | Declares the `axle` task type, with `command` (required), `args` and `file`. |
 | `contributes.configuration` | 12 settings, listed below. |
 | `contributes.commands` | `axle.restartServer`, `axle.showServerLog`, `axle.rename`, `axle.findReferences`, `axle.formatDocument`, `axle.toggleCodeLens`. |
@@ -49,7 +49,7 @@ The `extension.ts` file decides when each setting takes effect, and the table gr
 
 | Key | Default | Effect |
 |---|---|---|
-| `axle.server.path` | `axle-lsp` | Path to the binary. `~` and `${workspaceFolder}` are expanded. A bare name goes through `PATH`. |
+| `axle.server.path` | `axle-lsp` | Path to the binary. `~` and `${workspaceFolder}` are expanded. At the default, a workspace build (`target/release/axle-lsp`, then `target/debug/axle-lsp`) is used when present, otherwise a bare name goes through `PATH`. An explicit path always overrides that discovery. |
 | `axle.server.extraArgs` | `[]` | Extra arguments passed when the server starts. |
 | `axle.server.env` | `{}` | Extra environment variables, for example `{ "RUST_LOG": "axle_lsp=debug" }`. |
 | `axle.trace.server` | `off` | LSP trace level: `off`, `messages` or `verbose`. |

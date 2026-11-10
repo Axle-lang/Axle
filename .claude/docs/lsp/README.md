@@ -124,10 +124,10 @@ The stdlib metadata is deserialised once (via
 `schema_version` against `CURRENT_SCHEMA_VERSION`) and borrowed per
 analysis. A corrupt blob *or* a stale schema degrades to an empty table
 (logged, `stdlib_load_failed()` flag set, surfaced once to the client)
-instead of panicking the server. `TrivialInlining::Disabled` selects `PipelineConfig::for_lsp()`
-inside `hir_passes/pipeline.rs`, which disables every transform that
-rewrites the HIR shape (`inline_trivial`, `dce`, `peephole`,
-`strength_reduce`, …). `EntryPoint::Optional` lets an in-progress
+instead of panicking the server. Disabling trivial inlining makes
+`hir_builder/pipeline/orchestrate.rs` choose `PipelineConfig::for_lsp()`
+(defined in `hir_passes/pipeline.rs`), which turns off every transform in
+`SPAN_REWRITING`, the ones that reshape the HIR. `EntryPoint::Optional` lets an in-progress
 buffer with no entry point still analyse. The LSP must see expressions as
 the user wrote them so hover, signature help, and goto-def land on real
 source spans rather than a folded constant or an inlined body.
@@ -150,8 +150,8 @@ buffer is served unsaved; siblings are read from disk and refreshed on
 document store; `capabilities.rs` declares the advertised capability
 set in one place; `dispatch.rs` carries the re-analysis machinery.
 `didOpen` and `didSave` re-analyse **immediately**
-(`Settle::Immediate`; save also refreshes every other open document so
-cross-file edits propagate), `didChange` is debounced per URI
+(`Settle::Immediate`; a save, or a watched `.axle` file changing on disk,
+also refreshes every other open document so cross-file edits propagate), `didChange` is debounced per URI
 (`Settle::Debounced`) and runs on a rope snapshot in a
 `tokio::task::spawn_blocking` task, off the server's async reactor. Generation + version guards drop a stale re-analysis result
 when a newer edit superseded it.
@@ -163,8 +163,11 @@ in, under the limits section at the end of this page.
 
 ## Layer
 
-L4. Depends on L1–L3 (`axle_diagnostics`, `axle_ast`, `axle_lexer`,
-`axle_parser`, `axle_hir`, `axle_sema`, `axle_project`, `axle_stdlib`).
+L4. Depends on L1–L3 (`axle_common`, `axle_diagnostics`, `axle_ast`,
+`axle_lexer`, `axle_parser`, `axle_hir`, `axle_sema`, `axle_project`,
+`axle_fmt` for `textDocument/formatting`, `axle_stdlib`, and
+`axle_stdlib_drift`, which compares the embedded stdlib with its sources at
+startup).
 The `axle_ast` dep is the merged multi-file `Program` built in
 `analyze_project`; `axle_project` (L3) is the shared module resolver,
 also used by `axle_cli`. No direct dep on `axle_codegen`; it does depend on

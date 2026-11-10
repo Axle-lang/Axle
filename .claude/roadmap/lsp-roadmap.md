@@ -287,6 +287,14 @@ semantic-token theming, inlay-hint and completion middleware toggles, four
 task providers, status bar, get-started walkthrough). Its manifest is
 `editors/vscode/package.json`.
 
+- [ ] **`axle.semanticHighlighting.enable` is declared and read by nothing.**
+      `editors/vscode/package.json` contributes the setting and the extension
+      README says disabling it falls back to the TextMate grammar; no file under
+      `editors/vscode/src` reads it. Either wire it (drop the semantic-token
+      capability on the client) or remove the setting and its README row.
+      - **Où** `editors/vscode/src/extension.ts`, `editors/vscode/package.json`
+      - **Taille** S.
+
 - [ ] **Marketplace icon.** No `icon` key is set in `package.json`, and no icon
       file is bundled under `editors/vscode/media/`. The package is published without one.
       - **Où** `editors/vscode/package.json`, `editors/vscode/media/`

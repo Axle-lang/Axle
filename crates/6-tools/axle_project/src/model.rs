@@ -18,7 +18,7 @@ use crate::ports::{self, ActivePorts, PortTable};
 use crate::{layout, manifest};
 
 /// A discovered project: where `crate::` resolves from, the manifest
-/// entry, and its path dependencies. Cheap to clone; cached by the LSP.
+/// entry, and its path dependencies. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct ProjectModel {
     /// Crate root — the directory `crate::…` resolves against (the

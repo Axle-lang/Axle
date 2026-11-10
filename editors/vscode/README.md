@@ -146,7 +146,7 @@ at runtime.
 
 ## Tasks
 
-The extension contributes four tasks under the `axle` provider:
+The extension contributes five tasks under the `axle` provider:
 
 | Task | Command | Group |
 |---|---|---|
@@ -154,6 +154,7 @@ The extension contributes four tasks under the `axle` provider:
 | `axle: run` | `axle run ${file}` | Test |
 | `axle: check` | `axle check ${file}` | — |
 | `axle: bench` | `axle bench ${file}` | — |
+| `axle: profile` | `axle profile ${file}` | — |
 
 Open the command palette → "Tasks: Run Task" → pick one. The `axle`
 binary is resolved from the directory of `axle.server.path`
