@@ -678,24 +678,32 @@ refuse, à écrire.
 
 ### §344 — Le récepteur fuit quand le résultat est une projection de lui 🟢
 
-Un appel dont le résultat est un champ du récepteur transfère le champ sans libérer le
-récepteur.
+Une fonction qui rend le résultat d'un accesseur appelé sur un local qui meurt
+(`fn grab() : i32[] { let h : Holder = make(4); return h.take(); }`, avec
+`take(self) : i32[] { return self.buf; }`) laisse le tampon sans propriétaire : `grab`
+garde `h` en vie parce que le résultat pointe dedans, donc le tampon n'est pas libéré avec
+lui ; et l'appelant reçoit un résultat classé emprunté, qu'il ne libère pas non plus.
 
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/`.
+Les formes où l'accesseur est consommé dans la portée du récepteur sont équilibrées
+(`let b = h.take(); return b[0];`, `return h.take()[0];`) : le tampon part avec `h`.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/exit_retention.rs`
+(ce que la sortie garde en vie), le résumé de retour de la fonction
+(`hir_analyses/shared/return_summary.rs`).
 
 **Docs** : `.claude/docs/sema/transforms/drop-insertion.md`.
 
-**Repro** : une méthode qui rend un de ses champs tableau (`return self.buf;`), appelée
-sur un receveur que l'appelant n'utilise plus ensuite : le receveur n'est pas libéré
-et le champ rendu survit à l'appel. Le sample qui l'épinglait a été retiré, car
-le chemin « ranger un local puis le rendre » est refusé en amont (E0501).
+**Repro** : `grab()` ci-dessus appelée cent fois sous `axle build -O 0 --alloc-stats` :
+cent allocations, zéro libération ; la valeur lue est correcte.
 
-**Ce qui bloque** : la passe ne distingue pas un résultat qui projette un champ du
-récepteur d'un résultat indépendant ; libérer le récepteur libérerait le champ rendu.
+**Ce qui bloque** : une décision de langage avant le code. Rendre une vue dans un local
+qui meurt est exactement ce que **E0513** refuse pour une liaison empruntée ; la relation
+d'atteinte du kernel sait maintenant que le résultat pointe dans `h`. Deux issues : refuser
+la forme (E0513, changement cassant, à annoncer), ou transférer le champ (le résumé de
+`grab` devient « rend un possédé », `h` est libéré sans son champ), ce qui n'est sûr que
+si la classe n'a pas de destructeur qui lit ce champ.
 
-**Garde** : à écrire — un sample du repro ci-dessus, sous `ALLOC_BALANCED`, dont l'attente
-d'allocations équilibrées doit passer après correction ; à confirmer d'abord par
-`axle check` que la forme est acceptée.
+**Garde** : un échantillon de la forme `grab`, `compile_fail` ou équilibré selon l'issue.
 
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
@@ -942,6 +950,12 @@ levant avec un local possédé au point de l'appel (un temp string vivant à
 travers un appel qui lève, ou une faute de bornes traitée comme site levant par
 `axle_hir_facts::cfg::unwind`), instanciée, appelée dans un `try` — sous
 `--alloc-stats` en boucle, le chemin levant fuit.
+
+**État vérifié** : latent. Dans `ArrayList`, `HashMap` et `HashSet`, les seules levées
+sont quatre `throw` écrits en tête de méthode (`elementAtChecked`, `replace`, `removeAt`),
+avant tout local possédé, et un `throw` porte ses niveaux retenus sur l'instruction, qui
+se sérialise. Aucune méthode générique portée n'appelle aujourd'hui une fonction levante
+avec un local possédé vivant : la fuite attend la première qui le fera.
 
 **Ce qui bloque** : soit retirer le `skip` sur `unwind_cleanups` (les
 statements se sérialisent déjà — les drops du chemin normal voyagent, eux),
