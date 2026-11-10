@@ -479,19 +479,21 @@ the site.
   a second site would run it against its own frame. Such a list gets an arm of its own.
 - Codegen emits one unwind arm per set. Sites that carry the same id share one arm.
 - A **call** inside a `try` also carries `UnwindCleanups::withheld`: the cleanups of
-  the scopes below both the floor the site's own list stops at and the frame's
-  outermost `try`. Those are the only locals defined on every path to the point where
-  codegen replays them, and the only ones the site's own list does not release.
+  the scopes below the floor the site's own list stops at, as one `WithheldLevel` per
+  enclosing `try`, innermost first. A level holds the scopes opened before that `try`
+  and after the one around it.
+  - A level is owed when the exception leaves that `try` unhandled, after its
+    `finally`: its clauses may read those locals, and nothing further out can name
+    them. Codegen's exit release replays each level at that `try`'s rethrow tail (see
+    [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
   - A site no `try` receives has floor `0`: its own list releases every scope, so
-    its withheld list is empty and nothing is released twice.
-  - They are owed only if the exception is not handled and leaves the frame, and
-    then after every `finally` it crosses. Codegen's exit release replays them there
-    (see [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md)).
-  - The split is the kernel's (`Raise::released`, `Raise::withheld`), so the two lists
-    cannot overlap. An operation the frames refuse is a drifted walk and is reported
-    as `drop_insertion_scope_imbalance`.
-  - They follow the batch order of the site's own list.
-- A **`throw`** statement inside a `try` carries the same list on its payload
+    it carries no level and nothing is released twice. A site whose levels are all
+    empty carries none either.
+  - The split is the kernel's (`Raise::released`, `Raise::withheld`): the lists name
+    every scope entry exactly once. An operation the frames refuse is a drifted walk
+    and is reported as `drop_insertion_scope_imbalance`.
+  - Each level follows the batch order of the site's own list.
+- A **`throw`** statement inside a `try` carries the same levels on its payload
   (`HirThrowStmt::withheld`), built by `withheld_throw_decs` from the withheld half
   of the same `Raise` its own releases came from. A binding the thrown value reads is left out of both:
   it may be the exception itself.

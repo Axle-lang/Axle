@@ -207,7 +207,7 @@ fn test_raising_into_the_innermost_handler_stops_at_its_floor() {
         frames.raising(|receives| *receives == CAUGHT),
         Raise {
             released: vec!["inner_body"],
-            withheld: vec!["before"],
+            withheld: vec![vec!["outer_body"], vec!["before"]],
         }
     );
 }
@@ -219,7 +219,7 @@ fn test_raising_past_the_innermost_handler_stops_at_the_one_that_receives() {
         frames.raising(|receives| *receives == CAUGHT),
         Raise {
             released: vec!["inner_body", "outer_body"],
-            withheld: vec!["before"],
+            withheld: vec![Vec::new(), vec!["before"]],
         }
     );
 }
@@ -238,14 +238,14 @@ fn test_raising_what_no_handler_receives_withholds_nothing() {
     );
 }
 
-/// Over every nesting of handlers and every choice of which ones receive: the
-/// two lists never name one entry twice, and `released` is every frame exactly
-/// when nothing is withheld for a handler.
+/// Over every nesting of handlers and every choice of which ones receive: no
+/// entry is named twice, and once a handler receives the exception the lists
+/// together name every frame — nothing is left for no exit to release.
 #[test]
-fn prop_released_and_withheld_never_share_an_entry() {
+fn prop_a_raise_names_every_frame_once_when_a_handler_receives() {
     const DEPTH: usize = 5;
     const NAMES: [&str; DEPTH] = ["f0", "f1", "f2", "f3", "f4"];
-    let mut shared_nothing = 0;
+    let mut received = 0;
     let mut withheld_something = 0;
     for handler_mask in 0u32..(1 << DEPTH) {
         for receiving_mask in 0u32..(1 << DEPTH) {
@@ -258,28 +258,49 @@ fn prop_released_and_withheld_never_share_an_entry() {
                 frames.register(name).expect("a frame is open");
             }
             let raise = frames.raising(|receives| *receives);
-            for entry in &raise.withheld {
-                assert!(
-                    !raise.released.contains(entry),
-                    "{entry} is in both lists (handlers {handler_mask:b}, receiving {receiving_mask:b})"
-                );
-            }
-            shared_nothing += 1;
+            let mut named: Vec<&str> = raise.released.clone();
+            named.extend(raise.withheld.iter().flatten());
+            let mut once = named.clone();
+            once.sort_unstable();
+            once.dedup();
+            assert_eq!(
+                once.len(),
+                named.len(),
+                "an entry is named twice (handlers {handler_mask:b}, receiving {receiving_mask:b})"
+            );
+            assert_eq!(named.len(), DEPTH, "a frame is in no list");
             if raise.withheld.is_empty() {
+                assert_eq!(raise.released.len(), DEPTH);
                 continue;
             }
-            withheld_something += 1;
-            assert!(
-                raise.released.len() + raise.withheld.len() <= DEPTH,
-                "more entries than frames"
+            received += 1;
+            assert_eq!(
+                raise.withheld.len(),
+                handler_mask.count_ones() as usize,
+                "one level per enclosing handler"
             );
+            if raise.withheld.iter().any(|level| !level.is_empty()) {
+                withheld_something += 1;
+            }
         }
     }
-    assert!(shared_nothing > 0);
+    assert!(received > 0, "no nesting had a receiving handler");
     assert!(
         withheld_something > 0,
         "no nesting withheld anything: the property checked nothing"
     );
+}
+
+/// The frames between two handlers are owed when the exception leaves the
+/// inner one: the outer handler's clauses were declared outside them.
+#[test]
+fn test_raising_withholds_the_frames_between_two_handlers_for_the_inner_one() {
+    let frames = two_nested_handlers(CAUGHT);
+    let raise = frames.raising(|_| true);
+    let leaving_the_inner_handler = raise.withheld.first();
+    assert_eq!(leaving_the_inner_handler, Some(&vec!["outer_body"]));
+    let leaving_the_body = raise.withheld.last();
+    assert_eq!(leaving_the_body, Some(&vec!["before"]));
 }
 
 // ── regions ───────────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@
 use axle_common::abi::{
     symbol, EXCEPTION_CLASS_ID_KIND, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID,
 };
-use axle_hir::{HirStmt, HirThrowStmt, TypeId};
+use axle_hir::{HirThrowStmt, TypeId, WithheldLevel};
 
 use axle_codegen_kernel::ir::{Int, Pointer};
 
@@ -47,8 +47,8 @@ struct Thrown<'ctx, 'hir> {
     class_id: Option<TypeId>,
     /// Whether the frame may release the instance where it hands none on.
     ownership: InstanceOwnership,
-    /// What the exception owes if no `try` of the frame handles it.
-    withheld: &'hir [HirStmt],
+    /// What the exception owes as it leaves each `try` of the frame unhandled.
+    withheld: &'hir [WithheldLevel],
 }
 
 /// Who owns a thrown instance.

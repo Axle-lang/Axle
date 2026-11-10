@@ -14,7 +14,7 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
-use super::unwind_edge::{UnwindCleanups, UnwindReplay, NOTHING_TO_REPLAY};
+use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
 use super::AccessBytes;
 use crate::stmt::HirStmt;
 use crate::verdict::ProvenRange;
@@ -213,7 +213,7 @@ impl CallEffect {
     ///
     /// Replaces what the call carried, so an empty list clears an earlier stamp;
     /// a call that carries no site facts yet allocates none for an empty list.
-    pub fn set_unwind_withheld(&mut self, withheld: &[HirStmt]) {
+    pub fn set_unwind_withheld(&mut self, withheld: &[WithheldLevel]) {
         match self.site.as_mut() {
             Some(site) => site.unwind_cleanups.withheld = withheld.to_vec(),
             None if withheld.is_empty() => {}
@@ -262,7 +262,9 @@ mod tests {
     /// left, and on a call with no site facts it allocates none.
     #[test]
     fn test_set_unwind_withheld_with_an_empty_list_clears_an_earlier_stamp() {
-        let owed = [HirStmt::new(HirStmtKind::Break, Span::dummy())];
+        let owed = [WithheldLevel {
+            stmts: vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+        }];
         let mut e = CallEffect::default();
         e.set_unwind_withheld(&[]);
         assert!(e.site.is_none(), "an empty list stamps nothing");

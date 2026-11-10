@@ -279,9 +279,9 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              366
-  error/                                    2182  (16 fichiers)
+  error/                                    2190  (16 fichiers)
     mod.rs                                   152
-    msg/                                    2030  (15 fichiers)
+    msg/                                    2038  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
@@ -290,15 +290,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             145
-      invariants/                           1077  (7 fichiers)
+      invariants/                           1085  (7 fichiers)
         concurrency.rs                       137
-        control_flow.rs                      191
+        control_flow.rs                      199
         hir_contract.rs                      176
         lowering_sites.rs                    218
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38451  (292 fichiers)
+  hir_codegen/                             38498  (292 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -392,7 +392,7 @@ src/
       tests.rs                               513  [test]
       thunk.rs                               417
       thunk_cache.rs                          86
-    ctx/                                    2944  (22 fichiers)
+    ctx/                                    2964  (22 fichiers)
       cleanup_chain.rs                       194
       emit_fn_ctx.rs                          63
       emit_state.rs                          148
@@ -404,7 +404,7 @@ src/
       program_codegen.rs                     231
       resolve.rs                             254
       runtime_decl.rs                        113
-      scope_stacks.rs                        338
+      scope_stacks.rs                        358
       synth_state.rs                          31
       cache/                                 711  (6 fichiers)
         block_cache_state.rs                 157
@@ -417,18 +417,18 @@ src/
         dispatch.rs                           36
         mod.rs                                49
         steps.rs                             121
-    exceptions/                             1601  (13 fichiers)
+    exceptions/                             1628  (13 fichiers)
       caught_object.rs                       134
       dispatch.rs                            273
-      exit_release.rs                        109
+      exit_release.rs                        134
       finally.rs                             136
       mod.rs                                  42
       post_call_check.rs                     179
-      tests.rs                              1045  [test]
+      tests.rs                              1119  [test]
       throw.rs                               196
       try_catch.rs                            52
       try_layout.rs                          102
-      unwind.rs                              137
+      unwind.rs                              139
       unwind_arm.rs                           96
       unwind_route.rs                        145
     exit/                                    444  (4 fichiers)

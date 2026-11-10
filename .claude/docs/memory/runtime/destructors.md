@@ -557,17 +557,17 @@ site carries one list, and which path runs is known only at run time, so the
 declared class:
 
 - the floor is that `try`'s, and the handler keeps what was declared before it;
-- the bindings below the floor are the site's *withheld* list, replayed at the
-  rethrow tail when no clause matched and the exception leaves the frame.
+- the bindings below the floor are the site's *withheld* levels, one per
+  enclosing `try`, each replayed at that `try`'s rethrow tail when no clause
+  matched and the exception leaves it.
 
 Reading the relation one way only gave such a site floor 0: the edge into the
 handler released the whole frame, the handler ran, and the scope exit released
 it again
 (`control_flow/catch_subclass_of_declared_throw_keeps_outer_local.axle`; the
 leaving path is `control_flow/declared_throw_past_subclass_catch_leaves_the_frame.axle`).
-What the withheld list does not cover leaks on the leaving path, as for any
-received site: an `async fn` body, and a binding declared between an outer
-`try` and this one.
+What the withheld levels do not cover leaks on the leaving path, as for any
+received site: an `async fn` body.
 
 **The clause relation is read upwards, and that is not a detail.**
 `HirProgram::catch_closure` answers it downwards, as a descendant list per
@@ -601,11 +601,11 @@ out**, the call-site edge included:
 - Freeing there would release under a `finally` that may reread the storage.
   On an mmap-tier buffer, the freed pages fault on that reread instead of
   returning stale data.
-- The release is owed *after* the last `finally`, on the path where the
-  exception leaves the frame. A call site stamps those withheld releases beside
-  its own list (`UnwindCleanups::withheld`), a `throw` statement on its own
-  payload (`HirThrowStmt::withheld`), and the rethrow tail with no scope left
-  replays the list of the site the exception carries; see
+- The release is owed *after* the `finally` of each `try` the exception
+  leaves. A call site stamps those withheld releases beside its own list, one
+  level per enclosing `try` (`UnwindCleanups::withheld`), a `throw` statement
+  on its own payload (`HirThrowStmt::withheld`), and each rethrow tail replays
+  the level of the `try` it leaves for the site the exception carries; see
   [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md).
 - A `throw` leaves out of its list every binding the thrown value reads, as the
   releases ahead of it do: one of them may be the exception in flight.

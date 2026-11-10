@@ -347,10 +347,13 @@ slicing away from the consumer.
 - **Order.** Every answer lists entries innermost frame first and last
   registration first — the order they run.
 - **`raising`** finds the innermost handler the predicate accepts. `released`
-  is every frame from that handler's floor; `withheld` is every frame below
-  both that floor and the outermost handler — the entries each handler on the
-  way still reads, owed only once the exception has left the body. The two
-  never share a frame, and a site no handler receives withholds nothing, since
+  is every frame from that handler's floor. `withheld` is the rest, cut at the
+  handler floors: one level per enclosing handler, innermost first, each the
+  frames opened before that handler and after the one around it. A level is
+  owed when the exception leaves that handler unhandled — its clauses may read
+  those frames, and nothing further out can — and the last level when the
+  exception leaves the body. Together the lists name every entry of every open
+  frame exactly once. A site no handler receives withholds nothing, since
   `released` is then every frame.
 - **`FrameSerial`** names a block independently of depth: a sibling reopens at
   the same depth, so an entry decided away from its block
@@ -361,11 +364,6 @@ slicing away from the consumer.
   a frame closed under a region still open — and the stack is left unchanged.
   A region's floor therefore never exceeds the depth, which is why no exit can
   be asked about a slice that does not exist.
-
-The frames between the outermost handler's floor and the receiving handler's
-floor are in neither list of a `Raise`: a handler in between may still run, so
-the site cannot release them, and they are not defined on every path to the
-point where the withheld list is replayed.
 
 ## What rides it
 
@@ -397,5 +395,4 @@ ceiling runs between them: both cannot be granted.
 | Item | State | Where it would plug in |
 |---|---|---|
 | A release decided but never emitted | Out of the ledger's sight: a backing that is `Claimed` or `Withheld` counts as decided, whether or not an exit then runs the release. | The exit frames (`ownership::exits`), which own the list each exit runs, and the allocation-balance marker on the run corpus. |
-| Entries between two handlers on a leaving exception | In neither list of a `Raise`: released only when the body is left another way. | A per-handler withheld list on `Raise`, replayed at each handler's own rethrow point. |
 

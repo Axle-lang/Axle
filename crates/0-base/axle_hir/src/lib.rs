@@ -112,7 +112,7 @@ pub use expr::{
     IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
     OwnedEnvField, PlaceRef, ProvenAlign, RangeSignedness, RefcountAtomicity, ScalarSignedness,
     SpawnResult, SpawnRuntime, TailPosition, UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem,
-    VectorOp, VectorShape,
+    VectorOp, VectorShape, WithheldLevel,
 };
 pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,

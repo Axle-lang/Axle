@@ -3,7 +3,7 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 
-use crate::expr::HirExpr;
+use crate::expr::{HirExpr, WithheldLevel};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::stmt::{HirBlock, HirStmt};
 use crate::ty::HirType;
@@ -36,23 +36,24 @@ pub struct HirThrowStmt {
     /// `catch` releases it (`HirCatchClause::binding_owned`).
     #[serde(default)]
     pub value_owned: bool,
-    /// The releases this exception owes once it has crossed every `finally` and
-    /// leaves the frame: the owned locals declared before the outermost `try`
-    /// around the `throw`. What the `try` bodies declared is released by
-    /// ordinary statements ahead of the `throw`; these cannot be, because a
-    /// handler or a `finally` of the frame may still read them. Empty when no
-    /// `try` of the frame receives the exception.
+    /// The releases this exception owes each time it leaves an enclosing `try`
+    /// unhandled, one level per `try`, innermost first: the owned locals
+    /// declared before that `try` and after the one around it. What the
+    /// receiving `try` body declared is released by ordinary statements ahead
+    /// of the `throw`; these cannot be, because a handler or a `finally` of the
+    /// frame may still read them. Empty when no `try` of the frame receives the
+    /// exception.
     ///
     /// Written through [`Self::set_withheld`] by `drop_insertion` alone. Not
     /// persisted: the statements name the locals and node ids of one
     /// compilation.
     #[serde(skip)]
-    pub withheld: Vec<HirStmt>,
+    pub withheld: Vec<WithheldLevel>,
 }
 
 impl HirThrowStmt {
     /// Stamp [`Self::withheld`] — the fact's one write door (CONV-040).
-    pub fn set_withheld(&mut self, withheld: Vec<HirStmt>) {
+    pub fn set_withheld(&mut self, withheld: Vec<WithheldLevel>) {
         self.withheld = withheld;
     }
 }

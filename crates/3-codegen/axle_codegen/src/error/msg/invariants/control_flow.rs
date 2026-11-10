@@ -162,6 +162,14 @@ pub const EXIT_RELEASE_STACK_OUT_OF_STEP: &str =
     "the exit-release stack has no frame for the open `try` scope — internal \
      codegen invariant breach";
 
+/// A raising site carries one withheld level per `try` sema saw around it, and
+/// codegen has a different number of `try` scopes open at that site. Replaying
+/// the levels against the wrong scopes would release a local a handler still
+/// reads, so the site is refused.
+pub const EXIT_RELEASE_LEVELS_OUT_OF_STEP: &str =
+    "a raising site's withheld levels do not match the open `try` scopes — internal \
+     codegen invariant breach";
+
 /// A catch clause reached codegen with no exception type to bind its variable
 /// to — sema requires at least one member per clause.
 pub const CATCH_CLAUSE_WITHOUT_TYPE: &str = "a catch clause has no exception type (sema invariant)";

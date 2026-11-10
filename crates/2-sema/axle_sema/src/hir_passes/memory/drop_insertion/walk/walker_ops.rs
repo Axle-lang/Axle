@@ -33,7 +33,7 @@ use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 struct ActiveUnwind {
     stmts: Vec<HirStmt>,
     set: CleanupSetId,
-    withheld: Vec<CleanupEntry>,
+    withheld: Vec<Vec<CleanupEntry>>,
 }
 
 /// The releases of `entries` that `keep` accepts, with every deferred body.
@@ -138,7 +138,7 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         raised: &Raised,
         span: Span,
-    ) -> Vec<CleanupEntry> {
+    ) -> Vec<Vec<CleanupEntry>> {
         let raise = self.raise_of(raised);
         let released = kept(raise.released, |id| !skip.contains(&id));
         self.emit_entries(out, released, span);
@@ -409,7 +409,7 @@ impl HirVisit for CallIdCollector {
 mod tests {
     use axle_hir::{
         CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait, HirCallExpr,
-        HirCallTarget, HirCatchClause, TypeId,
+        HirCallTarget, HirCatchClause, TypeId, WithheldLevel,
     };
 
     use super::*;
@@ -627,10 +627,18 @@ mod tests {
         three_scopes_under(fx, vec![try_with_finally(1), try_with_finally(2)])
     }
 
-    /// The withheld list of a site the innermost `try` receives.
-    fn withheld_at_a_received_site(w: &mut Walker<'_>) -> Vec<HirStmt> {
+    /// The withheld levels of a site the innermost `try` receives.
+    fn withheld_at_a_received_site(w: &mut Walker<'_>) -> Vec<WithheldLevel> {
         let withheld = w.exits.raising(|_| true).withheld;
         w.withheld_unwind_decs(withheld, sp())
+    }
+
+    /// The locals each level releases, innermost `try` first.
+    fn released_per_level(levels: &[WithheldLevel]) -> Vec<Vec<LocalId>> {
+        levels
+            .iter()
+            .map(|level| released_locals(&level.stmts))
+            .collect()
     }
 
     fn released_locals(stmts: &[HirStmt]) -> Vec<LocalId> {
@@ -654,7 +662,11 @@ mod tests {
         let mut fx = Fixture::new();
         let mut w = scopes_under_two_nested_tries(&mut fx);
         let withheld = withheld_at_a_received_site(&mut w);
-        assert_eq!(released_locals(&withheld), vec![LocalId::new(0)]);
+        assert_eq!(
+            released_per_level(&withheld),
+            vec![vec![LocalId::new(1)], vec![LocalId::new(0)]],
+            "the local between the two `try`s is owed when the inner one is left"
+        );
     }
 
     /// A site no `try` receives has floor `0`: its own list already releases
@@ -732,7 +744,10 @@ mod tests {
         w.stamp_throwing_calls(&heap_alloc_expr(8), sp());
         let call = &fx.unwind_stamps[&HirNodeId::new(7)];
         let alloc = &fx.unwind_stamps[&HirNodeId::new(8)];
-        assert_eq!(released_locals(&call.withheld), vec![LocalId::new(0)]);
+        assert_eq!(
+            released_per_level(&call.withheld),
+            vec![vec![LocalId::new(1)], vec![LocalId::new(0)]]
+        );
         assert!(alloc.withheld.is_empty());
     }
 

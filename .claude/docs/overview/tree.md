@@ -387,7 +387,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     5492  (31 fichiers)
+  expr/                                     5504  (31 fichiers)
     access_bytes.rs                          132
     allocation.rs                            112
     arg_mem.rs                               155
@@ -405,7 +405,7 @@ src/
     realloc.rs                                73
     roundtrip.rs                              68
     signedness.rs                            210
-    unwind_edge.rs                           220
+    unwind_edge.rs                           232
     value_children.rs                        193
     vector_op.rs                             314
     vector_shape.rs                          310
@@ -506,7 +506,7 @@ src/
       function_export.rs                     162
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     2084  (13 fichiers)
+  stmt/                                     2085  (13 fichiers)
     block.rs                                 115
     bounds_precheck.rs                       127
     element_cleanup.rs                       355
@@ -516,9 +516,9 @@ src/
     scope_state.rs                            53
     select_diamond.rs                        201
     trip_count.rs                             39
-    payloads/                                591  (4 fichiers)
+    payloads/                                592  (4 fichiers)
       arrays.rs                              142
-      control.rs                             270
+      control.rs                             271
       loops.rs                               165
       mod.rs                                  14
   tables/                                   1236  (8 fichiers)
@@ -650,18 +650,18 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                 888  [test]
     transfers.rs                             310
-  ownership/                                1745  (15 fichiers)
+  ownership/                                1774  (15 fichiers)
     backing.rs                               302
     close.rs                                  89
     mod.rs                                    45
     resource.rs                              247
     sharing.rs                               244
-    exits/                                   466  (5 fichiers)
+    exits/                                   495  (5 fichiers)
       fault.rs                                96
       frames.rs                              201
-      leave.rs                               130
+      leave.rs                               159
       mod.rs                                  39
-      tests.rs                               386  [test]
+      tests.rs                               407  [test]
     ledger/                                  352  (5 fichiers)
       mod.rs                                 136
       read.rs                                 99

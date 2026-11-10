@@ -6,7 +6,10 @@
 //! that, and every pop goes through a typed door that names the stack it
 //! underflowed.
 
+use std::collections::VecDeque;
 use std::num::NonZeroU32;
+
+use axle_hir::{HirStmt, WithheldLevel};
 
 use axle_codegen_kernel::ir::{Addr, Block, Int, Pointer};
 
@@ -107,19 +110,28 @@ impl ExitReleaseId {
 }
 
 /// One raising site's cleanups for the scopes below the `try` that receives its
-/// exception, kept until the exception either is handled or leaves the frame.
+/// exception, kept until the exception is handled or has left the frame.
 ///
-/// Registered when the site routes into a `try` scope and replayed — after every
-/// `finally` the exception crosses — by the rethrow tail that has no scope left
-/// to hand the exception to.
+/// Registered when the site routes into a `try` scope. Each rethrow tail the
+/// exception reaches takes the level of the `try` it is leaving
+/// ([`Self::leave_try`]) and replays it after that `try`'s `finally`; what is
+/// left travels with the exception to the enclosing scope.
 #[derive(Clone)]
 pub(crate) struct ExitRelease {
     /// The selector value that names this site.
     pub(crate) id: ExitReleaseId,
-    /// The statements the site owes, in the order they run. Cloned out of the HIR
-    /// because `EmitState` holds only `'ctx` data and cannot borrow a `'hir`
-    /// statement.
-    pub(crate) cleanups: Vec<axle_hir::HirStmt>,
+    /// What the site owes at each `try` its exception has still to leave, the
+    /// innermost first. Cloned out of the HIR because `EmitState` holds only
+    /// `'ctx` data and cannot borrow a `'hir` statement.
+    levels: VecDeque<Vec<HirStmt>>,
+}
+
+impl ExitRelease {
+    /// What the site owes at the `try` now being left, taken off the levels
+    /// still to come. Nothing once every level has been taken.
+    pub(crate) fn leave_try(&mut self) -> Vec<HirStmt> {
+        self.levels.pop_front().unwrap_or_default()
+    }
 }
 
 /// Per-function scope stacks, reset by `ProgramCodegen::reset_per_function_state`.
@@ -194,21 +206,29 @@ impl<'ctx> ScopeStacks<'ctx> {
         !self.try_catch_stack.is_empty()
     }
 
-    /// Register `cleanups` as what the site routing into the innermost `try`
-    /// scope owes if its exception leaves the frame; `None` when it owes nothing.
+    /// Register `withheld` as what the site routing into the innermost `try`
+    /// scope owes as its exception leaves each open `try`; `None` when it owes
+    /// nothing.
+    ///
+    /// The levels are sema's, one per `try` it saw around the site. They are
+    /// replayed against the scopes open here, so a count that differs is
+    /// refused rather than replayed one scope off.
     pub(in crate::hir_codegen) fn register_exit_release(
         &mut self,
-        cleanups: &[axle_hir::HirStmt],
+        withheld: &[WithheldLevel],
     ) -> Result<Option<ExitReleaseId>, CodegenError> {
-        if cleanups.is_empty() {
+        if withheld.iter().all(|level| level.stmts.is_empty()) {
             return Ok(None);
+        }
+        if withheld.len() != self.exit_releases.len() {
+            return Err(internal_err(msg::EXIT_RELEASE_LEVELS_OUT_OF_STEP));
         }
         let id = ExitReleaseId::after(self.last_exit_release)
             .ok_or_else(|| internal_err(msg::EXIT_RELEASE_IDS_EXHAUSTED))?;
         let releases = self.innermost_exit_releases()?;
         releases.push(ExitRelease {
             id,
-            cleanups: cleanups.to_vec(),
+            levels: withheld.iter().map(|level| level.stmts.clone()).collect(),
         });
         self.last_exit_release = Some(id);
         Ok(Some(id))
@@ -341,7 +361,7 @@ mod tests {
     use std::num::NonZeroU32;
 
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+    use axle_hir::{HirBlock, HirStmt, HirStmtKind, WithheldLevel};
 
     use super::{internal_err, msg, ExitReleaseId, ScopeStacks};
 
@@ -383,8 +403,16 @@ mod tests {
         }
     }
 
-    fn cleanup() -> Vec<HirStmt> {
-        vec![HirStmt::new(HirStmtKind::Break, Span::dummy())]
+    /// What a site under one `try` owes when its exception leaves it.
+    fn cleanup() -> Vec<WithheldLevel> {
+        vec![WithheldLevel {
+            stmts: vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+        }]
+    }
+
+    /// What a site under two `try`s owes: one cleanup as it leaves each.
+    fn cleanup_under_two_tries() -> Vec<WithheldLevel> {
+        [cleanup(), cleanup()].concat()
     }
 
     /// With no `try` open there is no frame to register into: the stacks being
@@ -435,7 +463,10 @@ mod tests {
         let mut stacks = ScopeStacks::default();
         stacks.exit_releases.push(Vec::new());
         stacks.exit_releases.push(Vec::new());
-        let id = stacks.register_exit_release(&cleanup()).ok().flatten();
+        let id = stacks
+            .register_exit_release(&cleanup_under_two_tries())
+            .ok()
+            .flatten();
         let innermost = stacks.innermost_exit_releases().expect("a frame is open");
         assert_eq!(innermost.len(), 1);
         assert_eq!(Some(innermost[0].id), id);
@@ -447,6 +478,39 @@ mod tests {
                 .is_empty(),
             "the enclosing frame registered nothing"
         );
+    }
+
+    /// A site whose levels do not match the `try` scopes open around it is
+    /// refused: replayed one scope off, a level would release a local a handler
+    /// still reads.
+    #[test]
+    fn test_register_exit_release_with_levels_out_of_step_is_reported() {
+        let mut stacks = ScopeStacks::default();
+        stacks.exit_releases.push(Vec::new());
+        let err = stacks
+            .register_exit_release(&cleanup_under_two_tries())
+            .expect_err("two levels under one open `try`");
+        assert_eq!(
+            err.to_string(),
+            internal_err(msg::EXIT_RELEASE_LEVELS_OUT_OF_STEP).to_string()
+        );
+    }
+
+    /// Each `try` the exception leaves takes its own level, the innermost
+    /// first, and nothing is left once every level has been taken.
+    #[test]
+    fn test_leave_try_takes_one_level_per_try_left() {
+        let mut stacks = ScopeStacks::default();
+        stacks.exit_releases.push(Vec::new());
+        stacks.exit_releases.push(Vec::new());
+        stacks
+            .register_exit_release(&cleanup_under_two_tries())
+            .expect("the levels match the open scopes");
+        let mut releases = stacks.exit_releases.pop().expect("the inner frame");
+        let release = releases.first_mut().expect("one site registered");
+        assert_eq!(release.leave_try().len(), 1, "the inner `try`'s level");
+        assert_eq!(release.leave_try().len(), 1, "the outer `try`'s level");
+        assert!(release.leave_try().is_empty(), "nothing is owed past them");
     }
 
     /// Ids run out before they wrap onto `0`: the exhaustion is reported rather

@@ -16,6 +16,7 @@ use axle_common::abi::symbol;
 
 use axle_codegen_kernel::ir::{Int, Pointer};
 
+use super::exit_release::OwedAtTry;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::steps;
 use crate::hir_codegen::ctx::{ExitRelease, PendingException};
@@ -104,12 +105,12 @@ pub(super) fn emit_failure_exit<'ctx>(
 /// `synchronized` enclosing the rethrown try is still pending and would leak.
 ///
 /// `releases` are the exit releases of the sites routed into the `try` being
-/// left: they travel with the exception to the scope that receives it, or are
-/// replayed when it leaves the frame.
+/// left. Each owes one level here, replayed after the `finally` above; the rest
+/// travels with the exception to the scope that receives it.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     exception: PendingException<'ctx>,
-    releases: Vec<ExitRelease>,
+    mut releases: Vec<ExitRelease>,
 ) -> Result<(), CodegenError> {
     let target_scope = cg.state.scopes.innermost_try();
     // A `try` nested in a catch body of `try … finally` leaves a construct whose
@@ -118,10 +119,11 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
     if cg.current_block_is_terminated() {
         return Ok(());
     }
+    // The exception leaves this `try`, so what its site withheld from the
+    // handlers of this `try` is owed here, after the `finally` bodies above.
+    let owed = OwedAtTry::leaving_try(&mut releases);
+    cg.emit_exit_release(exception.exit_release, &owed)?;
     let Some(outer) = target_scope else {
-        // The exception leaves the frame, so what its site withheld is owed
-        // here, after the `finally` bodies above.
-        cg.emit_exit_release(exception.exit_release, &releases)?;
         return emit_unwind_propagation(cg, exception.object, exception.class_id);
     };
     // Cleanups between the outer try and this site leave their scope; those

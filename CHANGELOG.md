@@ -78,6 +78,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A local declared between two nested `try` blocks is released when an exception leaves
+  the inner one.** With `try { let buf = new i32[n]; try { fails(); } finally { … } } …`,
+  an exception crossing the inner `finally` left `buf` allocated on every such path, whether
+  the outer `try` then caught it or it left the function. The buffer is now released once the
+  inner `finally` has run.
 - **Catching a subclass of what a callee declares no longer corrupts the heap.** With
   `fn fails() : void ! Fault` and `try { fails(); } catch e : Sub { … }` (`Sub` derived from
   `Fault`), an object or array the function declared before the `try` was released when the

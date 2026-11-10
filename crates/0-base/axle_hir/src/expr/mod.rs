@@ -76,7 +76,7 @@ pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,
 };
-pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay};
+pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
 pub use vector_op::VectorOp;
 pub use vector_shape::{VectorElem, VectorShape};
 pub use writes::ExprWrite;

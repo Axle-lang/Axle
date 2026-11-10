@@ -580,13 +580,13 @@ catch frame, so an uncaught checked throw there is **E0005**.
   the way out and may read a binding declared before the `try`. The site's
   floor is that `try` body's first scope, so the owned locals declared
   *before* the `try` (scopes `[0..floor)`) are **withheld** on its unwind
-  edge; the list the exit release replays is the part below both that floor
-  and the outermost `try`, so it never overlaps the site's own list. A site no
-  `try` receives has floor `0`, releases every scope itself, and withholds
-  nothing.
-- On the path where no clause accepts the class and the exception leaves the
-  frame, those withheld locals are released by the **exit release** (below), after the
-  `finally`.
+  edge. They are cut into one level per enclosing `try`, innermost first: the
+  scopes opened before that `try` and after the one around it. No level
+  overlaps the site's own list or another level. A site no `try` receives has
+  floor `0`, releases every scope itself, and withholds nothing.
+- On the path where no clause of a `try` accepts the class and the exception
+  leaves it, that `try`'s level is released by the **exit release** (below),
+  after its `finally`.
   `crates/6-tools/axle_cli/tests/integration/unwind_floor_reach.rs` pins it
   with an mmap-tier buffer, so a floor that moved faults inside the `finally`
   rather than quietly reading freed storage, and counts the one release.
@@ -634,19 +634,21 @@ catch frame, so an uncaught checked throw there is **E0005**.
   `finally`, and nothing after the `finally` knows the site.
 
 **The exit release is built** (`exceptions/exit_release.rs`). Its input is sema's
-and lives in `hir_passes::memory::drop_insertion`: the **withheld list**.
+and lives in `hir_passes::memory::drop_insertion`: the **withheld levels**.
 
-- It is the owned locals in the scopes below both the site's floor and the
-  **outermost** `try` of the frame, which only the walker that holds the scope
-  entries can build (`unwind_withheld::withheld_unwind_decs`); codegen
-  re-deriving them would be the fact-derivation the pipeline forbids.
-- Only those locals are listed because only they are defined on every path to
-  the rethrow tail the list is replayed at; a local declared inside the
-  outermost `try`'s body is left to leak.
-- It is stamped on a call site as `UnwindCleanups::withheld` and handed to
+- They are the owned locals in the scopes below the site's floor, one
+  `WithheldLevel` per enclosing `try`, innermost first, which only the walker
+  that holds the scope entries can build
+  (`unwind_withheld::withheld_unwind_decs`); codegen re-deriving them would be
+  the fact-derivation the pipeline forbids.
+- A level is replayed at the rethrow tail of its own `try`. Its locals were
+  declared before that `try`, on the way to the site, so they are defined on
+  the path that reaches that tail; that `try`'s clauses and `finally` are the
+  last code able to read them.
+- They are stamped on a call site as `UnwindCleanups::withheld` and handed to
   codegen as `UnwindReplay::withheld`, beside the `[floor..]` list the site
   replays on its own edge.
-- A `throw` statement carries it as `HirThrowStmt::withheld`
+- A `throw` statement carries them as `HirThrowStmt::withheld`
   (`unwind_withheld::withheld_throw_decs`). Its `[floor..]` releases are
   ordinary statements ahead of the `throw`, so the payload holds the withheld
   half alone, minus every binding the thrown value reads.
@@ -658,26 +660,30 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld list**.
 - Every `try` scope owns an `exit_release_slot` beside its value and class slots,
   and `PendingException` carries the selector, so no route into a scope can leave
   the previous exception's selector behind. A call site or a `throw` that
-  registers a withheld list stores its function-unique `ExitReleaseId`; a site
+  registers withheld levels stores its function-unique `ExitReleaseId`; a site
   with nothing withheld stores `0`.
+- A site's levels must number the `try` scopes open around it. A count that
+  differs is an internal error (`EXIT_RELEASE_LEVELS_OUT_OF_STEP`): replayed one
+  scope off, a level would release a local a handler still reads.
 - The releases registered by the sites routed into a scope are kept in
-  `ScopeStacks`, one list per open `try`. When the rethrow tail hands the
-  exception to an enclosing `try`, its releases and its selector move to that
-  scope with it, after the `finally` bodies of the constructs the rethrow
-  abandons have run.
-- When the rethrow tail finds no enclosing scope, the exception is leaving the
-  frame: after the `finally` bodies it has just run,
-  `ProgramCodegen::emit_exit_release` switches on the selector over the
-  registered sites and replays the matching list, then the propagation continues.
+  `ScopeStacks`, one list per open `try`.
+- Every rethrow tail is a `try` being left. After the `finally` bodies it has
+  just run, each registered site gives up the level of that `try`
+  (`ExitRelease::leave_try`), and `ProgramCodegen::emit_exit_release` switches
+  on the selector over the sites that owe something there and replays the
+  matching level.
+- Then the exception goes on: to the enclosing `try`, with its selector and
+  what its sites still owe, or out of the frame when no scope is left.
 - The case blocks of that switch are named by the site's selector
   (`labels::ll_try_exit_release_site(selector)`), not by list position, so the
   IR reads the same whichever scope adopted the list.
 
 **When the release is owed.**
 
-- Only on the path where the exception **leaves the frame**. A rethrow that
-  routes into an enclosing `try` must not run it, because that handler reads
-  below the outer floor and the withheld locals are still live.
+- A level is owed only on the path where the exception **leaves that `try`**.
+  A rethrow that routes into an enclosing `try` replays the inner level and
+  keeps the outer ones: the enclosing handler reads below the outer floor, and
+  those locals are still live.
 - A call and a `throw` statement carry the list. Any other raising node (an
   allocation, an `await`) registers nothing, so its exception past a `finally`
   still leaves what the `try` was entered with unreleased.

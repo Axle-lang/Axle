@@ -327,9 +327,11 @@ impl CallSites<'_> {
             let mut block = HirBlock::new(mem::take(&mut cleanups.stmts), span);
             self.rewrite_block(&mut block);
             cleanups.stmts = block.stmts;
-            let mut withheld = HirBlock::new(mem::take(&mut cleanups.withheld), span);
-            self.rewrite_block(&mut withheld);
-            cleanups.withheld = withheld.stmts;
+            for level in &mut cleanups.withheld {
+                let mut withheld = HirBlock::new(mem::take(&mut level.stmts), span);
+                self.rewrite_block(&mut withheld);
+                level.stmts = withheld.stmts;
+            }
             return;
         }
         if let Some(cleanups) = unwind::node_unwind_cleanups_mut_keeping_set(expr) {
@@ -1335,7 +1337,10 @@ fn main() : i32 {
                     let withheld = c.effect.unwind_replay().withheld;
                     if !withheld.is_empty() {
                         self.visited += 1;
-                        if names_async(withheld, e.span, self.async_ids) {
+                        let levels_name_async = withheld
+                            .iter()
+                            .any(|level| names_async(&level.stmts, e.span, self.async_ids));
+                        if levels_name_async {
                             self.found = true;
                         }
                     }
