@@ -31,6 +31,7 @@ pub enum Origin {
 }
 
 /// The answer to a request to release a backing.
+#[must_use = "only `Granted` files a release: a producer that drops the answer emits one the ledger refused"]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Claim {
     /// Filed: the requesting name is the one release this backing will get.

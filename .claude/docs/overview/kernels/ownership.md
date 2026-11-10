@@ -209,9 +209,8 @@ deallocator. Dropping the plan with the filing is what forced the consumer to
 keep a second table beside the ledger — two tables written at one site, which is
 the drift this structure exists to remove.
 
-**A verdict nobody reads is the mechanism switched off.** `Displaced` and
-`Repointed` are `#[must_use]`. `Claim` carries no such attribute, so the
-compiler does not stop a producer that drops a claim answer. The ledger *answers* rather than silently
+**A verdict nobody reads is the mechanism switched off.** `Claim`, `Displaced`
+and `Repointed` are `#[must_use]`. The ledger *answers* rather than silently
 obeying, so a producer that files a release and drops the answer would emit it
 whatever the ledger decided. Dropping a `Displaced` leaves a revoked releaser on
 the emission stack, and that frees a buffer twice when a hand-written `drop` has
@@ -394,7 +393,6 @@ ceiling runs between them: both cannot be granted.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Storage released elsewhere but never filed (a `rebind` abandoning a value, a call's returned value, an `own` parameter a body returns) | Still listed by `unaccounted()`. Each shape must file its own `withhold` or claim. | The producer for each shape in `hir_passes::memory::drop_insertion`. |
-| Dropping a `Claim` answer | Not stopped by the compiler: `Claim` is not `#[must_use]`, unlike `Displaced` and `Repointed`. | The attribute on `Claim` in `crates/2-sema/axle_sema_kernel/src/ownership/ledger/report.rs`, once every caller reads the verdict. |
 | Entries between two handlers on a leaving exception | In neither list of a `Raise`: released only when the body is left another way. | A per-handler withheld list on `Raise`, replayed at each handler's own rethrow point. |
 | `unaccounted()` as an assertion | Not enforced. A non-empty answer is a trace, not a diagnostic. | A check in `drop_insertion::driver::run`, once the set above is empty. |
 

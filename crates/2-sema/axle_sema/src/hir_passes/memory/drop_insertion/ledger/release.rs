@@ -171,9 +171,9 @@ impl Walker<'_> {
         local: LocalId,
         init: Option<&HirExpr>,
         plan: ReleasePlan,
-    ) -> Claim {
+    ) {
         let scope = self.current_scope();
-        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived)
+        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived);
     }
 
     /// [`Self::file_release`] for a binding **this body acquired by moving the
@@ -183,13 +183,9 @@ impl Walker<'_> {
     ///
     /// The origin is still stated in this module and nowhere else; this is the
     /// second way in through the same door, not a second door.
-    pub(in super::super) fn file_release_acquired(
-        &mut self,
-        local: LocalId,
-        plan: ReleasePlan,
-    ) -> Claim {
+    pub(in super::super) fn file_release_acquired(&mut self, local: LocalId, plan: ReleasePlan) {
         let scope = self.current_scope();
-        self.file_release_with(local, None, plan, scope, ReleaseOrigin::Acquired)
+        self.file_release_with(local, None, plan, scope, ReleaseOrigin::Acquired);
     }
 
     /// [`Self::file_release`] registered in the block `scope` names, for a
@@ -201,12 +197,15 @@ impl Walker<'_> {
         init: Option<&HirExpr>,
         plan: ReleasePlan,
         scope: ScopeSerial,
-    ) -> Claim {
-        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived)
+    ) {
+        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived);
     }
 
     /// The one filing: join the backing, state the origin it lacks, claim, and
     /// register the cleanup the claim earns.
+    ///
+    /// The verdict stops here: this is the reader the ledger's answer is for,
+    /// and a caller handed it back could only decide a second time.
     fn file_release_with(
         &mut self,
         local: LocalId,
@@ -214,7 +213,7 @@ impl Walker<'_> {
         plan: ReleasePlan,
         scope: ScopeSerial,
         origin: ReleaseOrigin,
-    ) -> Claim {
+    ) {
         self.join_backing(local, init);
         // Asked of the **backing**, not of whether the join happened: a name
         // joining a backing somebody already originated inherits that origin,
@@ -234,11 +233,10 @@ impl Walker<'_> {
                 self.releases.originate(Backed::Local(local), stated);
             }
         }
-        let claim = self.releases.claim(Backed::Local(local), plan);
+        let claim: Claim = self.releases.claim(Backed::Local(local), plan);
         if claim.is_granted() {
             self.register_cleanup_in(local, scope);
         }
-        claim
     }
 
     /// Collapse `local` onto whatever storage its initialiser already reaches,
