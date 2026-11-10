@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0283
+// The same write on a struct parameter would land in a private copy, a result
+// that reads as success and changes nothing for the caller.
+struct Point {
+    pub x : i32;
+}
+
+fn shift(p : Point) : void {
+    p.x = p.x + 1;   // E0283 — declare `mut p` to write the caller's value
+}
+
+fn main() : i32 {
+    let mut p = Point { x: 1 };
+    shift(p);
+    return 0;
+}

@@ -28,6 +28,18 @@ impl SemanticError {
     );
 
     def_error!(
+        param_readonly_write(name: &str, in_function: &str) = E0283,
+        "Cannot write through the read-only parameter `{name}` in `{in_function}`",
+        hint = "Declare it `mut {name}` to write through it; an ordinary parameter is a read-only borrow."
+    );
+
+    def_error!(
+        param_readonly_call(name: &str, method: &str, in_function: &str) = E0283,
+        "Cannot call the mutating method `{method}` on the read-only parameter `{name}` in `{in_function}`",
+        hint = "Declare it `mut {name}`; an ordinary parameter is a read-only borrow."
+    );
+
+    def_error!(
         use_after_consume(name: &str) = E0501,
         "Use of '{name}' after it was consumed by an `own` argument earlier on this path",
         hint = "Move the read above the consuming call, or clone the value before passing it."

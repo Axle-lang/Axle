@@ -120,7 +120,6 @@ argument passed to a `ByAddress` parameter is an address taken and a write:
 | tail-call and caller-local caches | the pointer-typed argument is not a by-value scalar, so the call is neither `tail` nor assumed to preserve caller locals |
 | self-recursive tail rewrite | a by-address parameter is not shadowable: the shadow would hold a copy |
 | `E0281` | a `mut` parameter lent on to another by-address parameter counts as mutated |
-| `E0283` | the rule that refuses a write through a read-only `self` extends to every ordinary parameter; not part of this mechanism |
 
 ## Sharing
 

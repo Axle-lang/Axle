@@ -24,10 +24,11 @@ The codes group by the mistake a user makes:
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0281 | A `mut` parameter is never mutated | `` `mut` parameter '{name}' is never mutated; drop the `mut` qualifier `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
-| E0283 | A method declared with a read-only `self` writes through it, or calls a `mut self` / `own self` method on it | `Cannot mutate through a read-only `self` receiver in `{in_method}`` (write) and a call-form factory (`receiver_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle` |
+| E0283 | A read-only `self` receiver or struct parameter is written through, or a `mut self` / `own self` method is called on it | `Cannot mutate through a read-only `self` receiver in `{in_method}`` and `Cannot write through the read-only parameter `{name}` in `{in_function}`` (write), with call-form factories (`receiver_readonly_call`, `param_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle`, `compile_fail/functions/param_readonly_struct_field_write.axle` |
 
-**E0283 fix:** declare the method `mut self` to write the receiver. Constructors
-and destructors carry an implicitly mutable receiver and are exempt.
+**E0283 fix:** declare the method `mut self`, or the parameter `mut p`, to write
+through it. Constructors and destructors carry an implicitly mutable receiver
+and are exempt.
 
 ```axle
 class Counter {

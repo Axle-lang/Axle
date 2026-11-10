@@ -23,7 +23,7 @@ distinct, so it is a type (see the last section).
 
 | Form | Semantics | Compile-time enforcement |
 |---|---|---|
-| `x : T` (no keyword) | Borrow, read-only by contract. The caller keeps ownership. | **Not enforced for an ordinary parameter**: a write through it compiles, to the caller's object for a class and to a private copy for a struct. The receiver is enforced (**E0283**, below). |
+| `x : T` (no keyword) | Borrow, read-only by contract. The caller keeps ownership. | For a **struct** parameter, a field write through it or a call to a `mut self` / `own self` method on it is **E0283** (the write would land in a private copy); the receiver follows the same rule (below). For a class or an array the write reaches the caller's object and is not checked. Reassigning the parameter as a whole is not a write through it. |
 | `mut x : T` | Borrow with mutation. The caller keeps ownership. | **E0281**: a `mut` parameter never mutated in the body, a hand-over to another by-address parameter counting as a mutation (`hir_checks/ownership/mutate.rs`). |
 | `own x : T` | Move or consume. The callee takes ownership. | **E0501** to **E0506**: branch-aware use-after-move and double move, from the ownership-flow walker (`hir_checks/ownership/flow/`). |
 
@@ -146,7 +146,6 @@ not blessed".
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Read-only enforcement of an ordinary parameter | Not enforced: `fn w(k : K) { k.n = 1; }` compiles and writes the caller's object, and `fn w(p : P) { p.x = 1; }` on a struct compiles and writes a private copy. Only the `self` receiver is checked (E0283). | `hir_checks/ownership/receiver_mut.rs`, extended past the receiver |
 | `mut` on an enum or a scalar parameter | Accepted and meaningless: the value is a word, copied, so the caller's value does not change and nothing says so | a refusal in `hir_checks/ownership/mutate.rs`, or the `mut` removed from the signature |
 | Closure over an `own` parameter returned from the callee | The escape path is not traced here. | Escape analysis in `hir_passes/memory/escape/`. |
 | `Borrowed` as a read-only proof | Not one. The keyword says who keeps ownership, and the LLVM `readonly` bit is decided from the body by `param_ref_attrs`, not from the keyword. | The `param_ref_attrs` walk in `hir_analyses/abi/`. |

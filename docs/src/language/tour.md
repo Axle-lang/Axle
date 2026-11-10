@@ -987,7 +987,9 @@ don't change the runtime representation, only the contract. A `struct` is lent b
 address under `mut` (the callee writes the caller's value) and passed by value under
 any other prefix; a scalar or an enum is always passed by value, so `mut` on one
 changes nothing the caller can see. The read-only contract of a plain parameter is
-enforced for `self` (**E0283**) and not yet for an ordinary parameter.
+enforced (**E0283**) for `self` and for a struct parameter, whose write would land
+in a private copy: declare it `mut p` to write the caller's value. A class or an
+array parameter is an address and its writes reach the caller.
 `Shared<T>` is a real type wrapper (refcounted, 16-byte header) — written in the
 type position, not as a prefix.
 

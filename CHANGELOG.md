@@ -24,6 +24,13 @@ under **Breaking**.
   must test the divisor itself (`if (d == 0.0) { ... }`) before dividing. Under
   `@float(fast)` a division whose result is `±Inf` or `NaN` is undefined.
 
+- **A write through a struct parameter is refused (E0283).** `fn shift(p : Point) { p.x = 1; }`
+  and `p.bump()` with `bump(mut self)` used to compile and write a private copy, so the caller
+  saw nothing. They are now `E0283`, as they already were for `self`. Migration: declare the
+  parameter `mut` (`fn shift(mut p : Point)`) to write the caller's value. A class or an array
+  parameter is an address and its writes still reach the caller; reassigning a parameter as a
+  whole (`n = n + 1`) is unchanged.
+
 ### Added
 
 - **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,

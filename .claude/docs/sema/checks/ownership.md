@@ -53,26 +53,32 @@ the parameter on to a callee taking it `mut` (`x.inc()` with `mut self`,
 to a method that does not take `mut self` does not. If the write counter is 0,
 warn.
 
-## E0283 — read-only `self` receiver mutated
+## E0283 — read-only parameter written
 
-`receiver_mut.rs` fires only for a method whose receiver is declared bare
-`self` (`OwnershipKind::Borrowed`, keyed on `naming::SELF_PARAM_NAME`) — not
-`mut self` / `own self`. Such a receiver borrows the object read-only, so the
-body may read `self.field` but may not, *through the receiver*:
+`receiver_mut.rs` runs once per `self` receiver and per **struct** parameter
+declared without `mut` / `own` (`OwnershipKind::Borrowed`). Such a parameter
+borrows the value read-only, so the body may read it but may not, *through the
+parameter*:
 
-- **write a field** — `self.field = v` (`receiver_readonly_write`), nor
-- **call a `mut self` / `own self` method** on the receiver
-  (`receiver_readonly_call`) — that would mutate it transitively. The callee
+- **write a field or an element** — `self.field = v` (`receiver_readonly_write`),
+  `p.field = v` (`param_readonly_write`), nor
+- **call a `mut self` / `own self` method** on it
+  (`receiver_readonly_call`, `param_readonly_call`) — that would mutate it transitively. The callee
   is found for every call shape: a free or struct function (`Function`), a
   class method (`Method`, resolved through the class's method table) and a call
   through a trait, whose receiver is the one the contract declares
   (`TraitMethod`). Held by
-  `compile_fail/oop/self_readonly_calls_mut_method.axle`.
+  `compile_fail/oop/self_readonly_calls_mut_method.axle` and
+  `compile_fail/functions/param_readonly_struct_*.axle`.
 
-Both spellings key on the same E0283. Constructors and destructors carry an
+All four factories key on the same E0283. An ordinary parameter is checked only
+when it is a struct, the one whose write is lost (passed by value, the write
+lands in a copy); a class or an array parameter is an address and the write
+reaches the caller. Reassigning a parameter as a whole (`n = n + 1`) is not a
+write through it. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
-`hir_builder::function::builder`) and are never checked. The rule covers the
-receiver only (see the Limits section below).
+`hir_builder::function::builder`) and are never checked. An argument lent to a callee's `mut` parameter
+is not yet read as a write (see the Limits section below).
 Rejecting here keeps a `mut self` promise honest: a method that mutates must
 declare it, so a caller passing a shared receiver knows what can change.
 
@@ -326,9 +332,9 @@ object whose own `drop()` the base does not know is not seen.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| E0283 on an ordinary `borrowed` parameter | not enforced; the read-only rule is scoped to the bare `self` receiver | `hir_checks/ownership/receiver_mut.rs`, extended to other borrowed parameters |
 | Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
 
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
 the carried-body model itself is in
 [`../lowering/stdlib-generic-monomorphisation.md`](../lowering/stdlib-generic-monomorphisation.md).
+| An argument lent to a callee's `mut` parameter, from a read-only parameter | not read as a write: `fn f(p : P) { g(p); }` with `fn g(mut p : P)` compiles | `hir_checks/ownership/receiver_mut.rs`, one more arm on `Call` |

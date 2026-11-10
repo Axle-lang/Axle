@@ -16,7 +16,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§474` | `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place | 🟡 | sema · paramètres / ABI |
-| `§525` | Écrire dans un paramètre non `mut` compile | 🟡 | sema · hir_checks/ownership |
+| `§525` | Un paramètre non `mut` prêté à un paramètre `mut` n'est pas lu comme une écriture, et une classe ou un tableau en lecture seule s'écrivent | 🟡 | sema · hir_checks/ownership |
 | `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
@@ -116,25 +116,28 @@ Un paramètre reste réassignable dans son corps sans `mut` (`lower_param`).
 
 **Sévérité** : 🟢 (une promesse trompeuse, aucune miscompilation).
 
-### §525 — Écrire dans un paramètre non `mut` compile
+### §525 — Un paramètre non `mut` prêté à un paramètre `mut` n'est pas lu comme une écriture, et une classe ou un tableau en lecture seule s'écrivent 🟡
 
 ```axle
-fn w_struct(p : P) : void { p.x = 99; }   // écrit une copie
+fn g(mut p : P) : void { p.x = 99; }
+fn f(p : P) : void { g(p); }     // écrit chez l'appelant de f, sans `mut` dans la signature de f
 fn w_class(c : C) : void { c.n = 99; }    // écrit chez l'appelant
 ```
 
-Le contrat « lecture seule » d'un paramètre ordinaire n'est contrôlé que pour `self` (E0283).
-Le même geste fait deux choses selon le type, sans alerte. `keywords.md` et `aggregates.md` le
-disent « pas encore appliqué ».
+L'écriture directe et l'appel `mut self` sur un paramètre **struct** sont refusés (E0283,
+`hir_checks/ownership/receiver_mut.rs`) : c'est là que l'écriture se perdait dans une copie. Restent
+deux trous du même contrat : passer ce paramètre à un callee qui le déclare `mut` (écriture
+transitive), et l'écriture dans un paramètre de classe ou de tableau, qui atteint l'appelant sans
+que la signature le dise.
 
-**Ce qui bloque** : étendre `hir_checks/ownership/receiver_mut.rs` à tout paramètre `Borrowed`
-(écriture directe, appel `mut self`, argument prêté en `mut`), et migrer ce que le corpus écrit
-dans un paramètre non déclaré `mut`.
+**Ce qui bloque** : le premier demande un bras de plus sur `Call` qui lit l'ownership de chaque
+paramètre du callee (`callee_receiver` ne donne que le récepteur). Le second est un choix de
+contrat (la règle large a été essayée : 234 sites du corpus et de la stdlib à migrer, y compris
+des tampons de sortie `i8[]` et `i32[]`), pas une difficulté technique.
 
-**Garde** : un `compile_fail` par forme (champ, élément, appel `mut self`), plus le balayage du
-corpus.
+**Garde** : un `compile_fail` par forme, plus le balayage du corpus.
 
-**Sévérité** : 🟡 (un contrat annoncé et non appliqué).
+**Sévérité** : 🟡 (un contrat annoncé et contourné).
 
 ### §526 — Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct
 

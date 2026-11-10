@@ -85,7 +85,7 @@ and keeps no variant.
 | `E0041` | `super(...)` where no class up the base chain declares a constructor — only a constructor written on a class is reachable, the compiler synthesises none | live | `error/msg/flow.rs` |
 | `E0281` | mut<T> parameter declared but never mutated | live | `error/msg/ownership.rs` |
 | `E0282` | Refcount operation on non-refcounted type | reserved | `error/code.rs` header |
-| `E0283` | A read-only `self` receiver is mutated: a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` (not `mut self`). Raised by… | live | `error/msg/ownership.rs` |
+| `E0283` | A read-only `self` receiver or struct parameter is mutated: a field write, or a call to a `mut self` / `own self` method, through one declared without `mut`. Raised by… | live | `error/msg/ownership.rs` |
 | `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the compiling machine whichever `--target` is given). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
 | `E0294` | Index proven negative. | live | `error/msg/bounds.rs` |
