@@ -187,8 +187,8 @@ A slot is a position in the collection's own storage: an index for the list, a t
 
 - The loop is memory-safe when its body adds or removes elements: every step re-searches.
 - Which elements it visits afterwards is unspecified.
-- Removing or overwriting the element the binding names releases its storage, so the binding must not be read after that call. For `string` and `Shared<T>` elements, that is a use after free.
-- `for_of_mutates_collection.axle` holds the safe discipline (take what you need from the element, then mutate). The compiler does not yet refuse the unsafe read.
+- Removing or overwriting the element the binding names releases its storage, so the binding is dead after any call that may write the container (`remove`, `set`, `clear`, …): reading it is E0501, as a binding handed to an `own` parameter is. Only a container held in a plain local or parameter is tracked; one reached through a field is left to the runtime.
+- `for_of_mutates_collection.axle` holds the discipline the rule asks for (take what you need from the element, then mutate); `compile_fail/ownership/container_removed_while_iterated.axle` holds the refused read.
 
 ### Why two calls and not an iterator object
 

@@ -46,6 +46,13 @@ impl SemanticError {
     );
 
     def_error!(
+        element_view_released(name: &str) = E0501,
+        "`{name}` names an element of the container, and an earlier call on this path may have released it",
+        hint = "Read what you need from `{name}` before the call that modifies the container, \
+                or keep a copy of it."
+    );
+
+    def_error!(
         payload_moved_out(name: &str) = E0501,
         "Use of '{name}' after a `match` binder moved its payload out earlier on this path",
         hint = "Match the value once. A later match binds the cleared payload slot, \

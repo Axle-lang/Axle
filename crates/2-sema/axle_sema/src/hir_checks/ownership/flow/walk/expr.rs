@@ -50,6 +50,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, a, state);
             }
             apply_call_consume(t, c, expr.span, state);
+            t.release_element_views(c, expr.span, state);
             // An object passed whole (a receiver is the first argument) may be
             // refilled by the callee, so what was released by hand inside it is
             // no longer known to be gone. The side that errs is a missed

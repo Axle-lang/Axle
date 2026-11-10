@@ -22,10 +22,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirParameter, HirProgram, HirStmt};
+use axle_hir::{naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::binders::ScrutineeOwnedBinders;
+use super::element_views::plain_binding;
+use super::element_views::ElementViews;
 use super::explicit_drops::ExplicitDrops;
 use super::field_aliases::FieldAliases;
 use super::state::{BindingKey, BindingState, State};
@@ -71,6 +73,9 @@ pub(super) struct Tracker<'a> {
     /// Where each binding the function drops by hand is first dropped, which
     /// is the span a partial drop is reported at.
     pub(super) explicit_drops: ExplicitDrops,
+    /// The loop variables that view an element a container owns: a call that
+    /// may write the container releases them.
+    pub(super) element_views: ElementViews,
     /// Bindings already reported as partially dropped, so one binding is one
     /// diagnostic however many exits it reaches.
     pub(super) reported_partial_drops: HashSet<BindingKey>,
@@ -172,6 +177,28 @@ impl<'a> Tracker<'a> {
                 .collect(),
         );
         state.forget_local_keys(locals);
+    }
+
+    /// A call that may write a container releases the elements its loop
+    /// variables view: from here on each such variable is dead, as one handed
+    /// to an `own` parameter is.
+    pub(super) fn release_element_views(&self, call: &HirCallExpr, at: Span, state: &mut State) {
+        let Some(container) = call.args.first().and_then(plain_binding) else {
+            return;
+        };
+        let callee = self.program.callee_receiver(&call.target);
+        if !callee.is_some_and(|callee| CalleeReceiver::may_write(&callee)) {
+            return;
+        }
+        for &view in self.element_views.views_of(container) {
+            let key = BindingKey::Local(view);
+            if matches!(
+                state.get(key),
+                Some(BindingState::LiveOwned | BindingState::LiveBorrow)
+            ) {
+                state.set(key, BindingState::Consumed { at });
+            }
+        }
     }
 
     /// A binding dropped on some paths only, leaving through an exit: the path

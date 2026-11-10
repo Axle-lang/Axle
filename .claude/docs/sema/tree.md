@@ -348,8 +348,8 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4432  (26 fichiers)
-    code.rs                                  406
+  error/                                    4429  (26 fichiers)
+    code.rs                                  403
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
@@ -1032,7 +1032,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10561  (77 fichiers)
+  hir_checks/                              10576  (77 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1083,28 +1083,28 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              4086  (21 fichiers)
+    ownership/                              4101  (21 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
-      iteration_mutation.rs                  128
-      mod.rs                                  42
+      mod.rs                                  40
       mutate.rs                               78
       projection.rs                           40
       receiver_move.rs                       231
       receiver_mut.rs                        186
-      flow/                                 2850  (13 fichiers)
+      flow/                                 2995  (14 fichiers)
         binders.rs                           215
-        diagnostics.rs                       229
+        diagnostics.rs                       232
+        element_views.rs                     112
         explicit_drops.rs                     56
         field_aliases.rs                     113
         field_chain.rs                        96
-        mod.rs                               130
+        mod.rs                               132
         state.rs                             427
-        tracker.rs                           209
+        tracker.rs                           236
         transfers.rs                         334
-        walk/                               1041  (4 fichiers)
+        walk/                               1042  (4 fichiers)
           branches.rs                        177
-          expr.rs                            385
+          expr.rs                            386
           mod.rs                             125
           stmt.rs                            354
     traits/                                  876  (7 fichiers)

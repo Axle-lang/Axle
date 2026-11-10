@@ -300,7 +300,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | [`bugs.md`](bugs.md) |
 | `§344` | Le récepteur fuit quand le résultat est une projection de lui-même | [`bugs.md`](bugs.md) |
 | `§345` | Les arêtes de supertrait génériques n'ont pas d'arguments de type, et un slot de contrat nommant une classe générique n'est pas lié | [`bugs.md`](bugs.md) |
-| `§346` | Lire la liaison d'un `for … of` après `set.remove(k)` est un use-after-free que le compilateur ne refuse pas | [`bugs.md`](bugs.md) |
 | `§347` | `elementAt(slot)` est public et non validé sur `ArrayList`, `HashSet` et `HashMap` | [`bugs.md`](bugs.md) |
 | `§351` | Une occurrence imbriquée d'une instance générique est réécrite en nom puis relue dans la table de noms de la crate : l'aller-retour par une chaîne est la fragilité | [`bugs.md`](bugs.md) |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | [`bugs.md`](bugs.md) |

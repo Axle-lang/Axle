@@ -30,7 +30,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§342` | Un local déclaré avant un `try` quand le site est un `throw`, ou dans le `try` extérieur, fuit au-delà d'un `finally` | 🟢 | sema · drop_insertion |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
-| `§346` | Liaison de `for … of` lue après `set.remove(k)` : use-after-free non refusé | 🟡 | sema · stdlib |
 | `§347` | `elementAt(slot)` public et non validé sur les collections | 🟡 | stdlib · collections |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -677,38 +676,6 @@ de supertrait de mauvaise arité.
 
 **Dépendances** : aucune.
 
-### §346 — Lire la liaison d'un `for … of` après `set.remove(k)` est un use-after-free 🟡
-
-`collections.md` documente le piège ; le compilateur ne le refuse pas.
-
-**Où** : `crates/5-stdlib/axle_stdlib/` (collections) ; `crates/2-sema/axle_sema/`.
-
-**Docs** : `.claude/docs/stdlib/collections.md`.
-
-**Repro** :
-
-```axle
-fn main() : i32 {
-    let set : HashSet<string> = new HashSet<string>();
-    set.add("a");
-    for k of set {
-        set.remove(k);
-        print(k);          // k est libérée par remove
-    }
-    return 0;
-}
-```
-
-**Ce qui bloque** : la liaison n'est pas suivie comme un emprunt de l'élément du
-conteneur ; un refus demande ce suivi.
-
-**Garde** : à écrire — un `compile_fail` qui exige le refus, ou à défaut un `compile_pass`
-sous `ALLOC_BALANCED` qui évite la lecture.
-
-**Sévérité** : 🟡 (use-after-free).
-
-**Dépendances** : aucune.
-
 ### §347 — `elementAt(slot)` est public et non validé sur les collections 🟡
 
 `ArrayList.elementAt` contrôle la capacité, pas la longueur ; `HashSet` et `HashMap`
@@ -731,7 +698,7 @@ reste à refuser (ou rendre privée) la lecture non gardée.
 
 **Sévérité** : 🟡 (lecture hors bornes, clé libérée).
 
-**Dépendances** : `§346`.
+**Dépendances** : aucune.
 
 ### §351 — Un nom d'instance est une chaîne que le résolveur doit relire 🟢
 
@@ -1050,7 +1017,6 @@ la confirme ; un chemin cité plus haut a été remis à jour contre l'arbre.*
 | `§342` | ouvert, repro corrigé | Le repro d'origine (`throw new IOException`) ne compile plus (`new` redondant en position de `throw`) et sa forme (local dans l'unique `try`) ne fuit pas. Les deux formes qui fuient sont mesurées ci-dessous. |
 | `§344` | ouvert, non rejoué | La passe n'a pas de notion de résultat-projection (`own_arg_temps.rs` : un champ lu « nomme un stockage que son conteneur possède », test `test_owes_release_refuses_a_field_projection`). Mon essai (`take()` suivi de `drop b`) double-libère parce que `h` libère déjà le tampon : il ne reproduit pas la fuite du receveur. |
 | `§345` | ouvert, repro remplacé | `trait Named<T> : Source<T>` avec `pull(self) : string` pour `Named<i32>` : `✓ Check successful`. Le slot `ArrayList<T>` dans un trait est refusé par E0014 à la déclaration. |
-| `§346` | ouvert | `for (k of set) { set.remove(k); print(k); }` : `✓ Check successful`, avec ou sans parenthèses. `collections.md:212` le dit : « Not refused ». |
 | `§347` | ouvert | `elementAt` reste non gardé (`ArrayList` borné par la capacité, `HashSet` / `HashMap` sans lecture de l'octet de contrôle) ; `elementAtChecked` est la voie validée. |
 | `§351` | ouvert | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:163,205`) ; le test `test_named_instance_unregistered_name_reports_internal_error` existe (`types/tests.rs:92`). |
 | `§354` | ouvert | `trait_default_not_carried` (`error/msg/oop.rs:111`, raisons `carry_reason::*`) ; `trait_default_carry.rs` ; les deux tests cités existent (`src/tests/workspace_traits.rs`). |

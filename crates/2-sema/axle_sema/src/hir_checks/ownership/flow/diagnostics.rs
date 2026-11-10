@@ -45,8 +45,11 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
                     false
                 }
             };
+            let released_view = matches!(key, BindingKey::Local(id) if t.element_views.is_view(id));
             let error = if moved_by_match {
                 SemanticError::payload_moved_out(&name, span)
+            } else if released_view {
+                SemanticError::element_view_released(&name, span)
             } else {
                 SemanticError::use_after_consume(&name, span)
             };

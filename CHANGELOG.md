@@ -40,6 +40,13 @@ under **Breaking**.
   every path, leave the release to the scope end, or declare the local `T | null` and assign `null`
   on the path that releases.
 
+- **Reading the variable of a `for … of` after a call that modifies the collection is refused (E0501).**
+  `for k of set { set.remove(k); print(k); }` compiled and read freed memory. The variable names an
+  element the collection owns, so it is dead after any call that may write the collection (`remove`,
+  `set`, `clear`, …), as a value handed to an `own` parameter is. Modifying the collection in the loop
+  stays allowed: read what you need from the element first. Only a collection held in a local or a
+  parameter is checked.
+
 ### Added
 
 - **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,

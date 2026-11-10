@@ -56,6 +56,7 @@
 
 mod binders;
 mod diagnostics;
+mod element_views;
 mod explicit_drops;
 mod field_aliases;
 mod field_chain;
@@ -106,6 +107,7 @@ pub(super) fn check_function(
         ),
         field_aliases: field_aliases::FieldAliases::collect(&f.body),
         explicit_drops: explicit_drops::ExplicitDrops::collect(&f.body),
+        element_views: element_views::ElementViews::collect(&f.body),
         reported_partial_drops: HashSet::new(),
     };
 
