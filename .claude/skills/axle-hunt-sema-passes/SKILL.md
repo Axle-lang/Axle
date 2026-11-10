@@ -36,7 +36,8 @@ owned-stack), `unzeroed_alloc/`, refcount balance, slot class.
 
 - A rewrite re-materialises a node and an id-keyed map (or `HirNodeId(0)` memo) returns the old answer; `max(locals)+1` minting over a table with holes.
 - **A release path forgets an exit**: early return, throw, `break`/`continue` out of a loop body, a `catch` handler's abrupt exit, a `try` body versus its enclosing frame, an `await` suspension.
-- **A getter result relayed through a local**: the walker keeps alive only the locals it sees in the returned expression, so `let d = h.field(); return d;` frees `h` first while `return h.m()` leaks it. Safe code corrupting memory — alloc-stats stay balanced; only value checks or RSS show it.
+- **An exit that keeps too little or too much alive**: what a `return`, a block tail or a `throw` still reads is one question, answered by `Walker::kept_at_exit` / `read_at_exit` and closed through the kernel's reach relation (a local that points into another keeps it). A new way of pointing into a value (a getter result, a pattern binder, a view) that is not recorded there frees the source first: safe code corrupting memory, with the allocation counts still balanced.
+- **A slice of the scope stack made by hand**: which entries an exit runs is asked of the kernel's exit frames (`leaving_body`, `leaving_loop`, `raising`), which also say what each enclosing `try` withholds. A hand-made range over the frames is how a level gets run twice or never.
 - **Idempotence and order**: a pass run twice, or after a pass it did not expect, double-inserts a release.
 - **A pass disabled** (`-O0` floor, `axle_matrix` `without`) changes diagnostics or behaviour although tiered optional.
 - **A rewrite that hoists across a side effect** (LICM, CSE, gather prefetch) without the purity / alias fact.
@@ -51,7 +52,7 @@ owned-stack), `unzeroed_alloc/`, refcount balance, slot class.
 
 ## Tests and tools
 
-The compile-and-run corpus is the anti-double-free tripwire (`cargo test -p axle_cli --test integration`; sweeps `alloc_balanced`, `opt_floor_equivalence`, `codegen_unit_equivalence` with `-- --ignored`); `axle_own` lists unreleased owning bindings; `--alloc-stats` counts what a site ran; a unit test per exit kind × owned-local kind; the pass tier guards; the real-front-end sample paired with every hand-built-HIR test.
+The compile-and-run corpus is the anti-double-free tripwire (`cargo test -p axle_cli --test integration`; sweeps `alloc_balanced`, `opt_floor_equivalence`, `codegen_unit_equivalence` with `-- --ignored`); the `alloc_balanced` sweep holds **every** run sample to balance, a known leak opting out with `// ALLOC_UNBALANCED: <reason>` under a ceiling that only goes down (grep the marker for the open inventory, by family); `AXLE_OWNERSHIP_AUDIT=1 axle check` prints what each body acquired and never released, and the pass refuses such a body as an internal error; `axle_own` lists unreleased owning bindings; `--alloc-stats` counts what a site ran; a unit test per exit kind × owned-local kind; the pass tier guards; the real-front-end sample paired with every hand-built-HIR test.
 
 ## Reports
 

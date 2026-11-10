@@ -47,6 +47,20 @@ adjusting the last one to compensate.
 - @.claude/docs/errors/codes/ownership-and-bounds.md — the diagnostics these rules emit, and what each one means.
 - @.claude/docs/runtime/modules/native-ir-leaves.md — how runtime memory leaves are folded into user code, which is what makes a refcount hot path measurable.
 
+The tools, cheapest first:
+
+| Question | Tool |
+|---|---|
+| Does this program release what it allocates? | `axle build file.axle -O 0 --alloc-stats -o p.exe`, then run it: allocations against releases |
+| Which body left storage acquired and undecided? | `AXLE_OWNERSHIP_AUDIT=1 axle check file.axle` (the pass refuses such a body as an internal error) |
+| Which binding owns and is never released? | MCP `axle_own` |
+| Which samples are known to leak, and why? | grep `// ALLOC_UNBALANCED:` under `tests/samples/compile_pass/`: one reason per family, each family a ledger entry |
+| Did the fix hold for the whole corpus? | `cargo test -p axle_cli --test integration alloc_balanced -- --ignored`, through `guard` |
+
+A sample that balances after a fix and still carries its marker fails the sweep: the fix removes
+the markers and lowers the ceiling by as many. Load `axle-region-sema-passes` for where the
+release is decided and what the kernel already guarantees.
+
 ## Adding or changing an allocator
 
 - @.claude/docs/memory/runtime/block-cache.md — the thread-local size-classed LIFO recycler that intercepts matching `alloc` / `free` pairs.

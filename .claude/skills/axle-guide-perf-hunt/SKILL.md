@@ -85,6 +85,11 @@ For each: **impact** (High / Medium / Low), **category** (allocation, inlining, 
 
 ## Regions
 
+Load `axle-region-<name>` for what a region owns and its standing performance mission, then the
+layer's map:
 `axle-perf-sema` (missing facts and HIR passes), `axle-perf-codegen` (attributes, metadata, IR shape),
-`axle-perf-runtime` (runtime and stdlib hot paths). Findings that belong to correctness go to
+`axle-perf-runtime` (runtime and stdlib hot paths). When the sweep is split between agents, the
+brief rules of `axle-guide-bug-hunt` apply unchanged: narrow lots, the `findery` protocol with
+its query log, no citation removed unchecked, and every claimed gain reread by the main loop
+against the IR diff. Findings that belong to correctness go to
 `axle-guide-bug-hunt`.

@@ -160,11 +160,14 @@ web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
 .claude/skills/    How Claude Code is taught to work here: routers into
                    `.claude/docs/` that carry no design content — they name
                    the pages that answer a question, say what each holds, and
-                   give the procedure. Four families, by name prefix —
+                   give the procedure. Five families, by name prefix —
                    `axle-docs-*` one per area (and one for the public
                    `docs/`), `axle-guide-*` one per task (searching with
                    findery, driving the compiler through MCP, bug and
                    performance sweeps, kernel consolidation, the ledger),
+                   `axle-region-*` one home page per code region (what it
+                   owns, its knowledge, its standing missions for
+                   correctness, performance, consolidation and proof),
                    `axle-hunt-*` one bug-hunt map per code region,
                    `axle-perf-*` one performance map per layer. Discovery is
                    one level deep, so the grouping lives in the name, and the

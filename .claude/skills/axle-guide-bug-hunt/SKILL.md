@@ -61,9 +61,23 @@ Be *fucking vigilant*. Every `unsafe` block, raw pointer, `transmute`, FFI call 
 - A file over 450 production lines or with two responsibilities is split along its seam, into a folder named for the theme (`mem/`, `loops/`), with `mod.rs` as wiring only.
 - Comments say **why** and nothing else; remove the ones that restate the name, keep the ones that explain an ambiguity, never delete an invariant.
 
+A shape defect is a finding in its own right, not a note under a bug: a duplicated helper, a
+file with two responsibilities, a free function that should be a method, a constant written
+twice. It gets its own entry, with the structure that would have prevented the bug beside it.
+
+## Map first, then hunt
+
+Before the first finding, write the coverage table: one row per sub-folder of every crate
+(`Glob` `crates/*/*/src/**/mod.rs`, plus the area's generated `tree.md`), with its theme, its
+reader and the report it will produce. A sub-folder with no row is a sub-folder nobody read.
+For each row, take the census of what has no test: `findery` with `task: test` on each public
+function or pass name, then `Grep` to prove the absence. The untested list is the first
+section of the region's report and the first thing to fix.
+
 ## Regions — one hunt skill each
 
-Partition by region and give each region to one reader. Load the matching skill for
+Partition by region and give each region to one reader. Load `axle-region-<name>` for what the
+region owns, what is true there and its standing missions, then the matching hunt skill for
 its map, failure modes, landmines and the tests to grow:
 
 | Skill | Covers |
@@ -119,6 +133,10 @@ Only when the user asks for a sweep, and never as a reflex (a fan-out is expensi
 - Agents **write only** (files and reports) and do **no** `cargo`; one agent or the main loop runs cargo, through the `guard` agent, on the merged tree. A red run returns to the same agent.
 - One git door: agents never commit, stash or clean; the main loop commits, thematically, one subject per commit, never sweeping in untracked programs.
 - Use `Read`/`Write`/`Edit`/`Grep` natively so no approval loop is needed.
+- **Narrow lots.** A small model runs out of context on a whole region: give it one sub-folder, or two to five files, and launch the next lot when it returns.
+- **The brief carries the search protocol**, because an agent left alone greps: at least eight `findery` `search_code` queries per file or page before reading (the identifier, the concept in prose, the doc side, the test side, the usage side, the error side, the ledger side, a synonym), sent in parallel batches, and a log of the queries in the hand-back. `Grep` is for proving absence and `Read` for the located lines.
+- **What an agent may not do**: remove a citation, a sample name or a test name without checking the exact path with `Glob` (the index does not hold the `.axle` samples, so "findery found nothing" proves nothing about them); invent a module path it did not open; report a finding it did not reproduce as anything but a suspicion.
+- **The main loop rereads every diff** an agent returns, restores what was wrongly removed, and runs the doc check before anything is committed. An agent's report is a claim.
 - Finish with `counter-review` on the diff in a fresh context, then the definition of done in `CLAUDE.md` §1.
 
 ## Related
