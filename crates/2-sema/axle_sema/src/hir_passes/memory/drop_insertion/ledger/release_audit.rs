@@ -10,19 +10,23 @@
 //! is the state a leak lives in, and the kernel answers it with
 //! [`axle_sema_kernel::ownership::Closed`].
 //!
-//! # Why it reports instead of refusing
+//! # What is refused, and what is only reported
 //!
-//! A release nobody filed costs the program a leak, which is memory-safe;
-//! refusing to compile it would reject programs that are correct today. So the
-//! answer is a trace a harness reads, not a diagnostic an author has to answer
-//! — and the switch is off unless `AXLE_OWNERSHIP_AUDIT` is set, so a normal
-//! build pays a relaxed atomic load per body.
+//! The two readings of the residue are not the same kind of fact. Storage this
+//! body **acquired** and nobody released or handed over is a producer that
+//! forgot to decide: every shape that releases elsewhere files a `withhold`, so
+//! what is left has no owner at all. That is refused ([`unreleased`]), as an
+//! internal error, because the alternative is a leak no exit code shows.
+//! Storage nobody **vouched for** is the safe direction — a claim refused for
+//! want of an origin — and stays a trace a harness reads, behind
+//! `AXLE_OWNERSHIP_AUDIT`, so a normal build pays a relaxed atomic load per
+//! body.
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: one body's walk has ended and its ledger is closed. Exit: one stderr
-//! line per body that left something open, and nothing at all when the audit is
-//! off or the body is clean.
+//! Entry: one body's walk has ended and its ledger is closed. Exit: an error
+//! for a body that acquired storage nobody decided about; one stderr line per
+//! body that left something open when the audit is on, and nothing otherwise.
 
 use std::env;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -31,6 +35,7 @@ use axle_hir::HirFunction;
 use axle_sema_kernel::ownership::Closed;
 
 use super::release::Backed;
+use crate::error::SemanticError;
 
 /// The switch. `AXLE_OWNERSHIP_AUDIT` (any value) turns the report on.
 const AUDIT_ENV: &str = "AXLE_OWNERSHIP_AUDIT";
@@ -47,6 +52,21 @@ fn enabled() -> bool {
             STATE.store(on as u8, Ordering::Relaxed);
             on
         }
+    }
+}
+
+/// The refusal a body earns when its walk closed with storage it acquired and
+/// no producer released or handed over, `None` when every acquisition was
+/// decided.
+pub(in super::super) fn unreleased(
+    f: &HirFunction,
+    closed: &Closed<Backed>,
+) -> Option<SemanticError> {
+    match closed.acquired().len() {
+        0 => None,
+        count => Some(SemanticError::drop_insertion_unreleased_storage(
+            &f.name, count, f.span,
+        )),
     }
 }
 
@@ -70,4 +90,54 @@ pub(in super::super) fn report(f: &HirFunction, closed: Closed<Backed>) {
         closed.acquired(),
         closed.unproven(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::LocalId;
+    use axle_sema_kernel::ownership::{Origin, ReleaseLedger};
+
+    use super::*;
+    use crate::hir_passes::memory::drop_insertion::ledger::release::{ReleasePlan, Withheld};
+
+    type Ledger = ReleaseLedger<Backed, ReleasePlan, Withheld>;
+
+    const BUFFER: Backed = Backed::Local(LocalId::new(0));
+
+    /// A ledger whose one local was allocated by this body.
+    fn ledger_with_an_acquisition() -> Ledger {
+        let mut ledger = Ledger::new();
+        ledger.originate(BUFFER, Origin::Acquired);
+        ledger
+    }
+
+    #[test]
+    fn test_unreleased_refuses_an_acquisition_nobody_decided_about() {
+        let closed = ledger_with_an_acquisition().close();
+        let refusal = unreleased(&HirFunction::default(), &closed);
+        assert!(refusal.is_some(), "an acquired backing was left open");
+    }
+
+    #[test]
+    fn test_unreleased_accepts_an_acquisition_with_a_filed_release() {
+        let mut ledger = ledger_with_an_acquisition();
+        assert!(ledger.claim(BUFFER, ReleasePlan::ByType).is_granted());
+        let closed = ledger.close();
+        assert!(unreleased(&HirFunction::default(), &closed).is_none());
+    }
+
+    /// Storage nobody vouched for is the safe direction: no release was
+    /// granted, so there is nothing a producer forgot.
+    #[test]
+    fn test_unreleased_accepts_storage_nobody_vouched_for() {
+        let mut ledger = Ledger::new();
+        ledger.declare(BUFFER);
+        assert!(!ledger.claim(BUFFER, ReleasePlan::ByType).is_granted());
+        let closed = ledger.close();
+        assert!(
+            !closed.unproven().is_empty(),
+            "the fixture left it unproven"
+        );
+        assert!(unreleased(&HirFunction::default(), &closed).is_none());
+    }
 }

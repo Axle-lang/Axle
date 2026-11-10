@@ -348,12 +348,12 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4431  (26 fichiers)
+  error/                                    4436  (26 fichiers)
     code.rs                                  403
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    3775  (22 fichiers)
+    msg/                                    3780  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
       arith.rs                               130
@@ -363,7 +363,7 @@ src/
       exception.rs                           128
       flow.rs                                410
       globals.rs                              37
-      internal.rs                            200
+      internal.rs                            205
       layout.rs                              159
       memory.rs                               85
       mod.rs                                  27
@@ -1124,7 +1124,7 @@ src/
       range_check.rs                          80
       return_type.rs                         108
       shared_value_type.rs                    55
-  hir_passes/                              39927  (229 fichiers)
+  hir_passes/                              39950  (229 fichiers)
     mod.rs                                    54
     pipeline.rs                              275
     temp_local.rs                            114
@@ -1219,7 +1219,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                20875  (127 fichiers)
+    memory/                                20898  (127 fichiers)
       alias_pair_journal.rs                   86
       exception_message.rs                   323
       materialize_temps.rs                   332
@@ -1229,9 +1229,9 @@ src/
       payload_binder_move.rs                 327
       ptr_offset.rs                          255
       refcount_balance.rs                    423
-      drop_insertion/                      13048  (75 fichiers)
+      drop_insertion/                      13071  (75 fichiers)
         awaited_tests.rs                     190  [test]
-        driver.rs                            121
+        driver.rs                            123
         exit_scene.rs                        293  [test]
         mod.rs                                82
         test_support.rs                      182  [test]
@@ -1266,11 +1266,11 @@ src/
           abandoned.rs                       341
           mod.rs                               9
           stores.rs                          206
-        ledger/                             1197  (8 fichiers)
+        ledger/                             1218  (8 fichiers)
           acquisition.rs                     226
           mod.rs                              14
           release.rs                         438
-          release_audit.rs                    73
+          release_audit.rs                    94
           release_order.rs                   190
           scope.rs                            61
           withheld.rs                        110

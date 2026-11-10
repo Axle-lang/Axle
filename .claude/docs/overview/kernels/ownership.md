@@ -266,18 +266,22 @@ consumer should find empty; `unproven()` is storage nobody vouched for, where
 every claim was refused — the safe direction, and the list of facts a producer
 could still supply.
 
-**What "should find empty" does not assert.** The set is not an
-assertion's answer: a shape whose release happens *elsewhere* but was never
-filed is in it too — storage a `rebind` abandons, the value a call hands back,
-an `own` parameter a body returns — so it holds the decisions a producer still
-owes rather than only defects. See the limits table at the end of this page.
+**What the acquired set holds.** A shape whose release happens *elsewhere* is
+not in it as long as its producer says so: storage a `rebind` abandons, the
+value a call hands back, an `own` parameter a body returns each file their decision, a claim or a
+`withhold`. What remains is storage a producer forgot to decide about.
 
 **Who asks.** `ReleaseLedger::close` turns the floor's two readings into a
 `Closed`, each backing named, and `drop_insertion` closes every body it walks
-— at `driver::run`, the one place a walk ends. What it does with a non-empty
-answer is a trace (`AXLE_OWNERSHIP_AUDIT`), not a diagnostic: a release nobody
-filed costs the program a leak, which is memory-safe, so rejecting the program
-would refuse sources that are correct as written.
+— at `driver::run`, the one place a walk ends. The two readings are treated
+apart (`drop_insertion::ledger::release_audit`):
+
+- a non-empty `acquired()` is **refused** with an internal error naming the
+  function. A release nobody filed is a leak no exit code shows, so the
+  compiler says so instead of emitting it;
+- a non-empty `unproven()` is a trace behind `AXLE_OWNERSHIP_AUDIT`. It is the
+  safe direction: every claim on that storage was refused, so nothing was
+  forgotten.
 
 `rebind` puts the shape a store to a place creates into that set: after
 `self.f = new T[n]` the old allocation is abandoned under no name, and unless
@@ -392,7 +396,6 @@ ceiling runs between them: both cannot be granted.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Storage released elsewhere but never filed (a `rebind` abandoning a value, a call's returned value, an `own` parameter a body returns) | Still listed by `unaccounted()`. Each shape must file its own `withhold` or claim. | The producer for each shape in `hir_passes::memory::drop_insertion`. |
+| A release decided but never emitted | Out of the ledger's sight: a backing that is `Claimed` or `Withheld` counts as decided, whether or not an exit then runs the release. | The exit frames (`ownership::exits`), which own the list each exit runs, and the allocation-balance marker on the run corpus. |
 | Entries between two handlers on a leaving exception | In neither list of a `Raise`: released only when the body is left another way. | A per-handler withheld list on `Raise`, replayed at each handler's own rethrow point. |
-| `unaccounted()` as an assertion | Not enforced. A non-empty answer is a trace, not a diagnostic. | A check in `drop_insertion::driver::run`, once the set above is empty. |
 
