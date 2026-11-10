@@ -17,7 +17,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§474` | `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place | 🟡 | sema · paramètres / ABI |
 | `§525` | Écrire dans un paramètre non `mut` compile | 🟡 | sema · hir_checks/ownership |
-| `§516` | Une fonction `void` qui s'appelle en dernière instruction sans être éligible à la récursion terminale ne passe pas la vérification LLVM | 🟡 | sema · tail_expr / codegen · exit |
 | `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
@@ -174,31 +173,6 @@ règle (n'interdire que l'élément struct).
 
 **Sévérité** : 🟢.
 
-
-### §516 — Un appel récursif en position terminale d'une fonction `void` que le rewrite de récursion terminale refuse ne passe pas la vérification LLVM 🟡
-
-Une fonction `void` dont la dernière instruction est un appel d'elle-même, et que
-`self_tail_call` ne réécrit pas (un paramètre `own` : `is_tre_shadowable` le refuse), garde
-`return f(…)` dans son corps ; codegen lui répond `ret i8 0` dans une fonction `void`.
-
-**Repro** :
-```axle
-class Node { pub v : i32; constructor() { self.v = 0; } }
-fn rec(own a : Node, n : i32) : void {
-    if (n == 0) { return; }
-    a.v = a.v + 1;
-    rec(a, n - 1);
-}
-fn main() : i32 { let a = new Node(); rec(a, 3); return 0; }
-```
-`axle build` : `LLVM error: module failed LLVM verification: Found return instr that returns
-non-void in Function of void return type! ret i8 0`. Une fonction non récursive qui finit sur un
-appel `void` (`fn wrap(mut a : Acc) : void { a.total = 5; bump(a); }`) compile.
-
-**Garde** : un `compile_pass` de la fonction ci-dessus avec `EXPECTED_EXIT: 0`.
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/exit/clean.rs` (`emit_function_exit`
-reçoit `TailExpr { value: Some(unit) }`), et la passe qui range cet appel en `Return(Some(call))`.
 
 ### §482 — Une libération manuelle conditionnelle d'un local non nullable fuit sur le chemin qui ne l'exécute pas 🟡
 

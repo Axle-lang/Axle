@@ -156,7 +156,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§513` | `type X = Y` crée un type distinct, pas un alias | [`features.md`](features.md) |
 | `§514` | Des règles du langage que la doc n'écrit pas | [`docs.md`](docs.md) |
 | `§515` | Un type valeur ne se partage pas : `share a` sur un struct est la porte voulue, et elle ne marche pas | [`bugs.md`](bugs.md) |
-| `§516` | Un appel récursif terminal d'une fonction `void` refusé par le rewrite de récursion terminale ne passe pas la vérification LLVM | [`bugs.md`](bugs.md) |
 | `§501` | Les balayages du corpus refont les mêmes compilations | [`tooling.md`](tooling.md) |
 | `§503` | `ArrayRepeat.uninit_ok` est un `bool` là où `NewArray.data_init` est un `DataInit` | [`refactor.md`](refactor.md) |
 | `§504` | `HirAllocStrategy` redit `DataInit` avec le vocabulaire de libc | [`refactor.md`](refactor.md) |

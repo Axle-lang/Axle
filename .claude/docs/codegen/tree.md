@@ -298,7 +298,7 @@ src/
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38077  (290 fichiers)
+  hir_codegen/                             38096  (290 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -429,8 +429,8 @@ src/
       unwind.rs                              137
       unwind_arm.rs                           96
       unwind_route.rs                        145
-    exit/                                    425  (4 fichiers)
-      clean.rs                               193
+    exit/                                    444  (4 fichiers)
+      clean.rs                               212
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38

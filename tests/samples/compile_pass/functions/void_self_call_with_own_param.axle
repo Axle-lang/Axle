@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// A `void` function whose last statement calls itself keeps that call as its
+// tail. The self-tail-call rewrite refuses an `own` parameter (the callee
+// releases the referent, so a shadow local would leak it), and the function
+// is then lowered as written: the call is evaluated for its effect and the
+// function returns through `ret void`.
+
+class Node {
+    pub v : i32;
+    constructor() { self.v = 0; }
+}
+
+fn descend(own a : Node, n : i32) : void {
+    if (n == 0) { return; }
+    a.v = a.v + 1;
+    descend(a, n - 1);
+}
+
+fn main() : i32 {
+    let a = new Node();
+    descend(a, 3);
+    return 0;
+}

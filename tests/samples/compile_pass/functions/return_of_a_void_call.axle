@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// `return call();` in a `void` function hands back nothing: the callee runs
+// for its effect and the function returns through `ret void`.
+
+fn touch() : void { }
+
+fn forward() : void {
+    return touch();
+}
+
+fn main() : i32 {
+    forward();
+    return 0;
+}
