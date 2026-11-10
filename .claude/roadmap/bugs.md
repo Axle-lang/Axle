@@ -735,24 +735,6 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
----
-
-### §465 — Un callee qui `match` un enum emprunté fait retenir la libération du caller, même s'il ne rend rien 🟡
-
-La marche de rétention traite un callee qui `match` un paramètre d'enum comme
-s'il en prenait une part : le caller retient alors la libération de son enum.
-Quand le callee ne rend jamais le payload (il rend un objet frais, ou rien),
-le payload de l'enum n'est libéré par personne — la retenue protège d'un
-double free qui n'existe pas dans cette forme.
-
-**Où** : `crates/2-sema/axle_hir_facts/src/ownership/param/store_away.rs` (la marche de rétention, `note_arm_value_transfer`), `returns_fresh.rs` (`path_storage`, `match_storage`).
-
-**Repro** : `fn peek(s : Slot) : i32 { return match s { Slot::Full(g) => g.cell as i32, Slot::Empty => 0 }; }` appelé sur un enum local — le payload du local n'est libéré ni par le callee ni par l'appelant.
-
-**Ce qui bloque** : distinguer « le callee rend le payload » (transfert, retenir est juste) de « le callee ne fait que le lire » — le fait est déjà dans `path_storage` (`SoleOwner` contre `FreshAlloc`), il faut le lire au lieu de retenir par défaut.
-**Garde** : un sample `ALLOC_BALANCED` de la forme lue-seulement, compteur de drop à 1.
-**Sévérité** : 🟡 (fuite sur un chemin correct).
-
 ## Codegen — caches, IR et émission
 
 ### §469 — Le cache de spill d'argument tableau survit aux écritures d'élément, de champ et de local 🟢
