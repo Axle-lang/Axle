@@ -216,6 +216,7 @@ mod tests {
                 Span::dummy(),
             )
             .hint,
+            SemanticError::drop_of_nullable("i32[]?", Span::dummy()).hint,
         ];
         for hint in hints {
             let hint = hint.expect("each of these carries a hint");

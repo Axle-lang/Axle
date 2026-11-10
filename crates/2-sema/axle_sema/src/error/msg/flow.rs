@@ -73,7 +73,9 @@ impl SemanticError {
     def_error!(
         drop_of_nullable(found: &str) = E0001,
         "`drop` cannot release a `{found}`: the value may already be null",
-        hint = "A `T | null` is released by assigning `null` to it — the value it                 held is released and the variable stays usable. Write `x = null;`;                 `drop` is for a value that is certainly there."
+        hint = "A `T | null` is released by assigning `null` to it — the value it \
+                held is released and the variable stays usable. Write `x = null;`; \
+                `drop` is for a value that is certainly there."
     );
 
     def_error!(

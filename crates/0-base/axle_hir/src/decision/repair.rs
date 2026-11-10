@@ -197,10 +197,12 @@ impl Blocker {
                 "write every field in every constructor before it returns"
             }
             Blocker::StoreNotProvenUnique => {
-                "store a fresh `new` object, or move it in with `own`; otherwise the class                  is counted and its last holder frees it"
+                "store a fresh `new` object, or move it in with `own`; otherwise the class \
+                 is counted and its last holder frees it"
             }
             Blocker::ClassLayoutIsFrozen => {
-                "hold the object through a `Shared<T>` the program writes, or stop storing                  one instance in two places"
+                "hold the object through a `Shared<T>` the program writes, or stop storing \
+                 one instance in two places"
             }
             Blocker::ParameterRetainsReference => {
                 "stop the callee keeping the parameter (no return, store, forward, spawn or capture of it)"
@@ -225,8 +227,34 @@ impl Blocker {
                 "do not pass, return, spawn or transition the source while the alias is alive"
             }
             Blocker::TraitObjectHasNoCountedRelease => {
-                "store a fresh or moved object in the `dyn` slot, or hold the object by its                  concrete class"
+                "store a fresh or moved object in the `dyn` slot, or hold the object by its \
+                 concrete class"
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two spaces in a row: what a sentence continued over a source line keeps
+    /// of that line's indentation when its continuation mark is lost.
+    const RUN_OF_SPACES: &str = "  ";
+
+    /// The answers written over several source lines read as one sentence. A
+    /// lost continuation leaves the next line's indentation inside the line the
+    /// journal prints.
+    #[test]
+    fn test_answers_written_over_several_source_lines_carry_no_run_of_spaces() {
+        let continued = [
+            Blocker::StoreNotProvenUnique,
+            Blocker::ClassLayoutIsFrozen,
+            Blocker::TraitObjectHasNoCountedRelease,
+        ];
+        for blocker in continued {
+            let answer = blocker.what_would_unblock();
+            assert!(!answer.contains(RUN_OF_SPACES), "{blocker:?}: {answer}");
         }
     }
 }

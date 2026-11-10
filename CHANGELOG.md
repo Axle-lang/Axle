@@ -95,6 +95,10 @@ under **Breaking**.
   could not read at all, such as a damaged `.lib` passed with `--link-lib`, `axle build` ended
   with exit code 1 and printed nothing. It now prints the linker's own message.
 
+- **Four help texts lost the hole in the middle of their sentence.** The hint of
+  "`drop` cannot release a `T | null`" and three answers of `axle why` printed a run of spaces
+  where a source line had been continued.
+
 - **An io stream kept in a field is closed when its owner dies.** `FileInputStream`,
   `FileOutputStream`, `BufferedReader`, `BufferedWriter` and `PrintWriter` now release their
   descriptor (writers flush first) when an object holding one is destroyed without `close()`,
