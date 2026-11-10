@@ -24,6 +24,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | **live** | a factory mints it; a user program can trigger it |
 | **reserved** | no factory mints it — safe to claim for its stated purpose |
 | **retired** | deliberately never minted again; the number stays allocated so no two compiler versions disagree on what it says |
+| **not a slot** | no variant and no factory; the number was never allocated to a diagnostic and is free to claim |
 
 A retired or reserved slot carries a variant only when something still names it
 (a test, a sample); otherwise it is listed in the module header of `error/code.rs`
@@ -84,7 +85,7 @@ and keeps no variant.
 | `E0040` | `super(...)` in a class that declares no base class — the call reaches the class above this one, and there is none | live | `error/msg/flow.rs` |
 | `E0041` | `super(...)` where no class up the base chain declares a constructor — only a constructor written on a class is reachable, the compiler synthesises none | live | `error/msg/flow.rs` |
 | `E0281` | mut<T> parameter declared but never mutated | live | `error/msg/ownership.rs` |
-| `E0282` | Refcount operation on non-refcounted type | reserved | `error/code.rs` header |
+| `E0282` | a refcount operation on a non-`Shared<T>` operand; no lowering reaches it | retired | `error/code.rs` header |
 | `E0283` | A read-only `self` receiver or struct parameter is mutated: a field write, or a call to a `mut self` / `own self` method, through one declared without `mut`. Raised by… | live | `error/msg/ownership.rs` |
 | `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the compiling machine whichever `--target` is given). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
@@ -140,7 +141,7 @@ and keeps no variant.
 | `E0729` | A launch handed a `Future<T>` (in its operand, at any depth), or `spawn` / `await` / `t.timeout(ms)` / `Async::all` of a value whose result type cannot ride the uniform `i64` handle ABI — the launch thunk widens the target's return to `i64` and the consuming verb narrows it back; a synchronous `Thread` entry's result is released on the worker, never carried, so it is not gated; an `async fn` entry's crosses its coroutine's handle and is… | live | `error/msg/concurrency.rs` |
 | `E0730` | A lambda parameter's type cannot be inferred: it is untyped and the lambda is not in a position that supplies an expected function type (a call argument against a `(T, T) => …`… | live | `error/msg/unsupported.rs` |
 | `E0731` | A lambda captures an owning / non-scalar value by value (Stage 1 captures only by-value scalars). Hint: pass it as a parameter. | live | `error/msg/unsupported.rs` |
-| `E0732` | Reserved (retired). Held against a lambda capturing a `Shared<T>` value; such a capture is co-owned into the closure environment (its refcount balanced by escape /… | reserved | `error/code.rs` header |
+| `E0732` | a lambda capturing a `Shared<T>` value; the capture is co-owned into the environment, so nothing fires | retired | `error/code.rs` header |
 | `E0733` | An assignment writes to a captured variable — captures are by value, so the write would not be visible outside the lambda. | live | `error/msg/unsupported.rs` |
 | `E0734` | A capturing closure flows into `spawn` (directly, or in a field of a value handed to it) or is held live across `await` — its environment could outlive the creating frame. | live | `error/msg/unsupported.rs` |
 | `E0735` | A `...expr` spread element appears outside an array literal (not an element of `[ … ]`, a `+` operand, or a `.concat` argument). Hint: wrap it in `[ … ]`, or drop the `...`. | live | `error/msg/types.rs` |
@@ -210,17 +211,23 @@ protocol holds them.
 
 | Number | Why it appears |
 |---|---|
-| `E0007`, `E0020` | gaps in the E0001–E0021 range; no constructor-helper check claims them |
-| `E0035` | a reserved slot with no variant: a `use dep::NAME` reaching a non-`pub` global — the export table carries the global's slot, so binding it succeeds and a non-`pub` one reads as private (E0028) like any other item |
-| `E0280` | a legacy alias for the ownership-flow family; superseded by `E0501` |
-| `E0295` | discussed as a possible "unprovable index" diagnostic; never allocated |
-| `E0503`, `E0507` | described as flow-sensitive ownership rules awaiting a lattice refinement |
-| `E0520`, `E0521`, `E0522` | the `own` / `Shared<T>` transition family, specified with triggers but not allocated |
-| `E0526` | the dynamic-array alias case, handled conservatively instead |
-| `E0607` | left open inside the generics / traits range |
-| `E0702`, `E0704`, `E0706` | described in the unimplemented-features range; no variant backs them |
-| `E0703` | reserved beside E0702, not yet assigned; the enum documents it at the top of `error/code.rs` |
-| `E0768` | reserved: the enum keeps the slot beside E0767 so the codes after it do not shift |
+| `E0007` | gap in the E0001–E0021 range; no check claims it | retired | `error/code.rs` header |
+| `E0020` | gap in the numbering, kept for symmetry with E0021; no emission site | reserved | `error/code.rs` header |
+| `E0035` | a `use dep::NAME` of a non-`pub` global; it now binds and reads as private (E0028) | retired | `error/code.rs` header |
+| `E0280` | a legacy alias for the ownership-flow family, superseded by `E0501` | retired | `error/code.rs` header |
+| `E0295` | an opt-in strict bounds check, never allocated | reserved | `error/code.rs` header |
+| `E0503` | a flow-sensitive ownership rule awaiting a lattice refinement | reserved | `error/code.rs` header |
+| `E0507` | a flow-sensitive ownership rule awaiting a lattice refinement | reserved | `error/code.rs` header |
+| `E0520` | `unshare` of a `Shared<T>` whose uniqueness is not provable | reserved | `codes/ownership-and-bounds.md` |
+| `E0521` | `share` of a borrowed value | reserved | `codes/ownership-and-bounds.md` |
+| `E0522` | `share` of a value already consumed on this path | reserved | `codes/ownership-and-bounds.md` |
+| `E0526` | the dynamic-array alias case, handled conservatively by the cleanup pass | reserved | `codes/ownership-and-bounds.md` |
+| `E0607` | a future monomorphisation diagnostic | reserved | `error/code.rs` header |
+| `E0702` | a slot held for a future language-feature family | reserved | `error/code.rs` header |
+| `E0704` | no variant, no factory: the number is not a slot | not a slot | `codes/unimplemented.md` |
+| `E0706` | no variant, no factory: the number is not a slot | not a slot | `codes/closures-and-arrays.md` |
+| `E0703` | reserved beside `E0702`, not yet assigned | reserved | `error/code.rs` header |
+| `E0768` | reserved beside `E0767`, so the codes after it do not shift | reserved | `error/code.rs` header |
 
 The distinction matters when allocating: a number in this list is free, and a
 number in the table above is not.

@@ -9,15 +9,20 @@ to drop, but it lives only as long as the call. A shared block costs an atomic
 count and lives as long as any owner. The compiler picks the cheapest tier that
 still covers the object's real lifetime.
 
-**How.** The rest of this page gives the four tiers in one table, then the
-decision path that picks one, then the alignment rule every tier meets.
+**How to read this page.** The first table gives each tier's routing decision,
+allocator and release. The decision path shows how sema picks a tier, and the
+lifecycle diagram follows one allocation from the HIR variant to its release. The
+alignment section states the one guarantee every tier shares. The per-tier pages
+(linked below) hold the mechanism.
 
-| Tier | When | Allocator | Cleanup | Header |
-|---|---|---|---|---|
-| **Stack** | Object proven local by escape analysis | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, ≥1 lifetime crossing | inlined bump pointer (`axle_arena_alloc_slow(size, …)` on chunk exhaustion) | `axle_arena_reset_to_mark` (O(chunks-since-mark); the whole-pool `axle_arena_reset` is never codegen-emitted) | none |
-| **Heap (owned)** | `new T(...)` that's neither stack nor arena | `malloc` (single objects; large `T[]` buffers use the huge tier — see [`huge-alloc.md`](huge-alloc.md)) | explicit `free` / dtor | none |
-| **Shared** | Long-lived collections, cross-thread `spawn`, ctor return | `axle_shared_alloc(size)` | atomic refcount → `axle_shared_free(ptr)` | 16 B (strong + weak `AtomicU32` + payload `size`) |
+## The tiers at a glance
+
+| Tier | Who routes it | Chosen when | Allocator (codegen emits) | Released by | Header |
+|---|---|---|---|---|---|
+| **Stack** | sema `escape::promote_stack_allocations` (objects); `alloc_routing` (fixed-size and frame-confined arrays) | the object reaches no escape position | LLVM `alloca` in the entry block | frame pop | none |
+| **Arena** | sema `escape::arena::promote_arena_allocations`; `loop_arena_scope` for per-iteration bodies | the object escapes its block but not its frame, on a class whose teardown can be registered | inlined bump pointer; `axle_arena_alloc_slow` on chunk exhaustion | `axle_arena_reset_to_mark` at function or loop exit, after the registered finalizers | none |
+| **Heap (owned)** | the default: sema emits `HeapAlloc` for `new T(...)` | the object escapes its frame and is not shared | `malloc` (`emit_struct_malloc`); array buffers may take the huge tier | scope-exit drop: the class's `drop()` if any, then `free` | none |
+| **Shared** | the user: `share new T(...)` or a `Shared<T>` annotation | the program asks for refcounted ownership | `axle_shared_alloc` | refcount reaching zero, then `axle_shared_free` | 16 B |
 
 The HIR carries one variant per tier:
 
@@ -28,14 +33,15 @@ HirExprKind::HeapAlloc(HirAllocation)
 HirExprKind::SharedAlloc(HirAllocation)
 ```
 
-Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) (`alloc/heap.rs::lower_alloc` over `AllocKind`).
+Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md)
+(`alloc/heap.rs::lower_alloc` over `AllocKind`).
 
 ## How the tier is picked
 
 1. The user writes `let x = new Foo()` — sema emits `HirExprKind::HeapAlloc` by default.
 2. The user writes `let x = share new Foo()` (sugar) or `let x : Shared<Foo> = share new Foo()` (annotated) — sema emits `HirExprKind::SharedAlloc` typed `HeapShared<Foo>`.
-3. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites `HeapAlloc`s that don't escape into `StackAlloc`.
-4. The compiler emits `HirExprKind::ArenaAlloc` when context (request lifetime, frame) justifies.
+3. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites `HeapAlloc`s that reach no escape position into `StackAlloc`.
+4. The arena sub-pass rewrites a `HeapAlloc` that survived step 3 to `ArenaAlloc` when a frame-escape fixpoint shows that every path to it stays inside the frame and ends in a scope-only position. A loop body whose allocations are provably iteration-local also gets a per-iteration mark and rewind. See [`arena.md`](arena.md).
 5. *Not implemented:* long-lived containers auto-promoting their elements to `Shared<T>`. The user opts in with `Shared<T>` or `share new T(...)`.
 
 ```
@@ -70,13 +76,29 @@ a constant-count buffer of plain scalars that only its own frame reaches (see
 [`dynamic-arrays.md`](dynamic-arrays.md) §"The frame-resident buffer"). Full
 detail on each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md).
 
+## Lifecycle of one allocation
+
+```
+ sema (decides)                 codegen (transcribes)                 runtime / LLVM              release
+ ──────────────                 ─────────────────────                 ──────────────              ───────
+ StackAlloc               ──►   allocate_storage(Stack)          ──►   alloca (entry block)   ──►  frame pop
+ ArenaAlloc               ──►   inlined bump + fits check        ──►   cursor store           ──►  reset_to_mark
+                                 (slow: axle_arena_alloc_slow)
+ HeapAlloc                ──►   emit_struct_malloc               ──►   malloc                 ──►  dtor, then free
+ SharedAlloc              ──►   axle_shared_alloc                ──►   16 B header + payload  ──►  refcount 0 → axle_shared_free
+ NewArray / ArrayRepeat   ──►   tier_resolver(HirAllocStrategy)  ──►   malloc | calloc |      ──►  free | __axle_runtime_huge_free
+   (alloc_routing stamp)                                                 huge_alloc | huge_calloc    (by the stamped free_size)
+```
+
 ## Alignment
 
-The `malloc`-family tiers hand back storage aligned to 16 bytes, and none to
-more: `malloc`, the huge tier, and the payload after a `Shared` or
+The `malloc`-family tiers hand back storage aligned to 16 bytes, and that is the
+only guarantee: `malloc`, the huge tier, and the payload after a `Shared` or
 dynamic-array header. `limits::ALLOCATION_ALIGN` names that guarantee.
 `SHARED_ALLOC_ALIGN` is asserted equal to it in
-`crates/0-base/axle_common/src/limits.rs`. The arena bump is a separate case:
+`crates/0-base/axle_common/src/limits.rs`. The huge tier's `mmap` in practice
+returns page-aligned storage, but no emitted claim may rely on that (see
+[`huge-alloc.md`](huge-alloc.md)). The arena bump is a separate case:
 its chunks are 16-aligned (`ARENA_ALIGN`), and it rounds each object to its own
 ABI alignment, so an arena address claims nothing beyond that.
 
@@ -119,8 +141,9 @@ which reads the claim itself.
 
 ## See also
 
+- [`../README.md`](../README.md) — the memory model map: guarantees, pipeline, limits
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch on the codegen side
-- [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md) — how stack is selected
+- [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md) — how stack and arena are selected
 - [`../ownership/keywords.md`](../ownership/keywords.md) — `own`/`shared`/`mut`/`borrow` parametrise auto-promotion
 
 ## Limits / Uncabled
@@ -130,4 +153,4 @@ which reads the claim itself.
 | Automatic promotion of long-lived container elements to `Shared<T>` | Not implemented. The user opts in with `Shared<T>` or `share new T(...)`. | A sema analysis over collection lifetimes, feeding `SharedAlloc`. |
 | A type's own alignment above 16 bytes | Not honoured by any tier. Emitted code claims at most 16 about an address it did not place on the stack. | A change to every allocator and every matching free, not to the claim cap. |
 | `new T[n]` in the arena | Not an arena candidate. A dynamic array is heap-tier, or a frame slot when its count is constant, its elements are plain scalars and only its own frame reaches it. | The promoter's kind filter in `hir_passes/memory/escape/`. |
-| `new T[n]` frame slot for a buffer handed to a callee | Not placed in the frame: a buffer named beyond indexing stays heap, though a borrowing callee could not keep it. | A per-callee retention proof in `hir_passes/memory/escape/frame_confinement.rs`, as `collect_escaped_block` already does for `HeapAlloc`. |
+| `new T[k]` frame slot for a buffer handed to a callee | Not placed in the frame: a buffer named beyond indexing stays heap, though a borrowing callee could not keep it. | A per-callee retention proof in `hir_passes/memory/escape/frame_confinement.rs`, as `collect_escaped_block` already does for `HeapAlloc`. |

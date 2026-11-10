@@ -114,7 +114,9 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 - [`types/`](types/) — type mapping, naming, labels
 - [`lowering/`](lowering/) — control-flow, loops, memory, calls, exceptions, concurrency
   - [`lowering/calls.md`](lowering/calls.md) — the call boundary: parameter/return shape, argument adaptation, what the site reads off the stamps
-  - [`lowering/memory.md`](lowering/memory.md) → [`lowering/memory/allocation.md`](lowering/memory/allocation.md) + [`lowering/memory/addressing.md`](lowering/memory/addressing.md) + [`lowering/memory/lifecycle.md`](lowering/memory/lifecycle.md)
+  - [`lowering/control-flow.md`](lowering/control-flow.md) — `if`, `match` and the value forms; [`lowering/scope-exit.md`](lowering/scope-exit.md) — `break`, `continue`, `return` and their cleanup order; [`lowering/narrow-checked.md`](lowering/narrow-checked.md) — the checked narrowing
+  - [`lowering/loops.md`](lowering/loops.md) — loop shapes, the range induction and the hoisted prechecks; [`lowering/loop-metadata.md`](lowering/loop-metadata.md) — the `!llvm.loop` property; [`lowering/bulk-idioms.md`](lowering/bulk-idioms.md) — a loop replaced by one memset or memcpy
+  - [`lowering/memory.md`](lowering/memory.md) — the memory index → [`allocation`](lowering/memory/allocation.md), [`addressing`](lowering/memory/addressing.md), [`length-source`](lowering/memory/length-source.md), [`address-of`](lowering/memory/address-of.md), [`array-layout`](lowering/memory/array-layout.md), [`lifecycle`](lowering/memory/lifecycle.md), [`transitions`](lowering/memory/transitions.md), [`prefetch-hint`](lowering/memory/prefetch-hint.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
 - [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup

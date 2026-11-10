@@ -75,8 +75,9 @@ no per-OS reactor code).
 - The same seam makes the queue swappable: a hand-written epoll / kqueue / IOCP
   would change that crate and not one line of the runtime.
 
-**`io_poller` is therefore a declaration file**: the reactor's `extern "C"`
-entry points, the `Armed` verdict, the handle widening, and the two C entries
+**`io_poller` is therefore the runtime's side of that boundary**: the reactor's
+`extern "C"` declarations, the `Armed` verdict, the handle widening, the Rust
+wrappers that map a task's `i64` key onto those entries, and the two C entries
 the stdlib socket seam reaches instead of the reactor (below). The state behind
 the boundary — the persistent `Poller`, the reusable event buffer, the count of
 live registrations, the waiter index — is `thread_local!`, one reactor per

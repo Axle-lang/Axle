@@ -23,7 +23,7 @@ Why there is no GC and no borrow checker is argued in
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local (does not escape) | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, crosses at least one lifetime | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
+| **Arena** | The object escapes its block but not its frame, on a class whose teardown can be registered | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
 | **Heap (owned)** | `new T(...)` that is neither stack nor arena | `malloc` for single objects; large `T[]` buffers use the huge tier, see [`tiers/huge-alloc.md`](tiers/huge-alloc.md) | `free` / destructor | none |
 | **Shared** | Long-lived collections, threaded `spawn`, constructor return | `axle_shared_alloc` | refcount, then `axle_shared_free(ptr)` | 16 B (strong and weak `AtomicU32` and payload `size`) |
 
@@ -60,6 +60,13 @@ Lifecycle of one allocation:
   shared.
 - [`runtime/`](runtime/) covers allocator routing, the block recycler,
   destructors and `defer`, and the ABI parameter attributes.
+- **One object, several owners.** A class instance stored into a field is
+  released by its container, which assumes the container is its only holder.
+  Where that is not provable, the object's class family is counted. The sema
+  verdict is in
+  [`../sema/analyses/lowering-stamps/layout-and-dispatch.md`](../sema/analyses/lowering-stamps/layout-and-dispatch.md);
+  the lattice it is decided on is the kernel's sharing ledger, in
+  [`../overview/kernels/ownership.md`](../overview/kernels/ownership.md#multiplicity-what-the-ceiling-cannot-see).
 - **Not allocating twice.** The tier a site got says which allocator it
   reaches, not how often it reaches it. A churn loop's alloc and free pairs
   are intercepted by a thread-local size-classed recycler, shared by the

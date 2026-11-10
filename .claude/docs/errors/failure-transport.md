@@ -19,6 +19,17 @@
 > [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md) is the
 > contract for what ships. Nothing here changes what a program can observe.
 
+**What.** The design of how a failure travels from a `throw` to the `catch` that
+handles it, and which parts of that design the compiler already ships.
+
+**Why.** The current transport answers "where is the failure?" with a slot hidden
+in each thread, which costs a runtime call at every site that may raise and makes
+tasks, coroutines and foreign frames hard to reason about.
+
+**How to read.** "The question" and "What the polling transport costs" give the
+problem; "The model" gives the design; "Open decisions" lists what is still open;
+the Limits table lists what is not built.
+
 ## The question
 
 A `throw` inside a callee must become a `catch` in one of its callers, with the

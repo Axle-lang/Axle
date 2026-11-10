@@ -365,7 +365,7 @@ args }`; codegen transcribes it:
 store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 %fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
-                                  ptr %frame_drops, i64 %drop_count,
+                                  ptr %frame_drops, i64 %frame_drop_count,
                                   i64 %result_kind, ptr %result_dtor)
 ```
 
@@ -373,12 +373,12 @@ store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 |---|---|
 | `resume` | the resume fn |
 | `frame`, `frame_size` | the owned frame, and its byte size |
-| `frame_drops`, `drop_count` | the frame's **teardown descriptor** (below) |
+| `frame_drops`, `frame_drop_count` | the frame's **teardown descriptor** (below) |
 | `result_kind`, `result_dtor` | how to release a resolved-but-cancelled `Future<T>`'s payload on teardown (below) |
 
 ### The teardown descriptor
 
-`drop_count` entries of `{ i64 byte_offset; i64 kind; ptr dtor }`, one per
+`frame_drop_count` entries of `{ i64 byte_offset; i64 kind; ptr dtor }`, one per
 field the coroutine is the last owner of. The runtime releases each still-live
 slot on every teardown path — completion, exception, and cancel — which is the
 only thing that frees a payload a frame cancelled mid-suspend still holds. An

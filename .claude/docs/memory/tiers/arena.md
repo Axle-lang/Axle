@@ -1,12 +1,13 @@
 # Arena — bump allocator, one per execution context
 
-**What.** A bump allocator with a chunk freelist. Chunks are 64 KiB by default,
+**What.** A bump allocator with a chunk freelist. Chunks are a fixed 64 KiB,
 and each execution context owns one arena.
 
 **Why.** Request-scoped work allocates many small objects and releases them all
 at once. A bump pointer makes each allocation a pointer add, and a rewind frees
 the whole batch without visiting each object. An HTTP handler serves N requests
-by bumping in the same chunk, and it never hits `malloc` after warm-up.
+by bumping in the same chunk, and while its working set fits the freelist cap
+(see Chunk layout) it does not reach `malloc` after warm-up.
 
 **How.** Sema marks a function or loop body whose allocations are frame-scoped.
 Codegen emits an inlined mark on entry and an inlined rewind on every exit. The
@@ -18,6 +19,30 @@ entered on the thread whose live globals it belongs to: the block of a task
 another carrier is to run crosses before the task has allocated anything, and from
 its first instruction the task stays on that carrier. What a task adds is that
 a thread hosts *several* live contexts at once, and each takes its own.
+
+**Who decides, who emits.** Sema alone decides that an object lives in the arena
+(`ArenaAlloc`) and that a function or loop body needs a mark and a rewind
+(`uses_arena`, `arena_per_iteration`). Codegen emits the bump, the mark and the
+rewind, and reads those stamps; it never walks the HIR to find them.
+
+| Scope | Who decides | Mark and rewind | Cold path |
+|---|---|---|---|
+| Per function | `escape::arena::promote_arena_allocations` plus `hir_analyses::effects::arena_usage` (`uses_arena`) | entry block and every exit | `axle_arena_reset_to_mark` when chunks or big blocks were pushed |
+| Per loop iteration | `hir_analyses::memory::loop_arena_scope` (`arena_per_iteration`) | body entry and every body exit edge | the same reset |
+
+```
+ HeapAlloc ── StackPromoter kept it on the heap
+      │
+      ▼ escape::arena::promote_arena_allocations (frame-escape fixpoint)
+ ArenaAlloc ──► alloc/arena_alloc.rs::emit_bump_check
+                  ├─ fast: cursor bump, fits in chunk ──► object pointer
+                  └─ slow: axle_arena_alloc_slow(...) ──► new chunk, or abort on refusal
+      │   (class with a non-trivial teardown)
+      ├─► axle_arena_push_finalizer(ptr, dtor)
+      ▼ function or loop exit
+ inlined reset: counts unchanged → store cursor
+                counts moved   → axle_arena_reset_to_mark(...)  (pops chunks, runs finalizers LIFO)
+```
 
 ## Public ABI
 
@@ -430,6 +455,9 @@ SCEV fold the round-up across a chunk's successive allocations.
 
 ## See also
 
+- [`overview.md`](overview.md) — the four tiers and the decision path
+- [`stack.md`](stack.md) — the tier an object takes when no escape position reaches it at all
+- [`heap.md`](heap.md) — the tier an object keeps when the arena pass declines it
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch on ArenaAlloc
 - [`shared-refcount.md`](shared-refcount.md) — for crossing thread boundaries
 - [`../runtime/destructors.md`](../runtime/destructors.md) — LIFO defer flush before the arena rewind

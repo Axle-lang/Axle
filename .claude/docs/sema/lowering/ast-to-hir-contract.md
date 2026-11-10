@@ -180,6 +180,15 @@ settled before the handover.
     field, so the operand keeps its own type and codegen stores four bytes into
     an eight-byte slot. Nothing is refused and nothing faults at compile time.
 
+    A struct **`self` used as a value** is the one boundary where the value is
+    an address rather than the slot's shape. A struct method receives `self` as
+    the address of its receiver (`HeapOwned<User(S)>`), so `self.dot(self)`
+    would hand the callee an address where it declares a struct.
+    `hir_builder::expr::coerce::struct_value::read_through_address` closes that
+    gap at the same boundaries: when the value is the address of the struct the
+    slot declares, it is replaced by a `Deref` of that address. A class is
+    exempt, since its value already is its object's address.
+
     > **Unverified:** the claim that such a store reads back correctly only
     > because the payload union is zeroed first and the target is little-endian
     > was not checked against the enum lowering.

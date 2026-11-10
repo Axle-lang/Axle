@@ -64,7 +64,7 @@ not from literals in codegen.
 | `TierOps` | `alloc/tier_resolver.rs` | `kind`, `allocator`, `header_size` | a symbol, a header size and a tier flag travelling as separate values |
 | `DataInit` | `axle_common` (`lang.rs`) | `Zeroed`, `Unzeroed` | a positional `bool` for "clear the data region"; the AST field (`NewArray.data_init`), the HIR stamp (`HirNewArray.data_init`) and the codegen argument are one type |
 
-Sema writes the strategy. The routing pass is `hir_analyses::alloc_routing`.
+Sema writes the strategy. The routing pass is `hir_analyses::memory::alloc_routing`.
 
 ## Common tail: zero-init + `invoke_ctor`
 

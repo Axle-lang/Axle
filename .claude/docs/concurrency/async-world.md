@@ -334,10 +334,10 @@ analysis keeps an `async` body's candidate flagged for the same reason: the
 frame owns the release, not a function-exit free.
 Guard: `tests/samples/compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle`.
 
-**What still leaks on cancel.** The kind is read off the release statement, so
-what leaks is a release with no runtime counterpart: a `T[]` field, whose
-buffer carries a `[capacity|length]` header none of the three primitives
-accounts for.
+**What still leaks on cancel.** A field gets an entry only when its release has
+a runtime counterpart. Two shapes do not: a `dyn Trait` field, whose
+`DropTraitObject` release has no `AsyncDropKind` variant, and a buffer whose two
+releases disagree, which is neither filed (see above).
 
 Guards:
 `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`,
@@ -501,6 +501,6 @@ deliberately never spells it.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Release of a `T[]` field in a coroutine frame when the coroutine is cancelled | Not released. The release kind is read off the release statement, and a `T[]` buffer carries a `[capacity\|length]` header that none of the three frame-teardown primitives accounts for, so the buffer leaks on cancel. Completion and exception paths release it. | A teardown primitive for the array header, selected by the descriptor entry that `axle_coro_create` receives. |
+| Release of a headerless or size-tracked `T[]` buffer in a coroutine frame when the coroutine is cancelled | Not released. Two statements release the field differently, so neither is filed, and the buffer leaks on cancel. The frame's array entry (`AsyncFrameArrayDrop`) covers the other buffers. | Reconcile the two release kinds for one field, selected in `release_nulling`. |
 | Release of a `dyn Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
 | Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |

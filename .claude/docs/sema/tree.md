@@ -376,9 +376,9 @@ src/
       tuple.rs                                55
       types.rs                               434
       unsupported.rs                         163
-  hir_analyses/                            41782  (285 fichiers)
+  hir_analyses/                            41783  (285 fichiers)
     mod.rs                                   143
-    schedule.rs                              386
+    schedule.rs                              387
     schedule_bounds.rs                       108
     schedule_row.rs                           94
     abi/                                    1117  (6 fichiers)

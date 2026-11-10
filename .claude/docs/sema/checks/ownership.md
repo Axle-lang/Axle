@@ -333,8 +333,8 @@ object whose own `drop()` the base does not know is not seen.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
+| An argument lent to a callee's `mut` parameter, from a read-only parameter | not read as a write: `fn f(p : P) { g(p); }` with `fn g(mut p : P)` compiles | `hir_checks/ownership/receiver_mut.rs`, one more arm on `Call` |
 
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
 the carried-body model itself is in
 [`../lowering/stdlib-generic-monomorphisation.md`](../lowering/stdlib-generic-monomorphisation.md).
-| An argument lent to a callee's `mut` parameter, from a read-only parameter | not read as a write: `fn f(p : P) { g(p); }` with `fn g(mut p : P)` compiles | `hir_checks/ownership/receiver_mut.rs`, one more arm on `Call` |

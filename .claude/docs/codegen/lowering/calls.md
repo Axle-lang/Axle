@@ -33,8 +33,9 @@ declaration and its call sites agree by construction rather than by review.
 `param_abi_type` takes the type **and** the stamped passing (`AbiParam`), because the
 slot is not a function of the type alone. A function value's signature carries no
 passing, which is why a function with a by-address parameter cannot be named as one
-(E0792). `bind_params` binds a by-address parameter to `ParamSlot::Alloca` over the
-incoming pointer without a spill, and refuses a `Direct` slot class for it.
+(E0792). `functions/bind_params.rs` (`bind_parameters`) binds a by-address
+parameter to `ParamSlot::Alloca` over the incoming pointer without a spill, and
+returns an internal error for a `Direct` slot class on it.
 
 The pointer is the *parameter's* shape, not the expression's: a `Param` of
 type `T[N]` read as a value (a `return`, a `let`, a field store, a generic

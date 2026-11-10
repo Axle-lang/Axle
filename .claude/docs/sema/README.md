@@ -43,7 +43,7 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | [`pipeline/`](pipeline/) | staged orchestration, pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
-| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 24 scheduled pass rows (20 distinct `Transform` variants) in order |
+| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 25 scheduled pass rows (9 pre-check, 16 post-check; 21 `Transform` variants) in order |
 | [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0506](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
@@ -114,7 +114,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 | `ffi/` | `extern_layout`, `catalogued_import` |
 | `flow/` | reachability, missing return, definite assignment, break/continue, non-bool condition |
 | `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |
-| root | `impl_method_ambiguity` E0785 (two traits supplying one method on one impl-block target), `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `allocation_count` E0762, `unsupported_features`, `main_present` |
+| root | `impl_method_ambiguity` E0785 (two traits supplying one method on one impl-block target), `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `impl_unsupported_call` (a bound call to a method an impl marks `unsupported`), `zero_init_owner` (the E0740 predicate: whether a field left at zero is a live pointer that is not there), `allocation_count` E0762, `unsupported_features`, `main_present` |
 
 Detail on the less obvious rows:
 
@@ -165,7 +165,7 @@ Other cases:
 
 - **Bits raised inside the pass body.** `accessor_shape` and `class_invariants` — they call `mark_analysis_ran` themselves, so grepping for `on_ran` will not find them; read the pass before concluding it has none.
 - **`buf_count`** is the exception among the bitless rows: it *removes* a stale `static_buf_count` rather than adding a stamp, so skipping it restores the hazard its consumers read. What holds it is the asserted `EXPECTED_ORDER` row, not a runtime bit.
-- **Mechanisms, not rows.** Nine modules in `hir_analyses/shared/`: `call_graph`, `div_facts`, `enumerated_calls`, `handle_flow`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`. A row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row.
+- **Mechanisms, not rows.** Ten modules in `hir_analyses/shared/`: `call_graph`, `callee_lists`, `div_facts`, `enumerated_calls`, `handle_flow`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`. A row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row.
 
 #### `pass/`
 

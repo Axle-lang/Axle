@@ -60,7 +60,8 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // Per-fn purity classification — drives `memory(none)`.
         analysis!("purity", purity::run, flips = purity),
-        // Per-fn termination — drives `willreturn` / `mustprogress`.
+        // Per-fn termination — drives `mustprogress`; `will_return` gates callees
+        // and is never LLVM's `willreturn`, which a trap-ending path would violate.
         analysis!("termination", termination::compute, flips = termination),
         // Per-fn "always throws" — drives the LLVM `cold` attribute.
         analysis!("cold_fn", cold_fn::run, flips = cold_fn),

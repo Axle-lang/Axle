@@ -669,8 +669,9 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld levels**.
   `ScopeStacks`, one list per open `try`.
 - Every rethrow tail is a `try` being left. After the `finally` bodies it has
   just run, each registered site gives up the level of that `try`
-  (`ExitRelease::leave_try`), and `ProgramCodegen::emit_exit_release` switches
-  on the selector over the sites that owe something there and replays the
+  (`ExitRelease::leave_try`, collected by `OwedAtTry::leaving_try`), and
+  `ProgramCodegen::emit_exit_release` switches on the selector over the sites
+  that owe something there and replays the
   matching level.
 - Then the exception goes on: to the enclosing `try`, with its selector and
   what its sites still owe, or out of the frame when no scope is left.

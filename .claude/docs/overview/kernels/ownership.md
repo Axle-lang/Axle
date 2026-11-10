@@ -310,6 +310,9 @@ asked about: both owners' teardowns release it. `ownership::sharing` answers
 that question per **family**, the set of kinds whose instances share one
 representation (a class and its descendants, the implementers of one dynamic
 slot type), because one header has to serve every instance a slot can hold.
+The sema pass that files stores into this ledger is
+`hir_passes::memory::object_sharing`, described with the sema analyses in
+[`layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md).
 
 | Operation | Meaning |
 |---|---|

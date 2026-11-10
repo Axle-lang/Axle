@@ -123,11 +123,15 @@ argument passed to a `ByAddress` parameter is an address taken and a write:
 
 ## Sharing
 
-`share a` on a struct moves it into a shared block: the refcount header followed by the struct's bytes, with no copy.
-`s.x` reads and writes through the handle, the last release runs the struct's synthesised destructor over the
-payload's address (the `StackDtor` shape a struct local already gets) and then frees the block. As for a class, the
-payload is not synchronised; `synchronized` is what protects it. Open: `unshare` returns `S | null`, and a struct that
-owns a resource cannot be nullable (the tagged form carries no teardown), so its return shape is undecided.
+The decided shape, not yet built (see the limits table): `share a` on a struct would move it into a shared block, the
+refcount header followed by the struct's bytes, with no copy. `s.x` would read and write through the handle, and the
+last release would run the struct's synthesised destructor over the payload's address (the `StackDtor` shape a struct
+local already gets) and then free the block. As for a class, the payload would not be synchronised; `synchronized`
+is what protects it. Open: `unshare` returns `S | null`, and a struct that owns a resource cannot be nullable (the
+tagged form carries no teardown), so its return shape is undecided.
+
+The sharing the compiler does build today is the class case, described in
+[`transitions.md`](transitions.md): `share` consumes an owned class object into a `Shared<T>` block.
 
 ## Limits / Uncabled
 

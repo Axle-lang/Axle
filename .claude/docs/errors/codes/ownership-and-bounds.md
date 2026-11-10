@@ -43,7 +43,7 @@ class Counter {
 
 **E0281 fix:** drop the `mut`. A parameter that is only read is a borrow.
 
-**Reserved:** E0282 (a refcount operation on a non-`Shared<T>` operand) has no
+**Retired:** E0282 (a refcount operation on a non-`Shared<T>` operand) has no
 variant and no factory; see [Limits / Uncabled](#limits--uncabled).
 
 **Retired:** E0280 (an `own<T>` consumed twice, counted without regard to
