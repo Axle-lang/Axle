@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 3
+// The other path of a `catch e : Sub` around a callee declaring `Fault`: the
+// callee raises `Fault` itself, no clause accepts it, and the exception leaves
+// `probe`. `rows` was kept for a handler that never ran, so its release is owed
+// once, where the exception leaves the frame, and the caller's handler runs.
+use std::lang::IOException;
+
+exception Fault : IOException {
+    constructor(message : string) { super(message); }
+}
+
+exception Sub : Fault {
+    constructor(message : string) { super(message); }
+}
+
+class Rows {
+    names : string[];
+    constructor() {
+        self.names = new string[4];
+    }
+    pub fn size(self) : i32 { return 4; }
+}
+
+fn fails(x : i32) : void ! Fault {
+    if (x > 0) {
+        throw Fault("no");
+    }
+}
+
+fn probe() : i32 ! Fault {
+    let rows : Rows = new Rows();
+    let mut caught : i32 = 0;
+    try {
+        fails(1);
+    } catch e : Sub {
+        caught = rows.size();
+    }
+    return caught + rows.size();
+}
+
+fn main() : i32 {
+    let mut seen : i32 = 0;
+    for (i of 0..1000) {
+        try {
+            seen = seen + probe();
+        } catch e : Fault {
+            seen = seen + 1;
+        }
+    }
+    return seen - 997;
+}

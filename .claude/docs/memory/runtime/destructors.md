@@ -545,6 +545,28 @@ class and every subclass of it, a `throw` names its class through
 no `try` of the frame receives leaves the function, and its floor is 0 — the
 same list a site with no enclosing `try` has always carried.
 
+**A `throw` is exact, a declaration is an upper bound** (`Raised::These`
+against `Raised::Declared`). The dispatch of a `throw` compares the class the
+statement names, so a clause on a derived class never receives it. A callee
+declaring `! Fault` may raise any class below `Fault`, so a `catch e : Sub`
+around the call handles some of what it raises and lets the rest leave. One
+site carries one list, and which path runs is known only at run time, so the
+`try` **receives** the site whenever a clause sits on either side of a
+declared class:
+
+- the floor is that `try`'s, and the handler keeps what was declared before it;
+- the bindings below the floor are the site's *withheld* list, replayed at the
+  rethrow tail when no clause matched and the exception leaves the frame.
+
+Reading the relation one way only gave such a site floor 0: the edge into the
+handler released the whole frame, the handler ran, and the scope exit released
+it again
+(`control_flow/catch_subclass_of_declared_throw_keeps_outer_local.axle`; the
+leaving path is `control_flow/declared_throw_past_subclass_catch_leaves_the_frame.axle`).
+What the withheld list does not cover leaks on the leaving path, as for any
+received site: an `async fn` body, and a binding declared between an outer
+`try` and this one.
+
 **The clause relation is read upwards, and that is not a detail.**
 `HirProgram::catch_closure` answers it downwards, as a descendant list per
 clause class, and that is what codegen's dispatch chain is emitted from — but

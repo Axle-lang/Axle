@@ -78,6 +78,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **Catching a subclass of what a callee declares no longer corrupts the heap.** With
+  `fn fails() : void ! Fault` and `try { fails(); } catch e : Sub { … }` (`Sub` derived from
+  `Fault`), an object or array the function declared before the `try` was released when the
+  exception entered the handler and again at the end of the function: the program died on return
+  (`STATUS_HEAP_CORRUPTION` on Windows). The handler now keeps those values, and they are
+  released once, whether the exception is caught there or leaves the function.
+
 - **An io stream kept in a field is closed when its owner dies.** `FileInputStream`,
   `FileOutputStream`, `BufferedReader`, `BufferedWriter` and `PrintWriter` now release their
   descriptor (writers flush first) when an object holding one is destroyed without `close()`,

@@ -18,6 +18,14 @@
 //! same [`axle_hir::program::base_chain_walk`] the closure is built from — asks
 //! the same question on evidence that is final.
 //!
+//! A `throw` names the exact class it raises, and the dispatch compares that
+//! class. A callee's `throws` names an upper bound: the object it raises may be
+//! of any class below the one declared, so a clause on a *derived* class may
+//! receive it too. Which of the two happens is known only when the program
+//! runs, and the site carries one list: it takes the floor of the `try` that
+//! may handle it, and the bindings below are the withheld list's, owed only
+//! when the exception does leave.
+//!
 //! It errs towards the **innermost** floor, which is towards leaking, since a
 //! floor too low frees a binding the surviving handler reads. So every ignorance
 //! reads as "this `try` catches it": a site whose raisable classes nothing names
@@ -35,11 +43,13 @@ pub(in super::super) enum Raised {
     /// Nothing names the classes. Every enclosing `try` is assumed to receive
     /// it — see the module doc.
     Unknown,
-    /// The classes the site names: the one a `throw` statement was stamped
-    /// with, or the set a callee declares. Never empty; an empty declaration
-    /// is [`Raised::Unknown`], because "declares nothing" and "raises nothing"
-    /// are not the same claim.
+    /// Exactly these classes: the one a `throw` statement was stamped with,
+    /// which is also the class its dispatch compares.
     These(Vec<TypeId>),
+    /// These classes or any class below one of them: the set a callee
+    /// declares. Never empty; an empty declaration is [`Raised::Unknown`],
+    /// because "declares nothing" and "raises nothing" are not the same claim.
+    Declared(Vec<TypeId>),
 }
 
 impl Raised {
@@ -48,7 +58,7 @@ impl Raised {
     pub(in super::super) fn from_declared(throws: &[HirType]) -> Raised {
         let classes: Vec<TypeId> = throws.iter().filter_map(HirType::peel_class_id).collect();
         if classes.len() == throws.len() && !classes.is_empty() {
-            Raised::These(classes)
+            Raised::Declared(classes)
         } else {
             // A type that peels to no class is a declaration this pass cannot
             // read, and reading *part* of a `throws` list would answer about a
@@ -134,24 +144,46 @@ impl TryFrame {
     }
 
     /// `true` when this `try` receives anything `raised` can be.
+    ///
+    /// A declared class is received from both sides: by a clause above it,
+    /// which handles every object the site raises, and by a clause below it,
+    /// which handles the ones whose class is that derived one. Answering
+    /// `false` for the second releases the whole frame on the edge into a
+    /// handler that then runs, and the scope exit releases it again.
     fn receives(&self, raised: &Raised, types: &[(TypeId, HirTypeDef)]) -> bool {
         match (&self.caught, raised) {
             (Caught::Anything, _) | (_, Raised::Unknown) => true,
-            (Caught::These(clauses), Raised::These(classes)) => classes
-                .iter()
-                .any(|class| inherits_from_any(types, *class, clauses)),
+            (Caught::These(clauses), Raised::These(classes)) => {
+                any_inherits_from_any(types, classes, clauses)
+            }
+            (Caught::These(clauses), Raised::Declared(classes)) => {
+                let a_clause_is_above = any_inherits_from_any(types, classes, clauses);
+                let a_clause_is_below = any_inherits_from_any(types, clauses, classes);
+                a_clause_is_above || a_clause_is_below
+            }
         }
     }
 }
 
-/// `true` when `class` is one of `clauses` or inherits from one of them.
+/// `true` when one of `classes` is one of `ancestors` or inherits from one.
+fn any_inherits_from_any(
+    types: &[(TypeId, HirTypeDef)],
+    classes: &[TypeId],
+    ancestors: &[TypeId],
+) -> bool {
+    classes
+        .iter()
+        .any(|class| inherits_from_any(types, *class, ancestors))
+}
+
+/// `true` when `class` is one of `ancestors` or inherits from one of them.
 ///
 /// A chain the walk could not finish answers `true`: the levels it never
-/// reached may hold the clause class, and the unproven direction here is the
+/// reached may hold one of them, and the unproven direction here is the
 /// leaking one.
-fn inherits_from_any(types: &[(TypeId, HirTypeDef)], class: TypeId, clauses: &[TypeId]) -> bool {
+fn inherits_from_any(types: &[(TypeId, HirTypeDef)], class: TypeId, ancestors: &[TypeId]) -> bool {
     let chain = base_chain_walk(types, class);
-    chain.seen().iter().any(|level| clauses.contains(level)) || chain.complete().is_none()
+    chain.seen().iter().any(|level| ancestors.contains(level)) || chain.complete().is_none()
 }
 
 /// The first scope a site raising `raised` releases from, given the `try`
@@ -200,6 +232,10 @@ mod tests {
 
     fn raising(ids: &[u32]) -> Raised {
         Raised::These(ids.iter().copied().map(class).collect())
+    }
+
+    fn declaring(ids: &[u32]) -> Raised {
+        Raised::Declared(ids.iter().copied().map(class).collect())
     }
 
     /// A type table where every id is a root exception class — no inheritance,
@@ -317,12 +353,36 @@ mod tests {
         assert_eq!(floor_for(&frames, &raising(&[0]), &types), 2, "the base");
     }
 
-    /// The relation runs one way only: a clause on a *derived* class does not
+    /// For a `throw` the relation runs one way only: the dispatch compares the
+    /// class the statement names, so a clause on a *derived* class does not
     /// receive its base.
     #[test]
-    fn test_floor_for_a_clause_below_the_raised_class_receives_nothing() {
+    fn test_floor_for_a_clause_below_the_thrown_class_receives_nothing() {
         let frames = [frame(2, &[4])];
         assert_eq!(floor_for(&frames, &raising(&[0]), &ladder(5)), 0);
+    }
+
+    /// A callee declaring a base may raise the derived class the clause names,
+    /// and then the handler runs and reads below the floor. Floor `0` here
+    /// releases those bindings on the edge into it and again at the scope exit.
+    #[test]
+    fn test_floor_for_a_clause_below_the_declared_class_keeps_the_floor() {
+        let frames = [frame(2, &[4])];
+        assert_eq!(floor_for(&frames, &declaring(&[0]), &ladder(5)), 2);
+    }
+
+    /// The control: a clause on a class unrelated to the declared one can
+    /// receive nothing the callee raises, so the site still releases the frame.
+    #[test]
+    fn test_floor_for_a_clause_unrelated_to_the_declared_class_releases_everything() {
+        assert_eq!(floor_for(&[frame(2, &[7])], &declaring(&[9]), &flat(12)), 0);
+    }
+
+    /// A declared class is still received by a clause above it.
+    #[test]
+    fn test_floor_for_a_clause_above_the_declared_class_keeps_the_floor() {
+        let frames = [frame(2, &[0])];
+        assert_eq!(floor_for(&frames, &declaring(&[4]), &ladder(5)), 2);
     }
 
     /// A class whose id is not in the table has an unwalkable chain of one
@@ -388,7 +448,7 @@ mod tests {
     fn test_raised_from_declared_reads_a_whole_list_or_nothing() {
         assert_eq!(
             Raised::from_declared(&[HirType::User(class(7))]),
-            raising(&[7])
+            declaring(&[7])
         );
         assert_eq!(Raised::from_declared(&[]), Raised::Unknown);
         assert_eq!(

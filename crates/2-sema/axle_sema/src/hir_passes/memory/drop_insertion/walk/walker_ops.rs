@@ -723,7 +723,7 @@ mod tests {
         const RAISED: TypeId = TypeId::new(1);
         const CAUGHT: TypeId = TypeId::new(2);
         let mut fx = Fixture::new();
-        fx.declared_throws = vec![Raised::These(vec![RAISED])];
+        fx.declared_throws = vec![Raised::Declared(vec![RAISED])];
         let mut w = scopes_under_two_nested_tries(&mut fx);
         w.try_frames.clear();
         w.try_frames
