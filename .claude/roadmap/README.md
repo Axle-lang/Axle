@@ -263,7 +263,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§552` | `hash_key`, `cmp3`, `sort_key` et la coercition de `print` se dispatchent sur le type dans codegen | [`refactor.md`](refactor.md) |
 | `§553` | Deux lecteurs de codegen gardent en production un repli que seules les fixtures de test atteignent | [`refactor.md`](refactor.md) |
 | `§555` | Vingt-deux `mod.rs` portent de la logique, et des modules de tests en ligne noient la production | [`refactor.md`](refactor.md) |
-| `§556` | Des noms de surface et des symboles sont écrits ou re-parsés en dur dans le lowering | [`refactor.md`](refactor.md) |
+| `§556` | La monomorphisation retrouve la classe et la méthode d'un symbole en le découpant, et les noms synthétisés sont écrits en ligne | [`refactor.md`](refactor.md) |
 | `§557` | Le HIR abrège les noms de l'AST, et ses nœuds portent trente-trois drapeaux `bool` | [`refactor.md`](refactor.md) |
 | `§558` | `fuse_entries` réécrit les accès par une marche à bras `_ =>` | [`refactor.md`](refactor.md) |
 | `§559` | Le store d'une adresse dans un champ entier de frame async est réconcilié d'après la forme LLVM | [`refactor.md`](refactor.md) |

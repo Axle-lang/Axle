@@ -718,7 +718,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             46024  (280 fichiers)
+  hir_builder/                             45993  (280 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -751,7 +751,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16877  (110 fichiers)
+    expr/                                  16846  (110 fichiers)
       layout_query.rs                        154
       mod.rs                                 382
       tests.rs                               324  [test]
@@ -799,10 +799,10 @@ src/
           mod.rs                             275
           pattern_lower.rs                   380
           pattern_variant.rs                 149
-      dispatch/                             6663  (53 fichiers)
+      dispatch/                             6628  (53 fichiers)
         concurrency.rs                       156
         mod.rs                                 6
-        calls/                              6501  (51 fichiers)
+        calls/                              6466  (51 fichiers)
           called_method.rs                    19
           method.rs                          344
           mod.rs                              49
@@ -814,7 +814,7 @@ src/
             resolution.rs                    192
             return_ty.rs                     141
             signature.rs                     307
-          intrinsics/                       2677  (22 fichiers)
+          intrinsics/                       2642  (22 fichiers)
             async_call.rs                    102
             checked_narrow.rs                139
             mod.rs                            25
@@ -824,16 +824,16 @@ src/
             unchecked_index.rs               199
             weak_call.rs                      27
             word_access.rs                   168
-            vector_builtins/                1625  (13 fichiers)
+            vector_builtins/                1590  (13 fichiers)
               blend.rs                        70
               convert.rs                     154
               helpers.rs                     119
-              instance.rs                    228
+              instance.rs                    227
               lane.rs                        119
               lanewise.rs                    103
               mask.rs                         55
               memory.rs                      110
-              mod.rs                         178
+              mod.rs                         144
               shape.rs                       186
               shuffle.rs                      90
               splat.rs                       101
@@ -862,11 +862,11 @@ src/
             trait_box/                       614  (2 fichiers)
               mod.rs                         292
               synth.rs                       322
-      leaves/                                735  (5 fichiers)
+      leaves/                                739  (5 fichiers)
         identifier.rs                        204
         literals.rs                          169
         mod.rs                                 8
-        scoped_path.rs                       297
+        scoped_path.rs                       301
         self_expr.rs                          57
       mem/                                  2538  (11 fichiers)
         allocation.rs                        305

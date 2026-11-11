@@ -190,14 +190,15 @@ src/
   journal.rs                                 139
   lang.rs                                    152
   layout.rs                                  204
-  lib.rs                                      62
+  lib.rs                                      63
   limits.rs                                  718
   node_id.rs                                  42
   profiling.rs                               149
   redact.rs                                   60
   span_width.rs                               34
   strength_reduce.rs                          68
-  target.rs                                  437
+  target.rs                                  439
+  target_axis.rs                              19
   target_features.rs                         253
   vectorize.rs                                51
   word.rs                                     54
@@ -387,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     5533  (31 fichiers)
+  expr/                                     5578  (31 fichiers)
     access_bytes.rs                          132
     allocation.rs                            112
     arg_mem.rs                               155
@@ -407,7 +408,7 @@ src/
     signedness.rs                            229
     unwind_edge.rs                           232
     value_children.rs                        193
-    vector_op.rs                             314
+    vector_op.rs                             359
     vector_shape.rs                          310
     writes.rs                                155
     payloads/                               1171  (9 fichiers)

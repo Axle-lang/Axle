@@ -1957,28 +1957,27 @@ qui porte aussi la coupe des dossiers trop larges.
 
 **Taille** : L, découpable fichier par fichier.
 
-### §556 — Des noms de surface et des symboles sont écrits ou re-parsés en dur dans le lowering 🟡
+### §556 — La monomorphisation retrouve la classe et la méthode d'un symbole en le découpant, et les noms synthétisés sont écrits en ligne 🟡
 
-Le lowering compare des noms par littéral — vingt-cinq noms de builtins vectoriels dans
-un `match`, les axes `"os"` / `"arch"` / `"feature"` à deux endroits, `"concat"` — et
-`method_clone.rs` retrouve la classe et la méthode d'un symbole en le découpant
-(`strip_prefix`, `find("_Class_")`). Le découpage ment dès qu'un nom de classe en
-contient un autre ; les littéraux n'ont pas de table que le LSP ou la doc puissent lire
-(CONV-005, CONV-044).
+`method_clone.rs` retrouve la classe et la méthode d'un symbole de la stdlib en le
+découpant (`strip_prefix`, puis `find("_Class_")`), et renomme un symbole utilisateur en
+remplaçant un préfixe. Le découpage ment dès qu'un nom de classe en contient un autre
+précédé d'un soulignement. Par ailleurs les noms que le lowering fabrique
+(`safe$recv$…`, `…$mono…`, `…::Entry`) et le nom de méthode `concat` sont des littéraux
+au site d'usage (CONV-005, CONV-044).
 
-**Repro** : `grep -n '" =>' crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`.
+**Repro** : `grep -n 'fn rebrand_user_class_symbol\|fn parse_stdlib_method_symbol' crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/method_clone.rs`.
 
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/passes/target_filter.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/leaves/scoped_path.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/method_clone.rs`
-(`rebrand_user_class_symbol`, `parse_stdlib_method_symbol`).
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/method_clone.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/safe_nav.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/free_fn.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method.rs`.
 
-**Pistes** : une table nom ↔ variante à côté de `VectorOp` ; des constantes d'axe ; un
-symbole construit depuis ses parties conservées sur la fonction, jamais re-parsé.
+**Pistes** : un symbole se construit depuis ses parties (module, classe, méthode)
+conservées sur la fonction, il ne se re-parse pas ; les noms synthétisés passent par des
+fabriques nommées dans un module, comme `labels/` côté codegen.
 
-**Garde** : un test qui instancie deux classes génériques dont un nom préfixe l'autre.
-
-**Détail** : [`ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md`](../audit/architecture/ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md).
+**Garde** : un test qui instancie deux classes génériques dont un nom contient l'autre.
 
 **Taille** : M.
 
