@@ -256,7 +256,7 @@ src/
   target.rs                                  104
   tests.rs                                    46  [test]
   timings.rs                                  69
-  units.rs                                   275
+  units.rs                                   286
   binary/                                   1701  (14 fichiers)
     lib_lookup.rs                            213
     linker.rs                                265
@@ -275,10 +275,10 @@ src/
       mod.rs                                  26
       required.rs                             76
       sysroot.rs                              89
-  compiler/                                 1549  (8 fichiers)
+  compiler/                                 1577  (8 fichiers)
     alloc_stats.rs                            60
     codegen_options.rs                        49
-    emit.rs                                  355
+    emit.rs                                  383
     fold.rs                                  122
     intent.rs                                103
     mod.rs                                   345

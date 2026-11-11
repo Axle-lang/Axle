@@ -245,6 +245,17 @@ pub(crate) fn emits_a_body(f: &HirFunction) -> bool {
     !f.is_native && !f.is_template_body && f.reach == Reach::Reached
 }
 
+/// `true` when sema stamped a function of `hir` unreached, so
+/// [`EmittedSet::whole_program`] is the set the program reaches and not every
+/// body it carries.
+///
+/// A program with nothing to drop answers `false` like one sema was not asked
+/// to prune: the caller then learns the set from a built module, which is right
+/// in both cases.
+pub(crate) fn reach_is_stamped(hir: &HirProgram) -> bool {
+    hir.functions.iter().any(|f| f.reach == Reach::Unreached)
+}
+
 /// How many codegen units a program of `total_weight` should use on a machine
 /// offering `parallelism` threads.
 ///
@@ -288,6 +299,32 @@ mod tests {
             p.functions.push(f);
         }
         p
+    }
+
+    /// One function stamped unreached is what tells a split it can be planned
+    /// from the HIR; a program sema dropped nothing from must answer `false`,
+    /// or the split would take every body it carries for a reached one.
+    #[test]
+    fn test_reach_is_stamped_only_when_a_function_is_unreached() {
+        let mut hir = program_with_weights(&[10, 20]);
+        assert!(!reach_is_stamped(&hir));
+
+        hir.functions[1].set_reach(Reach::Unreached);
+        assert!(reach_is_stamped(&hir));
+    }
+
+    /// The set a split is planned from leaves out what sema stamped unreached:
+    /// a unit claiming such a function would define a symbol with no body.
+    #[test]
+    fn test_whole_program_set_leaves_out_an_unreached_function() {
+        let mut hir = program_with_weights(&[10, 20, 30]);
+        hir.functions[1].set_reach(Reach::Unreached);
+
+        let emitted = EmittedSet::whole_program(&hir);
+        let plans = plan(&hir, 2, &emitted);
+        assert_eq!(plans.len(), 2);
+        assert!(plans.iter().all(|p| !p.bodies.emits(1)));
+        assert_eq!(plans.iter().filter(|p| p.bodies.emits(0)).count(), 1);
     }
 
     /// A count of 1 (or 0) must hand back the whole-program plan — the shape
