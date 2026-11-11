@@ -379,7 +379,7 @@ src/
       tuple.rs                                55
       types.rs                               434
       unsupported.rs                         163
-  hir_analyses/                            41880  (286 fichiers)
+  hir_analyses/                            41803  (286 fichiers)
     mod.rs                                   143
     schedule.rs                              387
     schedule_bounds.rs                       108
@@ -551,7 +551,7 @@ src/
           mod.rs                              32
           place_inv.rs                        28
           static_lengths.rs                   49
-    dispatch/                                853  (10 fichiers)
+    dispatch/                                777  (10 fichiers)
       atomic_lowering.rs                      32
       inline_decision.rs                     237
       intrinsic_lowering.rs                   35
@@ -560,15 +560,15 @@ src/
       subclass_closure.rs                    151
       template_body.rs                        80
       trait_box_synth.rs                      38
-      trait_dispatch_rows.rs                 115
+      trait_dispatch_rows.rs                  39
       trait_impl_closure.rs                   51
-    effects/                                2728  (18 fichiers)
+    effects/                                2727  (18 fichiers)
       arena_usage.rs                          48
       call_effects.rs                        446
       cold_fn.rs                             220
       error_numbering.rs                      33
       hash_key_usage.rs                       93
-      may_throw.rs                           272
+      may_throw.rs                           271
       mod.rs                                  19
       nofree.rs                              277
       purity.rs                              347
@@ -1141,7 +1141,7 @@ src/
       range_check.rs                          80
       return_type.rs                         108
       shared_value_type.rs                    55
-  hir_passes/                              40587  (233 fichiers)
+  hir_passes/                              40568  (233 fichiers)
     mod.rs                                    56
     pipeline.rs                              275
     temp_local.rs                            114
@@ -1236,7 +1236,7 @@ src/
         mod.rs                                68
         rewrite.rs                           305
         transform.rs                         231
-    memory/                                21072  (127 fichiers)
+    memory/                                21054  (127 fichiers)
       alias_pair_journal.rs                   86
       exception_message.rs                   323
       materialize_temps.rs                   332
@@ -1246,7 +1246,7 @@ src/
       payload_binder_move.rs                 431
       ptr_offset.rs                          255
       refcount_balance.rs                    423
-      drop_insertion/                      13141  (75 fichiers)
+      drop_insertion/                      13123  (75 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            123
         exit_scene.rs                        293  [test]
@@ -1293,8 +1293,8 @@ src/
           withheld.rs                        118
           release/                            85  (1 fichiers)
             vocab.rs                          85
-        program/                            1484  (9 fichiers)
-          callee_returns.rs                  129
+        program/                            1466  (9 fichiers)
+          callee_returns.rs                  111
           closure_env.rs                     146
           collectors.rs                      284
           join_ownership.rs                   40
@@ -1407,11 +1407,11 @@ src/
         narrow.rs                            286
         three_way.rs                         136
         vector.rs                             82
-    reach/                                   407  (4 fichiers)
+    reach/                                   406  (4 fichiers)
       mod.rs                                  55
       reached.rs                             145
       references.rs                           74
-      type_edges.rs                          133
+      type_edges.rs                          132
     redundancy/                              944  (5 fichiers)
       dce.rs                                 153
       mod.rs                                   5
@@ -1514,13 +1514,14 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      62
   test_support.rs                             40  [test]
-  call/                                     1570  (9 fichiers)
+  call/                                     1691  (10 fichiers)
     edge.rs                                  107
     from_hir.rs                              426
-    mod.rs                                    25
+    mod.rs                                    26
     param_index.rs                           146
     resolve.rs                               318
     sites.rs                                 118
+    trait_rows.rs                            120
     suspending/                              430  (3 fichiers)
       derive.rs                              102
       mod.rs                                 265

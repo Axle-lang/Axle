@@ -16,24 +16,14 @@
 //! missing its slot answers `Unproven`. That withholds a release — a leak —
 //! where guessing would release storage somebody else still owns.
 
-use std::collections::HashMap;
+use axle_hir::{HirCallTarget, HirProgram};
 
-use axle_hir::{FunctionId, HirCallTarget, HirProgram, TypeId};
-
+use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_analyses::trait_dispatch_rows::build_by_trait;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
-/// The bodies a call through a trait-typed receiver may run, gathered by trait:
-/// one row per implementing class, in contract order.
-///
-/// Deriving the rows is pure — [`build_by_trait`] walks the class and trait
-/// tables, and the coercion boxes lowered for primitive implementers are
-/// appended from [`HirProgram::trait_box_rows`], since their class rows only
-/// reach `HirProgram::trait_dispatch_rows` in a later analysis. Two instances
-/// over one program therefore agree, which is what lets a pass that runs before
-/// that analysis build its own and read the same answer.
+/// The bodies a call through a trait-typed receiver may run ([`TraitRows`]).
 ///
 /// The rows name the **declared** classes, which is what makes the join sound
 /// here: a monomorphised instance is created after this pass and runs a clone of
@@ -41,19 +31,15 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 /// declaration already earned.
 #[derive(Debug, Default)]
 pub(in crate::hir_passes) struct TraitDispatch {
-    rows: HashMap<TypeId, Vec<Vec<FunctionId>>>,
+    rows: TraitRows,
 }
 
 impl TraitDispatch {
     /// The dispatch rows of `program`, gathered by trait.
     pub(in crate::hir_passes) fn of(program: &HirProgram) -> Self {
-        let mut rows = build_by_trait(program);
-        for boxed in &program.trait_box_rows {
-            rows.entry(boxed.trait_id)
-                .or_default()
-                .push(boxed.shims.clone());
+        Self {
+            rows: TraitRows::of(program),
         }
-        Self { rows }
     }
 
     /// What a call through `target` hands back: the weakest verdict among the
@@ -75,15 +61,11 @@ impl TraitDispatch {
         else {
             return ReturnedStorage::Unproven;
         };
-        let Some(rows) = self.rows.get(trait_id).filter(|rows| !rows.is_empty()) else {
+        let Some(bodies) = self.rows.bodies(*trait_id, *method_index) else {
             return ReturnedStorage::Unproven;
         };
-        let index = *method_index as usize;
         let mut weakest = ReturnedStorage::FreshAlloc;
-        for row in rows {
-            let Some(body) = row.get(index) else {
-                return ReturnedStorage::Unproven;
-            };
+        for body in bodies {
             let Some(handed) = proven.get(body.0 as usize) else {
                 return ReturnedStorage::Unproven;
             };

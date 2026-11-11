@@ -76,7 +76,7 @@ read it there:
   owns (`return self.kept[0]`) makes the whole trait call unproven; a trait with
   no row, or a row missing the slot, is unproven too, because a call whose
   implementer set is not fully known must not read as a vacuous proof. The rows
-  are re-derived (`trait_dispatch_rows::build_by_trait`) rather than read off the
+  are re-derived (`axle_hir_facts::call::trait_rows::TraitRows`) rather than read off the
   program, because this pass runs before the analysis that fills that field.
 
 The same proof answers two element kinds whose teardown is not a storage

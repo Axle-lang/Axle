@@ -20,10 +20,10 @@ use std::collections::HashSet;
 use axle_hir::{FunctionId, HirProgram, TypeId};
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
+use axle_hir_facts::call::trait_rows;
 
 use super::references::BodyReferences;
 use super::type_edges::TypeEdges;
-use crate::hir_analyses::dispatch::trait_dispatch_rows;
 
 /// One flag per `HirProgram::functions` index.
 #[derive(Debug)]
@@ -38,7 +38,7 @@ impl ReachedSet {
         if roots.is_empty() {
             return None;
         }
-        let rows = trait_dispatch_rows::build_by_trait(program);
+        let rows = trait_rows::build_by_trait(program);
         let sites = from_hir::build(
             program,
             EdgeSemantics::EverySite,

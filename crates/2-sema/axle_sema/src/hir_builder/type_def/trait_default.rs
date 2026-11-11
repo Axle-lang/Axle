@@ -331,7 +331,7 @@ class Shape : Area {\n\
     /// graft here.
     ///
     /// This is not a miscompile: `resolve_type_method` /
-    /// `trait_dispatch_rows::build_row` both resolve the *real* class method
+    /// `axle_hir_facts::call::trait_rows::build_table` both resolve the *real* class method
     /// first and only fall back to `trait_default_impl_for` on a miss, so
     /// the inherited body is what every call site and vtable row actually
     /// dispatches to. The spurious graft is inert — reserved, lowered, and

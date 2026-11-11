@@ -25,98 +25,24 @@
 //! it and skips any contract method it cannot resolve rather than
 //! re-diagnosing.
 
-use std::collections::HashMap;
+use axle_hir::HirProgram;
 
-use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
+use axle_hir_facts::call::trait_rows;
 
 /// Fill `program.trait_dispatch_rows` with one row per
 /// `(trait, concrete class)` pair where the class implements the
 /// trait. Idempotent: clears the map first so repeated runs don't
 /// accumulate.
 pub(crate) fn run(program: &mut HirProgram) {
-    program.trait_dispatch_rows = build_table(program);
-}
-
-/// The dispatch table as a value, derived from nothing but what
-/// `hir_builder` produced (`types`, the implemented-trait closure, the method
-/// resolution queries). Pure and idempotent, which is what lets an analysis
-/// scheduled *before* [`run`] ask the same question without reordering the
-/// schedule around a pass that mutates the program.
-///
-/// [`may_throw`](crate::hir_analyses::may_throw) is that caller: resolving a
-/// trait call to its implementors is the difference between one precise set
-/// of call edges and an `unresolvable` taint on every function that dispatches
-/// through a trait. It must not read `program.trait_dispatch_rows` for it — that
-/// field is empty until this pass assigns it — and it must not re-derive the
-/// row, or the two answers can disagree about which body a call reaches while
-/// codegen's `switch` follows only one of them.
-pub(crate) fn build_table(program: &HirProgram) -> HashMap<(TypeId, TypeId), Vec<FunctionId>> {
-    let mut table: HashMap<(TypeId, TypeId), Vec<FunctionId>> = HashMap::new();
-
-    // An abstract instance is typed in its enclosing template's parameter space
-    // and has no emitted body, so a row naming one would send a dispatch arm to
-    // a function nobody defines.
-    let concrete_classes: Vec<TypeId> = program
-        .types
-        .iter()
-        .filter_map(|(id, def)| {
-            (matches!(def, HirTypeDef::Class { .. }) && !program.class_is_abstract_instance(*id))
-                .then_some(*id)
-        })
-        .collect();
-
-    for class_id in concrete_classes {
-        for iface in program.implemented_trait_closure(class_id) {
-            if let Some(row) = build_row(program, class_id, iface) {
-                table.insert((iface, class_id), row);
-            }
-        }
-    }
-    table
-}
-
-/// The same table re-keyed by **trait**: for one trait, every row (one per
-/// implementing class) in table order.
-///
-/// Re-keyed once, here: two copies could disagree about which rows a trait
-/// call reaches while codegen's `switch` follows only one of them.
-pub(crate) fn build_by_trait(program: &HirProgram) -> HashMap<TypeId, Vec<Vec<FunctionId>>> {
-    let mut by_trait: HashMap<TypeId, Vec<Vec<FunctionId>>> = HashMap::new();
-    for ((trait_id, _class), row) in build_table(program) {
-        by_trait.entry(trait_id).or_default().push(row);
-    }
-    by_trait
-}
-
-/// The dispatch row for `(iface, class_id)`: the concrete `FunctionId`
-/// for each trait method, indexed in contract order. `None` if
-/// `iface` is not a trait; a contract method with no resolvable
-/// class body is left out (conformance already flagged it).
-fn build_row(program: &HirProgram, class_id: TypeId, iface: TypeId) -> Option<Vec<FunctionId>> {
-    let HirTypeDef::Trait { methods, .. } = program.type_def(iface) else {
-        return None;
-    };
-    let row: Vec<FunctionId> = methods
-        .iter()
-        .filter_map(|m| {
-            // A class-provided body (own or inherited) wins; otherwise a trait default
-            // grafted onto the class (`trait_default_impls`) satisfies it — both lookups
-            // are the shared `HirProgram` queries static dispatch and conformance use, so
-            // the row cannot resolve a slot the other paths would reject.
-            program
-                .resolve_class_method_fid(class_id, &m.name)
-                .or_else(|| program.trait_default_impl_for(class_id, &m.name))
-        })
-        .collect();
-    // Only a complete row is a usable dispatch table; a short row means a
-    // missing body (E0026 already emitted) — leave the pair absent.
-    (row.len() == methods.len()).then_some(row)
+    program.trait_dispatch_rows = trait_rows::build_table(program);
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{naming, HirBlock, HirFunction, HirTraitMethod, HirType};
+    use axle_hir::{
+        naming, FunctionId, HirBlock, HirFunction, HirTraitMethod, HirType, HirTypeDef, TypeId,
+    };
 
     use super::*;
 

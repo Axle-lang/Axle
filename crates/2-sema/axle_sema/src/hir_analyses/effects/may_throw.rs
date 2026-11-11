@@ -54,9 +54,8 @@ use axle_hir::{
 
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
+use axle_hir_facts::call::trait_rows;
 use axle_sema_kernel::dataflow;
-
-use crate::hir_analyses::trait_dispatch_rows::build_by_trait;
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once
@@ -66,7 +65,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // come from the same pure builder. Expanding a vtable slot here — this pass
     // holds the rows — is what stops one trait call from marking its whole
     // caller chain throwing.
-    let rows_by_trait = build_by_trait(program);
+    let rows_by_trait = trait_rows::build_by_trait(program);
 
     let sites = match from_hir::build(
         program,

@@ -19,8 +19,7 @@ use std::collections::HashMap;
 
 use axle_hir::{FunctionId, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId};
 use axle_hir_facts::call::resolve::DtorIndex;
-
-use crate::hir_analyses::dispatch::trait_dispatch_rows;
+use axle_hir_facts::call::trait_rows;
 
 /// Per type, the functions and the further types it keeps alive.
 #[derive(Debug, Default)]
@@ -96,7 +95,7 @@ impl TypeEdges {
     }
 
     fn note_trait_dispatch(&mut self, program: &HirProgram) {
-        let rows = trait_dispatch_rows::build_by_trait(program);
+        let rows = trait_rows::build_by_trait(program);
         for (trait_id, implementer_rows) in &rows {
             for function in implementer_rows.iter().flatten() {
                 self.keep_function(*trait_id, *function);

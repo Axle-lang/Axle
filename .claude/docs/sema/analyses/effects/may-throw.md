@@ -84,7 +84,7 @@ at all. The scanner therefore inserts every row's `FunctionId` as an ordinary
 call edge, and the fixpoint joins them. Tainting instead would mark every
 function containing a virtual call as throwing, and its callers with it. The
 rows are not filled at this pass's position in the schedule, so it derives its
-own copy from the same pure `trait_dispatch_rows::build_table`, through `build_by_trait` — one
+own copy from the same pure `axle_hir_facts::call::trait_rows::build_table`, through `build_by_trait` — one
 copy of the resolution, so the two cannot disagree about which bodies are reachable.
 
 > **Unverified:** the codegen side of this claim (a `switch` on `__type_id` whose
