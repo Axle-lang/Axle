@@ -81,7 +81,7 @@ under **Breaking**.
 - **A build no longer pays for the code it does not run.** `axle build` and `axle run` now
   decide which functions `main` can reach and analyse only those, instead of every function
   of every crate the project depends on. On a game that depends on an engine crate, the
-  build went from about 4.4 s to about 2.7 s and its peak memory from 724 MB to 672 MB.
+  build went from about 4.4 s to about 2.7 s and its peak memory from 724 MB to about 580 MB.
   Diagnostics are unchanged: every function is still checked, called or not. `--emit` dumps
   still show every function.
 

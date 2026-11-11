@@ -78,6 +78,25 @@ pub enum EmitKind {
 }
 
 impl EmitKind {
+    /// `true` for the one artefact printed from the parsed tree. Every other
+    /// is produced from the analysed program, so the tree can be released as
+    /// soon as the analysis is over: it is most of what the front end
+    /// allocated, and codegen's peak sits on top of whatever is still held.
+    pub fn prints_the_parsed_tree(self) -> bool {
+        match self {
+            EmitKind::Ast => true,
+            EmitKind::Binary
+            | EmitKind::Llvm
+            | EmitKind::LlvmRaw
+            | EmitKind::Bitcode
+            | EmitKind::Asm
+            | EmitKind::Object
+            | EmitKind::Hir
+            | EmitKind::Header
+            | EmitKind::Decisions => false,
+        }
+    }
+
     /// What sema does with the bodies the entry point cannot reach.
     ///
     /// Only a binary drops them: it would not contain them, and analysing them
@@ -195,7 +214,10 @@ pub fn compile_emit_unit(
         emit.unreached_bodies(),
     );
     let journal = recorder.map(|r| r.take()).unwrap_or_default();
-    let (program, hir, frames) = analysed?;
+    let (mut program, hir, frames) = analysed?;
+    if !emit.prints_the_parsed_tree() {
+        program.declarations = Vec::new();
+    }
     let mut opts = opts;
     opts.spend_program_link_libs(&hir);
     let Some(entry) = front::entry_frame(&frames) else {
