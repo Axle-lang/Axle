@@ -2,6 +2,10 @@
 //! sema, read by codegen to pick between `zext` / `sext` widenings
 //! and unsigned / signed integer comparisons.
 
+use std::collections::HashSet;
+
+use crate::TypeId;
+
 /// Decision for an array index — picks `zext` vs `sext` when
 /// widening the i32 index to i64 for a GEP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -169,6 +173,21 @@ pub enum RefcountAtomicity {
 }
 
 impl RefcountAtomicity {
+    /// The discipline of a count on an instance of `class`, given the classes
+    /// proven never to reach another thread: `Plain` for one of them, `Atomic`
+    /// for any other and for a referent whose class is not known.
+    ///
+    /// The one statement of the rule. The pass that proves the set stamps each
+    /// refcount node through it, and a site with no node to carry the stamp
+    /// asks it with the same set, so the two cannot answer differently for one
+    /// class.
+    pub fn of_class(class: Option<TypeId>, thread_confined: &HashSet<TypeId>) -> Self {
+        match class {
+            Some(id) if thread_confined.contains(&id) => RefcountAtomicity::Plain,
+            Some(_) | None => RefcountAtomicity::Atomic,
+        }
+    }
+
     /// `true` for the [`Self::Plain`] (non-atomic) witness.
     pub fn is_plain(self) -> bool {
         matches!(self, RefcountAtomicity::Plain)
@@ -216,6 +235,29 @@ mod tests {
     // the *conservative* witness (sign-extend / emit-the-guard /
     // signed-compare). A flipped default silently produces wrong
     // widenings or drops a bounds check, so lock each one.
+
+    /// A count is plain only for a class proven confined to one thread. An
+    /// unknown class and a class outside the set both keep the atomic
+    /// operation: a count wrongly plain races.
+    #[test]
+    fn test_refcount_atomicity_of_class_is_plain_only_for_a_confined_class() {
+        let confined = TypeId::new(3);
+        let shared = TypeId::new(4);
+        let thread_confined = HashSet::from([confined]);
+
+        assert_eq!(
+            RefcountAtomicity::of_class(Some(confined), &thread_confined),
+            RefcountAtomicity::Plain
+        );
+        assert_eq!(
+            RefcountAtomicity::of_class(Some(shared), &thread_confined),
+            RefcountAtomicity::Atomic
+        );
+        assert_eq!(
+            RefcountAtomicity::of_class(None, &thread_confined),
+            RefcountAtomicity::Atomic
+        );
+    }
 
     #[test]
     fn test_index_signedness_defaults_to_signed() {

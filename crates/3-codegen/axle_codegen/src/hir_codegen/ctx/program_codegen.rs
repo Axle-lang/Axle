@@ -98,24 +98,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         read::class::is_stdlib_handle(self, class_id)
     }
 
-    /// The refcount discipline for a bare-pointer site — the handful of
-    /// node-less refcount emissions (a closure capture, an env-drop,
-    /// `unshare`) that carry no HIR `RefcountInc` / `RefcountDec`
-    /// node to read a stamped `atomicity` off. Every other site reads the
-    /// node's own field instead: sema decides once, and this is the fallback for
-    /// the sites with no node to carry it.
-    ///
-    /// Reads [`read::memory::is_thread_local_shared`], whose `false` default
-    /// keeps the atomic operation.
+    /// The refcount discipline for a site with no HIR refcount node:
+    /// [`read::memory::refcount_atomicity`].
     pub(in crate::hir_codegen) fn refcount_atomicity(
         &self,
         class_id: Option<TypeId>,
     ) -> RefcountAtomicity {
-        if read::memory::is_thread_local_shared(self, class_id) {
-            RefcountAtomicity::Plain
-        } else {
-            RefcountAtomicity::Atomic
-        }
+        read::memory::refcount_atomicity(self, class_id)
     }
 
     /// Whether a call to `fid` must be followed by the exception poll — see
