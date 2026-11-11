@@ -270,6 +270,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§558` | `fuse_entries` réécrit les accès par une marche à bras `_ =>` et fabrique des `HirNodeId` nuls | [`refactor.md`](refactor.md) |
 | `§559` | Cinq frontières `T | null` sont emballées par codegen d'après la forme LLVM de la valeur | [`refactor.md`](refactor.md) |
 | `§560` | Le lowering réécrit des peleurs de type à côté de `axle_hir::ty::peel` | [`refactor.md`](refactor.md) |
+| `§561` | Un `Statement` de l'AST pèse 384 octets et un `ExpressionKind` 112 : chaque nœud paie sa plus grosse variante | [`perf.md`](perf.md) |
+| `§562` | Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build | [`perf.md`](perf.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |

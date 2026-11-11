@@ -2725,3 +2725,60 @@ sur les textes longs).
 (un `i32[]` de 256) ; le curseur de parcours demande une décision de surface
 (une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
 existante).
+
+## Empreinte mémoire du compilateur
+
+### §561 — Un `Statement` de l'AST pèse 384 octets et un `ExpressionKind` 112 : chaque nœud paie sa plus grosse variante 🟡
+
+**Le fait.** Les nœuds de l'AST sont des énumérations dont les variantes sont stockées en
+ligne. Un `Statement` a la taille de sa variante la plus large, un `ExpressionKind` aussi,
+et tous les nœuds — un `break`, un littéral — paient ce maximum. Sur un projet de trois
+crates, le parse est le premier poste de mémoire avant sema, et l'arbre reste alloué
+jusqu'à la fin de l'analyse.
+
+**Repro.** `mem::size_of::<Statement>()` et `mem::size_of::<ExpressionKind>()` dans un test
+de `axle_ast` ; `axle build --verbose` sur un projet à dépendances, lignes `parse`.
+
+**Où.** `crates/0-base/axle_ast/src/statement.rs` (`StatementKind`),
+`crates/0-base/axle_ast/src/expression/mod.rs` (`ExpressionKind`).
+
+**Pistes.**
+1. Mettre derrière un `Box` le payload des variantes larges et rares (`TryCatch`, `ForLoop`,
+   `Match`, `Lambda`, `New`), pour que le nœud courant tombe à la taille d'un pointeur plus
+   son étiquette.
+2. Mesurer la variante dominante avant de choisir : une variante large et fréquente se
+   découpe, elle ne se boxe pas.
+
+**Garde.** `test_expression_node_stays_within_its_size_ceiling` existe pour `Expression` ;
+le même plafond pour `Statement`, abaissé par le changement. Les tests du parseur et du
+formateur inchangés.
+
+**Coût** 🟡 (mémoire seulement ; le parse lui-même est court).
+
+---
+
+### §562 — Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build 🟡
+
+**Le fait.** Un build découpé lance une unité par cœur disponible. Chaque unité a son
+contexte LLVM, son module et sa copie des corps de la stdlib qu'elle atteint. Mesuré sur un
+jeu à trois crates : une unité, 365 Mo de pic et 5,1 s ; deux, 378 Mo et 4,2 s ; quatre,
+440 Mo et 3,5 s ; huit, 578 Mo et 2,9 s. Le temps suit le nombre d'unités, la mémoire aussi.
+
+**Repro.** `axle build --verbose --codegen-units N` pour N dans 1, 2, 4, 8 : lire la ligne
+`emit+link` et `total`.
+
+**Où.** `crates/3-codegen/axle_codegen/src/units.rs` (`unit_count_for`),
+`crates/3-codegen/axle_codegen/src/compiler/emit.rs` (`emit_split_binary`).
+
+**Docs.** `.claude/docs/codegen/binary/codegen-units.md` (« The stdlib merge is paid per
+unit »).
+
+**Pistes.**
+1. Un réglage de manifeste ou une variable qui borne les unités sur une machine à peu de
+   mémoire ; le défaut actuel choisit le temps.
+2. Réduire le coût fixe d'une unité : savoir ce qui, des trente Mo, est le module replié de
+   la stdlib et ce qui est l'état du backend, avant de toucher à quoi que ce soit.
+
+**Garde.** Le corpus exécuté à plusieurs nombres d'unités (balayage `--ignored`).
+
+**Coût** 🟡 (un arbitrage, pas un défaut : à décider par l'utilisateur).
