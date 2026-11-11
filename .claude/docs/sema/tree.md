@@ -718,7 +718,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             45993  (280 fichiers)
+  hir_builder/                             49066  (291 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -733,11 +733,13 @@ src/
       resolve.rs                              81
       site.rs                                 93
       vocabulary.rs                          174
-    bounds/                                  727  (4 fichiers)
-      infer.rs                                87
-      mod.rs                                 206
+    bounds/                                 1107  (6 fichiers)
+      infer.rs                                90
+      infer_tests.rs                         374
+      mod.rs                                 209
       propagate.rs                           170
       scope.rs                               264
+      tests.rs                               306  [test]
     ctx/                                    1861  (12 fichiers)
       callable.rs                            111
       crate_ctx.rs                            91
@@ -751,7 +753,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16846  (110 fichiers)
+    expr/                                  18198  (114 fichiers)
       layout_query.rs                        154
       mod.rs                                 382
       tests.rs                               324  [test]
@@ -768,9 +770,10 @@ src/
         mod.rs                               220
         narrowing.rs                          93
         rmw.rs                               195
-      binary/                               1068  (9 fichiers)
+      binary/                               1387  (10 fichiers)
         arith.rs                             227
-        bit.rs                                95
+        bit.rs                                98
+        bit_tests.rs                         316
         bit_vector.rs                        120
         cmp.rs                               195
         dispatch.rs                          143
@@ -778,7 +781,7 @@ src/
         mod.rs                                73
         range.rs                              81
         shift_count.rs                        92
-      coerce/                               1383  (9 fichiers)
+      coerce/                               1839  (10 fichiers)
         cast_classify.rs                     211
         const_int.rs                          86
         fn_ptr_cast.rs                        63
@@ -786,19 +789,21 @@ src/
         mod.rs                                21
         string_concat.rs                     226
         struct_value.rs                       51
-        type_ops.rs                          273
+        type_ops.rs                          276
+        type_ops_tests.rs                    453
         unary.rs                             155
-      ctrl/                                 2037  (9 fichiers)
+      ctrl/                                 2040  (10 fichiers)
         catch_expr.rs                        211
         lambda.rs                            304
         lambda_capture.rs                    222
         match_type.rs                        141
         mod.rs                               100
-        match_expr/                         1059  (4 fichiers)
+        match_expr/                         1062  (5 fichiers)
           exhaustive.rs                      255
-          mod.rs                             275
+          mod.rs                             278
           pattern_lower.rs                   380
           pattern_variant.rs                 149
+          tests.rs                           598  [test]
       dispatch/                             6628  (53 fichiers)
         concurrency.rs                       156
         mod.rs                                 6
@@ -868,13 +873,14 @@ src/
         mod.rs                                 8
         scoped_path.rs                       301
         self_expr.rs                          57
-      mem/                                  2538  (11 fichiers)
+      mem/                                  3112  (12 fichiers)
         allocation.rs                        305
         allocation_tests.rs                  151
         array_buf_binding.rs                 188
         array_concat.rs                      338
         array_repeat.rs                      272
-        collections.rs                       345
+        collections.rs                       348
+        collections_tests.rs                 571
         ctor_check.rs                        335
         mod.rs                                18
         ownership_verbs.rs                    67
@@ -900,13 +906,15 @@ src/
       null_scope.rs                          118
       type_propagate.rs                       88
       type_scope.rs                           95
-    passes/                                 3878  (23 fichiers)
-      annotation_check.rs                     73
+    passes/                                 4746  (25 fichiers)
+      annotation_check.rs                     76
+      annotation_check_tests.rs              320
       class_statics.rs                        65
       declared_bindings.rs                    86
       field_layouts.rs                       130
       folded_const.rs                        114
-      global_const_eval.rs                   314
+      global_const_eval.rs                   317
+      global_const_eval_tests.rs             542
       global_const_fold.rs                   305
       global_const_literals.rs               156
       global_const_operands.rs                87
@@ -933,7 +941,7 @@ src/
       orchestrate.rs                         178
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           7757  (38 fichiers)
+    stdlib_class/                           8227  (40 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
       ctor_shape.rs                          118
@@ -946,12 +954,13 @@ src/
       register.rs                            363
       register_dtor.rs                        69
       register_methods.rs                    112
-      synthesize.rs                          403
+      synthesize.rs                          406
       synthesize_const.rs                     72
       synthesize_struct.rs                   130
+      synthesize_tests.rs                    464
       synthesize_trait.rs                    203
       type_ref.rs                            198
-      instantiate/                          4658  (21 fichiers)
+      instantiate/                          4661  (22 fichiers)
         args.rs                              156
         body_subst.rs                        108
         bounds.rs                            360
@@ -962,13 +971,14 @@ src/
         match_type_fold.rs                   135
         method_clone.rs                      326
         mint.rs                              163
-        mod.rs                               320
+        mod.rs                               323
         queries.rs                            82
         rebinding.rs                         174
         respecialise.rs                       64
         slot_ownership.rs                    137
         subst.rs                             227
         table_rebuild.rs                      84
+        tests.rs                             124  [test]
         when_materialise.rs                  118
         fuse_entries/                        826  (3 fichiers)
           mod.rs                             255
@@ -994,13 +1004,14 @@ src/
         for_of_iteration.rs                  278
         for_of_protocol.rs                   151
         synthetic.rs                          86
-    synth_dtor/                             1501  (6 fichiers)
+    synth_dtor/                             1504  (7 fichiers)
       field_cleanup.rs                       311
-      mod.rs                                 322
+      mod.rs                                 325
       owned_string_fields.rs                 321
       plan.rs                                254
       shared_slots.rs                        141
       stamp.rs                               152
+      tests.rs                               527  [test]
     synthesis/                               529  (2 fichiers)
       mod.rs                                 273
       referenced_types.rs                    256

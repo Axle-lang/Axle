@@ -303,7 +303,7 @@ src/
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38542  (292 fichiers)
+  hir_codegen/                             39939  (298 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -352,14 +352,16 @@ src/
       mod.rs                                 222
       store_shape.rs                          52
       tests.rs                              1507  [test]
-    builtins/                               2269  (13 fichiers)
+    builtins/                               2597  (15 fichiers)
       bits.rs                                242
       cmp3.rs                                253
       hash.rs                                336
-      mod.rs                                 207
-      sortkey.rs                             231
+      mod.rs                                 210
+      sortkey.rs                             234
+      sortkey_tests.rs                       322
       string_clone.rs                        271
       strings.rs                             145
+      tests.rs                               869  [test]
       widen.rs                                56
       word.rs                                133
       print/                                 395  (4 fichiers)
@@ -373,14 +375,15 @@ src/
       drop_env.rs                             85
       env_layout.rs                           29
       mod.rs                                  26
-    concurrency/                            3372  (23 fichiers)
+    concurrency/                            3739  (24 fichiers)
       abi64_map.rs                           108
       args_block.rs                          118
       array_drop.rs                          112
       await_op.rs                            236
       contract_tests.rs                      899  [test]
       coro_create.rs                         158
-      discard.rs                             229
+      discard.rs                             232
+      discard_tests.rs                       364
       drop_table.rs                          218
       handed_release.rs                      182
       handover.rs                            142
@@ -397,7 +400,7 @@ src/
       tests.rs                               513  [test]
       thunk.rs                               417
       thunk_cache.rs                          86
-    ctx/                                    2953  (22 fichiers)
+    ctx/                                    3300  (23 fichiers)
       cleanup_chain.rs                       194
       emit_fn_ctx.rs                          63
       emit_state.rs                          148
@@ -406,7 +409,8 @@ src/
       mod.rs                                  53
       module_cg.rs                           158
       module_target.rs                        28
-      program_codegen.rs                     220
+      program_codegen.rs                     223
+      program_codegen_tests.rs               344
       resolve.rs                             254
       runtime_decl.rs                        113
       scope_stacks.rs                        358
@@ -441,8 +445,9 @@ src/
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
-    expr/                                   3698  (27 fichiers)
-      args.rs                                217
+    expr/                                   4050  (28 fichiers)
+      args.rs                                220
+      args_tests.rs                          349
       calls.rs                               311
       casts.rs                               302
       control.rs                             198
@@ -470,15 +475,16 @@ src/
         locals.rs                             76
         mod.rs                                12
         string_literal.rs                    147
-    functions/                               944  (8 fichiers)
+    functions/                               947  (9 fichiers)
       arena_scope.rs                          72
       bind_params.rs                          73
       declare.rs                             349
       emit_body.rs                           160
       main_prologue.rs                        93
-      mod.rs                                  16
+      mod.rs                                  19
       prof_hooks.rs                          110
       return_policy.rs                        71
+      tests.rs                               435  [test]
     loops/                                  2131  (13 fichiers)
       bulk_bounds.rs                         135
       emit.rs                                232

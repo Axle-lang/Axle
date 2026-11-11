@@ -1933,21 +1933,29 @@ sans stamp dont la chaîne déclare un constructeur devient une erreur interne.
 
 **Taille** : M (le nombre de fixtures à faire passer par le constructeur de test).
 
-### §555 — Vingt-deux `mod.rs` portent de la logique, et des modules de tests en ligne noient la production 🟢
+### §555 — Vingt-deux `mod.rs` portent de la logique, et quatre modules de tests en ligne restent à sortir 🟢
 
 CONV-019 veut un `mod.rs` de câblage. Dans `hir_builder` et `hir_codegen`, vingt-deux
 dépassent 120 lignes de production, jusqu'à 380 (`hir_builder/expr/mod.rs`, qui est le
-dispatch de toute expression). Par ailleurs le plafond de CONV-017 ne compte que la
-production : une douzaine de fichiers passent le lint avec deux à dix fois plus de
-tests en ligne que de code, et les fabriques de fixtures (`sp`, `int`, `lit`) sont
-réécrites dans chaque module.
+dispatch de toute expression).
 
-**Repro** : `wc -l` sur les `mod.rs` des deux dossiers, en s'arrêtant au premier `#[cfg(test)]` ; les deux tableaux de la fiche en donnent le relevé.
+Les modules de tests géants sont sortis dans des fichiers frères, sauf quatre dont le
+corps contient une fixture en colonne zéro (une chaîne multi-lignes), qu'un déplacement
+mécanique pourrait altérer : `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/casts.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/coerce/string_concat.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default.rs`.
+Les fabriques de fixtures (`sp`, `int`, `lit`) restent réécrites dans chaque module de
+tests.
+
+**Repro** : `wc -l` sur les `mod.rs` des deux dossiers, en s'arrêtant au premier
+`#[cfg(test)]` ; les deux tableaux de la fiche en donnent le relevé.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_builder/`, `crates/3-codegen/axle_codegen/src/hir_codegen/`.
 
-**Pistes** : le contenu descend dans un fichier nommé ; au-delà de 300 lignes, le module
-de tests devient un fichier frère ; un `test_support` par crate porte les fabriques.
+**Pistes** : le contenu d'un `mod.rs` descend dans un fichier nommé ; les quatre modules
+restants se déplacent à la main, en vérifiant leurs fixtures ; un `test_support` par crate
+porte les fabriques.
 
 **Garde** : une règle `axle_internal_lint` sur la taille de production d'un `mod.rs`,
 avec sa fixture refusée.
