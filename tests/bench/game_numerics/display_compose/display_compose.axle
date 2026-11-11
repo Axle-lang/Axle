@@ -1,0 +1,279 @@
+// Display composition of a software renderer: sharpen, bloom, vignette, grade,
+// tone table, sRGB table, dither, pack. A 1024 x 512 RGB f32 picture of hashed
+// radiance (a squared uniform plus a horizontal ramp) and a 512 x 256 RGB f32
+// "bloom" picture are composed into one i32 word per pixel, several times with
+// different exposures.
+//
+// Per pixel: a 5-point sharpen of each channel clamped to the range of its
+// neighbours (interior pixels only), the exposure multiply, the bloom read
+// bilinearly at exactly 2x with the fixed weights 3/4 and 1/4 by carrying three
+// bloom columns along the row (one new column for every two pixels), a
+// vignette 1 - 0.9 r^2, luminance, a highlight desaturation whose single
+// division is taken only above a knee, a tone gain read from a 4097-entry f32
+// table by linear interpolation, the code of each channel from an 8193-entry
+// i32 table indexed by a two-segment linear index (split at 1/16), an integer
+// dither from a 64 x 64 tile, and shifts and ors into one word.
+//
+// Stresses: stencil loads with bounds checks (nine per pixel), float -> int
+// conversions, table lookups, a predictable branch per pixel, and a row loop
+// that carries nine floats.
+//
+// One line is printed: the sum of all output words over all passes, then how
+// many words have a low byte of 255.
+//
+// Equivalent to display_compose.{c,cpp,rs} - same pictures, same tables, same
+// operation order, same printed line.
+
+const W : i32 = 1024;
+const H : i32 = 512;
+const HW : i32 = 512;
+const HH : i32 = 256;
+const PASSES : i32 = 40;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+
+const TABLE : i32 = 4096;
+const TONE_MAX : f32 = 8.0;
+const WORD_SPLIT : f32 = 0.0625;
+const WORD_LOW : f32 = 65536.0;
+const WORD_HIGH : f32 = 4369.0;
+const DITHER_SIDE : i32 = 64;
+
+const SHARPEN : f32 = 0.5;
+const VIGNETTE : f32 = 0.9;
+const LUMA_R : f32 = 0.2126;
+const LUMA_G : f32 = 0.7152;
+const LUMA_B : f32 = 0.0722;
+const CLIP_KNEE : f32 = 1.0;
+const CLIP_RANGE : f32 = 1.0;
+const CLIP_DESAT : f32 = 0.6;
+const GRADE : f32 = 1.1;
+const BLOOM_STRENGTH : f32 = 0.5;
+const BLOOM_GAIN : f32 = 0.3;
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+fn minf(a : f32, b : f32) : f32 {
+    return a < b ? a : b;
+}
+
+fn maxf(a : f32, b : f32) : f32 {
+    return a > b ? a : b;
+}
+
+fn clampIdx(i : i32, n : i32) : i32 {
+    if (i < 0) {
+        return 0;
+    }
+    if (i >= n) {
+        return n - 1;
+    }
+    return i;
+}
+
+fn srgbEncode(c : f32) : f32 {
+    if (c <= (0.0031308 as f32)) {
+        return c * (12.92 as f32);
+    }
+    let s1 : f32 = c.sqrt();
+    let s2 : f32 = s1.sqrt();
+    let s3 : f32 = s2.sqrt();
+    return (0.662002687 as f32) * s1 + (0.684122060 as f32) * s2 - (0.323583601 as f32) * s3
+        - (0.0225411470 as f32) * c;
+}
+
+// One channel sharpened: the value plus a share of its difference from the mean
+// of its four neighbours, kept inside the range of those neighbours and itself.
+fn sharp(c : f32, l : f32, r : f32, u : f32, d : f32) : f32 {
+    let lo : f32 = minf(minf(l, r), minf(u, d));
+    let hi : f32 = maxf(maxf(l, r), maxf(u, d));
+    let s : f32 = c + (c - (l + r + u + d) * (0.25 as f32)) * SHARPEN;
+    return minf(maxf(s, minf(lo, c)), maxf(hi, c));
+}
+
+// The entry of the word table for the linear value x: the nearest of 4096 over
+// 0..1/16, or of 4096 over the rest. Below 0 reads the first, above 1 the last.
+fn wordIndex(x : f32) : i32 {
+    let c : f32 = minf(maxf(x, (0.0 as f32)), (1.0 as f32));
+    if (c < WORD_SPLIT) {
+        return (c * WORD_LOW + (0.5 as f32)) as i32;
+    }
+    return ((c - WORD_SPLIT) * WORD_HIGH + (TABLE as f32) + (0.5 as f32)) as i32;
+}
+
+fn compose(hdr : f32[], lv1 : f32[], tone : f32[], word : i32[], grain : i32[], mut out : i32[], exposure : f32) : void {
+    let kb : f32 = BLOOM_STRENGTH * BLOOM_GAIN;
+    let bloom : bool = kb > (0.0 as f32);
+    let kNear : f32 = kb * (0.75 as f32);
+    let kFar : f32 = kb * (0.25 as f32);
+    let invW : f32 = (1.0 as f32) / (W as f32);
+    let invH : f32 = (1.0 as f32) / (H as f32);
+    let mask : i32 = DITHER_SIDE - 1;
+    let row : i64 = (W * 3) as i64;
+    let toneScale : f32 = (TABLE as f32) / TONE_MAX;
+    for (y of 0..H) {
+        let dy : f32 = ((y as f32) + (0.5 as f32)) * invH - (0.5 as f32);
+        let dy2 : f32 = dy * dy;
+        let inner : bool = y > 0 && y < H - 1;
+        let ditherRow : i32 = (y & mask) * DITHER_SIDE;
+
+        let by : i32 = y >> 1;
+        let rowA : i64 = ((clampIdx(by, HH) * HW) * 3) as i64;
+        let rowB : i64 = ((clampIdx(by + ((y & 1) * 2 - 1), HH) * HW) * 3) as i64;
+
+        let mut pr : f32 = 0.0;
+        let mut pg : f32 = 0.0;
+        let mut pb : f32 = 0.0;
+        let mut cr : f32 = 0.0;
+        let mut cg : f32 = 0.0;
+        let mut cb : f32 = 0.0;
+        let mut nr : f32 = 0.0;
+        let mut ng : f32 = 0.0;
+        let mut nb : f32 = 0.0;
+        if (bloom) {
+            nr = lv1[rowA] * kNear + lv1[rowB] * kFar;
+            ng = lv1[rowA + 1] * kNear + lv1[rowB + 1] * kFar;
+            nb = lv1[rowA + 2] * kNear + lv1[rowB + 2] * kFar;
+            cr = nr;
+            cg = ng;
+            cb = nb;
+        }
+        let mut at : i64 = ((y * W) * 3) as i64;
+        let mut o : i64 = (y * W) as i64;
+        for (x of 0..W) {
+            let mut r : f32 = hdr[at];
+            let mut g : f32 = hdr[at + 1];
+            let mut b : f32 = hdr[at + 2];
+            if (inner && x > 0 && x < W - 1) {
+                r = sharp(r, hdr[at - 3], hdr[at + 3], hdr[at - row], hdr[at + row]);
+                g = sharp(g, hdr[at - 2], hdr[at + 4], hdr[at - row + 1], hdr[at + row + 1]);
+                b = sharp(b, hdr[at - 1], hdr[at + 5], hdr[at - row + 2], hdr[at + row + 2]);
+            }
+            r = r * exposure;
+            g = g * exposure;
+            b = b * exposure;
+            if (bloom) {
+                if ((x & 1) == 0) {
+                    pr = cr;
+                    pg = cg;
+                    pb = cb;
+                    cr = nr;
+                    cg = ng;
+                    cb = nb;
+                    let k : i64 = (clampIdx((x >> 1) + 1, HW) * 3) as i64;
+                    nr = lv1[rowA + k] * kNear + lv1[rowB + k] * kFar;
+                    ng = lv1[rowA + k + 1] * kNear + lv1[rowB + k + 1] * kFar;
+                    nb = lv1[rowA + k + 2] * kNear + lv1[rowB + k + 2] * kFar;
+                    r = r + cr * (0.75 as f32) + pr * (0.25 as f32);
+                    g = g + cg * (0.75 as f32) + pg * (0.25 as f32);
+                    b = b + cb * (0.75 as f32) + pb * (0.25 as f32);
+                } else {
+                    r = r + cr * (0.75 as f32) + nr * (0.25 as f32);
+                    g = g + cg * (0.75 as f32) + ng * (0.25 as f32);
+                    b = b + cb * (0.75 as f32) + nb * (0.25 as f32);
+                }
+            }
+
+            let dx : f32 = ((x as f32) + (0.5 as f32)) * invW - (0.5 as f32);
+            let dim : f32 = (1.0 as f32) - VIGNETTE * (dx * dx + dy2);
+            r = r * dim;
+            g = g * dim;
+            b = b * dim;
+            let grey : f32 = LUMA_R * r + LUMA_G * g + LUMA_B * b;
+            let peak : f32 = maxf(maxf(r, maxf(g, b)), (0.0 as f32));
+            if (peak > CLIP_KNEE) {
+                let fade : f32 = minf((peak - CLIP_KNEE) / (peak + CLIP_RANGE), (1.0 as f32)) * CLIP_DESAT;
+                r = r + (grey - r) * fade;
+                g = g + (grey - g) * fade;
+                b = b + (grey - b) * fade;
+            }
+            r = grey + (r - grey) * GRADE;
+            g = grey + (g - grey) * GRADE;
+            b = grey + (b - grey) * GRADE;
+            let m : f32 = maxf(maxf(r, maxf(g, b)), (0.0 as f32));
+            let mut gain : f32 = 0.0;
+            if (m >= TONE_MAX) {
+                gain = (1.0 as f32) / ((1.0 as f32) + (0.25 as f32) * m);
+            } else {
+                let f : f32 = m * toneScale;
+                let k : i32 = f as i32;
+                let lo : f32 = tone[k as i64];
+                gain = lo + (tone[(k + 1) as i64] - lo) * (f - (k as f32));
+            }
+            let n : i32 = grain[(ditherRow + (x & mask)) as i64];
+            out[o] = (((word[wordIndex(r * gain) as i64] + n) >> 8) << 16)
+                | (((word[wordIndex(g * gain) as i64] + n) >> 8) << 8)
+                | ((word[wordIndex(b * gain) as i64] + n) >> 8);
+            at = at + 3;
+            o = o + 1;
+        }
+    }
+}
+
+fn main() : void {
+    let mut hdr = new f32[1572864];
+    for (y of 0..H) {
+        for (x of 0..W) {
+            let i0 : i32 = (y * W + x) * 3;
+            let ramp : f32 = (x as f32) * (0.0029296875 as f32);
+            let u0 : f32 = unit(hash32((i0 as u32) + 0x3c000000));
+            let u1 : f32 = unit(hash32((i0 as u32) + 1 + 0x3c000000));
+            let u2 : f32 = unit(hash32((i0 as u32) + 2 + 0x3c000000));
+            hdr[i0] = u0 * u0 * (1.5 as f32) + ramp;
+            hdr[i0 + 1] = u1 * u1 * (1.5 as f32) + ramp * (0.8 as f32);
+            hdr[i0 + 2] = u2 * u2 * (1.5 as f32) + ramp * (0.6 as f32);
+        }
+    }
+    let mut lv1 = new f32[393216];
+    for (i of 0..393216) {
+        let u : f32 = unit(hash32((i as u32) + 0x2b000000));
+        lv1[i] = u * u * (2.0 as f32);
+    }
+    let mut tone = new f32[4097];
+    for (i of 0..4097) {
+        let m : f32 = (i as f32) * (0.001953125 as f32);
+        tone[i] = (1.0 as f32) / ((1.0 as f32) + (0.25 as f32) * m);
+    }
+    let mut word = new i32[8193];
+    for (i of 0..8193) {
+        let mut v : f32 = 0.0;
+        if (i < TABLE) {
+            v = (i as f32) * ((1.0 as f32) / WORD_LOW);
+        } else {
+            v = WORD_SPLIT + ((i - TABLE) as f32) / WORD_HIGH;
+        }
+        let e : f32 = minf(srgbEncode(minf(v, (1.0 as f32))), (1.0 as f32));
+        word[i] = (e * (65280.0 as f32) + (0.5 as f32)) as i32;
+    }
+    let mut grain = new i32[4096];
+    for (i of 0..4096) {
+        grain[i] = (hash32((i as u32) + 0x5bd1e995) >> 24) as i32;
+    }
+    let mut out = new i32[524288];
+
+    let mut total : i64 = 0;
+    let mut hot : i64 = 0;
+    for (pass of 0..PASSES) {
+        let exposure : f32 = (0.5 as f32) + (pass as f32) * (0.0625 as f32);
+        compose(hdr, lv1, tone, word, grain, out, exposure);
+        for (i of 0..524288) {
+            total = total + (out[i] as i64);
+            if ((out[i] & 255) == 255) {
+                hot = hot + 1;
+            }
+        }
+    }
+    println("${total} ${hot}");
+}
