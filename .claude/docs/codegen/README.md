@@ -162,7 +162,7 @@ a bounds-checked table lookup decides nothing.
 4. **All LLVM labels from `labels/`.**
 5. **All runtime symbols from `axle_common::abi`.**
 6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.
-7. **All allocations dispatch on a sema stamp** — array buffers on the sema-stamped `HirAllocStrategy`, object construction on the HIR variant (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`). Codegen emits the matching sequence and never re-derives the tier from size or threshold. The one known exception is listed in [`lowering/memory/allocation.md`](lowering/memory/allocation.md#limits--uncabled).
+7. **All allocations dispatch on a sema stamp** — array buffers on the sema-stamped `HirAllocStrategy`, object construction on the HIR variant (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`). Codegen emits the matching sequence and never re-derives the tier from size or threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`. The raw `cg.mcg.builder` is reached only through that accessor (`ctx/llvm_helpers.rs`); a lowerer that names it directly is a finding of `axle_internal_lint`'s `raw-builder-in-codegen`.
 10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).

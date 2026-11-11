@@ -134,9 +134,3 @@ direct `__dtor` call on the slot.
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../memory/tiers/heap.md`](../../../memory/tiers/heap.md) — tier semantics
 - [`../../../sema/analyses/lowering-stamps/allocation.md`](../../../sema/analyses/lowering-stamps/allocation.md) — the stamp that decides `HirAllocStrategy` and the tier, which this page's dispatch table transcribes
-
-## Limits / Uncabled
-
-| item | state | where it would plug in |
-|---|---|---|
-| Array stack fast path compares the byte count with `STACK_ALLOC_BYTES_MAX` in codegen | `try_stack_alloc_buffer` (`aggregates/array/alloc.rs`) checks the threshold itself, so codegen still derives the stack decision for literal buffers. The stamp (`StackAlloca`) is the fact that should decide alone. | sema's `alloc_routing` stamp; codegen then reads the strategy only |

@@ -143,7 +143,6 @@ path does not have.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Size bound checked in codegen as well as sema | `try_stack_alloc_buffer` (`aggregates/array/alloc.rs`) compares the total with `STACK_ALLOC_BYTES_MAX` before emitting the `alloca`, so the threshold is applied twice. The stamped `StackAlloca` should decide alone. | Sema's `alloc_routing` stamp; codegen then trusts the strategy and drops its own comparison. |
 | Stack coloring of disjoint bindings | Not performed. Every lifetime marker spans the whole function. | Lexical `lifetime.start` / `end` placement in `alloc/stack.rs`, with a per-block cache rotation. |
 | Recursive types on the stack | Refused for the reason the page does not trace (**unverified**). | The refusal site, once it is traced. |
 | Byte-replicable fill above 32 KiB | Goes to the heap (`LibcCalloc` / `HugeCalloc` / `LibcMalloc`), not the stack. | `STACK_ALLOC_BYTES_MAX` in `axle_common::limits`, read by `alloc_routing`. |
