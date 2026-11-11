@@ -122,7 +122,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`lowering/memory.md`](lowering/memory.md) — the memory index → [`allocation`](lowering/memory/allocation.md), [`addressing`](lowering/memory/addressing.md), [`length-source`](lowering/memory/length-source.md), [`address-of`](lowering/memory/address-of.md), [`array-layout`](lowering/memory/array-layout.md), [`lifecycle`](lowering/memory/lifecycle.md), [`transitions`](lowering/memory/transitions.md), [`prefetch-hint`](lowering/memory/prefetch-hint.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
-- [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup
+- [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup, [Windows system libraries](binary/system-libs.md)
 - [`introspection.md`](introspection.md) — lowering attribution: which HIR node produced which SSA value, observed without emitting anything (the byte-identity guard)
 - `hir_codegen/read/` — the reading surface onto the HIR (see below)
 

@@ -1,6 +1,6 @@
 ---
 title: "Command-line reference"
-description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile and new — what each takes, what -O levels and [profile] mean, the ten --emit kinds, and the exit codes."
+description: "Every axle subcommand and flag: build, run, check, ports, fmt, bench, profile, toolchain and new — what each takes, what -O levels and [profile] mean, the ten --emit kinds, and the exit codes."
 tags: ["cli", "reference", "build", "tooling"]
 ---
 
@@ -18,6 +18,8 @@ axle ports   [SOURCE] [--target TRIPLE]
 axle fmt     [FILES...] [--check] [--diff] [--json]
 axle bench   <SOURCE> [-O LEVEL]
 axle profile [SOURCE] [-O LEVEL] [-- ARGS]
+axle toolchain status [--target TRIPLE]
+axle toolchain path
 ```
 
 `SOURCE` is a `.axle` file or a directory that holds an `axle.toml`. Omit it,
@@ -271,6 +273,21 @@ of the run.
   Make the program exit on its own, or use a unix host, to get the full report.
 - **`--sample` on Windows** ignores `--frequency`, and `--timeout` does not stop
   the run. **On macOS** `profile` is unavailable.
+
+## `toolchain`
+
+What a link needs on this machine. The subcommands live under `toolchain` and
+nowhere else.
+
+| Command | Prints |
+|---|---|
+| `axle toolchain status` | where the Windows system libraries come from (the `AXLE_SYSROOT` folder, the sysroot Axle manages, or the linker's own search), then the result of linking a program |
+| `axle toolchain path` | the directory of the sysroot Axle manages, on one line |
+
+`status` takes `--target TRIPLE` to report for another platform. It exits `1`
+when the probe does not link, with the build's own diagnostic above it.
+[Install the compiler](../getting-started/install.md#what-a-windows-machine-needs-besides-the-installer)
+says what a Windows machine needs and how to provide it.
 
 ## `-O LEVEL`
 

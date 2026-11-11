@@ -107,6 +107,39 @@ The installer places six files in `C:\Program Files\Axle`:
 
 The installer is unsigned, so SmartScreen warns on first run.
 
+### What a Windows machine needs besides the installer
+
+Axle links every program itself, with no separate linker to install. A Windows
+program also imports from the operating system and the C runtime through a
+handful of import libraries (`kernel32.lib`, `ucrt.lib`, `msvcrt.lib` and seven
+more), and those belong to Microsoft's Windows SDK and MSVC toolset: no Axle
+installer carries them. A machine gets them one of two ways.
+
+| You have | What to do |
+|---|---|
+| Visual Studio, or the Build Tools, with **Desktop development with C++** | Nothing: the linker finds them |
+| Neither | Install the [Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with that workload, or point `AXLE_SYSROOT` at a folder that holds the libraries |
+
+`axle toolchain status` says which of these a machine has, and proves it by
+linking a program:
+
+```text
+> axle toolchain status
+Target x86_64-pc-windows-msvc
+  AXLE_SYSROOT sysroot: not set
+  Axle sysroot: nothing at C:\Users\you\AppData\Local\Axle\toolchains\windows-msvc
+Served by the linker's own search (%LIB%, then an installed Visual Studio)
+Link probe ok
+```
+
+On a machine with neither, a build stops with the list of what is missing and
+the two ways out, instead of a linker message about a file you never named.
+
+A sysroot is a folder laid out as `crt/lib/x86_64`, `sdk/lib/um/x86_64` and
+`sdk/lib/ucrt/x86_64` — what the `xwin splat` tool writes. Name it with
+`AXLE_SYSROOT`, or place it where `axle toolchain path` prints and no variable
+is needed.
+
 ## macOS and arm64 Linux
 
 There is no native package on either platform. The apt repository serves
@@ -134,6 +167,9 @@ axle ports  [dir]           List a project's ports, its seams, and what
 axle fmt    [files]         Format .axle sources in place (--check to verify)
 axle bench  <input>         Compile and benchmark (with --compare cpp,rust)
 axle profile [input]        Run the program and report where its time went
+axle toolchain status       Where the system libraries of a link come from on
+                            this machine, then a link to prove it
+axle toolchain path         The directory of the sysroot Axle manages
 ```
 
 `axle <subcommand> --help` lists every option. `axle build` takes

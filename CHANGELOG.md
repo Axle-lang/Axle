@@ -53,6 +53,12 @@ under **Breaking**.
 
 ### Added
 
+- **`axle toolchain status` and `axle toolchain path`.** `status` reports where the
+  Windows system libraries of a link come from on this machine and then links a program
+  to prove it. A Windows link can now be served by a sysroot folder instead of a Visual
+  Studio install: set `AXLE_SYSROOT`, or place the folder where `axle toolchain path`
+  prints. An incomplete `AXLE_SYSROOT` is refused, naming what it lacks.
+
 - **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,
   `const MASK = (1 << 4) - 1;` and `const BIG : i64 = BASE * 1099511627776;` now compile:
   a file-scope `const` and a class `static` field take literals, operators over
@@ -77,6 +83,11 @@ under **Breaking**.
   programs are unchanged.
 
 ### Fixed
+
+- **A Windows machine without the Microsoft libraries is told so.** A build on a machine
+  with neither Visual Studio nor a sysroot stopped on the linker's `could not open
+  'kernel32.lib'`. It now names the missing libraries, every place searched, and the two
+  ways out.
 
 - **A function that hands back one variant's payload no longer leaks the others.**
   `fn pick(s : Slot, n : i64) : Guard { return match s { Slot::A(x) => x, Slot::B(y) => new Guard(n) }; }`

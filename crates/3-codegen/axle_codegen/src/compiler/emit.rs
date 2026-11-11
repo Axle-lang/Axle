@@ -98,6 +98,8 @@ impl Compiler {
         target
             .verify_runtime_libs_available()
             .map_err(|e| vec![e])?;
+        // Likewise for an `AXLE_SYSROOT` that cannot serve the link.
+        target.verify_system_libs_located().map_err(|e| vec![e])?;
         // Otherwise a missing `dist/` in `-o dist/app` surfaces as a low-level
         // lld error instead of `failed_to_create_dir`.
         ensure_parent_dir(output)?;

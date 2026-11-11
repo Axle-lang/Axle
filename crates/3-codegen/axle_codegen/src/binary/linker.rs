@@ -22,6 +22,7 @@ use std::{env, fs};
 
 use axle_codegen_kernel::machine::{self, LldError, LldFlavor, Reloc};
 
+use crate::binary::system_libs::{HostPaths, SystemLibs};
 use crate::error::{emit_err, msg, CodegenError};
 use crate::target::TargetSpec;
 
@@ -122,8 +123,10 @@ pub(super) fn link_to_executable(
     if target.is_windows() {
         // No subprocess: LLD is linked into this compiler and the argv is
         // lld-link's command line. A failed link is LLD's own report.
-        return machine::lld_link(LldFlavor::Coff, &argv::windows(&inputs, link))
-            .map_err(|e| failed_link(output, e));
+        let host = HostPaths::from_environment();
+        let system = SystemLibs::locate(target, &host)?;
+        return machine::lld_link(LldFlavor::Coff, &argv::windows(&inputs, link, &system))
+            .map_err(|e| failed_link(output, e, &system, &host));
     }
 
     let driver = pick_cc_driver()?;
@@ -159,10 +162,20 @@ pub(super) fn link_to_executable(
 /// Turn a refusal from the in-process linker into a diagnostic and leave no
 /// executable behind: a caller that tests for the file rather than the status
 /// must not find a truncated one.
-fn failed_link(output: &Path, err: LldError) -> CodegenError {
+///
+/// A link refused for want of a system library is a missing toolchain, not a
+/// defect in the program: it gets the refusal that says what to install.
+fn failed_link(
+    output: &Path,
+    err: LldError,
+    system: &SystemLibs,
+    host: &HostPaths,
+) -> CodegenError {
     clear_partial_output(output);
     match err {
-        LldError::LinkFailed(report) => emit_err(msg::lld_link_failed(&report)),
+        LldError::LinkFailed(report) => system
+            .missing_toolchain(&report, host)
+            .unwrap_or_else(|| emit_err(msg::lld_link_failed(&report))),
         LldError::Unusable(report) => emit_err(msg::lld_unusable(&report)),
     }
 }

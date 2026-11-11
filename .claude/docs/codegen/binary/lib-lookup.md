@@ -91,9 +91,9 @@ the host, so cross-compiling picks the right shape (pinned by the
 
 System libraries are not looked up here — the linker stage adds them
 directly: `-lpthread -ldl -lm -lrt -lutil` on glibc-style Unix (via the
-cc driver), ten `/DEFAULTLIB:` entries on Windows (resolved by
-lld-link via the MSVC SDK). See [`linker.md`](linker.md) for both
-lists and the glibc/musl caveat.
+cc driver), ten `/DEFAULTLIB:` entries on Windows, found in a sysroot or by
+lld-link's own search ([`system-libs.md`](system-libs.md)). See
+[`linker.md`](linker.md) for both lists and the glibc/musl caveat.
 
 ## See also
 

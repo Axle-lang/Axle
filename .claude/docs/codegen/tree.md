@@ -257,30 +257,35 @@ src/
   tests.rs                                    46  [test]
   timings.rs                                  69
   units.rs                                   272
-  binary/                                   1316  (10 fichiers)
+  binary/                                   1701  (14 fichiers)
     lib_lookup.rs                            213
-    linker.rs                                252
-    mod.rs                                    25
-    linker/                                  320  (2 fichiers)
-      argv.rs                                174
-      flags.rs                               146
+    linker.rs                                265
+    mod.rs                                    29
+    linker/                                  309  (2 fichiers)
+      argv.rs                                170
+      flags.rs                               139
     object/                                  506  (5 fichiers)
       compose.rs                             173
       machine.rs                             106
       mod.rs                                  19
       plan.rs                                 96
       scratch.rs                             112
-  compiler/                                 1547  (8 fichiers)
+    system_libs/                             379  (4 fichiers)
+      locate.rs                              188
+      mod.rs                                  26
+      required.rs                             76
+      sysroot.rs                              89
+  compiler/                                 1549  (8 fichiers)
     alloc_stats.rs                            60
     codegen_options.rs                        49
-    emit.rs                                  353
+    emit.rs                                  355
     fold.rs                                  122
     intent.rs                                103
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              366
-  error/                                    2190  (16 fichiers)
-    mod.rs                                   152
+  error/                                    2205  (16 fichiers)
+    mod.rs                                   167
     msg/                                    2038  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41

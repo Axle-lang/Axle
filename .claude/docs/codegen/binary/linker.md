@@ -108,13 +108,19 @@ Command anatomy, in order:
    `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
    (the last for `BCryptGenRandom`, pulled in by `getrandom`). The
    `ucrt`, `msvcrt` and `vcruntime` entries are the dynamic CRT import
-   libraries; item 3 refuses their static counterparts by name.
+   libraries; item 3 refuses their static counterparts by name. The list
+   is one table, `WINDOWS_SYSTEM_LIBS` ([`system-libs.md`](system-libs.md)).
 7. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
    ending in `.lib` passes verbatim)
+8. `/LIBPATH:` for the three directories of a sysroot, when one serves the
+   link ([`system-libs.md`](system-libs.md)). After the user's, so a library
+   a project ships beside itself is found first.
 
 The Windows image needs no `lld-link.exe` on any host: the link runs
 in-process through `axle_codegen_kernel::lld`, so no separate linker binary
-is looked up on `PATH`.
+is looked up on `PATH`. It still needs the ten libraries of item 6, which no
+installer of Axle carries: a link LLD refuses for want of one is reported as a
+missing toolchain, not as a linker failure ([`system-libs.md`](system-libs.md)).
 
 ## Unix (cc driver → `ld.lld`)
 

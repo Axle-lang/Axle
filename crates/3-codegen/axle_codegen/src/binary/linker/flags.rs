@@ -36,19 +36,15 @@ pub const ENV_AXLE_DEBUG_INFO: &str = "AXLE_DEBUG_INFO";
 /// Axle's `main` takes no arguments and the startup passes three; the C calling
 /// convention leaves them to the caller, so the extras are ignored.
 pub(super) const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
-pub(super) const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
-pub(super) const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
-pub(super) const LINKER_LIB_USER32: &str = "/DEFAULTLIB:user32.lib";
-pub(super) const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
-pub(super) const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
-pub(super) const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
-pub(super) const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
-pub(super) const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
-pub(super) const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
+/// Asks for a library by file name, found on the library search path. The
+/// system libraries it is used for are `system_libs::WINDOWS_SYSTEM_LIBS`.
+pub(super) const LINKER_DEFAULTLIB: &str = "/DEFAULTLIB:";
+/// Adds a directory to the library search path, ahead of the linker's own.
+pub(super) const LINKER_LIBPATH: &str = "/LIBPATH:";
 
 /// The static CRT, refused by name rather than merely not asked for.
 ///
-/// The libs above select the dynamic CRT, but the Axle archives are compiled
+/// The system libraries select the dynamic CRT, but the Axle archives are compiled
 /// `+crt-static` (matching the `/MT` LLVM libraries the compiler links), so
 /// each object also asks for `libcmt`, `libucrt` and `libvcruntime`. Two CRTs
 /// in one image is two heaps, and a block freed through the other corrupts
@@ -58,9 +54,6 @@ pub(super) const LINKER_NO_STATIC_CRT: [&str; 3] = [
     "/NODEFAULTLIB:libucrt.lib",
     "/NODEFAULTLIB:libvcruntime.lib",
 ];
-/// `BCryptGenRandom`, pulled in by `getrandom` (the stdlib RNG and hash seed
-/// source).
-pub(super) const LINKER_LIB_BCRYPT: &str = "/DEFAULTLIB:bcrypt.lib";
 
 /// `/OPT:REF,ICF`: drop unreferenced sections and fold byte-identical COFF
 /// sections, the lld-link analogue of `--gc-sections` + `--icf`; explicit so a

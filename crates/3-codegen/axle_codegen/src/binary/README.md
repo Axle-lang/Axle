@@ -56,6 +56,11 @@ stdlib/runtime bitcode, plus the platform system libraries. Library search order
 is resolved by `lib_lookup.rs` (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_LIB_DIR`,
 then paths relative to the compiler binary).
 
+The ten Windows system libraries a link names are one table in `system_libs/`,
+which also decides where they are searched: the `AXLE_SYSROOT` folder, the
+sysroot Axle manages, or LLD's own search. A link LLD refuses for want of one
+becomes `CodegenError::SystemLibsNotFound`.
+
 ## Errors
 
 Phase-typed `CodegenError`: `EmitError` (object write failed),

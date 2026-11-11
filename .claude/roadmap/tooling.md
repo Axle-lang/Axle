@@ -101,6 +101,7 @@
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | — | Gates de documentation et de lint |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | 🟢 | Tests, fuzzing et CI |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | 🟢 | Serveur de langage et éditeur |
+| `§544` | `axle toolchain install` : rien ne récupère le sysroot Windows | 🟠 | CLI, projet et chaîne de build |
 
 ---
 
@@ -2092,6 +2093,45 @@ Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable
 `wincode` est la réponse et le chantier tient dans un commit ; si c'est
 visible, `rkyv` justifie le sien.
 
+### §544 — `axle toolchain install` : rien ne récupère le sysroot Windows 🟠
+
+Un lien Windows peut être servi par un sysroot (`AXLE_SYSROOT`, ou le dossier que
+`axle toolchain path` affiche), et une machine sans les bibliothèques Microsoft reçoit
+un refus qui dit quoi installer. Mais rien ne **produit** ce sysroot : il faut encore
+installer les Build Tools (plusieurs Go) ou lancer `xwin splat` à la main.
+
+`axle toolchain install` doit télécharger depuis les serveurs de Microsoft les seules
+bibliothèques x64 du CRT et du SDK, après acceptation de leur licence, et les déposer
+dans le sysroot géré.
+
+**Décision à prendre** : comment le compilateur obtient cette capacité. `axle.exe` n'a
+ni client HTTP, ni TLS, ni lecteur de `.msi` / `.cab` / `.vsix`.
+1. Un exécutable frère livré dans le MSI (`axle-toolchain.exe`, lié à la bibliothèque
+   `xwin`), que `axle toolchain install` lance. Le compilateur reste sans réseau, comme
+   §X5 le pose pour les dépendances, et le même exécutable peut porter `axle deps`.
+2. Les mêmes dépendances dans `axle.exe` : un binaire de moins, un compilateur plus gros
+   et qui fait du réseau.
+3. Réécrire le sous-ensemble utile de `xwin` : aucune dépendance tierce, plusieurs
+   milliers de lignes de formats Microsoft à maintenir.
+
+**À vérifier d'abord** : rejouer l'installation du MSI sur une machine vierge (Windows
+Sandbox). Le symptôme rapporté est « il ne se passe rien, sans message », ce qu'un lien
+refusé n'explique pas : LLD écrit son rapport. Si `axle.exe` ne démarre pas, la cause est
+ailleurs (une DLL manquante, le PATH) et passe avant tout le reste.
+
+**Repro** : `AXLE_SYSROOT=<dossier vide> axle build x.axle` montre le refus actuel ;
+`axle toolchain status` sur une machine sans Visual Studio montre l'état à atteindre.
+
+**Où** : `crates/6-tools/axle_cli/src/commands/toolchain.rs`,
+`crates/3-codegen/axle_codegen/src/binary/system_libs/`, `packaging/windows/axle.wxs.in`.
+**Docs** : `.claude/docs/codegen/binary/system-libs.md`,
+`docs/src/getting-started/install.md`.
+
+**Garde** : sur une image sans Visual Studio, `axle toolchain install` puis
+`axle toolchain status` finit par « Link probe ok ».
+
+**Taille** : M (option 1), L (option 3).
+
 ### §X5 — Gestionnaire de paquets : sources git, lockfile, graphe résolu 🟠
 
 Dépendances par chemin seulement, ni source distante ni lockfile.
@@ -2115,15 +2155,44 @@ Principes :
   dépendance qui change de commit doit reconstruire.
 - `--locked` (refus si le lockfile devrait changer, obligatoire en CI) et `--offline`.
 
-**Décisions** :
-1. `axle build` récupère-t-il ce qui manque (modèle Cargo) ou exige-t-il `axle fetch` ?
-2. Deux crates demandent deux versions d'une lib : unification semver ou duplication ?
-   Coûteux à changer une fois des paquets publiés.
-3. Rust ou Axle ? Axle = dogfooding réel (réseau, async, FS, process, parsing), mais
-   amorçage (stdlib + code vendorisé seulement), binaire distribué compilé par la
-   **dernière stable** et jamais par la version en cours de livraison, et manques à
-   vérifier : parser TOML (aucun module `toml` dans la stdlib), SHA-256 dans
-   `std/text/{hashing,checksum}`, TLS dans `std/net`.
+**Décisions prises** :
+1. **`axle build` récupère ce que le lock nomme et rien d'autre.** Il télécharge les
+   commits déjà inscrits dans `axle.lock` s'ils manquent, et ne re-résout jamais : la
+   résolution n'a lieu que sur `axle deps add` / `update`. `--locked` et `--offline`
+   restent.
+2. **Une seule version d'un paquet par build.** Deux demandeurs incompatibles sont une
+   erreur qui les nomme tous les deux. La duplication peut s'ajouter plus tard ; l'inverse
+   casserait des paquets publiés.
+3. **Écrit en Rust**, dans une crate à côté de `axle_project`. Le compilateur, le LSP et le
+   MCP ne lisent que le lock et le graphe résolu.
+4. **Les sous-commandes vivent sous `axle deps`** et nulle part ailleurs : `add`, `remove`,
+   `update`, `fetch`, `tree`, `outdated`, `vendor`, `fork`. Aucune ne se mêle à `build`,
+   `run` ou `check`.
+
+**Forme retenue** :
+
+```toml
+[dependencies]
+mathx = { path = "../mathx" }
+smalt = { git = "https://github.com/x/smalt", version = "^0.3" }   # plage, résolue sur les tags
+json  = { git = "ssh://git@git.corp/libs/json.git", tag = "v1.4.2" }
+fast  = { git = "…", rev = "a1b2c3d" }
+edge  = { git = "…", branch = "main" }
+```
+
+- **Plages** : la grammaire du pin `[package] axle` (`0.19`, `>=0.19.3`, `=0.19.0`), plus
+  `^` et `~`.
+- **Version contre commit** : une version est un tag `vX.Y.Z` du dépôt. Le résolveur liste
+  les tags, prend le plus haut qui satisfait la plage, et inscrit dans le lock le commit
+  exact et le SHA-256 du contenu. Un tag déplacé chez l'auteur est détecté et refusé.
+- **Compilateur exigé par une dépendance** : son `[package] axle` est lu à la résolution.
+  Une exigence non satisfaite est une erreur qui nomme les deux versions ; en résolution
+  par plage, la version la plus haute compatible avec le compilateur courant est
+  préférée, avec une note.
+- **`axle deps vendor`** copie les sources dans `vendor/` pour un build hors ligne.
+  **`axle deps fork <nom>`** clone la dépendance dans `vendor/<nom>` comme vrai dépôt git
+  (`origin` = le fork, `upstream` = l'original) et bascule le manifeste dessus.
+- **Stockage** : un cache global par utilisateur, un checkout par commit.
 
 **Constat (vérifié)** : les dépendances sont par chemin seulement (`docs/src/toolchain/manifest.md`, clé `path` obligatoire) ; aucun `axle.lock` ni résolution de source git n'existe. `axle new --workspace` existe (`crates/6-tools/axle_cli/src/commands/new.rs`), donc la racine scaffoldée est un point de départ, et son lecteur reste à décider.
 
