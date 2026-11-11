@@ -387,7 +387,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     5504  (31 fichiers)
+  expr/                                     5514  (31 fichiers)
     access_bytes.rs                          132
     allocation.rs                            112
     arg_mem.rs                               155
@@ -396,7 +396,7 @@ src/
     closure.rs                               178
     effect.rs                                143
     evaluation.rs                             82
-    mod.rs                                   546
+    mod.rs                                   556
     new_array.rs                              89
     predicates.rs                            399
     project.rs                               304
@@ -532,22 +532,23 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               349
-  ty/                                       3632  (22 fichiers)
+  ty/                                       3739  (23 fichiers)
     alias.rs                                 196
     dimension.rs                             261
     element_class.rs                          69
     indexable.rs                              98
     layout_repr.rs                            64
     leaves.rs                                165
-    mod.rs                                   307
+    mod.rs                                   308
     nullable.rs                               40
     ownership.rs                              71
     param_abi.rs                              38
     peel.rs                                  397
     reach.rs                                  85
     render.rs                                 63
-    tier.rs                                  311
+    tier.rs                                  327
     tuple.rs                                 189
+    user_id.rs                                90
     classify/                               1278  (7 fichiers)
       contents.rs                             86
       mod.rs                                  22

@@ -93,6 +93,7 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 |---:|---|---:|---|:-:|
 | 0 | `lower_all_crates` — prelude/import synthesis, name registration, body lowering | per-crate loop | hand (`pipeline/front.rs`) | ✅ `register-names` |
 | 1 | `freeze` — id tables frozen, node-id watermark published | 1 | hand | ✅ |
+| 1b | `site_constructor::run` — the constructor each compiler-built allocation site runs | 1 | hand | ✅ |
 | 2 | `synth_dtor::run` | 1 | hand | ✅ |
 | 3 | `bound_dispatch::run`, then `object_sharing::run` | 2 | hand | ✅ |
 | 4 | `stamp_crate_symbols` (workspace only) | 1 | hand | ✅ |
@@ -378,7 +379,7 @@ src/
       tuple.rs                                55
       types.rs                               434
       unsupported.rs                         163
-  hir_analyses/                            41786  (285 fichiers)
+  hir_analyses/                            41884  (286 fichiers)
     mod.rs                                   143
     schedule.rs                              387
     schedule_bounds.rs                       108
@@ -550,11 +551,12 @@ src/
           mod.rs                              32
           place_inv.rs                        28
           static_lengths.rs                   49
-    dispatch/                                755  (9 fichiers)
+    dispatch/                                853  (10 fichiers)
       atomic_lowering.rs                      32
       inline_decision.rs                     237
       intrinsic_lowering.rs                   35
-      mod.rs                                  16
+      mod.rs                                  17
+      site_constructor.rs                     97
       subclass_closure.rs                    151
       template_body.rs                        80
       trait_box_synth.rs                      38
@@ -716,7 +718,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             46013  (280 fichiers)
+  hir_builder/                             45979  (280 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -749,7 +751,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  16841  (110 fichiers)
+    expr/                                  16832  (110 fichiers)
       layout_query.rs                        154
       mod.rs                                 382
       tests.rs                               324  [test]
@@ -786,17 +788,17 @@ src/
         struct_value.rs                       51
         type_ops.rs                          273
         unary.rs                             155
-      ctrl/                                 2029  (9 fichiers)
+      ctrl/                                 2020  (9 fichiers)
         catch_expr.rs                        211
         lambda.rs                            304
         lambda_capture.rs                    222
         match_type.rs                        141
         mod.rs                                93
-        match_expr/                         1058  (4 fichiers)
+        match_expr/                         1049  (4 fichiers)
           exhaustive.rs                      255
           mod.rs                             265
           pattern_lower.rs                   380
-          pattern_variant.rs                 158
+          pattern_variant.rs                 149
       dispatch/                             6662  (53 fichiers)
         concurrency.rs                       156
         mod.rs                                 6
@@ -922,16 +924,16 @@ src/
       target_filter.rs                       279
       use_tree.rs                            129
       xcrate.rs                               74
-    pipeline/                               1275  (8 fichiers)
+    pipeline/                               1281  (8 fichiers)
       checks_schedule.rs                     314
-      clean_program.rs                       270
+      clean_program.rs                       276
       exports.rs                             245
       front.rs                               115
       mod.rs                                  16
       orchestrate.rs                         178
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           7774  (38 fichiers)
+    stdlib_class/                           7757  (38 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
       ctor_shape.rs                          118
@@ -949,7 +951,7 @@ src/
       synthesize_struct.rs                   130
       synthesize_trait.rs                    203
       type_ref.rs                            198
-      instantiate/                          4675  (21 fichiers)
+      instantiate/                          4658  (21 fichiers)
         args.rs                              156
         body_subst.rs                        108
         bounds.rs                            360
@@ -968,9 +970,9 @@ src/
         subst.rs                             227
         table_rebuild.rs                      84
         when_materialise.rs                  118
-        fuse_entries/                        843  (3 fichiers)
+        fuse_entries/                        826  (3 fichiers)
           mod.rs                             255
-          rewrite.rs                         412
+          rewrite.rs                         395
           verify.rs                          176
     stmt/                                   2717  (18 fichiers)
       block.rs                               113
@@ -1007,7 +1009,7 @@ src/
       mod.rs                                  29
       names.rs                               366
       signatures.rs                          270
-    type_def/                               3529  (19 fichiers)
+    type_def/                               3515  (19 fichiers)
       alias.rs                                20
       class.rs                               271
       class_inherit.rs                       218
@@ -1022,7 +1024,7 @@ src/
       trait_def.rs                           135
       trait_default.rs                       226
       trait_default_carry.rs                 309
-      trait_default_metadata.rs              223
+      trait_default_metadata.rs              209
       trait_default_value.rs                 262
       trait_impl.rs                          277
       trait_source.rs                        163
@@ -1424,7 +1426,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   14418  (60 fichiers)  [test]
+  tests/                                   14537  (61 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1447,7 +1449,7 @@ src/
     loop_hoist_purity.rs                     379
     match_scrutinee_release.rs                86
     method_return_summary.rs                 377
-    mod.rs                                   222
+    mod.rs                                   223
     nesting_limits.rs                        111
     never_returning_call.rs                  191
     nullable_owner_release.rs                 99
@@ -1467,6 +1469,7 @@ src/
     same_frame_try_release.rs                128
     sealed_callees.rs                        111
     short_trip_loops.rs                      110
+    site_constructor.rs                      118
     stdlib_factory_release.rs                 55
     store_consume.rs                         327
     strict_errors.rs                         167

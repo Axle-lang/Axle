@@ -1887,43 +1887,6 @@ valeur de `data_init`.
 
 ## Audit `hir_builder` / `hir_codegen` (2026-11-11)
 
-### §551 — Le constructeur d'une classe qui n'en déclare pas est choisi par codegen, par deux portes qui ne répondent pas pareil 🟠
-
-`HirAllocation::ctor_fid` est une `Option`. Vide, c'est codegen qui cherche le
-constructeur à lancer, et ses deux sites ne cherchent pas la même chose :
-`alloc/heap.rs` (`resolve_ctor`) remonte la chaîne des bases jusqu'au premier ancêtre
-qui déclare un constructeur ; `concurrency/spawn.rs` ne regarde que la classe
-elle-même, alors que son commentaire annonce le repli sur l'ancêtre. La règle « quel
-constructeur initialise une sous-classe sans constructeur » est une règle du langage
-(CONV-001) et elle a aujourd'hui deux réponses.
-
-**Repro** (à confirmer par exécution) :
-
-```axle
-class Base { n : i64; constructor(n : i64) { self.n = n; } }
-class Leaf : Base { }
-fn main() : i32 {
-    let direct : Leaf = new Leaf(1);          // heap.rs : constructeur de Base
-    let later : Future<Leaf> = spawn new Leaf(2);   // spawn.rs : aucun trouvé ?
-    return 0;
-}
-```
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs` (`resolve_ctor`),
-`crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn.rs`,
-`crates/3-codegen/axle_codegen/src/hir_codegen/read/class/registry.rs` (`constructor`).
-
-**Pistes** : sema renseigne toujours le constructeur à lancer sur le site, hérité
-compris, sous un type qui dit aussi « aucun » ; codegen ne lit plus
-`read::class::constructor` depuis un site d'allocation.
-
-**Garde** : le repro en sample `compile_pass` avec `EXPECTED_EXIT`, plus un test sema
-qui lit le constructeur stampé sur les deux sites.
-
-**Détail** : [`ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md).
-
-**Taille** : S.
-
 ### §552 — `hash_key`, `cmp3`, `sort_key` et la coercition de `print` se dispatchent sur le type dans codegen 🟡
 
 Quatre lowerers choisissent leur émission en inspectant `args[0].ty` : plus d'une
@@ -1949,21 +1912,26 @@ pour un type sans stratégie, aujourd'hui erreur interne.
 
 **Taille** : L.
 
-### §553 — `signature_return_type` garde en production un repli qui ne sert qu'aux fixtures de test 🟢
+### §553 — Deux lecteurs de codegen gardent en production un repli que seules les fixtures de test atteignent 🟢
 
-Le lecteur recalcule le type de retour promu quand `effective_return_type` vaut `Unit`
-et que le type déclaré ne l'est pas — cas qui n'existe que pour un `HirFunction`
-construit à la main. Le repli appelle le promoteur canonique, donc il ne diverge pas,
-mais il masque un stamp oublié au lieu de le signaler.
+`signature_return_type` recalcule le type de retour promu quand `effective_return_type`
+vaut `Unit` et que le type déclaré ne l'est pas. `read::class::site_constructor` répond
+pour un site d'allocation sans constructeur stampé par la règle que le stamp transcrit (le
+seul constructeur de la classe, sinon celui de l'ancêtre le plus proche). Les deux cas
+n'existent que pour un HIR construit à la main : sema stampe les deux faits sur tout
+programme analysé. Aucun des deux replis ne diverge, mais chacun masque un stamp oublié au
+lieu de le signaler.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/functions/return_policy.rs` (`signature_return_type`).
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/functions/return_policy.rs` (`signature_return_type`),
+`crates/3-codegen/axle_codegen/src/hir_codegen/read/class/registry.rs` (`site_constructor`).
 
-**Pistes** : les fixtures passent par un constructeur de test qui applique
-`main_signature` ; le lecteur devient une lecture nue.
+**Pistes** : les fixtures passent par un constructeur de test qui applique `main_signature`
+et `site_constructor::run` ; les deux lecteurs deviennent des lectures nues, et un site
+sans stamp dont la chaîne déclare un constructeur devient une erreur interne.
 
-**Garde** : les tests de `functions/` verts sans le repli.
+**Garde** : les tests de `functions/` et de `alloc/` verts sans les replis.
 
-**Taille** : S.
+**Taille** : M (le nombre de fixtures à faire passer par le constructeur de test).
 
 ### §554 — L'atomicité d'un refcount sans nœud HIR est relue par classe dans codegen 🟡
 
@@ -2053,20 +2021,18 @@ statement et vingt-trois champs de `HirFunction` / `HirLocal` / `HirParameter` s
 
 **Taille** : L.
 
-### §558 — `fuse_entries` réécrit les accès par une marche à bras `_ =>` et fabrique des `HirNodeId` nuls 🟡
+### §558 — `fuse_entries` réécrit les accès par une marche à bras `_ =>` 🟡
 
 La fusion clé/valeur → entrées reconnaît `Local`, `Field`, `Index` et `Assign(Index)`
 et laisse passer toute autre forme (dix bras `_ =>`). Une nouvelle forme d'accès à l'un
 des deux tableaux fusionnés ne serait pas réécrite et ne casserait rien à la compilation
-(CONV-003). Le même fichier fabrique deux `HirNodeId::new(0)` comme bouche-trous de
-`mem::replace` : écrasés ensuite, mais l'id zéro est attribuable et a déjà fait
-collision dans une table indexée par nœud.
+(CONV-003).
 
 **Où** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/fuse_entries/rewrite.rs`,
 `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/fuse_entries/mod.rs`.
 
-**Pistes** : la marche passe par `HirVisitMut` et nomme les variantes qu'elle ignore ;
-le bouche-trou vient d'une porte `HirExpr::placeholder` qui prend un id frais.
+**Pistes** : la marche nomme les variantes qu'elle ignore, ou `verify.rs` refuse la fusion
+dès qu'un des deux tableaux apparaît sous une forme que la réécriture ne connaît pas.
 
 **Garde** : un test sema sur une classe fusionnée dont une méthode lit la longueur
 d'un des deux tableaux fusionnés.
@@ -2103,26 +2069,3 @@ deviennent une assertion « la valeur a déjà la forme du slot ».
 **Détail** : [`ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md).
 
 **Taille** : M.
-
-### §560 — Le lowering réécrit des peleurs de type à côté de `axle_hir::ty::peel` 🟢
-
-`axle_hir` porte la famille canonique (`peel_class_id`, `peel_nullable`,
-`peel_ownership`, …). `hir_builder` en réécrit trois en fonctions libres : deux
-`peel_user_id` homonymes qui n'enlèvent pas les mêmes couches
-(`type_def/trait_default_metadata.rs` pèle la propriété et le nullable,
-`expr/ctrl/match_expr/pattern_variant.rs` le nullable seul), et `peel_class_owner`.
-Un lecteur qui trouve l'un croit avoir trouvé la règle (CONV-041), et les deux
-finissent par `_ => None`.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_metadata.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_variant.rs`,
-`crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs`, `crates/0-base/axle_hir/src/ty/peel.rs`.
-
-**Pistes** : deux méthodes nommées pour ce qu'elles pèlent sur `HirType`, à côté des
-autres ; les copies locales disparaissent.
-
-**Garde** : les tests de `match_expr` et de `trait_default` inchangés.
-
-**Détail** : [`ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md`](../audit/architecture/ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md).
-
-**Taille** : S.

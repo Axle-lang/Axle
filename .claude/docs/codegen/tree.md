@@ -303,7 +303,7 @@ src/
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38499  (292 fichiers)
+  hir_codegen/                             38506  (292 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -323,7 +323,7 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            205
-    alloc/                                  3217  (19 fichiers)
+    alloc/                                  3214  (19 fichiers)
       arena_alloc.rs                         273
       arena_finalizer.rs                      90
       arena_inline.rs                        395
@@ -331,7 +331,7 @@ src/
       array_free.rs                          315
       dtor.rs                                 98
       free.rs                                165
-      heap.rs                                320
+      heap.rs                                317
       mod.rs                                  21
       site.rs                                 69
       stack.rs                               105
@@ -373,7 +373,7 @@ src/
       drop_env.rs                             85
       env_layout.rs                           29
       mod.rs                                  26
-    concurrency/                            3376  (23 fichiers)
+    concurrency/                            3372  (23 fichiers)
       abi64_map.rs                           108
       args_block.rs                          118
       array_drop.rs                          112
@@ -391,7 +391,7 @@ src/
       mod.rs                                  68
       raw_alloc.rs                            24
       refused_launch.rs                      150
-      spawn.rs                               403
+      spawn.rs                               399
       spawn_args_layout.rs                    45
       spawn_door.rs                           88
       tests.rs                               513  [test]
@@ -574,7 +574,7 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            377
-    read/                                   1217  (14 fichiers)
+    read/                                   1231  (14 fichiers)
       function.rs                            327
       layout.rs                               40
       local.rs                                49
@@ -583,13 +583,13 @@ src/
       parameter.rs                            23
       place.rs                                93
       program.rs                             150
-      class/                                 477  (6 fichiers)
+      class/                                 491  (6 fichiers)
         hierarchy.rs                         151
         layout.rs                            124
         mod.rs                                28
         naming.rs                             93
         policy.rs                             39
-        registry.rs                           42
+        registry.rs                           56
     runtime/                                 427  (4 fichiers)
       call_builder.rs                        275
       mod.rs                                  12

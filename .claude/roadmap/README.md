@@ -260,16 +260,14 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
 | `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | [`tooling.md`](tooling.md) |
-| `§551` | Le constructeur d'une classe qui n'en déclare pas est choisi par codegen, par deux portes qui ne répondent pas pareil | [`refactor.md`](refactor.md) |
 | `§552` | `hash_key`, `cmp3`, `sort_key` et la coercition de `print` se dispatchent sur le type dans codegen | [`refactor.md`](refactor.md) |
-| `§553` | `signature_return_type` garde en production un repli qui ne sert qu'aux fixtures de test | [`refactor.md`](refactor.md) |
+| `§553` | Deux lecteurs de codegen gardent en production un repli que seules les fixtures de test atteignent | [`refactor.md`](refactor.md) |
 | `§554` | L'atomicité d'un refcount sans nœud HIR est relue par classe dans codegen | [`refactor.md`](refactor.md) |
 | `§555` | Vingt-deux `mod.rs` portent de la logique, et des modules de tests en ligne noient la production | [`refactor.md`](refactor.md) |
 | `§556` | Des noms de surface et des symboles sont écrits ou re-parsés en dur dans le lowering | [`refactor.md`](refactor.md) |
 | `§557` | Le HIR abrège les noms de l'AST, et ses nœuds portent trente-trois drapeaux `bool` | [`refactor.md`](refactor.md) |
-| `§558` | `fuse_entries` réécrit les accès par une marche à bras `_ =>` et fabrique des `HirNodeId` nuls | [`refactor.md`](refactor.md) |
+| `§558` | `fuse_entries` réécrit les accès par une marche à bras `_ =>` | [`refactor.md`](refactor.md) |
 | `§559` | Cinq frontières `T | null` sont emballées par codegen d'après la forme LLVM de la valeur | [`refactor.md`](refactor.md) |
-| `§560` | Le lowering réécrit des peleurs de type à côté de `axle_hir::ty::peel` | [`refactor.md`](refactor.md) |
 | `§561` | Un `Statement` de l'AST pèse 384 octets et un `ExpressionKind` 112 : chaque nœud paie sa plus grosse variante | [`perf.md`](perf.md) |
 | `§562` | Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build | [`perf.md`](perf.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
