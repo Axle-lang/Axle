@@ -2114,16 +2114,6 @@ Trois choses à vérifier sur une machine vierge (Windows Sandbox), dans cet ord
 3. **Le sysroot produit est-il complet ?** `axle toolchain install` refuse et nomme ce
    qui manque si la disposition ne contient pas les dix bibliothèques.
 
-**Décision de sécurité en attente** : `cargo deny check` échoue sur quatre avis RustSec
-de la crate `zip` 8.x (RUSTSEC-2026-0367, -0368, -0369, -0429), qui n'arrive que par
-`xwin` 0.10 ; le correctif est dans `zip` 9, que `xwin` n'accepte pas encore. Les quatre
-portent sur `ZipArchive::extract` / `ZipStreamReader::extract`, que `xwin` n'appelle pas :
-il ouvre les entrées par index et écrit les octets lui-même (`xwin/src/unpack.rs`), sur
-des archives téléchargées chez Microsoft et vérifiées par SHA-256. `axle.exe` ne lie pas
-`zip`. Trois issues : quatre entrées `ignore` justifiées dans `deny.toml`, attendre un
-`xwin` passé à `zip` 9, ou un `[patch]`. Tant que rien n'est choisi, le job `test:deny`
-est rouge.
-
 **Repro** : sur une image sans Visual Studio, installer le MSI, puis
 `axle toolchain install` et `axle toolchain status`.
 
