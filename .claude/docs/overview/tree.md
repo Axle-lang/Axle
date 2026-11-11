@@ -267,13 +267,13 @@ src/
     type_alias.rs                              9
     use_decl.rs                               84
     variable.rs                               51
-  expression/                                631  (6 fichiers)
+  expression/                                618  (6 fichiers)
     lambda.rs                                 17
-    mod.rs                                   440
+    mod.rs                                   427
     number.rs                                 25
     operators.rs                             125
     parts.rs                                  24
-    tests.rs                                 204  [test]
+    tests.rs                                 209  [test]
   visitor/                                   709  (4 fichiers)
     mod.rs                                    40
     walk_declarations.rs                     214
