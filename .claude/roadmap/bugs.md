@@ -15,8 +15,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
-| `§474` | `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place | 🟡 | sema · paramètres / ABI |
-| `§525` | Un paramètre non `mut` prêté à un paramètre `mut` n'est pas lu comme une écriture, et une classe ou un tableau en lecture seule s'écrivent | 🟡 | sema · hir_checks/ownership |
+| `§525` | Une classe ou un tableau passé sans `mut` s'écrit chez l'appelant, sans que la signature le dise | 🟡 | sema · hir_checks/ownership |
 | `§482` | Une libération manuelle conditionnelle fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
@@ -40,7 +39,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
 | `§540` | Douze échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
-| `§541` | Le codegen recompare la taille d'un tableau à `STACK_ALLOC_BYTES_MAX` au lieu de lire la décision de sema | 🟡 | codegen · alloc |
 
 ## Fuites et libérations de mémoire
 
@@ -152,34 +150,6 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
 
-### §474 — `mut` sur un struct est copié par un constructeur, une cible de `spawn`, un `async fn`, un `extern "C"` ou un argument sans place
-
-Un paramètre `mut` de type **struct** est l'adresse du stockage de l'appelant : une fonction,
-une méthode ou un appel de trait écrit chez l'appelant, `p = S { … }` compris
-(`hir_passes/dispatch/param_passing/`, `.claude/docs/memory/ownership/aggregates.md`). Ce qui
-reste passe encore par copie, sans diagnostic :
-
-| Forme | Repro | Résultat |
-|---|---|---|
-| `mut` struct d'un constructeur | `constructor(mut p : P) { p.x = 1; }` puis `new H(a)` | `a.x` inchangé |
-| `mut` struct d'une cible de `spawn` | `let t = spawn task(a);` avec `fn task(mut p : P)` | `a.x` inchangé ; la fonction garde la copie à chaque appel, même direct |
-| `mut` struct d'un `async fn`, d'un `extern "C"` | idem | copie |
-| argument sans place | `bump(make())` | copie cachée, aucune erreur |
-
-**Ce qui bloque** : les constructeurs, cibles de `spawn` et `async fn` ont pour appelants des
-sites d'allocation, une tâche et un cadre de coroutine qui possèdent leur copie. Pour le dernier
-cas, le refus d'un argument sans place sous un paramètre `mut` suffirait.
-
-**Garde** : un `compile_pass` par forme qui lit l'écriture en code de sortie
-(`tests/samples/compile_pass/structs/mut_param_*.axle` pour le struct) ; un `compile_fail` pour
-l'argument sans place.
-
-**Sévérité** : 🟡 (écriture perdue en silence, sur des formes plus rares que le struct libre).
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/param_passing/stamp.rs`
-(`passing_of`, `spawn_targets`), `crates/0-base/axle_hir/src/program/model/function_methods.rs`
-(`admits_by_address_params`), `.claude/docs/memory/ownership/aggregates.md`.
-
 ### §524 — `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien
 
 ```axle
@@ -199,26 +169,22 @@ Un paramètre reste réassignable dans son corps sans `mut` (`lower_param`).
 
 **Sévérité** : 🟢 (une promesse trompeuse, aucune miscompilation).
 
-### §525 — Un paramètre non `mut` prêté à un paramètre `mut` n'est pas lu comme une écriture, et une classe ou un tableau en lecture seule s'écrivent 🟡
+### §525 — Une classe ou un tableau passé sans `mut` s'écrit chez l'appelant, sans que la signature le dise 🟡
 
 ```axle
-fn g(mut p : P) : void { p.x = 99; }
-fn f(p : P) : void { g(p); }     // écrit chez l'appelant de f, sans `mut` dans la signature de f
 fn w_class(c : C) : void { c.n = 99; }    // écrit chez l'appelant
 ```
 
-L'écriture directe et l'appel `mut self` sur un paramètre **struct** sont refusés (E0283,
-`hir_checks/ownership/receiver_mut.rs`) : c'est là que l'écriture se perdait dans une copie. Restent
-deux trous du même contrat : passer ce paramètre à un callee qui le déclare `mut` (écriture
-transitive), et l'écriture dans un paramètre de classe ou de tableau, qui atteint l'appelant sans
-que la signature le dise.
+Pour un paramètre **struct** sans `mut`, toute écriture est refusée (E0283) : l'écriture
+directe, l'appel d'une méthode `mut self`, et le prêt à un paramètre `mut` d'un callee. Reste
+le paramètre de classe ou de tableau : c'est une adresse, l'écriture atteint l'objet de
+l'appelant et fait ce qu'elle dit, mais la signature ne l'annonce pas.
 
-**Ce qui bloque** : le premier demande un bras de plus sur `Call` qui lit l'ownership de chaque
-paramètre du callee (`callee_receiver` ne donne que le récepteur). Le second est un choix de
-contrat (la règle large a été essayée : 234 sites du corpus et de la stdlib à migrer, y compris
-des tampons de sortie `i8[]` et `i32[]`), pas une difficulté technique.
+**Ce qui bloque** : un choix de contrat, pas une difficulté technique. La règle large a été
+essayée : 234 sites du corpus et de la stdlib à migrer, y compris des tampons de sortie `i8[]`
+et `i32[]`.
 
-**Garde** : un `compile_fail` par forme, plus le balayage du corpus.
+**Garde** : un `compile_fail` par forme une fois la règle décidée, plus le balayage du corpus.
 
 **Sévérité** : 🟡 (un contrat annoncé et contourné).
 
@@ -769,33 +735,6 @@ corps se lit dans la mauvaise crate (capture), d'où le refus plutôt que l'abai
 **Sévérité** : 🟡 (un défaut riche d'une bibliothèque doit être réécrit dans l'implémenteur).
 
 ## Codegen — caches, IR et émission
-
-### §541 — Le codegen recompare la taille d'un tableau à `STACK_ALLOC_BYTES_MAX` au lieu de lire la décision de sema 🟡
-
-`try_stack_alloc_buffer` calcule `elem_size * count` et le compare lui-même à
-`STACK_ALLOC_BYTES_MAX` pour décider si le tampon d'un `new T[k]` va sur la pile.
-Le seuil est bien la constante partagée de `axle_common::limits`, mais le **test**
-est refait dans le codegen : c'est une décision de forme dérivée deux fois
-(CONV-001), et les deux côtés divergeront le jour où `alloc_routing` ajoutera une
-condition que le codegen ne connaît pas (un tableau confiné mais partagé avec un
-lancement, par exemple).
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/alloc.rs`
-(`try_stack_alloc_buffer`) ; la décision de sema est dans
-`crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs`
-(`decide_new_array`).
-
-**Docs** : `.claude/docs/memory/tiers/stack.md` et
-`.claude/docs/codegen/lowering/memory/allocation.md` le disent dans leur table des limites.
-
-**Ce qui bloque** : rien. Le verdict de pile est à porter par la stratégie que
-`alloc_routing` estampille déjà sur le nœud ; le codegen la lit et ne recalcule pas.
-
-**Garde** : le lint `hir-fact-call-in-codegen` étendu à la comparaison d'une taille
-dérivée à une constante de `limits`, ou un test d'IR où sema refuse la pile pour un
-tableau sous le seuil.
-
-**Sévérité** : 🟡 (aucun mauvais code aujourd'hui ; une dérive silencieuse en attente).
 
 ## Stdlib, runtime et surface
 

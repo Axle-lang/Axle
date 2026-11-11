@@ -351,12 +351,12 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4436  (26 fichiers)
-    code.rs                                  403
+  error/                                    4476  (26 fichiers)
+    code.rs                                  407
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    3780  (22 fichiers)
+    msg/                                    3816  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
       arith.rs                               130
@@ -372,7 +372,7 @@ src/
       mod.rs                                  27
       name.rs                                217
       oop.rs                                 433
-      ownership.rs                           149
+      ownership.rs                           185
       pattern.rs                              75
       simd.rs                                157
       target.rs                               64
@@ -1048,7 +1048,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              10583  (77 fichiers)
+  hir_checks/                              10778  (78 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1099,14 +1099,15 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               369
-    ownership/                              4108  (21 fichiers)
+    ownership/                              4303  (22 fichiers)
       borrow_escape.rs                       295
       closeable_check.rs                     236
-      mod.rs                                  40
+      mod.rs                                  42
+      mut_struct.rs                          164
       mutate.rs                               78
       projection.rs                           40
       receiver_move.rs                       231
-      receiver_mut.rs                        186
+      receiver_mut.rs                        215
       flow/                                 3002  (14 fichiers)
         binders.rs                           215
         diagnostics.rs                       232
@@ -1437,7 +1438,7 @@ src/
       mod.rs                                 315
       ops.rs                                  45
       stmt.rs                                399
-  tests/                                   14832  (63 fichiers)  [test]
+  tests/                                   14833  (63 fichiers)  [test]
     accessor_coalesce.rs                     240
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
@@ -1468,7 +1469,7 @@ src/
     object_sharing.rs                        193
     ownership_verbs.rs                       201
     param_alias_release.rs                   368
-    param_passing.rs                         179
+    param_passing.rs                         180
     pipeline_gating.rs                        64
     reach.rs                                 197
     relational_class_invariant_stamp.rs      313
