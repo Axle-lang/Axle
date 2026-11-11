@@ -112,6 +112,16 @@ impl HirExpr {
             kind: HirExprKind::Error,
         }
     }
+
+    /// Move this node out, leaving an `Error` placeholder that keeps its id and
+    /// span, for a rewrite that rebuilds the node around its own content and
+    /// writes the result back. A placeholder with a fresh or a zero id would be
+    /// a second node as far as an id-keyed table is concerned, for as long as it
+    /// stands.
+    pub fn detach(&mut self) -> HirExpr {
+        let placeholder = HirExpr::error(self.id, self.span, HirType::Unit);
+        std::mem::replace(self, placeholder)
+    }
 }
 
 /// Discriminant of the expression. `Box<HirExpr>` is used
