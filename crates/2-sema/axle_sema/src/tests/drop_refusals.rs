@@ -33,7 +33,7 @@ fn test_drop_of_a_nullable_value_is_refused_with_the_null_assignment_as_the_way(
     assert!(
         errors
             .iter()
-            .any(|e| e.message.contains("`drop` cannot release a `i32[]?`")),
+            .any(|e| e.message.contains("`drop` cannot release a `i32[] | null`")),
         "{errors:?}"
     );
 }

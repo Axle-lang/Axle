@@ -29,7 +29,7 @@ pub(crate) fn format_type_ref(t: &HirTypeRef) -> String {
         HeapShared(inner) => format!("Shared<{}>", format_type_ref(inner)),
         ArenaRef(inner) => format!("arena<{}>", format_type_ref(inner)),
         Borrow(inner) => format!("&{}", format_type_ref(inner)),
-        Nullable(inner) => format!("{}?", format_type_ref(inner)),
+        Nullable(inner) => format!("{} | null", format_type_ref(inner)),
         Array { elem, size } => match size {
             Some(n) => format!("[{}; {}]", format_type_ref(elem), n),
             None => format!("[{}]", format_type_ref(elem)),

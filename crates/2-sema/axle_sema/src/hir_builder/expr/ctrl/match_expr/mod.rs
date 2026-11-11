@@ -159,7 +159,7 @@ fn check_exhaustiveness(
         // Non-enum, non-bool, no irrefutable arm.
         None => {
             let pretty = ctx.pretty_type(scrutinee_ty);
-            // A nullable non-enum (`i32?`, …) whose `null` case no unguarded
+            // A nullable non-enum (`i32 | null`, …) whose `null` case no unguarded
             // arm covers: name `null` explicitly, consistent with the
             // nullable-enum path, instead of the generic message.
             let null_uncovered = matches!(scrutinee_ty, HirType::Nullable(_))

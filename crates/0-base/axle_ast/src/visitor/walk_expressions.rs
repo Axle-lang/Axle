@@ -1210,7 +1210,10 @@ mod tests {
     fn test_walk_type_nullable_visits_inner() {
         let mut v = TaggingVisitor::default();
         walk_type(&mut v, &AxleType::Nullable(Box::new(AxleType::I32)));
-        assert_eq!(v.events, vec!["t:i32?".to_string(), "t:i32".to_string()]);
+        assert_eq!(
+            v.events,
+            vec!["t:i32 | null".to_string(), "t:i32".to_string()]
+        );
     }
 
     #[test]

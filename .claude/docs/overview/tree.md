@@ -252,7 +252,7 @@ src/
   pattern.rs                                  52
   program.rs                                  29
   statement.rs                               189
-  types.rs                                   300
+  types.rs                                   304
   declaration/                              1228  (13 fichiers)
     annotation.rs                            106
     class.rs                                  86

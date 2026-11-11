@@ -2085,30 +2085,22 @@ frontière qui lit le `Cast`.
 
 **Taille** : M.
 
-### §564 — Les diagnostics affichent des types sous une forme que le langage n'écrit pas (`i64?`, `Point*`, `&T`) 🟡
+### §564 — Les diagnostics affichent encore `Point*`, `&T` et `arena<T>`, et la complétion `[T; n]` 🟢
 
-`pretty_type` rend `Nullable<T>` en `T?`, `HeapOwned<T>` en `T*`, un emprunt en `&T` et une
-référence d'arène en `arena<T>`. Aucune de ces formes ne s'écrit en Axle : le nullable est
-`T | null` (et la page des types précise que `T?` n'est pas une forme de type), une classe
-se nomme sans étoile. Un utilisateur lit donc « expected i64?, found i32 » et ne peut pas
-recopier le type attendu.
+`pretty_type` rend `HeapOwned<T>` en `T*`, un emprunt en `&T` et une référence d'arène en
+`arena<T>` : trois formes qui ne s'écrivent pas en Axle, où une classe se nomme sans étoile
+et où le palier n'apparaît pas dans le type. La complétion du LSP rend de son côté un
+tableau en `[T; n]` et `[T]`, la syntaxe de Rust, quand le langage écrit `T[n]` et `T[]`.
+(Le nullable, lui, s'affiche désormais `T | null`.)
 
-**Repro** :
+**Repro** : `let p : Point = 3;` → le message cite `Point*`.
 
-```axle
-fn bind(n : i32) : i32 { let x : i64 | null = n; return 0; }
-fn main() : i32 { return bind(5); }
-```
+**Où** : `crates/2-sema/axle_sema/src/pretty/mod.rs` (`pretty_with`),
+`crates/6-tools/axle_lsp/src/completion/type_ref.rs` (`format_type_ref`).
 
-`axle check` → `Type mismatch: declared i64?, initializer is i32`.
+**Pistes** : décider ce qu'un diagnostic doit montrer du palier (rien, ou une note à part),
+puis rendre la forme source ; aligner la complétion sur `pretty_type`.
 
-**Où** : `crates/2-sema/axle_sema/src/pretty/mod.rs` (`pretty_with`).
+**Garde** : les tests de `pretty` et ceux de la complétion.
 
-**Pistes** : rendre la forme source (`i64 | null`, `Point`), et garder la forme interne
-pour les sorties de débogage seulement. Les messages attendus des samples `compile_fail`
-et des tests qui citent `T?` bougent dans le même commit.
-
-**Garde** : les tests de `pretty` ; un `compile_fail` dont le message attendu cite
-`i64 | null`.
-
-**Taille** : S pour le rendu, M avec les attentes à mettre à jour.
+**Taille** : S.

@@ -94,6 +94,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A diagnostic prints a nullable type the way you write it.** Messages showed `i64?`,
+  a form the language does not accept. They now show `i64 | null`, and `(i64 | null)[]` for
+  an array of nullables, so the expected type can be copied out of the message. The editor's
+  completion details follow.
+
 - **A literal written into a `T | null` slot takes the slot's payload type.**
   `let n : i64 | null = 7;`, `return 7;` from a function returning `i64 | null` and
   `self.count = 7;` on an `i64 | null` field were refused (`declared i64?, initializer is

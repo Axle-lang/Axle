@@ -271,7 +271,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§561` | Un `Statement` de l'AST pèse 384 octets et un `ExpressionKind` 112 : chaque nœud paie sa plus grosse variante | [`perf.md`](perf.md) |
 | `§562` | Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build | [`perf.md`](perf.md) |
 | `§563` | L'élargissement numérique implicite d'un `let`, d'un store, d'un littéral de struct et d'un bras d'`if` n'est pas dans le HIR | [`refactor.md`](refactor.md) |
-| `§564` | Les diagnostics affichent des types sous une forme que le langage n'écrit pas (`i64?`, `Point*`, `&T`) | [`refactor.md`](refactor.md) |
+| `§564` | Les diagnostics affichent encore `Point*`, `&T` et `arena<T>`, et la complétion `[T; n]` | [`refactor.md`](refactor.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |

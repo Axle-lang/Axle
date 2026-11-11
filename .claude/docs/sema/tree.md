@@ -1416,8 +1416,8 @@ src/
     mod.rs                                    40
     report.rs                                 34
     watch.rs                                 118
-  pretty/                                   1700  (8 fichiers)
-    mod.rs                                   159
+  pretty/                                   1712  (8 fichiers)
+    mod.rs                                   171
     hir_dump/                               1541  (7 fichiers)
       decisions.rs                           102
       expr.rs                                346

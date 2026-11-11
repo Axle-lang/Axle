@@ -219,14 +219,18 @@ impl fmt::Display for AxleType {
             AxleType::Pointer(None) => write!(f, "ptr"),
             AxleType::Pointer(Some(inner)) => write!(f, "ptr<{}>", inner),
             AxleType::Array { element_type, size } => {
-                if let Some(sz) = size {
-                    write!(f, "{}[{}]", element_type, sz)?;
-                } else {
-                    write!(f, "{}[]", element_type)?;
+                // `(T | null)[]` is an array of nullables; without the
+                // parentheses it reads as a nullable array.
+                match &**element_type {
+                    AxleType::Nullable(_) => write!(f, "({element_type})")?,
+                    _ => write!(f, "{element_type}")?,
                 }
-                Ok(())
+                match size {
+                    Some(sz) => write!(f, "[{sz}]"),
+                    None => write!(f, "[]"),
+                }
             }
-            AxleType::Nullable(inner) => write!(f, "{}?", inner),
+            AxleType::Nullable(inner) => write!(f, "{inner} | null"),
             AxleType::Tuple(types, labels) => {
                 write!(f, "{}", tuple_syntax(types, labels, |t| t.to_string()))
             }
@@ -526,9 +530,15 @@ mod tests {
     }
 
     #[test]
-    fn test_display_nullable_appends_question_mark() {
+    fn test_display_nullable_renders_the_source_form() {
         let ty = AxleType::Nullable(Box::new(AxleType::String));
-        assert_eq!(ty.to_string(), "String?");
+        assert_eq!(ty.to_string(), "String | null");
+
+        let array_of_nullables = AxleType::Array {
+            element_type: Box::new(ty),
+            size: None,
+        };
+        assert_eq!(array_of_nullables.to_string(), "(String | null)[]");
     }
 
     #[test]

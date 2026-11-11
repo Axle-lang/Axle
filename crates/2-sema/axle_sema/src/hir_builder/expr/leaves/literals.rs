@@ -92,7 +92,7 @@ pub(crate) fn adopt_literal_type(e: &mut HirExpr, target: &HirType) -> bool {
     // A `T | null` slot is compared against, and assigned from, its `T`: the
     // literal is never the `null`. Without the peel, `xs.get(0) != 4000000000`
     // on an `ArrayList<u32>` leaves the literal at its own default width and
-    // reads as a comparison between `u32?` and `i64`.
+    // reads as a comparison between `u32 | null` and `i64`.
     let target = target.peel_nullable();
     let Some(kind) = target.int_kind() else {
         return false;
