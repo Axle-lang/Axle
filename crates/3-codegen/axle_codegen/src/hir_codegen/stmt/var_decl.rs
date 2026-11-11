@@ -9,7 +9,7 @@ use axle_hir::{HirExpr, HirType, LocalId, SlotClass};
 
 use axle_codegen_kernel::ir::{Addr, Value};
 
-use super::{numeric, slot, HeapPtrSlot, ProgramCodegen};
+use super::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::nullable;
 use crate::hir_codegen::read;
@@ -145,16 +145,14 @@ fn store_initialiser<'ctx, 'hir>(
 
 /// Lowers an initialiser and brings it to the slot's own shape.
 ///
-/// Two coercions, both needed because sema accepts what LLVM will not: `let n
-/// : i64 = i32_expr` widens under assignability but a `store` needs an exact
-/// width, and a `T | null` slot holding a value primitive is a tagged
-/// `{ i1, T }` a bare `T` has to be lifted into.
+/// The width is already the slot's: sema casts a narrower value where it lowers
+/// it against the declaration. What is left is the `null` literal, which no
+/// cast wraps, in a slot whose `T | null` is the tagged `{ i1, T }` pair.
 fn lower_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     init_expr: &HirExpr,
     ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(init_expr)?;
-    let v = numeric::coerce_numeric(cg, v, &init_expr.ty, ty)?;
     nullable::lift_into_slot(cg, ty, &init_expr.ty, v)
 }

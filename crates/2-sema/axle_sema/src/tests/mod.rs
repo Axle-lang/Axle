@@ -213,6 +213,7 @@ mod same_frame_try_release;
 mod sealed_callees;
 mod short_trip_loops;
 mod site_constructor;
+mod slot_widening;
 mod stdlib_factory_release;
 mod store_consume;
 mod strict_errors;

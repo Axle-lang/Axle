@@ -67,8 +67,6 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     } else {
         v
     };
-    // Sema accepts a narrower value for a wider slot; `store` needs an exact width.
-    let v = coerce_numeric(cg, v, &value.ty, target_ty)?;
     // Byte-wide `bool[]` stores let LLVM vectorise / memset / memcpy them.
     let stored = if array_storage::is_array_element_target(target) {
         array_storage::widen_to_storage(cg, v, target_ty)?

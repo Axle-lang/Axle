@@ -22,12 +22,14 @@ use std::collections::HashSet;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
 use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use exhaustive::{
     is_match_exhaustive, missing_enum_variants, pattern_covers_null, pattern_is_catch_all,
 };
@@ -115,6 +117,14 @@ pub(crate) fn check(
                 let this = ctx.pretty_type(&arm.body.ty);
                 ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
             }
+        }
+    }
+    // Every yielding arm is brought to the match's type in the tree, so the
+    // arms reach the one slot at one width without the emitter converting any.
+    let mut hir_arms = hir_arms;
+    if !yields_nothing {
+        for arm in hir_arms.iter_mut().filter(|arm| !arm.body.diverges()) {
+            wrap_implicit_widening(ctx.node_ids(), &mut arm.body, &ty);
         }
     }
     check_exhaustiveness(ctx, &hir_arms, &scrutinee_ty, span);

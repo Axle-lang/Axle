@@ -286,6 +286,35 @@ pure transcriber of the sema decision — its tolerant pass-throughs
 operand whose lanes already match, an `i1` widened with `zext` not
 `sext`) carry no decision of their own.
 
+## Where a slot's widening lives
+
+A numeric value stored into a wider numeric slot — an annotated `let`, a
+store, a struct literal's field — is a `Cast` in the HIR.
+`hir_builder::expr::coerce::into_slot::lower_into_slot` wraps the value once it
+is assignable under `VariableInit`, the context every storing caller checks
+under, exactly as it wraps a value into a `T | null` slot. Call arguments are
+cast by `wrap_implicit_widening` and returns by
+`hir_passes::numeric::return_widening`, after their own checks.
+
+The arms of an `if` expression and of a `match` are cast the same way, where
+the expression is lowered: the then-arm gives a ternary its type and the
+else-arm is brought to it; the first yielding arm gives a `match` its type and
+every other yielding arm is brought to it.
+
+At a `let`, a store and a struct literal's field, codegen stores the value it
+is handed and widens nothing: a pass between lowering and emission sees the
+conversion as a node it can fold through or reason about, and a value that
+reaches the slot at another width is refused by the checked store instead of
+being converted.
+
+The join of a conditional is the boundary still reconciled at emission. A
+ternary the source wrote has its arms cast, but several passes build a
+conditional of their own (the opened `get(i) ?? d`, the safe-navigation
+guard, the async normalisation, a prefetch guard, the Mersenne fold) with arms
+at different widths, and `coerce_numeric` brings each arm to the node's type
+from the two HIR types. It also remains for the operands of an operator, whose
+common type is stamped on the node.
+
 ## See also
 
 - [`nullable-narrowing.md`](nullable-narrowing.md) — flow tracking for `T | null`
