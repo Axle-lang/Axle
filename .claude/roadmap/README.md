@@ -262,7 +262,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | [`tooling.md`](tooling.md) |
 | `§552` | `hash_key`, `cmp3`, `sort_key` et la coercition de `print` se dispatchent sur le type dans codegen | [`refactor.md`](refactor.md) |
 | `§553` | Deux lecteurs de codegen gardent en production un repli que seules les fixtures de test atteignent | [`refactor.md`](refactor.md) |
-| `§554` | L'atomicité d'un refcount sans nœud HIR est relue par classe dans codegen | [`refactor.md`](refactor.md) |
 | `§555` | Vingt-deux `mod.rs` portent de la logique, et des modules de tests en ligne noient la production | [`refactor.md`](refactor.md) |
 | `§556` | Des noms de surface et des symboles sont écrits ou re-parsés en dur dans le lowering | [`refactor.md`](refactor.md) |
 | `§557` | Le HIR abrège les noms de l'AST, et ses nœuds portent trente-trois drapeaux `bool` | [`refactor.md`](refactor.md) |
@@ -270,7 +269,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§559` | Le store d'une adresse dans un champ entier de frame async est réconcilié d'après la forme LLVM | [`refactor.md`](refactor.md) |
 | `§561` | Un `Statement` de l'AST pèse 384 octets et un `ExpressionKind` 112 : chaque nœud paie sa plus grosse variante | [`perf.md`](perf.md) |
 | `§562` | Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build | [`perf.md`](perf.md) |
-| `§563` | L'élargissement numérique implicite d'un `let`, d'un store, d'un littéral de struct et d'un bras d'`if` n'est pas dans le HIR | [`refactor.md`](refactor.md) |
+| `§563` | Les conditionnels que des passes sema fabriquent ont des bras de largeurs différentes, réconciliés à l'émission | [`refactor.md`](refactor.md) |
 | `§564` | Les diagnostics affichent encore `Point*`, `&T` et `arena<T>`, et la complétion `[T; n]` | [`refactor.md`](refactor.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |

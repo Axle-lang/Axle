@@ -303,7 +303,7 @@ src/
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38584  (292 fichiers)
+  hir_codegen/                             38542  (292 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -344,9 +344,9 @@ src/
         dec.rs                               301
         inc.rs                               106
         mod.rs                                47
-    assignment/                              997  (7 fichiers)
+    assignment/                              995  (7 fichiers)
       after_store.rs                         203
-      assign.rs                              264
+      assign.rs                              262
       inc_dec.rs                             101
       lvalue.rs                              155
       mod.rs                                 222
@@ -397,7 +397,7 @@ src/
       tests.rs                               513  [test]
       thunk.rs                               417
       thunk_cache.rs                          86
-    ctx/                                    2964  (22 fichiers)
+    ctx/                                    2953  (22 fichiers)
       cleanup_chain.rs                       194
       emit_fn_ctx.rs                          63
       emit_state.rs                          148
@@ -406,7 +406,7 @@ src/
       mod.rs                                  53
       module_cg.rs                           158
       module_target.rs                        28
-      program_codegen.rs                     231
+      program_codegen.rs                     220
       resolve.rs                             254
       runtime_decl.rs                        113
       scope_stacks.rs                        358
@@ -494,7 +494,7 @@ src/
         lower.rs                             166
         mod.rs                                19
         plan.rs                               45
-    mem/                                    2748  (19 fichiers)
+    mem/                                    2717  (19 fichiers)
       array_alloc_guards.rs                  173
       array_size.rs                          236
       field.rs                               197
@@ -505,8 +505,8 @@ src/
       prefetch.rs                            186
       realloc_guard.rs                        92
       reclaim_slot.rs                        102
-      struct_init.rs                          67
-      tests.rs                              1775  [test]
+      struct_init.rs                          36
+      tests.rs                              1815  [test]
       index/                                 950  (7 fichiers)
         field_gep.rs                          59
         gep.rs                               387
@@ -574,11 +574,11 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            377
-    read/                                   1231  (14 fichiers)
+    read/                                   1235  (14 fichiers)
       function.rs                            327
       layout.rs                               40
       local.rs                                49
-      memory.rs                               25
+      memory.rs                               29
       mod.rs                                  33
       parameter.rs                            23
       place.rs                                93
@@ -600,7 +600,7 @@ src/
       shared_state.rs                         41
       slot.rs                                 81
       spill.rs                                23
-    stmt/                                   1304  (9 fichiers)
+    stmt/                                   1302  (9 fichiers)
       break_continue.rs                       89
       cleanup.rs                             118
       dispatcher.rs                          151
@@ -609,7 +609,7 @@ src/
       mod.rs                                  39
       return_stmt.rs                          30
       tests.rs                               269
-      var_decl.rs                            160
+      var_decl.rs                            158
     types/                                  1436  (8 fichiers)
       array_storage.rs                        91
       callable.rs                            150

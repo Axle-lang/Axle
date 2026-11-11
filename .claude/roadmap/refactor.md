@@ -1933,25 +1933,6 @@ sans stamp dont la chaîne déclare un constructeur devient une erreur interne.
 
 **Taille** : M (le nombre de fixtures à faire passer par le constructeur de test).
 
-### §554 — L'atomicité d'un refcount sans nœud HIR est relue par classe dans codegen 🟡
-
-La capture d'une fermeture, la libération de son environnement et `unshare` n'ont pas
-de nœud `RefcountInc` / `RefcountDec` où lire `atomicity`. Ils passent par
-`ProgramCodegen::refcount_atomicity(class_id)`, qui rejoue le choix depuis une table de
-programme. Le fait a donc deux porteurs (le nœud, la table), et un site sans nœud ne
-peut pas recevoir une réponse plus fine que sa classe.
-
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/program_codegen.rs` (`refcount_atomicity`),
-`crates/3-codegen/axle_codegen/src/hir_codegen/closures/`.
-
-**Pistes** : `ClosureEnvLayout` porte l'atomicité de chaque capture, le nœud `unshare`
-la sienne ; la méthode disparaît.
-
-**Garde** : un test IR par site (capture, drop d'environnement, `unshare`) sur une
-classe partagée entre threads et une qui ne l'est pas.
-
-**Taille** : M.
-
 ### §555 — Vingt-deux `mod.rs` portent de la logique, et des modules de tests en ligne noient la production 🟢
 
 CONV-019 veut un `mod.rs` de câblage. Dans `hir_builder` et `hir_codegen`, vingt-deux
@@ -2059,29 +2040,32 @@ forme du slot.
 
 **Taille** : S.
 
-### §563 — L'élargissement numérique implicite d'un `let`, d'un store, d'un littéral de struct et d'un bras d'`if` n'est pas dans le HIR 🟡
+### §563 — Les conditionnels que des passes sema fabriquent ont des bras de largeurs différentes, réconciliés à l'émission 🟢
 
-Sema matérialise un `Cast` quand une valeur numérique plus étroite rencontre un paramètre
-(`wrap_implicit_widening`) ou un type de retour (`hir_passes::numeric::return_widening`).
-Aux autres frontières, l'assignabilité accepte et le HIR garde la valeur à sa largeur :
-c'est `coerce_numeric`, côté codegen, qui l'amène au type du slot à partir des deux types
-HIR. Le résultat est correct et déterministe, mais la conversion n'existe pas dans l'arbre :
-une passe HIR qui raisonne sur les largeurs (plages, repli de constantes, vectorisation)
-ne la voit pas, et chaque nouvelle frontière doit penser à rappeler `coerce_numeric`.
+Un `let`, un store, un champ de littéral de struct, un argument, un `return` et les bras
+d'un `if` expression ou d'un `match` écrits dans le source portent leur élargissement
+numérique comme un `Cast` posé par sema. Il reste les conditionnels que des passes
+construisent elles-mêmes : le `get(i) ?? d` ouvert par `accessor_coalesce`, la garde de
+`?.`, la normalisation async, la garde d'un prefetch, le repli de Mersenne. Leurs deux
+bras n'ont pas toujours la largeur du nœud, et `coerce_numeric` les y amène à l'émission
+à partir des deux types HIR. Retirer cette réconciliation fait échouer le corpus sur
+« diamond branches produced mismatched LLVM types ».
 
-**Repro** : `grep -rn "coerce_numeric(" crates/3-codegen/axle_codegen/src/hir_codegen/` — `stmt/var_decl.rs`,
-`assignment/assign.rs`, `mem/struct_init.rs`, `expr/control.rs`.
+**Repro** : retirer l'appel à `coerce_numeric` dans `lower_arm` et lancer le corpus.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/numeric.rs` (`coerce_numeric`),
-`crates/2-sema/axle_sema/src/hir_builder/expr/coerce/into_slot.rs` (`lower_into_slot`, la porte qui
-devrait poser le cast).
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/control.rs` (`lower_arm`),
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs` (`store_arm_result`) ; les producteurs :
+`crates/2-sema/axle_sema/src/hir_analyses/bounds/accessor_coalesce/`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/safe_nav.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/normalize.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/loops/gather_prefetch/mod.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/numeric/mersenne_modulo/fold.rs`.
 
-**Pistes** : `lower_into_slot` pose le cast de largeur comme il pose le `NullableWrap` ;
-les bras d'un `if` expression et d'un `match` passent par la même porte ; `coerce_numeric`
-ne reste que pour les opérandes d'un opérateur, où le type commun est déjà stampé.
+**Pistes** : une porte unique de construction d'un conditionnel dans `axle_hir`, qui
+prend le type du nœud et pose le cast sur chaque bras ; chaque producteur passe par elle.
 
-**Garde** : `opt_floor_equivalence` et les planchers IR inchangés ; un test sema par
-frontière qui lit le `Cast`.
+**Garde** : le corpus et les planchers IR ; une erreur interne si deux bras arrivent à
+des largeurs différentes.
 
 **Taille** : M.
 
