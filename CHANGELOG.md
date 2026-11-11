@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-11
+
 ### Breaking
 
 - **A `mut` struct parameter is refused where it could only write a copy.** A constructor,
