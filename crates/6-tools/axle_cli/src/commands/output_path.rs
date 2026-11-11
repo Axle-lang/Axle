@@ -83,6 +83,15 @@ mod tests {
         }
     }
 
+    /// Whether this process can still write a file marked read-only.
+    ///
+    /// A privileged user (`root` in a build container) is not bound by the
+    /// permission bits, so the mark denies nothing and there is no refusal for
+    /// `prepare` to make: the premise of the read-only test does not hold.
+    fn writable_despite_its_mark(path: &Path) -> bool {
+        OpenOptions::new().write(true).open(path).is_ok()
+    }
+
     #[test]
     fn test_prepare_creates_the_missing_parent_directory() {
         let dir = scratch("parent");
@@ -116,6 +125,11 @@ mod tests {
             .permissions();
         permissions.set_readonly(true);
         fs::set_permissions(&out, permissions).expect("the artefact can be made read-only");
+        if writable_despite_its_mark(&out) {
+            restore_writable(&out);
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
 
         let refusal = prepare(out.to_str().expect("a UTF-8 temp path"))
             .expect_err("a file nothing can write to must be refused");
