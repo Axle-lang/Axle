@@ -49,7 +49,7 @@ fn count_dtors(program: &HirProgram, class: TypeId) -> usize {
 #[test]
 fn synthesises_dtor_for_owned_array_field() {
     let mut p = HirProgram::new();
-    let cid = TypeId::new(7);
+    let cid = TypeId::new(0);
     p.types.push((
         cid,
         class_with_fields(
@@ -75,7 +75,7 @@ fn synthesises_dtor_for_owned_array_field() {
 #[test]
 fn skips_class_with_explicit_destructor() {
     let mut p = HirProgram::new();
-    let cid = TypeId::new(3);
+    let cid = TypeId::new(0);
     p.types.push((
         cid,
         class_with_fields("Buf", vec![("data", dyn_arr(HirType::I8))]),
@@ -102,14 +102,14 @@ fn skips_class_with_explicit_destructor() {
 #[test]
 fn synthesises_weak_dec_for_weak_field() {
     let mut p = HirProgram::new();
-    let cid = TypeId::new(9);
+    let cid = TypeId::new(0);
     p.types.push((
         cid,
         class_with_fields(
             "Node",
             vec![(
                 "parent",
-                HirType::HeapWeak(Box::new(HirType::User(TypeId::new(9)))),
+                HirType::HeapWeak(Box::new(HirType::User(TypeId::new(0)))),
             )],
         ),
     ));
@@ -137,8 +137,8 @@ fn synthesises_weak_dec_for_weak_field() {
 #[test]
 fn stamped_string_array_field_uses_free_string() {
     let mut p = HirProgram::new();
-    let owned = TypeId::new(20);
-    let plain = TypeId::new(21);
+    let owned = TypeId::new(0);
+    let plain = TypeId::new(1);
     p.types.push((
         owned,
         class_with_fields("OwnedKeys", vec![("keys", dyn_arr(HirType::String))]),
@@ -183,7 +183,7 @@ fn stamped_string_array_field_uses_free_string() {
 #[test]
 fn skips_pod_only_class() {
     let mut p = HirProgram::new();
-    let cid = TypeId::new(5);
+    let cid = TypeId::new(0);
     p.types.push((
         cid,
         class_with_fields("Point", vec![("x", HirType::I64), ("y", HirType::I64)]),
@@ -200,8 +200,8 @@ fn skips_pod_only_class() {
 #[test]
 fn owner_of_dtor_owning_array_uses_dtor_then_free() {
     let mut p = HirProgram::new();
-    let inner = TypeId::new(10);
-    let outer = TypeId::new(11);
+    let inner = TypeId::new(0);
+    let outer = TypeId::new(1);
     // `Inner` owns a heap buffer → gets a synthesised dtor.
     p.types.push((
         inner,
@@ -273,8 +273,8 @@ fn dtor_of_class(p: &HirProgram, class: TypeId) -> &HirFunction {
 #[test]
 fn test_run_subclass_frees_own_fields_only_then_chains() {
     let mut p = HirProgram::new();
-    let base = TypeId::new(20);
-    let sub = TypeId::new(21);
+    let base = TypeId::new(0);
+    let sub = TypeId::new(1);
     p.types.push((
         base,
         class_with_fields("Base", vec![("a", dyn_arr(HirType::I8))]),
@@ -310,8 +310,8 @@ fn test_run_subclass_frees_own_fields_only_then_chains() {
 #[test]
 fn test_run_pod_subclass_of_dtor_base_gets_chain_only_dtor() {
     let mut p = HirProgram::new();
-    let base = TypeId::new(30);
-    let sub = TypeId::new(31);
+    let base = TypeId::new(0);
+    let sub = TypeId::new(1);
     p.types.push((
         base,
         class_with_fields("Base", vec![("a", dyn_arr(HirType::I8))]),
@@ -337,8 +337,8 @@ fn test_run_pod_subclass_of_dtor_base_gets_chain_only_dtor() {
 #[test]
 fn test_run_explicit_dtor_gains_base_chain_and_is_idempotent() {
     let mut p = HirProgram::new();
-    let base = TypeId::new(40);
-    let sub = TypeId::new(41);
+    let base = TypeId::new(0);
+    let sub = TypeId::new(1);
     p.types.push((
         base,
         class_with_fields("Base", vec![("a", dyn_arr(HirType::I8))]),

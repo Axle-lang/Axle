@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 12
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // One trait equips several types, one block each. The blocks get distinct
 // slots, and each type reaches its own body directly and through a trait slot.
 trait Describable {

@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 5
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A `Sub`-typed value flows into a `Base`-typed slot because `trait Sub : Base`
 // — the trait → super-trait subtyping leg. `take_base(s)` passes the `Sub`
 // receiver where `Base` is expected. take_base→base()=0, plus s.sub()=5 → 5.

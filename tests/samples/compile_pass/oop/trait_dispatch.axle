@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 42
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A `trait` is the named capability contract. A class satisfies it with
 // `:` and a trait-typed receiver dispatches at runtime off the
 // RTTI header. `Mem` and `Const` flow into the same `Reader` slot and

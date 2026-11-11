@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 42
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // The reached half of the same shape: `main` builds a `Rect` and passes it
 // through the `Area` slot of `total`, so the argument is boxed on coercion and
 // the row the box needs exists at the call site. `total` dispatches

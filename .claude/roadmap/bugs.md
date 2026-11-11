@@ -33,25 +33,40 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§417` | `#[axle_native]` : aucun filet panic → exception devant l'ABI C | 🟢 | stdlib · macros |
 | `§433` | L'instanciation générique perd les snapshots d'unwind : les locaux possédés du frame fuient sur le chemin levant des génériques stdlib | 🟡 | sema + codegen · generics × unwind |
 | `§435` | Un thread préparé par `Thread::create` et jamais lancé laisse fuir son bloc d'arguments | 🟢 | codegen + runtime · spawn |
-| `§535` | Une valeur tenue derrière un trait n'est jamais libérée | 🟡 | sema · drop_insertion × traits |
+| `§535` | Une valeur rangée derrière un trait, ou une boîte de conversion vers un trait, n'est pas libérée | 🟡 | sema · drop_insertion × traits |
 | `§536` | Le chemin d'exception laisse une allocation sans libération | 🟡 | sema · drop_insertion × exceptions ; runtime · exception |
 | `§537` | Le client HTTP laisse des tampons sans libération | 🟡 | stdlib · net ; sema · drop_insertion |
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
-| `§540` | Douze échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
+| `§540` | Dix échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 
 ## Fuites et libérations de mémoire
 
-### §535 — Une valeur tenue derrière un trait n'est jamais libérée 🟡
+### §535 — Une valeur rangée derrière un trait, ou une boîte de conversion vers un trait, n'est pas libérée 🟡
 
-Un objet, un struct, un enum ou un primitif rangé dans un emplacement typé par un trait (`let s : Shape = new Circle();`, un argument `dyn`, un élément d'un tableau de traits) est alloué — l'objet lui-même, ou la boîte qui porte son `__type_id` — et rien ne le libère à la sortie de portée. C'est la famille la plus large : un programme qui se contente d'un appel dispatché fuit une allocation par valeur.
+Un objet prêté à un paramètre typé trait est rendu à son propriétaire, et un appel par
+trait suit ses implémenteurs. Restent les valeurs **rangées** derrière un trait : un
+élément d'un tableau de traits, un champ typé trait, un objet lancé dans une tâche sous
+son type de trait, et la boîte qui porte le `__type_id` d'un primitif, d'un struct ou
+d'un enum converti quand elle survit à l'appel qui l'a créée. Rien ne les libère à la
+sortie de portée.
 
-**Repro** : les 30 échantillons de `tests/samples/compile_pass/` qui portent
-`// ALLOC_UNBALANCED: a value held behind a trait is not released`, par exemple
-`concurrency/thread_trait_dispatch_polymorphic_workers.axle`, `enums/enum_implements_trait.axle`, `enums/enum_trait_default_inherited.axle`, `generics/dyn_trait_array_class_only.axle`, `generics/dyn_trait_array_param.axle`, `generics/dyn_trait_dispatch.axle`.
+**Repro** : les 10 échantillons de `tests/samples/compile_pass/` qui portent
+`// ALLOC_UNBALANCED: a value held behind a trait is not released` :
+`concurrency/shared_behind_a_launched_trait_is_counted_atomically.axle`,
+`concurrency/thread_trait_dispatch_polymorphic_workers.axle`,
+`generics/dyn_trait_array_class_only.axle`, `generics/dyn_trait_array_param.axle`,
+`memory/param_parked_through_a_trait_slot.axle`,
+`memory/trait_producer_store_releases_the_displaced_child.axle`,
+`oop/primitive_to_trait_value_escaping.axle`,
+`oop/trait_application_in_array_and_extends.axle`, `oop/trait_is_narrowing.axle`,
+`stdlib/io/stdlib_object_dispatches_in_user_code.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
 
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/dispatch/shared_trait_destroy.rs` (la fonction de libération par trait existe) ; `hir_passes/memory/drop_insertion/` (aucune libération n'est déposée pour une liaison typée trait qui possède sa valeur) ; la boîte d'un type valeur vient de `hir_builder/expr/dispatch/calls/traits/trait_box/`.
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/` (les éléments
+d'un tableau de traits et un champ typé trait n'ont pas de libération déposée) ; la boîte
+d'un type valeur vient de `hir_builder/expr/dispatch/calls/traits/trait_box/` ; le champ
+typé trait est aussi §83.
 
 **Garde** : le balayage `every_run_sample_releases_what_it_allocates_or_says_why_not`
 (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). Un échantillon corrigé
@@ -64,7 +79,7 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 Un message d'exception lu, relayé ou reconstruit (`e.message` dans un autre `throw`, une vue du message liée à un local, lue dans une lambda), ou une exception levée par une fonction de la stdlib avec un message emprunté, laisse un tampon ou l'objet d'exception sans libération. Les échantillons qui lèvent en boucle fuient une allocation par tour.
 
-**Repro** : les 20 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 17 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased`, par exemple
 `concurrency/async_catch_reads_exception_field.axle`, `concurrency/async_throw_with_a_borrowed_message_then_cancel.axle`, `concurrency/await_all_throws_first.axle`, `concurrency/thread_entry_throws_a_borrowed_message.axle`, `exceptions/catch_rethrows_its_message_in_another_exception.axle`, `exceptions/caught_exception_message_reads_field_zero.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
@@ -132,13 +147,13 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
 
-### §540 — Douze échantillons déséquilibrés dont la cause n'est pas classée 🟡
+### §540 — Dix échantillons déséquilibrés dont la cause n'est pas classée 🟡
 
-Douze échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue.
+Dix échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue.
 
-**Repro** : les 12 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 10 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified`, par exemple
-`collections/upsert_fusion_answers_the_same.axle`, `imports/use_selects_the_module_it_names.axle`, `memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `oop/static_method_across_modules.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
+`collections/upsert_fusion_answers_the_same.axle`, `memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `oop/static_method_across_modules.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
 
 **Où** : à déterminer échantillon par échantillon ; partir de `axle build -O 0 --alloc-stats` puis de `AXLE_OWNERSHIP_AUDIT=1 axle check`.

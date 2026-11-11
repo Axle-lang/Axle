@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // The control for `trait_dispatch_no_throw_skips_poll.axle`: one
 // implementor of the same trait CAN throw, so the dispatch's merged path
 // must keep its `axle_has_exception` poll.

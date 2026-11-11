@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 23
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A multi-method trait (two contract methods) dispatched through a trait-typed
 // receiver: the vtable row must index both `lo` and `hi` in contract order. Two
 // classes flow into the same `Pair` slot and select their own bodies.

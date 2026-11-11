@@ -1541,23 +1541,23 @@ src/
     cursor.rs                                259
     mod.rs                                    29
     tests.rs                                 289  [test]
-  ownership/                                3057  (17 fichiers)
+  ownership/                                3087  (17 fichiers)
     escape.rs                                104
     index_only.rs                            116
     mod.rs                                    46
     rc.rs                                    373
     reclaim.rs                               336
-    retention.rs                             442
+    retention.rs                             435
     strings.rs                               114
-    param/                                  1466  (9 fichiers)
+    param/                                  1503  (9 fichiers)
       keep.rs                                207
       mod.rs                                  22
-      store_away.rs                          426
+      store_away.rs                          436
       capture/                               598  (2 fichiers)
         mod.rs                               266
         walk.rs                              332
-      store_away/                            213  (4 fichiers)
-        forward.rs                            51
+      store_away/                            240  (4 fichiers)
+        forward.rs                            78
         launch.rs                             50
         payload_transfer.rs                   42
         target.rs                             70

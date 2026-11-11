@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// An object lent to a trait-typed parameter is still its caller's.
+//
+// `measure` takes a `Shape` and only calls a method on it. Which `area` runs
+// is a run-time choice, but the set it is chosen from is closed: every
+// implementer only reads its receiver, so none keeps it past the call. The
+// caller's `Circle` therefore stays the caller's, and is released (or never
+// reaches the heap at all) like one passed to a function that names its class.
+// Read as "kept by an unknown callee", each iteration left one object behind.
+trait Shape {
+    fn area(self) : i64;
+}
+
+class Circle : Shape {
+    r : i64;
+
+    constructor(r : i64) {
+        self.r = r;
+    }
+
+    pub fn area(self) : i64 {
+        return self.r * self.r;
+    }
+}
+
+class Square : Shape {
+    side : i64;
+
+    constructor(side : i64) {
+        self.side = side;
+    }
+
+    pub fn area(self) : i64 {
+        return self.side * self.side;
+    }
+}
+
+fn measure(s : Shape) : i64 {
+    return s.area();
+}
+
+fn work(n : i64) : i64 {
+    let c : Circle = new Circle(n);
+    let q : Square = new Square(n);
+    return measure(c) + measure(q);
+}
+
+fn main() : i32 {
+    let mut total : i64 = 0;
+    for i of 0..100 {
+        total = total + work(3);
+    }
+    return (total - 1800) as i32;
+}

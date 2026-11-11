@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 7
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A trait default body grafts onto a struct implementer just as it does onto
 // a class: `Bot` provides only `base`, so the omitted `greet` inherits the
 // trait's default (`self.base() + 1`), lowered against `Bot` with its pointer

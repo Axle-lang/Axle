@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 7
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A trait default body grafts onto an enum implementer just as it does onto a
 // struct or class — but with a by-value receiver, since an enum is a value
 // type. `Shape` provides only `base`, so the omitted `describe` inherits the

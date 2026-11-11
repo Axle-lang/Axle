@@ -382,18 +382,39 @@ always read as; a writer that has the body must fill the row. The guard is
 ### A callee it cannot name is not a callee it can clear
 
 The saturation reaches a callee's verdict only when it can say which body runs.
-A vtable slot, a call through a function value, a cross-module import and a
-resolution that missed all fail that, and recording no forwarding edge for them
-is not neutral — it leaves the row at `false`, which *is* the claim "the callee
-does not keep this", made about a body nothing read:
+A call through a function value, a cross-module import and a resolution that
+missed all fail that, and recording no forwarding edge for them is not neutral —
+it leaves the row at `false`, which *is* the claim "the callee does not keep
+this", made about a body nothing read. So a site whose callee has no name marks
+its arguments retained where they stand.
+
+A trait slot is the case that looks unnameable and is not:
 
 ```axle
 trait Sink { fn take(mut self, xs : i64[]); }
 fn mid(s : Sink, xs : i64[]) { s.take(xs); }      // which `take`?
 ```
 
-So a site whose callee has no name marks its arguments retained where they
-stand. The cost is a value the caller keeps alive that it did not have to; the
+Which `take` runs is a run-time choice, but the set it is chosen from is closed:
+the call lowers to a `switch` over the trait's dispatch rows, whose default arm
+aborts. `axle_hir_facts::call::trait_rows::TraitRows` holds those rows (the
+implementing classes, plus the coercion boxes of header-less implementers), and
+the scan files one forwarding edge **per implementer**, for every argument, the
+receiver included. The parameter then inherits the join of what each body does:
+kept if one implementer parks it, lent if all only read. `retains_arg` and
+`keep_of` answer a `TraitMethod` target the same way, over the same rows.
+
+The receiver gets no exemption. A method may store its `self` in a longer-lived
+object (`reg.last = self;`), so a receiver read as "a borrow no implementer can
+keep" is stack-promoted in its caller and named by the registry after the frame
+is gone (`compile_pass/memory/trait_receiver_parked_by_an_implementer_outlives_the_frame.axle`).
+The other direction is as real: read as "kept by an unknown callee", an object
+lent to a trait-typed parameter is withheld from its owner's release and nobody
+frees it (`compile_pass/memory/trait_param_borrow_leaves_the_object_with_its_caller.axle`).
+
+A trait nobody implements, or a row that lacks the slot, is not a proof over
+zero bodies: `TraitRows::bodies` answers `None` and the site falls back to
+"retained". The cost is a value the caller keeps alive that it did not have to; the
 alternative is `main` releasing the buffer `Box.data` now owns, and the
 teardown releasing it again. A compiler intrinsic is the one edge dropped
 without widening, and for a reason rather than by omission: it is lowered
@@ -410,7 +431,8 @@ actually parked comes back unretained — the double-free direction.
 
 A cycle in the call graph (recursion) settles rather than spins: `propagate`
 enqueues each node once. What the saturation cannot follow is a target it
-cannot resolve — a trait method dispatched at runtime, a builtin, a lambda. A
+cannot resolve — a trait slot whose implementer set is not known whole, a
+builtin, a lambda. A
 parameter forwarded only through one of those keeps whatever its own body
 settled, which loses a retention rather than inventing one; it is the same gap
 `retains_arg` has always had at those sites.

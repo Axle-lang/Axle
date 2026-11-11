@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 25
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // An enum equipped by an impl block: `self` is the enum value, so `match self`
 // reads the variant; the same body runs through a trait-typed slot.
 enum Shape {

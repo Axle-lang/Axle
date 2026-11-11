@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // A call through a trait-typed receiver dispatches to a CLOSED set of
 // bodies: codegen emits a `switch` over exactly the vtable rows, whose
 // default arm aborts. When no body in that set can throw, the merged

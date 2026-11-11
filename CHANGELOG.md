@@ -105,6 +105,19 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object lent to a trait-typed parameter is released by its owner.**
+  `fn measure(s : Shape) : i64 { return s.area(); }` called with a local `Circle` left that
+  object allocated forever: the call through the trait was read as "some unknown function
+  may keep it". The compiler now looks at every type that implements the trait. When none
+  keeps the value, the caller still owns it and releases it, or keeps it off the heap
+  altogether.
+
+- **A method called through a trait can no longer leave a pointer to a dead frame.** When an
+  implementer stores its receiver somewhere longer-lived (`reg.last = self;`), a call
+  `s.area(reg)` on a trait-typed local could place the object in the caller's frame, and the
+  registry then named memory that was gone once the function returned. The receiver is now
+  treated like any other argument: kept when one implementer keeps it.
+
 - **Wrapping a buffer in a standard-library object no longer releases it twice.**
   `let bs = new ByteArrayInputStream(data, 2);` hands `data` to the stream, which releases it.
   The caller released it as well when both went out of scope, and the program aborted. The

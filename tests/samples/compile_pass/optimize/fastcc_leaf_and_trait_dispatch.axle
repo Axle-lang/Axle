@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 42
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // Calling-convention symmetry (A5): internal, non-address-taken free
 // functions (`combine`, `doubleUp`, `use_reader`) are emitted `fastcc`
 // on both their definition and every direct call site. A trait method

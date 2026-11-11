@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 6
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A trait member takes no rung of its own — it is as visible as the trait —
 // so a class that declares `: Quacker` has already published `quack`. The
 // implementation is therefore reachable on the receiver's own type too, and

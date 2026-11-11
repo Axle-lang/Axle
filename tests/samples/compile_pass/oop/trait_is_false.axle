@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 5
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // The runtime-false leg of a cross-trait `is`: `Goblin` implements `Mob`
 // but not `Flies`, so `g is Flies` reads the tag, finds it outside the
 // Flies implementer set, and takes the else branch — no narrowing, the
