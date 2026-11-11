@@ -162,7 +162,7 @@ impl<'a> SemaPipeline<'a> {
         // tier rules — "no optional pass before a verifier" is vacuous inside a table holding
         // no verifier. Computed once per process (`whole_order::verdict`).
         whole_order::report_if_invalid(&mut self.errors);
-        timed(prof, "register-names", 1, || self.lower_all_crates());
+        timed(prof, "lower", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
         // Append rather than assign: an assignment discards the whole-order
         // findings `report_if_invalid` pushed into this same vector above.
