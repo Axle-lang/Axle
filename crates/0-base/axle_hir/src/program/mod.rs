@@ -44,6 +44,7 @@ pub use model::binding::{
     ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
     SlotClass, UpsertRole,
 };
+pub use model::body_keep::BodyKeep;
 pub use model::dispatch_tables::{
     ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };

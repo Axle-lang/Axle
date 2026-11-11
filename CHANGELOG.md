@@ -105,6 +105,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **Wrapping a buffer in a standard-library object no longer releases it twice.**
+  `let bs = new ByteArrayInputStream(data, 2);` hands `data` to the stream, which releases it.
+  The caller released it as well when both went out of scope, and the program aborted. The
+  caller now knows what a standard-library constructor or method keeps: `data` belongs to the
+  stream after the call, and using it afterwards is refused (`E0501`) as it is for a class of
+  your own.
+
 - **A diagnostic prints a nullable type the way you write it.** Messages showed `i64?`,
   a form the language does not accept. They now show `i64 | null`, and `(i64 | null)[]` for
   an array of nullables, so the expected type can be copied out of the message. The editor's

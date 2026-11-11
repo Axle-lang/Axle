@@ -29,7 +29,8 @@ use std::collections::HashSet;
 use axle_common::OwnershipKind;
 use axle_hir::builtins::builtin_retains_arg;
 use axle_hir::{
-    ContainerMove, FunctionId, HirCallTarget, HirExpr, HirProgram, HirType, HirTypeDef, TypeId,
+    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram, HirType,
+    HirTypeDef, TypeId,
 };
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
@@ -274,6 +275,19 @@ impl OwnershipFacts {
             // rejects valid programs.
             .unwrap_or(Keep::Retained);
         stored.join(declared)
+    }
+
+    /// The row an export carries for `function`: the rung each parameter is
+    /// kept at, declaration and body joined ([`Self::keep_of`]).
+    ///
+    /// Joined, because the consumer rebuilds the declaration with every
+    /// parameter borrowed: an `own` the export did not restate would be lost
+    /// with the body.
+    pub fn exported_keeps(&self, function: &HirFunction) -> Vec<BodyKeep> {
+        let target = HirCallTarget::Function(function.id);
+        (0..function.params.len())
+            .map(|index| self.keep_of(&target, index).exported())
+            .collect()
     }
 
     /// What `function`'s **body** does with its parameter at `index`, the

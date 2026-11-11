@@ -13,7 +13,7 @@ use axle_common::abi::stdlib_naming::CTOR_METHOD_KEY;
 use axle_diagnostics::Span;
 use axle_hir::naming::{synthetic_arg_name, CTOR_NAME};
 use axle_hir::stdlib_metadata::HirTypeRef;
-use axle_hir::{HirParameter, ParamId, SelfAbiKind, TypeId};
+use axle_hir::{BodyKeep, HirParameter, ParamId, SelfAbiKind, TypeId};
 
 use super::type_ref::lower_type_ref;
 use crate::hir_builder::ctx::LowerCtx;
@@ -88,6 +88,24 @@ pub(super) fn ctor_table_key(ctx: &LowerCtx, class_id: TypeId) -> &'static str {
         CTOR_METHOD_KEY
     } else {
         CTOR_NAME
+    }
+}
+
+/// The parameters a constructor lists before its value arguments: the receiver.
+const CTOR_RECEIVER_SLOTS: usize = 1;
+
+/// Restate on a constructor's value parameters what its compiled body does
+/// with each ([`HirClassExport::ctor_kept_params`], which lists no receiver).
+///
+/// Only a constructor whose body lives in `stdlib.bc` has a row: the caller
+/// must learn from it that `new C(buffer)` kept the buffer, since the
+/// declaration it is handed borrows every argument.
+///
+/// [`HirClassExport::ctor_kept_params`]: axle_hir::stdlib_metadata::HirClassExport::ctor_kept_params
+pub(super) fn stamp_ctor_body_keeps(params: &mut [HirParameter], kept: &[BodyKeep]) {
+    let value_params = params.iter_mut().skip(CTOR_RECEIVER_SLOTS);
+    for (param, keep) in value_params.zip(kept) {
+        param.set_body_keep(*keep);
     }
 }
 

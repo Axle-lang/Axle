@@ -369,7 +369,7 @@ src/
 src/
   analysis.rs                                110
   ids.rs                                     437
-  lib.rs                                     183
+  lib.rs                                     184
   naming.rs                                   57
   ops.rs                                     196
   pattern.rs                                 182
@@ -427,7 +427,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           214
     temporaries.rs                           135
-  program/                                  6490  (45 fichiers)
+  program/                                  6546  (47 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
@@ -435,7 +435,7 @@ src/
     fingerprint.rs                           420
     hir_program.rs                           447
     invariants.rs                            172
-    mod.rs                                    63
+    mod.rs                                    64
     facts/                                   265  (5 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
@@ -446,13 +446,14 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3030  (19 fichiers)
+    model/                                  3085  (21 fichiers)
       alloc_strategy.rs                      120
       analysis_doors.rs                      172
       annotation_value.rs                     92
       async_drop.rs                          207
-      binding.rs                             450
-      binding_doors.rs                        74
+      binding.rs                             423
+      binding_doors.rs                        82
+      body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
       function.rs                            375
@@ -460,8 +461,9 @@ src/
       function_kind.rs                        90
       function_methods.rs                    366
       lambda.rs                               20
-      mod.rs                                  25
+      mod.rs                                  27
       param_passing.rs                        23
+      param_rc_convention.rs                  41
       reach.rs                                20
       type_def.rs                            296
       type_def_accessors.rs                  196
@@ -497,15 +499,15 @@ src/
     mod.rs                                   107
     pass.rs                                   69
     reason.rs                                186
-  stdlib_metadata/                          1476  (9 fichiers)
+  stdlib_metadata/                          1500  (9 fichiers)
     defaults.rs                               92
     mod.rs                                   205
     queries.rs                               351
-    types/                                   828  (6 fichiers)
-      class_export.rs                        230
+    types/                                   852  (6 fichiers)
+      class_export.rs                        236
       container.rs                           165
       exports.rs                             122
-      function_export.rs                     162
+      function_export.rs                     180
       mod.rs                                  49
       type_ref.rs                            100
   stmt/                                     2085  (13 fichiers)

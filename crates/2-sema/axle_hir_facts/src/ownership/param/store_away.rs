@@ -44,7 +44,6 @@ use axle_hir::{
 
 use axle_sema_kernel::dataflow::propagate_joined;
 
-use crate::call::edge::CallEdge;
 use crate::call::param_index::{param_flow_graph, ParamIndex};
 use crate::call::resolve::{
     resolve_alloc, resolve_target, CtorIndex, FunctionIndex, ALLOC_SELF_OFFSET,
@@ -54,6 +53,7 @@ use crate::place::escape::trivial_struct_types;
 
 use super::keep::Keep;
 
+mod forward;
 mod launch;
 mod payload_transfer;
 mod target;
@@ -85,7 +85,9 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
     let mut seeds: Vec<(u32, Keep)> = Vec::new();
 
     for (fid, f) in program.functions.iter().enumerate() {
-        let mut scan = Scan::new(f.params.len(), program, &tables).with_payload_binders(f);
+        let mut scan = Scan::new(f.params.len(), program, &tables)
+            .with_payload_binders(f)
+            .with_imported_keeps(f);
         // Both tables only gain entries, so re-walking until a round adds nothing
         // terminates and lets a store be seen before the binding it reads; the
         // edges are those of the last round, whose alias table is complete.
@@ -246,6 +248,17 @@ impl<'a> Scan<'a> {
         }
     }
 
+    /// Start each parameter at what the build that compiled the body derived
+    /// ([`HirParameter::body_keep`](axle_hir::HirParameter::body_keep)). A
+    /// declaration with no body here has nothing else to be read from, and a
+    /// row left at `Nothing` is the claim "the callee does not keep this".
+    fn with_imported_keeps(mut self, f: &HirFunction) -> Self {
+        for (stored, param) in self.stored.iter_mut().zip(&f.params) {
+            *stored = stored.join(Keep::imported(param.body_keep));
+        }
+        self
+    }
+
     /// Seed the binders whose declared type owns a payload — the arm values
     /// whose yield takes a payload out of its enum — and the receiver slot a
     /// `self` scrutinee names.
@@ -264,40 +277,6 @@ impl<'a> Scan<'a> {
             .map(|local| (local.id, local.ty.clone()))
             .collect();
         self
-    }
-
-    /// Record that this body hands its parameters to `edge`'s callee at the
-    /// argument positions they reach.
-    ///
-    /// `self_offset` is 1 for a constructor reached through an allocation node
-    /// (`args` are the value arguments; parameter 0 is the receiver), so argument
-    /// `i` lands on parameter `i + 1`.
-    ///
-    /// **A site whose callee cannot be named marks its arguments retained on the
-    /// spot** (a vtable slot, a function value, a cross-module import, a missed
-    /// resolution): dropping the edge would leave the row `Nothing` and the caller
-    /// would free a block the callee parked. Only [`CallEdge::Intrinsic`] is
-    /// dropped, lowered inline. The rung is `Retained`, not `Sole`: a retention the
-    /// caller must honour, not a transfer it may act on.
-    fn note_forward(&mut self, edge: CallEdge, args: &[HirExpr], self_offset: usize) {
-        if matches!(edge, CallEdge::Intrinsic) {
-            return;
-        }
-        let callee = edge.callee();
-        for (i, a) in args.iter().enumerate() {
-            let mut carried = BTreeSet::new();
-            self.params_carried_by(a, &mut carried);
-            for p in carried {
-                match callee {
-                    Some(callee) => self.forwards.push(Forward {
-                        callee,
-                        callee_param: i + self_offset,
-                        ours: p,
-                    }),
-                    None => self.mark_stored(p, Keep::Retained),
-                }
-            }
-        }
     }
 
     /// Raise one of *this* body's parameters to `keep`.
@@ -458,7 +437,10 @@ mod tests {
         HirProgram::default()
     }
     use axle_diagnostics::Span;
-    use axle_hir::{AccessBytes, ArraySize, HirNodeId, HirType, LocalId, ParamId, TypeId};
+    use axle_hir::{
+        AccessBytes, ArraySize, BodyKeep, HirNodeId, HirParameter, HirType, LocalId, ParamId,
+        TypeId,
+    };
 
     fn param(id: u32) -> HirExpr {
         HirExpr::new(
@@ -1122,5 +1104,31 @@ fn keep(xs : i64[]) : void {
         .expect("the guard program analyses");
         assert_eq!(stored_params(&program, "mid"), vec![false]);
         assert_eq!(stored_params(&program, "peek"), vec![false]);
+    }
+
+    /// A declaration with no body starts from what its own build derived: the
+    /// stamp is the only reading there is, and a row left at `Nothing` tells
+    /// the caller to release a buffer the callee stored.
+    #[test]
+    fn test_build_seeds_a_bodiless_declaration_from_its_exported_keeps() {
+        let mut program = empty_program();
+        let stamped = |keep: BodyKeep| HirParameter {
+            body_keep: keep,
+            ..Default::default()
+        };
+        let declaration = program.push_function(HirFunction {
+            is_native: true,
+            params: vec![
+                stamped(BodyKeep::Nothing),
+                stamped(BodyKeep::Sole),
+                stamped(BodyKeep::Retained),
+            ],
+            ..Default::default()
+        });
+        let table = build(&program);
+        assert_eq!(
+            table[declaration.0 as usize],
+            vec![Keep::Nothing, Keep::Sole, Keep::Retained]
+        );
     }
 }

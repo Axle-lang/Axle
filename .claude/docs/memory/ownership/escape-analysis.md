@@ -348,6 +348,37 @@ the kernel's `propagate`. A parameter inherits the retention of every position
 it reaches; the edge runs from the callee's parameter to the caller's, because
 inheritance flows that way.
 
+### A body compiled elsewhere
+
+A stdlib method with an Axle body is compiled once, by the stdlib build, and
+reaches a program as a declaration: no body to scan, and every parameter
+rebuilt as borrowed. Its row would read "keeps nothing" for a constructor that
+does `self.data = data`:
+
+```axle
+let data : i8[] = new i8[2];
+let bs = new ByteArrayInputStream(data, 2);   // stores `data` in a field
+```
+
+The caller then kept `data` on its own release list while the stream's teardown
+released it too. So the verdict travels with the declaration:
+
+1. The build that has the body derives the row
+   (`OwnershipFacts::exported_keeps`, declaration and body joined, since the
+   consumer does not get the `own` either) and writes it to
+   `HirFunctionExport::kept_params`, or to `HirClassExport::ctor_kept_params`
+   for a constructor, which is not a function export.
+2. The stdlib synthesis restates each entry on the parameter it builds
+   (`HirParameter::set_body_keep`, a `BodyKeep`).
+3. `store_away` starts every row from that stamp (`with_imported_keeps`), so a
+   body-less function answers what its own build derived and a caller that
+   forwards to it inherits the rung through the ordinary edge.
+
+Which way the default runs: an entry nobody wrote is `Nothing`, the
+double-free direction. That is what a foreign function with no Axle body has
+always read as; a writer that has the body must fill the row. The guard is
+`compile_pass/memory/stdlib_constructor_keeps_the_buffer_it_wraps.axle`.
+
 ### A callee it cannot name is not a callee it can clear
 
 The saturation reaches a callee's verdict only when it can say which body runs.

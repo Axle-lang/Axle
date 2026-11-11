@@ -106,6 +106,18 @@ pub struct HirFunctionExport {
     /// builds. Which way the default runs: `false` leaks, it never frees twice.
     #[serde(default)]
     pub returns_fresh_alloc: bool,
+    /// What the body does with each parameter past the call, index-aligned
+    /// with `params`, as the build that compiled the body derived it
+    /// ([`crate::BodyKeep`]). Empty for a function that build saw no body of.
+    ///
+    /// The consumer receives the method bodiless and would read every
+    /// parameter off its declared convention: a method that parks a borrowed
+    /// buffer in a field then reads as keeping nothing, and the caller
+    /// releases what the object still holds. Which way the default runs: a
+    /// missing entry is `Nothing`, the double-free direction, so a writer
+    /// that has the body must fill the row.
+    #[serde(default)]
+    pub kept_params: Vec<crate::BodyKeep>,
     /// Whether calling the function may park the caller's task — a native's
     /// `@wait(parks)`, or, for a function with a body, what the stdlib build's
     /// frame-suspension fact found that body reaching.
@@ -118,6 +130,12 @@ pub struct HirFunctionExport {
 }
 
 impl HirFunctionExport {
+    /// What the body does with parameter `index`, `Nothing` where the row
+    /// carries no entry.
+    pub fn kept_param(&self, index: usize) -> crate::BodyKeep {
+        self.kept_params.get(index).copied().unwrap_or_default()
+    }
+
     /// [`Self::returns_fresh_alloc`] as the stamp it was on the body, for the
     /// bodiless declaration a consumer synthesises from this export.
     pub fn returns_fresh_alloc_stamp(&self) -> Stamped<bool> {

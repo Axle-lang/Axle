@@ -137,7 +137,7 @@ short rather than reaching past the buffer.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(data, len)` | `(i8[], i64)` — wraps, does not copy; `len` clamped to `data.length` | — |
+| `constructor(data, len)` | `(i8[], i64)` — takes `data` without copying it: the stream owns the buffer from then on and releases it, and the caller's binding is consumed; `len` clamped to `data.length` | — |
 | `static fromString(s)` | `(string) : ByteArrayInputStream` — copies the bytes | — |
 | `read` / `skip` / `available` | (the `InputStream` contract) | — |
 | `readBytes` | (the `InputStream` contract) | `IOException` if the window reaches past `buf` |

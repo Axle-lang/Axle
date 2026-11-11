@@ -71,6 +71,7 @@ fn meta(fields: &[(&str, HirTypeRef)], methods: Vec<Method>) -> StdlibMetadata {
             generic_body_refs: None,
             returns_borrowed_field: false,
             returns_fresh_alloc: false,
+            kept_params: Vec::new(),
             wait: Wait::Returns,
         })
         .collect();

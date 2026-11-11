@@ -69,6 +69,12 @@ pub struct HirClassExport {
     /// nothing".
     #[serde(default)]
     pub ctor_throws: Vec<String>,
+    /// What the constructor's body does with each argument past the call,
+    /// index-aligned with `ctor_params` (no receiver). It shares the reason
+    /// and the default of `HirFunctionExport::kept_params`, and is carried
+    /// here because a constructor is not one of the module's function exports.
+    #[serde(default)]
+    pub ctor_kept_params: Vec<crate::BodyKeep>,
     /// Raw `/** … */` doc text of the explicit `constructor(...)`
     /// declaration. Backs the LSP's `new ClassName(` popup: its
     /// description becomes the signature-level documentation and each

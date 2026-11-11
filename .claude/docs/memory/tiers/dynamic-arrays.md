@@ -687,6 +687,12 @@ Such a function starts from the verdict its own build proved:
    `drop_insertion` leaves the stamp as it came rather than re-deciding it over
    a body it does not have.
 
+The parameters cross the same way, in the other direction: what the body does
+with each argument travels as `HirFunctionExport::kept_params`, so a caller
+does not release a buffer the callee stored
+([`../ownership/escape-analysis.md`](../ownership/escape-analysis.md), "A body
+compiled elsewhere").
+
 Without that transport the declaration starts at `Unproven` and every object a
 stdlib factory returns — `Json::parse` — is bound by a caller that registers no
 release. The default runs toward the leak: an export that does not carry the bit

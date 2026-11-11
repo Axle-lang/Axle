@@ -1007,6 +1007,7 @@ fn prediscover_stdlib_classes(
                 ctor_params,
                 ctor_param_names,
                 ctor_throws,
+                ctor_kept_params: Vec::new(),
                 ctor_doc: None,
                 generic_params: generic_param_names,
                 method_docs: Vec::new(),
@@ -1171,6 +1172,7 @@ fn function_export(
         returns_borrowed_field: false,
         // Same supersession: the freshness verdict needs the lowered body.
         returns_fresh_alloc: false,
+        kept_params: Vec::new(),
         wait: binding.wait,
     }
 }

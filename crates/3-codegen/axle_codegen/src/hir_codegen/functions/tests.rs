@@ -283,6 +283,7 @@ fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     }
@@ -411,6 +412,7 @@ fn param_passthrough_compiles() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     };

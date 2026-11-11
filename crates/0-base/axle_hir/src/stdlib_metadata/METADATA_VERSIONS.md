@@ -1306,3 +1306,32 @@ decoded one byte off: wrong field layouts and method tables, silently. No
 
 **Snapshot:** `HirClassExport` grows by one `bool`; the `size_of` pin for the
 carried types is expected to move with it.
+
+## 80 — what a body does with its parameters crosses
+
+**What changed:** `HirFunctionExport` gains `kept_params: Vec<BodyKeep>`, after
+`returns_fresh_alloc`, and `HirClassExport` gains `ctor_kept_params: Vec<BodyKeep>`,
+after `ctor_throws`. Each row is index-aligned with the parameter list beside it and
+holds the rung the exporting build's `store_away` table derived from the body.
+
+**Why the bytes move:** a length-prefixed sequence inserted in every function entry and
+every class entry: bincode is positional, so a stale v79 blob has the next field where
+the length is read, and everything after the first function of a module reads out of
+place.
+
+**What the mis-decode would have cost:** every export after the first decoded off its
+position: wrong signatures and method tables, silently. No `#[serde(default)]` helps:
+bincode reports no missing field.
+
+**Why the field exists.** A consumer receives a stdlib method bodiless and read each
+parameter off its declared convention. `ByteArrayInputStream`'s constructor declares
+`data : i8[]` and stores it in a field: the caller kept the buffer on its own release
+list, the stream's teardown released it too, and a program that wrapped a buffer and
+let both go out of scope aborted on the second release. Consumed through
+`HirParameter::set_body_keep`, which the stdlib synthesis calls for each parameter of
+the declaration it builds; `store_away` seeds a body-less function's row from it.
+Prediscovery writes an empty row, superseded by the lowered-HIR export.
+
+**Snapshot:** `HirFunctionExport` and `HirClassExport` each grow by one `Vec`; the
+`size_of` pins for the carried types are expected to move with them. `HirParameter`
+is unchanged on the wire: `body_keep` is `#[serde(skip)]`.

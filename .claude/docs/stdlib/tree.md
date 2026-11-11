@@ -177,8 +177,8 @@ axle/
       fs.axle                                141
       mem.axle                               100
       proc.axle                               25
-  io/                                       1778  (2 fichiers)
-    io.axle                                 1205
+  io/                                       1779  (2 fichiers)
+    io.axle                                 1206
     path.axle                                573
   lang/                                      128  (1 fichiers)
     lang.axle                                128

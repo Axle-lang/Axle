@@ -16,6 +16,8 @@ use axle_hir::{
     naming, ArraySize, FunctionId, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
 };
 
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use super::pipeline::RuntimeModule;
 
 pub(super) fn emit_metadata(compiled: &[RuntimeModule]) -> Result<Vec<u8>, String> {
@@ -53,6 +55,7 @@ fn module_export(module: &RuntimeModule) -> StdlibModule {
 }
 
 fn exported_functions(hir: &HirProgram) -> Vec<HirFunctionExport> {
+    let ownership = OwnershipFacts::build(hir);
     hir.functions
         .iter()
         .map(|f| HirFunctionExport {
@@ -79,6 +82,8 @@ fn exported_functions(hir: &HirProgram) -> Vec<HirFunctionExport> {
             // body exists.
             returns_borrowed_field: returns_receiver_field(f),
             returns_fresh_alloc: *f.returns_fresh_alloc,
+            // As above: the body is here and nowhere else.
+            kept_params: ownership.exported_keeps(f),
             // `@wait(parks)` or its `Returns` default: as above, the consumer
             // receives the function bodiless.
             wait: f.wait,

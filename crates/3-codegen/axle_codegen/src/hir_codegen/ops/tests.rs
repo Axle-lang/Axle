@@ -138,6 +138,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     });
@@ -198,6 +199,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     });
@@ -298,6 +300,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     });
@@ -785,6 +788,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     });
@@ -869,6 +873,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     });
@@ -1066,6 +1071,7 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
     });

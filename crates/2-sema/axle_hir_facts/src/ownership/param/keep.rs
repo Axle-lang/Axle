@@ -30,7 +30,7 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{BuiltinId, HirParameter, HirProgram, HirType, TypeId};
+use axle_hir::{BodyKeep, BuiltinId, HirParameter, HirProgram, HirType, TypeId};
 
 /// The type-definition questions [`Keep::of_stored_type`] cannot answer from
 /// the `HirType` alone.
@@ -99,6 +99,26 @@ impl Keep {
             (Keep::Sole, _) | (_, Keep::Sole) => Keep::Sole,
             (Keep::Retained, _) | (_, Keep::Retained) => Keep::Retained,
             (Keep::Nothing, Keep::Nothing) => Keep::Nothing,
+        }
+    }
+
+    /// The rung a body this program cannot see keeps its parameter at, read
+    /// off the stamp its own build exported.
+    pub(crate) fn imported(stamp: BodyKeep) -> Keep {
+        match stamp {
+            BodyKeep::Nothing => Keep::Nothing,
+            BodyKeep::Retained => Keep::Retained,
+            BodyKeep::Sole => Keep::Sole,
+        }
+    }
+
+    /// The rung as the stamp an export carries to the programs that receive
+    /// this body as a declaration.
+    pub fn exported(self) -> BodyKeep {
+        match self {
+            Keep::Nothing => BodyKeep::Nothing,
+            Keep::Retained => BodyKeep::Retained,
+            Keep::Sole => BodyKeep::Sole,
         }
     }
 

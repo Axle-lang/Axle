@@ -549,7 +549,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 79;
+    const PINNED_SCHEMA_VERSION: u32 = 80;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -601,11 +601,11 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirModuleExport", 120),
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
-        ("HirClassExport", 344),
+        ("HirClassExport", 368),
         ("HirTraitExport", 96),
         ("HirTraitMethodExport", 736),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 840),
+        ("HirFunctionExport", 864),
         ("HirFunction", 552),
         ("HirBoundsPrecheck", 368),
         ("HirLocal", 112),

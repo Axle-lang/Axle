@@ -718,7 +718,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             49066  (291 fichiers)
+  hir_builder/                             49086  (291 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -855,10 +855,10 @@ src/
             free_function.rs                 314
             mod.rs                            12
             scoped_call.rs                   211
-          tests/                             723  (4 fichiers)  [test]
+          tests/                             727  (4 fichiers)  [test]
             function_calls.rs                 45
             handle_verbs.rs                  135
-            method_dispatch.rs               519
+            method_dispatch.rs               523
             mod.rs                            24
           traits/                            996  (5 fichiers)
             mod.rs                            13
@@ -941,23 +941,23 @@ src/
       orchestrate.rs                         178
       support.rs                              48
       whole_order.rs                          89
-    stdlib_class/                           8227  (40 fichiers)
+    stdlib_class/                           8247  (40 fichiers)
       abstract_instances.rs                   85
       body_remap.rs                          161
-      ctor_shape.rs                          118
+      ctor_shape.rs                          136
       definition.rs                          103
       free_function.rs                       221
       generic_template.rs                    341
       handle_verdict.rs                      156
       mod.rs                                 179
-      native_fn.rs                           185
-      register.rs                            363
+      native_fn.rs                           183
+      register.rs                            366
       register_dtor.rs                        69
       register_methods.rs                    112
       synthesize.rs                          406
       synthesize_const.rs                     72
       synthesize_struct.rs                   130
-      synthesize_tests.rs                    464
+      synthesize_tests.rs                    465
       synthesize_trait.rs                    203
       type_ref.rs                            198
       instantiate/                          4661  (22 fichiers)
@@ -1541,22 +1541,23 @@ src/
     cursor.rs                                259
     mod.rs                                    29
     tests.rs                                 289  [test]
-  ownership/                                2993  (16 fichiers)
+  ownership/                                3057  (17 fichiers)
     escape.rs                                104
     index_only.rs                            116
     mod.rs                                    46
     rc.rs                                    373
     reclaim.rs                               336
-    retention.rs                             428
+    retention.rs                             442
     strings.rs                               114
-    param/                                  1416  (8 fichiers)
-      keep.rs                                187
+    param/                                  1466  (9 fichiers)
+      keep.rs                                207
       mod.rs                                  22
-      store_away.rs                          447
+      store_away.rs                          426
       capture/                               598  (2 fichiers)
         mod.rs                               266
         walk.rs                              332
-      store_away/                            162  (3 fichiers)
+      store_away/                            213  (4 fichiers)
+        forward.rs                            51
         launch.rs                             50
         payload_transfer.rs                   42
         target.rs                             70
