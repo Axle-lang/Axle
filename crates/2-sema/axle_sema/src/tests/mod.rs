@@ -9,7 +9,7 @@
 //!   is `result.is_err()`. Reading this file tells you what sema
 //!   actively rejects.
 //! - [`invariants`] — structural invariants on the typed program
-//!   (every `Expression.resolved_type` is populated, span collisions
+//!   (every lowered expression carries a resolved type, span collisions
 //!   don't leak, …).
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
