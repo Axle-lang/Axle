@@ -42,6 +42,7 @@ run_recovering()
      └─ gate 2: no errors after the blocking checks?
          ├─ ffi_string_ownership::compute_array_elems
          ├─ async lowering    (skipped when no code is emitted, e.g. LSP)
+         ├─ reach             (a binary only: drops the bodies `main` cannot reach)
          ├─ post-check transforms
          ├─ analyses          (hir_analyses::run_all)
          ├─ debug invariants  (debug builds only)

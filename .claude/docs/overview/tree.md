@@ -426,15 +426,15 @@ src/
     lang_names.rs                             97
     member_keys.rs                           214
     temporaries.rs                           135
-  program/                                  6436  (44 fichiers)
+  program/                                  6490  (45 fichiers)
     analyses_run.rs                          141
     doors.rs                                 135
     error_mask.rs                            205
     fact_doors.rs                            188
-    fingerprint.rs                           418
+    fingerprint.rs                           420
     hir_program.rs                           447
     invariants.rs                            172
-    mod.rs                                    62
+    mod.rs                                    63
     facts/                                   265  (5 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
@@ -445,7 +445,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  2979  (18 fichiers)
+    model/                                  3030  (19 fichiers)
       alloc_strategy.rs                      120
       analysis_doors.rs                      172
       annotation_value.rs                     92
@@ -454,13 +454,14 @@ src/
       binding_doors.rs                        74
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            367
+      function.rs                            375
       function_hints.rs                       85
       function_kind.rs                        90
-      function_methods.rs                    344
+      function_methods.rs                    366
       lambda.rs                               20
-      mod.rs                                  24
+      mod.rs                                  25
       param_passing.rs                        23
+      reach.rs                                20
       type_def.rs                            296
       type_def_accessors.rs                  196
       value_type.rs                          277
@@ -531,13 +532,13 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               349
-  ty/                                       3581  (22 fichiers)
+  ty/                                       3632  (22 fichiers)
     alias.rs                                 196
     dimension.rs                             261
     element_class.rs                          69
     indexable.rs                              98
     layout_repr.rs                            64
-    leaves.rs                                114
+    leaves.rs                                165
     mod.rs                                   307
     nullable.rs                               40
     ownership.rs                              71

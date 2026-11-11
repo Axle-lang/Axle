@@ -52,6 +52,7 @@ pub use model::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
 pub use model::function_kind::HirFunctionKind;
 pub use model::lambda::HirLambda;
 pub use model::param_passing::ParamPassing;
+pub use model::reach::Reach;
 pub use model::type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };

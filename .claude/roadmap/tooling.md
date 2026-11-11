@@ -102,6 +102,7 @@
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | 🟢 | Tests, fuzzing et CI |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | 🟢 | Serveur de langage et éditeur |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | 🟠 | CLI, projet et chaîne de build |
+| `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | 🟡 | Tests, fuzzing et CI |
 
 ---
 
@@ -302,6 +303,31 @@ une preuve de sema (les analyses de bornes de `.claude/docs/sema/analyses/loweri
 ## Tests, fuzzing et CI
 
 Infrastructure de tests (propriétés, instantanés, fuzzing), couverture des gates, exécuteur de tests utilisateur et volumes de runner.
+
+### §545 — Aucun artefact ne montre l'IR du chemin élagué par `reach` 🟡
+
+Un build de binaire retire les corps que `main` n'atteint pas (`hir_passes::reach`), ce
+qui change aussi les faits calculés sur tout le programme : moins d'appelants, moins
+d'écrivains d'un champ. Toutes les sorties d'inspection (`--emit=llvm`, `llvm-raw`, `asm`,
+`hir`, `decisions`) gardent au contraire tous les corps. L'IR du binaire n'est donc
+visible nulle part, et les planchers IR des bancs (`bench_ir_floor`) mesurent le programme
+non élagué. Seul le corpus exécuté exerce le chemin élagué.
+
+**Repro** : un programme dont une fonction n'est appelée par personne ; `--emit=llvm` la
+montre, le binaire ne la contient pas, et rien ne permet de lire l'IR du second.
+
+**Pistes** : un drapeau d'inspection (`--emit=llvm --as-linked`, ou une variable
+d'environnement lue par le pilote) qui demande `UnreachedBodies::Dropped` pour une sortie
+texte ; puis une seconde colonne de planchers IR mesurée sous ce drapeau.
+
+**Où** : `crates/6-tools/axle_cli/src/pipeline/emit.rs` (`EmitKind::unreached_bodies`),
+`crates/6-tools/axle_cli/tests/integration/bench_ir_floor.rs`.
+**Docs** : `.claude/docs/sema/transforms/reach.md`.
+
+**Garde** : un test IR qui lit le module élagué d'un programme à fonction morte et n'y
+trouve qu'une déclaration.
+
+**Taille** : S pour le drapeau, M avec les planchers.
 
 ### §542 — Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle 🟢
 

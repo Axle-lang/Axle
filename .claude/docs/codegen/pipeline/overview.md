@@ -136,7 +136,8 @@ builds `constructors`, `class_bases` and `class_by_name` for `new`,
 `functions::emit_body` runs for each function that carries a body. Pass 3 skips
 native declarations (`extern "C"` symbols implemented in Rust), generic
 template bodies, which sema stamps with `is_template_body`
-(`units::emits_a_body`), and any body another codegen unit owns
+(`units::emits_a_body`), a function sema stamped unreached, whose body it
+dropped ([`reach`](../../sema/transforms/reach.md)), and any body another codegen unit owns
 (`opts.unit.bodies`). Pass 2 still declared every signature of a skipped body,
 so a call to it lowers against a `declare` the linker resolves.
 

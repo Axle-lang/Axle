@@ -259,6 +259,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
+| `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | [`tooling.md`](tooling.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
@@ -324,7 +325,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§525` | Un paramètre non `mut` prêté à un paramètre `mut` n'est pas lu comme une écriture, et une classe ou un tableau en lecture seule s'écrivent | [`bugs.md`](bugs.md) |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | [`bugs.md`](bugs.md) |
 | `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | [`bugs.md`](bugs.md) |
-| `§528` | Sema analyse chaque fonction de la stdlib, atteinte ou non | [`perf.md`](perf.md) |
+| `§528` | Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour | [`perf.md`](perf.md) |
 | `§530` | Les faits d'un passage sont reconstruits dans la passe qui les lit ; `drop_insertion` pèse près de 300 ms | [`perf.md`](perf.md) |
 | `§482` | Une libération manuelle qui ne couvre pas tous les chemins fuit sur ceux qu'elle manque | [`bugs.md`](bugs.md) |
 | `§470` | Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` | [`perf.md`](perf.md) |

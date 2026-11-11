@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use axle_common::limits;
-use axle_hir::{HirFunction, HirProgram, InlineHint};
+use axle_hir::{HirFunction, HirProgram, InlineHint, Reach};
 
 use axle_codegen_kernel::module::GlobalScope;
 
@@ -238,8 +238,11 @@ fn is_replicated(f: &HirFunction) -> bool {
 /// The partitioner and pass 3 read the same function, deliberately: a body
 /// planned into a unit that then declines to emit it is a symbol no unit
 /// defines, and the link fails naming it with nothing to say why.
+///
+/// A function sema stamped unreached has no body left to emit: it is declared,
+/// so a call to it that nothing was supposed to make fails the link by name.
 pub(crate) fn emits_a_body(f: &HirFunction) -> bool {
-    !f.is_native && !f.is_template_body
+    !f.is_native && !f.is_template_body && f.reach == Reach::Reached
 }
 
 /// How many codegen units a program of `total_weight` should use on a machine

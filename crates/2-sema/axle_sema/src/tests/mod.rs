@@ -200,6 +200,7 @@ mod ownership_verbs;
 mod param_alias_release;
 mod param_passing;
 mod pipeline_gating;
+mod reach;
 mod relational_class_invariant_stamp;
 mod relational_consume;
 mod relational_interproc;

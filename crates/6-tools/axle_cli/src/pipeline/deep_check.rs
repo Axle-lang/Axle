@@ -13,6 +13,7 @@
 
 use axle_codegen::CodegenError;
 use axle_hir::HirProgram;
+use axle_sema::UnreachedBodies;
 
 use super::{errors, front, make_compiler, make_profiler, render, PipelineOptions};
 
@@ -52,6 +53,7 @@ pub fn run_deep_check_pipeline_unit(
         opts.simd_capabilities(),
         &prof,
         true,
+        UnreachedBodies::Kept,
     )?;
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());

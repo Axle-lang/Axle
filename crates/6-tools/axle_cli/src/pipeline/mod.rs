@@ -42,7 +42,7 @@ use axle_codegen::{
     AllocStats, Compiler, DefaultLinkage, NativeTuning, OptLevel, Profiling, Reloc, TargetSpec,
 };
 use axle_lexer::tokenize_with_source;
-use axle_sema::AnalyzeOptions;
+use axle_sema::{AnalyzeOptions, UnreachedBodies};
 
 use crate::errors;
 
@@ -303,6 +303,7 @@ pub fn run_pipeline_unit(
         opts.simd_capabilities(),
         &prof,
         true,
+        UnreachedBodies::Kept,
     )?;
 
     let Some(entry) = front::entry_frame(&frames) else {
@@ -345,6 +346,7 @@ pub fn run_check_pipeline_with_opts(
         &opts.target_facts(),
         opts.simd_capabilities(),
         &prof,
+        UnreachedBodies::Kept,
     );
     render(&prof);
     result.map(|_| ())

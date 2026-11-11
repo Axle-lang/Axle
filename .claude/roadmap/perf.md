@@ -44,7 +44,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
-| 528 | Sema analyse chaque fonction de la stdlib, atteinte ou non | 🔴 | sema bornes + pipeline |
+| 528 | Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour | 🟡 | sema bornes |
 | 530 | Les faits d'un passage sont reconstruits dans la passe qui les lit ; `drop_insertion` pèse près de 300 ms | 🟡 | sema mémoire |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
 | 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
@@ -1720,44 +1720,40 @@ qui est une décision d'ordonnancement.
 
 ---
 
-### 528. Sema analyse chaque fonction de la stdlib, atteinte ou non 🔴
+### 528. Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour 🟡
 
-**Le fait.** Aucune passe de sema ne connaît l'atteignabilité : `relational`
-résout toutes les fonctions du programme fusionné (5 328 unités sur un petit jeu
-de dépendances) et vérifie les invariants de chacune des classes (704), y compris
-celles qu'aucun appel ne touche. Sur un projet de taille modeste c'est la plus
-grosse part de ce qui reste de sema : `publish_class_invariants` et la résolution
-whole-program se partagent l'essentiel des quelque 800 ms de la passe, et
-`nonneg_params` en ajoute plus de 200. Le même parcours total alimente
-`register-names` (mémoire du programme fusionné) et chaque passe qui parcourt
-toutes les fonctions. Le sondage par phase est dans le message de commit qui a
-livré le correctif quadratique de `store_away`.
+**Le fait.** Depuis que `reach` retire les corps que `main` n'atteint pas, `relational`
+ne travaille plus que sur le programme. Il reste sa plus grosse phase : la dérivation des
+invariants de classe, sur les classes réellement construites. Sur un projet de taille
+modeste (144 classes visitées), `verify` prend près de 400 ms et `infer` une centaine, dont
+une seule classe utilisateur de treize méthodes pour 130 ms.
 
-**Repro.** `axle build --verbose` dans un projet qui dépend de la stdlib ; lire
-les lignes `relational` et `nonneg_params` de l'arbre de temps.
+`verify` est un plus grand point fixe : à chaque tour, `solve_body` clone le corps de chaque
+méthode qui réaffecte un champ, reconstruit son CFG, puis relance le flot de données, alors
+que seul l'ensemble supposé a changé d'un tour à l'autre.
 
-**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/run.rs`
-(`RelationalInputs::of`, `run`) ; `.../relational/invariant/invariant.rs`
-(`class_invariants`) ; `hir_analyses/arithmetic/nonneg_params/`.
+**Repro.** `axle build --verbose` dans un projet qui dépend d'un crate bibliothèque : lire la
+ligne `relational`. Un `Instant` autour de `infer` et de `verify` dans `class_invariants`
+donne le découpage.
 
-**Docs.** `.claude/docs/sema/analyses/` (bornes relationnelles), `.claude/docs/sema/pipeline/`.
+**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
+(`class_invariants`, `verify`), `.../invariant/invariant_solve.rs` (`solve_body`).
 
-**Ce qui bloque.** Un ensemble « atteint » sûr n'existe pas encore. Ses racines
-doivent couvrir `main`, les entrées de tâche et de fil, les callbacks FFI, les
-valeurs de fonction et lambdas, chaque implémenteur d'un trait dont un site
-dispatche, les destructeurs que `drop_insertion` appelle et les constructeurs
-atteints par `new`. Une racine oubliée est une fonction dont les bornes ne sont
-plus établies : un contrôle reste, ou pire, un fait supposé sur un appelant que la
-passe n'a pas vu (`SealedCallees` suppose que chaque appelant est une unité de la
-résolution). L'alternative sans atteignabilité est de mettre en cache dans le blob
-de métadonnées stdlib les invariants de classe, qui ne dépendent pas du programme
-utilisateur ; elle exige le bump de `CURRENT_SCHEMA_VERSION`.
+**Docs.** `.claude/docs/sema/analyses/` (bornes relationnelles),
+`.claude/docs/sema/transforms/reach.md`.
 
-**Garde.** `opt_floor_equivalence` et le corpus d'intégration inchangés, plus un
-test qui retire une racine et doit voir un contrôle de bornes revenir.
+**Pistes.**
+1. Construire le CFG d'une méthode une fois par classe et ne relancer que le flot de
+   données à chaque tour.
+2. Ne pas dériver pour une classe dont aucun terme candidat n'est une longueur de
+   tableau : un invariant entre deux champs scalaires ne décharge un accès que par
+   transitivité avec une longueur. À prouver avant de l'appliquer, sinon c'est une
+   élision perdue.
 
-**Coût** 🔴 (temps de compilation de tout projet, proportionnel à la stdlib et non
-au programme).
+**Garde.** `opt_floor_equivalence`, le corpus d'intégration et les planchers IR inchangés ;
+les tests de `relational_class_invariant_stamp.rs`.
+
+**Coût** 🟡 (de l'ordre de 15 % d'une compilation).
 
 ---
 

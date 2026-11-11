@@ -10,8 +10,9 @@
 //! operation, [`loops`] what a loop's shape permits, [`memory`] what happens to
 //! an object, its slot or a reference count, [`numeric`] an arithmetic or
 //! comparison shape, [`nullability`] a `Nullable<T>` narrowed to `T`,
-//! [`redundancy`] work that need not be redone, and [`concurrency`] an `async fn`
-//! rewritten into a coroutine.
+//! [`redundancy`] work that need not be redone, [`concurrency`] an `async fn`
+//! rewritten into a coroutine, and [`reach`] the bodies the program's entry
+//! cannot reach, dropped before the passes that walk the whole program.
 //!
 //! Every module is re-exported below, so its path through the phase is
 //! unchanged: `hir_passes::dce` reaches `redundancy/dce.rs` wherever the folder
@@ -28,6 +29,7 @@ pub mod redundancy;
 
 pub(crate) mod branch_outline;
 pub mod pipeline;
+pub(crate) mod reach;
 pub(crate) mod temp_local;
 pub(crate) mod transform;
 pub mod transforms_schedule;

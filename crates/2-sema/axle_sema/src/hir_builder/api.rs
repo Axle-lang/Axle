@@ -15,7 +15,9 @@ use axle_common::target::TargetFacts;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{CrateId, HirProgram};
 
-use super::ctx::{EntryPoint, LowerCtx, LoweringOptions, OptionalPasses, TrivialInlining};
+use super::ctx::{
+    EntryPoint, LowerCtx, LoweringOptions, OptionalPasses, TrivialInlining, UnreachedBodies,
+};
 use super::passes::{annotation_check, link_libs, target_filter};
 use super::pipeline::{CrateFront, SemaPipeline};
 use crate::{SemanticError, Transform};
@@ -103,6 +105,15 @@ pub struct AnalyzeOptions<'a> {
     /// tool. Defaults to `true`, so a caller that never asked keeps the full set.
     pub optional_passes: OptionalPasses,
 
+    /// What becomes of a body the entry point cannot reach.
+    ///
+    /// A build that links a binary drops them once the checks have judged
+    /// them: it is the difference between analysing a program and analysing
+    /// every library it depends on. Everything that shows a function to a
+    /// reader — an IR dump, a check, an editor — keeps them, which is the
+    /// default.
+    pub unreached_bodies: UnreachedBodies,
+
     /// Whether a top-level `fn main(): i32 | void` is required. Compilation
     /// keeps it required so a missing entry point is a diagnostic rather than
     /// a late linker failure; the editor paths make it optional because a
@@ -136,6 +147,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             profiler: None,
             disabled_transforms: &[],
             optional_passes: OptionalPasses::Enabled,
+            unreached_bodies: UnreachedBodies::Kept,
             target: None,
         }
     }
@@ -181,6 +193,13 @@ impl<'a> AnalyzeOptions<'a> {
     /// never asked keeps the full set.
     pub fn with_optional_passes(mut self, passes: OptionalPasses) -> Self {
         self.optional_passes = passes;
+        self
+    }
+
+    /// Say what becomes of unreached bodies — see
+    /// [`AnalyzeOptions::unreached_bodies`].
+    pub fn with_unreached_bodies(mut self, bodies: UnreachedBodies) -> Self {
+        self.unreached_bodies = bodies;
         self
     }
 

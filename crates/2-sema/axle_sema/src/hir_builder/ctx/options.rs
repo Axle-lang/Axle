@@ -39,6 +39,19 @@ impl TrivialInlining {
     }
 }
 
+/// What becomes of a body the program's entry point cannot reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnreachedBodies {
+    /// Every body is analysed and emitted. The default, and what an inspection
+    /// wants: `--emit=llvm` shows a function whether or not `main` calls it.
+    #[default]
+    Kept,
+    /// The bodies no run can reach are dropped after the checks, so the
+    /// analyses and codegen are paid for the program and not its dependencies.
+    /// What a binary wants: it would not contain them anyway.
+    Dropped,
+}
+
 /// Whether the optional passes, transforms and analyses alike, run at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionalPasses {
@@ -115,6 +128,9 @@ pub(crate) struct LoweringOptions {
     /// [`AnalyzeOptions::optional_passes`].
     pub optional_passes: OptionalPasses,
 
+    /// See [`AnalyzeOptions::unreached_bodies`].
+    pub unreached_bodies: UnreachedBodies,
+
     /// Whether the post-pipeline `main_present` checker reports a program
     /// lacking an entry point; the editor path makes it optional so mid-edit
     /// sources do not flood diagnostics.
@@ -153,6 +169,7 @@ impl LoweringOptions {
             trivial_inlining: opts.trivial_inlining,
             disabled_transforms: opts.disabled_transforms.to_vec(),
             optional_passes: opts.optional_passes,
+            unreached_bodies: opts.unreached_bodies,
             entry_point: opts.entry_point,
             simd_capabilities: opts.simd_capabilities,
             target_facts: opts.target_facts(),
@@ -197,6 +214,7 @@ impl Default for LoweringOptions {
             trivial_inlining: TrivialInlining::Enabled,
             disabled_transforms: Vec::new(),
             optional_passes: OptionalPasses::Enabled,
+            unreached_bodies: UnreachedBodies::Kept,
             entry_point: EntryPoint::Required,
             simd_capabilities: None,
             target_facts: TargetFacts::host(),

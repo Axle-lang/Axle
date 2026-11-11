@@ -108,6 +108,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         span: _,
         carried_body: _,
         split_from: _,
+        reach,
     } = f;
 
     json!({
@@ -128,6 +129,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "inline_hint": format!("{inline_hint:?}"),
         "fp_mode": format!("{fp_mode:?}"),
         "heat": format!("{heat:?}"),
+        "reach": format!("{reach:?}"),
         "inline_request": format!("{inline_request:?}"),
         "wait": format!("{wait:?}"),
         "link_symbol": link_symbol,

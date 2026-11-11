@@ -16,7 +16,7 @@
 
 use axle_diagnostics::SourceMap;
 
-use axle_sema::{AnalyzeOptions, OptionalPasses};
+use axle_sema::{AnalyzeOptions, OptionalPasses, UnreachedBodies};
 
 use super::front::{parse_unit, source_index, FileFrame};
 use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
@@ -58,7 +58,7 @@ pub fn compile_workspace_emit(
     } else {
         None
     };
-    let analysed = analyze(&front, &index, opts, &prof);
+    let analysed = analyze(&front, &index, opts, &prof, emit.unreached_bodies());
     let journal = recorder.map(|r| r.take()).unwrap_or_default();
     let hir = analysed?;
 
@@ -105,7 +105,7 @@ pub fn check_workspace(
         return Err(());
     };
     let index = source_index(&front.frames, entry);
-    analyze(&front, &index, opts, &prof)?;
+    analyze(&front, &index, opts, &prof, UnreachedBodies::Kept)?;
     render(&prof);
     Ok(())
 }
@@ -128,7 +128,7 @@ pub fn deep_check_workspace(
         return Err(());
     };
     let index = source_index(&front.frames, entry);
-    let hir = analyze(&front, &index, opts, &prof)?;
+    let hir = analyze(&front, &index, opts, &prof, UnreachedBodies::Kept)?;
     let lowered = super::lower_and_verify(&hir, &entry.path, opts);
     render(&prof);
     lowered.map_err(|codegen_errors| errors::print_codegen_errors(&index, &codegen_errors))
@@ -208,12 +208,14 @@ fn analyze(
     index: &errors::SourceIndex<'_>,
     opts: &PipelineOptions,
     prof: &axle_common::Profiler,
+    unreached: UnreachedBodies,
 ) -> Result<axle_hir::HirProgram, ()> {
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(OptionalPasses::from_transforms_enabled(
             opts.opt_level.enables_hir_transforms(),
-        ));
+        ))
+        .with_unreached_bodies(unreached);
     analyze_opts.simd_capabilities = Some(opts.simd_capabilities());
     // Every crate's `@target` declarations are selected by the build's
     // target, the same one that selected each crate's port.

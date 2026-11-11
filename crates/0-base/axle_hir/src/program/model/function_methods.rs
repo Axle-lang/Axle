@@ -14,6 +14,7 @@ use super::function::HirFunction;
 use super::function_hints::Wait;
 use super::function_kind::HirFunctionKind;
 use super::param_passing::ParamPassing;
+use super::reach::Reach;
 use crate::ids::{LocalId, ParamId};
 use crate::naming;
 use crate::program::HirAccessor;
@@ -149,11 +150,14 @@ impl HirFunction {
     /// them desyncs them (double free, unbalanced refcount, free of a stack
     /// pointer).
     ///
+    /// A fourth has nothing to rewrite: a function no run can reach
+    /// ([`Reach::Unreached`]) lost its body when it was stamped.
+    ///
     /// A pass whose own question *is* about one of the three — the frame
     /// layout, the carried template — reads [`crate::HirProgram::functions`]
     /// directly.
     pub fn is_rewritable_body(&self) -> bool {
-        !self.is_native && !self.is_async && !self.carried_body
+        !self.is_native && !self.is_async && !self.carried_body && self.reach == Reach::Reached
     }
 
     /// `true` when this function's `body` is the program's source-level control
@@ -166,11 +170,15 @@ impl HirFunction {
     /// monomorphised instances carry the work, so a fact stamped here reaches
     /// no machine code.
     ///
+    /// A fourth has no control flow left to read: a function no run can reach
+    /// ([`Reach::Unreached`]) lost its body when it was stamped, so a fact
+    /// derived from it would be a fact about an empty block.
+    ///
     /// Neither door implies the other: [`Self::is_rewritable_body`] refuses a
     /// carried body that a reader may still analyse, and admits a template body
     /// this one refuses.
     pub fn is_source_body(&self) -> bool {
-        !self.is_native && !self.is_async && !self.is_template_body
+        !self.is_native && !self.is_async && !self.is_template_body && self.reach == Reach::Reached
     }
 
     /// `true` when this kind of function may take a `mut` struct parameter by
@@ -214,6 +222,20 @@ impl HirFunction {
     /// `hir_analyses::may_throw` is the single pass that concludes it.
     pub fn set_escapes(&mut self, escapes: crate::ErrorMask) {
         self.escapes = escapes;
+    }
+
+    /// Stamp [`Self::reach`] — the fact's one write door (CONV-040).
+    /// `hir_passes::reach` is the single pass that concludes it.
+    ///
+    /// An unreached function loses its body and its locals here, in the same
+    /// step, so no reader can meet a function stamped unreached that still
+    /// carries code a later pass would analyse.
+    pub fn set_reach(&mut self, reach: Reach) {
+        self.reach = reach;
+        if reach == Reach::Unreached {
+            self.body = HirBlock::new(Vec::new(), self.body.span);
+            self.locals.clear();
+        }
     }
 
     /// Stamp [`Self::may_throw`] — the fact's one write door (CONV-040).
