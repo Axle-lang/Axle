@@ -240,7 +240,7 @@ The HIR-level passes that run by default:
 | `shared_trait_call` | Synthesizes one dispatcher per non-applied `(trait, method)` and rewrites its call sites to it (check-interleaved) |
 | `shared_trait_destroy` | Synthesizes one release function per released non-generic trait and rewrites its `DropTraitObject` sites to calls of it (check-interleaved) |
 | `drop_insertion` | Emits the end-of-scope cleanups (`RefcountDec` / `Free` / `FreeArray` / `DropArray` / `StringFree` / `MutexDestroy` / `StackDtor` / `DropOwnedObject` / `DropTraitObject` / `DropEnumPayload` / `WeakDec`) and stamps the per-call-site unwind cleanups (check-interleaved) |
-| `return_widening` | Implicit-widening `Cast` on numeric returns once the return type is validated (check-interleaved) |
+| `return_widening` | Implicit-widening `Cast` on numeric returns, and the `NullableWrap` of a return into a tagged `T | null`, once the return type is validated (check-interleaved) |
 
 ## Runtime safety hygiene
 

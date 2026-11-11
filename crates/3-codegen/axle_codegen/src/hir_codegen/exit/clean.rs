@@ -156,8 +156,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Gives a returned value the representation the signature declares.
     ///
-    /// A `T | null` value-primitive return widens a non-null `T` (or the `null`
-    /// literal) into the tagged `{ i1, T }` struct the signature declares.
+    /// Sema lowers a returned value against the declared return type, so a
+    /// `T | null` return arrives as the tagged `{ i1, T }` struct already; any
+    /// other shape is refused.
     ///
     /// An enum needs nothing here: every expression that produces one produces
     /// it in the enum's own layout (see `aggregates::scoped_path`).
@@ -166,7 +167,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(v);
         };
         let ret_ty = read::function::return_type(f);
-        nullable::coerce_nullable_boundary(self, ret_ty, v)
+        nullable::expect_slot_shape(self, ret_ty, v)
     }
 
     /// The logical return type when the current function is an async resume

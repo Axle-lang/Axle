@@ -156,5 +156,5 @@ fn lower_init<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(init_expr)?;
     let v = numeric::coerce_numeric(cg, v, &init_expr.ty, ty)?;
-    nullable::coerce_nullable_boundary(cg, ty, v)
+    nullable::lift_into_slot(cg, ty, &init_expr.ty, v)
 }

@@ -177,6 +177,29 @@ which an annotated `let`, a struct literal's field and an assignment's
 right-hand side all pass through. Codegen transcribes the cast and decides
 nothing about it.
 
+One boundary cannot be settled there: the **return of a generic body**.
+`return null` in `fn get() : T | null` meets a slot that is only tagged once
+`T` is `i64`, and the `null` literal is never wrapped by `lower_into_slot`,
+whatever the slot. `hir_passes::numeric::return_widening` therefore settles
+every return path of the instantiated program: a value returned into a tagged
+`T | null` that is not already that type — a payload or the `null` literal — is
+wrapped in the same cast. A recogniser that reads a returned value peels the
+wrap (`HirExpr::peel_nullable_wrap`): it changes how the value is carried, not
+what it is.
+
+Codegen has two doors and no third (`hir_codegen/types/nullable.rs`):
+
+| Door | Used by | Decides from |
+|---|---|---|
+| `lift_into_slot` | the `NullableWrap` cast, an annotated `let`, an arm of an `if` expression, a `?.` field read | the value's **HIR type**: the `null` literal, a `T | null` already, or a payload |
+| `expect_slot_shape` | the `return`, where no source type travels with the value | nothing: a value that is not the pair is an internal error |
+
+Neither looks at the LLVM shape of the value to learn what it is. A payload
+may itself be a struct and an address may stand for a by-address struct, so
+the shape cannot tell a wrapper from its payload nor a `null` from a value;
+`lift_into_slot` only uses it to refuse a value whose shape contradicts its
+type.
+
 The wrap is applied only once the value reaches the slot's **inner** type (the
 "Nullable" section of [assignability.md](assignability.md)): it retypes the
 value to the whole nullable type, so wrapping a payload the slot would refuse
@@ -203,7 +226,7 @@ store is well-formed IR.
 
 - `?.` reaches a **method** and a **field** on every receiver and field kind
   alike. Over a value payload the result is the tagged `{ i1, T }` pair, built
-  by `nullable::coerce_nullable_boundary` — the one wrap the nullable ternary
+  by `nullable::lift_into_slot` — the one wrap the nullable ternary
   and the `?.` method path already go through, so the three cannot disagree
   about what a present value looks like.
 - The field's **declared** type is read from the declaration

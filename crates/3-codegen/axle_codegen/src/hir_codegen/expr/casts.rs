@@ -85,7 +85,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::Downcast => Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
         // `T → T | null` at a call boundary: lifts the value into the nullable
         // representation the parameter declares.
-        CastKind::NullableWrap => nullable::coerce_nullable_boundary(cg, to, v),
+        CastKind::NullableWrap => nullable::lift_into_slot(cg, to, &c.expr.ty, v),
         // `T | null → T` after a proven-non-null narrowing: extracts the payload
         // of a tagged struct; a pointer-shaped nullable is already its payload.
         CastKind::NullableUnwrap => match v.as_struct() {

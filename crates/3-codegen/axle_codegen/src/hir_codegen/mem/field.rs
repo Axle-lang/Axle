@@ -130,7 +130,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
 ///
 /// The slot holds the *result*: the pointer itself for a pointer payload, the
 /// tagged `{ i1 present, T }` pair for a value payload. The loaded field goes
-/// through `nullable::coerce_nullable_boundary`, the one place that wrap is
+/// through `nullable::lift_into_slot`, the one place that wrap is
 /// written.
 pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -188,7 +188,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
         attach_dereferenceable(cg, loaded, load_attrs)?;
     }
-    let present = nullable::coerce_nullable_boundary(cg, result_ty, loaded)?;
+    let present = nullable::lift_into_slot(cg, result_ty, inner_hir, loaded)?;
     cg.typed_store(slot, present, result_ty)?;
     guard.close(&cg.ir())?;
 

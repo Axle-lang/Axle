@@ -17,15 +17,27 @@
 //!   - tail-expression body (`HirBlock::result`) when the function
 //!     is tail-returning (`!Unit` declared return + non-Unit tail)
 //!
+//! A return into a **tagged** `T | null` (a payload with no spare bit pattern
+//! for `null`, carried as a `{ present, value }` pair) is wrapped too, in a
+//! `NullableWrap` cast, whether the value is a `T` or the `null` literal.
+//! Lowering wraps where the slot is known to be tagged, which a generic body
+//! is not: `return null` in `fn get() : T | null` only becomes a tagged return
+//! once `T` is `i64`. This pass runs on the instantiated body, so the return
+//! reaches codegen already in the shape its signature declares.
+//!
 //! `f.return_type` (the user-declared shape) drives the widening
 //! target — never `effective_return_type`. The `void main → i32 main`
 //! promotion is a codegen-only zero substitution; sema-side return
 //! statements compare against the source-declared type.
 
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator};
+use std::collections::HashSet;
 
-use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
+use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    nullable, HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
+};
+
+use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
 
 /// Insert implicit-widening casts on every return path whose value type
 /// differs from the declared return type.
@@ -34,44 +46,84 @@ pub fn run(program: &mut HirProgram) {
     // their own id; the detached allocator is the mint path available while
     // the function table is borrowed.
     let mut ids = program.take_node_id_allocator();
+    let tagged_users = program.tagged_nullable_user_ids();
     for f in program.iter_user_functions_mut() {
-        let return_ty = f.return_type.clone();
-        widen_returns(&mut ids, &mut f.body, &return_ty);
+        let slot = ReturnSlot::of(&f.return_type, &tagged_users);
+        widen_returns(&mut ids, &mut f.body, slot);
     }
     // Lambdas carry the same declared-return-vs-body-value mismatch; unhandled,
     // codegen emits `ret i32` in an `i64` body and the LLVM verifier rejects
     // it. The sibling numeric-normalisation passes walk `program.lambdas` too.
     for l in &mut program.lambdas {
-        let return_ty = l.return_type.clone();
-        widen_returns(&mut ids, &mut l.body, &return_ty);
+        let slot = ReturnSlot::of(&l.return_type, &tagged_users);
+        widen_returns(&mut ids, &mut l.body, slot);
     }
     program.restore_node_id_allocator(ids);
 }
 
-/// Insert implicit-widening casts on every return path of one body — an
-/// explicit `Return(Some(e))` and a tail-expression `result` — whose value
-/// type differs from `return_ty`. A `Unit` return can't widen, so it is a
-/// no-op.
-fn widen_returns(ids: &mut NodeIdAllocator, body: &mut HirBlock, return_ty: &HirType) {
-    if matches!(return_ty, HirType::Unit) {
+/// The declared return type of one body, with what a returned value owes it.
+#[derive(Clone)]
+struct ReturnSlot {
+    ty: HirType,
+    lift: NullableLift,
+}
+
+/// Whether a value returned into the slot must be lifted into the tagged
+/// `{ present, value }` pair.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NullableLift {
+    /// The slot is a `T | null` over a payload laid out inline.
+    Owed,
+    /// The slot is not nullable, or `null` is its payload's null pointer.
+    NotOwed,
+}
+
+impl ReturnSlot {
+    fn of(return_ty: &HirType, tagged_users: &HashSet<u32>) -> Self {
+        let lift = match return_ty {
+            HirType::Nullable(inner) if nullable::is_tagged(inner, tagged_users) => {
+                NullableLift::Owed
+            }
+            _ => NullableLift::NotOwed,
+        };
+        Self {
+            ty: return_ty.clone(),
+            lift,
+        }
+    }
+
+    /// Bring one returned value to the slot: its width first, then the pair.
+    fn settle(&self, ids: &mut NodeIdAllocator, value: &mut HirExpr) {
+        wrap_implicit_widening(ids, value, &self.ty);
+        if self.lift == NullableLift::Owed {
+            wrap_nullable_param(ids, value, &self.ty);
+        }
+    }
+}
+
+/// Settle every return path of one body — an explicit `Return(Some(e))` and a
+/// tail-expression `result` — against `slot`. A `Unit` return has no value to
+/// settle.
+fn widen_returns(ids: &mut NodeIdAllocator, body: &mut HirBlock, slot: ReturnSlot) {
+    if matches!(slot.ty, HirType::Unit) {
         return;
     }
-    let mut walker = ReturnWidener { ids, return_ty };
+    let mut walker = ReturnWidener { ids, slot: &slot };
     walker.visit_block(body);
     if let Some(tail) = body.result.as_mut() {
-        wrap_implicit_widening(ids, tail, return_ty);
+        slot.settle(walker.ids, tail);
     }
 }
 
 struct ReturnWidener<'a> {
     ids: &'a mut NodeIdAllocator,
-    return_ty: &'a HirType,
+    slot: &'a ReturnSlot,
 }
 
-impl<'a> HirVisitMut for ReturnWidener<'a> {
+impl HirVisitMut for ReturnWidener<'_> {
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &mut stmt.kind {
-            wrap_implicit_widening(self.ids, e, self.return_ty);
+            self.slot.settle(self.ids, e);
         }
         walk_hir_stmt_mut(self, stmt);
     }

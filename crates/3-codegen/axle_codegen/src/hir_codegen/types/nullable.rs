@@ -6,9 +6,10 @@
 //! [`HirTypeMapper::map`](super::table)). This module owns the two halves of that
 //! representation, selected by `HirTypeMapper::nullable_is_tagged`:
 //!
-//! * **wrap**: [`coerce_nullable_boundary`] builds the struct at the flow
-//!   boundaries where sema lets a non-null `T` (or the `null` literal) widen into
-//!   a nullable slot: variable init, return, call argument, match arm.
+//! * **wrap**: [`lift_into_slot`] builds the struct at the flow boundaries
+//!   where sema lets a non-null `T` (or the `null` literal) widen into a
+//!   nullable slot, deciding from the value's HIR type; [`expect_slot_shape`]
+//!   holds the boundary no source type reaches, the `return`.
 //! * **read back**: [`present_flag`] / [`extract_value`] feed the `== null`
 //!   compare ([`crate::hir_codegen::ops::cmp`]) and the `??` coalesce
 //!   ([`crate::hir_codegen::expr`] control flow).
@@ -21,6 +22,7 @@ use axle_hir::HirType;
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Cond, Value};
+use axle_codegen_kernel::types::{Repr, StructRepr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
@@ -58,53 +60,128 @@ pub(in crate::hir_codegen) fn is_nullable_object(
     )
 }
 
-/// `v` as the tagged `{ i1, T }` struct a `T | null` target slot demands when `T`
-/// is not pointer-shaped, dispatching on the LLVM shape of `v`, which identifies
-/// the source:
+/// `value`, of HIR type `source`, as the tagged `{ i1, T }` struct a `T | null`
+/// slot of type `target` holds. A no-op for a target that is not a tagged
+/// nullable.
 ///
-/// * a value whose LLVM type *is* the target's `{ i1, T }`: an existing
-///   `Nullable<T>` flowing on, passed through;
-/// * a `Pointer`: the `null` literal (a null opaque pointer whatever the
-///   target), rebuilt as `{ false, undef }`;
-/// * anything else: a non-null `T` widening, wrapped as `{ true, v }`.
+/// The source's **type** says which of the three it is, never the LLVM shape
+/// of the value: a payload may itself be a struct, and an address may stand
+/// for a by-address struct, so the shape cannot tell a wrapper from its
+/// payload nor a `null` from a value.
 ///
-/// The first test compares types, not shapes: a payload may itself be a struct,
-/// so "is a struct" cannot tell the wrapper from its payload, and a bare `Event`
-/// would pass through as if already wrapped.
+/// * the bare `null` literal: `{ false, undef }`;
+/// * a `T | null` already: the pair itself, passed through;
+/// * anything else: a present `T`, wrapped as `{ true, value }`.
 ///
-/// A no-op for a non-nullable target or a `Nullable` over a pointer-shaped inner.
-pub(in crate::hir_codegen) fn coerce_nullable_boundary<'ctx>(
+/// A value whose shape contradicts its type is refused: wrapping a pair again,
+/// or passing a bare payload on as if it were one, stores a present flag where
+/// the value's first byte belongs.
+pub(in crate::hir_codegen) fn lift_into_slot<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    target_ty: &HirType,
-    v: Value<'ctx>,
+    target: &HirType,
+    source: &HirType,
+    value: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    if !is_tagged_nullable(cg, target_ty) {
-        return Ok(v);
+    let Some(pair) = tagged_pair_type(cg, target)? else {
+        return Ok(value);
+    };
+    let already_the_pair = value.repr() == Repr::from(pair);
+    match NullableSource::of(source) {
+        NullableSource::NullLiteral => absent(cg, pair),
+        NullableSource::AlreadyNullable if already_the_pair => Ok(value),
+        NullableSource::AlreadyNullable => Err(internal_err(msg::NULLABLE_VALUE_NOT_IN_SLOT_SHAPE)),
+        NullableSource::Payload if already_the_pair => {
+            Err(internal_err(msg::NULLABLE_PAYLOAD_ALREADY_A_PAIR))
+        }
+        NullableSource::Payload => present(cg, pair, value),
     }
-    let struct_ty = downcast::expect_struct_type(
-        cg.mcg.type_mapper.map(target_ty)?,
+}
+
+/// `value` as it must already stand for a slot of type `target`: sema lowered
+/// it against that slot, so a tagged target is handed the pair. Used where no
+/// source type travels with the value; a value in any other shape is refused
+/// rather than guessed at.
+pub(in crate::hir_codegen) fn expect_slot_shape<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    target: &HirType,
+    value: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    match tagged_pair_type(cg, target)? {
+        Some(pair) if value.repr() != Repr::from(pair) => {
+            Err(internal_err(msg::NULLABLE_VALUE_NOT_IN_SLOT_SHAPE))
+        }
+        Some(_) | None => Ok(value),
+    }
+}
+
+/// What a value flowing into a `T | null` slot is, read off its HIR type.
+enum NullableSource {
+    /// The bare `null` literal, typed `Nullable<Unit>`.
+    NullLiteral,
+    /// A `T | null` value.
+    AlreadyNullable,
+    /// A non-null `T`.
+    Payload,
+}
+
+impl NullableSource {
+    fn of(source: &HirType) -> Self {
+        let HirType::Nullable(inner) = source else {
+            return NullableSource::Payload;
+        };
+        if matches!(**inner, HirType::Unit) {
+            NullableSource::NullLiteral
+        } else {
+            NullableSource::AlreadyNullable
+        }
+    }
+}
+
+/// The `{ i1, T }` struct `target` lowers to, or `None` when `target` is not a
+/// tagged nullable.
+fn tagged_pair_type<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    target: &HirType,
+) -> Result<Option<StructRepr<'ctx>>, CodegenError> {
+    if !is_tagged_nullable(cg, target) {
+        return Ok(None);
+    }
+    let pair = downcast::expect_struct_type(
+        cg.mcg.type_mapper.map(target)?,
         "a tagged-nullable type lowers to a struct",
     )?;
-    // E.g. `return map.get(k)`.
-    if v.repr() == struct_ty.into() {
-        return Ok(v);
-    }
-    if v.as_pointer().is_some() {
-        let agg = cg.ir().insert_field(
-            struct_ty.undef(),
-            cg.ir().bool_type().const_zero(),
-            0,
-            labels::LL_NULLABLE_PRESENT,
-        )?;
-        return Ok(agg.into());
-    }
+    Ok(Some(pair))
+}
+
+/// `{ false, undef }`: the absent value of the pair.
+fn absent<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    pair: StructRepr<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let agg = cg.ir().insert_field(
-        struct_ty.undef(),
+        pair.undef(),
+        cg.ir().bool_type().const_zero(),
+        0,
+        labels::LL_NULLABLE_PRESENT,
+    )?;
+    Ok(agg.into())
+}
+
+/// `{ true, payload }`: a present value of the pair.
+fn present<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    pair: StructRepr<'ctx>,
+    payload: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let agg = cg.ir().insert_field(
+        pair.undef(),
         cg.const_bool(true),
         0,
         labels::LL_NULLABLE_PRESENT,
     )?;
-    let agg = cg.ir().insert_field(agg, v, 1, labels::LL_NULLABLE_VALUE)?;
+    let agg = cg
+        .ir()
+        .insert_field(agg, payload, 1, labels::LL_NULLABLE_VALUE)?;
     Ok(agg.into())
 }
 
