@@ -157,6 +157,22 @@ impl HirExpr {
         self.as_allocation().and_then(|(_, _, _, fid)| fid)
     }
 
+    /// Stamp the constructor an allocation runs when lowering resolved none at
+    /// the site: a class's only constructor, or its nearest ancestor's. Does
+    /// nothing on any other expression, so the caller asks
+    /// [`Self::allocation_ctor_type`] first and that enumeration, which has no
+    /// wildcard, stays the one list of what an allocation is.
+    pub fn settle_allocation_ctor(&mut self, ctor: FunctionId) {
+        if let HirExprKind::StackAlloc(site)
+        | HirExprKind::HeapAlloc(site)
+        | HirExprKind::SharedAlloc(site) = &mut self.kind
+        {
+            site.set_ctor_fid(Some(ctor));
+        } else if let HirExprKind::ArenaAlloc(site) = &mut self.kind {
+            site.set_ctor_fid(Some(ctor));
+        }
+    }
+
     /// The value arguments a `new`-allocation hands to its constructor, across
     /// all four storage tiers. `None` for every other expression.
     ///

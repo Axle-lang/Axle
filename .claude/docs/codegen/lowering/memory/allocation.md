@@ -75,7 +75,14 @@ Object paths converge in `alloc/heap.rs`:
    `HirFunction::ctor_inits_all` proof that the constructor writes every field.
    Codegen reads the map and does not recombine the constructor index with
    `ctor_inits_all`.
-2. **Constructor.** `call_ctor` invokes the user constructor, if there is one.
+2. **Constructor.** `call_ctor` invokes the constructor the site names
+   (`HirAllocation::ctor_fid`), read through `read::class::site_constructor`.
+   Sema stamps it on every site of an analysed program: where the source wrote
+   `new C(args)` the overload is resolved from the arguments, and a site the
+   compiler built is answered by `hir_analyses::dispatch::site_constructor`
+   (the class's only constructor, else the nearest ancestor's). A launch
+   (`concurrency/spawn.rs`) reads the same door, so the two lowerers cannot
+   answer differently for one site.
 
 The array-repeat path skips zero-init when sema stamped `uninit_ok`. A `new T[n]`
 clears its data region only when `data_init` is `Zeroed` **and** the stamped tier

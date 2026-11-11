@@ -29,10 +29,16 @@ struct ProgramStep {
 /// read the registry, and before `crate-symbols`, which rewrites only the
 /// functions present when it runs: a destructor synthesised later would stay
 /// unmangled and fuse two crates' homonymous classes onto one teardown.
+/// `site-constructors` runs first: every later reader of an allocation finds
+/// the constructor it runs on the node, the compiler-built sites included.
 /// `bound-dispatch` retargets the trait calls instantiation left on a receiver
 /// with one body to run — a value's impl-block arm, a class nothing overrides —
 /// ahead of the safety walkers; a value has no header to dispatch through.
-const BEFORE_PRE_CHECK: [ProgramStep; 3] = [
+const BEFORE_PRE_CHECK: [ProgramStep; 4] = [
+    ProgramStep {
+        label: "site-constructors",
+        run: analysis::dispatch::site_constructor::run,
+    },
     ProgramStep {
         label: "synth-destructors",
         run: synth_dtor::run,

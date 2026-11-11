@@ -9,6 +9,7 @@
 pub(crate) mod atomic_lowering;
 pub(crate) mod inline_decision;
 pub(crate) mod intrinsic_lowering;
+pub(crate) mod site_constructor;
 pub(crate) mod subclass_closure;
 pub(crate) mod template_body;
 pub(crate) mod trait_box_synth;

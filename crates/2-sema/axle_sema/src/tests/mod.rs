@@ -211,6 +211,7 @@ mod relational_write_shape;
 mod same_frame_try_release;
 mod sealed_callees;
 mod short_trip_loops;
+mod site_constructor;
 mod stdlib_factory_release;
 mod store_consume;
 mod strict_errors;

@@ -256,7 +256,7 @@ it. Without a report of its own it reaches the journal as a timing row with no
 verdict, which `axle_trace` prints as *not observed*, the reading reserved for
 a lowering phase.
 
-The leaves that the orchestrator drives directly (`synth-destructors`,
+The leaves that the orchestrator drives directly (`site-constructors`, `synth-destructors`,
 `bound-dispatch`, `object-sharing`, `upsert-idiom`, `returns-owned-string`,
 `string-acquire`, `returns-owned-string-after-acquire`, `materialize-temps`)
 go through `pass::watch::run_step`, which takes the label once and uses it for

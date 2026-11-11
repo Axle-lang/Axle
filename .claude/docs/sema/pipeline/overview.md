@@ -34,7 +34,7 @@ run_recovering()
  ├─ whole_order::report_if_invalid        (the table order, checked once per process)
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
-     ├─ synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
+     ├─ site_constructor → synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
      ├─ pre-check transforms  (param_passing, const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → returns_owned_string → materialize_temps
      ├─ blocking checks       (35 rows, ⟂ rows are mutating transforms)
