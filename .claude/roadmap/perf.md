@@ -46,6 +46,9 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
 | 528 | Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour | 🟡 | sema bornes |
 | 530 | Les faits d'un passage sont reconstruits dans la passe qui les lit ; `drop_insertion` pèse près de 300 ms | 🟡 | sema mémoire |
+| 545 | Un stencil d'image garde une trappe par charge : l'indice est une variable portée (`at = at + 3`) ou `base + clamp(k)`, pas le compteur | 🔴 | sema bornes |
+| 546 | `x as i32` sur un flottant borné juste avant par `min` / `max` reste un `fptosi.sat` | 🟡 | sema plages + codegen |
+| 547 | Un petit helper qui prend un struct par valeur n'est pas inliné dans la boucle par pixel qui l'appelle deux fois | 🟡 | inliner |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
 | 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
 | 6.3 | `!dereferenceable` résiduel et `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
@@ -2725,6 +2728,100 @@ sur les textes longs).
 (un `i32[]` de 256) ; le curseur de parcours demande une décision de surface
 (une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
 existante).
+
+---
+
+## Audit : le rendu logiciel de Ludax (2026-11-11)
+
+Relevé en optimisant le traceur et l'affichage du jeu `games/blockland` de Ludax
+(`ludax`), avec `axle 0.20.0` (la release du PATH, `-O 3
+--codegen-units 1`). Chaque entrée a son banc dans `tests/bench/game_numerics/`, en quatre langages
+à sortie identique.
+
+> **À reconfirmer :** l'IR citée est celle de la release 0.20.0 ; aucune de ces entrées n'a été
+> relue sur le compilateur de dev.
+
+Temps des cinq bancs ajoutés ce jour-là (meilleur de 5, ms, Ryzen 9 9900X) :
+
+| Banc | Axle | C | C++ | Rust | Axle / C |
+|---|---|---|---|---|---|
+| `display_compose` | 561 | 410 | 405 | 595 | 1,37 |
+| `sparse_fill` | 353 | 279 | 278 | 373 | 1,27 |
+| `gap_dda` | 796 | 740 | 742 | 791 | 1,08 |
+| `shaft_march` | 643 | 682 | 681 | 695 | 0,94 |
+| `hit_record` | 441 | 495 | 495 | 496 | 0,89 |
+
+Ce que la table dit : là où Axle perd, Rust perd autant (les deux vérifient leurs indices) ; le
+retour par valeur d'un enregistrement de 72 octets (`hit_record`) n'est **pas** un coût, Axle y est
+devant.
+
+### 545. Un stencil d'image garde une trappe par charge quand l'indice n'est pas le compteur 🔴
+
+**Coût** 🔴 (la boucle d'affichage de Ludax : 21 charges par pixel, 921 600 pixels, chaque image).
+
+**Le fait.** `LumenPost.composeWords` (`ludax/src/render/pathlight/pathlight_post.axle`) lit, par
+pixel, quinze flottants de l'image (`hdr[at]`, `hdr[at ± 3]`, `hdr[at ± row]`, et leurs deux
+voisins de canal) et six du niveau de bloom (`lv1[rowA + k]`, `lv1[rowB + k]`). `at` est une
+variable portée (`at = at + 3` en fin de tour), `row`, `rowA`, `rowB` sont invariants de la boucle
+interne, `k` vaut `clamp((x >> 1) + 1, hw) * 3`. Aucun de ces indices n'est le compteur `x` : chacun
+garde son `icmp ult` + `br` vers `axle_panic_oob`. L'ancienne forme, un helper bilinéaire
+(`pkAcross`), en montrait douze à la suite dans son IR, une par charge, toutes contre la même
+longueur invariante.
+
+**Mesure.** `tests/bench/game_numerics/display_compose` : 561 ms contre 405 ms en C (1,37×), 595 ms
+en Rust. `sparse_fill` (interpolation à quatre coins, mêmes indices calculés) : 353 contre 279.
+`bicubic_sample` et `probe_trilinear` sont de la même famille.
+
+**Fait manquant.** (1) Reconnaître une variable d'induction écrite à la main (`at = at0 + 3 * x`)
+comme affine sur le compteur, pour que `loop_bounds_hoist` (§309) pose sa précondition sur
+`at ± c` ; (2) borner `base + clamp(e, n) * c` par `base + (n - 1) * c` sans regarder `e` ; (3)
+regrouper les gardes d'un même tableau dans un même tour en une seule sur le plus grand indice.
+
+**Ce qui bloque.** (1) demande une analyse des récurrences (la variable est assignée, pas déclarée
+par la boucle) ; (3) change l'indice rapporté par la trappe, donc le message.
+
+**Garde.** Un test d'IR sur `display_compose.axle` : la boucle interne n'a plus d'appel à
+`axle_panic_oob`.
+
+**Dépendances.** §309, §6.8.
+
+### 546. `x as i32` sur un flottant borné reste un `fptosi.sat` 🟡
+
+**Coût** 🟡 (sept conversions par pixel dans l'affichage, trois par pas dans un parcours de rayon).
+
+**Le fait.** `(min(max(x, 0.0), 1.0) * 65536.0 + 0.5) as i32` émet `llvm.fptosi.sat.i32.f32` : la
+conversion, une comparaison non ordonnée et une sélection pour le NaN et le dépassement, alors que
+l'opérande est dans `[0,5 ; 65536,5]` par construction. Le plancher écrit à la main
+(`let i = v as i32; if ((i as f32) > v) { i - 1 }`) paie la même chose avant sa propre
+comparaison. `§312` décrit la variante 64 bits de `floorToInt()` ; `optimisations.md` note que
+`fptosi.sat` n'est pas rabaissé en `fptosi` « quand l'opérande est borné » sans dire qui le borne.
+
+**Fait manquant.** Une plage flottante sur le résultat de `min` / `max` / `saturate` / `clamp` à
+bornes constantes, propagée par `*` et `+` de constantes, qui autorise `fptosi` nu.
+
+**Garde.** Un test d'IR : `(saturate(x) * 255.0 + 0.5) as i32` ne contient pas `fptosi.sat`.
+
+**Dépendances.** §312.
+
+### 547. Un helper à struct par valeur n'est pas inliné dans la boucle par pixel 🟡
+
+**Coût** 🟡 (deux appels par pixel).
+
+**Le fait.** `pkAcross(buf : f32[], w : i32, rows : PostRows, u : f32) : Vec3` (trois champs dans
+`PostRows`, corps d'une quarantaine de lignes, douze charges) était appelé deux fois par pixel
+depuis `composeWords` et restait un `call fastcc` dans l'IR `-O 3` : l'agrégat `%T.PostRows`
+passait par valeur, le résultat `{ float, float, float }` revenait par `extractvalue`. La boucle
+réécrite sans le helper (colonnes portées le long de la ligne) est passée de 39 ms à 17 ms par
+image avec les autres changements du même lot ; la part de l'appel n'a pas été isolée.
+
+**Fait manquant.** Le coût d'inlining d'un corps dominé par des gardes de bornes est gonflé par ces
+gardes (§6.8) : un helper de douze charges « pèse » plus de vingt-quatre blocs. Soit le coût ignore
+les blocs de trappe, soit une annotation dit au site que la boucle est chaude.
+
+**Garde.** Un test d'IR sur un helper bilinéaire appelé deux fois dans une boucle : pas de `call`
+dans la boucle à `-O 3`.
+
+**Dépendances.** §316, §6.8.
 
 ## Empreinte mémoire du compilateur
 

@@ -3104,3 +3104,26 @@ même commande sur un seul des trois.
 **Taille** : M.
 
 ---
+
+---
+
+### §550 — Aucun profil d'un programme réel sans droits d'administrateur 🟡
+
+**Le fait.** Sous Windows, `axle profile --sample` demande un shell Administrateur, et le profil
+instrumenté rend le programme méconnaissable : chaque petite méthode (`Vec3.plus`, un accesseur)
+devient un appel compté, le rapport classe en tête des fonctions qui n'existent plus dans le
+binaire `-O 3`. Sur le jeu de Ludax, cela a coûté une demi-journée : trois hypothèses fausses de
+suite sur « ce qui coûte 400 ns par rayon sous l'eau » (la hauteur du fluide, la longueur du rayon,
+les sections uniformes), tranchées seulement en ajoutant des compteurs à la main dans la boucle
+(115 itérations par rayon, 13 passages par le chemin lent), puis en les retirant.
+
+**Ce qu'il faut.** Un échantillonneur qui tourne dans le processus lui-même, sans élévation (un fil
+qui suspend les autres à intervalle fixe et lit leur compteur ordinal, résolu par la table des
+symboles que le compilateur écrit déjà), sorti par `axle run --sample` ; ou, à défaut, des compteurs
+de boucle à la demande (`@count` sur une boucle, rapport à la sortie) qui ne changent pas
+l'inlining.
+
+**Garde.** Sur `tests/bench/game_numerics/gap_dda`, le rapport nomme la boucle de `walk` et donne
+plus de 80 % des échantillons à ses lignes, sans droits particuliers.
+
+**Dépendances.** §494.

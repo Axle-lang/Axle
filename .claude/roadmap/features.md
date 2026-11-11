@@ -3348,3 +3348,41 @@ Open follow-ups:
 - > **À reconfirmer :** l'entrée « négation et valeur absolue flottantes » n'a pas été recherchée séparément.
 
 ---
+
+---
+
+### 548. Pas de réinterprétation scalaire flottant ↔ entier (`f32` ↔ `u32`)
+
+**Le fait.** Rien ne lit les bits d'un `f32` comme un `u32` ni l'inverse. Les vecteurs l'ont
+(`u32x4.reinterpret(f32x4)`), les scalaires non. Trouvé dans Ludax à trois endroits :
+`src/data/model/ieee.axle` reconstruit un flottant binaire « à la main » (signe, exposant,
+mantisse), la table sRGB de l'affichage a d'abord été indexée par une racine carrée (trois `sqrt`
+par pixel) puis par deux segments linéaires, faute de pouvoir l'indexer par l'exposant et les bits
+hauts de la mantisse, et un hachage de flottant passe par une conversion.
+
+**Ce qu'il faut.** `x.bits() : u32` / `f32.fromBits(u)` (et les jumeaux `f64` / `u64`), abaissés en
+`bitcast`. Aucune sémantique à inventer : pas de trappe, pas de NaN canonique.
+
+**Contournement.** `u32x4.reinterpret(f32x4.splat(x))[0]`, non mesuré.
+
+**Garde.** Un `compile_pass` : `f32.fromBits(x.bits()) == x` pour des valeurs dont un NaN à charge
+utile et `-0.0` ; un test d'IR : un seul `bitcast`.
+
+**Taille** : S.
+
+### 549. SIMD manuel : les voies flottantes n'ont ni racine carrée ni lecture indexée
+
+**Le fait.** En plus de ce que la liste « La surface `VectorOp` » ci-dessus note déjà (`laneMin` /
+`laneMax` flottants, conversion entier ↔ flottant, négation), un noyau d'image écrit en `f32x8`
+bute sur deux absences : `sqrt` par voie (`llvm.sqrt.v8f32`) et la lecture d'une table par un
+vecteur d'indices (gather ; `optimisations.md` le cite pour l'auto-vectoriseur, pas pour la
+surface manuelle). La boucle d'affichage de Ludax (accentuation, bloom, courbe de ton par table,
+code sRGB par table, tramage) ne peut donc pas être écrite en SIMD manuel, et l'auto-vectoriseur
+ne la prend pas (§545).
+
+**Banc.** `tests/bench/game_numerics/display_compose` et `tonemap_srgb`.
+
+**Taille** : S (`sqrt`), M (gather, avec sa précondition de bornes sur le vecteur d'indices).
+
+**Dépendances.** La conversion flottant → entier par voie de la liste ci-dessus (un indice de
+table sort d'un flottant).
