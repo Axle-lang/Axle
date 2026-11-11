@@ -1,14 +1,8 @@
-//! `axle toolchain` — what a link on this machine needs, and whether it is
-//! there.
+//! `axle toolchain status` — where a link's system libraries come from on this
+//! machine, and a link to prove it.
 //!
-//! A Windows image links import libraries that ship with neither Axle nor
-//! Windows. On a machine with Visual Studio the linker finds them by itself;
-//! on any other, the first build fails, and the question a user has is not
-//! "what did the linker say" but "what is this machine missing". This command
-//! answers it.
-//!
-//! It prints the three sources a link is served from, in the order the build
-//! asks them, and then **links a program**: the report of a source that looks
+//! The two sysroots are reported as the build would read them, then the source
+//! that serves a link, then a program is **linked**: a source that looks
 //! complete is a prediction, and the only exact answer to "can this machine
 //! link" is a link.
 
@@ -23,50 +17,16 @@ use axle_codegen::binary::system_libs::{
 };
 use axle_codegen::TargetSpec;
 
-use super::{build_command, BuildCache};
+use crate::commands::{build_command, BuildCache};
 
 /// The program the probe links: the smallest one that needs the whole line.
-const PROBE_SOURCE: &str = "fn main() : i32 { return 0; }\n";
+const PROBE_SOURCE: &str = "fn main() : i32 { return 0; }
+";
 const PROBE_SOURCE_FILE: &str = "probe.axle";
 const PROBE_IMAGE_STEM: &str = "probe";
 
-/// What `axle toolchain` is asked.
-#[derive(clap::Subcommand)]
-pub(crate) enum ToolchainCommand {
-    /// Report where the system libraries of a link come from on this machine,
-    /// then link a program to prove it
-    Status {
-        /// Report for this target rather than the host.
-        #[arg(long, value_name = "TRIPLE")]
-        target: Option<String>,
-    },
-    /// Print the directory of the sysroot Axle manages for this user
-    Path,
-}
-
-/// Run one `axle toolchain` request.
-pub(crate) fn toolchain_command(
-    command: ToolchainCommand,
-    target_of: impl Fn(Option<&str>) -> TargetSpec,
-) -> Result<(), String> {
-    let host = HostPaths::from_environment();
-    match command {
-        ToolchainCommand::Status { target } => status(&target_of(target.as_deref()), &host),
-        ToolchainCommand::Path => managed_path(&host),
-    }
-}
-
-/// Print the managed sysroot's directory, the one line a script reads.
-fn managed_path(host: &HostPaths) -> Result<(), String> {
-    let root = host
-        .managed_sysroot
-        .as_ref()
-        .ok_or("this host has no per-user directory for a sysroot")?;
-    println!("{}", root.display());
-    Ok(())
-}
-
-fn status(target: &TargetSpec, host: &HostPaths) -> Result<(), String> {
+/// Report the sources of `target`'s system libraries, then link the probe.
+pub(super) fn status(target: &TargetSpec, host: &HostPaths) -> Result<(), String> {
     println!("{} {}", "Target".bold(), target.triple());
     if !target.is_windows() {
         println!(

@@ -101,7 +101,7 @@
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | — | Gates de documentation et de lint |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | 🟢 | Tests, fuzzing et CI |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | 🟢 | Serveur de langage et éditeur |
-| `§544` | `axle toolchain install` : rien ne récupère le sysroot Windows | 🟠 | CLI, projet et chaîne de build |
+| `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | 🟠 | CLI, projet et chaîne de build |
 
 ---
 
@@ -2093,44 +2093,50 @@ Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable
 `wincode` est la réponse et le chantier tient dans un commit ; si c'est
 visible, `rkyv` justifie le sien.
 
-### §544 — `axle toolchain install` : rien ne récupère le sysroot Windows 🟠
+### §544 — `axle toolchain install` n'a jamais été joué de bout en bout 🟠
 
-Un lien Windows peut être servi par un sysroot (`AXLE_SYSROOT`, ou le dossier que
-`axle toolchain path` affiche), et une machine sans les bibliothèques Microsoft reçoit
-un refus qui dit quoi installer. Mais rien ne **produit** ce sysroot : il faut encore
-installer les Build Tools (plusieurs Go) ou lancer `xwin splat` à la main.
+`axle toolchain install` lance `axle-toolchain` (lié à `xwin`), qui télécharge depuis
+Microsoft les bibliothèques d'import du SDK Windows et du runtime MSVC, puis vérifie et
+met en place le sysroot. Les tests couvrent tout ce qui ne touche pas au réseau ; le
+téléchargement lui-même n'a été exécuté par personne : il demande d'accepter la licence
+de Microsoft, ce qu'un test ou un agent ne fait pas à la place de l'utilisateur.
 
-`axle toolchain install` doit télécharger depuis les serveurs de Microsoft les seules
-bibliothèques x64 du CRT et du SDK, après acceptation de leur licence, et les déposer
-dans le sysroot géré.
+Trois choses à vérifier sur une machine vierge (Windows Sandbox), dans cet ordre :
 
-**Décision à prendre** : comment le compilateur obtient cette capacité. `axle.exe` n'a
-ni client HTTP, ni TLS, ni lecteur de `.msi` / `.cab` / `.vsix`.
-1. Un exécutable frère livré dans le MSI (`axle-toolchain.exe`, lié à la bibliothèque
-   `xwin`), que `axle toolchain install` lance. Le compilateur reste sans réseau, comme
-   §X5 le pose pour les dépendances, et le même exécutable peut porter `axle deps`.
-2. Les mêmes dépendances dans `axle.exe` : un binaire de moins, un compilateur plus gros
-   et qui fait du réseau.
-3. Réécrire le sous-ensemble utile de `xwin` : aucune dépendance tierce, plusieurs
-   milliers de lignes de formats Microsoft à maintenir.
+1. **`axle.exe` démarre-t-il ?** Le symptôme rapporté après installation du MSI est « il
+   ne se passe rien, sans message », ce qu'un lien refusé n'explique pas : LLD écrit son
+   rapport. S'il ne démarre pas, la cause est ailleurs (une DLL manquante, le PATH) et
+   passe avant le reste.
+2. **Le filtre des paquets tient-il ?** Seuls `CrtLibs`, `SdkLibs` et `Ucrt` sont demandés
+   à `xwin`, pour ne pas télécharger les en-têtes. Si son étape de disposition suppose un
+   paquet d'en-têtes, l'installation échoue : retirer le filtre (`serves_a_link`) est le
+   repli, au prix du volume.
+3. **Le sysroot produit est-il complet ?** `axle toolchain install` refuse et nomme ce
+   qui manque si la disposition ne contient pas les dix bibliothèques.
 
-**À vérifier d'abord** : rejouer l'installation du MSI sur une machine vierge (Windows
-Sandbox). Le symptôme rapporté est « il ne se passe rien, sans message », ce qu'un lien
-refusé n'explique pas : LLD écrit son rapport. Si `axle.exe` ne démarre pas, la cause est
-ailleurs (une DLL manquante, le PATH) et passe avant tout le reste.
+**Décision de sécurité en attente** : `cargo deny check` échoue sur quatre avis RustSec
+de la crate `zip` 8.x (RUSTSEC-2026-0367, -0368, -0369, -0429), qui n'arrive que par
+`xwin` 0.10 ; le correctif est dans `zip` 9, que `xwin` n'accepte pas encore. Les quatre
+portent sur `ZipArchive::extract` / `ZipStreamReader::extract`, que `xwin` n'appelle pas :
+il ouvre les entrées par index et écrit les octets lui-même (`xwin/src/unpack.rs`), sur
+des archives téléchargées chez Microsoft et vérifiées par SHA-256. `axle.exe` ne lie pas
+`zip`. Trois issues : quatre entrées `ignore` justifiées dans `deny.toml`, attendre un
+`xwin` passé à `zip` 9, ou un `[patch]`. Tant que rien n'est choisi, le job `test:deny`
+est rouge.
 
-**Repro** : `AXLE_SYSROOT=<dossier vide> axle build x.axle` montre le refus actuel ;
-`axle toolchain status` sur une machine sans Visual Studio montre l'état à atteindre.
+**Repro** : sur une image sans Visual Studio, installer le MSI, puis
+`axle toolchain install` et `axle toolchain status`.
 
-**Où** : `crates/6-tools/axle_cli/src/commands/toolchain.rs`,
-`crates/3-codegen/axle_codegen/src/binary/system_libs/`, `packaging/windows/axle.wxs.in`.
+**Où** : `crates/6-tools/axle_toolchain/src/fetch.rs`,
+`crates/6-tools/axle_cli/src/commands/toolchain/install.rs`,
+`packaging/windows/axle.wxs.in`.
 **Docs** : `.claude/docs/codegen/binary/system-libs.md`,
 `docs/src/getting-started/install.md`.
 
-**Garde** : sur une image sans Visual Studio, `axle toolchain install` puis
-`axle toolchain status` finit par « Link probe ok ».
+**Garde** : la séquence du repro finit par « Link probe ok ». À automatiser le jour où
+un job de CI installe un paquet et compile avec.
 
-**Taille** : M (option 1), L (option 3).
+**Taille** : S pour la vérification ; M si le filtre doit changer.
 
 ### §X5 — Gestionnaire de paquets : sources git, lockfile, graphe résolu 🟠
 

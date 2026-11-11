@@ -6,7 +6,7 @@ layering is what keeps codegen from re-deriving sema's decisions and keeps the
 runtime free of compiler code. **How to use it.** Find the crate that owns your
 question in the table, then check the layer rule before adding a dependency.
 
-26 workspace crates organised in 5 layers (L0–L4). Two further crates,
+27 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only
 `cargo-fuzz` targets — see `crates/axle_fuzz/README.md`.
@@ -34,6 +34,7 @@ question in the table, then check the layer rule before adding a dependency.
 | `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/6-tools/axle_cli/README.md` |
 | `axle_lsp` | L4 | Language Server Protocol (tower-lsp). See [`../lsp/`](../lsp/) | `crates/6-tools/axle_lsp/README.md` |
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/6-tools/axle_bench/README.md` |
+| `axle_toolchain` | L4 | The `axle-toolchain` binary: downloads the Windows SDK and MSVC runtime import libraries from Microsoft into a sysroot (`xwin`). Its own binary so the compiler links no network client, and it depends on no `axle_*` crate, so it builds without LLVM. Run by `axle toolchain install`. | `crates/6-tools/axle_toolchain/README.md` |
 | `axle_doc` | L4 | `axle_doc` binary — scans `crates/5-stdlib/axle_stdlib/axle/`, extracts doc-comments via `axle_lexer`, emits one JSON per module (+ `index.json`) into the docs site's generated reference directory (web/apps/docs/src/content/reference/, produced by `pnpm gen` and gitignored), which the site renders | `crates/7-dev/axle_doc/README.md` |
 | `axle_doccheck` | L4 | `axle_doccheck` binary + library — the documentation watchdog. Reads the two markdown trees and the compiler's *closed* namespaces (error catalogue, watchdog directory, HIR enums, crate manifests) as plain text, so it runs whether or not the compiler builds. Depends on no compiler crate, deliberately: a doc gate that needs a green build is unavailable exactly when it is needed | `crates/7-dev/axle_doccheck/README.md` |
 | `axle_stdlib_drift` | L4 | Answers whether the `stdlib.bc` / `stdlib_meta.bin` a driver embedded still describe the tree on disk. Separate from `axle_stdlib` for a link reason, not an organisational one: that crate also produces the staticlib linked into every compiled program, and re-hashing the tree names `std::fs` / `std::path` — one such name in that object costs every binary `std`'s panic hook and backtrace reader, since an archive is taken all or nothing | `crates/6-tools/axle_stdlib_drift/README.md` |
@@ -56,7 +57,7 @@ question in the table, then check the layer rule before adding a dependency.
 
   L4  handlers          axle_cli · axle_lsp · axle_bench · axle_doc ·
                          axle_doccheck · axle_stdlib_drift · axle_mcp ·
-                         axle_internal_lint
+                         axle_internal_lint · axle_toolchain
                                        │
   L3  infrastructure    axle_project · axle_fmt · axle_codegen ·
                          axle_runtime · axle_reactor · axle_stdlib ·

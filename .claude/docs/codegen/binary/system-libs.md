@@ -87,22 +87,62 @@ LLD's own report.
 
 ## `axle toolchain`
 
-`crates/6-tools/axle_cli/src/commands/toolchain.rs`.
+`crates/6-tools/axle_cli/src/commands/toolchain/`. The three subcommands live
+under `toolchain` and nowhere else.
 
-| Command | Prints |
+| Command | Does |
 |---|---|
-| `axle toolchain status [--target <triple>]` | the two sysroots (unset, absent, complete, or what each lacks), the source that serves a link, then the result of **linking a program** |
-| `axle toolchain path` | the directory of the Axle sysroot, one line |
+| `axle toolchain status [--target <triple>]` | prints the two sysroots (unset, absent, complete, or what each lacks) and the source that serves a link, then **links a program** |
+| `axle toolchain install [--target <triple>] [--accept-license]` | fetches the libraries into the Axle sysroot |
+| `axle toolchain path` | prints the directory of the Axle sysroot, one line |
 
 The status report ends with a real link because a source that looks complete is
 a prediction. The probe compiles `fn main() : i32 { return 0; }` through the
 ordinary build path into a scratch directory and removes it.
+
+## Installing a sysroot
+
+The compiler does no network. The download is another binary's,
+`axle-toolchain` (`crates/6-tools/axle_toolchain/`), shipped beside `axle` by
+the installer; it links the `xwin` library and no `axle_*` crate, so it builds
+without LLVM.
+
+```
+axle toolchain install
+ │
+ ├─ finds axle-toolchain beside this binary ──── absent ──▶ refused, naming it
+ │
+ ├─ runs it into  <managed>.incoming             (the terminal is inherited:
+ │    │                                            the licence question and the
+ │    │                                            progress bars are its own)
+ │    ├─ licence: only a plain `yes`, or --accept-license
+ │    ├─ Visual Studio's package manifest, from Microsoft
+ │    ├─ one architecture, desktop variant, library payloads only
+ │    └─ unpack and lay out  crt/lib, sdk/lib/um, sdk/lib/ucrt
+ │
+ ├─ asks `Sysroot::missing` of what arrived ──── incomplete ──▶ refused; the
+ │                                                partial tree is left beside
+ └─ removes the old sysroot, renames .incoming into place
+```
+
+| Decision | Reason |
+|---|---|
+| A separate binary | the compiler links no HTTP client, no TLS stack, no reader of Microsoft's package formats |
+| The libraries are downloaded, never shipped | they are Microsoft's, under Microsoft's licence, which the user accepts on their own machine |
+| Library payloads only | a link opens no header, and the headers are most of the download |
+| Fetched beside, then swapped | an interrupted download never replaces a sysroot that worked |
+| Completeness is the compiler's verdict | the downloader does not know the list a link names; `axle toolchain install` asks the table that does |
 
 ## Guards
 
 - `binary::system_libs` unit tests: the sysroot set rule and its per-architecture
   reading, the three sources and their order, the refused override, and both
   directions of the failed-link recognition.
+- `commands::toolchain::install` unit tests: the fetch lands beside the managed
+  sysroot, the swap replaces the previous one whole, and a target that is not
+  Windows is refused.
+- `axle_toolchain` unit tests: only a plain `yes` accepts the licence, an
+  unknown architecture is refused by name, and only library payloads are kept.
 - `test_windows_argv_searches_a_sysroot_after_the_user_directories`
   (`binary/linker/argv.rs`): every library of the list is asked for, and a
   sysroot's directories follow the user's.
@@ -111,7 +151,8 @@ ordinary build path into a scratch directory and removes it.
 
 | Limit | Status |
 |---|---|
-| Nothing fetches a sysroot: it is produced by another tool and pointed at, or placed in the managed directory by hand | Open: the ledger carries the decision on how `axle toolchain install` obtains it |
+| No test downloads: the fetch itself is exercised only by running `axle toolchain install` on a machine | Open in the ledger, with the clean-machine run that closes it |
+| The Linux package does not ship `axle-toolchain`: a sysroot for cross-linking to Windows is produced with `xwin splat` and named by `AXLE_SYSROOT` | Accepted |
 | The managed sysroot is not versioned: one tree per user | Accepted until a second toolset version has to coexist |
 | A Unix target links through the system C compiler driver and its own library paths | Out of scope here; see [`linker.md`](linker.md) |
 

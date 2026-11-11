@@ -45,10 +45,10 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-six crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
+Twenty-seven crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
 
 ```
-L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift
+L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axle_toolchain
                   (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
@@ -91,6 +91,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | **L4** drivers | [`axle_cli`](crates/6-tools/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
 | | [`axle_lsp`](crates/6-tools/axle_lsp/) | The `axle-lsp` language server |
 | | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |
+| | [`axle_toolchain`](crates/6-tools/axle_toolchain/) | The `axle-toolchain` binary: downloads the Windows SDK and MSVC runtime import libraries from Microsoft. Its own binary so that the compiler links no network client; it depends on no `axle_*` crate |
 | | [`axle_doc`](crates/7-dev/axle_doc/) | *(dev)* Stdlib doc-comment extractor → reference pages |
 | | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `.claude/docs/`, `docs/` **and every Rust comment** resolves, plus the mesh and coverage readings |
 | | [`axle_internal_lint`](crates/7-dev/axle_internal_lint/) | *(dev)* The `CONVENTIONS.md` invariants, asked of the syntax tree |

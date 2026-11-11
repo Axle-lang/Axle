@@ -97,12 +97,13 @@ The release pipeline publishes an `x86_64` MSI, from the
 https://dl.axle-lang.dev/latest/axle-windows-x86_64.msi
 ```
 
-The installer places six files in `C:\Program Files\Axle`:
+The installer places seven files in `C:\Program Files\Axle`:
 
 | File | Role |
 |---|---|
 | `axle.exe` | the compiler and its subcommands |
 | `axle-lsp.exe` | the language server, for editors |
+| `axle-toolchain.exe` | downloads the Windows system libraries; run through `axle toolchain install` |
 | `axle_stdlib.lib`, `axle_runtime.lib`, `axle_tls.lib`, `axle_reactor.lib` | the four runtime static libraries that every program links against |
 
 The installer is unsigned, so SmartScreen warns on first run.
@@ -118,7 +119,20 @@ installer carries them. A machine gets them one of two ways.
 | You have | What to do |
 |---|---|
 | Visual Studio, or the Build Tools, with **Desktop development with C++** | Nothing: the linker finds them |
-| Neither | Install the [Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with that workload, or point `AXLE_SYSROOT` at a folder that holds the libraries |
+| Neither | Run `axle toolchain install` |
+
+```text
+> axle toolchain install
+The Windows SDK and MSVC runtime libraries are Microsoft's, downloaded from
+Microsoft's servers under the licence at:
+  https://go.microsoft.com/fwlink/?LinkId=2086102
+Do you accept it? (yes / no) yes
+```
+
+It downloads only the libraries a link reads, for your architecture, and puts
+them in a folder of your user profile. Nothing else is installed, and no
+administrator right is needed. In a script, `--accept-license` answers the
+question.
 
 `axle toolchain status` says which of these a machine has, and proves it by
 linking a program:
@@ -135,10 +149,10 @@ Link probe ok
 On a machine with neither, a build stops with the list of what is missing and
 the two ways out, instead of a linker message about a file you never named.
 
-A sysroot is a folder laid out as `crt/lib/x86_64`, `sdk/lib/um/x86_64` and
-`sdk/lib/ucrt/x86_64` — what the `xwin splat` tool writes. Name it with
-`AXLE_SYSROOT`, or place it where `axle toolchain path` prints and no variable
-is needed.
+`axle toolchain path` prints where that folder is. To use one you prepared
+yourself — on a build server, or to pin a version — name it with `AXLE_SYSROOT`:
+a folder laid out as `crt/lib/x86_64`, `sdk/lib/um/x86_64` and
+`sdk/lib/ucrt/x86_64`, which is what the `xwin splat` tool writes.
 
 ## macOS and arm64 Linux
 
@@ -169,6 +183,8 @@ axle bench  <input>         Compile and benchmark (with --compare cpp,rust)
 axle profile [input]        Run the program and report where its time went
 axle toolchain status       Where the system libraries of a link come from on
                             this machine, then a link to prove it
+axle toolchain install      Download the Windows system libraries a machine
+                            without Visual Studio lacks
 axle toolchain path         The directory of the sysroot Axle manages
 ```
 

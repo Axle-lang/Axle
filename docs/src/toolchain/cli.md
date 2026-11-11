@@ -19,6 +19,7 @@ axle fmt     [FILES...] [--check] [--diff] [--json]
 axle bench   <SOURCE> [-O LEVEL]
 axle profile [SOURCE] [-O LEVEL] [-- ARGS]
 axle toolchain status [--target TRIPLE]
+axle toolchain install [--target TRIPLE] [--accept-license]
 axle toolchain path
 ```
 
@@ -279,9 +280,10 @@ of the run.
 What a link needs on this machine. The subcommands live under `toolchain` and
 nowhere else.
 
-| Command | Prints |
+| Command | Does |
 |---|---|
 | `axle toolchain status` | where the Windows system libraries come from (the `AXLE_SYSROOT` folder, the sysroot Axle manages, or the linker's own search), then the result of linking a program |
+| `axle toolchain install` | downloads the Windows SDK and MSVC runtime import libraries from Microsoft into the sysroot Axle manages, after asking you to accept Microsoft's licence (`--accept-license` answers for a script) |
 | `axle toolchain path` | the directory of the sysroot Axle manages, on one line |
 
 `status` takes `--target TRIPLE` to report for another platform. It exits `1`

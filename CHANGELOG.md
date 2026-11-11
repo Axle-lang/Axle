@@ -53,11 +53,14 @@ under **Breaking**.
 
 ### Added
 
-- **`axle toolchain status` and `axle toolchain path`.** `status` reports where the
-  Windows system libraries of a link come from on this machine and then links a program
-  to prove it. A Windows link can now be served by a sysroot folder instead of a Visual
-  Studio install: set `AXLE_SYSROOT`, or place the folder where `axle toolchain path`
-  prints. An incomplete `AXLE_SYSROOT` is refused, naming what it lacks.
+- **`axle toolchain install`: Windows without Visual Studio.** On a machine that has only
+  the Axle installer, `axle toolchain install` downloads the Windows SDK and MSVC runtime
+  import libraries from Microsoft (after you accept Microsoft's licence) into a folder of
+  your user profile: the libraries a link reads and nothing else, instead of the Build
+  Tools. `axle toolchain status` reports where the system libraries of a link come from
+  and then links a program to prove it; `axle toolchain path` prints the folder. A folder
+  you prepared yourself is named with `AXLE_SYSROOT`, and an incomplete one is refused,
+  naming what it lacks.
 
 - **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,
   `const MASK = (1 << 4) - 1;` and `const BIG : i64 = BASE * 1099511627776;` now compile:

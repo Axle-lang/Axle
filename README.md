@@ -384,7 +384,7 @@ The API reference is generated from doc comments by [`axle_doc`](crates/7-dev/ax
                                             (every decision is stamped on the HIR)
 ```
 
-Twenty-six Rust crates in a strictly layered workspace. The founding contract —
+Twenty-seven Rust crates in a strictly layered workspace. The founding contract —
 **sema decides, codegen transcribes** — means the back end never re-derives a
 semantic fact, which is what keeps the memory model trustworthy. Two kernels
 underneath own the mechanisms that must not be written twice: the pass scheduler,

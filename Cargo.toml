@@ -27,6 +27,7 @@ members = [
     "crates/7-dev/axle_internal_lint",
     "crates/7-dev/axle_mcp",
     "crates/6-tools/axle_stdlib_drift",
+    "crates/6-tools/axle_toolchain",
 ]
 # Nightly-only cargo-fuzz crate — see crates/axle_fuzz/README.md.
 # Kept outside the workspace so `cargo build --workspace` on stable
@@ -83,6 +84,12 @@ serde_json = "1"
 colored = "3"
 ariadne = "0.6"
 thiserror = "2"
+# The MSVC CRT and Windows SDK import libraries, fetched from Microsoft for
+# `axle-toolchain install`. Named by `axle_toolchain` alone: the compiler
+# never links a network client.
+xwin = "0.10"
+# The progress bars `xwin` reports each download through.
+indicatif = "0.18"
 tempfile = "3"
 inferno = { version = "0.12", default-features = false }
 blondie = { version = "0.5", default-features = false }
