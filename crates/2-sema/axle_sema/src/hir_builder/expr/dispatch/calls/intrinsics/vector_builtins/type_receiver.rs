@@ -11,7 +11,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType, VectorOp, VectorShape};
 
 use super::helpers::internal_dispatch_invariant;
-use super::{blend, convert, memory, method_to_op, return_ty, splat, LowerCtx, SemanticError};
+use super::{blend, convert, memory, return_ty, splat, LowerCtx, SemanticError};
 
 /// `shape.method(args)` for a type-name receiver.
 pub(super) fn dispatch_method(
@@ -25,7 +25,7 @@ pub(super) fn dispatch_method(
         return convert::build_conversion(ctx, shape, conversion, args, span);
     }
     // Resolve `method` → `VectorOp` via the centralised mapping.
-    let Some(op) = method_to_op(method) else {
+    let Some(op) = VectorOp::from_method_name(method) else {
         ctx.err(SemanticError::vector_method_unknown(
             &shape.name(),
             method,
@@ -76,7 +76,7 @@ pub(super) fn dispatch_method(
             ctx.walk_args_for_errors(args);
             ctx.make_error(span, return_ty::vector_builtin_return_type(shape, op))
         }
-        // Two ops have no method form, so `method_to_op` never yields them and reaching
+        // Two ops have no method form, so `VectorOp::from_method_name` never yields them and reaching
         // here means that invariant broke: `LiteralConstruct` is the bare `f32x8(…)` ctor
         // from `try_vector_construct`, and `EqMovemask` the fused pair `hir_passes::peephole`
         // builds from a lowered `Eq` + `Movemask`. Surface an internal diagnostic, not an abort.
@@ -99,7 +99,7 @@ pub(super) fn dispatch_method(
             ctx.make_error(span, HirType::Unit)
         }
         // Built by `convert::build_conversion` and `shuffle::build_shuffle`
-        // from their method names, never by `method_to_op`.
+        // from their method names, never by `VectorOp::from_method_name`.
         VectorOp::Convert { .. }
         | VectorOp::Saturate { .. }
         | VectorOp::Reinterpret { .. }
