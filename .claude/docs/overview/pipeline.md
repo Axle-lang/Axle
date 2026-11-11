@@ -89,6 +89,7 @@ Notes:
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
 - The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header,decisions}`. Only the final step differs per emit kind; `decisions` additionally brackets the analysis with a `axle_hir::decision` recorder, since the journal records only while one is live.
+- **The parsed tree is released when the analysis returns.** The HIR owns everything emission reads, so the driver empties `Program::declarations` before codegen starts (`EmitKind::prints_the_parsed_tree` names the one artefact that still needs it, `--emit=ast`). Held through emission, the tree sits under codegen's memory peak for nothing; a new artefact that reads the AST must answer `true` there or it prints an empty program.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`).
   Open and save re-analyse immediately. There is no incremental (Salsa) memoisation.
   Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes.
@@ -101,7 +102,7 @@ The pipeline upholds the following invariants. They are enforced either by tooli
 
 - **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
-- **Single codegen path.** `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
+- **Single codegen path.** `axle_codegen` has no `axle_ast` dependency at all, and no front-end or sema dependency in its normal dependencies; `axle_lexer`, `axle_parser` and `axle_sema` appear only as dev-dependencies, for its tests.
 - **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
 - **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen::hir_codegen::*`. Adding a HIR variant fails to compile until codegen handles it.
 
@@ -239,7 +240,7 @@ The HIR-level passes that run by default:
 | `shared_trait_call` | Synthesizes one dispatcher per non-applied `(trait, method)` and rewrites its call sites to it (check-interleaved) |
 | `shared_trait_destroy` | Synthesizes one release function per released non-generic trait and rewrites its `DropTraitObject` sites to calls of it (check-interleaved) |
 | `drop_insertion` | Emits the end-of-scope cleanups (`RefcountDec` / `Free` / `FreeArray` / `DropArray` / `StringFree` / `MutexDestroy` / `StackDtor` / `DropOwnedObject` / `DropTraitObject` / `DropEnumPayload` / `WeakDec`) and stamps the per-call-site unwind cleanups (check-interleaved) |
-| `return_widening` | Implicit-widening `Cast` on numeric returns once the return type is validated (check-interleaved) |
+| `return_widening` | Implicit-widening `Cast` on numeric returns, and the `NullableWrap` of a return into a tagged `T | null`, once the return type is validated (check-interleaved) |
 
 ## Runtime safety hygiene
 

@@ -11,6 +11,12 @@ compile, the second for one module, the third for one function body.
 **How.** `ProgramCodegen` owns a `ModuleCg` and an `EmitState`. Lowerers receive
 `&mut ProgramCodegen` and reach LLVM only through `cg.ir()`.
 
+| Carrier | Lifetime | Reset | Reached through |
+|---|---|---|---|
+| `ProgramCodegen` | one `compile` | never | the `&mut` every lowerer receives |
+| `ModuleCg` (`cg.mcg`) | one LLVM module | never | `cg.mcg.<field>`; the function table only through `function(id)` |
+| `EmitState` (`cg.state`) | one function body | `reset_per_function_state`, and `emit_under_fresh_state` around a synthesised function | `cg.state.bindings`, `.scopes`, `.caches` |
+
 ## `ProgramCodegen<'ctx, 'hir>`
 
 The outermost carrier. Lives for the whole `compile`. Holds:
@@ -20,7 +26,7 @@ The outermost carrier. Lives for the whole `compile`. Holds:
 | `context: &'ctx Context` | the kernel's LLVM context; `cg.types()` is the type family read off it |
 | `mcg: ModuleCg<'ctx>` | LLVM-resource bundle (see below) |
 | `hir: &'hir HirProgram` | borrowed input HIR |
-| `indices: axle_hir::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after pass 2 |
+| `indices: axle_hir::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after both declaration passes and before the freeze |
 | `stdlib_meta: StdlibMetadata` | metadata used by `AbiResolver` to resolve internal roles to LLVM symbol names |
 | `opts: CodegenOptions` | the per-compile codegen options the carrier was built with |
 | `state: EmitState<'ctx>` | per-function ephemeral state (see below); reset by `reset_per_function_state` when each body's `EmitFnCtx` is dropped |
@@ -49,6 +55,9 @@ LLVM resources mutated during emission, in `hir_codegen/ctx/module_cg.rs`. Reach
 | `const_array_counter: u32` | monotonic counter for the read-only globals backing all-constant array literals |
 | `cstring_cache: HashMap<String, CStringPtr<'ctx>>` | module-scoped C-string interning |
 | `tbaa: TbaaTree<'ctx>` | TBAA metadata cache (root / leaf / access-tag node identities) |
+| `handed_releases: HandedReleases<'ctx>` | the functions releasing what a launch handed to its worker, one per argument shape, shared by the worker thunk and the reclaim |
+| `launch_reclaims: LaunchReclaims<'ctx>` | the functions giving a refused launch's arguments back, one per argument shape |
+| `array_drop_thunks: ArrayDropThunks<'ctx>` | the functions releasing an owned `T[]` coroutine-frame slot, one per distinct release |
 
 The freeze invariant only protects the **index stability** of
 `FunctionId.0`, not the absence of module-level declarations during pass 3
@@ -109,6 +118,11 @@ the `HirFunction` it names through `ProgramCodegen::current_fn()` /
   arena mark creates them.
 - `entry_block: Option<Block<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
+- `prof_depth_slot: Option<Addr<'ctx>>` — the shadow-stack depth the profiler's
+  exit hook unwinds to; `None` outside a profiling build.
+- `failure_record_slot: Option<Addr<'ctx>>` — the failure record a frame that was
+  given none owns, receiving each fallible callee's failure; `None` until a site
+  needs one.
 
 ### Functions the compiler invents get a state of their own
 
@@ -281,16 +295,18 @@ the seeding in the tests fills exactly what the registration carries.
 - `pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>` —
   recent store-to-local instruction, eraseable when no real load /
   alias-leaking call / block transition intervened.
-- `array_arg_spill_cache: BlockScoped<HashMap<HirNodeId, Pointer<'ctx>>>` —
-  per-block cache of `expr::args::array_arg_pointer`'s non-lvalue
-  spill (a computed static-array argument's entry alloca), keyed by
-  the argument expression's `HirNodeId` (`cg.cached_array_arg_spill` /
-  `record_array_arg_spill`). If the same argument node is ever lowered
-  a second time in the same block — a transform pass can clone a
-  subtree without minting fresh `HirNodeId`s, as `auto_vectorize`'s
-  documented duplication contract already does elsewhere in the
-  pipeline — this reuses the first spill instead of re-emitting an
-  alloca + store.
+- `unwind_arms: HashMap<CleanupSetId, SharedArm<'ctx>>` — a per-function memo of
+  the unwind arm emitted for a cleanup set. It is not block-scoped: no call moves
+  the block an arm lives in, so it sits outside `scoped()`, and the function
+  boundary clears it with the rest of `EmitState`.
+
+No cache is keyed on a `HirNodeId`. A node id is not an identity: synthesised
+nodes share the zero placeholder, and a transform may clone a pure subtree
+without renumbering it. A memo keyed on it serves one node's value for another
+that happens to carry the same id, and skips an evaluation the program wrote.
+Every key above is an SSA identity (`SsaId`), a slot, or a local's own id.
+`expr::args::array_arg_pointer` therefore spills each computed static-array
+argument for itself, with no memo.
 
 ## Block-scoped cache invalidation
 
@@ -324,7 +340,6 @@ changes what memory holds, so the value caches go and the address ones stay.
 |---|---|
 | `ctx/cache/cache_api.rs` | the mechanism, plus the value caches — a local load, an arith result, a cast, a pending store |
 | `ctx/cache/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
-| `ctx/cache/cache_api_array_spill.rs` | the array-argument spill |
 
 Five accessors in the address half carry a body of their own and say why:
 `record_gep_value` invalidates every other entry (a store through one SSA GEP
@@ -360,6 +375,7 @@ exactly one place on `HirFunction` and codegen only reads it.
 ## See also
 
 - [`overview.md`](overview.md) — when each carrier is used
+- [`ir-kernel.md`](ir-kernel.md) — the `FnBuilder` that `cg.ir()` hands out over the `ModuleCg` builder
 - [`dispatch.md`](dispatch.md) — dispatchers mutating EmitState
 
 ## Limits / Uncabled

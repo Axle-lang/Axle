@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// The other path of a `throw` under a `try … finally`: an enclosing `try` of the
+// same function catches it. The buffer declared before both is read by the
+// handler and after it, so the release the exception would owe on leaving must
+// not run here; the scope exit frees the buffer, once.
+use std::lang::IOException;
+
+const ROUNDS : i32 = 200;
+
+fn keep(seed : i32) : i32 {
+    let mut buf : i32[] = new i32[20000];
+    buf[0] = seed;
+    try {
+        try {
+            throw IOException("boom");
+        } finally {
+            buf[1] = buf[0] + 1;
+        }
+    } catch e : IOException {
+        buf[2] = buf[1] + 1;
+    }
+    return buf[2] - buf[0];
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    for (round of 0..ROUNDS) {
+        total = total + keep(round);
+    }
+    return total - 2 * ROUNDS;
+}

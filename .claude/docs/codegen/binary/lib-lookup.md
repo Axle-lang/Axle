@@ -70,8 +70,9 @@ Env var names and the stems come from `axle_common::abi::libraries`
 exposed as `TargetSpec::runtime_lib_paths` so the driver's build cache can fold
 the archives it will link against into its key.
 
-`TargetSpec::verify_runtime_libs_available` runs the same lookup as a
-pre-flight from `compile_hir_to_binary`, so a missing staticlib
+`TargetSpec::verify_runtime_libs_available` (`crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs`) runs the
+same lookup as a pre-flight from `compile_hir_to_binary` (`crates/3-codegen/axle_codegen/src/compiler/emit.rs`),
+so a missing staticlib
 surfaces as a typed error before any LLVM work instead of a doomed
 link step.
 
@@ -90,9 +91,9 @@ the host, so cross-compiling picks the right shape (pinned by the
 
 System libraries are not looked up here — the linker stage adds them
 directly: `-lpthread -ldl -lm -lrt -lutil` on glibc-style Unix (via the
-cc driver), ten `/DEFAULTLIB:` entries on Windows (resolved by
-lld-link via the MSVC SDK). See [`linker.md`](linker.md) for both
-lists and the glibc/musl caveat.
+cc driver), ten `/DEFAULTLIB:` entries on Windows, found in a sysroot or by
+lld-link's own search ([`system-libs.md`](system-libs.md)). See
+[`linker.md`](linker.md) for both lists and the glibc/musl caveat.
 
 ## See also
 

@@ -125,23 +125,24 @@ class Point {
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| `new C<f64>()` where `C<T : Marker>` and `f64` lacks `Marker` | a bound the argument does not satisfy | E0601 |
-| `id()` where `T` appears only in the return type | a type parameter no argument fixes | E0603 |
-| `f<i32>()` where `f` is not generic | a turbofish on a non-generic function | E0608 |
-| `impl i32 : A` inside `trait B` | the header names another trait | E0779 |
-| an `impl` block inside a generic trait | the contract names parameters the block cannot bind | E0780 |
-| an arm naming a method the contract does not declare | no such contract method | E0781 |
-| a required method with no arm and no default | the target does not answer the contract | E0782 |
-| two blocks for one target, or an arm answered twice | one target is equipped once | E0783 / E0786 |
-| a block target that is a class, a trait, a nullable, a parameter or a generic struct template | not a concrete headerless value | E0784 |
-| two traits supplying one method on one target | a bare `value.method()` cannot choose | E0785 |
-| a call to a method marked `unsupported "msg"`, direct or through a bound | the target does not implement it | E0015 |
-| a `match type` arm `unsupported "msg"` that is selected | a deliberate compile-time refusal | E0602 |
-| `@derive(Eq)` on a generic class | derivation needs the class's own type arguments | parse error (`ERR_DERIVE_ON_GENERIC_CLASS`) |
-| `@derive(Eq)` where the class already has `equals` | a hand-written method collides with the derived one | parse error |
-| a call through a `when` group the type does not satisfy | the method is absent on that instantiation | E0015 |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| `new C<f64>()` where `C<T : Marker>` and `f64` lacks `Marker` | a bound the argument does not satisfy | E0601 | none located |
+| `id()` where `T` appears only in the return type | a type parameter no argument fixes | E0603 | `compile_fail/generics/generic_free_fn_uninferrable.axle` |
+| `f<i32>()` where `f` is not generic | a turbofish on a non-generic function | E0608 | `compile_fail/generics/explicit_type_args_free_call.axle` |
+| `impl i32 : A` inside `trait B` | the header names another trait | E0779 | `compile_fail/oop/impl_block_trait_not_enclosing.axle` |
+| an `impl` block inside a generic trait | the contract names parameters the block cannot bind | E0780 | `compile_fail/oop/impl_block_generic_trait.axle` |
+| an arm naming a method the contract does not declare | no such contract method | E0781 | `compile_fail/oop/impl_block_unknown_method.axle` |
+| a required method with no arm and no default | the target does not answer the contract | E0782 | `compile_fail/oop/impl_block_missing_method.axle` |
+| two blocks for one target | one target is equipped once | E0783 | `compile_fail/oop/impl_block_duplicate.axle` |
+| an arm answered twice in one block | one method is answered once | E0786 | `compile_fail/oop/impl_block_duplicate_arm.axle` |
+| a block target that is a class, a trait, a nullable, a parameter or a generic struct template | not a concrete headerless value | E0784 | `compile_fail/oop/impl_block_target_generic_struct.axle` |
+| two traits supplying one method on one target | a bare `value.method()` cannot choose | E0785 | `compile_fail/oop/impl_block_method_ambiguous.axle` |
+| a call to a method marked `unsupported "msg"`, direct or through a bound | the target does not implement it | E0015 | `compile_fail/oop/impl_block_unsupported_not_callable.axle`, `compile_fail/generics/when_bound_unsatisfied.axle` |
+| a `match type` arm `unsupported "msg"` that is selected | a deliberate compile-time refusal | E0602 | `compile_fail/generics/match_type_unsupported_selected.axle` |
+| `@derive(Eq)` on a generic class | derivation needs the class's own type arguments | parse error (`ERR_DERIVE_ON_GENERIC_CLASS`) | none located |
+| `@derive(Eq)` where the class already has `equals` | a hand-written method collides with the derived one | parse error | none located |
+| a call through a `when` group the type does not satisfy | the method is absent on that instantiation | E0015 | `compile_fail/generics/when_bound_unsatisfied.axle` |
 
 ## See also
 
@@ -160,4 +161,4 @@ class Point {
 | A generic trait carrying an `impl` block | Refused with E0780: a generic bound does not bind its arguments yet. | Bound-argument binding, then `impl Type : Source<i32>`. |
 | A class as an `impl` block target | Refused with E0784: a class carries its own `: Trait` clause. | An order-independent impl edge on the program, then the class path. |
 | `@derive` on a generic class | Refused at parse time. | The derive synthesisers would thread the class's type arguments through. |
-| A class stored in a trait-typed field, `own` and `shared` spellings included | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `traits/trait_field_gate.rs`, once the class-implementer case lowers. |
+| A class stored in a trait-typed field, `own` and `shared` spellings included | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs`, once the class-implementer case lowers. |

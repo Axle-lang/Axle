@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// A comparison folds to a `bool`, which a constant declared `i32` cannot hold:
+// the folded type is checked against the slot like a literal's is.
+
+const FLAG : i32 = 1 < 2;
+
+fn main() : i32 { return FLAG; }

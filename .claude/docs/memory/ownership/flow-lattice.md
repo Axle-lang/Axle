@@ -41,6 +41,8 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
               │MaybeConsumed │   E0505 on any subsequent read
               │ {at}         │
               └──────────────┘
+   and "dropped on one path, alive on the other" to `MaybeDropped`,
+   E0506 on any read and where the binding leaves its scope
 ```
 
 There is no separate `LiveShared` lattice state, and the walk does not count refcounts: the `RefcountInc` statements come from `hir_passes::refcount_balance` and the `RefcountDec` statements from `hir_passes::drop_insertion`, both of which run after this walk.
@@ -49,14 +51,16 @@ A binding is **branch-aware** : it can be `Consumed` on one path and readable on
 
 | Left branch | Right branch | `meet` result | Why |
 |---|---|---|---|
-| `Dropped` | anything | `Dropped` | use-after-free already a known error, so it wins |
+| `Dropped` | `Dropped` / `Consumed` | `Dropped` | released on both paths |
+| `Dropped` | `LiveOwned` / `LiveBorrow` / `MaybeConsumed` | `MaybeDropped` | dropped on some paths only: the path that did not drop releases nothing, because the `drop` withdrew the scope-end release |
+| `MaybeDropped` | anything | `MaybeDropped` | sticks once reached, keeping the earliest **drop** span |
 | `MaybeConsumed` | anything | `MaybeConsumed` | sticks once reached |
 | `Consumed` | `LiveOwned` / `LiveBorrow` | `MaybeConsumed` | E0505 on any subsequent read |
 | `Consumed` | `Consumed` | `Consumed`, keeping the **earliest** span | so a double-move diagnostic points at the first move |
 | `LiveOwned` | `LiveBorrow` | `LiveBorrow` | the weaker claim, so the next consume is what reports |
 | any state | missing (the binding exists on one path only) | kept as it is | a consume on one branch is not dropped by the join |
 
-The `Dropped` and `MaybeConsumed` rows read left to right, and the join is
+The `Dropped`, `MaybeDropped` and `MaybeConsumed` rows read left to right, and the join is
 total and associative over the span it keeps (the earliest one); the unit
 tests in `flow/state.rs` pin both properties.
 
@@ -64,17 +68,18 @@ tests in `flow/state.rs` pin both properties.
 
 | Code | Trigger |
 |---|---|
-| E0501 | `own<T>` consumed on multiple paths (branch-aware). Includes collection-element moves: `HashMap.put` / `HashSet.add` / `ArrayList.add` with `string` / owned / `Weak<U>` args consume like `own` params. `string` arguments are cloned first (`__string_clone` in `string_acquire`), so `m.put(s, v); s.length` does not consume. Includes a store that outlives the source — a constructor parking the value in a field, `h.w = mine` written by hand, and a read of the vacated field of a live object |
+| E0501 | `own<T>` consumed on multiple paths (branch-aware). Includes collection-element moves: `HashMap.put` / `HashSet.add` / `ArrayList.add` with `string` / owned / `Weak<U>` args consume like `own` params. `string` arguments are cloned first (`__string_clone` in `string_acquire`), so `m.put(s, v); s.length` does not consume. Includes a store that outlives the source — a constructor parking the value in a field, `h.w = mine` written by hand, and a read of the vacated field of a live object. Includes the loop variable of a slot-cursor `for … of` (`flow/element_views.rs`), dead after a call that may write the iterated container, since it views an element the call can release |
 | E0502 | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Raised once per still-charged field when its object's binding is torn down (block end, loop turn, `return`, end of body), at the span of the transfer. The transfer is keyed on the **field chain** (`h.buf`, `p.l.buf` ≠ `p.r.buf`), so the object stays readable and a refilled field is cleared; a read of the vacated field afterwards is E0501 |
 | E0504 | `own<T>` argument transferred from a borrowed binding (same guard for `Consumes` container params) |
 | E0505 | Conditional consume — one path taken, another bypassed, later read merges to `MaybeConsumed` |
+| E0506 | A `drop` that covers some paths only — `if (c) { drop a; }` — reported where `a` leaves its scope or the function returns, and on any read of it. The release a `drop` withdraws is withdrawn on every path, so the path that did not drop would release nothing. An early `return` placed before the `drop`, and a `drop` inside an arm that itself returns, are not seen |
 | E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, or of the alias/field pair after `drop` through the other spelling |
 
-**Reserved in the same range, never minted**: E0503 and E0507. E0507 is held for an unreachable `free`, a rule that needs a reachability analysis this walk does not perform. E0503 carries no rule. The authoritative source is `axle_sema::error::code::ErrorCode` (mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
+**Reserved in the same range, never minted**: E0503, E0507 and E0508. The slots are held because the refcount nodes they would count are inserted after this walk, so the walk cannot see them. The authoritative source is `axle_sema::error::code::ErrorCode` (`crates/2-sema/axle_sema/src/error/code.rs`, mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
 ## `defer` semantics
 
-`defer { stmt }` pushes a clone onto the tracker's `deferred_frames` stack (LIFO per scope).
+`defer { stmt }` registers the statement on the tracker's `deferred_frames` stack, one frame per block, drained LIFO when the block is left.
 
 **Execution model**: the defer body does **not** run at registration — it runs at scope exit. The walker drains the frame LIFO and walks each body on the post-scope state. A `defer { consume(x); }` after a path that consumed `x` surfaces **E0501** (double-consume).
 
@@ -164,7 +169,7 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| E0507 unreachable `free` | Reserved, never minted. | A reachability analysis feeding the walker. |
+| E0503, E0507, E0508 | Reserved, never minted. | A walk that counts `RefcountInc` / `RefcountDec` nodes, which exist only after this walk. |
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
 | Loop fixpoint cap | A loop cycle that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a cycle needs it, with a sample that proves the need. |
 | Exception classes vs `catch` clauses | A nested `try` with clauses is taken to answer everything its protected block raises, so a class it does not cover is not forwarded to the enclosing handler. | Match each raising site's class against the clauses, once the walk reads the same throws sets `may_throw` does. |

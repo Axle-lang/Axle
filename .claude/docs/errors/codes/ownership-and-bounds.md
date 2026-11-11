@@ -24,10 +24,16 @@ The codes group by the mistake a user makes:
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0281 | A `mut` parameter is never mutated | `` `mut` parameter '{name}' is never mutated; drop the `mut` qualifier `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
-| E0283 | A method declared with a read-only `self` writes through it, or calls a `mut self` / `own self` method on it | `Cannot mutate through a read-only `self` receiver in `{in_method}`` (write) and a call-form factory (`receiver_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle` |
+| E0283 | A read-only `self` receiver or struct parameter is written through, or a `mut self` / `own self` method is called on it | `Cannot mutate through a read-only `self` receiver in `{in_method}`` and `Cannot write through the read-only parameter `{name}` in `{in_function}`` (write), with call-form factories (`receiver_readonly_call`, `param_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle`, `compile_fail/functions/param_readonly_struct_field_write.axle` |
 
-**E0283 fix:** declare the method `mut self` to write the receiver. Constructors
-and destructors carry an implicitly mutable receiver and are exempt.
+**E0283 also covers a lend:** `fn relay(p : P) { set(p); }` with `fn set(mut p : P)`
+hands a read-only copy to a callee that writes the struct it is given
+(`readonly_param_lent_to_mut`, held by
+`compile_fail/ownership/readonly_struct_param_lent_to_a_mut_parameter.axle`).
+
+**E0283 fix:** declare the method `mut self`, or the parameter `mut p`, to write
+through it. Constructors and destructors carry an implicitly mutable receiver
+and are exempt.
 
 ```axle
 class Counter {
@@ -42,12 +48,27 @@ class Counter {
 
 **E0281 fix:** drop the `mut`. A parameter that is only read is a borrow.
 
-**Reserved:** E0282 (a refcount operation on a non-`Shared<T>` operand) has no
+**Retired:** E0282 (a refcount operation on a non-`Shared<T>` operand) has no
 variant and no factory; see [Limits / Uncabled](#limits--uncabled).
 
 **Retired:** E0280 (an `own<T>` consumed twice, counted without regard to
 paths). The branch-blind counter gave false positives, and the flow walker
 [E0501](#ownership-flow-lattice-e0501-e0514) replaced it. The slot is not reused.
+
+
+## A `mut` struct parameter with no caller storage (E0793)
+
+| Code | Meaning | Emitted by | Held by sample |
+|---|---|---|---|
+| E0793 | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_async_fn`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_in_an_async_fn.axle`, `mut_struct_param_of_a_spawned_function.axle` |
+
+`mut p : S` on a struct is the caller's own storage. These functions are handed
+a copy of every argument (the allocation site, the coroutine frame, the C
+convention, a function value's signature, the task), so the body would write a
+copy and the caller's value would stay as it was, with nothing said.
+
+**Fix:** take the struct by value and return the new one, or move the write
+into a function called on the caller's own value.
 
 ## Bounds (E0293-E0294)
 
@@ -86,7 +107,7 @@ the live spelling of the old "consumed twice" rule.
 | E0502 | A field's value is handed to a new owner while the object it was read out of still releases that field at teardown | `` `{place}` is handed to a new owner here, and the object it was read out of still releases it at teardown `` | `error/msg/ownership.rs` (`field_transferred_while_owned`) | `compile_fail/ownership/field_handed_on_inside_a_loop_body.axle`, `compile_fail/ownership/field_handed_on_inside_a_scoped_block.axle`, `compile_fail/ownership/field_handed_on_in_an_arm_that_returns.axle`, `compile_fail/ownership/field_handed_on_then_its_sibling_refilled.axle`, `compile_fail/ownership/field_handed_on_while_its_object_still_releases_it.axle` |
 | E0504 | An `own` argument is transferred from a binding the caller only borrowed, or an `own self` method is called through a `Shared<T>` handle | `Cannot transfer ownership of '{name}' to an `own` parameter — the caller only borrowed it` | `error/msg/ownership.rs` (`own_from_borrow`), `hir_builder/expr/dispatch/calls/method/shared_receiver.rs` | `compile_fail/ownership/own_from_borrow.axle` |
 | E0505 | A conditional consume: one branch consumed the binding, another reached past it, and a later read merges them. A loop header whose test reads a binding some turn consumed reaches the read in both states, so the same code reports it | `Use of '{name}' after a conditional consume — one branch consumed it, another did not` | `error/msg/ownership.rs` (`conditional_consume`) | `compile_fail/ownership/conditional_consume.axle`, `compile_fail/ownership/loop_condition_consumes_its_binding.axle` |
-| E0506 | A use after free: a read through a binding after `drop x` dropped it | `Use of '{name}' after drop — the binding was released earlier on this path` (`{name}` is the place as written: `h.buf`, `a[0]`) | `error/msg/ownership.rs` (`use_after_drop`) | `compile_fail/use_after_free.axle`, `compile_fail/ownership/loop_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/edge_do_while_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/catch_reads_a_binding_the_try_freed.axle` |
+| E0506 | A use after free: a read through a binding after `drop x` dropped it | `Use of '{name}' after drop — the binding was released earlier on this path` (`{name}` is the place as written: `h.buf`, `a[0]`) | `error/msg/ownership.rs` (`use_after_drop`) | `compile_fail/use_after_free.axle`, `compile_fail/memory/drop_on_one_path_only.axle`, `compile_fail/ownership/loop_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/edge_do_while_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/catch_reads_a_binding_the_try_freed.axle` |
 | E0511 | A local of a `Closeable`-implementing class goes out of scope with no visible `close()` | `Resource '{name}' implements `Closeable` but no `close()` call is visible on this path` | `hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
 | E0513 | A reference-typed `borrowed` or `mut` binding escapes its owner: returned, stored into a field, an array element or through a pointer. An owning field read out of a borrowed object and stored in one of those places is refused the same way | `Borrowed reference '{name}' may not escape its owner: it is {via} here, …`; `'{field}' is owned by a borrowed object, and it is {via} here` | `hir_checks/ownership/borrow_escape.rs` (`borrow_escapes_owner`, `owned_field_of_borrow_escapes`) | `compile_fail/ownership/borrow_escape_compound.axle`, `compile_fail/ownership/let_alias_of_borrow_returned.axle`, `compile_fail/oop/trait_typed_field.axle` |
 | E0514 | `drop p` where `p` is a parameter the callee only borrowed | `Cannot drop '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`drop_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
@@ -130,7 +151,7 @@ Fix: give the new owner a copy, or move the object rather than one of its fields
 only borrowed the buffer cannot give it away. Fix: pass the owner, or change the
 parameter to `borrowed`.
 
-**E0506.** A binding, a field or an array slot read after `drop` has no storage; a second `drop` of the same place is refused the same way.
+**E0506.** A binding, a field or an array slot read after `drop` has no storage; a second `drop` of the same place is refused the same way. A `drop` that covers some paths only (`if (c) { drop a; }`) is refused too, where the binding leaves its scope: the `drop` withdraws the automatic release on every path, so the other path would leak. Release conditionally through a `T | null` local set to `null`.
 
 **E0511.** A `Closeable` local that goes out of scope unclosed leaks its handle.
 Call `close()` before the binding leaves scope, or pass it to a function that

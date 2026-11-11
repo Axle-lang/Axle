@@ -22,6 +22,11 @@ compilation until it is handled.
 | [`dispatch/routing.md`](dispatch/routing.md) | the complete `HirStmtKind` and `HirExprKind` routing tables, builtin/libm/trait dispatch |
 | [`dispatch/contract.md`](dispatch/contract.md) | CONV-002 whitelist (the two routing tables + seven declared variant unpackers), exhaustiveness invariant, CONV-001 facts read off HIR, add pattern |
 
+| Dispatcher | Matches | Entry | Records attribution |
+|---|---|---|---|
+| statement | `HirStmtKind` | `stmt::dispatcher::lower_block`, which calls `lower` per statement | no |
+| expression | `HirExprKind` | `cg.lower_expr`, which calls `expr::dispatcher::lower` | yes, when a recorder is live |
+
 ## Dispatch flow
 
 ```
@@ -54,8 +59,9 @@ HirProgram (immutable, sema-stamped)
 
 The statement dispatcher is reached as `dispatch_stmt` from the rest of
 `hir_codegen`, and the expression dispatcher as `cg.lower_expr`.
-`stmt::dispatcher::lower_block` finishes by lowering the block's trailing
-`result` for its side effects, so the value is dropped on the statement path.
+`stmt::dispatcher::lower_block` lowers the statements in order and stops at the
+first terminator. A block not already terminated then lowers its trailing `result`
+for its side effects, so the value is dropped on the statement path.
 
 All facts the lowerers need are stamped on the HIR nodes by sema; no re-derivation
 happens at the lowering sites (CONV-001).

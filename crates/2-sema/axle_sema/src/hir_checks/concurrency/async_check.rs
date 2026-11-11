@@ -49,12 +49,12 @@ use axle_hir::{FunctionId, HirProgram, TypeId};
 
 use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::suspending::{self, SuspendingFrames};
+use axle_hir_facts::call::trait_rows;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::graph::cfg::CfgError;
 
 use crate::error::SemanticError;
-use crate::hir_analyses::trait_dispatch_rows::build_by_trait;
 use crate::hir_checks::harness;
 
 /// Walk the program and push an error per violated async rule.
@@ -64,7 +64,7 @@ use crate::hir_checks::harness;
 /// span, and every other rule still runs, since none reads the graph.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     // Rows are built, not read: `trait_dispatch_rows` is assigned after this check.
-    let rows = build_by_trait(program);
+    let rows = trait_rows::build_by_trait(program);
     let derived = suspending::derive(program, TraitPolicy::Expand(&rows));
     check_under(program, errors, &rows, derived);
 }

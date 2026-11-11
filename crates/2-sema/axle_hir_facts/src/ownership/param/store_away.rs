@@ -44,16 +44,17 @@ use axle_hir::{
 
 use axle_sema_kernel::dataflow::propagate_joined;
 
-use crate::call::edge::CallEdge;
 use crate::call::param_index::{param_flow_graph, ParamIndex};
 use crate::call::resolve::{
     resolve_alloc, resolve_target, CtorIndex, FunctionIndex, ALLOC_SELF_OFFSET,
 };
+use crate::call::trait_rows::TraitRows;
 use crate::place::alias;
 use crate::place::escape::trivial_struct_types;
 
 use super::keep::Keep;
 
+mod forward;
 mod launch;
 mod payload_transfer;
 mod target;
@@ -68,8 +69,11 @@ pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
 /// argument positions it forwards a parameter into; the second stage saturates
 /// that over the forwarding edges, so a parameter handed to a retaining callee is
 /// retained here too.
-pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
-    let ctors = CtorIndex::build(program);
+///
+/// `trait_rows` names the bodies a trait slot can run, so a parameter handed
+/// through one inherits what each implementer does with it.
+pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTable {
+    let tables = ScanTables::build(program, trait_rows);
     let functions = FunctionIndex::new(program);
     let index = ParamIndex::new(program);
     let Ok(mut edges) = param_flow_graph(&index) else {
@@ -85,7 +89,9 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
     let mut seeds: Vec<(u32, Keep)> = Vec::new();
 
     for (fid, f) in program.functions.iter().enumerate() {
-        let mut scan = Scan::new(f.params.len(), program, &ctors).with_payload_binders(f);
+        let mut scan = Scan::new(f.params.len(), program, &tables)
+            .with_payload_binders(f)
+            .with_imported_keeps(f);
         // Both tables only gain entries, so re-walking until a round adds nothing
         // terminates and lets a store be seen before the binding it reads; the
         // edges are those of the last round, whose alias table is complete.
@@ -190,6 +196,9 @@ struct Scan<'a> {
     /// disagrees about which body a site enters.
     program: &'a HirProgram,
     ctors: &'a CtorIndex,
+    /// The bodies a trait slot can run, which turn a call through one into
+    /// forwarding edges.
+    trait_rows: &'a TraitRows,
     /// The local binders whose declared type owns a resource
     /// ([`HirType::enum_payload_owns_resource`](axle_hir::HirType::enum_payload_owns_resource))
     /// — the only arm values whose yield takes a payload out of its enum.
@@ -207,24 +216,57 @@ struct Scan<'a> {
     /// with the frame; a struct in a type outside this set owns what it holds,
     /// so a write into its field outlives the call. The set is
     /// [`trivial_struct_types`]', the same fact the escape analysis reads.
+    trivial_structs: &'a HashSet<TypeId>,
+}
+
+/// The program-wide inputs every body's [`Scan`] reads and none writes.
+///
+/// Built once per [`build`]: both answers depend on the whole program (a
+/// destructor anywhere changes which structs are trivial), so deriving them
+/// inside each body's scan made the pass quadratic in the function count.
+struct ScanTables<'r> {
+    ctors: CtorIndex,
     trivial_structs: HashSet<TypeId>,
+    trait_rows: &'r TraitRows,
+}
+
+impl<'r> ScanTables<'r> {
+    fn build(program: &HirProgram, trait_rows: &'r TraitRows) -> Self {
+        Self {
+            ctors: CtorIndex::build(program),
+            trivial_structs: trivial_struct_types(program),
+            trait_rows,
+        }
+    }
 }
 
 impl<'a> Scan<'a> {
-    fn new(params: usize, program: &'a HirProgram, ctors: &'a CtorIndex) -> Self {
+    fn new(params: usize, program: &'a HirProgram, tables: &'a ScanTables<'a>) -> Self {
         Self {
             stored: vec![Keep::Nothing; params],
             aliases: HashMap::new(),
             grew: false,
             forwards: Vec::new(),
             program,
-            ctors,
+            ctors: &tables.ctors,
+            trait_rows: tables.trait_rows,
             payload_binders: HashSet::new(),
             self_param: None,
             local_tys: HashMap::new(),
             param_tys: Vec::new(),
-            trivial_structs: trivial_struct_types(program),
+            trivial_structs: &tables.trivial_structs,
         }
+    }
+
+    /// Start each parameter at what the build that compiled the body derived
+    /// ([`HirParameter::body_keep`](axle_hir::HirParameter::body_keep)). A
+    /// declaration with no body here has nothing else to be read from, and a
+    /// row left at `Nothing` is the claim "the callee does not keep this".
+    fn with_imported_keeps(mut self, f: &HirFunction) -> Self {
+        for (stored, param) in self.stored.iter_mut().zip(&f.params) {
+            *stored = stored.join(Keep::imported(param.body_keep));
+        }
+        self
     }
 
     /// Seed the binders whose declared type owns a payload — the arm values
@@ -245,40 +287,6 @@ impl<'a> Scan<'a> {
             .map(|local| (local.id, local.ty.clone()))
             .collect();
         self
-    }
-
-    /// Record that this body hands its parameters to `edge`'s callee at the
-    /// argument positions they reach.
-    ///
-    /// `self_offset` is 1 for a constructor reached through an allocation node
-    /// (`args` are the value arguments; parameter 0 is the receiver), so argument
-    /// `i` lands on parameter `i + 1`.
-    ///
-    /// **A site whose callee cannot be named marks its arguments retained on the
-    /// spot** (a vtable slot, a function value, a cross-module import, a missed
-    /// resolution): dropping the edge would leave the row `Nothing` and the caller
-    /// would free a block the callee parked. Only [`CallEdge::Intrinsic`] is
-    /// dropped, lowered inline. The rung is `Retained`, not `Sole`: a retention the
-    /// caller must honour, not a transfer it may act on.
-    fn note_forward(&mut self, edge: CallEdge, args: &[HirExpr], self_offset: usize) {
-        if matches!(edge, CallEdge::Intrinsic) {
-            return;
-        }
-        let callee = edge.callee();
-        for (i, a) in args.iter().enumerate() {
-            let mut carried = BTreeSet::new();
-            self.params_carried_by(a, &mut carried);
-            for p in carried {
-                match callee {
-                    Some(callee) => self.forwards.push(Forward {
-                        callee,
-                        callee_param: i + self_offset,
-                        ours: p,
-                    }),
-                    None => self.mark_stored(p, Keep::Retained),
-                }
-            }
-        }
     }
 
     /// Raise one of *this* body's parameters to `keep`.
@@ -392,7 +400,7 @@ impl HirVisit for Scan<'_> {
             // Retained here too if the callee retains it; this body alone cannot say.
             HirExprKind::Call(c) => {
                 let edge = resolve_target(self.program, self.ctors, &c.target);
-                self.note_forward(edge, &c.args, 0)
+                self.note_call(edge, &c.args)
             }
             HirExprKind::Match(m) => self.note_arm_value_transfer(m),
             // `new Class(args)` enters the constructor (parameter 0 is the receiver).
@@ -439,7 +447,10 @@ mod tests {
         HirProgram::default()
     }
     use axle_diagnostics::Span;
-    use axle_hir::{AccessBytes, ArraySize, HirNodeId, HirType, LocalId, ParamId, TypeId};
+    use axle_hir::{
+        AccessBytes, ArraySize, BodyKeep, HirNodeId, HirParameter, HirType, LocalId, ParamId,
+        TypeId,
+    };
 
     fn param(id: u32) -> HirExpr {
         HirExpr::new(
@@ -474,14 +485,41 @@ mod tests {
         assert!(outlives_the_binding(&field_target()));
     }
 
+    /// A declaration with no body starts from what its own build derived: the
+    /// stamp is the only reading there is, and a row left at `Nothing` tells
+    /// the caller to release a buffer the callee stored.
+    #[test]
+    fn test_build_seeds_a_bodiless_declaration_from_its_exported_keeps() {
+        let mut program = empty_program();
+        let stamped = |keep: BodyKeep| HirParameter {
+            body_keep: keep,
+            ..Default::default()
+        };
+        let declaration = program.push_function(HirFunction {
+            is_native: true,
+            params: vec![
+                stamped(BodyKeep::Nothing),
+                stamped(BodyKeep::Sole),
+                stamped(BodyKeep::Retained),
+            ],
+            ..Default::default()
+        });
+        let table = build(&program, &TraitRows::default());
+        assert_eq!(
+            table[declaration.0 as usize],
+            vec![Keep::Nothing, Keep::Sole, Keep::Retained]
+        );
+    }
+
     /// A field store of a parameter that carries ownership is seen, and at the
     /// rung its type proves. The contrast is the local store just below, which
     /// is the same shape reaching a slot the call ends with.
     #[test]
     fn test_scan_marks_a_parameter_written_into_a_field() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let rows = TraitRows::default();
+        let tables = ScanTables::build(&program, &rows);
+        let mut scan = Scan::new(2, &program, &tables);
         let buffer = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -502,8 +540,9 @@ mod tests {
     #[test]
     fn test_scan_reads_a_field_store_of_a_scalar_as_the_bottom_rung() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let rows = TraitRows::default();
+        let tables = ScanTables::build(&program, &rows);
+        let mut scan = Scan::new(2, &program, &tables);
         scan.note(&field_target(), &param(1));
         assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
     }
@@ -511,8 +550,9 @@ mod tests {
     #[test]
     fn test_scan_leaves_a_parameter_written_into_a_local_unmarked() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let rows = TraitRows::default();
+        let tables = ScanTables::build(&program, &rows);
+        let mut scan = Scan::new(2, &program, &tables);
         scan.note(&HirLValue::Local(LocalId::new(0)), &param(1));
         assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
     }
@@ -520,8 +560,9 @@ mod tests {
     #[test]
     fn test_scan_ignores_a_store_whose_value_is_not_a_parameter() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(1, &program, &ctors);
+        let rows = TraitRows::default();
+        let tables = ScanTables::build(&program, &rows);
+        let mut scan = Scan::new(1, &program, &tables);
         let local = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -538,7 +579,8 @@ mod tests {
     #[test]
     fn test_scan_reads_the_rung_off_the_stored_value_type() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
+        let rows = TraitRows::default();
+        let tables = ScanTables::build(&program, &rows);
 
         let buffer = HirExpr::new(
             HirNodeId::new(0),
@@ -556,11 +598,11 @@ mod tests {
             HirExprKind::Param(ParamId::new(1)),
         );
 
-        let mut takes = Scan::new(2, &program, &ctors);
+        let mut takes = Scan::new(2, &program, &tables);
         takes.note(&field_target(), &buffer);
         assert_eq!(takes.stored, vec![Keep::Nothing, Keep::Sole]);
 
-        let mut co_owns = Scan::new(2, &program, &ctors);
+        let mut co_owns = Scan::new(2, &program, &tables);
         co_owns.note(&field_target(), &shared);
         assert_eq!(co_owns.stored, vec![Keep::Nothing, Keep::Retained]);
     }
@@ -571,8 +613,9 @@ mod tests {
     #[test]
     fn test_scan_keeps_the_stronger_rung_when_a_parameter_is_parked_twice() {
         let program = empty_program();
-        let ctors = CtorIndex::build(&program);
-        let mut scan = Scan::new(2, &program, &ctors);
+        let rows = TraitRows::default();
+        let tables = ScanTables::build(&program, &rows);
+        let mut scan = Scan::new(2, &program, &tables);
 
         let shared = HirExpr::new(
             HirNodeId::new(0),
@@ -1016,7 +1059,7 @@ fn forward(h : Holder) : Future<i64> { return start(h); }
 
     /// The rung of each parameter of the function named `name`.
     fn stored_keeps(program: &HirProgram, name: &str) -> Vec<Keep> {
-        let table = build(program);
+        let table = build(program, &TraitRows::of(program));
         let idx = program
             .functions
             .iter()
@@ -1025,25 +1068,147 @@ fn forward(h : Holder) : Future<i64> { return start(h); }
         table[idx].clone()
     }
 
-    /// The direction the module exists to protect, at the axis most easily
-    /// discarded: a callee the resolver cannot name.
-    ///
-    /// `mid` hands `xs` to a trait slot. No reading of that slot says which
-    /// body runs, so no reading of it can say the body does not keep the value
-    /// — and `false` is exactly that claim. `main` would then release a buffer
-    /// the callee parked in a field, which its teardown frees too.
+    /// A trait slot is the join of its implementers. `Box::take` parks `xs` in a
+    /// field, so `mid` retains what it hands the slot: `main` would otherwise
+    /// release a buffer the receiver's teardown frees too.
     #[test]
-    fn test_build_a_trait_slot_callee_retains_the_argument() {
+    fn test_build_a_trait_slot_retains_what_an_implementer_parks() {
         let program = analyze_code(
-            "trait Sink {\n    fn take(mut self, xs : i64[]);\n}\nclass Box : Sink {\n    data : i64[];\n    constructor() {\n        self.data = new i64[1];\n    }\n    fn take(mut self, xs : i64[]) {\n        self.data = xs;\n    }\n}\nfn mid(s : Sink, xs : i64[]) {\n    s.take(xs);\n}\nfn main() : i32 {\n    let mut a : i64[] = new i64[4];\n    let mut b : Box = new Box();\n    mid(b, a);\n    return 0;\n}\n",
+            "trait Sink {
+    fn take(mut self, xs : i64[]);
+}
+class Box : Sink {
+    data : i64[];
+    constructor() {
+        self.data = new i64[1];
+    }
+    fn take(mut self, xs : i64[]) {
+        self.data = xs;
+    }
+}
+fn mid(s : Sink, xs : i64[]) {
+    s.take(xs);
+}
+fn main() : i32 {
+    let mut a : i64[] = new i64[4];
+    let mut b : Box = new Box();
+    mid(b, a);
+    return 0;
+}
+",
         )
         .expect("the guard program analyses");
-        let row = stored_params(&program, "mid");
         assert_eq!(
-            row.get(1),
-            Some(&true),
-            "an argument handed to an unnameable callee is retained where it stands"
+            stored_params(&program, "mid"),
+            vec![false, true],
+            "the receiver is only read, the buffer is parked by the one implementer"
         );
+    }
+
+    /// The other half: when every implementer only reads, the slot keeps
+    /// nothing, so a caller of `measure` still owns the object it lent.
+    #[test]
+    fn test_build_a_trait_slot_every_implementer_reads_retains_nothing() {
+        let program = analyze_code(
+            "trait Shape {
+    fn area(self) : i64;
+}
+class Circle : Shape {
+    r : i64;
+    constructor(r : i64) {
+        self.r = r;
+    }
+    pub fn area(self) : i64 {
+        return self.r * self.r;
+    }
+}
+class Square : Shape {
+    side : i64;
+    constructor(side : i64) {
+        self.side = side;
+    }
+    pub fn area(self) : i64 {
+        return self.side * self.side;
+    }
+}
+fn measure(s : Shape) : i64 {
+    return s.area();
+}
+fn main() : i32 {
+    let c : Circle = new Circle(3);
+    let q : Square = new Square(2);
+    return (measure(c) + measure(q)) as i32;
+}
+",
+        )
+        .expect("the guard program analyses");
+        assert_eq!(stored_params(&program, "measure"), vec![false]);
+    }
+
+    /// A receiver is an argument like another: an implementer that stores
+    /// `self` in a longer-lived object keeps it, and the slot says so even
+    /// when a second implementer only reads.
+    #[test]
+    fn test_build_a_trait_slot_retains_a_receiver_one_implementer_parks() {
+        let program = analyze_code(
+            "trait Shape {
+    fn area(self, reg : Registry) : i64;
+}
+class Registry {
+    pub last : Circle | null;
+    constructor() {
+        self.last = null;
+    }
+}
+class Circle : Shape {
+    pub r : i64;
+    constructor(r : i64) {
+        self.r = r;
+    }
+    pub fn area(self, reg : Registry) : i64 {
+        reg.last = self;
+        return self.r;
+    }
+}
+class Dot : Shape {
+    constructor() {}
+    pub fn area(self, reg : Registry) : i64 {
+        return 0;
+    }
+}
+fn measure(s : Shape, reg : Registry) : i64 {
+    return s.area(reg);
+}
+fn main() : i32 {
+    let reg : Registry = new Registry();
+    let c : Circle = new Circle(3);
+    return measure(c, reg) as i32;
+}
+",
+        )
+        .expect("the guard program analyses");
+        assert_eq!(
+            stored_params(&program, "measure"),
+            vec![true, false],
+            "the receiver outlives the call through `Circle::area`"
+        );
+    }
+
+    /// A slot whose implementer set is empty is not a proof over zero bodies:
+    /// the argument is retained where it stands.
+    #[test]
+    fn test_build_a_trait_slot_nobody_implements_retains_the_argument() {
+        let program = analyze_code(
+            "trait Sink {
+    fn take(mut self, xs : i64[]);
+}
+fn mid(s : Sink, xs : i64[]) {
+    s.take(xs);
+}
+",
+        )
+        .expect("the guard program analyses");
+        assert_eq!(stored_params(&program, "mid"), vec![true, true]);
     }
 
     /// A struct value lives in the callee's frame. `Line { src: line }` copies

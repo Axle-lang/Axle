@@ -56,7 +56,7 @@ fn spawn_and_join(value: i64) -> (i64, i64) {
     );
     // SAFETY: `echo_value_of_arg` only reads the number back out of the
     // pointer, so any non-zero value is a valid argument for it.
-    let handle = unsafe { axle_thread_spawn(echo_value_of_arg, value as *mut u8) };
+    let handle = unsafe { axle_thread_spawn(echo_value_of_arg, value as *mut u8, None) };
     assert_ne!(
         handle, 0,
         "the platform refused the spawn for value {value}"

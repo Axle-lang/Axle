@@ -73,7 +73,7 @@ spread's single-spread `ArrayConcat` (`[ ...operand ]`) so a literal, a `Static`
 array, or an existing `Dynamic` variable are all handled uniformly.
 `elem_result` is `T`, set by sema so codegen's eventual narrow doesn't
 have to re-derive it (CONV-001). The element's release is a second stamp,
-`HirJoinCreate::elem_drop`, written by `hir_analyses::join_release` once no
+`HirJoinCreate::elem_drop`, written by `hir_analyses::memory::join_release` once no
 later pass can substitute a type into `elem_result` — the mint leaves it `None`,
 and the analysis overwrites it unconditionally, so a node reloaded from a
 serialised program cannot keep a stale release.
@@ -335,10 +335,10 @@ followed by an expression.
 
 `Async::all` carries **no declared signature** in `concurrent.axle` (unlike
 `Async::sleep`, a genuine `extern "C" fn`). It is recognised directly in
-`hir_builder::expr::dispatch::calls::static_call::static_identifier_call`
+`hir_builder::expr::dispatch::calls::method::static_call::static_identifier_call`
 (the same "`name == "Shared"` / `"Weak"`" special-case style `share`
 uses), which calls
-`hir_builder::expr::dispatch::calls::async_call::build_join_create` — the
+`hir_builder::expr::dispatch::calls::intrinsics::async_call::build_join_create` — the
 single helper both `Async::all(x)` and `await all x` fund through. Because
 `Async` already resolves as a real class (for `sleep`), `is_static_receiver`
 already accepts the `Async::` scoped-call form; the `async_call` dispatch
@@ -369,7 +369,7 @@ teardown, alongside the collector box's release.
 | Lexer | `axle_lexer` | none — `all` is a contextual keyword, no new token |
 | Parser | `axle_parser` | `parse_await_expr` recognises contextual `all` → `ExpressionKind::AwaitAll` |
 | AST | `axle_ast` | new `ExpressionKind::AwaitAll(Box<Expression>)` (+ visitor, + `axle_fmt`) |
-| AST→HIR | `axle_sema` | `hir_builder::expr::dispatch::concurrency::await_all_expr` (the sugar) and `calls::async_call::build_join_create` (both surfaces) build `HirExprKind::JoinCreate` wrapped in an ordinary `Await` |
+| AST→HIR | `axle_sema` | `hir_builder::expr::dispatch::concurrency::await_all_expr` (the sugar) and `calls::intrinsics::async_call::build_join_create` (both surfaces) build `HirExprKind::JoinCreate` wrapped in an ordinary `Await` |
 | Check | `hir_checks::async_check` | `JoinCreate` joins the no-gate arm (a mint, not a suspension); the wrapping `Await` is gated exactly like any other await (E0721/E0722); E0729 portability reused via `HirType::is_handle_portable` |
 | Sema fix-up | `hir_builder::expr::mem::collections::is_scalar_elem` | `Future<_>` classified as a scalar (buffer-scalar) element, so a spread/concat of `Future<T>` handles needs no `Shared`-style refcount handling |
 | Codegen | `axle_codegen::hir_codegen::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, handle_is_done, await_timeout}` handle a joined `Future<T[]>` unmodified |

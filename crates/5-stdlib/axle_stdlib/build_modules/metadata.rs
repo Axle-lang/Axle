@@ -18,6 +18,7 @@ use axle_hir::stdlib_metadata::{
     InternalRole, StdlibMetadata,
 };
 use axle_hir::{naming, visitor, ArraySize, HirFunctionKind, HirLValue, HirTypeDef, HirVisit};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::abstract_instances::abstract_instances_of;
 use super::generic_body_refs::collect_generic_body_refs;
@@ -65,6 +66,9 @@ pub(crate) fn build_stdlib_metadata(
         // bound to exports by name below.
         let module_docs = docs_by_module.get(path);
         let is_own_fn = |hir_name: &str| is_own_function(own, hir_name);
+        // What each body does with its parameters: the only build that sees
+        // the bodies, so the only one that can say.
+        let ownership = OwnershipFacts::build(hir);
         let is_own_class = |name: &str| -> bool { own.classes.contains(name) };
         let is_own_trait = |name: &str| -> bool { own.traits.contains(name) };
         // Every method of a **generic** class: its full lowered body travels
@@ -124,6 +128,7 @@ pub(crate) fn build_stdlib_metadata(
                     generic_body_refs,
                     returns_borrowed_field: returns_receiver_field(f),
                     returns_fresh_alloc: *f.returns_fresh_alloc,
+                    kept_params: ownership.exported_keeps(f),
                     wait: agreed_wait(frames, f, own, path),
                 }
             })
@@ -139,7 +144,7 @@ pub(crate) fn build_stdlib_metadata(
                 HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. }
                     if is_own_class(name) =>
                 {
-                    class_export(hir, def, module_docs, throws_by_fn)
+                    class_export(hir, &ownership, def, module_docs, throws_by_fn)
                 }
                 HirTypeDef::Class { .. }
                 | HirTypeDef::Exception { .. }
@@ -331,6 +336,7 @@ pub(crate) fn build_stdlib_metadata(
 /// Metadata export for one own stdlib class.
 fn class_export(
     hir: &axle_hir::HirProgram,
+    ownership: &OwnershipFacts,
     def: &axle_hir::HirTypeDef,
     module_docs: Option<&doc_index::ModuleDocs>,
     throws_by_fn: &ModuleThrows,
@@ -372,7 +378,7 @@ fn class_export(
         .iter()
         .map(|m| module_docs.and_then(|d| d.for_method(name, m)))
         .collect();
-    let ctor = class_ctor(hir, methods, throws_by_fn);
+    let ctor = class_ctor(hir, ownership, methods, throws_by_fn);
     Some(HirClassExport {
         name: name.clone(),
         fields: export_fields(hir, fields),
@@ -385,6 +391,7 @@ fn class_export(
         ctor_params: ctor.params,
         ctor_param_names: ctor.param_names,
         ctor_throws: ctor.throws,
+        ctor_kept_params: ctor.kept_params,
         ctor_doc: module_docs.and_then(|d| d.for_ctor(name)),
         generic_params: type_params.clone(),
         method_docs,
@@ -392,6 +399,7 @@ fn class_export(
         abstract_instances: generic_abstract_instances(hir, fields, methods, type_params),
         doc: module_docs.and_then(|d| d.for_type(name)),
         is_exception,
+        has_destructor: declares_destructor(hir, methods, type_params),
     })
 }
 
@@ -410,14 +418,35 @@ fn export_fields(hir: &axle_hir::HirProgram, fields: &[axle_hir::HirField]) -> V
         .collect()
 }
 
-/// Unqualified method names (the HIR mangles them `Class.method`). The ctor is
-/// excluded: user sema rebuilds it from the factory signature, and a `__ctor`
-/// entry here would trigger a spurious `<Class>.__ctor` lookup (E0015).
+/// Whether a non-generic class declares its own `drop()`: the user side then
+/// binds the destructor compiled into `stdlib.bc` instead of synthesising one
+/// from the exported fields, which cannot know what the body releases.
+///
+/// A generic class carries its bodies whole and is instantiated locally, so its
+/// destructor travels with them.
+fn declares_destructor(
+    hir: &axle_hir::HirProgram,
+    methods: &[axle_hir::FunctionId],
+    type_params: &[String],
+) -> bool {
+    type_params.is_empty()
+        && methods
+            .iter()
+            .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+            .any(|f| matches!(f.kind, HirFunctionKind::Destructor { .. }))
+}
+
+/// Unqualified method names (the HIR mangles them `Class.method`). The ctor and
+/// the dtor are excluded: user sema rebuilds the ctor from the factory
+/// signature and binds the dtor from [`HirClassExport::has_destructor`], and an
+/// entry for either here would trigger a spurious `<Class>.__ctor` lookup
+/// (E0015).
 fn class_method_names(hir: &axle_hir::HirProgram, methods: &[axle_hir::FunctionId]) -> Vec<String> {
     methods
         .iter()
         .filter_map(|&mid| hir.functions.get(mid.0 as usize))
         .filter(|f| !f.name.ends_with(naming::CTOR_SUFFIX))
+        .filter(|f| !f.name.ends_with(naming::DTOR_SUFFIX))
         .filter(|f| f.name != naming::CTOR_NAME)
         .map(|f| {
             f.name
@@ -441,6 +470,8 @@ struct CtorExport {
     param_names: Vec<String>,
     /// Exception class names declared after the `!`.
     throws: Vec<String>,
+    /// What the body does with each parameter, index-aligned with `params`.
+    kept_params: Vec<axle_hir::BodyKeep>,
 }
 
 /// Read the explicit constructor of a class out of its lowered methods.
@@ -456,6 +487,7 @@ struct CtorExport {
 /// gives this function, so the two cannot spell the key differently.
 fn class_ctor(
     hir: &axle_hir::HirProgram,
+    ownership: &OwnershipFacts,
     methods: &[axle_hir::FunctionId],
     throws_by_fn: &ModuleThrows,
 ) -> CtorExport {
@@ -466,14 +498,25 @@ fn class_ctor(
     else {
         return CtorExport::default();
     };
+    let is_user_param =
+        |(i, p): &(usize, &axle_hir::HirParameter)| *i != 0 || p.name != naming::SELF_PARAM_NAME;
     let user_params: Vec<&axle_hir::HirParameter> = ctor
         .params
         .iter()
         .enumerate()
-        .filter(|(i, p)| *i != 0 || p.name != naming::SELF_PARAM_NAME)
+        .filter(is_user_param)
         .map(|(_, p)| p)
         .collect();
+    let kept_params = ctor
+        .params
+        .iter()
+        .enumerate()
+        .zip(ownership.exported_keeps(ctor))
+        .filter(|(slot, _)| is_user_param(slot))
+        .map(|(_, keep)| keep)
+        .collect();
     CtorExport {
+        kept_params,
         params: user_params
             .iter()
             .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))

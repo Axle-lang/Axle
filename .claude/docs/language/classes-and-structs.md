@@ -150,6 +150,13 @@ p.shift(10);                            // `mut self` — the write is visible o
   place (a local, a field, an element); a temporary is lent a copy
   (`tests/samples/compile_pass/structs/mut_param_writes_through_to_the_caller_local.axle`,
   [`../memory/ownership/aggregates.md`](../memory/ownership/aggregates.md)).
+- **`self` as a value.** Inside a struct method `self` is the address of the
+  receiver's storage, which is what lets a `mut self` method write through to
+  the caller. Where the struct itself is expected — an argument
+  (`self.dot(self)`), an annotated `let`, a `return`, a field of a literal —
+  the receiver is read through that address and copied, like any other struct
+  value (`hir_builder::expr::coerce::struct_value`;
+  `tests/samples/compile_pass/structs/self_passed_to_own_method.axle`).
 - **Field writes** through a local persist (`p.x = 7;`) and may reach into
   nested struct fields (`outer.inner.x = 1;` —
   `nested_field_write.axle`). The write mutates that local's copy only.
@@ -276,19 +283,20 @@ independence, nested field writes, whole-field replacement) plus
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| `new C(n)` where two constructors accept `n` | several candidates fit | E0774 |
-| `new C(…)` with no candidate of that arity | wrong argument count | E0006 |
-| `Temp.boiling()` for a `static fn` | static member reached with `.` | E0027 |
-| `S { a: 1 }` omitting a field | brace literal is the whole value | E0743 |
-| `S { a: 1, a: 2 }` | one slot written twice | E0744 |
-| `..base` of another struct type | spread reads by slot | E0747 |
-| `a : i32 = g;` as a struct default | default is not a constant | E0760 |
-| `x as Sub` with no covering `is` | unproven downcast | E0001 |
-| `obj.method()` the struct does not declare | method not found | E0015 |
-| write through a read-only `self` | receiver is read-only | E0283 |
-| write to a `readonly` field outside the constructor | readonly write | E0004 |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/compile_fail/`) |
+|---|---|---|---|
+| `new C(n)` where two constructors accept `n` | several candidates fit | E0774 | `classes/ambiguous_constructor_call.axle` |
+| `new C(…)` with no candidate of that arity | wrong argument count | E0006 | `constructor_wrong_arity.axle` |
+| `Temp.boiling()` for a `static fn` | static member reached with `.` | E0027 | `static_access_via_dot.axle` |
+| `S { a: 1 }` omitting a field | brace literal is the whole value | E0743 | `structs/partial_literal.axle` |
+| `S { a: 1, a: 2 }` | one slot written twice | E0744 | `structs/duplicate_literal_field.axle` |
+| `..base` of another struct type | spread reads by slot | E0747 | `structs/struct_spread_wrong_type.axle` |
+| `a : i32 = g;` as a struct default | default is not a constant | E0760 | `structs/field_default_reads_a_name.axle` |
+| derived constructor with no `super(…)` and no zero-argument base constructor | the inherited half is never written | E0777 | `classes/derived_constructor_without_a_super_call.axle` |
+| `x as Sub` with no covering `is` | unproven downcast | E0001 | `cast_downcast_unproven.axle` |
+| `obj.method()` the struct does not declare | method not found | E0015 | `structs/struct_unknown_method.axle` |
+| write through a read-only `self` | receiver is read-only | E0283 | `oop/self_readonly_write.axle` |
+| write to a `readonly` field outside the constructor | readonly write | E0004 | `classes/readonly_write_outside_ctor.axle` |
 
 ## See also
 
@@ -302,4 +310,4 @@ independence, nested field writes, whole-field replacement) plus
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `narrowing/type_scope.rs`, after a purity proof on the read |
+| `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `crates/2-sema/axle_sema/src/hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |

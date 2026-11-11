@@ -134,22 +134,15 @@ fn atomicity_for(
     escape_causes: &HashMap<TypeId, String>,
     site: Site,
 ) -> RefcountAtomicity {
-    let (atomicity, outcome) = match class_id {
-        Some(id) if thread_local.contains(&id) => (
-            RefcountAtomicity::Plain,
-            Outcome::Applied(Reason::ProvenThreadConfined),
-        ),
-        // Two refusals share this default. A class that does reach a `spawn` is
-        // answered by the program; a class the pass could not resolve is answered by
-        // the compiler — telling a reader the first when it is the second misleads.
-        Some(_) => (
-            RefcountAtomicity::Atomic,
-            Outcome::Declined(Blocker::EscapesFrame),
-        ),
-        None => (
-            RefcountAtomicity::Atomic,
-            Outcome::Declined(Blocker::OpenWorld),
-        ),
+    let atomicity = RefcountAtomicity::of_class(class_id, thread_local);
+    let outcome = match class_id {
+        Some(id) if thread_local.contains(&id) => Outcome::Applied(Reason::ProvenThreadConfined),
+        // Two refusals share the atomic default. A class that does reach a
+        // `spawn` is answered by the program; a class the pass could not
+        // resolve is answered by the compiler — telling a reader the first when
+        // it is the second misleads.
+        Some(_) => Outcome::Declined(Blocker::EscapesFrame),
+        None => Outcome::Declined(Blocker::OpenWorld),
     };
     record(|| Decision {
         pass: "thread_locality",

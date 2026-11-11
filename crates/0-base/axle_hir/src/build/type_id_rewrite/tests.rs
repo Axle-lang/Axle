@@ -497,6 +497,7 @@ fn test_rewrite_retargets_throw_class_when_some() {
             value: dummy_expr(HirType::User(tid(3))),
             thrown_class: Some(tid(3)),
             value_owned: false,
+            withheld: Vec::new(),
         }),
         Span::dummy(),
     );
@@ -517,6 +518,7 @@ fn test_rewrite_leaves_throw_none_class_untouched() {
             value: dummy_expr(HirType::I32),
             thrown_class: None,
             value_owned: false,
+            withheld: Vec::new(),
         }),
         Span::dummy(),
     );

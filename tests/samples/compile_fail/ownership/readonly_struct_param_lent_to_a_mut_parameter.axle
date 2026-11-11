@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0283
+// A struct parameter without `mut` is a read-only copy. Handing it to a callee
+// that declares the parameter `mut` would let the callee write that copy, and
+// the caller of `relay` would never see the write.
+struct P { x : i32; }
+
+fn set(mut p : P) : void { p.x = 99; }
+
+fn relay(p : P) : void { set(p); }
+
+fn main() : i32 {
+    let mut a = P { x : 1 };
+    relay(a);
+    return a.x;
+}

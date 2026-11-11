@@ -4,7 +4,7 @@
 # Linux (native): `axle`, `axle-lsp`, `libaxle_stdlib.a`, `libaxle_runtime.a`,
 #                 `libaxle_tls.a`
 # Windows (cross via cargo-xwin):
-#                 `axle.exe`, `axle-lsp.exe`,
+#                 `axle.exe`, `axle-lsp.exe`, `axle-toolchain.exe`,
 #                 `axle_stdlib.lib`, `axle_runtime.lib`, `axle_tls.lib`
 #
 # Tag-only — the test stage already gates non-release pushes. Building
@@ -140,6 +140,9 @@ build:windows-x64-cross:
     - mkdir -p artifacts/windows-x64
     - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-lsp/axle-lsp.exe  artifacts/windows-x64/
+    # Beside `axle.exe`: `axle toolchain install` runs it to fetch the
+    # Windows SDK libraries a machine without Visual Studio lacks.
+    - cp target/x86_64-pc-windows-msvc/release/axle-toolchain.exe artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-libs/axle_stdlib.lib   artifacts/windows-x64/
     - cp target/x86_64-pc-windows-msvc/release-libs/axle_runtime.lib  artifacts/windows-x64/
     # See the Linux job: the whole archive set, or nothing links.

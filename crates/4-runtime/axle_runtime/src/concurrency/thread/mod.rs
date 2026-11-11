@@ -9,8 +9,8 @@
 //! The `extern "C"` symbols the codegen talks to, and the stdlib's one entry:
 //!
 //! ```text
-//!   axle_thread_spawn(fn_ptr, arg_ptr)               -> i64 handle   Thread::run
-//!   axle_thread_create(fn_ptr, arg_ptr)              -> i64 handle   Thread::create
+//!   axle_thread_spawn(fn_ptr, arg_ptr, reclaim_ptr)  -> i64 handle   Thread::run
+//!   axle_thread_create(fn_ptr, arg_ptr, reclaim_ptr) -> i64 handle   Thread::create
 //!   axle_task_is_alive(handle)                       -> bool
 //!   axle_spawn_args_alloc(size) / axle_spawn_args_free(ptr, size)
 //!

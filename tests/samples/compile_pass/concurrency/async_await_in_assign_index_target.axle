@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // An `await` in the index of an assignment target is an eager position the
 // hoister does not descend: the await reaches the machine inline, and the store
 // lands at the index the future resolved to. This pins that lowering so the

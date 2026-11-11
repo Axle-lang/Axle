@@ -31,6 +31,22 @@ cold_functions, abi::never_returns
                                                                                   (runs after default<O...>)
 ```
 
+## Fact table
+
+Each row names the fact that licenses the attribute, the sema or codegen pass
+that concluded it, and the codegen reader that transcribes it. The table below
+the diagram and the attribute table give the conditions in full.
+
+| Attribute | Emitted on | Licensing fact | Stamped by | Read by |
+|---|---|---|---|---|
+| `alwaysinline` / `inlinehint` / `noinline` | a function declaration or definition | `HirFunction::inline_hint` and `inline_request`, against the opt level | `hir_analyses::dispatch::inline_decision` | `attrs/inline_hint.rs::earned`, via `with_inline_hint` |
+| `cold` | a non-entry function | `HirProgram::cold_functions` (`@heat(cold)`, or every path throws) | `hir_analyses::effects::cold_fn` | `with_cold` in `functions/declare.rs` |
+| `nounwind` | every function | the polling exception model: no unwinding edge exists | codegen policy, no sema input | `with_unwind` |
+| `mustprogress` | a function that writes memory | `termination.must_progress` and `purity.memory_effect` | `hir_analyses::effects::termination` | the termination step of `functions/declare.rs` |
+| `memory(...)` | a function declaration | `purity.memory_effect` | `hir_analyses::effects::purity` | `optimization/attrs/memory_effect.rs`, via `with_purity` |
+| `nofree` / `nosync` | a function declaration | `purity.no_free` / `purity.no_sync` | `hir_analyses::effects::purity` | `with_purity` |
+| `"probe-stack"` / `uwtable` | every defined body of the finished module | the effective target and the back-end's walkable-stack policy | none: target and back-end facts | `post_link::stamp_stack_probes`, `post_link::stamp_unwind_tables` |
+
 ## Attached attributes
 
 | Attribute | When | Source |
@@ -38,7 +54,7 @@ cold_functions, abi::never_returns
 | `alwaysinline` | `inline_hint == Always` **and** (`-O0`, or the body is declared `@inline(always)`) | `hir_analyses::dispatch::inline_decision` — a body within `INLINE_ALWAYS_STMT_THRESHOLD`, or any body declared `@inline(always)`; refused on a call cycle or an arena body. `-O0` runs no pass, so the forced attribute there is inert. From `-O1` a size-derived `Always` is only an `inlinehint`, because the cost model runs and must keep its say |
 | `inlinehint` | `inline_hint == Hint`, or a size-derived `Always` at `-O1` and up | `hir_analyses::dispatch::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or a small body the `Always` gates refused |
 | `noinline` | `inline_hint == Never` | `hir_analyses::dispatch::inline_decision` — a body `branch_outline` split out of its caller, or one declared `@heat(cold)` or `@inline(never)` (`kept_out_of_line`) |
-| `cold` | function always throws (+ transitive callers), never the entry point | `hir_analyses::effects::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` in `with_cold` |
+| `cold` | a function declared `@heat(cold)`, or one whose every path leaves by `throw` (a syntactic test with no transitive closure); never the entry point | `hir_analyses::effects::cold_fn` (`HirProgram::cold_functions`), gated by `is_program_entry` in `with_cold` |
 | `noreturn` | a runtime helper on `abi::never_returns`, or LLVM's inference on a body whose every path leaves without returning (value-returning included) | `axle_common::abi::runtime_fn::never_returns`; never stripped — a fact about the body |
 | `nounwind` | every function | the polling exception model: a throw returns, and a native `extern "C"` aborts on panic — no function unwinds |
 | `willreturn` | never stamped — LLVM infers it | a trap ends a path without returning, which `willreturn` makes undefined (see below) |

@@ -14,6 +14,8 @@ pub const LL_THREAD_SPAWN_CALL: &str = "thread.spawn";
 /// The `axle_thread_create` call site — a `Thread::create` launch, prepared
 /// and left for `run()` to start.
 pub const LL_THREAD_CREATE_CALL: &str = "thread.create";
+/// The call of the function that releases what a launch handed over.
+pub const LL_HANDED_RELEASE_CALL: &str = "handed.release";
 /// The `axle_await` call site — the one consuming verb of every `Future<T>`.
 pub const LL_HANDLE_AWAIT_CALL: &str = "handle.await";
 /// The `axle_task_is_alive` peek — `t.isAlive()`, the liveness question.

@@ -170,6 +170,7 @@ fn test_scan_still_bails_on_an_unmodelled_statement() {
         value: lit(1),
         thrown_class: None,
         value_owned: false,
+        withheld: Vec::new(),
     }))]);
     assert!(scan.bailed(), "an unmodelled statement keeps every guard");
 }

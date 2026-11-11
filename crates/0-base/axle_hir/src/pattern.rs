@@ -137,4 +137,82 @@ impl HirPattern {
     pub fn matches_any(&self) -> bool {
         matches!(self, HirPattern::Wildcard | HirPattern::Binding(_))
     }
+
+    /// Every local this pattern binds, at any depth, in source order.
+    ///
+    /// Each one is a projection of the scrutinee: a root binding names the
+    /// whole value, a payload binder a field of its union, a struct
+    /// sub-pattern's binding a field of the object.
+    pub fn bound_locals(&self) -> Vec<LocalId> {
+        let mut bound = Vec::new();
+        self.collect_bound_locals(&mut bound);
+        bound
+    }
+
+    fn collect_bound_locals(&self, bound: &mut Vec<LocalId>) {
+        match self {
+            HirPattern::Binding(local) => bound.push(*local),
+            HirPattern::EnumVariant { bindings, .. } => {
+                bound.extend(bindings.iter().map(|(_, local)| *local));
+            }
+            HirPattern::Struct { fields, .. } => {
+                for (_, field) in fields {
+                    field.collect_bound_locals(bound);
+                }
+            }
+            HirPattern::Or(branches) => {
+                for branch in branches {
+                    branch.collect_bound_locals(bound);
+                }
+            }
+            // Enumerated, with no wildcard arm: a pattern shape that grows a
+            // binder must be answered here before anything asks what it binds.
+            HirPattern::Wildcard
+            | HirPattern::IntLiteral(_)
+            | HirPattern::BoolLiteral(_)
+            | HirPattern::CharLiteral(_)
+            | HirPattern::StringLiteral { .. }
+            | HirPattern::NullLiteral
+            | HirPattern::IntRange { .. }
+            | HirPattern::ConstEq { .. }
+            | HirPattern::Unsupported(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENUM: TypeId = TypeId::new(1);
+    const CLASS: TypeId = TypeId::new(2);
+    const PAYLOAD: LocalId = LocalId::new(4);
+    const FIELD: LocalId = LocalId::new(5);
+    const ROOT: LocalId = LocalId::new(6);
+
+    fn variant_binding(local: LocalId) -> HirPattern {
+        HirPattern::EnumVariant {
+            enum_ty: ENUM,
+            variant_index: 0,
+            discriminant: 0,
+            bindings: vec![(0, local)],
+        }
+    }
+
+    /// Binders are found wherever the pattern nests them, and a pattern that
+    /// binds nothing answers empty.
+    #[test]
+    fn test_bound_locals_reaches_every_depth() {
+        let nested = HirPattern::Struct {
+            class_id: CLASS,
+            fields: vec![
+                (0, variant_binding(PAYLOAD)),
+                (1, HirPattern::Binding(FIELD)),
+                (2, HirPattern::Wildcard),
+            ],
+        };
+        assert_eq!(nested.bound_locals(), vec![PAYLOAD, FIELD]);
+        assert_eq!(HirPattern::Binding(ROOT).bound_locals(), vec![ROOT]);
+        assert!(HirPattern::NullLiteral.bound_locals().is_empty());
+    }
 }

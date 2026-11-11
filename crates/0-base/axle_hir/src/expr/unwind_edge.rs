@@ -38,6 +38,17 @@
 use crate::ids::CleanupSetId;
 use crate::stmt::HirStmt;
 
+/// What a raising site owes when its exception leaves one enclosing `try`
+/// unhandled: the owned locals declared before that `try` and after the one
+/// around it. That `try`'s own clauses and `finally` may read them and nothing
+/// further out can, so they are released at its rethrow tail, after its
+/// `finally`.
+#[derive(Debug, Clone, Default)]
+pub struct WithheldLevel {
+    /// The cleanups, in the order they run.
+    pub stmts: Vec<HirStmt>,
+}
+
 /// The cleanups an unwind edge replays, in the order they must run, and the
 /// identity of that set.
 ///
@@ -53,15 +64,16 @@ pub struct UnwindCleanups {
     /// replaying the same statements carry the same id, which is what lets
     /// codegen emit one unwind arm for both instead of one each.
     pub id: CleanupSetId,
-    /// The cleanups of the scopes below both the floor `stmts` stops at and the
-    /// outermost enclosing `try` — the owned locals declared before that `try`
-    /// that `stmts` does not release, so the two lists never overlap. They are
-    /// owed only if the exception goes on to leave the frame (a handler reads
-    /// them otherwise), and then after every `finally` the exception crosses, so
-    /// they ride beside `stmts` rather than in it. Empty when no `try` receives
-    /// the site (`stmts` then releases every scope). Stamped on a call site only;
-    /// empty everywhere else.
-    pub withheld: Vec<HirStmt>,
+    /// The cleanups of the scopes below the floor `stmts` stops at, one level
+    /// per enclosing `try`, innermost first — the order the exception crosses
+    /// them. A level is owed only if the exception leaves that `try` unhandled
+    /// (its handler reads those locals otherwise), and then after its `finally`,
+    /// so the levels ride beside `stmts` rather than in it; the last is owed
+    /// when the exception leaves the frame. No local is named by two lists.
+    /// Empty when the site owes nothing later: no `try` receives it (`stmts`
+    /// then releases every scope), or every level is empty. Stamped on a call
+    /// site only; empty everywhere else.
+    pub withheld: Vec<WithheldLevel>,
 }
 
 impl UnwindCleanups {
@@ -92,9 +104,9 @@ pub struct UnwindReplay<'a> {
     pub stmts: &'a [HirStmt],
     /// The set they belong to; [`CleanupSetId::UNSHAREABLE`] when unstamped.
     pub set: CleanupSetId,
-    /// The cleanups owed after the exception has crossed every `finally` and is
-    /// about to leave the frame — see [`UnwindCleanups::withheld`].
-    pub withheld: &'a [HirStmt],
+    /// The cleanups owed each time the exception leaves an enclosing `try`
+    /// unhandled — see [`UnwindCleanups::withheld`].
+    pub withheld: &'a [WithheldLevel],
 }
 
 /// A replay that runs nothing — what a carrier that was never stamped answers,
@@ -225,7 +237,7 @@ mod tests {
     use super::*;
     use crate::stmt::HirStmtKind;
 
-    fn stamp_withheld(edge: &mut UnwindEdge, withheld: Vec<HirStmt>) {
+    fn stamp_withheld(edge: &mut UnwindEdge, withheld: Vec<WithheldLevel>) {
         edge.inner.get_or_insert_with(Box::default).withheld = withheld;
         if edge.is_empty() {
             edge.inner = None;
@@ -234,6 +246,13 @@ mod tests {
 
     fn a_cleanup() -> HirStmt {
         HirStmt::new(HirStmtKind::Break, Span::dummy())
+    }
+
+    /// One `try`'s level, owing one cleanup.
+    fn a_level() -> WithheldLevel {
+        WithheldLevel {
+            stmts: vec![a_cleanup()],
+        }
     }
 
     #[test]
@@ -261,7 +280,7 @@ mod tests {
     fn test_unwind_edge_replay_returns_a_stamped_withheld_list() {
         let mut e = UnwindEdge::default();
         e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
-        stamp_withheld(&mut e, vec![a_cleanup(), a_cleanup()]);
+        stamp_withheld(&mut e, vec![a_level(), a_level()]);
         let replay = e.replay();
         assert_eq!(replay.stmts.len(), 1);
         assert_eq!(replay.withheld.len(), 2);
@@ -275,7 +294,7 @@ mod tests {
     #[test]
     fn test_unwind_edge_a_restamp_keeps_the_other_list() {
         let mut e = UnwindEdge::default();
-        stamp_withheld(&mut e, vec![a_cleanup()]);
+        stamp_withheld(&mut e, vec![a_level()]);
         e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
         assert_eq!(e.replay().withheld.len(), 1);
 

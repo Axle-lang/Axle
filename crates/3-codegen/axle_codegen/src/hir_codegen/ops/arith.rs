@@ -2,18 +2,18 @@
 //! vector), the shared `build_int_op` / `build_float_op` opcode tables, the
 //! per-block integer CSE cache, and `FpMode` fast-math stamping.
 //!
-//! The div/mod UB guards and the reading of sema's per-node division facts live
-//! in [`super::div_guard`].
+//! The integer div/mod UB guards and the reading of sema's per-node division
+//! facts live in [`super::div_guard`]; float division has no guard.
 
 use axle_hir::{ArithExactness, ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Float, FloatOperand, FnBuilder, Int, IntOperand, Value};
+use axle_codegen_kernel::ir::{Float, FloatOperand, FnBuilder, Int, IntOperand, Value, Vector};
 use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags};
 
 use super::const_div;
-use super::div_guard::{self, DivGuardClauses, DivPlan};
+use super::div_guard::{self, DivPlan};
 use super::magic_div::{self, IntArithNode};
 use super::vector_div_guard::emit_vector_div_guard;
 use crate::error::CodegenError;
@@ -64,7 +64,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
             lhs: lf,
             rhs: rf,
         };
-        Ok(arith_float_planned(cg, operands, div_guard::float_clauses(b))?.into())
+        Ok(arith_float(cg, operands)?.into())
     } else {
         let li = downcast::expect_int(l, "non-float arithmetic coerces the LHS to an int")?;
         let ri = downcast::expect_int(r, "non-float arithmetic coerces the RHS to an int")?;
@@ -169,8 +169,7 @@ fn label_of(op: FlaggedOp) -> &'static str {
 /// Emits the float instruction for a scalar `Float` or a `<N x f>` `Vector`
 /// operand. The op→builder table lives here alone, so the scalar and vector
 /// float paths cannot drift to a different opcode or label for one `ArithOp`.
-/// Bare opcode only: the divisor-zero guard and the `FpMode` stamp are the
-/// caller's.
+/// Bare opcode only: the `FpMode` stamp is the caller's.
 fn build_float_op<'ctx, T: FloatOperand<'ctx>>(
     fb: FnBuilder<'ctx, '_>,
     operands: ArithOperands<T>,
@@ -231,20 +230,38 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
         lhs: lv,
         rhs: rv,
     };
-    // The scalar guards' UB shapes lane-wise: a zero divisor (poison for
-    // `sdiv`/`udiv`, `±Inf` for `fdiv`) and, for signed lanes, `INT_MIN / -1`.
-    if matches!(operands.op, ArithOp::Div | ArithOp::Mod) {
+    let is_float = lv.repr().element().as_float().is_some();
+    if is_float {
+        return arith_float_lanes(cg, lanes);
+    }
+    arith_int_lanes(cg, lanes, signedness)
+}
+
+/// Float lanes follow IEEE-754: a zero divisor is `±Inf` / `NaN`, not a trap, so
+/// no guard is emitted.
+fn arith_float_lanes<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    lanes: ArithOperands<Vector<'ctx>>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let out = build_float_op(cg.ir(), lanes)?;
+    if let Some(inst) = out.instruction() {
+        fast_math::apply_to_instruction(inst, cg.current_fp_mode());
+    }
+    Ok(out.into())
+}
+
+/// Integer lanes get the scalar guards' UB shapes lane-wise: a zero divisor
+/// (poison for `sdiv`/`udiv`) and, for signed lanes, `INT_MIN / -1`.
+fn arith_int_lanes<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    lanes: ArithOperands<Vector<'ctx>>,
+    signedness: ScalarSignedness,
+) -> Result<Value<'ctx>, CodegenError> {
+    let divides = matches!(lanes.op, ArithOp::Div | ArithOp::Mod);
+    if divides {
         emit_vector_div_guard(cg, lanes, signedness)?;
     }
-    if lv.repr().element().as_float().is_some() {
-        let out = build_float_op(cg.ir(), lanes)?;
-        if let Some(inst) = out.instruction() {
-            fast_math::apply_to_instruction(inst, cg.current_fp_mode());
-        }
-        Ok(out.into())
-    } else {
-        Ok(build_int_op(cg.ir(), lanes, signedness)?.into())
-    }
+    Ok(build_int_op(cg.ir(), lanes, signedness)?.into())
 }
 
 /// The value emitted earlier in this block for the same `(op, lhs, rhs)` triple,
@@ -301,35 +318,13 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     build_int_op(cg.ir(), operands, plan.signedness)
 }
 
-/// Lowers a float arithmetic op with the shared divisor-zero guard, used by the
-/// stand-alone path and the compound `x /= y` path (`assign::apply_arith_op`) so
-/// both abort on a runtime `f / 0.0` instead of producing `±Inf` / `NaN`. A
-/// literal-zero divisor is already rejected by sema (E0019), so the guard only
-/// fires for a non-literal divisor that turns out to be zero.
-///
-/// The compound path has no node to carry sema's plan and always keeps the
-/// guard; [`arith_float_planned`] reads one.
+/// Lowers a float arithmetic op, used by the stand-alone path and the compound
+/// `x /= y` path (`assign::apply_arith_op`). Float `/` and `%` follow IEEE-754:
+/// a zero divisor yields `±Inf` or `NaN`, so there is no guard to emit.
 pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operands: ArithOperands<Float<'ctx>>,
 ) -> Result<Float<'ctx>, CodegenError> {
-    arith_float_planned(cg, operands, DivGuardClauses::Full)
-}
-
-/// [`arith_float`] under the guard decision of the node's stamped plan
-/// ([`div_guard::float_clauses`]); `Elided` drops the divisor-zero compare when
-/// sema proved the divisor is not `±0.0`.
-fn arith_float_planned<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    operands: ArithOperands<Float<'ctx>>,
-    clauses: DivGuardClauses,
-) -> Result<Float<'ctx>, CodegenError> {
-    if matches!(operands.op, ArithOp::Div | ArithOp::Mod)
-        && clauses.is_emitted()
-        && !div_guard::is_const_nonzero_float(operands.rhs)
-    {
-        div_guard::emit_float_div_guard(cg, operands.rhs)?;
-    }
     let result = build_float_op(cg.ir(), operands)?;
     fast_math::apply_to_float(result, cg.current_fp_mode());
     Ok(result)

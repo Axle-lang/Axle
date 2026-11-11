@@ -435,6 +435,8 @@ impl TargetPredicate {
     }
 }
 
+pub use crate::target_axis as axis;
+
 #[cfg(test)]
 mod tests {
     use super::*;

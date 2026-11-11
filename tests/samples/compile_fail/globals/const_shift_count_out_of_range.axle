@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// A shift wraps within its type, but its count must lie in `0..width`, as a
+// literal count must at run time: `1 << 32` over an `i32` is a mistake to
+// report, not a shift to re-answer as `1 << 0`.
+
+const TOO_WIDE : i32 = 1 << 32;
+
+fn main() : i32 { return TOO_WIDE; }

@@ -14,7 +14,7 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
-use super::unwind_edge::{UnwindCleanups, UnwindReplay, NOTHING_TO_REPLAY};
+use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
 use super::AccessBytes;
 use crate::stmt::HirStmt;
 use crate::verdict::ProvenRange;
@@ -32,6 +32,29 @@ pub enum TailPosition {
     No,
     /// `return f(args)` with by-value-scalar args — `tail`-qualifiable.
     Tail,
+}
+
+/// Whether control comes back from a call.
+///
+/// Stamped when the call is lowered, from the callee's catalogue row
+/// ([`crate::HirFunction::never_returns`]), because the flow facts that read it
+/// run while the rest of the body is still being lowered. The query layer
+/// ([`crate::HirStmt::terminates`], [`crate::HirExpr::diverges`]) reads it so
+/// that every consumer of "does this path continue" answers the same way for a
+/// call that aborts the process.
+///
+/// Default `Returns` is the conservative value for narrowing and definite
+/// assignment: the path is assumed to continue. A callee that is not a
+/// catalogued runtime symbol — including a user wrapper around one — is always
+/// `Returns`, since its body is not known when the caller is lowered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum CallReturn {
+    /// Control reaches the statement after the call.
+    #[default]
+    Returns,
+    /// The callee ends the process (`exit`, `panicMsg`, the panic helpers): no
+    /// statement after the call on this path runs.
+    NeverReturns,
 }
 
 /// Per-call-site facts stamped on a [`HirCallExpr`](super::HirCallExpr).
@@ -87,6 +110,11 @@ pub struct CallEffect {
     /// Defaults to [`AccessBytes::Reinterpreted`], which states nothing.
     #[serde(default)]
     pub buffer_bytes: AccessBytes,
+    /// Whether control comes back from this call. Written by
+    /// [`Self::set_returns`] from call lowering and read through
+    /// [`Self::never_returns`].
+    #[serde(default)]
+    pub returns: CallReturn,
 
     /// What this call site accumulated beyond its always-present fields.
     ///
@@ -153,6 +181,17 @@ impl CallEffect {
             .unwrap_or_default()
     }
 
+    /// Stamp whether control comes back from this call. The one writer of
+    /// [`Self::returns`], called from call lowering.
+    pub fn set_returns(&mut self, returns: CallReturn) {
+        self.returns = returns;
+    }
+
+    /// `true` when the callee never hands control back, so the path ends here.
+    pub fn never_returns(&self) -> bool {
+        self.returns == CallReturn::NeverReturns
+    }
+
     /// The cleanups the unwind edge must replay; empty when none were stamped.
     pub fn unwind_cleanups(&self) -> &[HirStmt] {
         self.site.as_ref().map_or(&[], |f| &f.unwind_cleanups.stmts)
@@ -174,7 +213,7 @@ impl CallEffect {
     ///
     /// Replaces what the call carried, so an empty list clears an earlier stamp;
     /// a call that carries no site facts yet allocates none for an empty list.
-    pub fn set_unwind_withheld(&mut self, withheld: &[HirStmt]) {
+    pub fn set_unwind_withheld(&mut self, withheld: &[WithheldLevel]) {
         match self.site.as_mut() {
             Some(site) => site.unwind_cleanups.withheld = withheld.to_vec(),
             None if withheld.is_empty() => {}
@@ -204,6 +243,7 @@ mod tests {
         assert_eq!(e.tail_position, TailPosition::No);
         assert!(!e.preserves_caller_locals);
         assert!(e.site.is_none(), "an unstamped call allocates nothing");
+        assert!(!e.never_returns(), "an unstamped call is assumed to return");
         assert!(e.unwind_cleanups().is_empty());
     }
 
@@ -222,7 +262,9 @@ mod tests {
     /// left, and on a call with no site facts it allocates none.
     #[test]
     fn test_set_unwind_withheld_with_an_empty_list_clears_an_earlier_stamp() {
-        let owed = [HirStmt::new(HirStmtKind::Break, Span::dummy())];
+        let owed = [WithheldLevel {
+            stmts: vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+        }];
         let mut e = CallEffect::default();
         e.set_unwind_withheld(&[]);
         assert!(e.site.is_none(), "an empty list stamps nothing");

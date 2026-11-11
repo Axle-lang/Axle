@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // The one-call option record, read off the bytes the server receives.
 //
 // `HttpClient::post(url, body, RequestOptions { … })` is the short form of

@@ -11,7 +11,7 @@ Both consumers render each file separately and keep its spans. They differ in ho
 | Consumer | Entry point | Why |
 |---|---|---|
 | **CLI** | Walks from an entry with the build's ports: `unit`, `unit_at`, `workspace_units`. | A build starts from a known entry and the set it reaches. |
-| **LSP** | `model::discover` then `model::file_set`, with the host's ports, through `analysis::analyze_project`. | An editor analyses files nobody has imported yet. |
+| **LSP** | `discover`, then `compilation_unit` (the unit `model::file_set` also enumerates), with the host's ports, through `analysis::analyze_project`. | An editor analyses files nobody has imported yet. |
 
 The LSP serves the active buffer from its unsaved text and reads siblings from disk.
 
@@ -42,7 +42,7 @@ model::discover(file)
 ProjectModel { root, entry, deps, fmt, ports }
    │
    ▼
-model::file_set(model, extra_roots, read)     dependency-first list of files
+compilation_unit(model, extra_roots, read)    dependency-first files, active buffer from `read`
    │
    ▼
 analysis::analyze_project                     one SourceId per file, one Program
@@ -78,7 +78,7 @@ The `[fmt]` table is parsed here as plain data and folded into an
 `axle_fmt::FmtConfig` by `axle_fmt::config_for_project` — the one conversion
 the CLI, the LSP and the MCP share, so two drivers cannot disagree about what
 "formatted" means. An unknown `[fmt] use_sort` spelling is that function's
-error: the CLI surfaces it, the editor and the MCP degrade to the defaults.
+error: the CLI prints it, the editor formats nothing for that file, and the MCP answers with it as a failed `E_BAD_MANIFEST`.
 
 The entry file and its kind are inferred from the layout when they are not written:
 

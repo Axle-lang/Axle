@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0793
+// A constructor is handed a copy of each argument by the allocation site, so a
+// `mut` struct parameter there would write a copy and leave `a` untouched.
+struct P { x : i32; }
+
+class Holder {
+    v : i32;
+    constructor(mut p : P) { p.x = 9; self.v = p.x; }
+}
+
+fn main() : i32 {
+    let mut a = P { x : 1 };
+    let h : Holder = new Holder(a);
+    return a.x;
+}

@@ -54,7 +54,7 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
-    use axle_hir::{ArithOp, HirNodeId};
+    use axle_hir::ArithOp;
 
     use axle_codegen_kernel::caches::{LlvmTypeId, LlvmTypeIdentity, SsaIdentity};
     use axle_codegen_kernel::calls::FnParams;
@@ -73,7 +73,7 @@ mod tests {
     /// How many caches [`seed_every_cache`] fills — every one `BlockCaches`
     /// holds. Compared against `ScopedCacheSet::registered`, so the seeding
     /// and the registration cannot drift apart without a failure.
-    const SEEDED_CACHE_COUNT: usize = 11;
+    const SEEDED_CACHE_COUNT: usize = 10;
 
     /// How many of those survive a block rotation: the function-scoped
     /// heap-pointer cache and the host cache size.
@@ -154,10 +154,6 @@ mod tests {
             seed.value,
         );
         state.caches.pending_local_stores.insert(0, seed.store);
-        state
-            .caches
-            .array_arg_spill_cache
-            .insert(HirNodeId::new(0), seed.ptr);
         state
             .caches
             .heap_ptr_cache_fn

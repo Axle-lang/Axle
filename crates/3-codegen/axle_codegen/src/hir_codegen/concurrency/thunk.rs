@@ -30,17 +30,17 @@ use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
 use axle_codegen_kernel::regions::{
     CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan,
 };
-use axle_codegen_kernel::types::Repr;
 use axle_codegen_kernel::{calls, downcast};
 
 use super::abi64_map::abi64_encoding_of;
+use super::args_block::ArgsBlock;
+use super::handed_release::HandedReleases;
 use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget, WalkedRelease};
-use super::{coro_create, discard, handover};
+use super::{coro_create, discard};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, FreeDoor};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn::{ConstructorLaunch, SpawnArgsPlan, SpawnKind};
-use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::exceptions::post_call_check;
 use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
@@ -170,13 +170,12 @@ fn emit_thunk<'ctx, 'hir>(
     // Every argument is a value once loaded, so the block is released before the
     // target runs. A zero-arg launch passed null with `size == 0`, which
     // `axle_spawn_args_free` skips.
-    let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
-    let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
-    cg.ir().call(
-        free_fn,
-        &CallArgs::new().and(args_ptr).and(args_struct_size),
-        labels::LL_SPAWN_ARGS_FREE,
-    )?;
+    let block = ArgsBlock {
+        ptr: args_ptr,
+        size: args_struct_size,
+    };
+    let unpacked = block.unpack(cg, &args_plan.arg_llvm_tys)?;
+    block.free_detached(cg)?;
 
     let produced = match kind {
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
@@ -221,7 +220,7 @@ fn emit_thunk<'ctx, 'hir>(
     };
 
     // The task's own references to its arguments end with the target.
-    handover::release_handed(cg, &args_plan.handed(&unpacked))?;
+    HandedReleases::release(cg, args_plan, &unpacked)?;
 
     cg.ir().ret(Some(slot.into()))?;
 
@@ -306,28 +305,6 @@ fn target_abi_args<'ctx, 'hir>(
             Ok(slot.ptr().into())
         })
         .collect()
-}
-
-/// Load every arg from the packed heap struct. Empty arg lists skip
-/// the struct dance entirely and return an empty vec.
-fn unpack_args<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    args_ptr: Pointer<'ctx>,
-    arg_llvm_tys: &[Repr<'ctx>],
-) -> Result<Vec<Value<'ctx>>, CodegenError> {
-    let layout = SpawnArgsLayout::from_arg_types(cg.types(), arg_llvm_tys);
-    if layout.is_empty() {
-        return Ok(Vec::new());
-    }
-    let struct_ty = layout.struct_ty;
-    let mut out = Vec::with_capacity(layout.field_tys.len());
-    for i in 0..layout.field_tys.len() {
-        let field_ptr =
-            cg.ir()
-                .struct_gep(struct_ty, args_ptr, i as u32, &labels::ll_thunk_arg_ptr(i))?;
-        out.push(cg.ir().load_at(field_ptr, &labels::ll_thunk_arg(i))?);
-    }
-    Ok(out)
 }
 
 impl<'ctx> ConstructorLaunch<'ctx> {

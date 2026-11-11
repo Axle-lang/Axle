@@ -55,6 +55,11 @@ impl SemanticError {
         "Return type mismatch: expected {expected}, found {found}"
     );
     def_error!(
+        return_value_in_void_function(found: &str) = E0001,
+        "Cannot return a value of type {found} from a function declared `void`",
+        hint = "A `void` function returns nothing: call the function on its own line, then write a bare `return;`."
+    );
+    def_error!(
         struct_literal_field_type_mismatch(
             type_name: &str,
             field: &str,

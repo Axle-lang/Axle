@@ -18,6 +18,23 @@ node picks the runtime door, and the table shows what each door creates:
 | `Thread::run(f, args…)` | `OsThread` | `axle_thread_spawn` | an OS thread, started at once | `t.join()` |
 | `Thread::create(f, args…)` | `OsThreadCreated` | `axle_thread_create` | an OS thread prepared, started by `t.run()` | `t.join()` |
 
+The life of a `spawn`, from the launch to the consume:
+
+```text
+ spawn f(args)
+   │  codegen: axle_spawn_args_alloc, pack args, build the thunk
+   ▼
+ axle_task_spawn_releasing(thunk, args, result kind, result dtor) ─► handle h
+   │  TaskEntry::Stackful filed in the minting carrier's table
+   ▼
+ await h  ─► axle_await(h)
+   │  on a task's stack : park that task on h, its carrier runs the others
+   │  on main / a thread: drive the carrier until h settles
+   ▼
+ settled: the widened result is narrowed back to T, or a captured
+          exception is re-stashed and the post-call poll raises it
+```
+
 A stackful task runs on a stack the runtime owns, and a task migrates between
 carriers at most once, before its first run. So `await t` can suspend the
 awaiting task while the body still holds its stack. An OS thread
@@ -96,9 +113,11 @@ boundary directly, so every `spawn fn(args)` emits a private thunk:
 4. axle_task_spawn_releasing(thunk_ptr, args_ptr, result_kind, result_dtor) → i64 handle
 ```
 
-The thunk's body depends on the stamped `SpawnKind`: a plain
+The thunk's body depends on the target shape, which codegen reads off the
+spawned call in `resolve_target` (`hir_codegen/concurrency/spawn.rs`): a plain
 `Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc +
-memset + ctor), or an `AsyncCoroutine`. The last is `spawn` of an
+memset + ctor), or an `AsyncCoroutine`. This is the one place a spawn's shape is
+unpacked; the door itself comes from the stamp above, not from this shape. The last is `spawn` of an
 `async fn`: the thunk builds and registers the coroutine frame **on the
 task's own stack** (so the carrier's task table and reactor are the ones
 created) and `axle_coro_await`s it there before returning.
@@ -140,8 +159,8 @@ reaches the object.
 
 | Symbol | Role |
 |---|---|
-| `axle_thread_spawn(fn, arg) → i64` | launch an OS thread, register `TaskEntry::Thread` in **this** thread's table; the entry the `Thread::run` node's `SpawnRuntime::OsThread` stamp selects. Latches `THREADS_SPAWNED` before the launch. A platform refusal raises `IllegalStateException`, answers `0`, and withdraws the latch when no thread was ever announced |
-| `axle_thread_create(fn, arg) → i64` | the `Thread::create` node's `SpawnRuntime::OsThreadCreated` entry: files the entry and its argument block under a fresh handle in the table's `unstarted_threads`, not as a `TaskEntry` — an unstarted thread is nothing a loop advances or a verb consumes. The handle's `run()` (`start_created_thread`) takes it out and launches it exactly as `axle_thread_spawn` does, under the same handle; a second `run()` finds nothing and raises `IllegalStateException`, and so does a `join()` before `run()`. A thread dropped unstarted leaks its argument block, whose size only the unrun thunk knows |
+| `axle_thread_spawn(fn, arg, reclaim) → i64` | launch an OS thread, register `TaskEntry::Thread` in **this** thread's table; the entry the `Thread::run` node's `SpawnRuntime::OsThread` stamp selects. Latches `THREADS_SPAWNED` before the launch. A platform refusal raises `IllegalStateException`, answers `0`, and withdraws the latch when no thread was ever announced |
+| `axle_thread_create(fn, arg, reclaim) → i64` | the `Thread::create` node's `SpawnRuntime::OsThreadCreated` entry: files the entry and its argument block under a fresh handle in the table's `unstarted_threads`, not as a `TaskEntry` — an unstarted thread is nothing a loop advances or a verb consumes. The handle's `run()` (`start_created_thread`) takes it out and launches it exactly as `axle_thread_spawn` does, under the same handle; a second `run()` finds nothing and raises `IllegalStateException`, and so does a `join()` before `run()`. A thread dropped unstarted leaks its argument block, whose size only the unrun thunk knows |
 | `axle_thread_await(handle) → i64` | the stdlib's `Thread.join` native, called as a Rust function (codegen emits no call to it): join the OS thread, consume the entry, re-stash any exception the worker captured. The wait for the body's end is a registered wait on the body's finish state — a task parks on it, a frame drives its loop on its inbox — woken by the end, not polled; the filing thread's inbox is nudged by the end too. The state is `ThreadHandle` in `thread_finish`, which a body's first filer is counted on and a second is refused, so the end uncounts the one that was counted |
 | `axle_task_is_alive(handle) → bool` | non-consuming liveness peek, the user verb `t.isAlive()`: `true` while the handle has not settled — `!jh.is_finished()` for a thread entry, `true` for a registered stackful or coroutine one, an unexpired timer, a pending IO / offload / handoff, a lent task until its peer has posted the result to this thread's inbox (read there, since a peek runs no step to file it) — and, for a handle this table does not hold, whether it names the task this carrier is running. It records nothing; the machine's re-entry guard is `axle_coro_is_done`, which does |
 | `axle_spawn_args_alloc(size) → ptr` | allocate args block via `frame_pool` |

@@ -85,16 +85,28 @@ fn pretty_with(
         // `Nullable(Unit)` is only built by the `null` literal and
         // null-propagation fallback — render it back as the literal
         // the user wrote (`null`) rather than the opaque internal
-        // spelling `void?`.
+        // spelling.
         HirType::Nullable(inner) if matches!(**inner, HirType::Unit) => "null".into(),
-        HirType::Nullable(inner) => format!("{}?", rec(inner)),
+        // The one form the language writes. A reader has to be able to copy
+        // the expected type out of a diagnostic into their source.
+        HirType::Nullable(inner) => format!("{} | null", rec(inner)),
         // Render arrays in source form so the fixed-size and dynamic
         // shapes are distinguishable (`i32[3]` vs `i32[]`) — a diagnostic
         // comparing the two must not print an identical `Array<i32>` twice.
-        HirType::Array { elem, size } => match size {
-            ArraySize::Static(n) => format!("{}[{}]", rec(elem), n),
-            ArraySize::Dynamic => format!("{}[]", rec(elem)),
-        },
+        HirType::Array { elem, size } => {
+            // `(T | null)[]` is an array of nullables; without the parentheses
+            // it reads as a nullable array.
+            let elem = match &**elem {
+                HirType::Nullable(inner) if !matches!(**inner, HirType::Unit) => {
+                    format!("({})", rec(elem))
+                }
+                _ => rec(elem),
+            };
+            match size {
+                ArraySize::Static(n) => format!("{elem}[{n}]"),
+                ArraySize::Dynamic => format!("{elem}[]"),
+            }
+        }
         // Rendered without the labels, deliberately. They are not part of
         // the type, so printing them would let one diagnostic show
         // `(w: i32, h: i32)` against `(i32, i32)` for two types that are
@@ -226,10 +238,30 @@ mod tests {
         assert_eq!(pretty_type(&[], &ty), "i32x4");
     }
 
+    /// A nullable prints in the form the language writes, and an array of
+    /// nullables keeps the parentheses that tell it from a nullable array.
+    #[test]
+    fn test_pretty_type_nullable_renders_the_source_form() {
+        let nullable = HirType::Nullable(Box::new(HirType::I64));
+        assert_eq!(pretty_type(&[], &nullable), "i64 | null");
+
+        let array_of_nullables = HirType::Array {
+            elem: Box::new(nullable),
+            size: ArraySize::Dynamic,
+        };
+        assert_eq!(pretty_type(&[], &array_of_nullables), "(i64 | null)[]");
+
+        let nullable_array = HirType::Nullable(Box::new(HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Dynamic,
+        }));
+        assert_eq!(pretty_type(&[], &nullable_array), "i64[] | null");
+    }
+
     #[test]
     fn test_pretty_type_nullable_unit_renders_null_literal() {
         // `Nullable(Unit)` is the `null` literal's type — render it as
-        // the surface `null`, not `void?`.
+        // the surface `null`.
         let ty = HirType::Nullable(Box::new(HirType::Unit));
         assert_eq!(pretty_type(&[], &ty), "null");
     }

@@ -98,6 +98,8 @@ impl Compiler {
         target
             .verify_runtime_libs_available()
             .map_err(|e| vec![e])?;
+        // Likewise for an `AXLE_SYSROOT` that cannot serve the link.
+        target.verify_system_libs_located().map_err(|e| vec![e])?;
         // Otherwise a missing `dist/` in `-o dist/app` surfaces as a low-level
         // lld error instead of `failed_to_create_dir`.
         ensure_parent_dir(output)?;
@@ -110,12 +112,18 @@ impl Compiler {
             reloc: self.reloc_mode(),
             prof,
         };
-        // The whole-program module is built first whatever the unit count: it
-        // is the single-module build and the reachability probe a split needs,
-        // since only `internalize_post_link` + `globaldce` say which bodies are
-        // reached. Its timing row is decided from the HIR alone (`may_split`)
-        // before it is built, so the stage carries the same memory reading as
-        // every other.
+        // A program sema pruned already says which bodies are reached, so a
+        // split is planned from the HIR and no module is built to find out.
+        if let Some(units) = self.units_from_stamped_reach(hir) {
+            return self.emit_split_binary(hir, &units, &plan);
+        }
+        // Otherwise the whole-program module is built first whatever the unit
+        // count: it is the single-module build, and the reachability probe a
+        // split needs when nothing was stamped, since then only
+        // `internalize_post_link` + `globaldce` say which bodies are reached.
+        // Its timing row is decided from the HIR alone (`may_split`) before it
+        // is built, so the stage carries the same memory reading as every
+        // other.
         let context = Context::new();
         let row = if self.may_split(hir) {
             REACH_PROBE
@@ -196,6 +204,28 @@ impl Compiler {
                 units::unit_count_for(units::total_weight(hir, &all), host_parallelism()) > 1
             }
         }
+    }
+
+    /// The units of a split build planned from the reachability sema stamped,
+    /// or `None` when there is none to read or the program fits one unit.
+    ///
+    /// "None to read" is a program in which no function is stamped unreached:
+    /// either sema dropped nothing, or it was not asked to. Both take the
+    /// probe below, which is always right and costs one whole-program module.
+    fn units_from_stamped_reach(&self, hir: &axle_hir::HirProgram) -> Option<Vec<UnitPlan>> {
+        if self.codegen_units == Some(1) {
+            return None;
+        }
+        if !units::reach_is_stamped(hir) {
+            return None;
+        }
+        let emitted = EmittedSet::whole_program(hir);
+        let requested = match self.codegen_units {
+            Some(n) => n,
+            None => units::unit_count_for(units::total_weight(hir, &emitted), host_parallelism()),
+        };
+        let units = units::plan(hir, requested, &emitted);
+        (units.len() > 1).then_some(units)
     }
 
     /// The codegen units this build emits, in unit order.

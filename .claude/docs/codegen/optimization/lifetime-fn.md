@@ -39,6 +39,15 @@ The `<size>` operand is the **exact ABI byte-size** of the allocation, not a
 (in `intrinsics/lifetime.rs`) asserts that an `i32` slot yields `i64 4` and
 that the IR carries no `i64 -1`.
 
+## Fact table
+
+| Marker | Emitted on | Licensing fact | Stamped by | Read by |
+|---|---|---|---|---|
+| `llvm.lifetime.start` | the entry-block alloca of a slot, at `-O1` and above | the slot's address does not escape the frame (an escaping alloca is never registered) | sema escape analysis, whose verdict rides on the allocation node as `AllocEscape` | `ProgramCodegen::entry_slot` (`alloc/stack.rs`) |
+| `llvm.lifetime.end` | each clean function exit, for every registered slot | the same registration, drained on exit | the same | `emit_function_exit` (`exit/clean.rs`), reached by `ExitReason::Return` and `ExitReason::TailExpr` |
+| the size operand | both markers | the exact ABI byte size of the allocated type | codegen, from the ABI layout oracle | `intrinsics/lifetime.rs::emit_marker` |
+| (no marker) | every slot at `-O0` | `OptLevel::runs_ir_pipeline` is false: stack colouring does not run | the optimisation level | `entry_slot` returns before building the marker |
+
 ## Granularity
 
 **Function-scope.** `start` is emitted right after the alloca in the entry

@@ -146,6 +146,15 @@ pub(crate) fn class_invariants(
     let mut classes: Vec<(TypeId, Vec<&HirFunction>)> = by_class.into_iter().collect();
     classes.sort_by_key(|(c, _)| c.0);
     for (class, fns) in classes {
+        // Asked before the template is claimed: an instance nothing constructs
+        // has no constructor body to read, and letting it stand for its
+        // siblings would leave the ones that run without an invariant.
+        let Some(ctor) = fns
+            .iter()
+            .find(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
+        else {
+            continue;
+        };
         // A sibling instantiation of a template already derived: share its
         // answer rather than re-running the same fixpoint over the same bodies.
         if let Some(t) = template_of.get(&class) {
@@ -154,12 +163,6 @@ pub(crate) fn class_invariants(
             }
             derived_for_template.insert(*t, class);
         }
-        let Some(ctor) = fns
-            .iter()
-            .find(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
-        else {
-            continue;
-        };
         let candidates = infer(ctor, helpers, table);
         trace::invariant_stage(class.0, "ctor candidates", 0, candidates.len());
         trace::invariant_edges(class.0, "cand", &candidates);

@@ -8,9 +8,11 @@ mod build;
 mod check;
 mod fmt;
 mod new;
+mod output_path;
 mod ports;
 mod profile;
 mod run;
+mod toolchain;
 
 pub(crate) use bench::{bench_command, BenchRequest};
 pub(crate) use build::{build_command, build_project_command, BuildCache, BuildIntent};
@@ -20,6 +22,7 @@ pub(crate) use new::{new_command, new_workspace_command};
 pub(crate) use ports::ports_command;
 pub(crate) use profile::{profile_command, ProfileRequest};
 pub(crate) use run::{run_command, run_project_command, RunOptions};
+pub(crate) use toolchain::{toolchain_command, ToolchainCommand};
 
 /// Optimisation level a plain build compiles at when neither the command
 /// line nor `[profile.dev]` named one: `1`, every HIR transform with only

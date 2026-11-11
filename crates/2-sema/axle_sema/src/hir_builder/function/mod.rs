@@ -32,7 +32,7 @@ use axle_ast::declaration::{
     Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, HasGenericParams, Parameter,
 };
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::OwnershipKind;
+use axle_ast::{ExternLink, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
 
@@ -74,6 +74,27 @@ pub(crate) fn convert(
             .with_type_params(type_params.clone())
             .build(&decl.body)
     })
+}
+
+/// The slot pass 1 reserves for a free function.
+///
+/// It already says whether the function is a native binding and which symbol
+/// it binds to, so a call lowered before the declaration (a binding declared
+/// below its caller) is classified by the same facts as one lowered after it —
+/// [`HirFunction::never_returns`] reads exactly these two. Pass 3 overwrites the
+/// slot with the full function, which carries the same values.
+pub(in crate::hir_builder) fn reserve_free(
+    ctx: &LowerCtx,
+    decl: &AstFunctionDecl,
+    annotations: &[Annotation],
+    span: Span,
+) -> HirFunction {
+    let binding = declared::resolve_binding(ctx, annotations, Site::of_function(decl));
+    HirFunction {
+        is_native: decl.extern_link.is_some_and(ExternLink::is_import),
+        link_symbol: binding.link_symbol,
+        ..HirFunction::placeholder(decl.name.clone(), span)
+    }
 }
 
 /// Build a `HirFunction` for one inherent method of a class **or** a struct.

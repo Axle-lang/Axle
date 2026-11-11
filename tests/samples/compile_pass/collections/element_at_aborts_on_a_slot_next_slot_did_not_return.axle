@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// `elementAt` is the iteration protocol's read. The walk a `for … of` runs
+// reads every slot it was given, so it keeps working through the validation the
+// read now makes.
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+fn main() : i32 {
+    let list : ArrayList<i32> = new ArrayList<i32>();
+    let set : HashSet<i32> = new HashSet<i32>();
+    let map : HashMap<i32, i32> = new HashMap<i32, i32>();
+    let mut i : i32 = 0;
+    while (i < 40) {
+        list.add(i);
+        set.add(i);
+        map.put(i, i);
+        i = i + 1;
+    }
+    set.remove(3);
+    map.remove(3);
+    let mut total : i32 = 0;
+    for x of list {
+        total = total + x;
+    }
+    for x of set {
+        total = total + x;
+    }
+    for k of map {
+        total = total + k;
+    }
+    // 780 + (780 - 3) + (780 - 3)
+    if (total != 2334) {
+        return 1;
+    }
+    return 0;
+}

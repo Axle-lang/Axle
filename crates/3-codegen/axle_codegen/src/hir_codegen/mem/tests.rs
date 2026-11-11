@@ -151,6 +151,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 abi_attrs: ParamAbiAttrs::default(),
                 container_move: Default::default(),
                 rc_convention: Default::default(),
+                body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
             },
@@ -164,6 +165,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 abi_attrs: ParamAbiAttrs::default(),
                 container_move: Default::default(),
                 rc_convention: Default::default(),
+                body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
             },
@@ -1551,6 +1553,7 @@ mod struct_init_field_slot {
             abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
         }
@@ -1565,15 +1568,30 @@ mod struct_init_field_slot {
         )
     }
 
-    /// `fn f(n : i32) { Wide { big: <init> }; }` as IR text. Assembling at all is
-    /// half of every assertion: the kernel's checked store refuses a value whose
-    /// shape is not the field's.
-    fn module_ir(
+    /// `init` as sema hands it over when it is narrower than the slot: wrapped
+    /// in the widening cast `lower_into_slot` puts on it.
+    fn widened_to_i64(init: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: Default::default(),
+                expr: Box::new(init),
+                to: HirType::I64,
+                kind: axle_hir::CastKind::IntWidening,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    /// Push `fn f(n : i32) { Wide { big: <init> }; }` onto `hir`.
+    fn push_literal_function(
         hir: &mut HirProgram,
         ty: axle_hir::TypeId,
         init: HirExpr,
         takes_n: bool,
-    ) -> String {
+    ) {
         let lit = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -1599,6 +1617,18 @@ mod struct_init_field_slot {
             span: Span::dummy(),
             ..Default::default()
         });
+    }
+
+    /// `fn f(n : i32) { Wide { big: <init> }; }` as IR text. Assembling at all is
+    /// half of every assertion: the kernel's checked store refuses a value whose
+    /// shape is not the field's.
+    fn module_ir(
+        hir: &mut HirProgram,
+        ty: axle_hir::TypeId,
+        init: HirExpr,
+        takes_n: bool,
+    ) -> String {
+        push_literal_function(hir, ty, init, takes_n);
         let ctx = Context::new();
         let module = compile_hir_to_module(hir, &ctx, "t")
             .expect("a struct literal whose field crossing is reconciled assembles");
@@ -1608,13 +1638,26 @@ mod struct_init_field_slot {
         module.ir_text()
     }
 
-    /// Assignability widens, so an `i32` expression is accepted for an `i64`
-    /// field; the `sext` shows the width was reached by a conversion.
+    /// The emitter widens nothing on its own: a narrower value that reaches the
+    /// field without its cast is refused by the checked store, where converting
+    /// it here would hide a cast sema forgot.
     #[test]
-    fn test_struct_init_narrower_field_value_is_widened_to_the_slot() {
+    fn test_struct_init_narrower_field_value_without_its_cast_is_refused() {
         let mut hir = HirProgram::new();
         let ty = wide_with(&mut hir, HirType::I64);
-        let ir = module_ir(&mut hir, ty, param_ref(), true);
+        push_literal_function(&mut hir, ty, param_ref(), true);
+        let ctx = Context::new();
+        assert!(compile_hir_to_module(&hir, &ctx, "t").is_err());
+    }
+
+    /// Assignability widens, so an `i32` expression is accepted for an `i64`
+    /// field, and sema hands it over inside the widening cast; the `sext` shows
+    /// the cast was transcribed.
+    #[test]
+    fn test_struct_init_field_value_widened_by_sema_is_stored_at_the_slot_width() {
+        let mut hir = HirProgram::new();
+        let ty = wide_with(&mut hir, HirType::I64);
+        let ir = module_ir(&mut hir, ty, widened_to_i64(param_ref()), true);
         assert!(
             ir.contains("sext"),
             "an i32 initialiser must be widened to the i64 slot — IR was:\n{ir}",

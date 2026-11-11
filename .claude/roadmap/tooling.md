@@ -99,6 +99,10 @@
 | `§X14` | `llms.txt` et doc condensée, tenus par `axle_doccheck` | 🟢 | Gates de documentation et de lint |
 | `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | — | Gates de documentation et de lint |
 | `§209` | La table « les dix plus gros fichiers » de `sema/tree.md` est tenue à la main et ne se régénère pas | — | Gates de documentation et de lint |
+| `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | 🟢 | Tests, fuzzing et CI |
+| `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | 🟢 | Serveur de langage et éditeur |
+| `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | 🟠 | CLI, projet et chaîne de build |
+| `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | 🟡 | Tests, fuzzing et CI |
 
 ---
 
@@ -299,6 +303,61 @@ une preuve de sema (les analyses de bornes de `.claude/docs/sema/analyses/loweri
 ## Tests, fuzzing et CI
 
 Infrastructure de tests (propriétés, instantanés, fuzzing), couverture des gates, exécuteur de tests utilisateur et volumes de runner.
+
+### §545 — Aucun artefact ne montre l'IR du chemin élagué par `reach` 🟡
+
+Un build de binaire retire les corps que `main` n'atteint pas (`hir_passes::reach`), ce
+qui change aussi les faits calculés sur tout le programme : moins d'appelants, moins
+d'écrivains d'un champ. Toutes les sorties d'inspection (`--emit=llvm`, `llvm-raw`, `asm`,
+`hir`, `decisions`) gardent au contraire tous les corps. L'IR du binaire n'est donc
+visible nulle part, et les planchers IR des bancs (`bench_ir_floor`) mesurent le programme
+non élagué. Seul le corpus exécuté exerce le chemin élagué.
+
+**Repro** : un programme dont une fonction n'est appelée par personne ; `--emit=llvm` la
+montre, le binaire ne la contient pas, et rien ne permet de lire l'IR du second.
+
+**Pistes** : un drapeau d'inspection (`--emit=llvm --as-linked`, ou une variable
+d'environnement lue par le pilote) qui demande `UnreachedBodies::Dropped` pour une sortie
+texte ; puis une seconde colonne de planchers IR mesurée sous ce drapeau.
+
+**Où** : `crates/6-tools/axle_cli/src/pipeline/emit.rs` (`EmitKind::unreached_bodies`),
+`crates/6-tools/axle_cli/tests/integration/bench_ir_floor.rs`.
+**Docs** : `.claude/docs/sema/transforms/reach.md`.
+
+**Garde** : un test IR qui lit le module élagué d'un programme à fonction morte et n'y
+trouve qu'une déclaration.
+
+**Taille** : S pour le drapeau, M avec les planchers.
+
+### §542 — Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle 🟢
+
+Quatre écarts entre le catalogue des diagnostics et ce qui est prouvé ou affiché, relevés
+en relisant les pages contre le code :
+
+- **E0711** (`spawn` d'une méthode de classe-poignée de la stdlib,
+  `hir_checks/unsupported_features.rs`) n'a aucun échantillon sous
+  `tests/samples/compile_fail/` : rien ne tient le code ni le texte.
+- **E0709** (champ typé par un trait dont un implémenteur est une classe) n'a pas
+  d'échantillon non plus, et `compile_fail/oop/trait_typed_field.axle`, qui écrit exactement
+  cette forme, attend **E0513**. Soit E0513 passe avant et E0709 est inatteignable pour cette
+  forme, soit les deux pages (`errors/codes/unimplemented.md`, `language/traits-and-generics.md`)
+  décrivent une règle que le compilateur n'applique pas. À trancher en réduisant le cas.
+- **E0770** refuse aussi un type valeur (struct, enum) comme opérande de `synchronized`,
+  mais son indice (`error/msg/async_rules.rs`) ne les nomme pas.
+- **E0292** dit « this machine » alors que le plafond de voies suit `--target`,
+  `--target-cpu` et `--target-features` (`axle_cli/src/pipeline/mod.rs`,
+  `simd_capabilities`) : en compilation croisée le texte désigne la mauvaise machine.
+
+**Repro** : `grep -rl E0711 tests/samples/compile_fail` ne renvoie rien ; la première ligne
+de `tests/samples/compile_fail/oop/trait_typed_field.axle` est `// EXPECT_ERROR: E0513`.
+
+**Garde** : un échantillon `compile_fail` par code (E0711, E0709 ou la suppression de sa
+ligne au catalogue), un pour `synchronized` sur un struct, et un test du texte de E0292
+construit avec une cible autre que l'hôte.
+
+**Où** : `crates/2-sema/axle_sema/src/error/msg/{unsupported,async_rules,simd}.rs`,
+`.claude/docs/errors/catalogue.md`, `.claude/docs/errors/codes/`.
+**Taille** : S.
 
 ### 23.1. Volumes de runner résiduels — le disque du VPS se remplit 🟠
 
@@ -1904,6 +1963,31 @@ dont l'en-tête dit lui-même « recouvrement à trancher avant de reprendre ».
 
 Le périmètre détaillé du serveur est dans `lsp-roadmap.md` ; ici, les décisions d'architecture et de positions qui le traversent.
 
+### §543 — Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte 🟢
+
+`SemaPipeline::build` choisit `PipelineConfig::for_lsp()` quand aucun code n'est émis, puis,
+si les passes optionnelles sont coupées, remplace **toute** la table par
+`TransformsToggle::floor()`. Le plancher garde chaque transformation de palier `Lower`, et
+trois d'entre elles (`CtorInline`, `FactoryInline`, `SelfTailCall`) sont dans la liste
+`SPAN_REWRITING` que `for_lsp()` désactive parce que l'index de positions de l'éditeur ne
+peut pas les suivre. La page `.claude/docs/sema/pipeline/config.md` dit que l'éditeur au
+plancher « drops both sets » ; le code fait l'inverse pour ces trois-là.
+
+Latent : `axle_lsp` ne coupe jamais les passes optionnelles. Le jour où une option
+d'éditeur le permet, le survol et l'aller-à-la-définition résolvent vers des nœuds que
+l'utilisateur n'a pas écrits.
+
+**Repro** : un test de `hir_passes/pipeline.rs` qui construit la configuration pour
+(aucun code émis, passes optionnelles coupées) et vérifie qu'aucune transformation de
+`SPAN_REWRITING` n'est active.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/pipeline/orchestrate.rs` (`build`),
+`crates/2-sema/axle_sema/src/hir_passes/pipeline.rs` (`SPAN_REWRITING`, `floor`). À
+trancher aussi : une transformation `Lower` que l'éditeur désactive est-elle vraiment
+obligatoire, ou son palier est-il faux ?
+
+**Garde** : le test du repro. **Taille** : S.
+
 ### §X3 — Deux couches Salsa prévues, une de trop ? (§7 et §15.2) 🟡
 
 §15.2 dit : « Distinct from LSP Phase 5 (LSP has its own Salsa layer) ». Deux
@@ -2035,6 +2119,41 @@ Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable
 `wincode` est la réponse et le chantier tient dans un commit ; si c'est
 visible, `rkyv` justifie le sien.
 
+### §544 — `axle toolchain install` n'a jamais été joué de bout en bout 🟠
+
+`axle toolchain install` lance `axle-toolchain` (lié à `xwin`), qui télécharge depuis
+Microsoft les bibliothèques d'import du SDK Windows et du runtime MSVC, puis vérifie et
+met en place le sysroot. Les tests couvrent tout ce qui ne touche pas au réseau ; le
+téléchargement lui-même n'a été exécuté par personne : il demande d'accepter la licence
+de Microsoft, ce qu'un test ou un agent ne fait pas à la place de l'utilisateur.
+
+Trois choses à vérifier sur une machine vierge (Windows Sandbox), dans cet ordre :
+
+1. **`axle.exe` démarre-t-il ?** Le symptôme rapporté après installation du MSI est « il
+   ne se passe rien, sans message », ce qu'un lien refusé n'explique pas : LLD écrit son
+   rapport. S'il ne démarre pas, la cause est ailleurs (une DLL manquante, le PATH) et
+   passe avant le reste.
+2. **Le filtre des paquets tient-il ?** Seuls `CrtLibs`, `SdkLibs` et `Ucrt` sont demandés
+   à `xwin`, pour ne pas télécharger les en-têtes. Si son étape de disposition suppose un
+   paquet d'en-têtes, l'installation échoue : retirer le filtre (`serves_a_link`) est le
+   repli, au prix du volume.
+3. **Le sysroot produit est-il complet ?** `axle toolchain install` refuse et nomme ce
+   qui manque si la disposition ne contient pas les dix bibliothèques.
+
+**Repro** : sur une image sans Visual Studio, installer le MSI, puis
+`axle toolchain install` et `axle toolchain status`.
+
+**Où** : `crates/6-tools/axle_toolchain/src/fetch.rs`,
+`crates/6-tools/axle_cli/src/commands/toolchain/install.rs`,
+`packaging/windows/axle.wxs.in`.
+**Docs** : `.claude/docs/codegen/binary/system-libs.md`,
+`docs/src/getting-started/install.md`.
+
+**Garde** : la séquence du repro finit par « Link probe ok ». À automatiser le jour où
+un job de CI installe un paquet et compile avec.
+
+**Taille** : S pour la vérification ; M si le filtre doit changer.
+
 ### §X5 — Gestionnaire de paquets : sources git, lockfile, graphe résolu 🟠
 
 Dépendances par chemin seulement, ni source distante ni lockfile.
@@ -2058,15 +2177,44 @@ Principes :
   dépendance qui change de commit doit reconstruire.
 - `--locked` (refus si le lockfile devrait changer, obligatoire en CI) et `--offline`.
 
-**Décisions** :
-1. `axle build` récupère-t-il ce qui manque (modèle Cargo) ou exige-t-il `axle fetch` ?
-2. Deux crates demandent deux versions d'une lib : unification semver ou duplication ?
-   Coûteux à changer une fois des paquets publiés.
-3. Rust ou Axle ? Axle = dogfooding réel (réseau, async, FS, process, parsing), mais
-   amorçage (stdlib + code vendorisé seulement), binaire distribué compilé par la
-   **dernière stable** et jamais par la version en cours de livraison, et manques à
-   vérifier : parser TOML (aucun module `toml` dans la stdlib), SHA-256 dans
-   `std/text/{hashing,checksum}`, TLS dans `std/net`.
+**Décisions prises** :
+1. **`axle build` récupère ce que le lock nomme et rien d'autre.** Il télécharge les
+   commits déjà inscrits dans `axle.lock` s'ils manquent, et ne re-résout jamais : la
+   résolution n'a lieu que sur `axle deps add` / `update`. `--locked` et `--offline`
+   restent.
+2. **Une seule version d'un paquet par build.** Deux demandeurs incompatibles sont une
+   erreur qui les nomme tous les deux. La duplication peut s'ajouter plus tard ; l'inverse
+   casserait des paquets publiés.
+3. **Écrit en Rust**, dans une crate à côté de `axle_project`. Le compilateur, le LSP et le
+   MCP ne lisent que le lock et le graphe résolu.
+4. **Les sous-commandes vivent sous `axle deps`** et nulle part ailleurs : `add`, `remove`,
+   `update`, `fetch`, `tree`, `outdated`, `vendor`, `fork`. Aucune ne se mêle à `build`,
+   `run` ou `check`.
+
+**Forme retenue** :
+
+```toml
+[dependencies]
+mathx = { path = "../mathx" }
+smalt = { git = "https://github.com/x/smalt", version = "^0.3" }   # plage, résolue sur les tags
+json  = { git = "ssh://git@git.corp/libs/json.git", tag = "v1.4.2" }
+fast  = { git = "…", rev = "a1b2c3d" }
+edge  = { git = "…", branch = "main" }
+```
+
+- **Plages** : la grammaire du pin `[package] axle` (`0.19`, `>=0.19.3`, `=0.19.0`), plus
+  `^` et `~`.
+- **Version contre commit** : une version est un tag `vX.Y.Z` du dépôt. Le résolveur liste
+  les tags, prend le plus haut qui satisfait la plage, et inscrit dans le lock le commit
+  exact et le SHA-256 du contenu. Un tag déplacé chez l'auteur est détecté et refusé.
+- **Compilateur exigé par une dépendance** : son `[package] axle` est lu à la résolution.
+  Une exigence non satisfaite est une erreur qui nomme les deux versions ; en résolution
+  par plage, la version la plus haute compatible avec le compilateur courant est
+  préférée, avec une note.
+- **`axle deps vendor`** copie les sources dans `vendor/` pour un build hors ligne.
+  **`axle deps fork <nom>`** clone la dépendance dans `vendor/<nom>` comme vrai dépôt git
+  (`origin` = le fork, `upstream` = l'original) et bascule le manifeste dessus.
+- **Stockage** : un cache global par utilisateur, un checkout par commit.
 
 **Constat (vérifié)** : les dépendances sont par chemin seulement (`docs/src/toolchain/manifest.md`, clé `path` obligatoire) ; aucun `axle.lock` ni résolution de source git n'existe. `axle new --workspace` existe (`crates/6-tools/axle_cli/src/commands/new.rs`), donc la racine scaffoldée est un point de départ, et son lecteur reste à décider.
 
@@ -2956,3 +3104,26 @@ même commande sur un seul des trois.
 **Taille** : M.
 
 ---
+
+---
+
+### §550 — Aucun profil d'un programme réel sans droits d'administrateur 🟡
+
+**Le fait.** Sous Windows, `axle profile --sample` demande un shell Administrateur, et le profil
+instrumenté rend le programme méconnaissable : chaque petite méthode (`Vec3.plus`, un accesseur)
+devient un appel compté, le rapport classe en tête des fonctions qui n'existent plus dans le
+binaire `-O 3`. Sur le jeu de Ludax, cela a coûté une demi-journée : trois hypothèses fausses de
+suite sur « ce qui coûte 400 ns par rayon sous l'eau » (la hauteur du fluide, la longueur du rayon,
+les sections uniformes), tranchées seulement en ajoutant des compteurs à la main dans la boucle
+(115 itérations par rayon, 13 passages par le chemin lent), puis en les retirant.
+
+**Ce qu'il faut.** Un échantillonneur qui tourne dans le processus lui-même, sans élévation (un fil
+qui suspend les autres à intervalle fixe et lit leur compteur ordinal, résolu par la table des
+symboles que le compilateur écrit déjà), sorti par `axle run --sample` ; ou, à défaut, des compteurs
+de boucle à la demande (`@count` sur une boucle, rapport à la sortie) qui ne changent pas
+l'inlining.
+
+**Garde.** Sur `tests/bench/game_numerics/gap_dda`, le rapport nomme la boucle de `walk` et donne
+plus de 80 % des échantillons à ses lignes, sans droits particuliers.
+
+**Dépendances.** §494.

@@ -1,0 +1,107 @@
+// O(n^2) gravitational N-body, f64, Plummer-softened. 1024 bodies with hashed
+// positions, velocities and masses; each step computes every acceleration
+// from all other bodies (a sqrt and a division per pair), then kicks the
+// velocities and drifts the positions (semi-implicit Euler). Struct-of-arrays
+// layout in heap f64 arrays.
+//
+// Stresses: f64 sqrt / div throughput, the inner loop's array loads (bounds
+// checks), a `j != i` skip inside a hot loop.
+//
+// One line is printed: the sums of the quantised x, y, z positions (x 1000,
+// truncated) and the quantised kinetic energy (x 1000, truncated).
+//
+// Equivalent to nbody_f64.{c,cpp,rs} - same initial state, same pair order,
+// same printed line.
+
+const N : i32 = 1024;
+const STEPS : i32 = 300;
+
+const INV24 : f64 = 5.9604644775390625e-8;
+const DT : f64 = 0.01;
+const SOFT2 : f64 = 0.0025;
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f64 {
+    return ((h >> 8) as f64) * INV24;
+}
+
+fn main() : void {
+    let mut x = new f64[1024];
+    let mut y = new f64[1024];
+    let mut z = new f64[1024];
+    let mut vx = new f64[1024];
+    let mut vy = new f64[1024];
+    let mut vz = new f64[1024];
+    let mut m = new f64[1024];
+    let mut ax = new f64[1024];
+    let mut ay = new f64[1024];
+    let mut az = new f64[1024];
+
+    for (i of 0..N) {
+        let b : u32 = (i as u32) * 8;
+        x[i] = (unit(hash32(b + 1)) * 2.0 - 1.0) * 10.0;
+        y[i] = (unit(hash32(b + 2)) * 2.0 - 1.0) * 10.0;
+        z[i] = (unit(hash32(b + 3)) * 2.0 - 1.0) * 10.0;
+        vx[i] = (unit(hash32(b + 4)) * 2.0 - 1.0) * 0.5;
+        vy[i] = (unit(hash32(b + 5)) * 2.0 - 1.0) * 0.5;
+        vz[i] = (unit(hash32(b + 6)) * 2.0 - 1.0) * 0.5;
+        m[i] = 0.5 + unit(hash32(b + 7));
+    }
+
+    for (step of 0..STEPS) {
+        for (i of 0..N) {
+            let mut sx : f64 = 0.0;
+            let mut sy : f64 = 0.0;
+            let mut sz : f64 = 0.0;
+            let xi : f64 = x[i];
+            let yi : f64 = y[i];
+            let zi : f64 = z[i];
+            for (j of 0..N) {
+                if (j == i) {
+                    continue;
+                }
+                let dx : f64 = x[j] - xi;
+                let dy : f64 = y[j] - yi;
+                let dz : f64 = z[j] - zi;
+                let r2 : f64 = dx * dx + dy * dy + dz * dz + SOFT2;
+                let s : f64 = m[j] / (r2 * r2.sqrt());
+                sx = sx + dx * s;
+                sy = sy + dy * s;
+                sz = sz + dz * s;
+            }
+            ax[i] = sx;
+            ay[i] = sy;
+            az[i] = sz;
+        }
+        for (i of 0..N) {
+            vx[i] = vx[i] + ax[i] * DT;
+            vy[i] = vy[i] + ay[i] * DT;
+            vz[i] = vz[i] + az[i] * DT;
+            x[i] = x[i] + vx[i] * DT;
+            y[i] = y[i] + vy[i] * DT;
+            z[i] = z[i] + vz[i] * DT;
+        }
+    }
+
+    let mut px : i64 = 0;
+    let mut py : i64 = 0;
+    let mut pz : i64 = 0;
+    let mut ke : f64 = 0.0;
+    for (i of 0..N) {
+        px = px + ((x[i] * 1000.0) as i64);
+        py = py + ((y[i] * 1000.0) as i64);
+        pz = pz + ((z[i] * 1000.0) as i64);
+        ke = ke + 0.5 * m[i] * (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]);
+    }
+    let kq : i64 = (ke * 1000.0) as i64;
+    println("${px} ${py} ${pz} ${kq}");
+}

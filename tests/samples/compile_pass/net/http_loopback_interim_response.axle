@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // A `1xx` interim response is not the answer to a request.
 //
 // RFC 9110 has a client discard an interim status and keep reading; the

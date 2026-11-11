@@ -18,12 +18,14 @@ pub mod match_type;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
 use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 use crate::hir_builder::stmt::block;
 
 pub(crate) fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
@@ -79,7 +81,12 @@ pub(crate) fn ternary(
             &then_ty, &else_ty, span,
         ));
     }
+    // The then-arm gives the expression its type; the else-arm is brought to
+    // it in the tree, so the two reach the join at one width without the
+    // emitter converting either.
     let ty = t.ty.clone();
+    let mut e = e;
+    wrap_implicit_widening(ctx.node_ids(), &mut e, &ty);
     ctx.make_expr(
         span,
         ty,

@@ -267,7 +267,7 @@ mod tests {
     fn test_state_names_all_three_answers() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         l.declare("open");
-        claim(&mut l, "filed", 1);
+        let _ = claim(&mut l, "filed", 1);
         // `Displaced` is `#[must_use]`: dropping it is how a revoked releaser
         // once survived on an emission stack. Nothing was filed here, so it
         // supersedes nothing — asserted rather than discarded.
@@ -292,7 +292,7 @@ mod tests {
     fn test_unaccounted_holds_only_what_nobody_decided() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         let open = l.declare("open");
-        claim(&mut l, "filed", 1);
+        let _ = claim(&mut l, "filed", 1);
         assert_eq!(
             l.withhold("elsewhere", "moved into a callee").superseded,
             None
@@ -330,9 +330,9 @@ mod tests {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         l.declare("self.buf");
         assert_eq!(l.alias("old", "self.buf").superseded, None);
-        claim(&mut l, "old", 7);
+        let _ = claim(&mut l, "old", 7);
         let second = l.rebind("self.buf");
-        claim(&mut l, "self.buf", 9);
+        let _ = claim(&mut l, "self.buf", 9);
 
         let out: Vec<_> = l.unaccounted().collect();
         assert!(out.is_empty(), "both allocations have a releaser: {out:?}");
@@ -362,7 +362,7 @@ mod tests {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
         l.declare("open.a");
         l.declare("open.b");
-        claim(&mut l, "filed", 1);
+        let _ = claim(&mut l, "filed", 1);
         assert_eq!(l.withhold_unaccounted("owned elsewhere"), 2);
         assert_eq!(l.unaccounted().count(), 0);
         assert!(matches!(
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn test_withhold_unaccounted_leaves_a_filed_release_alone() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
-        claim(&mut l, "filed", 1);
+        let _ = claim(&mut l, "filed", 1);
         l.withhold_unaccounted("owned elsewhere");
         assert!(matches!(
             l.state(&"filed"),
@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn test_state_reports_the_origin_behind_every_arm() {
         let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
-        claim(&mut l, "filed", 1);
+        let _ = claim(&mut l, "filed", 1);
         l.originate("held", Origin::Held);
         assert_eq!(l.withhold("held", "container").superseded, None);
         l.declare("open");

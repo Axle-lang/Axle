@@ -46,7 +46,7 @@ pub(crate) use cache::{
 };
 pub(crate) use emit_fn_ctx::EmitFnCtx;
 pub(crate) use emit_state::{CaughtExceptionOwner, Cleanup, HeapPtrSlot, LoopContext};
-pub(crate) use scope_stacks::{ExitRelease, PendingException, TryScope};
+pub(crate) use scope_stacks::{ExitRelease, ExitReleaseId, PendingException, TryScope};
 // `EmitState` is deliberately not re-exported: `ProgramCodegen.state` is its
 // only access path, so a change to its visibility fails at the boundary site.
 pub(crate) use module_cg::ArenaGlobals;

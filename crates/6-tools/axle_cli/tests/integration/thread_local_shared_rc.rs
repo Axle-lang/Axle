@@ -28,6 +28,8 @@ const NO_SPAWN_SAMPLE: &str =
     "tests/samples/compile_pass/optimize/shared_rc_thread_local_no_spawn.axle";
 const SPAWN_SAMPLE: &str =
     "tests/samples/compile_pass/optimize/shared_rc_thread_local_spawn_escapes.axle";
+const BEHIND_A_TRAIT_SAMPLE: &str =
+    "tests/samples/compile_pass/concurrency/shared_behind_a_launched_trait_is_counted_atomically.axle";
 
 /// `true` when the strong-count field (GEP offset `-16`, immediately
 /// followed by an `atomicrmw`) is touched anywhere in `ir`. Scoped to the
@@ -77,6 +79,23 @@ fn test_spawn_escaping_class_strong_count_stays_atomic() {
             has_strong_count_atomicrmw(&ir),
             "{opt:?}: a class passed across spawn must keep the atomic \
              strong-count path — got no atomicrmw on the -16 GEP"
+        );
+    }
+}
+
+/// The launch sees only a trait; the class behind it holds the `Shared<Table>`
+/// both threads count. `Table` is in no type that crosses the launch, and its
+/// strong count must still be atomic: read off the declared types alone, it was
+/// plain, and the two threads tore it.
+#[test]
+fn test_class_held_behind_a_launched_trait_keeps_the_atomic_strong_count() {
+    let sample = workspace_root().join(BEHIND_A_TRAIT_SAMPLE);
+    for opt in [OptLevel::O1, OptLevel::O3] {
+        let ir = emit_ir(&sample, opt).expect("emit IR");
+        assert!(
+            has_strong_count_atomicrmw(&ir),
+            "{opt:?}: a class an implementer of a launched trait holds through a \
+             shared handle must keep the atomic strong-count path"
         );
     }
 }

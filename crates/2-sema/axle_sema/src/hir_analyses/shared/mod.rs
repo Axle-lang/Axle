@@ -14,6 +14,7 @@ pub(crate) mod mul_induction;
 pub(crate) mod nonneg_facts;
 
 pub(in crate::hir_analyses) mod call_graph;
+pub(in crate::hir_analyses) mod callee_lists;
 pub(in crate::hir_analyses) mod div_facts;
 pub(in crate::hir_analyses) mod purity_compose;
 pub(in crate::hir_analyses) mod return_summary;

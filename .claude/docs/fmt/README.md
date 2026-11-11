@@ -7,10 +7,11 @@
 **How.** Source is parsed, its comments are re-scanned, and the tree is lowered to a width-aware document. A layout pass then renders the document to text.
 
 `axle_fmt` is the Axle source formatter: a configurable, Prettier-style
-pretty-printer. It is an **L3 driver-shared tool** — both `axle_cli`
-(`axle fmt`) and `axle_lsp` (`textDocument/formatting`) call into it. It
-depends only on `axle_common`, `axle_ast`, `axle_lexer`, and `axle_parser`
-(it never reaches sema or codegen): **formatting stops at the parser.**
+pretty-printer. It is an **L3 driver-shared tool** — `axle_cli` (`axle fmt`),
+`axle_lsp` (`textDocument/formatting`) and `axle_mcp` (the `axle_fmt` tool) call
+into it. It depends on `axle_common`, `axle_ast`, `axle_lexer`, `axle_parser`
+and `axle_project` (for the project model the layer table reads), and never
+reaches sema or codegen: **formatting stops at the parser.**
 
 The facts the parse does not yet carry — comment and blank-line trivia,
 declaration extents, `// fmt:` ranges — are reconstructed from bytes today.
@@ -42,7 +43,9 @@ directly, so line-breaking is decided by a single width-aware pass:
 
 | Variant | Flat | Broken |
 |---|---|---|
+| `Nil` | nothing | nothing |
 | `Text(s)` | the literal | the literal |
+| `Verbatim(s)` | the line as written, trailing whitespace kept | the same |
 | `Line` | a space | newline + indent |
 | `SoftLine` | nothing | newline + indent |
 | `HardLine` | newline + indent (always) | newline + indent |
@@ -150,8 +153,8 @@ MCP's `axle_fmt` tool cannot disagree about what "formatted" means for the
 same file. This keeps `axle_project` free of a dependency on `axle_fmt`;
 the one dependency this crate takes in return is on `axle_project`, for
 the model the layer table reads. An unknown `[fmt] use_sort` spelling is
-the shared function's error: the CLI surfaces it, the editor and the MCP
-degrade to the defaults.
+the shared function's error: the CLI surfaces it, the LSP formats nothing for
+that file, and the MCP answers with a failed `E_BAD_MANIFEST`.
 
 ## Layout rules
 
@@ -420,7 +423,9 @@ forced layer blanks are the author's too.
   write. Config is resolved per file from its owning project.
 - **LSP** — `textDocument/formatting` returns a single whole-document
   `TextEdit`. On a formatter error (un-parseable mid-edit) it returns
-  `Ok(None)` so the edit never crashes the buffer.
+  `Ok(None)` so the edit never crashes the buffer. A `[fmt]` table that cannot
+  be read gets the same `None`, and so does a buffer already in the canonical
+  layout.
 - **MCP** — the `axle_fmt` tool (`crates/7-dev/axle_mcp/src/tools/handlers/fmt.rs`)
   answers `check` / `diff` / `full` over `inline` or `file` source, at the
   owning project's config. It shares `config_for_project` and the line

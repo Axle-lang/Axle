@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 2
+// The guard clause's `exit(2)` really runs: control never reaches the read after
+// it, and the process leaves with the code the call carried.
+class Box {
+    pub value : i32;
+    constructor(value : i32) { self.value = value; }
+}
+
+fn unwrap(x : Box | null) : i32 {
+    if (x == null) { exit(2); }
+    return x.value;
+}
+
+fn main() : i32 {
+    let missing : Box | null = null;
+    return unwrap(missing);
+}

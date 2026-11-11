@@ -56,13 +56,28 @@ pub enum CodegenError {
              Drop {lib_name} next to axle.exe, or set AXLE_LIB_DIR to its folder."
     )]
     RuntimeLibNotFound { lib_name: String, searched: String },
+
+    /// The Windows system libraries an image links (`binary::system_libs`)
+    /// were not found. They ship with neither Axle nor Windows, so this is
+    /// the first thing a machine without Visual Studio meets, and it is
+    /// reported as a missing toolchain with the two ways out instead of as a
+    /// linker failure about a file the user never named.
+    #[error(
+        "Windows system libraries not found: {missing}.\n\
+             Looked in: {searched}\n\
+             Install the Visual Studio Build Tools with \"Desktop development with C++\", \
+             or set AXLE_SYSROOT to a folder holding crt/lib, sdk/lib/um and sdk/lib/ucrt.\n\
+             `axle toolchain status` shows what this machine has."
+    )]
+    SystemLibsNotFound { missing: String, searched: String },
 }
 
 impl CodegenError {
     /// Source span associated with the error, if any.
     ///
     /// Always `None`: no variant carries one, because a codegen error is
-    /// either module-wide (`LlvmError`, `EmitError`, `RuntimeLibNotFound`)
+    /// either module-wide (`LlvmError`, `EmitError`, `RuntimeLibNotFound`,
+    /// `SystemLibsNotFound`)
     /// or about a shape rather than a place (`Internal`, `Unsupported`).
     /// The accessor exists so the printers do not have to know that — both
     /// `axle_cli`'s `print_codegen_errors` and `axle_mcp`'s `from_codegen`

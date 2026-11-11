@@ -41,6 +41,11 @@ impl SemanticError {
     );
 
     def_error!(
+        drop_insertion_unreleased_storage(function: &str, count: usize) = E0001,
+        "internal: `{function}` acquires storage that no exit releases and no          producer handed to another owner ({count} allocation(s)); set          `AXLE_OWNERSHIP_AUDIT` to name them. This is a compiler bug — please          report it"
+    );
+
+    def_error!(
         stdlib_metadata_id_drift(what: &str, id: u32) = E0001,
         "internal: stdlib metadata carried a {what} id ({id}) with no \
          user-program mapping — the compiled `stdlib_meta.bin` id tables \

@@ -60,16 +60,7 @@ impl Walker<'_> {
                 // Locals that may alias the value (everything except a
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
-                let mut escaping = self.exit_retention.locals_kept_by(&e);
-                // Not a scalar, so the value may carry a pointer read through
-                // an adopted `own` parameter — a relation no `LocalId`-keyed
-                // test can see. Keep those bindings (see
-                // [`Walker::exit_may_read_adopted`]).
-                escaping.extend(self.adopted_params.iter().copied());
-                // A local in that set may itself only *name* storage another
-                // local owns (`let d = h.field(); return d;`) — a relation the
-                // declaration carries and this expression cannot show.
-                self.borrow_aliases.expand(&mut escaping);
+                let escaping = self.kept_at_exit(&e);
                 if self.reads_freeable_owning_binding(&e, &escaping) {
                     // A freeable scratch hides in the value: hoist the value,
                     // free every owning binding except the ones it aliases,
@@ -83,9 +74,7 @@ impl Walker<'_> {
                 } else {
                     // Every read may alias the result: skip it and return the
                     // value directly.
-                    let mut referenced = collect_locals(&e);
-                    referenced.extend(self.adopted_params.iter().copied());
-                    self.borrow_aliases.expand(&mut referenced);
+                    let referenced = self.read_at_exit(&e);
                     if self.has_pending_defer() {
                         // A deferred body is owed here: it is user code running
                         // as part of this exit, and a value left in the

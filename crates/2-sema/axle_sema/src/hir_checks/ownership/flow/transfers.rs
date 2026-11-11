@@ -327,6 +327,7 @@ fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut
         }
         Some(BindingState::LiveBorrow)
         | Some(BindingState::Dropped { .. })
+        | Some(BindingState::MaybeDropped { .. })
         | Some(BindingState::MaybeConsumed { .. })
         | None => {}
     }

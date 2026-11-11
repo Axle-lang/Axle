@@ -6,9 +6,10 @@ never sees a program that breaks one of these rules.
 
 ## Vectorize loop hint (E0292)
 
-`@vectorize(width: N)` pins the lane width of a loop. A width the compiling machine
-cannot execute is refused, because the cap is the host's own lane count and not
-the `--target` flag's.
+`@vectorize(width: N)` pins the lane width of a loop. A width the emitted code
+cannot execute is refused: the cap is the lane count of the build's target
+(`--target`, `--target-cpu`, `--target-features`), which is the compiling machine's
+only when no target is named. The message still says "this machine".
 
 | Code | Meaning | Factory | Emitted by | Sample |
 |---|---|---|---|---|

@@ -49,7 +49,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         CallEffect, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirFunction, HirStmt,
-        HirStmtKind, HirType,
+        HirStmtKind, HirType, WithheldLevel,
     };
 
     use super::*;
@@ -108,14 +108,17 @@ mod tests {
             HirNodeId::new(CALL_NODE),
             UnwindCleanups {
                 stmts: vec![marker()],
-                withheld: vec![marker(), marker()],
+                withheld: vec![WithheldLevel {
+                    stmts: vec![marker(), marker()],
+                }],
                 ..Default::default()
             },
         )]);
         stamp_node_unwind_cleanups(&mut program, &stamps);
         let replay = stamped_call(&program).effect.unwind_replay();
         assert_eq!(replay.stmts.len(), 1);
-        assert_eq!(replay.withheld.len(), 2);
+        assert_eq!(replay.withheld.len(), 1);
+        assert_eq!(replay.withheld[0].stmts.len(), 2);
     }
 
     /// A node no stamp names keeps the unstamped state, which replays nothing.

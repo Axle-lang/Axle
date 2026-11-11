@@ -240,6 +240,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
         }],

@@ -43,7 +43,8 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | [`pipeline/`](pipeline/) | staged orchestration, pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
-| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 24 scheduled pass rows (20 distinct `Transform` variants) in order |
+| [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 25 scheduled pass rows (9 pre-check, 16 post-check; 21 `Transform` variants) in order |
+| [`transforms/reach.md`](transforms/reach.md) | The bodies a binary does not analyse: which functions the entry reaches, what a dropped body changes downstream, and why a wrong verdict is a link error |
 | [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0506](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
@@ -114,7 +115,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 | `ffi/` | `extern_layout`, `catalogued_import` |
 | `flow/` | reachability, missing return, definite assignment, break/continue, non-bool condition |
 | `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |
-| root | `impl_method_ambiguity` E0785 (two traits supplying one method on one impl-block target), `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `allocation_count` E0762, `unsupported_features`, `main_present` |
+| root | `impl_method_ambiguity` E0785 (two traits supplying one method on one impl-block target), `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `impl_unsupported_call` (a bound call to a method an impl marks `unsupported`), `zero_init_owner` (the E0740 predicate: whether a field left at zero is a live pointer that is not there), `allocation_count` E0762, `unsupported_features`, `main_present` |
 
 Detail on the less obvious rows:
 
@@ -139,7 +140,7 @@ HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_pa
 
 Read-only post-check stamps driven by `hir_analyses::run_all` over the `hir_analyses/schedule.rs` table (its row type, run context, `optional` marker and the `analysis!` / `rewrite!` macros that write a row live in `hir_analyses/schedule_row.rs`, so the table file holds only the ordered rows; the bounds-family rows — `range` / `bounds_dom` / `bounds_redundancy`, then the relational-fault group through the two `*_post_fault` rows — are split out into `hir_analyses/schedule_bounds.rs` and spliced back at their two points, `template_body` / `realloc_idiom` sitting between them).
 
-**Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `call_effects_post_fault`, `positive_range`, `float_divisor`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `array_count_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `monitor_exclusion`, `hash_key_usage`.
+**Rows, in order:** `error_numbering`, `may_throw`, `tail_call`, `call_effects`, `purity`, `termination`, `cold_fn`, `arena_usage`, `nofree`, `ctor_init`, `zero_init`, `loop_shape`, `alloc_routing/`, `loop_arena_scope`, `trip_count`, `loop_unroll/`, `len_source`, `buf_count`, `field_len`, `index_signedness/`, `scalar_signedness`, `div_guard`, `range/`, `bounds_dom/`, `bounds_redundancy/`, `template_body`, `realloc_idiom`, `relational/`, `accessor_shape`, `fault_lower`, `accessor_coalesce/` (three files: `shape.rs` the accessor table and the opening, `rewrite.rs` the walk, `mod.rs` the soundness statement), `narrowing_roundtrip`, `may_throw_post_fault`, `call_effects_post_fault`, `positive_range`, `loop_invariant_divisor`, `main_signature`, `tail_expr`, `param_abi_attrs`, `param_ref_attrs`, `load_abi_attrs`, `inline_decision`, `subclass_closure`, `trait_dispatch_rows`, `thread_locality/`, `trait_box_synth`, `trait_impl_closure`, `rtti_layout`, `field_inline`, `field_layout`, `shared_weak_usage`, `loop_bounds_hoist/`, `intrinsic_lowering`, `atomic_lowering`, `join_release`, `thread_result_release`, `address_taken`, `nonneg_params`, `short_trip`, `unpredictable_branch`, `array_count_check_downgrade`, `assume_utility`, `mersenne_modulo`, `access_bytes`, `monitor_exclusion`, `hash_key_usage`.
 
 **Run earlier:** `returns_owned_string` and `ffi_string_ownership` run in `pipeline/clean_program.rs` because they need a pre-rewrite HIR shape. `returns_owned_string` runs twice: before `string_acquire`, which consults it, and again after it, so a view the transform wrapped in `__string_clone` is seen as the caller's to free.
 
@@ -153,7 +154,7 @@ Rows with no `flips` entry are the ones whose stamp is default-safe, most of the
 | `scalar_signedness` | defaults to the conservative `Signed` |
 | `nofree` | only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched |
 | `len_source` / `field_len` | only ever move a length stamp towards a constant |
-| `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `accessor_coalesce` / `positive_range` / `float_divisor` / `loop_invariant_divisor` | an un-run pass keeps every guard and every faulting call |
+| `div_guard` / `range` / `bounds_dom` / `bounds_redundancy` / `relational` / `accessor_shape` / `fault_lower` / `accessor_coalesce` / `positive_range` / `loop_invariant_divisor` | an un-run pass keeps every guard and every faulting call |
 | `thread_locality` | an un-run pass, or a program with no `Shared<T>`, keeps every class on the atomic refcount path |
 | `trait_box_synth` | verified through the dispatch it emits |
 | `loop_bounds_hoist` | an un-run pass keeps every per-iteration guard |
@@ -165,7 +166,7 @@ Other cases:
 
 - **Bits raised inside the pass body.** `accessor_shape` and `class_invariants` — they call `mark_analysis_ran` themselves, so grepping for `on_ran` will not find them; read the pass before concluding it has none.
 - **`buf_count`** is the exception among the bitless rows: it *removes* a stale `static_buf_count` rather than adding a stamp, so skipping it restores the hazard its consumers read. What holds it is the asserted `EXPECTED_ORDER` row, not a runtime bit.
-- **Mechanisms, not rows.** Nine modules in `hir_analyses/shared/`: `call_graph`, `div_facts`, `enumerated_calls`, `handle_flow`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`. A row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row.
+- **Mechanisms, not rows.** Ten modules in `hir_analyses/shared/`: `call_graph`, `callee_lists`, `div_facts`, `enumerated_calls`, `handle_flow`, `inline_expansion`, `mul_induction`, `nonneg_facts`, `purity_compose`, `return_summary`. A row calls one and records the answer it returns, so a mechanism has no conservative default to state and needs no row.
 
 #### `pass/`
 

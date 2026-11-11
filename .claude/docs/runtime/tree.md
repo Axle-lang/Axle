@@ -155,9 +155,9 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17792  (126 fichiers)
+  concurrency/                             17882  (126 fichiers)
     frame_pool.rs                            188
-    refusal.rs                               162
+    refusal.rs                               203
     result_drop.rs                           129
     resume_cells.rs                           26
     shard.rs                                  40
@@ -166,7 +166,7 @@ src/
       handoff.rs                             114
       mod.rs                                  59
       tests.rs                               595  [test]
-    carrier/                                1664  (11 fichiers)
+    carrier/                                1678  (11 fichiers)
       deference.rs                           258
       drain.rs                                92
       drive.rs                               179
@@ -175,9 +175,9 @@ src/
       mod.rs                                 119
       registry.rs                            435
       serve.rs                                51
-      spawn.rs                               142
+      spawn.rs                               156
       step.rs                                191
-      tests.rs                               712  [test]
+      tests.rs                               713  [test]
     channel/                                 372  (5 fichiers)
       mod.rs                                  63
       recv.rs                                 86
@@ -265,21 +265,21 @@ src/
       entries.rs                             120
       registry.rs                            110
       tests.rs                               416  [test]
-    task/                                   1811  (10 fichiers)
+    task/                                   1814  (10 fichiers)
       context_state.rs                        74
       fault.rs                               117
       handle_bind.rs                         125
       mod.rs                                  18
       side.rs                                250
-      table.rs                               222
+      table.rs                               225
       table_abandon.rs                        90
       table_wake.rs                          147
       table_write.rs                         372
       tcb.rs                                 396
-    thread/                                 1342  (12 fichiers)
+    thread/                                 1374  (12 fichiers)
       finish.rs                              126
       mod.rs                                  65
-      os_pair.rs                             234
+      os_pair.rs                             266
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
       os_thread.rs                           248

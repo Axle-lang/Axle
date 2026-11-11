@@ -74,3 +74,55 @@ fn test_drop_insertion_throw_caught_in_same_frame_releases_try_body_locals() {
         "the throw leaves `inner`'s block, so it releases `inner`"
     );
 }
+
+/// How many `throw` statements of the named function carry a withheld list.
+fn throws_owing_a_withheld_release(program: &HirProgram, function: &str) -> usize {
+    count_stmts(
+        program,
+        function,
+        |kind| matches!(kind, HirStmtKind::Throw(throw) if !throw.withheld.is_empty()),
+    )
+}
+
+/// **A `throw` under a `finally` owes the locals declared before the `try`.**
+///
+/// The `finally` may read `outer`, so no statement ahead of the `throw` can
+/// release it. The exception leaves the frame after the `finally`, and without
+/// a list on the `throw` nothing releases `outer` on that path.
+#[test]
+fn test_drop_insertion_throw_past_a_finally_carries_the_locals_before_the_try() {
+    let program = analyze_code(
+        "fn leave() : i32 ! RuntimeException {\n\
+             let mut outer : i64[] = new i64[5000];\n\
+             outer[0] = 7;\n\
+             try {\n\
+                 throw RuntimeException(\"x\");\n\
+             } finally {\n\
+                 outer[1] = 1;\n\
+             }\n\
+             return outer[0] as i32;\n\
+         }\n",
+    )
+    .expect("the fixture compiles");
+    assert_eq!(throws_owing_a_withheld_release(&program, "leave"), 1);
+    assert_eq!(
+        buffer_releases(&program, "leave"),
+        1,
+        "the scope exit releases `outer`; no statement ahead of the throw may"
+    );
+}
+
+/// The control: with no `try` around it the `throw` releases the whole frame
+/// itself, and a list on top of that would release `outer` twice.
+#[test]
+fn test_drop_insertion_throw_outside_any_try_withholds_nothing() {
+    let program = analyze_code(
+        "fn leave() : i32 ! RuntimeException {\n\
+             let mut outer : i64[] = new i64[5000];\n\
+             outer[0] = 7;\n\
+             throw RuntimeException(\"x\");\n\
+         }\n",
+    )
+    .expect("the fixture compiles");
+    assert_eq!(throws_owing_a_withheld_release(&program, "leave"), 0);
+}

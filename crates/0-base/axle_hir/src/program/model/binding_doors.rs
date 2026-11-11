@@ -6,6 +6,7 @@
 //! concludes it.
 
 use super::binding::{HirLocal, HirParameter, ParamRcConvention, SlotClass};
+use super::body_keep::BodyKeep;
 use super::param_passing::ParamPassing;
 use crate::verdict::PointerNullability;
 
@@ -52,6 +53,13 @@ impl HirParameter {
     /// `hir_passes::param_passing` is the single pass that concludes it.
     pub fn set_passing(&mut self, passing: ParamPassing) {
         self.passing = passing;
+    }
+
+    /// Stamp [`Self::body_keep`] — the fact's one write door. The stdlib
+    /// synthesis is the single writer: it restates what the exporting build
+    /// derived from the body.
+    pub fn set_body_keep(&mut self, body_keep: BodyKeep) {
+        self.body_keep = body_keep;
     }
 
     /// Stamp [`Self::slot_class`] — the fact's one write door.

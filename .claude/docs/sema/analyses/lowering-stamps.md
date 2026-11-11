@@ -108,7 +108,7 @@ dereference for an answer it discards.
 | `alloc_routing` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::alloc_routing` | codegen `alloc::tier_resolver::resolve_tier` (`HirAllocation`), `mem::new_array` (`HirNewArray`) | omit tier decision (error) |
 | `realloc_idiom` | [allocation](lowering-stamps/allocation.md) | `hir_passes::idioms::realloc_idiom` | codegen `mem::new_array` | no fold (lost optimization) |
 | `zero_init` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::zero_init` | codegen `read::class::policy` | `true` (conservative) |
-| `HirAllocation::ctor_fid` / `HirArenaAllocation::ctor_fid` | [allocation](lowering-stamps/allocation.md) | the one resolution (`hir_builder::expr::mem::ctor_check`), at the `new` site; carried over by the escape promotion | codegen `alloc::heap::resolve_ctor`, `alloc::site`, `concurrency::spawn`, `expr::calls` | `None` (the class declares no ctor of its own → codegen walks the base chain) |
+| `HirAllocation::ctor_fid` / `HirArenaAllocation::ctor_fid` | [allocation](lowering-stamps/allocation.md) | the one resolution (`hir_builder::expr::mem::ctor_check`), at the `new` site; `hir_analyses::dispatch::site_constructor` for a site the compiler built (a trait box, the instance a method called on a class name is given); carried over by the escape promotion | codegen `read::class::site_constructor`, the one door `alloc::heap` and `concurrency::spawn` share | `None` (no class of the chain declares a constructor; a hand-built site with a constructor is answered by the same rule, from that same door) |
 | `len_source` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` (no guard) |
 | `field_len` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::field_len` | sema `bounds_dom`; codegen `mem::index::gep` | `Header` (a load, not a fold) |
 | `buf_count` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::buf_count` (repair) | sema `range`, `bounds_dom`; codegen `mem::index::gep` | stale (miscompile if written) |
@@ -138,6 +138,7 @@ dereference for an answer it discards.
 | `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_dispatch_chain`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
 | `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `runtime::synchronized` | `Observable` (take the monitor) |
 | `HirLocal::refcount_pair_is_net_zero` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::refcount_balance` (via `axle_hir_facts::ownership::rc::alias_pair_verdicts`) | `hir_passes::refcount_balance` (skips the inc), `drop_insertion::walk::decl` (skips the dec) | `false` (both halves emitted) |
+| `HirFunction::reach` | [reach](../transforms/reach.md) | `hir_passes::reach` (through `HirFunction::set_reach`, which drops the body with it) | `HirFunction::is_source_body` / `is_rewritable_body` (every pass that selects bodies through them), codegen's `units::emits_a_body` | `Reached` (analysed and emitted) |
 | `HirLocal::binder_owns_payload` | [ownership flow](../checks/ownership.md) | `hir_passes::payload_binder_move` — see [below](#a-match-payload-binder-that-owns-the-payload) | `hir_checks::ownership::flow::binders` (a stamped binder is not a second release), `drop_insertion::walk` (`rewrite_arm_body` files the arm's release), codegen `expr::match_enum::clear_moved_payload_slots` | `false` (the scrutinee still releases the payload) |
 | `HirLocal::payload_moved_out` | [ownership flow](../checks/ownership.md) | `hir_passes::payload_binder_move` — see [below](#a-match-payload-binder-that-owns-the-payload) | `hir_checks::ownership::flow` (`note_scrutinee_payload_move` refuses every later read as E0501) | `false` (the enum is whole after the match) |
 | `RefcountDec::last_drop` | [shared-refcount](../../memory/tiers/shared-refcount.md) | `hir_passes::drop_insertion` (from the exit batch's release order) | codegen `alloc::refcount::dec` (emits the decrement alone) | `Possible` (the last-drop test and its diamond) |
@@ -318,9 +319,11 @@ two owners, one allocation.
 `hir_passes::payload_binder_move` therefore states the **partial move** on the
 binder local: `HirLocal::binder_owns_payload` says the union slot was cleared
 for this arm and the binder is the payload's releaser. The pass covers only a
-top-level `EnumVariant` binder whose scrutinee is a local this body initialises
-with an `EnumCtor` — the local the `DropEnumPayload` is filed against. Any other
-binder shape keeps the ownership check's E0502 refusal.
+top-level `EnumVariant` binder whose scrutinee this body releases: a local it
+initialises with an `EnumCtor` — the local the `DropEnumPayload` is filed
+against — or a `borrowed` parameter its callers surrender, read once, as the
+scrutinee of that match. Any other binder shape keeps the ownership check's
+E0502 refusal.
 
 The stamp is read three times: `hir_checks::ownership::flow::binders` drops the
 binder from its "second releaser" set; `drop_insertion`'s arm walk
@@ -341,7 +344,11 @@ The **arm-value** shape (`match s { Slot::Full(x) => x }`) is deliberately not
 a binder transfer: over a local, the enum still releases the payload and the
 yielded value is an alias; over a parameter, `store_away` records the parameter
 at the `Sole` rung and `returns_fresh` proves the yielded value the caller's,
-so the caller surrenders the enum and releases the result.
+so the caller surrenders the enum and releases the result. When that yielded
+binder is also in a leaving position (`return match s { … => x, … }`) it is
+stamped, and the stamp is what makes `drop_insertion` take the surrendered enum
+over and release the payloads the match did not yield
+([`../transforms/drop-insertion/match-and-value-blocks.md`](../transforms/drop-insertion/match-and-value-blocks.md#a-parameter-the-callers-surrender)).
 
 ## See also
 

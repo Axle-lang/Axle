@@ -50,7 +50,7 @@ pub use api::{
     build_hir_recovering_with_opts, build_hir_with_opts, build_workspace_with_opts, AnalyzeOptions,
     CrateInput,
 };
-pub use ctx::{EntryPoint, OptionalPasses, TrivialInlining};
+pub use ctx::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
 pub use narrowing::{null_propagate, null_scope, type_propagate, type_scope};
 pub use passes::declared_bindings::{declared_bindings, DeclaredBindings};
 pub use tables::exports;

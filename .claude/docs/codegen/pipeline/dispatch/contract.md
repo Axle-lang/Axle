@@ -1,5 +1,9 @@
 # Dispatch contract — exhaustiveness, addressing unpackers, CONV facts
 
+**What.** The rules the two dispatchers and their lowerers are held to: no
+wildcard arm, the nine files allowed to match on a HIR kind, and the stamped facts a
+lowerer reads instead of deriving them.
+
 ## Exhaustiveness invariant (CONV-003)
 
 No wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR
@@ -57,6 +61,7 @@ stamps it and codegen reads the field:
 | Fact | Stamped by | Read by | Why codegen does not re-derive |
 |---|---|---|---|
 | **Tail position** | sema's call-effect analysis → `HirCallExpr.effect` | `calls::lower_call` | applies LLVM `tail` qualifier per call site |
+| **Never returns** | call lowering → `CallEffect::returns` | `calls::lower_call` | seals the block with `unreachable` right after the call, so no store or branch is emitted on the dead path (a value `match` arm or `catch` tail typed by the other arms) |
 | **Catch closure** | sema's `hir_analyses::dispatch::subclass_closure` → `HirProgram::catch_closure(expected)` | catch dispatch, through `read/class/hierarchy.rs::catch_accepts` | exception subclass closure for catch-arm id set |
 | **Trait implementer set** | sema's `hir_analyses::dispatch::trait_impl_closure` → `HirProgram::trait_impl_closure(trait)` | `expr::rtti::type_check`, through `read/class/hierarchy.rs::trait_implementers` | accept set of `(tag == c1) \|\| …` membership chain |
 | **Non-null loads** | sema's `hir_analyses::abi::load_abi_attrs` → `HirLocal::load_nonnull` and `HirFieldExpr.load_attrs.nonnull` | `expr/leaves/locals.rs` (through `read::local::load_is_nonnull`) and field loads | `!nonnull` metadata attachment |

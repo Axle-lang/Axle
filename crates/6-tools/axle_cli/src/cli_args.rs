@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use axle_cli::pipeline::EmitKind;
 
-use crate::commands::BenchRequest;
+use crate::commands::{BenchRequest, ToolchainCommand};
 
 #[derive(Parser)]
 #[command(name = "axle")]
@@ -338,6 +338,13 @@ pub(crate) enum Commands {
 
     /// Compile and benchmark an Axle program (and optionally compare with C++/Rust)
     Bench(BenchRequest),
+
+    /// What a link needs on this machine: where the system libraries come
+    /// from, and whether a program links
+    Toolchain {
+        #[command(subcommand)]
+        command: ToolchainCommand,
+    },
 
     /// Run a program and report where its time and its memory went.
     ///

@@ -162,6 +162,38 @@ pub enum VectorOp {
     StoreCompressed,
 }
 
+/// The operations a method call can select by name. The others are reached
+/// another way: the literal constructor has no method, a conversion is
+/// resolved against its target type, and a fused or permuting form is built by
+/// a pass.
+const METHOD_SELECTABLE: [VectorOp; 25] = [
+    VectorOp::Splat,
+    VectorOp::Fma,
+    VectorOp::Load,
+    VectorOp::Store,
+    VectorOp::Sum,
+    VectorOp::Max,
+    VectorOp::Min,
+    VectorOp::Select,
+    VectorOp::Shuffle,
+    VectorOp::Eq,
+    VectorOp::Lt,
+    VectorOp::Gt,
+    VectorOp::Movemask,
+    VectorOp::Extract,
+    VectorOp::Insert,
+    VectorOp::LaneMin,
+    VectorOp::LaneMax,
+    VectorOp::Abs,
+    VectorOp::AddSaturating,
+    VectorOp::SubSaturating,
+    VectorOp::MulHigh,
+    VectorOp::DotPairs,
+    VectorOp::LeadingZeros,
+    VectorOp::PopCount,
+    VectorOp::StoreCompressed,
+];
+
 impl VectorOp {
     /// The vector operands a lane-wise op takes, its receiver included — one
     /// for `abs`, `leadingZeros` and `popcount`, two for the rest — or `None`
@@ -270,6 +302,19 @@ impl VectorOp {
         }
     }
 
+    /// The operation a method name written after a vector receiver selects
+    /// (`v.<name>(…)`, `f32x8.<name>(…)`), or `None` for a name that selects
+    /// none.
+    ///
+    /// Derived from [`Self::method_name`] over [`METHOD_SELECTABLE`], so the two
+    /// directions cannot disagree on a spelling: a name is written once.
+    pub fn from_method_name(name: &str) -> Option<VectorOp> {
+        METHOD_SELECTABLE
+            .iter()
+            .copied()
+            .find(|op| op.method_name() == name)
+    }
+
     /// Runtime-symbol "op tag" for ops that have a multi-versioned
     /// kernel in `axle_runtime::simd_dispatch`. `Sum` → `"fadd"`,
     /// `Max` → `"fmax"`, `Min` → `"fmin"`; everything else returns
@@ -315,6 +360,26 @@ impl VectorOp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every operation a method can select is found again from the name it
+    /// prints as, and two of them never share a name: a lookup that answered
+    /// the first of two homonyms would silently lower one call as the other.
+    #[test]
+    fn test_from_method_name_round_trips_every_selectable_operation() {
+        for op in METHOD_SELECTABLE {
+            assert_eq!(VectorOp::from_method_name(op.method_name()), Some(op));
+        }
+    }
+
+    /// An operation no method call selects stays unreachable by name, and so
+    /// does a name no operation prints.
+    #[test]
+    fn test_from_method_name_refuses_what_no_method_call_selects() {
+        assert_eq!(VectorOp::from_method_name("literal"), None);
+        assert_eq!(VectorOp::from_method_name("eq.movemask"), None);
+        assert_eq!(VectorOp::from_method_name("convert"), None);
+        assert_eq!(VectorOp::from_method_name("noSuchOperation"), None);
+    }
     use crate::ty::HirType;
 
     #[test]

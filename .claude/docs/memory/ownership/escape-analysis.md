@@ -41,10 +41,10 @@ every HeapAlloc(node_id), by default
    enum payload, collection, ShareOwned, try-resources, conditional
    branch, spawn, container-read-then-escape, reassign-then-escape)
         │
-   HashSet<HirNodeId> of escaped allocs
+   the escaped set, written as the AllocEscape stamp (escape/stamp.rs)
         ▼
-2. StackPromoter  (HirVisitMut)
-   node_id ∉ escaped set?  ── yes ──▶ HeapAlloc → StackAlloc (payload verbatim)
+2. StackPromoter  (HirVisitMut, reads the stamp only)
+   stamp == Confined?  ── yes ──▶ HeapAlloc → StackAlloc (payload verbatim)
         │ no
         ▼
    stays HeapAlloc
@@ -122,7 +122,8 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   `OriginMap` (`escape/origin.rs`) records, at each `VariableDecl`, the
   alloc `HirNodeId` a binding's init ultimately points at — peeling a
   `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf`
-  chain back to the alloc node (`OriginMap::resolve`). A `Closure` init is
+  chain, or the tail of a value-position `Block`, back to the alloc node
+  (`OriginMap::resolve`). A `Closure` init is
   itself an origin (its heap environment escapes exactly like a `HeapAlloc`,
   so `let f = <closure>; return f` reaches the closure node through the
   binding). It records that origin only at the `VariableDecl` (`let q = p`),
@@ -176,12 +177,15 @@ binding or stores it into a field, an array element or through a pointer.
 Withdraw it and a callee could hold a referent the caller's frame has already
 promoted and reused.
 
-Collects a `HashSet<HirNodeId>` of escaped allocs.
+The collector's set does not outlive the stamping: `stamp_escapes` turns each
+member into `AllocEscape::Escapes` and every other allocation into `Confined`. A
+set keyed on node ids would not survive the inlining that renumbers nodes, which
+is why the verdict is carried on the node.
 
 ### 2. `StackPromoter`
 
-Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the
-escaped set, rewrites in place to `HirExprKind::StackAlloc(...)`. The
+Mutates the HIR. For each `HirExprKind::HeapAlloc` whose `AllocEscape` stamp is
+`Confined`, rewrites in place to `HirExprKind::StackAlloc(...)`. The
 `HirAllocation` payload is preserved verbatim — codegen dispatches on the
 variant, not the type.
 
@@ -224,7 +228,7 @@ HeapAlloc(node_id, ty), not already frame-escaped by the fixpoint below
    ty is a stdlib handle class?               ── yes ──▶ stay HeapAlloc
         │ no                                             (value is an i64
         ▼                                                 registry handle,
-   Finalization::of(ty):                                  not a real struct)
+   finalization_of(teardown, ty):                         not a real struct)
      Trivial            → finalizer = None
      FieldRelease /      → teardown.get(ty).dtor:
      UserEffecting          Some(f) → finalizer = Some(f)
@@ -344,21 +348,73 @@ the kernel's `propagate`. A parameter inherits the retention of every position
 it reaches; the edge runs from the callee's parameter to the caller's, because
 inheritance flows that way.
 
+### A body compiled elsewhere
+
+A stdlib method with an Axle body is compiled once, by the stdlib build, and
+reaches a program as a declaration: no body to scan, and every parameter
+rebuilt as borrowed. Its row would read "keeps nothing" for a constructor that
+does `self.data = data`:
+
+```axle
+let data : i8[] = new i8[2];
+let bs = new ByteArrayInputStream(data, 2);   // stores `data` in a field
+```
+
+The caller then kept `data` on its own release list while the stream's teardown
+released it too. So the verdict travels with the declaration:
+
+1. The build that has the body derives the row
+   (`OwnershipFacts::exported_keeps`, declaration and body joined, since the
+   consumer does not get the `own` either) and writes it to
+   `HirFunctionExport::kept_params`, or to `HirClassExport::ctor_kept_params`
+   for a constructor, which is not a function export.
+2. The stdlib synthesis restates each entry on the parameter it builds
+   (`HirParameter::set_body_keep`, a `BodyKeep`).
+3. `store_away` starts every row from that stamp (`with_imported_keeps`), so a
+   body-less function answers what its own build derived and a caller that
+   forwards to it inherits the rung through the ordinary edge.
+
+Which way the default runs: an entry nobody wrote is `Nothing`, the
+double-free direction. That is what a foreign function with no Axle body has
+always read as; a writer that has the body must fill the row. The guard is
+`compile_pass/memory/stdlib_constructor_keeps_the_buffer_it_wraps.axle`.
+
 ### A callee it cannot name is not a callee it can clear
 
 The saturation reaches a callee's verdict only when it can say which body runs.
-A vtable slot, a call through a function value, a cross-module import and a
-resolution that missed all fail that, and recording no forwarding edge for them
-is not neutral — it leaves the row at `false`, which *is* the claim "the callee
-does not keep this", made about a body nothing read:
+A call through a function value, a cross-module import and a resolution that
+missed all fail that, and recording no forwarding edge for them is not neutral —
+it leaves the row at `false`, which *is* the claim "the callee does not keep
+this", made about a body nothing read. So a site whose callee has no name marks
+its arguments retained where they stand.
+
+A trait slot is the case that looks unnameable and is not:
 
 ```axle
 trait Sink { fn take(mut self, xs : i64[]); }
 fn mid(s : Sink, xs : i64[]) { s.take(xs); }      // which `take`?
 ```
 
-So a site whose callee has no name marks its arguments retained where they
-stand. The cost is a value the caller keeps alive that it did not have to; the
+Which `take` runs is a run-time choice, but the set it is chosen from is closed:
+the call lowers to a `switch` over the trait's dispatch rows, whose default arm
+aborts. `axle_hir_facts::call::trait_rows::TraitRows` holds those rows (the
+implementing classes, plus the coercion boxes of header-less implementers), and
+the scan files one forwarding edge **per implementer**, for every argument, the
+receiver included. The parameter then inherits the join of what each body does:
+kept if one implementer parks it, lent if all only read. `retains_arg` and
+`keep_of` answer a `TraitMethod` target the same way, over the same rows.
+
+The receiver gets no exemption. A method may store its `self` in a longer-lived
+object (`reg.last = self;`), so a receiver read as "a borrow no implementer can
+keep" is stack-promoted in its caller and named by the registry after the frame
+is gone (`compile_pass/memory/trait_receiver_parked_by_an_implementer_outlives_the_frame.axle`).
+The other direction is as real: read as "kept by an unknown callee", an object
+lent to a trait-typed parameter is withheld from its owner's release and nobody
+frees it (`compile_pass/memory/trait_param_borrow_leaves_the_object_with_its_caller.axle`).
+
+A trait nobody implements, or a row that lacks the slot, is not a proof over
+zero bodies: `TraitRows::bodies` answers `None` and the site falls back to
+"retained". The cost is a value the caller keeps alive that it did not have to; the
 alternative is `main` releasing the buffer `Box.data` now owns, and the
 teardown releasing it again. A compiler intrinsic is the one edge dropped
 without widening, and for a reason rather than by omission: it is lowered
@@ -375,7 +431,8 @@ actually parked comes back unretained — the double-free direction.
 
 A cycle in the call graph (recursion) settles rather than spins: `propagate`
 enqueues each node once. What the saturation cannot follow is a target it
-cannot resolve — a trait method dispatched at runtime, a builtin, a lambda. A
+cannot resolve — a trait slot whose implementer set is not known whole, a
+builtin, a lambda. A
 parameter forwarded only through one of those keeps whatever its own body
 settled, which loses a retention rather than inventing one; it is the same gap
 `retains_arg` has always had at those sites.
@@ -453,6 +510,23 @@ HirExprKind::SharedAlloc(...) → AllocKind::Shared → axle_shared_alloc
 ```
 
 See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
+
+## What a `match` hands out
+
+A `match` in an exit value is one of its arm values. The exit therefore keeps
+what the arm bodies keep, and the scrutinee only through them
+(`ExitEscapeCollector::visit_arm_values`): reading a local to pick an arm hands
+none of its storage out. A pattern binder is the one way an arm reaches the
+scrutinee's storage, and the relation is recorded where it is stated, in the
+pattern (`drop_insertion::bindings::borrow_alias`): a binder that reads the
+payload in place names the scrutinee's storage, a payload binder the partial
+move made the owner (`HirLocal::binder_owns_payload`) names its own. Every
+reader of the exit set expands it through that relation, so a returned
+read-only binder, or anything bound from one, brings the scrutinee back.
+
+An enum whose matched payload was moved out is released at that exit with the
+payloads of its other variants
+(`tests/samples/compile_pass/memory/returned_match_releases_the_unmatched_payload.axle`).
 
 ## What a call's result may be made of
 
@@ -553,7 +627,8 @@ The corpus covers the withholding from both sides:
 and
 `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle`
 (an element of a container, reached through the receiver and through an
-argument — the exit that pruned it on the argument's convention).
+argument). The rule is stated where it is applied, in
+`ExitEscapeCollector::result_may_name_an_operand`.
 
 ### A dependence fact reaches a fresh result, never a projection
 

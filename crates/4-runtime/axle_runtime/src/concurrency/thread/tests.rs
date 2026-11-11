@@ -19,8 +19,8 @@ extern "C" fn reads_i32_arg(arg: *mut u8) -> i64 {
 #[test]
 fn test_thread_spawn_successive_handles_increase() {
     unsafe {
-        let h1 = axle_thread_spawn(returns_42, ptr::null_mut());
-        let h2 = axle_thread_spawn(returns_42, ptr::null_mut());
+        let h1 = axle_thread_spawn(returns_42, ptr::null_mut(), None);
+        let h2 = axle_thread_spawn(returns_42, ptr::null_mut(), None);
         assert!(h2 > h1, "{} should be > {}", h2, h1);
         axle_thread_await(h1);
         axle_thread_await(h2);
@@ -30,7 +30,7 @@ fn test_thread_spawn_successive_handles_increase() {
 #[test]
 fn test_thread_await_returns_the_body_value() {
     unsafe {
-        let h = axle_thread_spawn(returns_42, ptr::null_mut());
+        let h = axle_thread_spawn(returns_42, ptr::null_mut(), None);
         assert_eq!(axle_thread_await(h), 42);
     }
 }
@@ -40,7 +40,7 @@ fn test_thread_spawn_arg_pointer_reaches_the_body() {
     unsafe {
         let buf = axle_spawn_args_alloc(4);
         *(buf as *mut i32) = 123;
-        let h = axle_thread_spawn(reads_i32_arg, buf);
+        let h = axle_thread_spawn(reads_i32_arg, buf, None);
         let got = axle_thread_await(h);
         assert_eq!(got, 123);
         axle_spawn_args_free(buf, 4);
@@ -51,7 +51,7 @@ fn test_thread_spawn_arg_pointer_reaches_the_body() {
 fn test_thread_spawn_many_concurrent_all_resolve() {
     unsafe {
         let handles: Vec<i64> = (0..32)
-            .map(|_| axle_thread_spawn(returns_42, ptr::null_mut()))
+            .map(|_| axle_thread_spawn(returns_42, ptr::null_mut(), None))
             .collect();
         let mut sum = 0i64;
         for h in handles {

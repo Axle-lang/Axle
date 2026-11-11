@@ -78,13 +78,11 @@ pub(super) fn make_native_params(
                 lower_type_ref(ctx, p_ty, span),
             )
         };
-        params.push(HirParameter::new(
-            ctx.alloc_param_id(),
-            name,
-            ty,
-            ownership,
-            span,
-        ));
+        let mut param = HirParameter::new(ctx.alloc_param_id(), name, ty, ownership, span);
+        // The body is in `stdlib.bc`; what it does with the argument is what
+        // the build that compiled it wrote down.
+        param.set_body_keep(export.kept_param(i));
+        params.push(param);
     }
     params
 }

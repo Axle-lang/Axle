@@ -13,6 +13,224 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-11
+
+### Breaking
+
+- **A `mut` struct parameter is refused where it could only write a copy.** A constructor,
+  an `async fn`, an `extern "C"` function, a lambda and the target of a `spawn` work on a copy
+  of their arguments, so `constructor(mut p : Point) { p.x = 1; }` compiled and left the
+  caller's `Point` unchanged. Declaring such a parameter is now `E0793`, and so is spawning a
+  function that declares one. Take the struct by value and return the new one.
+
+- **A read-only struct parameter can no longer be passed to a `mut` parameter.**
+  `fn relay(p : Point) { set(p); }` with `fn set(mut p : Point)` let `set` write `relay`'s
+  private copy; the caller of `relay` saw nothing. It is now `E0283`, like a direct write
+  through `p`. Declare `relay`'s parameter `mut p`.
+
+- **Float `/` and `%` follow IEEE-754.** A float division by zero no longer stops
+  the program, and `x / 0.0` is no longer a compile error (**E0019**): `1.0 / 0.0`
+  is `+Inf`, `-1.0 / 0.0` is `-Inf`, and `0.0 / 0.0` and `x % 0.0` are `NaN`, for
+  `f32`, `f64` and float vectors alike, and in a `const` initialiser. Integer
+  division and modulo are unchanged: a zero divisor is still an error, at compile
+  time for a literal and at run time otherwise. A program that relied on the abort
+  must test the divisor itself (`if (d == 0.0) { ... }`) before dividing. Under
+  `@float(fast)` a division whose result is `±Inf` or `NaN` is undefined.
+
+- **A write through a struct parameter is refused (E0283).** `fn shift(p : Point) { p.x = 1; }`
+  and `p.bump()` with `bump(mut self)` used to compile and write a private copy, so the caller
+  saw nothing. They are now `E0283`, as they already were for `self`. Migration: declare the
+  parameter `mut` (`fn shift(mut p : Point)`) to write the caller's value. A class or an array
+  parameter is an address and its writes still reach the caller; reassigning a parameter as a
+  whole (`n = n + 1`) is unchanged.
+
+- **`return call();` in a `void` function is refused (E0001).** `fn forward() : void { return touch(); }`
+  returned the callee's empty value and broke code generation. Migration: call the function on its
+  own line, then write a bare `return;`.
+
+- **A `drop` that covers only some paths is refused (E0506).** `if (cond()) { drop a; }` on a
+  non-nullable local used to compile and leak on the path that did not drop. Migration: drop on
+  every path, leave the release to the scope end, or declare the local `T | null` and assign `null`
+  on the path that releases.
+
+- **Reading the variable of a `for … of` after a call that modifies the collection is refused (E0501).**
+  `for k of set { set.remove(k); print(k); }` compiled and read freed memory. The variable names an
+  element the collection owns, so it is dead after any call that may write the collection (`remove`,
+  `set`, `clear`, …), as a value handed to an `own` parameter is. Modifying the collection in the loop
+  stays allowed: read what you need from the element first. Only a collection held in a local or a
+  parameter is checked.
+
+- **`elementAt` on a slot `nextSlot` did not return no longer reads released memory.** On `ArrayList`,
+  `HashSet` and `HashMap` it read an unwritten slot or a removed key. It now aborts with a message;
+  use `elementAtChecked` to get an `IndexOutOfBoundsException` instead.
+
+### Added
+
+- **`axle toolchain install`: Windows without Visual Studio.** On a machine that has only
+  the Axle installer, `axle toolchain install` downloads the Windows SDK and MSVC runtime
+  import libraries from Microsoft (after you accept Microsoft's licence) into a folder of
+  your user profile: the libraries a link reads and nothing else, instead of the Build
+  Tools. `axle toolchain status` reports where the system libraries of a link come from
+  and then links a program to prove it; `axle toolchain path` prints the folder. A folder
+  you prepared yourself is named with `AXLE_SYSROOT`, and an incomplete one is refused,
+  naming what it lacks.
+
+- **A constant is computed from other constants.** `const PAGE : i32 = 2 * BASE;`,
+  `const MASK = (1 << 4) - 1;` and `const BIG : i64 = BASE * 1099511627776;` now compile:
+  a file-scope `const` and a class `static` field take literals, operators over
+  constants and the names of other constants, declared above or below. A constant is
+  typed as a local binding is: `const X : f64 = A / B;` over two `i32` constants
+  divides as integers and widens the quotient, the declared type reaches only an
+  expression made of literals, two constants meet as two locals would (an `i32` with an
+  `i64` at `i64`, never a signed with an unsigned), the value enters its slot by the
+  rule a `let` applies, and an `f32` constant holds single precision. `+`, `-` and
+  `*` over a result that does not fit are errors, shifts wrap like the instruction
+  (`1 << 31` is the sign bit of an `i32`, `>>>` shifts the unsigned image), a constant
+  that depends on itself, a function call and a `let mut` are errors (**E0720**), and
+  one mistake is reported once.
+
+### Changed
+
+- **A build no longer pays for the code it does not run.** `axle build` and `axle run` now
+  decide which functions `main` can reach and analyse only those, instead of every function
+  of every crate the project depends on. On a game that depends on an engine crate, the
+  build went from about 4.4 s to about 2.7 s and its peak memory from 724 MB to about 580 MB.
+  Diagnostics are unchanged: every function is still checked, called or not. `--emit` dumps
+  still show every function.
+
+- **Faster builds on programs that use the standard library.** Semantic analysis no
+  longer re-derives one whole-program table once per function, and the
+  interprocedural non-negativity pass reads the shape of the program once instead
+  of once per tour: on a mid-sized project semantic analysis dropped from about
+  5.9 s to 2.8 s, and the whole build from about 7.1 s to 4.1 s. Compiled
+  programs are unchanged.
+
+### Fixed
+
+- **An object lent to a trait-typed parameter is released by its owner.**
+  `fn measure(s : Shape) : i64 { return s.area(); }` called with a local `Circle` left that
+  object allocated forever: the call through the trait was read as "some unknown function
+  may keep it". The compiler now looks at every type that implements the trait. When none
+  keeps the value, the caller still owns it and releases it, or keeps it off the heap
+  altogether.
+
+- **A method called through a trait can no longer leave a pointer to a dead frame.** When an
+  implementer stores its receiver somewhere longer-lived (`reg.last = self;`), a call
+  `s.area(reg)` on a trait-typed local could place the object in the caller's frame, and the
+  registry then named memory that was gone once the function returned. The receiver is now
+  treated like any other argument: kept when one implementer keeps it.
+
+- **Wrapping a buffer in a standard-library object no longer releases it twice.**
+  `let bs = new ByteArrayInputStream(data, 2);` hands `data` to the stream, which releases it.
+  The caller released it as well when both went out of scope, and the program aborted. The
+  caller now knows what a standard-library constructor or method keeps: `data` belongs to the
+  stream after the call, and using it afterwards is refused (`E0501`) as it is for a class of
+  your own.
+
+- **A diagnostic prints a nullable type the way you write it.** Messages showed `i64?`,
+  a form the language does not accept. They now show `i64 | null`, and `(i64 | null)[]` for
+  an array of nullables, so the expected type can be copied out of the message. The editor's
+  completion details follow.
+
+- **A literal written into a `T | null` slot takes the slot's payload type.**
+  `let n : i64 | null = 7;`, `return 7;` from a function returning `i64 | null` and
+  `self.count = 7;` on an `i64 | null` field were refused (`declared i64?, initializer is
+  i32`): the literal kept its default width where a plain `i64` slot would have retyped it.
+  They compile now. The same literal passed as an argument to an `i64 | null` parameter
+  was accepted but stopped the build with an internal LLVM verification error; it is
+  passed correctly. A *value* of another width is still refused: the nullable wrap does not
+  widen.
+
+- **A Windows machine without the Microsoft libraries is told so.** A build on a machine
+  with neither Visual Studio nor a sysroot stopped on the linker's `could not open
+  'kernel32.lib'`. It now names the missing libraries, every place searched, and the two
+  ways out.
+
+- **A function that hands back one variant's payload no longer leaks the others.**
+  `fn pick(s : Slot, n : i64) : Guard { return match s { Slot::A(x) => x, Slot::B(y) => new Guard(n) }; }`
+  released nothing when called with a `Slot::B`: the caller had given the enum up, and the
+  function ignored the payload it did not return. The function now releases it.
+
+- **A struct can be passed to its own method.** `self.dot(self)` inside a struct method, or
+  `let copy : Q = self;`, failed with an LLVM verification error and no source line: the
+  receiver's address was passed where the struct value was expected. `self` is now read and
+  copied wherever the struct itself is expected.
+- **A `Shared<T>` held by an object passed to a thread as a trait is counted atomically.** When
+  a thread was launched with an argument typed by a trait (`Thread::run(worker, gate, job)` with
+  `job : Job`), a `Shared<T>` held by the class behind the trait kept the non-atomic reference
+  count as long as `T` appeared in no type crossing the launch. Both threads then updated the
+  count without synchronisation, an update was lost now and then, and the object was freed while
+  in use (`shared refcount: strong count underflow`, or a crash). The same held for an argument
+  typed by a base class whose subclass held the handle. Such classes now keep the atomic count.
+- **A local declared between two nested `try` blocks is released when an exception leaves
+  the inner one.** With `try { let buf = new i32[n]; try { fails(); } finally { … } } …`,
+  an exception crossing the inner `finally` left `buf` allocated on every such path, whether
+  the outer `try` then caught it or it left the function. The buffer is now released once the
+  inner `finally` has run.
+- **Catching a subclass of what a callee declares no longer corrupts the heap.** With
+  `fn fails() : void ! Fault` and `try { fails(); } catch e : Sub { … }` (`Sub` derived from
+  `Fault`), an object or array the function declared before the `try` was released when the
+  exception entered the handler and again at the end of the function: the program died on return
+  (`STATUS_HEAP_CORRUPTION` on Windows). The handler now keeps those values, and they are
+  released once, whether the exception is caught there or leaves the function.
+
+- **`return match s { … }` releases the enum it matched.** A function that built an enum and
+  returned a value from a `match` over it never released the enum: when an arm moved its
+  payload out (`Slot::A(x) => x`) and another returned something else, the payload of the
+  variant that did not match was leaked on every call. The enum is now released once the
+  returned value is computed, unless that value still points into it.
+
+- **A `spawn` the platform refuses no longer leaks its arguments.** When a task, a
+  `Thread::run` or the `run()` of a created thread could not be started (no stack, no thread)
+  and raised
+  `IllegalStateException`, a `Shared<T>` passed to it kept one reference forever, a value handed
+  over to it was never released, and the argument block was lost. A program that catches the
+  refusal and retries now gets all of it back each time.
+
+- **A `throw` past a `finally` releases what was declared before the `try`.** In
+  `let buf = new i32[n]; try { throw E("x"); } finally { … }`, when no handler of the function
+  caught the exception, `buf` was never freed. It is now released once the exception has
+  crossed the `finally` and leaves the function, as it already was when the exception came from
+  a call.
+
+- **A link the linker gives up on is reported (Windows).** When the linker met an input it
+  could not read at all, such as a damaged `.lib` passed with `--link-lib`, `axle build` ended
+  with exit code 1 and printed nothing. It now prints the linker's own message.
+
+- **Four help texts lost the hole in the middle of their sentence.** The hint of
+  "`drop` cannot release a `T | null`" and three answers of the decision journal (`--emit=decisions`) printed a run of spaces
+  where a source line had been continued.
+
+- **An io stream kept in a field is closed when its owner dies.** `FileInputStream`,
+  `FileOutputStream`, `BufferedReader`, `BufferedWriter` and `PrintWriter` now release their
+  descriptor (writers flush first) when an object holding one is destroyed without `close()`,
+  where the descriptor used to stay open until exit. `close()` is unchanged and still idempotent.
+
+- **`axle build` says why it cannot replace its output.** When the executable a previous
+  build produced is still running, the build used to stop with exit code 1 and no
+  message, after seconds of compiling. It now refuses first, naming the file:
+  `cannot write <file>: … (is the previous build still running?)`.
+
+- **A branch that ends in `exit(...)` or `panicMsg(...)` narrows what follows it.**
+  `if (x == null) { panicMsg("null"); } return x.value;` was rejected as a read
+  through a possibly-null receiver, though the branch never returns; it now
+  compiles, as it does with `return`. The same holds for definite assignment and the
+  missing-return check. Only a call to `exit` or `panicMsg` itself counts: a function
+  of yours that wraps one is an ordinary function to its callers. A null test
+  repeated after such a guard is now refused exactly as after a `return` guard
+  (the variable is already non-null). `exit` / `panicMsg` is also accepted as an
+  arm of a value `match` and as the tail of a value `catch` handler.
+- **`1 << 31` over an `i32` is the sign bit, also in a `let`.** The overflow check
+  that guards `+`, `-` and `*` was applied to `<<`, which drops the bits that leave
+  the width exactly as the instruction does; `let sign : i32 = 1 << 31;` was
+  refused with "evaluates to 2147483648". A shift count outside the type's width is
+  still refused.
+- **`y /= 0` and `y %= 0` over an integer are refused (E0019),** as `y = y / 0` is;
+  the compound form compiled and trapped at run time.
+- **A value `catch` handler may end in any statement that exits on every path.** An
+  `if` / `else` returning on both sides, `while (true)` and a `try` / `finally` that
+  exits were rejected as "no value"; only a bare `return` or `throw` was accepted.
+
 ## [0.20.0] - 2026-11-09
 
 ### Breaking

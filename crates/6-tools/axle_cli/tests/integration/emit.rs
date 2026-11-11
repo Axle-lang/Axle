@@ -138,6 +138,30 @@ fn emit_hir_writes_debug_dump() {
     );
 }
 
+/// The parsed tree is released once the analysis is over, for every artefact
+/// but this one: the dump must still carry the declarations the source wrote.
+#[test]
+fn emit_ast_writes_the_parsed_declarations() {
+    let dir = env::temp_dir().join("axle_emit_ast");
+    let _ = fs::create_dir_all(&dir);
+    let out = dir.join("trivial.ast");
+    let out_str = out.to_string_lossy().to_string();
+    compile_emit_with_opts(
+        TRIVIAL_SOURCE,
+        "trivial.axle",
+        &out_str,
+        EmitKind::Ast,
+        PipelineOptions::default(),
+    )
+    .expect("--emit=ast must succeed for a trivial program");
+    let body = fs::read_to_string(&out).expect("emitted .ast must be readable");
+    assert!(
+        body.contains("main"),
+        "the AST dump must carry the user `main` declaration; got:\n{}",
+        body
+    );
+}
+
 /// A plain counted loop leaves the backend's own unroll default in place, which
 /// `loop_unroll` files as `TripCountUnknown` — the read-only answer the
 /// journalled artefact exists to carry. The point of the test is the *refusal*:

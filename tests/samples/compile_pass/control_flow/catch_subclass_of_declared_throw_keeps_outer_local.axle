@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 4
+// A callee declaring `Fault` may raise `Sub`, and a `catch e : Sub` in the
+// caller then handles it. `rows` is declared before the `try` and read after
+// the catch, so the edge from the call into the handler must leave it alone:
+// a release there frees the object the handler's frame still holds, and the
+// scope exit frees it a second time.
+use std::lang::IOException;
+
+exception Fault : IOException {
+    constructor(message : string) { super(message); }
+}
+
+exception Sub : Fault {
+    constructor(message : string) { super(message); }
+}
+
+class Rows {
+    names : string[];
+    constructor() {
+        self.names = new string[4];
+    }
+    pub fn size(self) : i32 { return 4; }
+}
+
+fn fails(x : i32) : void ! Fault {
+    if (x > 0) {
+        throw Sub("no");
+    }
+}
+
+fn probe() : i32 ! Fault {
+    let rows : Rows = new Rows();
+    let mut caught : i32 = 0;
+    try {
+        fails(1);
+    } catch e : Sub {
+        caught = rows.size();
+    }
+    return caught + rows.size() - 4;
+}
+
+fn main() : i32 {
+    try {
+        return probe();
+    } catch e : Fault {
+        return 9;
+    }
+    return 8;
+}

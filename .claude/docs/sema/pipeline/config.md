@@ -24,7 +24,8 @@ pipeline through
 [`AnalyzeOptions`](../README.md), not by constructing a `PipelineConfig`
 directly. The editor preset has a named constructor —
 `AnalyzeOptions::for_lsp(meta)` — which sets `TrivialInlining::Disabled`
-(and `EntryPoint::Optional`); the orchestrator reads that signal and
+(and `EntryPoint::Optional`); the orchestrator reads that signal through
+`LoweringOptions::emits_code()` (which is `trivial_inlining.is_enabled()`) and
 selects `PipelineConfig::for_lsp()` (see below). The CLI path uses
 `AnalyzeOptions::for_user()` / `with_stdlib(meta)`, leaving
 `TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level

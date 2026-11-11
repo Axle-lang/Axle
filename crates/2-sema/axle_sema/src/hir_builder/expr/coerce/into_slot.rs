@@ -33,8 +33,9 @@ use axle_hir::{ArraySize, HirExpr, HirType};
 
 use crate::assignability::AssignContext;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::collections::{ArrayRepeatSlot, LiteralStorage};
-use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
+use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
 use crate::hir_builder::expr::{self, convert_expression};
 
 /// The element type a declared array-ish slot holds, or `None` when the slot
@@ -77,10 +78,38 @@ pub(crate) fn lower_into_slot(
     let Some(declared) = declared_ty else {
         return convert_expression(ctx, e);
     };
-    let declared_ty = Some(declared);
-    let mut lowered = lower_by_shape(ctx, e, declared_ty, kind);
+    // The shape a value adopts is its payload's: a literal written into an
+    // `i64 | null` slot is an `i64`, which the wrap below then lifts. Typed
+    // against the whole nullable it would keep its default width and be
+    // refused by a slot that accepts it.
+    let mut lowered = lower_by_shape(ctx, e, Some(declared.peel_nullable()), kind);
+    struct_value::read_through_address(ctx, &mut lowered, declared);
+    widen_for_numeric_slot(ctx, &mut lowered, declared);
     wrap_for_nullable_slot(ctx, &mut lowered, declared);
     lowered
+}
+
+/// Bring a numeric value to the width of the numeric slot that accepts it, as
+/// a `Cast` in the tree.
+///
+/// Assignability lets an `i32` into an `i64` slot. Left as it is, the value
+/// keeps its own width in the HIR and the conversion happens only when the
+/// store is emitted: no pass between the two can see it, fold through it or
+/// reason about the width the slot really holds.
+///
+/// Like the nullable wrap below, the cast materialises an assignability
+/// already established and never creates one: it retypes the value to the
+/// slot, so a pair the slot refuses must reach the caller's check unwrapped.
+/// `VariableInit` is the context every storing caller checks under; a `return`
+/// accepts more, and what it accepts beyond this is settled after its own
+/// check (`hir_passes::numeric::return_widening`).
+fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &HirType) {
+    if value.ty == *declared || !(value.ty.is_numeric() && declared.is_numeric()) {
+        return;
+    }
+    if ctx.is_assignable_in(&value.ty, declared, AssignContext::VariableInit) {
+        wrap_implicit_widening(ctx.node_ids(), value, declared);
+    }
 }
 
 /// Envelope a value already lowered for a slot of type `declared` with the

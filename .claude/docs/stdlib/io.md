@@ -137,7 +137,7 @@ short rather than reaching past the buffer.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(data, len)` | `(i8[], i64)` — wraps, does not copy; `len` clamped to `data.length` | — |
+| `constructor(data, len)` | `(i8[], i64)` — takes `data` without copying it: the stream owns the buffer from then on and releases it, and the caller's binding is consumed; `len` clamped to `data.length` | — |
 | `static fromString(s)` | `(string) : ByteArrayInputStream` — copies the bytes | — |
 | `read` / `skip` / `available` | (the `InputStream` contract) | — |
 | `readBytes` | (the `InputStream` contract) | `IOException` if the window reaches past `buf` |
@@ -167,10 +167,19 @@ intermediate array.
 ## Closing
 
 `close()` is the contract: it is idempotent, it gives the descriptor back, and a
-program may call it as often as it likes. The five `FILE*`-backed classes hold
-no compiler-registered destructor, so an object abandoned without `close()`
-keeps its descriptor until exit — the manual discipline the E0511 check enforces
-for a local, and the caller's own duty for a value stored in a field.
+program may call it as often as it likes. The five `FILE*`-backed classes
+(`FileInputStream`, `FileOutputStream`, `BufferedReader`, `BufferedWriter`,
+`PrintWriter`) also declare a `drop()` that gives the descriptor back when the
+object dies still open (writers flush first), so an object kept in a field and
+abandoned without `close()` does not leak it. The E0511 check keeps enforcing
+the explicit `close()` for a local. `Scanner` owns no descriptor: it wraps the
+process-wide stdin.
+
+A class that declares its own `drop()` is bound by the user program to the
+destructor compiled into `stdlib.bc` (`HirClassExport::has_destructor`,
+`hir_builder::stdlib_class::register_dtor`), not re-synthesised from its fields:
+only the body knows what it releases, and `BufferedReader::drop` releases its
+buffer itself.
 
 ## Text wrappers over a file stream
 

@@ -22,7 +22,7 @@ surfaces are layered from the cheapest to the widest; a property belongs at the 
 
 ## Samples and their headers
 
-- `compile_pass/` samples that carry `// EXPECTED_EXIT: N` are compiled and **run**; `// EXPECTED_STDERR: <text>` also asserts the program wrote that text. `// ALLOC_BALANCED` asks the allocation-counting reading to confirm the sample releases exactly what it allocates.
+- `compile_pass/` samples that carry `// EXPECTED_EXIT: N` are compiled and **run**; `// EXPECTED_STDERR: <text>` also asserts the program wrote that text. Every one of them is also held to **allocation balance**: the counting sweep (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`) builds it with the allocation counter and requires as many releases as allocations. A sample that leaks for a known reason opts out on a line of its own, `// ALLOC_UNBALANCED: <reason>`; the reason is mandatory, the number of opt-outs has a ceiling that only goes down, and an opt-out whose counters meet fails the sweep, so a fix removes its markers. `// ALLOC_BALANCED` may still be written to say that balance is what the sample is about.
 - `compile_fail/` samples carry `// EXPECT_ERROR: Exxxx` (the code is the contract).
 - `pending_features/` samples are kept as live documentation of what is tracked but unbuilt: skipped by sema and codegen, still lexed and parsed.
 - `tests/samples/problems/` is the Euler-style set: each program prints one line compared with a solutions file, with a pass floor that only ratchets up.
@@ -44,7 +44,7 @@ when the point is what survived.
 2. A fact sema stamps → a unit test **and** a real front-end sample, because hand-built HIR only proves agreement with your model of sema.
 3. A refusal → a `compile_fail` sample with its code, and the catalogue row.
 4. A property of emitted code → an IR guard, with a non-vacuity half (a twin the guard must reject).
-5. A release or ownership property → a runnable sample, and `// ALLOC_BALANCED` when a leak must be seen.
+5. A release or ownership property → a runnable sample. Its allocation balance is checked by default, so a leak in it is seen without a marker; `// ALLOC_BALANCED` states that the balance is the sample's subject.
 6. A rule about the text or the tree → a lint pass if it is about code, a watchdog with an accepting and a rejecting fixture if it is about text.
 7. A speed property → an IR-floor row ratcheted in the same change.
 

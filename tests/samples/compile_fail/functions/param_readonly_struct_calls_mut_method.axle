@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0283
+// A `mut self` method called on an ordinary struct parameter writes a private
+// copy: the caller's value does not change.
+struct Counter {
+    pub n : i32;
+
+    pub fn bump(mut self) : void { self.n = self.n + 1; }
+}
+
+fn tick(c : Counter) : void {
+    c.bump();   // E0283 — declare `mut c`
+}
+
+fn main() : i32 {
+    let mut c = Counter { n: 0 };
+    tick(c);
+    return 0;
+}

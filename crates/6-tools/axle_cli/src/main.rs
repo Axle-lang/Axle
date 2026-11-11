@@ -20,7 +20,7 @@ use cli_args::{Cli, Commands};
 use commands::{
     bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
     new_workspace_command, ports_command, profile_command, run_command, run_project_command,
-    BuildCache, BuildIntent, FmtFlags, FmtMode, RunOptions, DEFAULT_OPT_LEVEL,
+    toolchain_command, BuildCache, BuildIntent, FmtFlags, FmtMode, RunOptions, DEFAULT_OPT_LEVEL,
 };
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
@@ -67,6 +67,8 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
         // build does, so it reads the same stdlib contracts.
         Commands::Ports { .. } => true,
         Commands::New { .. } | Commands::Fmt { .. } => false,
+        // The status report links a program; printing a path compiles nothing.
+        Commands::Toolchain { command } => command.compiles(),
     }
 }
 
@@ -332,6 +334,14 @@ fn main() {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }
+                process::exit(1);
+            }
+        }
+        Some(Commands::Toolchain { command }) => {
+            let target_of =
+                |triple: Option<&str>| target_spec_or_exit(triple).unwrap_or_else(TargetSpec::host);
+            if let Err(e) = toolchain_command(command, target_of) {
+                eprintln!("{}", format!("error: {}", e).red());
                 process::exit(1);
             }
         }

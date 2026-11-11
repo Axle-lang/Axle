@@ -18,17 +18,24 @@
 //! entry binding, so each value it holds is an ordinary local's — the one shape
 //! every reclaim already releases.
 //!
+//! A `borrowed` enum parameter joins them when a `match` over it hands a payload
+//! binder on ([`SurrenderedScrutinees`]): every caller gave the enum up, so this
+//! scope is its only releaser, and the payload of the arm that yields nothing
+//! would otherwise be released by nobody.
+//!
 //! Entry: the body as the author wrote it. Exit: every `own` parameter of a
 //! released type carries a ledger verdict, a name reaching one can only get that
-//! verdict, and a written one is named only through its entry binding.
+//! verdict, and a written or taken-over one is named only through its entry
+//! binding.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
-use axle_hir::visitor::{self, HirVisitMut};
+use axle_hir::visitor::{self, HirVisit, HirVisitMut};
 use axle_hir::{
     collect_binding_writes, naming, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
+    HirPattern, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId,
+    TypeId,
 };
 
 use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
@@ -88,7 +95,9 @@ fn owned_param_verdicts(
         },
     );
     let written = collect_binding_writes(&f.body).params;
-    f.params
+    let surrendered = SurrenderedScrutinees::of(f);
+    let transferred = f
+        .params
         .iter()
         .filter(|p| p.ownership.retains_argument())
         .filter(|p| {
@@ -99,9 +108,91 @@ fn owned_param_verdicts(
             ty: p.ty.clone(),
             name: p.name.clone(),
             handed_on: captured.contains(&p.id.0),
-            written: written.contains(&p.id),
-        })
-        .collect()
+            naming: match written.contains(&p.id) {
+                true => ParamNaming::Written,
+                false => ParamNaming::Direct,
+            },
+        });
+    let taken_over = f
+        .params
+        .iter()
+        .filter(|p| surrendered.contains(&p.id))
+        .map(|p| OwnedParam {
+            id: p.id,
+            ty: p.ty.clone(),
+            name: p.name.clone(),
+            handed_on: false,
+            naming: ParamNaming::Scrutinised,
+        });
+    transferred.chain(taken_over).collect()
+}
+
+/// The parameters a `match` of this body takes over from its callers.
+///
+/// Read off the stamp, not re-derived: `payload_binder_move` stamps a binder of
+/// a parameter scrutinee only when every caller surrenders the enum and the
+/// `match` is its one reading, so a stamped binder under a parameter *is* the
+/// decision, and the two passes cannot disagree about it.
+pub(in super::super) struct SurrenderedScrutinees<'a> {
+    taken_over_binders: &'a HashSet<LocalId>,
+    params: HashSet<ParamId>,
+}
+
+impl SurrenderedScrutinees<'_> {
+    /// The parameters of `f` this scope releases although they are declared
+    /// borrowed. Asked twice — by the ledger, which must not withhold them as
+    /// the caller's, and by the entry bindings — so it is one answer.
+    pub(in super::super) fn of(f: &HirFunction) -> HashSet<ParamId> {
+        let taken_over_binders = f.locals_stamped(|local| local.binder_owns_payload);
+        let mut scan = SurrenderedScrutinees {
+            taken_over_binders: &taken_over_binders,
+            params: HashSet::new(),
+        };
+        scan.visit_block(&f.body);
+        scan.params
+    }
+}
+
+impl SurrenderedScrutinees<'_> {
+    /// `true` when `pattern` binds a payload the binder took over.
+    fn hands_a_binder_on(&self, pattern: &HirPattern) -> bool {
+        let HirPattern::EnumVariant { bindings, .. } = pattern else {
+            return false;
+        };
+        bindings
+            .iter()
+            .any(|(_, binder)| self.taken_over_binders.contains(binder))
+    }
+}
+
+impl HirVisit for SurrenderedScrutinees<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Match(m) = &expr.kind {
+            if let HirExprKind::Param(param) = &m.scrutinee.kind {
+                if m.arms
+                    .iter()
+                    .any(|arm| self.hands_a_binder_on(&arm.pattern))
+                {
+                    self.params.insert(*param);
+                }
+            }
+        }
+        visitor::walk_hir_expr(self, expr);
+    }
+}
+
+/// How the body names a parameter this scope releases.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ParamNaming {
+    /// Read in place: the entry binding is one more name for it.
+    Direct,
+    /// Stored into: the name holds more than the value the caller transferred,
+    /// so every reading and store goes through the entry binding.
+    Written,
+    /// Matched on once, with a payload binder handed on: the reading goes
+    /// through the entry binding, which is then the scrutinee the release is
+    /// filed against.
+    Scrutinised,
 }
 
 /// One `own` parameter and the ledger verdict its body earns.
@@ -112,16 +203,16 @@ pub(super) struct OwnedParam {
     /// The body hands the storage on, so this scope releases nothing — and
     /// neither does any name that reaches it.
     pub(super) handed_on: bool,
-    /// The body stores into the parameter's own slot, so the name holds more
-    /// than the value the caller transferred.
-    pub(super) written: bool,
+    pub(super) naming: ParamNaming,
 }
 
-/// What filing the `own` parameters produced: the entry bindings to splice at
-/// the top of the body, and the written parameters retargeted onto theirs.
+/// What filing the parameters produced: the entry bindings to splice at the
+/// top of the body, and the parameters named only through theirs — the written
+/// ones, whose stores the reclaim follows, and the scrutinised ones.
 pub(super) struct EntryBindings {
     pub(super) stmts: Vec<HirStmt>,
     pub(super) retargeted: Vec<RetargetedParam>,
+    pub(super) scrutinised: Vec<RetargetedParam>,
 }
 
 /// A solely-owned parameter the body writes, and the entry binding that names
@@ -167,6 +258,7 @@ impl Walker<'_> {
         let mut entry = EntryBindings {
             stmts: Vec::new(),
             retargeted: Vec::new(),
+            scrutinised: Vec::new(),
         };
         for p in params {
             if p.handed_on {
@@ -181,7 +273,11 @@ impl Walker<'_> {
             let name = naming::owned_param_binding_name(&p.name);
             let local = self.minter.fresh(|_| name.clone(), p.ty.clone(), span);
             self.local_tys.insert(local, p.ty.clone());
-            self.adopted_params.insert(local);
+            // A scrutinised parameter is read through its binding alone, so no
+            // exit value can reach it by a name the local-keyed tests miss.
+            if p.naming != ParamNaming::Scrutinised {
+                self.adopted_params.insert(local);
+            }
             // The transfer is the acquisition: `own` handed the storage in, so
             // the parameter's backing is this body's to release, and every
             // name that reaches it — the entry binding first — inherits that.
@@ -193,15 +289,21 @@ impl Walker<'_> {
             // Filing here too would make that one come back `Held` with no
             // cleanup registered.
             let init = self.build_expr(span, p.ty.clone(), HirExprKind::Param(p.id));
-            let mutability = if p.written {
-                entry.retargeted.push(RetargetedParam {
-                    param: p.id,
-                    binding: local,
-                    ty: p.ty.clone(),
-                });
-                Mutability::Mutable
-            } else {
-                Mutability::Immutable
+            let through_binding = RetargetedParam {
+                param: p.id,
+                binding: local,
+                ty: p.ty.clone(),
+            };
+            let mutability = match p.naming {
+                ParamNaming::Direct => Mutability::Immutable,
+                ParamNaming::Written => {
+                    entry.retargeted.push(through_binding);
+                    Mutability::Mutable
+                }
+                ParamNaming::Scrutinised => {
+                    entry.scrutinised.push(through_binding);
+                    Mutability::Immutable
+                }
             };
             entry.stmts.push(HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {
@@ -228,7 +330,13 @@ impl Walker<'_> {
     pub(in super::super) fn enter_body(&mut self, f: &mut HirFunction) {
         let owned_params = owned_param_verdicts(f, self.trait_ids, self.exit_retention.facts);
         let entry = self.file_owned_params(&owned_params);
-        retarget_written_params(&mut f.body, &entry.retargeted);
+        let through_binding: HashMap<ParamId, LocalId> = entry
+            .retargeted
+            .iter()
+            .chain(&entry.scrutinised)
+            .map(|r| (r.param, r.binding))
+            .collect();
+        retarget_params(&mut f.body, through_binding);
         f.body.stmts.splice(0..0, entry.stmts);
         self.reclaim_retargeted_params(f, &entry.retargeted);
     }
@@ -255,14 +363,13 @@ impl Walker<'_> {
     }
 }
 
-/// Rewrite every read and store of a retargeted parameter in `body` into one of
-/// its entry binding. Run before the entry bindings are spliced in, so their
-/// own `Param` initialisers are the one reading of the slot left.
-fn retarget_written_params(body: &mut HirBlock, retargeted: &[RetargetedParam]) {
-    if retargeted.is_empty() {
+/// Rewrite every read and store of a parameter in `onto` into one of its entry
+/// binding. Run before the entry bindings are spliced in, so their own `Param`
+/// initialisers are the one reading of the slot left.
+fn retarget_params(body: &mut HirBlock, onto: HashMap<ParamId, LocalId>) {
+    if onto.is_empty() {
         return;
     }
-    let onto: HashMap<ParamId, LocalId> = retargeted.iter().map(|r| (r.param, r.binding)).collect();
     Retarget { onto }.visit_block(body);
 }
 

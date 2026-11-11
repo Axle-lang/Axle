@@ -1,0 +1,111 @@
+# Effects — termination
+
+Termination is a whole-program analysis: a caller returns only if its callees do. It stamps two facts per function on `HirProgram::termination`.
+
+**Why.** LLVM deletes a loop it can prove is finite and side-effect-free, and it deletes a call it can prove returns. A false proof therefore removes real work. `must_progress` requires a strict bounded counted loop, and `will_return` is a least fixpoint, so a cycle never joins.
+
+**How to read it.** `will_return` is the callee gate of [`stable-callees.md`](stable-callees.md) and never becomes LLVM's `willreturn`. Codegen attaches `mustprogress` from `must_progress`.
+
+Index: [`../effects.md`](../effects.md). Sibling pages: [stable callees](stable-callees.md), [purity](purity.md), [may-throw](may-throw.md).
+
+## `hir_analyses/effects/termination/`
+
+A **whole-program** analysis — a caller returns only if its callees do —
+split into the driver + call-graph fixpoint (`compute.rs`) and the
+counted-`for` proof (`counted_for.rs`). Stamps two facts on each
+`TerminationInfo`:
+
+- `will_return` — the function is proven to **terminate**: no loop
+  (`while` / `do-while` / `for` / `for-of`) **and** every call it issues
+  reaches a callee already proven to return.
+- `must_progress` — every loop makes **forward progress**, which is
+  sound even when `will_return` is false. It is set when no call appears
+  inside a loop, every call reaches a proven-returning callee, and every
+  loop in the body is a *proven-bounded counted `for`*: a loop-owned
+  induction (`for (let i = init; …)`) stepped by exactly ±1 (`i++` /
+  `i += 1` / `i = i + 1`, and the `--` mirror) toward a **loop-invariant**
+  bound under a **strict** `<` / `>`. Strictness matters: `i <= n` with
+  `n` at the type maximum would wrap past it and spin forever, so it is
+  rejected — the same wrapping-integer hazard the value-range analyses
+  guard against. A moving bound (rebound in the body) or an address-taken
+  induction/bound is refused.
+
+The loop classifier is an **exhaustive** `match` over `HirStmtKind`
+(CONV-003 / CONV-028): a new statement variant breaks the build rather
+than defaulting to "not a loop", which would leave `must_progress` true
+and let LLVM delete a genuinely infinite loop.
+
+### The callee gate
+
+`will_return` is a *least* fixpoint over the direct-call graph: a
+function enters the proven set only once all its callees are in it. A
+purely local proof ("no loop, no *self*-call") is unsound in two shapes,
+both of which the fixpoint closes:
+
+- **mutual recursion** — `a() → b() → a()` is loop-free and self-call-free
+  in each body, so a local proof stamps both; LLVM then deletes the
+  recursion outright.
+- **an acyclic call to a non-returning callee** — `a()` calls a `spin()`
+  that loops forever. `a` is loop-free, so a local proof stamps it; the
+  always-inliner then pulls `spin`'s loop into `a`, where the surviving
+  `willreturn` deletes it and falls through to `unreachable`.
+
+A target is classified by whether a **body** is reachable for it, not merely
+by whether it resolves. A user function is proven only when the fixpoint proves
+it. A body-less leaf — an `extern "C"` declaration, a `Builtin` /
+`VectorBuiltin` intrinsic — is assumed to return: both are leaves the compiler
+ships and controls, and denying them would forfeit `willreturn` on essentially
+every function in a real program while closing no reachable hazard. An unknown
+target — a vtable slot, a function pointer, a cross-module import, or a class
+with no registered constructor — could reach any body at all and denies both
+proofs.
+
+Two families of call edge are inserted by sema/codegen rather than written as a
+`Call` node, and both are gated:
+
+- a **constructor edge** — `new Foo()` lowers to an allocation expression and
+  `super(...)` to a statement, both running a real ctor body. The allocation's
+  `Foo::__ctor` is resolved through the shared `axle_hir_facts::call`
+  resolution and the base ctor is read off the `base_ctor` the statement
+  carries; both are fed to the fixpoint like any callee, so a program that only
+  *allocates* keeps its proof instead of forfeiting it to a phantom opaque
+  edge;
+- a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
+  `ReclaimSlot`) `DtorThenFree` element walk / a `DropEnumPayload` owning-object
+  field each emit a direct `<class>::__dtor(ptr)` call to a user-authored body.
+  They resolve against `termination/call_edges.rs`'s class → dtor index — this
+  pass' alone, since no other analysis gates on a dtor edge — and are fed to the
+  fixpoint the same way.
+
+The dtor router is **not** compiler-exhaustive, and says so at its own site: a
+new teardown `HirStmtKind` emitting a `__dtor` will not break the build and its
+edge would escape the gate. The dual guard is the conservative default
+everywhere else — an unresolved edge denies the proof — so the failure mode of
+a missed edge is a lost `willreturn`, except for that one spinning-dtor corner.
+
+Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
+Codegen attaches `mustprogress` (from `must_progress`) to a function that may
+write memory; a bounded looping function that never returns still earns it. A
+function that writes nothing never does — LLVM would read the pair as
+`willreturn`. `will_return` is its callee gate
+and never becomes `willreturn`: a proven path may end in a trap, which LLVM's
+`willreturn` makes undefined (see
+[`../../../codegen/optimization/attrs-fn.md`](../../../codegen/optimization/attrs-fn.md)).
+
+LLVM uses `mustprogress` to delete a provably side-effect-free bounded
+loop's redundant back-edge and to hoist loop-invariant work; a false
+`mustprogress` on a genuinely infinite side-effect-free loop would let it
+delete the loop entirely, which is why the counted proof is strict.
+
+## See also
+
+- [`stable-callees.md`](stable-callees.md): the callee gate that reads `will_return`.
+- [`purity.md`](purity.md): the other half of the attribute set on the same function.
+- [`may-throw.md`](may-throw.md): the exception verdict the gate also reads.
+- [`../effects.md`](../effects.md): the index of the effects pages.
+
+## Limits / Uncabled
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Teardown `__dtor` edges in `termination` | The router is not compiler-exhaustive: a new teardown statement emitting a `__dtor` breaks no build and its edge escapes the gate | An exhaustive match in `termination/call_edges.rs` |

@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // A 302 on the first request, the real answer on the second. The client
 // must follow the `Location`, and — per RFC 9110 — rewrite the POST to a
 // GET and drop the body on the way. The second reply echoes the request

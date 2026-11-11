@@ -13,8 +13,8 @@ mod policy;
 mod registry;
 
 pub(in crate::hir_codegen) use hierarchy::{
-    base_chain, catch_accepts, descendants, exception_registrations, has_subclass,
-    trait_destroy_fn, trait_dispatch_rows, trait_implementers,
+    catch_accepts, descendants, exception_registrations, has_subclass, trait_destroy_fn,
+    trait_dispatch_rows, trait_implementers,
 };
 pub(in crate::hir_codegen) use layout::{
     field_count, field_slot, field_slots, field_type, has_inlined_children, inlined_child,
@@ -25,4 +25,4 @@ pub(in crate::hir_codegen) use naming::{
     stdlib_exception_name,
 };
 pub(in crate::hir_codegen) use policy::{keeps_rtti_header, needs_zero_init};
-pub(in crate::hir_codegen) use registry::{all_classes, constructor, destructor};
+pub(in crate::hir_codegen) use registry::{all_classes, destructor, site_constructor};

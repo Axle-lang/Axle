@@ -5,6 +5,12 @@ null. The narrowing lives in `hir_builder/narrowing/`: `null_propagate.rs`
 reads the condition and `null_scope.rs` holds the frame stack. It is the
 null-side twin of [`type-narrowing.md`](type-narrowing.md).
 
+The page answers two questions: which conditions prove a binding non-null, and
+what ends that proof. The proof is lexical. A guard frame opens with the
+condition, and everything it proved is gone when the frame pops or when the
+binding is reassigned a possibly-null value (see
+[What ends a narrowing](#what-ends-a-narrowing)).
+
 ## The need
 
 ```axle
@@ -37,7 +43,9 @@ binding is non-null iff *any* frame on the stack contains its key
 (`is_non_null`), so an outer-frame narrowing stays visible inside a
 pushed inner frame.
 
-Push on `if` / `while` / `match`-arm body entry, pop on exit — popping a
+A guard frame is pushed by an `if`, `while` or C-style `for` condition and by the
+right operand of `&&` / `||`; every block also opens a frame through `with_scope`,
+which holds no narrowing until a guard writes into it. Popping a
 frame discards every narrowing it established, so a fact proven in a
 then-branch never leaks into siblings or the enclosing scope.
 
@@ -88,10 +96,17 @@ Driven from `if` conditions by `null_propagate.rs`:
   both halves negated. (`!(a && b)` is a disjunction the flat set can't
   represent, so it is intentionally skipped.)
 
+- Guard clause (`stmt/if_stmt.rs`): `if (x == null) { … }` with no else
+  narrows the statements after it with the negated condition when the then
+  block `leaves_join()` — it ends in `return` / `throw` / `break` / `continue`,
+  or in a call that never returns (`exit`, `panicMsg`; see
+  [Calls that never return](#calls-that-never-return)). The same rule feeds the
+  bounds and type scopes.
+
 The right operand of `&&` (and of `||`, under the negated left operand) is
 lowered inside the same guard frame (`expr/binary/dispatch.rs`), so
 `x != null && x.field == 0` reads `x` as `T` in its right side. `while`
-bodies get the guard frame too (`stmt/loops.rs`).
+and C-style `for` bodies get the guard frame too (`stmt/loops.rs`).
 
 `?? default` and `x?.field` produce a `T` result value at the
 expression level but do not register a `NullScope` narrowing for `x`.
@@ -113,11 +128,39 @@ is the only reading that reaches past the present flag. A name merely relabelled
 the callee then reads the present flag as its first field. Nothing is refused
 and nothing faults — the program answers wrongly.
 
-## De-narrowing
+## Calls that never return
 
-The only de-narrowing is frame pop on scope exit: there is no special handling
-for re-assignment or an aliasing call, because the narrowing is purely
-lexical-frame-scoped.
+A call to a runtime entry point on `axle_common::abi::runtime_fn::NEVER_RETURNS`
+(`exit`, `panicMsg`, the panic helpers) ends the path it is written on, so a
+guard clause ending in one narrows what follows it. The fact is a
+`CallReturn` on the call's `CallEffect`, written by `LowerCtx::make_call` — the
+one door every call lowering goes through — from `HirFunction::never_returns`,
+which reads the callee's bound symbol (`@link(symbol = …)`) or, for a
+bodiless native with none, the catalogue row of its Axle name. Pass 1
+reserves each free function's slot already carrying `is_native` and
+`link_symbol` (`function::reserve_free`), so a native binding declared below
+its caller is stamped like one declared above it. It is stamped at
+lowering rather than by an analysis because this narrowing, definite assignment
+and the checks below run while the body is still being lowered or right after.
+`HirStmt::terminates`, `HirBlock::leaves_join` and `HirExpr::diverges` read it,
+so narrowing, definite assignment, the ownership flow walk, the missing-return
+check, drop insertion and match-arm typing all agree. The decision keys on the
+callee's identity: a function with a body is never on the list, whatever it is
+called. A null test repeated after such a guard is refused exactly as after a
+`return` guard (the variable is already non-null).
+
+Limit: a user wrapper (`fn die(m) { panicMsg(m); }`) is not inferred — its body
+is not known while its callers are lowered, and Axle has no `Never` type or
+annotation to declare it.
+
+## What ends a narrowing
+
+| Ends | Effect | Where |
+|---|---|---|
+| Frame pop | every proof the frame established is dropped | `NullScope` pop |
+| Reassignment to a possibly-null value (a `T \| null` value or the `null` literal) | the proof is cleared in every live frame, so a later read is refused again | `expr/assignment/narrowing.rs` (`invalidate_null_narrowing`) |
+| Reassignment to a provably non-null value | the proof stands | same function |
+| A call, including one that aliases the binding | no effect: the narrowing is not tracked across calls | — |
 
 ## Limits
 
@@ -133,6 +176,29 @@ sema stamps it at **one** point: `expr::coerce::into_slot::lower_into_slot`,
 which an annotated `let`, a struct literal's field and an assignment's
 right-hand side all pass through. Codegen transcribes the cast and decides
 nothing about it.
+
+One boundary cannot be settled there: the **return of a generic body**.
+`return null` in `fn get() : T | null` meets a slot that is only tagged once
+`T` is `i64`, and the `null` literal is never wrapped by `lower_into_slot`,
+whatever the slot. `hir_passes::numeric::return_widening` therefore settles
+every return path of the instantiated program: a value returned into a tagged
+`T | null` that is not already that type — a payload or the `null` literal — is
+wrapped in the same cast. A recogniser that reads a returned value peels the
+wrap (`HirExpr::peel_nullable_wrap`): it changes how the value is carried, not
+what it is.
+
+Codegen has two doors and no third (`hir_codegen/types/nullable.rs`):
+
+| Door | Used by | Decides from |
+|---|---|---|
+| `lift_into_slot` | the `NullableWrap` cast, an annotated `let`, an arm of an `if` expression, a `?.` field read | the value's **HIR type**: the `null` literal, a `T | null` already, or a payload |
+| `expect_slot_shape` | the `return`, where no source type travels with the value | nothing: a value that is not the pair is an internal error |
+
+Neither looks at the LLVM shape of the value to learn what it is. A payload
+may itself be a struct and an address may stand for a by-address struct, so
+the shape cannot tell a wrapper from its payload nor a `null` from a value;
+`lift_into_slot` only uses it to refuse a value whose shape contradicts its
+type.
 
 The wrap is applied only once the value reaches the slot's **inner** type (the
 "Nullable" section of [assignability.md](assignability.md)): it retypes the
@@ -156,11 +222,11 @@ store is well-formed IR.
 
 [`IrError::IllegalArgument`]: ../../../../crates/3-codegen/axle_codegen_kernel/src/builder/mod.rs
 
-## Limits
+## `?.` over every receiver kind
 
 - `?.` reaches a **method** and a **field** on every receiver and field kind
   alike. Over a value payload the result is the tagged `{ i1, T }` pair, built
-  by `nullable::coerce_nullable_boundary` — the one wrap the nullable ternary
+  by `nullable::lift_into_slot` — the one wrap the nullable ternary
   and the `?.` method path already go through, so the three cannot disagree
   about what a present value looks like.
 - The field's **declared** type is read from the declaration

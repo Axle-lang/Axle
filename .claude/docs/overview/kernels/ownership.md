@@ -15,10 +15,13 @@ release and drops the answer may still emit it.
 | `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in interning order) |
 | `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
+| `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
+| `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
 
-Ordering is deliberately *not* here. Releases fire in the consumer's own order
-— LIFO within a scope, before a `return`, at a `break` — and a structure that
-owned both would have to model scopes, which is the consumer's language.
+The ledger answers *whether* a storage is released and *with what plan*; it
+holds no order. Where a release runs is the exit frames' answer, kept apart
+because it is a different structure: a stack that follows the nesting of
+blocks, not a partition of names.
 
 ## The failure it removes
 
@@ -207,9 +210,8 @@ deallocator. Dropping the plan with the filing is what forced the consumer to
 keep a second table beside the ledger — two tables written at one site, which is
 the drift this structure exists to remove.
 
-**A verdict nobody reads is the mechanism switched off.** `Displaced` and
-`Repointed` are `#[must_use]`. `Claim` carries no such attribute, so the
-compiler does not stop a producer that drops a claim answer. The ledger *answers* rather than silently
+**A verdict nobody reads is the mechanism switched off.** `Claim`, `Displaced`
+and `Repointed` are `#[must_use]`. The ledger *answers* rather than silently
 obeying, so a producer that files a release and drops the answer would emit it
 whatever the ledger decided. Dropping a `Displaced` leaves a revoked releaser on
 the emission stack, and that frees a buffer twice when a hand-written `drop` has
@@ -265,18 +267,22 @@ consumer should find empty; `unproven()` is storage nobody vouched for, where
 every claim was refused — the safe direction, and the list of facts a producer
 could still supply.
 
-**What "should find empty" does not assert.** The set is not an
-assertion's answer: a shape whose release happens *elsewhere* but was never
-filed is in it too — storage a `rebind` abandons, the value a call hands back,
-an `own` parameter a body returns — so it holds the decisions a producer still
-owes rather than only defects. See the limits table at the end of this page.
+**What the acquired set holds.** A shape whose release happens *elsewhere* is
+not in it as long as its producer says so: storage a `rebind` abandons, the
+value a call hands back, an `own` parameter a body returns each file their decision, a claim or a
+`withhold`. What remains is storage a producer forgot to decide about.
 
 **Who asks.** `ReleaseLedger::close` turns the floor's two readings into a
 `Closed`, each backing named, and `drop_insertion` closes every body it walks
-— at `driver::run`, the one place a walk ends. What it does with a non-empty
-answer is a trace (`AXLE_OWNERSHIP_AUDIT`), not a diagnostic: a release nobody
-filed costs the program a leak, which is memory-safe, so rejecting the program
-would refuse sources that are correct as written.
+— at `driver::run`, the one place a walk ends. The two readings are treated
+apart (`drop_insertion::ledger::release_audit`):
+
+- a non-empty `acquired()` is **refused** with an internal error naming the
+  function. A release nobody filed is a leak no exit code shows, so the
+  compiler says so instead of emitting it;
+- a non-empty `unproven()` is a trace behind `AXLE_OWNERSHIP_AUDIT`. It is the
+  safe direction: every claim on that storage was refused, so nothing was
+  forgotten.
 
 `rebind` puts the shape a store to a place creates into that set: after
 `self.f = new T[n]` the old allocation is abandoned under no name, and unless
@@ -304,6 +310,9 @@ asked about: both owners' teardowns release it. `ownership::sharing` answers
 that question per **family**, the set of kinds whose instances share one
 representation (a class and its descendants, the implementers of one dynamic
 slot type), because one header has to serve every instance a slot can hold.
+The sema pass that files stores into this ledger is
+`hir_passes::memory::object_sharing`, described with the sema analyses in
+[`layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md).
 
 | Operation | Meaning |
 |---|---|
@@ -318,6 +327,68 @@ order, witnesses sorted). It leans towards counting: a producer that cannot
 prove a store unique files it as `Source::Place`, and being wrong costs a count,
 never a double release. What counts as *fresh* or *moved* is the producer's
 policy; the kernel holds the lattice only.
+
+## Pointing into: the reach relation
+
+`Backings` says two names are one storage. `Reach<K>` holds the weaker fact: a
+name whose value may point **into** storage another name owns. Such a name owes
+no release, which is what hides it — an exit handing it out reads a name with
+nothing to release, while the owner it points into is released on the way out.
+
+- `record(name, sources)` adds edges, drops a name's edge onto itself, and keeps
+  no entry for a name with no source, so a consumer may ask it of every
+  declaration.
+- `withdraw(name, unreachable)` removes the sources no value computed from the
+  name can reach.
+- `close(seed)` adds everything reachable from the seed. Each name is expanded
+  once, so a cyclic relation drains.
+
+`drop_insertion` keeps two of them per function: what a `let` or a pattern
+binder points into (`bindings::borrow_alias`), and what a net-zero `Shared<T>`
+alias reads through (`bindings::net_zero_alias`). Every exit closes its set of
+kept bindings through the first by one door (`Walker::kept_at_exit`,
+`Walker::read_at_exit`).
+
+## Where a release runs: the exit frames
+
+A body has several ways out, and each releases a different slice of the blocks
+it is inside. A consumer that slices its own stack per exit gets one slice
+wrong without any signal: the entries it missed are simply not released, and a
+leak changes no exit code. `ExitFrames<E, H>` holds the stack and takes the
+slicing away from the consumer.
+
+```text
+  the walk says                         the stack answers
+  ─────────────                         ─────────────────
+  open() / close()            a block   close()        → what the block owed
+  register(e) / register_in   an entry  leaving_body() → every frame        (return)
+  enter_loop() / leave_loop() a loop    leaving_loop() → the loop body's    (break, continue)
+  enter_handler(h) / leave    a `try`   raising(pred)  → released + withheld (a raise)
+```
+
+- **`E`** is one thing a block owes. **`H`** is what a handler receives; only the
+  predicate handed to `raising` reads it, so the kernel never learns what an
+  exception class is.
+- **Order.** Every answer lists entries innermost frame first and last
+  registration first — the order they run.
+- **`raising`** finds the innermost handler the predicate accepts. `released`
+  is every frame from that handler's floor. `withheld` is the rest, cut at the
+  handler floors: one level per enclosing handler, innermost first, each the
+  frames opened before that handler and after the one around it. A level is
+  owed when the exception leaves that handler unhandled — its clauses may read
+  those frames, and nothing further out can — and the last level when the
+  exception leaves the body. Together the lists name every entry of every open
+  frame exactly once. A site no handler receives withholds nothing, since
+  `released` is then every frame.
+- **`FrameSerial`** names a block independently of depth: a sibling reopens at
+  the same depth, so an entry decided away from its block
+  (`register_in`) is filed against a serial, and refused when that block has
+  closed.
+- **Refusals.** `ExitFault` names what the stack could not do — no frame open, a
+  serial that names no open frame, a region left without having been entered,
+  a frame closed under a region still open — and the stack is left unchanged.
+  A region's floor therefore never exceeds the depth, which is why no exit can
+  be asked about a slice that does not exist.
 
 ## What rides it
 
@@ -348,7 +419,5 @@ ceiling runs between them: both cannot be granted.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Storage released elsewhere but never filed (a `rebind` abandoning a value, a call's returned value, an `own` parameter a body returns) | Still listed by `unaccounted()`. Each shape must file its own `withhold` or claim. | The producer for each shape in `hir_passes::memory::drop_insertion`. |
-| Dropping a `Claim` answer | Not stopped by the compiler: `Claim` is not `#[must_use]`, unlike `Displaced` and `Repointed`. | The attribute on `Claim` in `crates/2-sema/axle_sema_kernel/src/ownership/ledger/report.rs`, once every caller reads the verdict. |
-| `unaccounted()` as an assertion | Not enforced. A non-empty answer is a trace, not a diagnostic. | A check in `drop_insertion::driver::run`, once the set above is empty. |
+| A release decided but never emitted | Out of the ledger's sight: a backing that is `Claimed` or `Withheld` counts as decided, whether or not an exit then runs the release. | The exit frames (`ownership::exits`), which own the list each exit runs, and the allocation-balance marker on the run corpus. |
 

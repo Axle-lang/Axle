@@ -233,12 +233,19 @@ guard is not `Elided`. For a signed operation the guard is `emit_signed_div_guar
 (`emit_unsigned_div_guard`), skipped when `is_const_unsigned_div_safe` holds,
 because `udiv` has no `INT_MIN / −1` shape.
 
-The float guard is a different shape: `emit_float_div_guard` in
-`ops/div_guard.rs` compares the divisor `oeq` to zero. It is skipped by the
-float plan (`float_clauses`) when sema stamped the divisor not `±0.0`, and it
-is only emitted when the operand is not a constant non-zero. The lane-wise
-vector guard lives in `ops/vector_div_guard.rs` and folds its per-lane mask to
-one `i1`.
+A float `/` `%` has no guard: it follows IEEE-754 (`x / 0.0` is `±Inf`,
+`0.0 / 0.0` and `x % 0.0` are `NaN`) and lowers to a bare `fdiv` / `frem`, in
+the stand-alone, the compound and the vector form alike. The lane-wise guard of
+`ops/vector_div_guard.rs` is integer-only; it folds its per-lane mask to one
+`i1`.
+
+## Fact table
+
+| Lowering | Emitted on | Licensing fact | Stamped by | Read by |
+|---|---|---|---|---|
+| constant strength reduction | `/` `%` by an LLVM constant other than `0`, `±1` | the divisor is a compile-time constant (a codegen test on the operand; no sema stamp) | codegen | `ops/const_div.rs::const_int_div_strength_reduce` |
+| loop-invariant runtime magic | a signed `i64` `/` `%` in a loop, at `-O2` and `-O3` on a host target that is not Win64 | `DivGuard::uses_magic_multiply` on the node; the operands are not both proven `>= 0` | `hir_analyses::arithmetic::loop_invariant_divisor`, fused by `hir_analyses::shared::div_facts` | `ops/magic_div.rs::try_lower` |
+| guard elision | a signed or unsigned `/` `%` with a runtime guard | the stamped `DivGuard` proves the divisor `>= 1`; a `DivFacts` operand interval proves `>= 0` | `hir_analyses::arithmetic::{div_guard, positive_range}`, `hir_analyses::range` | `ops/div_guard.rs::plan` and `clauses_of` |
 
 ## Facts read off the HIR (CONV-001)
 
@@ -248,7 +255,6 @@ one `i1`.
 | Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::arithmetic::scalar_signedness` |
 | Divisor loop-invariant → magic-multiply | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::arithmetic::loop_invariant_divisor` |
 | Both operands proven `≥ 0` → `udiv`/`urem`; either one → no `INT_MIN / -1` clause | `DivFacts::{lhs_range, rhs_range}` on the node, read by `ops::div_guard::plan` | `hir_analyses::range` |
-| Float divisor proven not `±0.0` → drop the zero compare | `HirArithBinary::div` (`DivFacts.guard`), read by `ops::div_guard::float_clauses` | `hir_analyses::arithmetic::float_divisor` |
 
 Codegen never walks an operand to classify it: the guard, the signedness and
 the proven ranges are all fields on the node, and `ops::div_guard::plan` turns
@@ -284,4 +290,3 @@ the answer, never a default.
 |---|---|---|
 | Runtime magic on Win64 and on cross targets | Gated off by `runtime_div_magic_ok`: the leaf returns a pair that Win64 passes through `sret`, and cross builds would pull the monolithic archive | a register-pair return path or an `sret` lowering in `ops::magic_div`, read against `CodegenOptions::runtime_div_magic_ok` |
 | Compound `x /= y` and `x %= y` guard elision | No arithmetic node carries a `DivGuard`, so the compound path always emits the guard | the compound assignment lowering in `assignment/assign.rs` would need a node that carries `DivFacts` |
-| Compound `x /= y` float divisor proof | Same as above: the float plan reads a node, and the compound path has none | as above |

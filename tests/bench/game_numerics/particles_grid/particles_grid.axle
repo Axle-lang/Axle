@@ -1,0 +1,198 @@
+// A particle integrator with sphere-sphere collisions found through a uniform
+// grid. 20000 equal spheres of radius 0.5 fall inside a 32^3 box with
+// bouncing walls.
+//
+// Each step: semi-implicit Euler (velocity first, then position), wall
+// clamps with restitution, a counting-sort rebuild of the 32^3 cell grid
+// (clear, count, prefix sum, scatter), then a pass over every particle's
+// 3 x 3 x 3 cell neighbourhood that resolves each overlapping pair once
+// (j > i) with a positional push and an impulse along the contact normal.
+// Positions and velocities are flat f32 arrays (x, y, z interleaved).
+//
+// Stresses: integer array churn (counting sort), gather loads through the
+// sorted index list, a sqrt and a division per contact, store-to-load chains
+// on particles that touch several neighbours, branchy neighbour loops.
+//
+// One line is printed: the contact count, then the sums of the quantised
+// final positions (x 256, truncated) for x, y, z, then the quantised kinetic
+// energy (x 64).
+//
+// Equivalent to particles_grid.{c,cpp,rs} - same initial state, same pass
+// order, same pair order, same printed line.
+
+const N : i32 = 20000;
+const STEPS : i32 = 150;
+const GRID : i32 = 32;
+const CELLS : i32 = 32768;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+const RADIUS : f32 = 0.5;
+const DIAM : f32 = 1.0;
+const DIAM2 : f32 = 1.0;
+const BOX : f32 = 32.0;
+const DT : f32 = 0.008333333333333333;
+const GRAV : f32 = 9.8;
+const WALL_E : f32 = 0.6;
+const PAIR_E : f32 = 0.5;
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+fn clampi(v : i32, lo : i32, hi : i32) : i32 {
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
+fn main() : void {
+    let mut pos = new f32[60000];
+    let mut vel = new f32[60000];
+    let mut cellOf = new i32[20000];
+    let mut start = new i32[32769];
+    let mut cursor = new i32[32768];
+    let mut items = new i32[20000];
+
+    for (i of 0..N) {
+        for (k of 0..3) {
+            let h : u32 = (i * 6 + k) as u32;
+            pos[i * 3 + k] = RADIUS + unit(hash32(h)) * (BOX - DIAM);
+            vel[i * 3 + k] = (unit(hash32(h + 3)) * (2.0 as f32) - (1.0 as f32)) * (3.0 as f32);
+        }
+    }
+
+    let mut contacts : i64 = 0;
+    for (step of 0..STEPS) {
+        // Semi-implicit Euler and wall bounces.
+        for (i of 0..N) {
+            vel[i * 3 + 1] = vel[i * 3 + 1] - GRAV * DT;
+            for (k of 0..3) {
+                let a : i32 = i * 3 + k;
+                pos[a] = pos[a] + vel[a] * DT;
+                if (pos[a] < RADIUS) {
+                    pos[a] = RADIUS;
+                    vel[a] = -vel[a] * WALL_E;
+                } else if (pos[a] > BOX - RADIUS) {
+                    pos[a] = BOX - RADIUS;
+                    vel[a] = -vel[a] * WALL_E;
+                }
+            }
+        }
+
+        // Counting sort of the particles into the cell grid.
+        for (c of 0..=CELLS) {
+            start[c] = 0;
+        }
+        for (i of 0..N) {
+            let cx : i32 = clampi(pos[i * 3 + 0] as i32, 0, GRID - 1);
+            let cy : i32 = clampi(pos[i * 3 + 1] as i32, 0, GRID - 1);
+            let cz : i32 = clampi(pos[i * 3 + 2] as i32, 0, GRID - 1);
+            let c : i32 = (cz << 10) | (cy << 5) | cx;
+            cellOf[i] = c;
+            start[c + 1] = start[c + 1] + 1;
+        }
+        for (c of 0..CELLS) {
+            start[c + 1] = start[c + 1] + start[c];
+            cursor[c] = start[c];
+        }
+        for (i of 0..N) {
+            let c : i32 = cellOf[i];
+            items[cursor[c]] = i;
+            cursor[c] = cursor[c] + 1;
+        }
+
+        // Pair resolution over the 3 x 3 x 3 neighbourhood.
+        for (i of 0..N) {
+            let c : i32 = cellOf[i];
+            let cz : i32 = c >> 10;
+            let cy : i32 = (c >> 5) & 31;
+            let cx : i32 = c & 31;
+            for (oz of -1..=1) {
+                let nz : i32 = cz + oz;
+                if (nz < 0 || nz >= GRID) {
+                    continue;
+                }
+                for (oy of -1..=1) {
+                    let ny : i32 = cy + oy;
+                    if (ny < 0 || ny >= GRID) {
+                        continue;
+                    }
+                    for (ox of -1..=1) {
+                        let nx : i32 = cx + ox;
+                        if (nx < 0 || nx >= GRID) {
+                            continue;
+                        }
+                        let nc : i32 = (nz << 10) | (ny << 5) | nx;
+                        for (s of start[nc]..start[nc + 1]) {
+                            let j : i32 = items[s];
+                            if (j <= i) {
+                                continue;
+                            }
+                            let dx : f32 = pos[j * 3 + 0] - pos[i * 3 + 0];
+                            let dy : f32 = pos[j * 3 + 1] - pos[i * 3 + 1];
+                            let dz : f32 = pos[j * 3 + 2] - pos[i * 3 + 2];
+                            let d2 : f32 = dx * dx + dy * dy + dz * dz;
+                            if (d2 >= DIAM2 || d2 < (1.0e-12 as f32)) {
+                                continue;
+                            }
+                            let dist : f32 = d2.sqrt();
+                            let inv : f32 = (1.0 as f32) / dist;
+                            let ux : f32 = dx * inv;
+                            let uy : f32 = dy * inv;
+                            let uz : f32 = dz * inv;
+                            let push : f32 = (DIAM - dist) * (0.5 as f32);
+                            pos[i * 3 + 0] = pos[i * 3 + 0] - ux * push;
+                            pos[i * 3 + 1] = pos[i * 3 + 1] - uy * push;
+                            pos[i * 3 + 2] = pos[i * 3 + 2] - uz * push;
+                            pos[j * 3 + 0] = pos[j * 3 + 0] + ux * push;
+                            pos[j * 3 + 1] = pos[j * 3 + 1] + uy * push;
+                            pos[j * 3 + 2] = pos[j * 3 + 2] + uz * push;
+                            let vn : f32 = (vel[j * 3 + 0] - vel[i * 3 + 0]) * ux
+                                + (vel[j * 3 + 1] - vel[i * 3 + 1]) * uy
+                                + (vel[j * 3 + 2] - vel[i * 3 + 2]) * uz;
+                            if (vn < (0.0 as f32)) {
+                                let imp : f32 = -((1.0 as f32) + PAIR_E) * vn * (0.5 as f32);
+                                vel[i * 3 + 0] = vel[i * 3 + 0] - imp * ux;
+                                vel[i * 3 + 1] = vel[i * 3 + 1] - imp * uy;
+                                vel[i * 3 + 2] = vel[i * 3 + 2] - imp * uz;
+                                vel[j * 3 + 0] = vel[j * 3 + 0] + imp * ux;
+                                vel[j * 3 + 1] = vel[j * 3 + 1] + imp * uy;
+                                vel[j * 3 + 2] = vel[j * 3 + 2] + imp * uz;
+                            }
+                            contacts = contacts + 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut sx : i64 = 0;
+    let mut sy : i64 = 0;
+    let mut sz : i64 = 0;
+    let mut energy : f32 = 0.0;
+    for (i of 0..N) {
+        sx = sx + ((pos[i * 3 + 0] * (256.0 as f32)) as i64);
+        sy = sy + ((pos[i * 3 + 1] * (256.0 as f32)) as i64);
+        sz = sz + ((pos[i * 3 + 2] * (256.0 as f32)) as i64);
+        energy = energy
+            + (vel[i * 3 + 0] * vel[i * 3 + 0] + vel[i * 3 + 1] * vel[i * 3 + 1]
+                + vel[i * 3 + 2] * vel[i * 3 + 2]);
+    }
+    let eq : i64 = (energy * (64.0 as f32)) as i64;
+    println("${contacts} ${sx} ${sy} ${sz} ${eq}");
+}

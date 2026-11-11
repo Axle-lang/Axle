@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A crew of tasks that park at once lands on as many carriers as there are
 // tasks: a task is placed once and stays on that carrier for life, so a carrier
 // that took two of a burst would run them one after the other for the rest of

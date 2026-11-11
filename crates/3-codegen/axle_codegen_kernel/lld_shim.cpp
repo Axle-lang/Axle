@@ -5,7 +5,7 @@
 // exists to turn them into a pointer, a length and a malloc'd string — and to
 // be the only place that knows they were ever C++.
 //
-// Two properties are load-bearing and neither is visible from the Rust side.
+// Three properties are load-bearing and none is visible from the Rust side.
 //
 // `lld::lldMain`, not `unsafeLldMain`. LLD's default on a fatal error is to
 // call `exit()`, which inside a compiler would end the process with no
@@ -13,6 +13,13 @@
 // unsaid. The library entry runs the driver under a crash-recovery context
 // with `exitEarly = false`, so a fatal error comes back as a return code and a
 // `canRunAgain` verdict instead.
+//
+// Crash recovery is switched on around the call. `lldMain`'s recovery context
+// catches nothing while the process-wide switch is off: a fatal error then
+// finds no current context and takes the `exit()` the entry point was chosen
+// to avoid. The `lld` executable flips the switch in its own `main`; a host
+// that links the library has to. It is switched back off on the way out so the
+// compiler's own faults keep their default handling.
 //
 // `catch (...)`. An exception escaping into Rust is undefined behaviour — the
 // same hazard CONV-023 names in the other direction, where a Rust panic unwinds
@@ -33,6 +40,7 @@
 // libxml2 at all — see the comment above it.
 
 #include "lld/Common/Driver.h"
+#include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
@@ -65,6 +73,15 @@ char *dup_report(const std::string &text) {
   return buf;
 }
 
+/// Crash recovery, on for as long as this object lives. Scoped so that every
+/// way out of the link, a C++ exception included, switches it back off.
+struct CrashRecoveryScope {
+  CrashRecoveryScope() { llvm::CrashRecoveryContext::Enable(); }
+  ~CrashRecoveryScope() { llvm::CrashRecoveryContext::Disable(); }
+  CrashRecoveryScope(const CrashRecoveryScope &) = delete;
+  CrashRecoveryScope &operator=(const CrashRecoveryScope &) = delete;
+};
+
 } // namespace
 
 extern "C" {
@@ -86,6 +103,7 @@ int axle_lld_link_coff(int argc, const char *const *argv, char **report_out,
     std::string report;
     llvm::raw_string_ostream stderr_os(report);
     const lld::DriverDef drivers[] = {{lld::WinLink, &lld::coff::link}};
+    const CrashRecoveryScope recovery;
     const lld::Result result =
         lld::lldMain(args, llvm::nulls(), stderr_os, drivers);
     stderr_os.flush();

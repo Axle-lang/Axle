@@ -60,7 +60,7 @@ fn main() : i32 {
 | E0016 | A field read or write on a type that declares no such field | `Field `{field}` not found on type `{type_name}`` | `hir_builder/expr/access_grp/access.rs` (`resolve_field_or_error`) | `classes/edge_read_undefined_field.axle` |
 | E0017 | A `Namespace::name` path whose namespace resolves to nothing | ``Undefined namespace or type: `{ns}` `` | `hir_builder/expr/leaves/scoped_path.rs` | `undefined_namespace.axle` |
 | E0018 | A call whose callee is an expression that is not a function, method or builtin | `expression is not callable — only functions, methods, and builtins can be called` | `error::msg::access` (`callee_not_callable`) | `functions/call_non_callable.axle` |
-| E0019 | Division or modulo by a literal zero, integer `0` or float `0.0` | `Division or modulo by zero` | `hir_builder/expr/binary/arith.rs`, `error::msg::arith` | `division_by_zero.axle` |
+| E0019 | Integer division or modulo by a literal zero; a float divisor never raises it (IEEE-754) | `Division or modulo by zero` | `hir_builder/expr/binary/arith.rs`, `hir_builder/expr/assignment/compound.rs` (through `arith::reject_zero_divisor`), `error::msg::arith` | `division_by_zero.axle`, `functions/int_divide_assign_by_zero.axle` |
 | E0021 | A statement after an unconditional `return`, `throw`, `break` or `continue` on the same path | `Unreachable code: this statement comes after a `return`, …` | `hir_builder/stmt/block.rs` (during lowering, not in `hir_checks/flow/`) | `functions/unreachable_after_return.axle` |
 
 ### Factories that carry E0001
@@ -608,9 +608,9 @@ lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, optionally negated) | `Top-level global `{name}` must be initialised by a constant expression` | `hir_builder/passes/global_const_eval.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle` |
+| E0720 | A top-level global (`const` / `let`) has no initialiser, or its initialiser is not a constant expression (a literal, an operator over constants, another constant; a call, an unknown name or a cycle is refused) | `Top-level global `{name}` must be initialised by a constant expression`; a name that is not a constant (a function, a local, a misspelt name or a file-scope `let mut`): `Constant `{reader}` reads `{name}`, which is not a constant` | `hir_builder/passes/global_const_eval.rs`, `hir_builder/passes/global_constants.rs`, `error/msg/globals.rs` | `globals/non_const_initializer.axle`, `globals/const_cycle.axle`, `globals/const_mutable_global.axle` |
 
-A type clash between the annotation and the constant is **E0001**.
+A type clash between the annotation and the constant (`Top-level global `{name}` is declared `{expected}` but its initializer is `{found}``), two operands with no common type (`Constant `{name}`: `{lhs}` and `{rhs}` cannot meet under `{op}``) and a result outside its type or a shift count outside the width are **E0001**; each is reported once.
 
 ## See also
 

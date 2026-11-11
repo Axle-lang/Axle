@@ -9,13 +9,29 @@ every `arr[i]`.
   and `from_interval` are the only place the two meet.
 - Five later analyses may upgrade that verdict; none may downgrade it.
 
+**What this page answers:** for one `arr[i]`, does the runtime bounds guard
+survive, and if not, which tier removed it. **How to read it:** the elision
+pipeline below is the map; the tier table names each proof; the hoist section is
+the only part that emits a check, so read its premises before trusting it.
+
 ## What it produces
 
 | Goal | Artefact | Consumer |
 |---|---|---|
-| Bounds-guard policy | `BoundsCheckPolicy` (`Elided` \| `Checked`) stamped on `HirIndexExpr.check` / `HirLValue::Index.check` | codegen emits the guard or the bare GEP |
+| Bounds-guard policy | `BoundsCheckPolicy` (`Checked` \| `Elided` \| `Waived`) stamped on `HirIndexExpr.check` / `HirLValue::Index.check` | codegen emits the guard or the bare GEP |
 | Range metadata | `!range !{i32 0, i32 N}` on constrained loads (a bool load is `[0, 2)`) | LLVM |
 | Static diagnostics | **E0293** out-of-bounds / **E0294** negative literal index | the user, at compile time |
+
+The three policy values name different reasons for the same absence of a guard:
+
+| Policy | Who decided | Meaning | Seeds other proofs? |
+|---|---|---|---|
+| `Checked` | nobody proved it | the default; codegen emits `icmp uge idx, N → trap` where a length exists | no |
+| `Elided` | the compiler | `0 ≤ idx < N` was proven | yes: a dominator set may be seeded from it |
+| `Waived` | the author, under `unsafe` (`getUnchecked` / `setUnchecked`) | no guard, and nothing is inferred from it | no |
+
+`Waived` and `Elided` both emit no guard, but the elision passes treat them
+apart: the compiler never claims a bound it did not prove.
 
 The policy is stamped **at lowering**, because that is the only point the
 `BoundsScope` ranges are live.
@@ -145,11 +161,18 @@ a `let` closed a diagnostic gap without a new analysis.
 | Headerless `T[N](v)` buffer | `HeapOwned<T>` | compile time (its declaring count) | against the compile-time `N` |
 | Dynamic array | `T[]` | run time | loads `length` from the header at `ptr - 8`, guards against it |
 
-`check_index_access` inspects only the *receiver type*, which is not
-`Array{Static}` for a heap buffer or a dynamic `T[]`, so it returns no compile-time
-proof for either and their `Checked` policy stands out of lowering. Codegen acts on
-it rather than trusting the header blindly. Those accesses are the ones tier 4
-exists to reach.
+Each receiver's length source is stamped as a `HirLenSource`: `Const(N)` for a
+static array, `Header` for a dynamic one, and `Unknown` for a heap pointer at
+lowering. The `len_source` pass later replaces `Unknown` with `Const(N)` when the
+declaring local records a count, which is how a `new T[16]` buffer gets its length.
+
+`check_index_access` reads the *receiver type* only, which is not `Array{Static}`
+for a heap buffer or a dynamic `T[]`. For a dynamic `T[]` it adds one thing from
+the scope: a symbolic `i < length(arr)` bound, when `proves_len_bound` holds. It
+never reads the header. Any other receiver is stamped `Checked`, so a heap buffer
+or dynamic array without that proof keeps its guard out of lowering. Codegen acts
+on the stamp rather than trusting the header blindly. Those accesses are the ones
+tiers 1–4 exist to reach.
 
 ## Why the harder tiers are shaped as they are
 
@@ -279,7 +302,7 @@ An operand is known `≥ 0` when it is:
 
 - a non-negative literal;
 - an array length;
-- a local `index_signedness::compute_nonneg_locals` holds;
+- a local `hir_analyses::index_signedness::compute_nonneg_locals` holds (defined in `hir_analyses/arithmetic/index_signedness/nonneg.rs`);
 - a value widened from an unsigned type.
 
 `nsw` is what lets LLVM widen `sext(source + 1)` to `sext(source) + 1`: the three
@@ -339,7 +362,8 @@ body inside the loop scan.
 
 ##### The purity stamp
 
-`PurityInfo::memory_effect` names a variant that **writes no memory anywhere**:
+`PurityInfo::memory_effect` names a variant that **writes no memory anywhere**,
+which is what `MemoryEffect::writes_nothing` answers (`axle_hir/src/analysis.rs`):
 `MemoryEffect::None`, `ReadOnly`, `ArgMemRead` or `InaccessibleMemRead`. And
 `PurityInfo::no_free` holds alongside it.
 
@@ -361,7 +385,7 @@ The rule is read as the sharpest write-freedom proof and nothing weaker: a calle
 graph, is the one the schedule may leave un-run, and a configuration that does so
 costs precision and never a guard.
 
-##### The stable-callee verdict (`loop_bounds_hoist::stable_callees`)
+##### The stable-callee verdict (`loop_bounds_hoist::stable_callees`, in `loop_bounds_hoist/stable_callees.rs`)
 
 A callee that stores — a branch, a counter field, an element of a scratch array —
 cannot hold a purity stamp, because that stamp backs LLVM's `memory(...)` and must
@@ -423,8 +447,11 @@ cross-variable guards that a per-value interval cannot: `i < n` and `n ≤ a.len
 compose to `i < a.length` on a runtime-length `a`.
 
 A guarded access that falls through its trap is itself a source of that premise:
-after `a[n] = v`, `n < a.length` holds for the rest of the path (see "Access-established
-bounds" in [`../analyses/relational/dataflow.md`](../analyses/relational/dataflow.md)).
+after `a[n] = v`, `n < a.length` holds for the rest of the path. The access's own
+guard is the source: the record is taken only from a guard that emits a trap, so an
+elided or waived access, or one whose length has no source, establishes nothing
+(`hir_analyses/bounds/relational/graph/cfg/access_fact.rs`,
+[`../analyses/relational/dataflow.md`](../analyses/relational/dataflow.md) for the dataflow that carries it).
 
 It also runs a two-stage class-invariant engine for the SwissTable hot loop
 (`self.keys[h & self.mask]`):

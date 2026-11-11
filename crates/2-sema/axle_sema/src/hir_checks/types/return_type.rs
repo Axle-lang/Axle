@@ -72,6 +72,16 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
                 walk_hir_stmt(self, stmt);
                 return;
             }
+            // `return f();` with a `void` `f` is a value of type `void`, which
+            // the assignability rule would wave through (`void` to `void`) while
+            // a `void` function has no value to hand back.
+            if matches!(self.expected, HirType::Unit) {
+                let found = pretty_type(&self.program.types, &e.ty);
+                self.errors
+                    .push(SemanticError::return_value_in_void_function(&found, e.span));
+                walk_hir_stmt(self, stmt);
+                return;
+            }
             // When both sides are user types, walk the class `base`
             // chain so `return subclass_instance;` into a superclass
             // slot is accepted but unrelated classes are rejected.

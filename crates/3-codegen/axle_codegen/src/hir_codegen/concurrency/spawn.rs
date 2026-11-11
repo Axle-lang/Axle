@@ -10,26 +10,24 @@
 //! The worker-side entry lives in [`super::thunk`]; `resolve_target` builds
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
-use axle_common::IntBits;
 use axle_hir::{
     ArgHandover, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, HirType,
     SpawnResult, TypeId,
 };
 
-use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
+use axle_codegen_kernel::ir::{Function, Value};
 use axle_codegen_kernel::types::{Repr, StructRepr};
 
+use super::args_block::ArgsBlock;
 use super::handover::{self, HandedArg};
+use super::refused_launch::LaunchReclaims;
 use super::spawn_door::{self as door, DoorRelease};
 use super::thunk_cache::WalkedRelease;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
-use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::concurrency::thunk::{self, ThunkPlan, ThunkResult};
 use crate::hir_codegen::exceptions::emit_polled_unwind_check;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::{read, ProgramCodegen};
-use crate::labels;
 
 /// What the thunk actually invokes. Plain function calls and
 /// methods both route through `SpawnKind::Function` because the
@@ -111,8 +109,8 @@ impl<'a, 'ctx> SpawnArgsPlan<'a, 'ctx> {
 }
 
 /// Lower one spawn node: evaluate its arguments in the caller, raise what the
-/// task co-owns, pack them, build the thunk, and launch it through the door
-/// its stamped runtime names.
+/// task co-owns, pack them, build the thunk and the reclaim, and launch through
+/// the door its stamped runtime names.
 ///
 /// No fence precedes the launch. The argument block reaches another thread
 /// only through the runtime's own publication — a peer takes a task from a
@@ -162,7 +160,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     handover::raise_co_owned(cg, &args_plan.handed(&evaluated_args))?;
 
     // Pack into a heap struct (or use null when no args).
-    let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
+    let block = ArgsBlock::packed(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
 
     let thunk = thunk::build_thunk(
         cg,
@@ -170,9 +168,13 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
             kind,
             result,
             args: &args_plan,
-            args_struct_size,
+            args_struct_size: block.size,
         },
     )?;
+
+    // What the door calls if it refuses: nothing else could give the block and
+    // the handed arguments back once no worker will run.
+    let reclaim = LaunchReclaims::address_for(cg, &args_plan, block)?;
 
     let entry = door::SpawnDoor::of(spawn.runtime);
     let release = match entry.release {
@@ -181,11 +183,11 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     };
     let mut launch = RuntimeCall::new(cg, entry.symbol)
         .arg(thunk.address())
-        .arg(args_ptr);
+        .arg(block.ptr);
     if let Some((kind, result_dtor)) = release {
         launch = launch.arg(kind).arg(result_dtor);
     }
-    let handle = launch.build_basic(entry.label)?;
+    let handle = launch.arg(reclaim).build_basic(entry.label)?;
     emit_polled_unwind_check(cg, spawn.unwind.replay())?;
     Ok(handle)
 }
@@ -232,11 +234,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
             if cg.is_stdlib_handle(alloc.ty) {
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
-            // The constructor sema resolved for this site, read off the node; a
-            // class that declares none of its own falls back to the ancestor's.
-            let ctor_fid = alloc
-                .ctor_fid
-                .or_else(|| read::class::constructor(cg, alloc.ty))
+            let ctor_fid = read::class::site_constructor(cg, alloc.ty, alloc.ctor_fid)
                 .ok_or_else(|| internal_err(msg::SPAWN_CLASS_NO_CTOR_LEAKED_PAST_SEMA))?;
             Ok(SpawnTarget {
                 kind: SpawnKind::Constructor(ConstructorLaunch {
@@ -398,41 +396,4 @@ pub(super) fn lower_spawn_args<'ctx, 'hir>(
         out.push(cg.lower_expr(a)?);
     }
     Ok(out)
-}
-
-/// Allocate the heap args struct if there are any args, store each
-/// arg into it, and return the pointer plus the struct size. Zero
-/// args → `(null, 0)`.
-pub(super) fn pack_args<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arg_llvm_tys: &[Repr<'ctx>],
-    evaluated: &[Value<'ctx>],
-) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
-    let ptr_ty = cg.pointer_type();
-    let i64_ty = cg.types().int(IntBits::B64);
-    let layout = SpawnArgsLayout::from_arg_types(cg.types(), arg_llvm_tys);
-    if layout.is_empty() {
-        return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
-    }
-
-    let struct_ty = layout.struct_ty;
-    let size_const = cg
-        .ir()
-        .type_size_i64(struct_ty, labels::LL_SPAWN_ARGS_SIZE)
-        .map_err(|_| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
-
-    // Thread the LLVM `size_of` expression to the thunk's `axle_spawn_args_free`
-    // as an `Int`, keeping the `ptrtoint (gep null, 1)` constant so LLVM resolves
-    // it at finalisation: extracting it eagerly yields `0` for a size that had
-    // not folded, and the thunk would free with size 1 and corrupt the freelist.
-    let ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_ARGS_ALLOC)?;
-
-    for (i, value) in evaluated.iter().enumerate() {
-        let field_ptr =
-            cg.ir()
-                .struct_gep(struct_ty, ptr, i as u32, &labels::ll_spawn_arg_ptr(i))?;
-        cg.ir().store_at(field_ptr, *value)?;
-    }
-
-    Ok((ptr, size_const))
 }

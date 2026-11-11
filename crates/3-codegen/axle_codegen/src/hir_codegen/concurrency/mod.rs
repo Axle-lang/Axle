@@ -28,16 +28,19 @@
 //! leaks into the module path.
 
 mod abi64_map;
+mod args_block;
 mod array_drop;
 mod await_op;
 mod coro_create;
 mod discard;
 mod drop_table;
+mod handed_release;
 mod handover;
 mod join_create;
 mod join_narrow;
 mod join_resume;
 mod raw_alloc;
+mod refused_launch;
 mod spawn;
 mod spawn_args_layout;
 mod spawn_door;
@@ -57,7 +60,9 @@ pub(super) use await_op::await_timeout;
 pub(super) use await_op::handle_is_alive;
 pub(super) use await_op::handle_is_done;
 pub(super) use coro_create::coro_create;
+pub(crate) use handed_release::HandedReleases;
 pub(super) use join_create::join_create;
+pub(crate) use refused_launch::LaunchReclaims;
 pub(super) use spawn::spawn_expr;
 pub(in crate::hir_codegen) use thunk::widen_value_to_i64;
 pub(crate) use thunk_cache::SpawnThunks;

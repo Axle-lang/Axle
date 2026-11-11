@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// `return call();` in a `void` function is refused: the call has no value to
+// hand back, and a bare `return;` after the call says what is meant.
+
+fn touch() : void { }
+
+fn forward() : void {
+    return touch();
+}
+
+fn main() : i32 {
+    forward();
+    return 0;
+}

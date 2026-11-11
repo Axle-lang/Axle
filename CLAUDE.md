@@ -5,9 +5,21 @@ Guidance for Claude Code when working in this repository. This file is the
 
 | Question | Canonical source |
 |---|---|
-| How is the compiler structured? (pipeline, 26 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| How is the compiler structured? (pipeline, 27 crates, L0–L4, R-01…R-09) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | How do I write the code? (CONV-001…044, Rust hygiene G-1…G-7) | [.claude/rules/CONVENTIONS.md](.claude/rules/CONVENTIONS.md) |
 | How do I get to a green PR? (prerequisites, definition of done) | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+**The loop of every task**, in order — each step is developed in the section named:
+
+| # | Step | Where |
+|---|---|---|
+| 1 | Locate with `findery`, then read the area page before the code | §3 |
+| 2 | Load the region's home page (`axle-region-<name>`): its contract, its landmines, its missions | §3 |
+| 3 | Decide which side owns the fact (sema stamps, codegen reads) and whether the mechanism is a kernel engine | §1, rules 1 and 12 |
+| 4 | Write the test first and see it red | §7 |
+| 5 | Write the code, the page and the ledger change together | §1, rules 2 and 9 |
+| 6 | One run through `guard`, then the definition of done | §1, rule 11 |
+| 7 | Commit by subject: mechanism and guard in the message | `axle-guide-commit` |
 
 ---
 
@@ -109,6 +121,24 @@ calls is a rule you are about to break.
     `cargo run`, a watchdog, a sample. The agent has no `Edit`: a run that comes
     back red comes back to be fixed, not adjusted away.
 
+12. **A mechanism is written once, in a kernel.** A walk, a pairing, a scope
+    stack, a fixpoint, a "which entries does this exit run" — anything a second
+    site would have to get right again — is an engine in `axle_sema_kernel` or
+    `axle_codegen_kernel`, and sema and codegen only wire it. An engine is
+    **total**: every input gets an answer or a refusal that is a value, a
+    refusal changes nothing, and a verdict the caller could drop is
+    `#[must_use]`. A door that only renames a call and answers the same thing
+    is not an engine: a door must refuse something. Raw LLVM plumbing lives
+    behind `axle_codegen_kernel`, never inline in a lowerer.
+    ([`.claude/docs/overview/kernels.md`](.claude/docs/overview/kernels.md))
+
+13. **Search before reading, and search widely.** `findery` first (many varied
+    queries in one parallel batch: the identifier, the concept, the page, the
+    test, the call sites, the diagnostic, the ledger), then `Read` the located
+    lines, then `Grep` only to prove an absence. The index holds Rust, Markdown
+    and TOML — not the `.axle` sources, which are found by path. A mechanism
+    rebuilt beside the one that exists is what an unsearched tree costs.
+
 `tools/hooks/before_done.sh` runs at the end of every turn that touched a `.rs`
 (wired as a `Stop` hook in `.claude/settings.json`) and reports `cargo fmt` and
 `axle_internal_lint`. It is advisory and never blocks — a hook a mid-refactor
@@ -137,7 +167,7 @@ Workspace, pipeline and L0–L4 layering: **[ARCHITECTURE.md](ARCHITECTURE.md)**
 Around it:
 
 ```
-crates/            26 workspace crates (+ axle_fuzz outside). Each has a README.
+crates/            27 workspace crates (+ axle_fuzz outside). Each has a README.
                    6-tools/ = shipped or linked by a shipped binary.
                    7-dev/   = contributor-only (doccheck, internal lint, doc
                    generator, MCP server). Nothing in 7-dev/ is a dependency of
@@ -160,11 +190,14 @@ web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
 .claude/skills/    How Claude Code is taught to work here: routers into
                    `.claude/docs/` that carry no design content — they name
                    the pages that answer a question, say what each holds, and
-                   give the procedure. Four families, by name prefix —
+                   give the procedure. Five families, by name prefix —
                    `axle-docs-*` one per area (and one for the public
                    `docs/`), `axle-guide-*` one per task (searching with
                    findery, driving the compiler through MCP, bug and
                    performance sweeps, kernel consolidation, the ledger),
+                   `axle-region-*` one home page per code region (what it
+                   owns, its knowledge, its standing missions for
+                   correctness, performance, consolidation and proof),
                    `axle-hunt-*` one bug-hunt map per code region,
                    `axle-perf-*` one performance map per layer. Discovery is
                    one level deep, so the grouping lives in the name, and the
@@ -196,13 +229,20 @@ Entry points by area:
   `runtime/destructors.md` before any teardown question.
 - **Sema**: `analyses/lowering-stamps.md` for what is already stamped.
 
-The skills index the whole tree. `axle-docs-<area>` names every page of an area
-and what it covers — load it rather than listing the folder. `axle-guide-<task>`
-routes a *job* (adding a feature, going faster, debugging a free, writing the
-code, respecting the layers, building) to the doctrine pages, the right area
-routers and the ledger. Both reach the right page in one hop. To *locate* anything
-in the repository, start with `axle-guide-findery` (the findery MCP tools) before
-grepping or reading files.
+The skills index the whole tree, and each family answers one question:
+
+| The work is… | Load | It gives |
+|---|---|---|
+| in a **region** of the code (a bug, a slowdown, a clean-up) | `axle-region-<name>` | what the region owns, its contract, the pages and maps to read, what is true there, its standing missions, its ledger zones |
+| a question about an **area**'s design | `axle-docs-<area>` | every page of the area and what it covers |
+| a **job** (a feature, a diagnostic, a leak, a commit) | `axle-guide-<task>` | the procedure, the doctrine pages, the traps |
+| a **sweep** | `axle-guide-bug-hunt` or `axle-guide-perf-hunt`, then one `axle-hunt-*` / `axle-perf-*` map per region | the method, the report format, the agent brief |
+
+To *locate* anything, start with `axle-guide-findery` (rule 13). To *ask the
+compiler* — one function's HIR or IR, why a pass refused, what a body leaves
+unreleased — use the MCP tools (`axle-guide-mcp`) instead of rereading a dump;
+the server runs the **release** binary, so a debug build leaves it answering
+with the old compiler.
 
 Rules of reading:
 1. Read the whole folder when the question spans it. Pages are short and
@@ -273,6 +313,21 @@ tools/build-libs.sh
 CI (`.github/workflows/ci.yml`) runs the definition-of-done suite (§1) on every
 push/PR.
 
+**Proving memory behaviour** — cheapest first:
+
+| Question | Tool |
+|---|---|
+| Does this program release what it allocates? | `axle build file.axle -O 0 --alloc-stats -o p.exe`, then run it |
+| Which body acquired storage and never decided its release? | `AXLE_OWNERSHIP_AUDIT=1 axle check file.axle` — the pass refuses such a body as an internal error |
+| Does the whole corpus balance? | the `alloc_balanced` sweep (`-- --ignored`) |
+
+Allocation balance is the **default**: every sample carrying `// EXPECTED_EXIT`
+is built with the counter and held to as many releases as allocations. A sample
+known to leak says so — `// ALLOC_UNBALANCED: <reason>`, one reason per family,
+each family a ledger entry — under a ceiling that only goes down. A fix removes
+the markers it made false and lowers the ceiling by as many; a marked sample
+that balances fails the sweep.
+
 **Gotchas** — stale or missing staticlibs are the usual clean-tree failure:
 - `RuntimeLibNotFound` → the compiler passes **four** archives on every link line
   (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`) and refuses to run
@@ -289,6 +344,10 @@ push/PR.
 - `axle_rt_*` link failures → stale runtime staticlib: `cargo build -p axle_runtime`.
 - Phantom "undefined symbol" / "declare-only" after a stdlib edit → the CLI embeds
   the stdlib bitcode at build time: rebuild `-p axle_cli`, not just `-p axle_stdlib`.
+- "Only one failure" → `cargo test` stops at the first failing crate and the
+  later ones never ran: `--no-fail-fast` before trusting the count.
+- The full suites are long and their verdict is unreliable on a loaded machine:
+  measure the failing sample directly, and run a whole suite once, at the end.
 
 ---
 
@@ -356,6 +415,13 @@ renames, test counts. The git tag annotation may carry that detail.
   struct, a label in `labels/`, a shared threshold in `axle_common::limits`). Assembly
   takes its offsets as `const` operands computed with `offset_of!`, never as
   digits in the string (CONV-044).
+- **Let the code breathe, and let a `match` say it.** An exclusive choice is a
+  `match`, not a chain of `else if`; a long expression is broken over lines with
+  its steps named, not packed into one. Dense code hides the branch that was
+  forgotten.
+- **Bounds are checked where the value enters.** An index, a count, a depth or a
+  size coming from the program being compiled is checked or saturated at the
+  door that receives it, with the refusal a typed value (rule 4).
 - **Split by responsibility** (rule 8). A file is one responsibility with a `//!`
   that names it. The cap is a symptom; mixed responsibilities are the defect.
 - **Leave no shadow.** No dead code kept "in case", no half-applied rename, no
@@ -403,6 +469,28 @@ Each rule was paid for by a real bug that a green gate, test or comment hid.
   + site matches are two questions: ask *which function emitted the instruction*
   before asking why a fact was lost. (Re-typing `malloc<T>(n)` put back three
   `umul.with.overflow` — the teardown's, which had never had a ceiling to read.)
+
+- **A declared type is not the object.** A value typed by a trait or a base
+  class may be any implementer or subclass, with fields the declared type does
+  not show. An analysis that reasons from the declared type alone misses what
+  hides behind it. (A `Shared<T>` held by a class launched behind a trait was
+  counted without atomics, and two threads freed it under each other.)
+- **Two doors for one boundary diverge.** When a value meets a declared type at
+  several places — a `let`, a store, a `return`, an argument — a rule added to
+  one door and not the others is a miscompile in waiting. (A struct method's
+  `self` passed back to its own method reached LLVM as an address where a value
+  was declared: the slot door read through it, the argument door did not.)
+- **A verdict nobody has to read is a verdict somebody drops.** A refusal
+  returned as a value is only as good as the caller's obligation to look at it:
+  mark it `#[must_use]`, or make the door consume it.
+- **A claim nobody has to make is a claim nobody checks.** A property proved
+  only for the samples that opt in is proved for the samples whose author
+  thought of it. Invert the default: every case is held to the property, and
+  the exception is the one that has to be written down, with a reason.
+- **"Not found" by a tool that cannot see the thing is not absence.** A search
+  index, a grep with the wrong glob, an agent's "does not exist": check the
+  exact path before removing a citation. (Five valid sample citations were
+  deleted from a page because the index does not hold `.axle` files.)
 
 ### Cross-cutting tripwires (full list: `reference.md` §14)
 - `stdlib_metadata()` panics on a bad blob; a new serialisable HIR field needs a
@@ -457,6 +545,23 @@ agent) → diff review against the checklist, counter-read in a fresh context.
 Bash is withheld unless an agent's doctrine is to observe a run — `guard`,
 `inquiry`, `debugger`, `perf`, `doc`, `coherence`; the rest conclude from reading
 a diff or a page.
+
+**Spawning is a cost, not a reflex.** No agent is launched that the user did not
+ask for, beyond `guard`; a fan-out is requested, sized by the user, and kept
+small. When one is requested:
+
+- **Narrow lots.** One sub-folder, or two to five files or pages, per agent; the
+  next lot is launched when the first returns. A small model given a whole
+  region runs out of context and reports confidently on what it skimmed.
+- **The brief carries the search protocol** (rule 13): a minimum of varied
+  `findery` queries per file or page, in parallel batches, and a query log in
+  the hand-back. An agent that is not told greps.
+- **Writers do not run cargo and do not touch git.** No build, no test, no
+  commit, no stash, no clean: the main loop runs one `guard` at the end and is
+  the only git door.
+- **An agent's report is a claim.** The main loop rereads every returned diff,
+  restores what was wrongly removed, and runs `axle_doccheck` before committing.
+  No citation is removed on an agent's word (§7).
 
 ```
 @sema  does the new HIR field survive inline_trivial?

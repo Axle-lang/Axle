@@ -232,13 +232,10 @@ fn emit_shared_alloc<'ctx, 'hir>(
 // Phase 3 — ctor invocation + RTTI tag
 // ─────────────────────────────────────────────────────────────────
 
-/// The constructor `ty` runs: the one sema stamped on the site, else (a class
-/// declaring none) its nearest ancestor's, so a subclass initialises its
-/// inherited fields. `None` when no class in the chain registers one.
+/// The constructor `site` runs, or `None` when no class in its chain declares
+/// one.
 fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, site: AllocSite<'_>) -> Option<axle_hir::FunctionId> {
-    site.ctor_fid.or_else(|| {
-        read::class::base_chain(cg, site.ty).find_map(|t| read::class::constructor(cg, t))
-    })
+    read::class::site_constructor(cg, site.ty, site.ctor_fid)
 }
 
 /// The constructor call over already-lowered arguments, plus the unwind check a

@@ -44,10 +44,9 @@ impl Walker<'_> {
             RcInitSource::SoleOwner
         );
         let owes_release = self
-            .scopes
-            .iter()
-            .flat_map(|scope| scope.releases())
-            .any(|owed| owed == local);
+            .exits
+            .entries()
+            .any(|entry| entry.released_local() == Some(local));
         (holds_strong_count && fresh && owes_release).then_some(local)
     }
 

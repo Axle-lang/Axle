@@ -30,10 +30,7 @@ use axle_hir::{
 
 use super::terminates;
 use super::walker::Walker;
-use crate::error::SemanticError;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{
-    CleanupEntry, CleanupScope, ScopeSerial,
-};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 
 /// Whether the value a `match` arm produces is read.
 ///
@@ -253,33 +250,32 @@ impl Walker<'_> {
     /// a raw address into a freed buffer; any value may read a released
     /// binding; a scalar may read one through a borrow alias.
     fn tail_must_run_first(&self, block: &HirBlock) -> bool {
-        let (Some(result), Some(frame)) = (&block.result, self.scopes.last()) else {
+        let (Some(result), Some(frame)) = (&block.result, self.exits.innermost_entries()) else {
             return false;
         };
         let read = self.reads_through(result);
         let reads_something = !read.is_empty() || self.exit_may_read_adopted();
-        let releases_something = frame.releases().next().is_some();
-
-        frame
-            .entries
+        let released: Vec<LocalId> = frame
             .iter()
-            .any(|e| matches!(e, CleanupEntry::Defer(_)))
-            || (result.ty == HirType::Unit && !frame.entries.is_empty())
-            || frame.releases().any(|id| read.contains(&id))
-            || (releases_something && reads_something && result.ty.is_value_primitive())
+            .filter_map(CleanupEntry::released_local)
+            .collect();
+        let defers_something = frame.len() != released.len();
+
+        defers_something
+            || (result.ty == HirType::Unit && !frame.is_empty())
+            || released.iter().any(|id| read.contains(id))
+            || (!released.is_empty() && reads_something && result.ty.is_value_primitive())
     }
 
     /// Pop the frame this block pushed.
     fn pop_block_frame(&mut self) -> Vec<CleanupEntry> {
-        let scope = self.scopes.pop().unwrap_or_else(|| {
-            self.errors
-                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span));
-            CleanupScope {
-                serial: ScopeSerial::NONE_OPEN,
-                entries: Vec::new(),
+        match self.exits.close() {
+            Ok(entries) => entries,
+            Err(_) => {
+                self.report_drift();
+                Vec::new()
             }
-        });
-        scope.entries
+        }
     }
 
     /// Emit `entries` in exit order, up to the first that leaves the block.
@@ -347,11 +343,7 @@ impl Walker<'_> {
         if result.ty.is_value_primitive() {
             return HashSet::new();
         }
-        let mut kept = self.exit_retention.locals_kept_by(result);
-        if self.exit_may_read_adopted() {
-            kept.extend(self.adopted_params.iter().copied());
-        }
-        self.borrow_aliases.expand(&mut kept);
+        let mut kept = self.kept_at_exit(result);
         let yielded = match &result.kind {
             HirExprKind::Local(local) => Some(*local),
             _ => None,

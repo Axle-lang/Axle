@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 25
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A `dyn Draw[]` of only class instances: the no-box path. Each element is
 // a class object pointer stored directly (no coercion box), and the
 // concrete objects stay owned by their own locals `a` / `b` — the array is

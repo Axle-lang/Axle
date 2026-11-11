@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// A stdlib constructor that stores its argument keeps it, and the caller knows.
+//
+// `ByteArrayInputStream` wraps the buffer it is given: its constructor stores
+// `data` in a field and the stream's teardown releases it. The program receives
+// that constructor as a declaration, with no body to read the store from, so
+// what the body does with `data` has to come with the declaration. Read off the
+// declared convention alone, the buffer stayed on `main`'s release list as
+// well, and leaving the scope released it twice.
+use std::io::ByteArrayInputStream;
+
+fn main() : i32 {
+    let mut data : i8[] = new i8[2];
+    data[0] = 65;
+    data[1] = 66;
+    let bs = new ByteArrayInputStream(data, 2);
+    let seen : i32 = bs.read() catch e {
+        exit(1);
+    };
+    bs.close() catch e {
+        exit(1);
+    };
+    return seen - 65;
+}

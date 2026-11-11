@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A task launched on a parameter the launching function only borrows reads that
 // object for as long as it runs, which is longer than the frame that owns it.
 // `outer` makes the holder and hands it to `start`, whose `spawn` returns the

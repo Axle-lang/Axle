@@ -6,6 +6,21 @@
 
 **How.** `linker/argv.rs` builds the complete argument list for both platforms, and each platform's path runs that list.
 
+```
+ objects (one per unit) + four archives (lib-lookup.md)
+      │
+      ▼
+ linker::link_to_executable ── argv.rs: Vec<OsString>, the same order on both platforms
+      │
+      ├── Windows ─► axle_codegen_kernel::lld::link  (in-process lld-link, no subprocess)
+      │                 └─ refused re-entry / fatal error ─► LldError ─► CodegenError
+      │
+      └── Unix ────► cc | gcc | clang  -fuse-ld=lld  ─► ld.lld  (subprocess, crt1.o from the driver)
+      │
+      ▼
+ executable  ─► deploy_link_dlls copies each [link] lib's <lib>.dll beside it, when one is found
+```
+
 `crates/3-codegen/axle_codegen/src/binary/linker.rs` — turns the object files
 into an executable. The linker is selected by **target** (not host), so
 cross-compiling to Windows links a PE image even from a Linux runner.
@@ -93,13 +108,19 @@ Command anatomy, in order:
    `advapi32`, `userenv`, `ucrt`, `msvcrt`, `vcruntime`, `bcrypt`
    (the last for `BCryptGenRandom`, pulled in by `getrandom`). The
    `ucrt`, `msvcrt` and `vcruntime` entries are the dynamic CRT import
-   libraries; item 3 refuses their static counterparts by name.
+   libraries; item 3 refuses their static counterparts by name. The list
+   is one table, `WINDOWS_SYSTEM_LIBS` ([`system-libs.md`](system-libs.md)).
 7. User `/LIBPATH:<dir>` + `/DEFAULTLIB:<lib>.lib` (a name already
    ending in `.lib` passes verbatim)
+8. `/LIBPATH:` for the three directories of a sysroot, when one serves the
+   link ([`system-libs.md`](system-libs.md)). After the user's, so a library
+   a project ships beside itself is found first.
 
 The Windows image needs no `lld-link.exe` on any host: the link runs
 in-process through `axle_codegen_kernel::lld`, so no separate linker binary
-is looked up on `PATH`.
+is looked up on `PATH`. It still needs the ten libraries of item 6, which no
+installer of Axle carries: a link LLD refuses for want of one is reported as a
+missing toolchain, not as a linker failure ([`system-libs.md`](system-libs.md)).
 
 ## Unix (cc driver → `ld.lld`)
 
@@ -215,6 +236,25 @@ raises a process-wide flag and every later link is refused with a diagnostic
 naming the remedy (run the command again) rather than run on state LLD has
 disowned. The direction is deliberate: a refused build is recoverable, an image
 linked from corrupt state is not, and nothing about it looks wrong.
+
+## A fatal linker error
+
+LLD has two kinds of failure. An ordinary error (an undefined symbol, an unknown
+option) is counted, reported, and the driver returns its code. A **fatal** one
+(a malformed archive, an output it cannot open) leaves the driver at once,
+through LLVM's `Process::Exit`. Inside `lldMain` that exit is turned into a
+return only when a crash-recovery context is current, and LLVM's contexts are
+inert until `CrashRecoveryContext::Enable()` has been called for the process:
+the `lld` executable does it in its `main`, a host linking the library must do
+it itself. `lld_shim.cpp` holds the switch on for the span of the call and off
+again afterwards, so the compiler's own faults keep their default handling.
+
+Without it the compiler ends with LLD's exit code and prints nothing: the report
+was written to the stream the shim owns, and the process is gone before the
+caller reads it. With it the fatal error is `LldError::Unusable`, carrying
+LLD's text, and the process-wide flag is raised as for any spent state. The
+guard is `axle_codegen_kernel/tests/lld_fatal_error.rs`, a test binary of its
+own because the link it runs spends the linker for its process.
 
 ## See also
 

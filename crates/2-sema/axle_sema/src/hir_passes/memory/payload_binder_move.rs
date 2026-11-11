@@ -29,23 +29,33 @@
 //! ## What the model covers
 //!
 //! Only a payload binder of a top-level `EnumVariant` pattern whose scrutinee
-//! is a local this body declares with an `EnumCtor`. That local is the one the
-//! `DropEnumPayload` is filed against, so clearing its union slot is sound and
-//! the binder replaces exactly that release. Every other binder shape — a root
-//! binding, a struct sub-pattern, a scrutinee that is a parameter, a field or a
-//! call result — keeps the ownership check's refusal (E0502).
+//! this body releases. Two scrutinees qualify:
+//!
+//! - a local this body declares with an `EnumCtor`: the `DropEnumPayload` is
+//!   filed against it, so clearing its union slot is sound and the binder
+//!   replaces exactly that release;
+//! - a parameter its callers surrender ([`SurrenderedScrutinees`]): the stamp
+//!   is what tells `drop_insertion` to take the enum over, so the payload of an
+//!   arm that yields nothing is released here and not by nobody.
+//!
+//! Every other binder shape — a root binding, a struct sub-pattern, a scrutinee
+//! that is a field or a call result — keeps the ownership check's refusal
+//! (E0502).
 //!
 //! Entry: the HIR after lowering, with the type table finished. Exit: every
 //! covered binder that leaves its arm carries the stamp; the HIR is otherwise
 //! untouched.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
-    HirPattern, HirProgram, HirStmt, HirStmtKind, LocalId, PlaceRef,
+    collect_binding_writes, ControlFlowRef, HirBlock, HirExpr, HirExprKind, HirFunction,
+    HirFunctionKind, HirLocal, HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, LocalId,
+    ParamId, PlaceRef,
 };
+use axle_hir_facts::ownership::param::keep::Keep;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
@@ -66,7 +76,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 fn stamp_function(f: &mut HirFunction, facts: &OwnershipFacts) {
     let enum_scrutinees = EnumCtorLocals::collect(&f.body);
-    if enum_scrutinees.is_empty() {
+    let surrendered = SurrenderedScrutinees::of(f, facts);
+    if enum_scrutinees.is_empty() && surrendered.is_empty() {
         return;
     }
     let leaving = LeavingLocals::collect(facts, &f.body);
@@ -84,6 +95,7 @@ fn stamp_function(f: &mut HirFunction, facts: &OwnershipFacts) {
         .collect();
     let mut scanner = BinderScanner {
         enum_scrutinees: &enum_scrutinees,
+        surrendered: &surrendered,
         leaving: &leaving,
         payloads: &payloads,
         stamped: HashSet::new(),
@@ -151,6 +163,82 @@ impl HirVisit for EnumCtorLocals {
             }
         }
         walk_hir_stmt(self, stmt);
+    }
+}
+
+/// The parameters this body matches on once its callers have surrendered them.
+///
+/// An arm that yields its own payload binder makes every caller give the enum
+/// up: the body's rung for the parameter reads `Sole`, and the caller releases
+/// neither the enum nor, on the arm that yields nothing, its payload. The body
+/// can take the enum over only when the `match` is the one reading of the
+/// parameter, since a second reading would meet the slot the binder cleared.
+///
+/// Conservative towards a leak: a parameter left out keeps the behaviour of a
+/// borrow, where nobody releases the unyielded payload.
+struct SurrenderedScrutinees {
+    params: HashSet<ParamId>,
+}
+
+impl SurrenderedScrutinees {
+    fn of(f: &HirFunction, facts: &OwnershipFacts) -> Self {
+        let reads = ParamReads::collect(&f.body);
+        let written = collect_binding_writes(&f.body).params;
+        let params = f
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(_, param)| param.ownership == OwnershipKind::Borrowed)
+            .filter(|(_, param)| !written.contains(&param.id))
+            .filter(|(index, _)| facts.body_keep_of_param(f.id, *index) == Keep::Sole)
+            .filter(|(_, param)| reads.only_as_one_scrutinee(param.id))
+            .map(|(_, param)| param.id)
+            .collect();
+        Self { params }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.params.is_empty()
+    }
+
+    fn contains(&self, param: ParamId) -> bool {
+        self.params.contains(&param)
+    }
+}
+
+/// How often a body reads each parameter, and how often as the bare scrutinee
+/// of a `match`.
+#[derive(Default)]
+struct ParamReads {
+    total: HashMap<ParamId, usize>,
+    scrutinised: HashMap<ParamId, usize>,
+}
+
+impl ParamReads {
+    fn collect(body: &HirBlock) -> Self {
+        let mut reads = Self::default();
+        reads.visit_block(body);
+        reads
+    }
+
+    /// `true` when the one reading of `param` is the scrutinee of one `match`.
+    fn only_as_one_scrutinee(&self, param: ParamId) -> bool {
+        let count = |reads: &HashMap<ParamId, usize>| reads.get(&param).copied().unwrap_or(0);
+        count(&self.total) == 1 && count(&self.scrutinised) == 1
+    }
+}
+
+impl HirVisit for ParamReads {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Param(param) = &expr.kind {
+            *self.total.entry(*param).or_default() += 1;
+        }
+        if let HirExprKind::Match(m) = &expr.kind {
+            if let HirExprKind::Param(param) = &m.scrutinee.kind {
+                *self.scrutinised.entry(*param).or_default() += 1;
+            }
+        }
+        walk_hir_expr(self, expr);
     }
 }
 
@@ -281,6 +369,7 @@ impl HirVisit for LeavingLocals<'_> {
 /// scrutinees those moves leave partially dead.
 struct BinderScanner<'a, 'b> {
     enum_scrutinees: &'a EnumCtorLocals,
+    surrendered: &'a SurrenderedScrutinees,
     leaving: &'a LeavingLocals<'b>,
     payloads: &'a HashSet<LocalId>,
     stamped: HashSet<LocalId>,
@@ -297,11 +386,26 @@ impl HirVisit for BinderScanner<'_, '_> {
 }
 
 impl BinderScanner<'_, '_> {
-    fn note_match(&mut self, m: &axle_hir::HirMatch) {
-        let HirExprKind::Local(scrutinee) = &m.scrutinee.kind else {
-            return;
+    /// The local whose `DropEnumPayload` this body files, when `m` matches on
+    /// one.
+    fn built_scrutinee(&self, m: &HirMatch) -> Option<LocalId> {
+        let HirExprKind::Local(local) = &m.scrutinee.kind else {
+            return None;
         };
-        if !self.enum_scrutinees.contains(*scrutinee) {
+        self.enum_scrutinees.contains(*local).then_some(*local)
+    }
+
+    /// `true` when `m` matches on a parameter this body takes over.
+    fn takes_over_scrutinee(&self, m: &HirMatch) -> bool {
+        let HirExprKind::Param(param) = &m.scrutinee.kind else {
+            return false;
+        };
+        self.surrendered.contains(*param)
+    }
+
+    fn note_match(&mut self, m: &HirMatch) {
+        let built = self.built_scrutinee(m);
+        if built.is_none() && !self.takes_over_scrutinee(m) {
             return;
         }
         let mut moved = false;
@@ -318,9 +422,9 @@ impl BinderScanner<'_, '_> {
         }
         // The local's payload now lives in the binder: the slot behind its tag
         // is cleared, so a later match or read of it must be refused rather
-        // than bind null.
-        if moved {
-            self.moved_scrutinees.insert(*scrutinee);
+        // than bind null. A surrendered parameter has no later read to refuse.
+        if let (true, Some(scrutinee)) = (moved, built) {
+            self.moved_scrutinees.insert(scrutinee);
         }
     }
 }
@@ -648,6 +752,7 @@ mod tests {
                 value: local(1, HirType::String),
                 thrown_class: None,
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         ));

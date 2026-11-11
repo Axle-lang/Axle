@@ -376,6 +376,14 @@ class FileInputStream : InputStream {
         return end - cur;
     }
 
+    /** Release the handle when the stream dies still open. */
+    drop() {
+        if (self.handle != 0) {
+            fs::fclose(asStream(self.handle));
+            self.handle = 0;
+        }
+    }
+
     /** Close the handle; idempotent once closed. */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
@@ -466,6 +474,15 @@ class FileOutputStream : OutputStream {
         }
     }
 
+    /** Flush and release the handle when the stream dies still open. */
+    drop() {
+        if (self.handle != 0) {
+            fs::fflush(asStream(self.handle));
+            fs::fclose(asStream(self.handle));
+            self.handle = 0;
+        }
+    }
+
     /** Flush then close the handle; idempotent once closed. */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
@@ -493,7 +510,8 @@ class ByteArrayInputStream : InputStream {
 
     /**
      * Wrap `data` treating the first `len` bytes as the stream content.
-     * @param data  backing buffer; not copied — caller must not mutate it
+     * @param data  backing buffer; not copied — the stream takes it and
+     *              releases it, so the caller's binding ends here
      * @param len   number of valid bytes in `data`; a count past the
      *              buffer end is clamped to it, so a miscount reads short
      *              rather than out of bounds
@@ -867,6 +885,15 @@ class BufferedReader : Closeable {
         return line.toString();
     }
 
+    /** Release the handle when the reader dies still open, then its buffer. */
+    drop() {
+        if (self.handle != 0) {
+            fs::fclose(asStream(self.handle));
+            self.handle = 0;
+        }
+        drop self.buf;
+    }
+
     /** Close the handle; idempotent once closed. */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
@@ -924,6 +951,15 @@ class BufferedWriter : Closeable {
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
+        }
+    }
+
+    /** Flush and release the handle when the writer dies still open. */
+    drop() {
+        if (self.handle != 0) {
+            fs::fflush(asStream(self.handle));
+            fs::fclose(asStream(self.handle));
+            self.handle = 0;
         }
     }
 
@@ -998,6 +1034,15 @@ class PrintWriter : Closeable {
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
             fs::fflush(asStream(self.handle));
+        }
+    }
+
+    /** Flush and release the handle when the writer dies still open. */
+    drop() {
+        if (self.handle != 0) {
+            fs::fflush(asStream(self.handle));
+            fs::fclose(asStream(self.handle));
+            self.handle = 0;
         }
     }
 

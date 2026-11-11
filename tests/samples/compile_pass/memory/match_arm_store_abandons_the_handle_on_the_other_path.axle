@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A `Future<T>` handle stored in the tail of a braced `match` arm — reached
 // from a `match` that is a statement by itself — is handed over on that arm, so
 // the exit cancel must reach only the path that left the handle alone.

@@ -141,7 +141,7 @@ fn lower_arm<'ctx, 'hir>(
     }
 
     let val = numeric::coerce_numeric(cg, val, &expr.ty, result_ty)?;
-    let val = nullable::coerce_nullable_boundary(cg, result_ty, val)?;
+    let val = nullable::lift_into_slot(cg, result_ty, &expr.ty, val)?;
     Ok(Some(val))
 }
 

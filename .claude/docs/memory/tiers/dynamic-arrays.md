@@ -114,7 +114,7 @@ freeing a stack address corrupts the allocator.
 A hand `drop arr` takes the row's **scope-exit** release (a local operand reaches
 the very statement the scope exit would have emitted). A hand `drop arr[i]`
 releases the one element and empties its slot, so the walk below still visits
-the siblings and skips it; see [`../runtime/destructors.md`](../runtime/destructors.md#an-explicit-drop).
+the siblings and skips it; see [`../runtime/explicit-drop.md`](../runtime/explicit-drop.md).
 
 | `T` in `new T[n]` | `arr[i] = x` | `drop arr` | Notes |
 |---|---|---|---|
@@ -686,6 +686,12 @@ Such a function starts from the verdict its own build proved:
 3. `returns_fresh::imported_verdict` seeds the fixpoint with it, and
    `drop_insertion` leaves the stamp as it came rather than re-deciding it over
    a body it does not have.
+
+The parameters cross the same way, in the other direction: what the body does
+with each argument travels as `HirFunctionExport::kept_params`, so a caller
+does not release a buffer the callee stored
+([`../ownership/escape-analysis.md`](../ownership/escape-analysis.md), "A body
+compiled elsewhere").
 
 Without that transport the declaration starts at `Unproven` and every object a
 stdlib factory returns — `Json::parse` — is bound by a caller that registers no

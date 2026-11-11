@@ -106,11 +106,16 @@ impl FunctionRewriter<'_> {
         join_ownership::stamp_collected(&mut f.body, &walker.awaited);
         walker.enter_body(f);
         walker.rewrite_block(&mut f.body);
+        if !walker.exits.is_settled() {
+            walker.report_drift();
+        }
         walker.audit_hand_overs(f);
         // The ledger's floor — never *no* release — is a property of the walk and
         // is only answered here; the ceiling — never two — is a property of the
         // operations. See `release_audit`.
-        release_audit::report(f, walker.close_releases());
+        let closed = walker.close_releases();
+        walker.errors.extend(release_audit::unreleased(f, &closed));
+        release_audit::report(f, closed);
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);

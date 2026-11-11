@@ -1,0 +1,141 @@
+// Cook-Torrance GGX BRDF evaluated over many (N, V, L, roughness) samples:
+// GGX normal distribution, Smith-Schlick geometry, Schlick Fresnel, plus a
+// Lambert diffuse term, all f32.
+//
+// 4096 hashed unit-vector triples are built once (rejection sampling the
+// ball, then one sqrt and one division each); the timed loop walks them
+// again and again, pairing every triple with one of sixteen roughness
+// values. The half vector costs a sqrt and a division per sample; the BRDF
+// itself two more divisions, each guarded.
+//
+// Stresses: dense f32 arithmetic with several divides, small-array loads
+// (bounds checks), early-out branches on facing tests.
+//
+// One line is printed: the samples that faced the light, then the sum of the
+// quantised BRDF x cosine (x 256, clamped at 64 before quantising,
+// truncated).
+//
+// Equivalent to ggx_brdf.{c,cpp,rs} — same vectors, same formulas, same
+// printed line.
+
+const SETS : i32 = 4096;
+const N_EVAL : u32 = 250000000;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+const PI : f32 = 3.141592653589793;
+const F0 : f32 = 0.04;
+const EPS : f32 = 1.0e-6;
+
+struct V3 {
+    x : f32;
+    y : f32;
+    z : f32;
+}
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+// A hashed unit vector: the first of 16 rejection attempts that lands in the
+// ball, normalised; (0, 0, 1) if none does.
+fn unitVector(base : u32) : V3 {
+    for (a of 0..16) {
+        let k : u32 = base + (a as u32) * 4;
+        let x : f32 = unit(hash32(k + 1)) * (2.0 as f32) - (1.0 as f32);
+        let y : f32 = unit(hash32(k + 2)) * (2.0 as f32) - (1.0 as f32);
+        let z : f32 = unit(hash32(k + 3)) * (2.0 as f32) - (1.0 as f32);
+        let r2 : f32 = x * x + y * y + z * z;
+        if (r2 > (1.0 as f32) || r2 < (1.0e-4 as f32)) {
+            continue;
+        }
+        let inv : f32 = (1.0 as f32) / r2.sqrt();
+        return V3 { x: x * inv, y: y * inv, z: z * inv };
+    }
+    return V3 { x: 0.0, y: 0.0, z: 1.0 };
+}
+
+fn main() : void {
+    let mut vecs = new f32[36864];
+    let mut rough = new f32[16];
+    for (i of 0..SETS) {
+        for (m of 0..3) {
+            let v : V3 = unitVector(((i * 3 + m) as u32) * 64);
+            vecs[i * 9 + m * 3 + 0] = v.x;
+            vecs[i * 9 + m * 3 + 1] = v.y;
+            vecs[i * 9 + m * 3 + 2] = v.z;
+        }
+    }
+    for (j of 0..16) {
+        rough[j] = (0.04 as f32) + (j as f32) * (0.06 as f32);
+    }
+
+    let mut facing : i64 = 0;
+    let mut sum : i64 = 0;
+    let mut i : u32 = 0;
+    while (i < N_EVAL) {
+        let s : i32 = (i & ((SETS as u32) - 1)) as i32;
+        let r : f32 = rough[((i >> 12) & 15) as i32];
+        let nx : f32 = vecs[s * 9 + 0];
+        let ny : f32 = vecs[s * 9 + 1];
+        let nz : f32 = vecs[s * 9 + 2];
+        let vx : f32 = vecs[s * 9 + 3];
+        let vy : f32 = vecs[s * 9 + 4];
+        let vz : f32 = vecs[s * 9 + 5];
+        let lx : f32 = vecs[s * 9 + 6];
+        let ly : f32 = vecs[s * 9 + 7];
+        let lz : f32 = vecs[s * 9 + 8];
+        i = i + 1;
+
+        let ndl : f32 = nx * lx + ny * ly + nz * lz;
+        let ndv : f32 = nx * vx + ny * vy + nz * vz;
+        if (ndl <= (0.0 as f32) || ndv <= (0.0 as f32)) {
+            continue;
+        }
+        let mut hx : f32 = vx + lx;
+        let mut hy : f32 = vy + ly;
+        let mut hz : f32 = vz + lz;
+        let h2 : f32 = hx * hx + hy * hy + hz * hz;
+        if (h2 < (1.0e-12 as f32)) {
+            continue;
+        }
+        let hinv : f32 = (1.0 as f32) / h2.sqrt();
+        hx = hx * hinv;
+        hy = hy * hinv;
+        hz = hz * hinv;
+        let ndh : f32 = nx * hx + ny * hy + nz * hz;
+        let vdh : f32 = vx * hx + vy * hy + vz * hz;
+        facing = facing + 1;
+
+        let a : f32 = r * r;
+        let a2 : f32 = a * a;
+        let dd : f32 = ndh * ndh * (a2 - (1.0 as f32)) + (1.0 as f32);
+        let d : f32 = a2 / (PI * dd * dd);
+
+        let kk : f32 = (r + (1.0 as f32)) * (r + (1.0 as f32)) / (8.0 as f32);
+        let g1l : f32 = ndl / (ndl * ((1.0 as f32) - kk) + kk);
+        let g1v : f32 = ndv / (ndv * ((1.0 as f32) - kk) + kk);
+        let g : f32 = g1l * g1v;
+
+        let m : f32 = (1.0 as f32) - vdh;
+        let m2 : f32 = m * m;
+        let fr : f32 = F0 + ((1.0 as f32) - F0) * (m2 * m2 * m);
+
+        let denom : f32 = (4.0 as f32) * ndl * ndv;
+        let spec : f32 = denom > EPS ? d * g * fr / denom : (0.0 as f32);
+        let diffuse : f32 = ((1.0 as f32) - fr) * ((1.0 as f32) / PI);
+        let lo : f32 = (diffuse + spec) * ndl;
+        let clamped : f32 = lo < (64.0 as f32) ? lo : (64.0 as f32);
+        sum = sum + ((clamped * (256.0 as f32)) as i64);
+    }
+    println("${facing} ${sum}");
+}

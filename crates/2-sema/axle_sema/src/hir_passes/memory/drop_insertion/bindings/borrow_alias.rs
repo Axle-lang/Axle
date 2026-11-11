@@ -17,128 +17,130 @@
 //! the escape itself is refused. Every other conservatism in this pass errs in
 //! that direction; the one it replaces did not.
 
-use std::collections::{HashMap, HashSet};
+//!
+//! A `match` states the same relation without a `let`. A pattern binder is a
+//! projection of the scrutinee: `Slot::Full(g)` reads the payload out of the
+//! scrutinee's storage, so a value read through `g` may be that payload. The
+//! one binder for which it is not is a payload binder the partial move gave
+//! the payload to (`HirLocal::binder_owns_payload`): the scrutinee's slot is
+//! cleared for it, and what it names is no longer the scrutinee's. Seeding the
+//! relation from the patterns is what lets an exit stop keeping a scrutinee
+//! alive for having been scrutinised, and keep it exactly when a value still
+//! names its storage.
 
-use axle_hir::LocalId;
+use std::collections::HashSet;
 
-use axle_sema_kernel::dataflow;
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirMatch, LocalId};
 
-/// `local → the locals whose storage a value read through it may be`.
-#[derive(Debug, Default)]
-pub(in super::super) struct BorrowAliases {
-    of: HashMap<LocalId, HashSet<LocalId>>,
+use axle_sema_kernel::ownership::Reach;
+
+/// The walk that seeds the relation from a body's `match` patterns.
+struct PatternBinders<'a> {
+    aliases: Reach<LocalId>,
+    /// The payload binders a partial move made the owner of what they bind.
+    payload_owners: &'a HashSet<LocalId>,
 }
 
-impl BorrowAliases {
-    /// Record that a value read through `local` may name storage one of
-    /// `sources` owns. `local` is dropped from its own set — a binding is not
-    /// its own alias — and a binding left with no source is not recorded at
-    /// all: the caller asks this of every declaration, and most of them name
-    /// nothing an exit has to keep alive.
-    pub(in super::super) fn record(&mut self, local: LocalId, sources: HashSet<LocalId>) {
-        let sources: HashSet<LocalId> = sources.into_iter().filter(|id| *id != local).collect();
-        if sources.is_empty() {
+impl PatternBinders<'_> {
+    /// Record each read-only binder of `matched` as naming the storage of the
+    /// local it scrutinises. A scrutinee that is not a bare local has no
+    /// binding to keep alive, and its match says nothing here.
+    fn note(&mut self, matched: &HirMatch) {
+        let Some(scrutinee) = matched.scrutinised_local() else {
             return;
-        }
-        self.of.entry(local).or_default().extend(sources);
-    }
-
-    /// Drop from `local`'s sources every one `named_by_no_value` holds.
-    ///
-    /// For a source no value computed from it can name: a `string` accumulator
-    /// is only ever read by copying its bytes, so recording it as a source
-    /// would keep it alive at an exit for a value that does not reach it.
-    pub(in super::super) fn withdraw(
-        &mut self,
-        local: LocalId,
-        named_by_no_value: impl Fn(LocalId) -> bool,
-    ) {
-        if let Some(sources) = self.of.get_mut(&local) {
-            sources.retain(|source| !named_by_no_value(*source));
-            if sources.is_empty() {
-                self.of.remove(&local);
+        };
+        for arm in &matched.arms {
+            for binder in arm.pattern.bound_locals() {
+                if self.payload_owners.contains(&binder) {
+                    continue;
+                }
+                self.aliases.record(binder, [scrutinee]);
             }
         }
     }
+}
 
-    /// Add to `seed` every local reachable from one already in it.
-    ///
-    /// The kernel worklist, not a hand-rolled one: it enqueues each local at
-    /// most once, so the cyclic case — a loop body's declaration may read a
-    /// local declared later in the same walk — drains instead of spinning.
-    pub(in super::super) fn expand(&self, seed: &mut HashSet<LocalId>) {
-        let reached = dataflow::propagate(seed.iter().map(|l| l.0), |n| {
-            self.of
-                .get(&LocalId::new(n))
-                .into_iter()
-                .flatten()
-                .map(|l| l.0)
-        });
-        seed.extend(reached.into_iter().map(LocalId::new));
+impl HirVisit for PatternBinders<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Match(matched) = &expr.kind {
+            self.note(matched);
+        }
+        walk_hir_expr(self, expr);
     }
+}
+
+/// The relations `body`'s patterns state before any declaration is read:
+/// every pattern binder names the storage of the local its `match`
+/// scrutinises, except a payload binder in `payload_owners`.
+pub(in super::super) fn of_pattern_binders(
+    body: &HirBlock,
+    payload_owners: &HashSet<LocalId>,
+) -> Reach<LocalId> {
+    let mut binders = PatternBinders {
+        aliases: Reach::new(),
+        payload_owners,
+    };
+    binders.visit_block(body);
+    binders.aliases
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirMatchArm, HirNodeId, HirPattern, HirType};
+
     use super::*;
 
-    fn set(ids: &[u32]) -> HashSet<LocalId> {
-        ids.iter().copied().map(LocalId::new).collect()
+    const SCRUTINEE: LocalId = LocalId::new(0);
+    const READER: LocalId = LocalId::new(1);
+    const OWNER: LocalId = LocalId::new(2);
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn arm_binding(binder: LocalId) -> HirMatchArm {
+        HirMatchArm {
+            pattern: HirPattern::Binding(binder),
+            guard: None,
+            body: expr(HirExprKind::IntLiteral(0)),
+            span: Span::dummy(),
+        }
+    }
+
+    /// `match <scrutinee> { reader => 0, owner => 0 }` as a block's value.
+    fn body_matching(scrutinee: HirExprKind) -> HirBlock {
+        let matched = expr(HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(expr(scrutinee)),
+            arms: vec![arm_binding(READER), arm_binding(OWNER)],
+        }));
+        let mut body = HirBlock::new(Vec::new(), Span::dummy());
+        body.result = Some(Box::new(matched));
+        body
     }
 
     #[test]
-    fn test_expand_reaches_the_receiver_behind_a_relaying_local() {
-        let mut aliases = BorrowAliases::default();
-        aliases.record(LocalId::new(1), set(&[0]));
-        let mut seed = set(&[1]);
-        aliases.expand(&mut seed);
-        assert_eq!(seed, set(&[0, 1]));
+    fn test_of_pattern_binders_a_reading_binder_reaches_the_scrutinee() {
+        let body = body_matching(HirExprKind::Local(SCRUTINEE));
+        let reach = of_pattern_binders(&body, &HashSet::from([OWNER]));
+        assert_eq!(
+            reach.closure_of([READER]),
+            HashSet::from([READER, SCRUTINEE])
+        );
     }
 
     #[test]
-    fn test_expand_follows_a_chain_of_relays() {
-        let mut aliases = BorrowAliases::default();
-        aliases.record(LocalId::new(1), set(&[0]));
-        aliases.record(LocalId::new(2), set(&[1]));
-        let mut seed = set(&[2]);
-        aliases.expand(&mut seed);
-        assert_eq!(seed, set(&[0, 1, 2]));
+    fn test_of_pattern_binders_a_payload_owner_reaches_nothing() {
+        let body = body_matching(HirExprKind::Local(SCRUTINEE));
+        let reach = of_pattern_binders(&body, &HashSet::from([OWNER]));
+        assert_eq!(reach.closure_of([OWNER]), HashSet::from([OWNER]));
     }
 
+    /// A scrutinee that is not a bare local names no binding to keep alive.
     #[test]
-    fn test_record_of_a_self_reference_adds_nothing() {
-        let mut aliases = BorrowAliases::default();
-        aliases.record(LocalId::new(3), set(&[3]));
-        let mut seed = set(&[3]);
-        aliases.expand(&mut seed);
-        assert_eq!(seed, set(&[3]));
-    }
-
-    #[test]
-    fn test_expand_over_a_cycle_terminates() {
-        let mut aliases = BorrowAliases::default();
-        aliases.record(LocalId::new(1), set(&[2]));
-        aliases.record(LocalId::new(2), set(&[1]));
-        let mut seed = set(&[1]);
-        aliases.expand(&mut seed);
-        assert_eq!(seed, set(&[1, 2]));
-    }
-
-    #[test]
-    fn test_withdraw_drops_only_the_named_sources() {
-        let mut aliases = BorrowAliases::default();
-        aliases.record(LocalId::new(2), set(&[0, 1]));
-        aliases.withdraw(LocalId::new(2), |source| source == LocalId::new(0));
-        let mut seed = set(&[2]);
-        aliases.expand(&mut seed);
-        assert_eq!(seed, set(&[1, 2]));
-    }
-
-    #[test]
-    fn test_expand_of_an_unrecorded_local_is_unchanged() {
-        let aliases = BorrowAliases::default();
-        let mut seed = set(&[5]);
-        aliases.expand(&mut seed);
-        assert_eq!(seed, set(&[5]));
+    fn test_of_pattern_binders_says_nothing_of_a_computed_scrutinee() {
+        let body = body_matching(HirExprKind::IntLiteral(7));
+        assert!(of_pattern_binders(&body, &HashSet::new()).is_empty());
     }
 }

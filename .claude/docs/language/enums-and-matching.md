@@ -18,7 +18,9 @@ An enum is a value type — a named integer tag, never heap-allocated. The
 optional `: T` annotation sets the **backing** integer type (`i8` / `i16` /
 `i32` / `i64`, `u8`…`u64`, default `i32`); the tag is stored at that width,
 and an `as` cast to a wider integer reads it by that type's signedness — a
-`u8` repr zero-extends, so `E::B = 200` widens to `200` and not to `-56`.
+`u8` repr zero-extends, so `E::B = 200` widens to `200` and not to `-56`
+(`tests/samples/compile_pass/enums/unsigned_repr_widening.axle` holds the
+unsigned and signed reprs side by side).
 
 Each variant carries a **discriminant** (its runtime tag): an explicit
 `= <const int>` (a literal or a constant fold of literals, e.g. `1 << 4`),
@@ -181,18 +183,18 @@ a binding inside an or-pattern branch) are listed under the limits below.
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| `match` missing an enum variant | not exhaustive, names the gap | E0001 (`match_not_exhaustive_enum`) |
-| `match` on an integer with no `_` | not exhaustive, no proof available | E0001 (`match_not_exhaustive`) |
-| arm after an unguarded `_` | unreachable | E0001 (`unreachable_match_arm`) |
-| same literal in two arms | second arm can never win | E0001 (`duplicate_match_arm`) |
-| `null` arm on a non-nullable scrutinee | dead arm | E0001 (`null_pattern_on_non_nullable`) |
-| range `'a'..9` | mixed `char` and numeric bounds | E0001 (`range_pattern_bound_mismatch`) |
-| binding inside an or-pattern | would read an unset slot | E0001 (`or_pattern_binding`) |
-| `enum E : i8 { X = 200 }` | discriminant does not fit the backing | E0001 (`enum_discriminant_out_of_range`) |
-| `Red = 1, Green = 1` | two variants share a tag | E0001 (`duplicate_enum_discriminant`) |
-| payload of a payload-bearing enum | inline union cannot nest | E0001 (`enum_payload_unsupported`) |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| `match` missing an enum variant | not exhaustive, names the gap | E0001 (`match_not_exhaustive_enum`) | `compile_fail/enums/non_exhaustive_match.axle` |
+| `match` on an integer with no `_` | not exhaustive, no proof available | E0001 (`match_not_exhaustive`) | `compile_fail/match_not_exhaustive.axle` |
+| arm after an unguarded `_` | unreachable | E0001 (`unreachable_match_arm`) | `compile_fail/match_unreachable_arm.axle` |
+| same literal in two arms | second arm can never win | E0001 (`duplicate_match_arm`) | `compile_fail/match_duplicate_literal_arm.axle` |
+| `null` arm on a non-nullable scrutinee | dead arm | E0001 (`null_pattern_on_non_nullable`) | none; unit test `null_pattern_on_non_nullable_errors` in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` |
+| range `'a'..9` | mixed `char` and numeric bounds | E0001 (`range_pattern_bound_mismatch`) | `compile_fail/match_range_bounds_mixed.axle` |
+| binding inside an or-pattern | would read an unset slot | E0001 (`or_pattern_binding`) | `compile_fail/enums/or_pattern_nested_binding.axle`, `compile_fail/enums/or_pattern_two_bindings.axle` |
+| `enum E : i8 { X = 200 }` | discriminant does not fit the backing | E0001 (`enum_discriminant_out_of_range`) | none; unit test `test_enum_discriminant_out_of_range_for_backing_reports_e0001` in `crates/2-sema/axle_sema/src/hir_builder/type_def/enum_.rs` |
+| `Red = 1, Green = 1` | two variants share a tag | E0001 (`duplicate_enum_discriminant`) | `compile_fail/enums/duplicate_discriminant.axle` |
+| payload of a payload-bearing enum | inline union cannot nest | E0001 (`enum_payload_unsupported`) | `compile_fail/enums/payload_carries_payload_enum.axle` |
 
 ## See also
 
@@ -207,5 +209,5 @@ a binding inside an or-pattern branch) are listed under the limits below.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Tuple patterns in `match` | Not accepted: the pattern grammar has no tuple form. | The pattern grammar in `axle_parser` (`crates/1-frontend/axle_parser/src/patterns.rs`) and the AST pattern. |
-| Float literal patterns | Sema lowers the arm to `Unsupported` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `expr/match_pattern.rs`. |
+| Float literal patterns | Sema lowers the arm to `Unsupported(FLOAT_LITERAL)` without a diagnostic of its own, so codegen reports an `Unsupported` error on a program sema accepted. | A float comparison in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs` and in codegen's `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_pattern.rs`. |
 | A binding inside an or-pattern branch (`a \| Binding(x) \| b`) | Refused by sema with **E0001** (`or_pattern_binding`). | Or-pattern lowering, which must agree the bound names across branches. |

@@ -25,6 +25,7 @@
 //! the **release plan** it emitted. A test of what a user's build does reads
 //! the tally at `O2`; a test of the plan itself reads it at `O0`.
 
+use std::path::Path;
 use std::process::{self, Command};
 use std::time::{self, SystemTime};
 use std::{env, fs};
@@ -104,38 +105,81 @@ pub(super) fn build_source_and_run_at(
     tag: &str,
     opt_level: OptLevel,
 ) -> (Option<i32>, String) {
-    let out_dir = env::temp_dir().join("axle_alloc_stats");
-    let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let exe = out_dir.join(if cfg!(windows) {
-        format!("churn_{tag}_{}_{nonce}.exe", process::id())
-    } else {
-        format!("churn_{tag}_{}_{nonce}", process::id())
-    });
-    let opts = PipelineOptions {
-        opt_level,
-        alloc_stats,
-        ..Default::default()
-    };
     let src_name = workspace_root().join("tests/alloc_stats_churn.axle");
-    compile_to_binary_with_opts(
+    let build = StatsBuild {
         source,
-        &src_name.to_string_lossy(),
-        &exe.to_string_lossy(),
-        opts,
-    )
-    .unwrap_or_else(|()| panic!("compile failed with alloc_stats={alloc_stats}"));
-    let out = Command::new(&exe)
-        .output()
-        .unwrap_or_else(|e| panic!("spawn {}: {e}", exe.display()));
-    let _ = fs::remove_file(&exe);
-    (
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
+        source_name: &src_name.to_string_lossy(),
+        alloc_stats,
+        tag,
+        opt_level,
+    };
+    build
+        .run()
+        .unwrap_or_else(|| panic!("compile failed with alloc_stats={alloc_stats}"))
+}
+
+/// Build the sample at `path` with the allocation counter, at the level a
+/// user's release build uses, and return `(exit code, stderr)` — `None` when
+/// it does not build.
+///
+/// The sample is named to the compiler by its own path, so a module it imports
+/// from beside itself resolves as it does in the corpus run.
+pub(super) fn build_sample_and_run(
+    path: &Path,
+    source: &str,
+    tag: &str,
+) -> Option<(Option<i32>, String)> {
+    let build = StatsBuild {
+        source,
+        source_name: &path.to_string_lossy(),
+        alloc_stats: true,
+        tag,
+        opt_level: OptLevel::O2,
+    };
+    build.run()
+}
+
+/// One build of a source to a throwaway executable, and its run.
+struct StatsBuild<'a> {
+    source: &'a str,
+    /// The path the compiler is told the source lives at.
+    source_name: &'a str,
+    alloc_stats: bool,
+    /// What tells this build's executable from a concurrent one's.
+    tag: &'a str,
+    opt_level: OptLevel,
+}
+
+impl StatsBuild<'_> {
+    /// Compile, run, remove the executable; `None` when the compile fails.
+    fn run(&self) -> Option<(Option<i32>, String)> {
+        let out_dir = env::temp_dir().join("axle_alloc_stats");
+        let _ = fs::create_dir_all(&out_dir);
+        let nonce = SystemTime::now()
+            .duration_since(time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let exe = out_dir.join(if cfg!(windows) {
+            format!("churn_{}_{}_{nonce}.exe", self.tag, process::id())
+        } else {
+            format!("churn_{}_{}_{nonce}", self.tag, process::id())
+        });
+        let opts = PipelineOptions {
+            opt_level: self.opt_level,
+            alloc_stats: self.alloc_stats,
+            ..Default::default()
+        };
+        compile_to_binary_with_opts(self.source, self.source_name, &exe.to_string_lossy(), opts)
+            .ok()?;
+        let out = Command::new(&exe)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn {}: {e}", exe.display()));
+        let _ = fs::remove_file(&exe);
+        Some((
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ))
+    }
 }
 
 /// `true` for the report's tally line: the prefix, then the first key.

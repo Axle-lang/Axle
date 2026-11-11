@@ -334,7 +334,7 @@ impl<'a> HirFunctionBuilder<'a> {
             body: hir_body,
             throws,
             is_async,
-            is_native: matches!(extern_link, Some(ExternLink::Import(_))),
+            is_native: extern_link.is_some_and(ExternLink::is_import),
             c_export: extern_link.is_some_and(ExternLink::is_export),
             visibility,
             locals,

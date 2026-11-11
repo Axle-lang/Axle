@@ -61,7 +61,7 @@ shows the server state:
 | **Signature help** | The current call's parameter list as you type, with the active parameter highlighted. |
 | **Code actions** | Quick-fix lightbulbs. *Replace with …* offers a near match for an undefined name (`E0002`). *Import …* adds the `use` line for a stdlib type. *Drop the `mut`* removes an unneeded `mut`. *Remove unused …* and *Prefix with `_`* deal with an unused name. |
 | **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
-| **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
+| **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation and beside lambda parameters whose type is inferred, and parameter names at call sites. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
 | **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await all`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
 | **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench`, `axle: profile` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
 
@@ -171,7 +171,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `try` / `throw` / `catche` | `try … catch`, a `throw`, and the inline-catch expression |
 | `defer` | `defer cleanup();` |
 | `spawn` / `awaitall` | A spawn + await pair / `await all` over `Future<T>[]` |
-| `sync` / `shared` | `synchronized (lock) { … }` / `share new T(…)` |
+| `sync` / `share` | `synchronized (lock) { … }` / `share new T(…)` |
 | `vfor` / `ufor` | `@vectorize` / `@unroll(n)` over a loop |
 | `doc` | Doc-comment skeleton |
 | `extern` | `extern "C" fn` under its own symbol name |

@@ -93,6 +93,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             ExitReason::Return { value } => value,
             ExitReason::TailExpr { value } => Some(value),
         };
+        let value = if self.signature_returns_nothing() {
+            None
+        } else {
+            value
+        };
         let valued = match value {
             Some(v) => {
                 // A coroutine resume returns through the uniform i64 machine ABI,
@@ -151,8 +156,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Gives a returned value the representation the signature declares.
     ///
-    /// A `T | null` value-primitive return widens a non-null `T` (or the `null`
-    /// literal) into the tagged `{ i1, T }` struct the signature declares.
+    /// Sema lowers a returned value against the declared return type, so a
+    /// `T | null` return arrives as the tagged `{ i1, T }` struct already; any
+    /// other shape is refused.
     ///
     /// An enum needs nothing here: every expression that produces one produces
     /// it in the enum's own layout (see `aggregates::scoped_path`).
@@ -161,7 +167,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(v);
         };
         let ret_ty = read::function::return_type(f);
-        nullable::coerce_nullable_boundary(self, ret_ty, v)
+        nullable::expect_slot_shape(self, ret_ty, v)
     }
 
     /// The logical return type when the current function is an async resume
@@ -171,6 +177,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let f = self.current_fn()?;
         read::function::async_frame(f)?;
         Some(read::function::return_type(f).clone())
+    }
+
+    /// Whether the current function is declared `void` and returns through
+    /// `ret void`: a value handed to it (`return bump();`, a self-call sema left
+    /// in `Return` position) is a call evaluated for its effect and has nothing
+    /// to give back. An async resume machine is excluded, it answers through the
+    /// uniform i64 ABI.
+    fn signature_returns_nothing(&self) -> bool {
+        let Some(f) = self.current_fn() else {
+            return false;
+        };
+        let declared_unit = matches!(read::function::return_type(f), HirType::Unit);
+        let effective_unit = matches!(read::function::effective_return_type(f), HirType::Unit);
+        declared_unit && effective_unit && self.async_resume_logical_ty().is_none()
     }
 
     /// The zero of the effective return type when `return;` meets a non-Unit

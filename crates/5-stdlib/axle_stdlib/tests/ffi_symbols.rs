@@ -291,6 +291,11 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
                 && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
+                // The two companions of that thunk, defined and named the same
+                // way: what gives a refused launch's argument block back, and
+                // the one body that releases what a launch handed over.
+                && !n.starts_with(symbol::SPAWN_RECLAIM_PREFIX)
+                && !n.starts_with(symbol::SPAWN_RELEASE_PREFIX)
                 // The release of an owned `T[]` coroutine frame slot, defined
                 // for the same reason and named by the same builder family.
                 && !n.starts_with(symbol::ARRAY_DROP_THUNK_PREFIX)
@@ -544,7 +549,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 77;
+    const PINNED_SCHEMA_VERSION: u32 = 80;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -596,11 +601,11 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirModuleExport", 120),
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
-        ("HirClassExport", 344),
+        ("HirClassExport", 368),
         ("HirTraitExport", 96),
         ("HirTraitMethodExport", 736),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 840),
+        ("HirFunctionExport", 864),
         ("HirFunction", 552),
         ("HirBoundsPrecheck", 368),
         ("HirLocal", 112),
@@ -648,7 +653,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
             )),
         ),
     ];
-    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 75), ("CallEffect", 3)];
+    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 75), ("CallEffect", 4)];
     assert_eq!(
         encoded, EXPECTED_ENCODED,
         "the encoded shape of a default record moved — re-pin EXPECTED_ENCODED and \

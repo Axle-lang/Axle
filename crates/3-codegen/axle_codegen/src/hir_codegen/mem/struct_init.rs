@@ -1,12 +1,11 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
-use axle_hir::{HirFieldInit, HirType, TypeId};
+use axle_hir::{HirFieldInit, TypeId};
 
 use axle_codegen_kernel::ir::Value;
 
 use crate::error::CodegenError;
-use crate::hir_codegen::expr::numeric::coerce_numeric;
-use crate::hir_codegen::{read, ProgramCodegen};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// `StructName { field: value, ... }` — allocate, populate in
@@ -24,44 +23,14 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
     cg.emit_memset_zero(alloca.ptr(), st)?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
-        let v = widen_to_field(cg, ty, f.index, v, &f.value.ty)?;
         let idx = cg.phys_field_index(ty, f.index);
-        // Through the kernel's checked store; only the width was adapted above.
-        // A value widening into a `T | null` field already carries its wrapper
-        // (`coerce::into_slot` stamped it in sema), so no bare `T` hits the tag.
+        // Through the kernel's checked store. Sema lowered the value against
+        // the field (`coerce::into_slot`): it arrives at the field's width and,
+        // for a `T | null` field, already wrapped.
         cg.ir()
             .store_field(st, alloca.ptr(), idx, v, &labels::ll_struct_init_gep(idx))?;
     }
     cg.ir()
         .load_at(alloca, labels::LL_STRUCT_LOAD)
         .map_err(Into::into)
-}
-
-/// Reconcile an initialiser's width with the **declared** field type.
-///
-/// Assignability widens, so `stamp : i64` accepts an `i32` expression and
-/// nothing between sema and here changes its width. A `let` and an assignment
-/// each reconcile that against the slot they store into; a field literal is
-/// the third position where a value crosses into a declared slot, and it
-/// reconciles it through the same helper rather than a third spelling of it.
-///
-/// The **declaration** is what is asked, not the initialiser's own type: the
-/// initialiser's type is the narrower side of exactly the mismatch being
-/// reconciled, so reading it would make the coercion a no-op.
-///
-/// A field the declaration cannot answer for is passed through untouched. That
-/// runs conservative *towards a refusal*: an unadapted value meets the kernel's
-/// checked store and fails the build with both shapes named, where guessing a
-/// conversion would write bytes at a width nothing verified.
-fn widen_to_field<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    host: TypeId,
-    logical: u32,
-    v: Value<'ctx>,
-    from: &HirType,
-) -> Result<Value<'ctx>, CodegenError> {
-    match read::class::field_type(cg, host, logical) {
-        Some(field_ty) => coerce_numeric(cg, v, from, field_ty),
-        None => Ok(v),
-    }
 }

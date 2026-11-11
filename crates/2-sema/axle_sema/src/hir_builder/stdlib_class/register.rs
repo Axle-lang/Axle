@@ -17,7 +17,9 @@ use axle_hir::naming::{ctor_of, CTOR_NAME};
 use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
 use axle_hir::{AccessBytes, FunctionId, HirParameter, HirType, MethodId, TypeId};
 
-use super::ctor_shape::{ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params};
+use super::ctor_shape::{
+    ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params, stamp_ctor_body_keeps,
+};
 use super::free_function::{build_native_hir_function, with_saved_fn_counters, NativeFnSpec};
 use super::type_ref::resolve_throws_names;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
@@ -275,6 +277,7 @@ pub(super) fn register_external_ctor(
         // pointer, matching the ctor compiled into `stdlib.bc`.
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         push_ctor_arg_params(ctx, &mut params, &class_export.ctor_params, span);
+        stamp_ctor_body_keeps(&mut params, &class_export.ctor_kept_params);
         let mut hf = HirFunction {
             id: FunctionId::new(0),
             // The canonical `Class::__ctor` name lets `may_throw::compute` find

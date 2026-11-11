@@ -6,6 +6,7 @@
 pub mod borrow_escape;
 pub mod closeable_check;
 pub mod flow;
+pub mod mut_struct;
 pub mod mutate;
 mod projection;
 pub mod receiver_move;
@@ -35,6 +36,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         borrow_escape::check_function(program, f, errors);
         receiver_move::check_function(program, &facts, f, errors);
         receiver_mut::check_function(program, f, errors);
+        mut_struct::check_function(program, f, errors);
     });
 }
 

@@ -1,4 +1,4 @@
-//! Divisor UB guards for integer and float `/` `%`, and the reading of sema's
+//! Divisor UB guards for integer `/` `%`, and the reading of sema's
 //! per-node [`axle_hir::DivFacts`] into the plan the emission sites follow.
 //!
 //! # Pipeline role
@@ -14,8 +14,8 @@ use axle_hir::{
     ArithOp, DivGuard, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness,
 };
 
-use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
-use axle_codegen_kernel::ir::{Cond, Float, Int};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::ir::{Cond, Int};
 use axle_codegen_kernel::widths::SignFill;
 
 use super::arith::ArithOperands;
@@ -29,7 +29,7 @@ use crate::labels;
 /// Which clauses of a division's runtime guard codegen still emits.
 ///
 /// Two shapes trap: a zero divisor, and — signed only — `INT_MIN / -1`, whose
-/// quotient is not representable. A float division has the first alone.
+/// quotient is not representable.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::hir_codegen) enum DivGuardClauses {
     /// Every clause the operation's signedness makes UB; the default, which errs
@@ -39,8 +39,7 @@ pub(in crate::hir_codegen) enum DivGuardClauses {
     /// out `INT_MIN / -1`, since the dividend is not `INT_MIN` and the divisor
     /// is not `-1`.
     ZeroDivisorOnly,
-    /// No guard: sema proved the divisor `>= 1` (integer), which excludes both
-    /// shapes, or not `±0.0` (float).
+    /// No guard: sema proved the divisor `>= 1`, which excludes both shapes.
     Elided,
 }
 
@@ -108,15 +107,6 @@ pub(in crate::hir_codegen) fn plan(b: &HirArithBinary) -> DivPlan {
     }
 }
 
-/// Reads the node's stamped guard into the float division's decision.
-///
-/// A float division has no overflow shape and no signedness, so the zero-divisor
-/// half of the plan is the whole question. An unstamped node answers `Full`: a
-/// missed proof costs one compare and branch, never a silent divide-by-zero.
-pub(in crate::hir_codegen) fn float_clauses(b: &HirArithBinary) -> DivGuardClauses {
-    clauses_of(*b.div_facts().guard)
-}
-
 /// The clauses a stamped guard leaves to emit.
 fn clauses_of(guard: DivGuard) -> DivGuardClauses {
     if guard.needs_zero_guard() {
@@ -182,11 +172,6 @@ impl GuardBlocks {
         ok: labels::LL_SDIV_GUARD_OK,
         abort: labels::LL_SDIV_GUARD_ABORT,
     };
-    const FLOAT: Self = Self {
-        panic: labels::LL_FDIV_GUARD_PANIC,
-        ok: labels::LL_FDIV_GUARD_OK,
-        abort: labels::LL_FDIV_GUARD_ABORT,
-    };
 
     /// Branches to the panic block when `traps` holds; `axle_panic_msg` carries
     /// `message` to stderr so the user sees the actual cause.
@@ -234,13 +219,14 @@ fn emit_signed_div_guard<'ctx, 'hir>(
     clauses: DivGuardClauses,
 ) -> Result<(), CodegenError> {
     let ArithOperands { lhs: l, rhs: r, .. } = operands;
-    let by_zero = divisor_is_zero(cg, r, labels::LL_SDIV_GUARD_RZERO)?;
     match clauses {
         DivGuardClauses::Elided => Ok(()),
         DivGuardClauses::ZeroDivisorOnly => {
+            let by_zero = divisor_is_zero(cg, r, labels::LL_SDIV_GUARD_RZERO)?;
             GuardBlocks::SIGNED.emit(cg, by_zero, guard_msg::SIGNED_DIV_ZERO)
         }
         DivGuardClauses::Full => {
+            let by_zero = divisor_is_zero(cg, r, labels::LL_SDIV_GUARD_RZERO)?;
             let overflows = signed_division_overflows(cg, l, r)?;
             let traps = cg
                 .ir()
@@ -275,30 +261,6 @@ fn signed_division_overflows<'ctx, 'hir>(
         dividend_is_min,
         labels::LL_SDIV_GUARD_OVF,
     )?)
-}
-
-/// Whether `r` is a compile-time float constant that is not `±0.0`, which makes
-/// the divisor-zero guard provably dead. A non-constant or constant-zero divisor
-/// keeps the guard.
-///
-/// A constant `NaN` is `!= 0.0` and skips the guard on purpose: `x / NaN` is
-/// `NaN`, not a divergence to `±Inf`, so there is nothing to trap.
-pub(in crate::hir_codegen) fn is_const_nonzero_float(r: Float<'_>) -> bool {
-    matches!(r.constant(), Some(v) if v != 0.0)
-}
-
-/// `if (r == 0.0) { abort; }` before a float div / rem. The ordered-equal compare
-/// catches `+0.0` and `-0.0` (both diverge to `±Inf`) and lets a `NaN` divisor
-/// through, since `x / NaN` is `NaN`.
-pub(in crate::hir_codegen) fn emit_float_div_guard<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    r: Float<'ctx>,
-) -> Result<(), CodegenError> {
-    let zero = r.repr().const_zero();
-    let traps = cg
-        .ir()
-        .float_compare(FloatCmp::Eq, r, zero, labels::LL_FDIV_GUARD_RZERO)?;
-    GuardBlocks::FLOAT.emit(cg, traps, guard_msg::FLOAT_DIV)
 }
 
 #[cfg(test)]
@@ -361,32 +323,6 @@ mod tests {
             ..Default::default()
         })));
         assert!(matches!(p.clauses, DivGuardClauses::Full));
-    }
-
-    #[test]
-    fn test_float_clauses_unstamped_division_keeps_the_guard() {
-        assert!(matches!(
-            float_clauses(&div_node(None)),
-            DivGuardClauses::Full
-        ));
-    }
-
-    #[test]
-    fn test_float_clauses_proven_nonzero_divisor_elides_the_guard() {
-        let node = div_node(Some(DivFacts {
-            guard: Stamped::conservative(DivGuard::ProvenPositiveDivisor),
-            ..Default::default()
-        }));
-        assert!(matches!(float_clauses(&node), DivGuardClauses::Elided));
-    }
-
-    #[test]
-    fn test_float_clauses_loop_invariance_alone_keeps_the_guard() {
-        let node = div_node(Some(DivFacts {
-            guard: Stamped::conservative(DivGuard::MagicMultiplyInvariant),
-            ..Default::default()
-        }));
-        assert!(matches!(float_clauses(&node), DivGuardClauses::Full));
     }
 
     #[test]

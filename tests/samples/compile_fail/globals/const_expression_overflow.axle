@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// The folded result is range-checked against its own type: a constant that does
+// not fit is an error, where a runtime operation would wrap.
+
+const LIMIT : i32 = 2147483647;
+const NEXT : i32 = LIMIT + 1;
+
+fn main() : i32 { return NEXT; }

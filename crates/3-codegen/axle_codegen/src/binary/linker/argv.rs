@@ -20,17 +20,20 @@ use axle_codegen_kernel::machine::Reloc;
 
 use super::flags::{
     SymbolRetention, LINKER_AS_NEEDED, LINKER_BUILD_ID_NONE, LINKER_DEAD_STRIP_MACOS,
-    LINKER_DEBUG_PDB_WINDOWS, LINKER_EXCLUDE_LIBS_ALL, LINKER_GC_SECTIONS, LINKER_ICF_SAFE,
-    LINKER_LIB_ADVAPI32, LINKER_LIB_BCRYPT, LINKER_LIB_KERNEL32, LINKER_LIB_MSVCRT,
-    LINKER_LIB_NTDLL, LINKER_LIB_UCRT, LINKER_LIB_USER32, LINKER_LIB_USERENV, LINKER_LIB_VCRUNTIME,
-    LINKER_LIB_WS2_32, LINKER_LTO_O2, LINKER_NOEXECSTACK, LINKER_NO_PIE, LINKER_NO_STATIC_CRT,
-    LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS, LINKER_SUBSYSTEM_CONSOLE,
+    LINKER_DEBUG_PDB_WINDOWS, LINKER_DEFAULTLIB, LINKER_EXCLUDE_LIBS_ALL, LINKER_GC_SECTIONS,
+    LINKER_ICF_SAFE, LINKER_LIBPATH, LINKER_LTO_O2, LINKER_NOEXECSTACK, LINKER_NO_PIE,
+    LINKER_NO_STATIC_CRT, LINKER_OPT_REF_ICF, LINKER_STRIP_MACOS, LINKER_SUBSYSTEM_CONSOLE,
 };
 use super::{LinkConfig, LinkInputs};
+use crate::binary::system_libs::{SystemLibs, WINDOWS_SYSTEM_LIBS};
 use crate::target::TargetSpec;
 
 /// The `lld-link` command line for a Windows image.
-pub(super) fn windows(inputs: &LinkInputs<'_>, link: &LinkConfig) -> Vec<OsString> {
+pub(super) fn windows(
+    inputs: &LinkInputs<'_>,
+    link: &LinkConfig,
+    system: &SystemLibs,
+) -> Vec<OsString> {
     let mut argv: Vec<OsString> = Vec::new();
     push_inputs(&mut argv, inputs);
     argv.push(format!("/out:{}", inputs.output.display()).into());
@@ -46,23 +49,16 @@ pub(super) fn windows(inputs: &LinkInputs<'_>, link: &LinkConfig) -> Vec<OsStrin
         argv.push(LINKER_DEBUG_PDB_WINDOWS.into());
     }
 
-    // Pulled in by Rust std and the runtime's OS bindings.
-    for lib in [
-        LINKER_LIB_KERNEL32,
-        LINKER_LIB_NTDLL,
-        LINKER_LIB_USER32,
-        LINKER_LIB_WS2_32,
-        LINKER_LIB_ADVAPI32,
-        LINKER_LIB_USERENV,
-        LINKER_LIB_UCRT,
-        LINKER_LIB_MSVCRT,
-        LINKER_LIB_VCRUNTIME,
-        LINKER_LIB_BCRYPT,
-    ] {
-        argv.push(lib.into());
+    for lib in &WINDOWS_SYSTEM_LIBS {
+        argv.push(format!("{LINKER_DEFAULTLIB}{}", lib.file).into());
     }
 
     windows_user_libs(&mut argv, link);
+    // After the user's directories: a library the project ships beside itself
+    // is found before the system's.
+    for dir in &system.dirs {
+        argv.push(format!("{LINKER_LIBPATH}{}", dir.display()).into());
+    }
     argv
 }
 
@@ -151,13 +147,13 @@ fn push_inputs(argv: &mut Vec<OsString>, inputs: &LinkInputs<'_>) {
 /// `.lib` is appended.
 fn windows_user_libs(argv: &mut Vec<OsString>, link: &LinkConfig) {
     for dir in &link.paths {
-        argv.push(format!("/LIBPATH:{dir}").into());
+        argv.push(format!("{LINKER_LIBPATH}{dir}").into());
     }
     for lib in &link.libs {
         if lib.ends_with(".lib") {
-            argv.push(format!("/DEFAULTLIB:{lib}").into());
+            argv.push(format!("{LINKER_DEFAULTLIB}{lib}").into());
         } else {
-            argv.push(format!("/DEFAULTLIB:{lib}.lib").into());
+            argv.push(format!("{LINKER_DEFAULTLIB}{lib}.lib").into());
         }
     }
 }
@@ -177,6 +173,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::binary::system_libs::SystemLibSource;
     use crate::target::{Arch, Platform};
 
     /// The argument vector as one string: substring offsets over the joined
@@ -208,6 +205,55 @@ mod tests {
         render(&unix(target, &inputs, reloc, None, link))
     }
 
+    /// A link whose system libraries the linker finds by itself.
+    fn searched_by_the_linker() -> SystemLibs {
+        SystemLibs {
+            source: SystemLibSource::Linker,
+            dirs: Vec::new(),
+        }
+    }
+
+    /// A sysroot's directories reach the line as search paths, after the
+    /// user's own, and every system library is asked for by name.
+    #[test]
+    fn test_windows_argv_searches_a_sysroot_after_the_user_directories() {
+        let obj = vec![PathBuf::from("C:/tmp/module.obj")];
+        let out = PathBuf::from("C:/tmp/prog.exe");
+        let inputs = LinkInputs {
+            objects: &obj,
+            output: &out,
+            axle_stdlib: "libaxle_stdlib.lib",
+            axle_runtime: "libaxle_runtime.lib",
+            axle_reactor: "libaxle_reactor.lib",
+            axle_tls: "libaxle_tls.lib",
+        };
+        let link = LinkConfig {
+            libs: Vec::new(),
+            paths: vec!["C:/project/libs".to_string()],
+        };
+        let sysroot = SystemLibs {
+            source: SystemLibSource::Managed,
+            dirs: vec![PathBuf::from("C:/sysroot/crt/lib/x86_64")],
+        };
+
+        let rendered = render(&windows(&inputs, &link, &sysroot));
+
+        let user = rendered
+            .find("/LIBPATH:C:/project/libs")
+            .expect("the user's directory is on the line");
+        let system = rendered
+            .find("/LIBPATH:C:/sysroot/crt/lib/x86_64")
+            .expect("the sysroot's directory is on the line");
+        assert!(user < system, "{rendered}");
+        for lib in &WINDOWS_SYSTEM_LIBS {
+            assert!(
+                rendered.contains(&format!("/DEFAULTLIB:{}", lib.file)),
+                "{} is not asked for; got: {rendered}",
+                lib.file
+            );
+        }
+    }
+
     /// The Windows counterpart, over the `.lib` spellings that platform uses.
     fn render_windows(link: &LinkConfig) -> String {
         let obj = vec![PathBuf::from("C:/tmp/module.obj")];
@@ -220,7 +266,7 @@ mod tests {
             axle_reactor: "libaxle_reactor.lib",
             axle_tls: "libaxle_tls.lib",
         };
-        render(&windows(&inputs, link))
+        render(&windows(&inputs, link, &searched_by_the_linker()))
     }
 
     /// The four Axle archives reach the linker in the one correct order.

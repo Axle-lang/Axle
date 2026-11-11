@@ -77,27 +77,96 @@ use axle_sema_kernel::interval;
 
 use crate::hir_analyses::range::{self, CalleeSummaries};
 
-/// Derive and publish every function's summary — free functions and class
-/// methods alike, the summary being keyed by the function that runs.
-pub(crate) fn publish(program: &mut HirProgram) {
-    let known = CalleeSummaries::of(program);
-    let mut published: HashMap<FunctionId, HirReturnBound> = HashMap::new();
-    for i in 0..program.functions.len() {
-        if !is_summarisable(&program.functions[i]) {
-            continue;
-        }
-        // The shared enumeration, never a local walk: both return carriers are
-        // listed there, and a summary derived from a subset of them is a claim
-        // the omitted path breaks.
-        let ret_nodes = return_sites::return_value_nodes(&program.functions[i]);
-        if ret_nodes.is_empty() {
-            continue;
-        }
-        if let Some(bound) = derive_return_bound(&program.functions[i], &ret_nodes, &known) {
-            published.insert(program.functions[i].id, bound);
-        }
+use super::callee_lists::CalleeLists;
+
+/// The summaries of one program, derived incrementally across the tours of the
+/// seeding fixpoint.
+///
+/// A function's summary is a function of its body and of the summaries of the
+/// functions it calls **by name**: it is derived under a [`CalleeSummaries`]
+/// restricted to those callees, so a body cannot read anything else, and the
+/// interpretation runs on a clone that [`interpret_under`] throws away. A tour
+/// that left every named callee's summary as it was would re-derive the same
+/// answer, so the derivation — a ladder of interpretations of a body clone — is
+/// skipped instead of repeated. The first tour derives everything, because
+/// nothing has been seen yet.
+///
+/// Staleness would cost precision and never soundness: every published summary is
+/// a true premise-to-result claim on its own, and a looser one is not a false one.
+pub(in crate::hir_analyses) struct ReturnSummaries {
+    entries: Vec<SummaryEntry>,
+}
+
+/// One summarisable function and what its last derivation was made from.
+struct SummaryEntry {
+    function: FunctionId,
+    derivation: Derivation,
+}
+
+/// Whether a function has been derived, and from which callee summaries.
+enum Derivation {
+    /// Never derived, or derived from a table that does not know its callees —
+    /// so it is derived again every tour.
+    Pending,
+    /// Derived under exactly these summaries of its callees.
+    From(CalleeSummaries),
+}
+
+impl ReturnSummaries {
+    /// One entry per summarisable function of `program`.
+    pub(in crate::hir_analyses) fn of(program: &HirProgram) -> Self {
+        let entries = program
+            .functions
+            .iter()
+            .filter(|f| is_summarisable(f))
+            .map(|f| SummaryEntry {
+                function: f.id,
+                derivation: Derivation::Pending,
+            })
+            .collect();
+        Self { entries }
     }
-    program.fn_return_bounds.extend(published);
+
+    /// Derive and publish the summary of every function whose callees' summaries
+    /// moved since its last derivation — free functions and class methods alike,
+    /// the summary being keyed by the function that runs. `known` is the tour's
+    /// snapshot of what the program carries; `callees` lists what each body names.
+    pub(in crate::hir_analyses) fn publish(
+        &mut self,
+        program: &mut HirProgram,
+        callees: &CalleeLists,
+        known: &CalleeSummaries,
+    ) {
+        let mut published: HashMap<FunctionId, HirReturnBound> = HashMap::new();
+        for entry in &mut self.entries {
+            let Some(function) = program.try_function(entry.function) else {
+                continue;
+            };
+            let restricted = callees
+                .callees_of(entry.function)
+                .map(|named| known.restricted_to(named));
+            if let (Derivation::From(last), Some(now)) = (&entry.derivation, &restricted) {
+                if last.carries_same_summaries(now) {
+                    continue;
+                }
+            }
+            // The shared enumeration, never a local walk: both return carriers are
+            // listed there, and a summary derived from a subset of them is a claim
+            // the omitted path breaks.
+            let ret_nodes = return_sites::return_value_nodes(function);
+            if !ret_nodes.is_empty() {
+                let under = restricted.as_ref().unwrap_or(known);
+                if let Some(bound) = derive_return_bound(function, &ret_nodes, under) {
+                    published.insert(function.id, bound);
+                }
+            }
+            entry.derivation = match restricted {
+                Some(now) => Derivation::From(now),
+                None => Derivation::Pending,
+            };
+        }
+        program.fn_return_bounds.extend(published);
+    }
 }
 
 /// Find the weakest premise the body reproduces a result under, or give up.
@@ -188,7 +257,7 @@ fn conditional_bound(
 
 /// How many modulus candidates are tried, largest first.
 ///
-/// Each one costs a full re-interpretation of the body, per tour, so the ladder is
+/// Each one costs a full re-interpretation of the body, per derivation, so the ladder is
 /// capped rather than walked whole. Three covers a body confining itself by more
 /// than one modulus; past that the premise is being guessed rather than read.
 const MAX_PREMISE_CANDIDATES: usize = 3;
@@ -243,9 +312,19 @@ fn is_summarisable(f: &HirFunction) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType};
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt,
+        HirStmtKind, HirType,
+    };
 
     use super::*;
+
+    /// A fresh table over `program`, published once from the program as it is.
+    fn publish_once(program: &mut HirProgram) {
+        let callees = CalleeLists::of(program);
+        let known = CalleeSummaries::of(program);
+        ReturnSummaries::of(program).publish(program, &callees, &known);
+    }
 
     fn lit(id: u32, n: i128) -> HirExpr {
         HirExpr::new(
@@ -283,7 +362,7 @@ mod tests {
     fn test_publish_joins_the_tail_expression_with_the_explicit_return() {
         let mut p = HirProgram::new();
         p.push_function(two_carrier_fn(lit(1, 0), lit(2, 9)));
-        publish(&mut p);
+        publish_once(&mut p);
         let bound = p
             .fn_return_bounds
             .get(&p.functions[0].id)
@@ -313,7 +392,89 @@ mod tests {
             body: HirBlock::new(Vec::new(), Span::dummy()),
             ..Default::default()
         });
-        publish(&mut p);
+        publish_once(&mut p);
         assert!(p.fn_return_bounds.is_empty());
+    }
+
+    const CALLEE_RESULT: i128 = 7;
+
+    /// `fn <name>() : i64 { return <value>; }`.
+    fn returning(name: &str, value: HirExpr) -> HirFunction {
+        HirFunction {
+            name: name.into(),
+            return_type: HirType::I64,
+            effective_return_type: HirType::I64,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(value)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        }
+    }
+
+    fn call_of(callee: FunctionId, node: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(node),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(callee),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A caller that precedes its callee in the function table: its summary exists
+    /// only once the callee's has been published, which is a later `publish` on
+    /// the same table. A table that skipped a function after its first derivation,
+    /// or left the callee out of what it compares, would never publish it.
+    #[test]
+    fn test_publish_rederives_a_caller_once_its_callee_has_a_summary() {
+        let mut p = HirProgram::new();
+        let callee = FunctionId::new(1);
+        let caller = p.push_function(returning("caller", call_of(callee, 1)));
+        p.push_function(returning("callee", lit(2, CALLEE_RESULT)));
+        let callees = CalleeLists::of(&p);
+        let mut summaries = ReturnSummaries::of(&p);
+
+        let known = CalleeSummaries::of(&p);
+        summaries.publish(&mut p, &callees, &known);
+        assert!(
+            !p.fn_return_bounds.contains_key(&caller),
+            "the callee had no summary yet, so the caller reads it as unbounded"
+        );
+        assert!(p.fn_return_bounds.contains_key(&callee));
+
+        let known = CalleeSummaries::of(&p);
+        summaries.publish(&mut p, &callees, &known);
+        let bound = p
+            .fn_return_bounds
+            .get(&caller)
+            .copied()
+            .expect("the callee's summary moved, so the caller is derived again");
+        assert!(bound
+            .result
+            .le(Interval::range(CALLEE_RESULT, CALLEE_RESULT)));
+    }
+
+    /// With nothing moved, a second `publish` leaves the published table as it
+    /// was: skipping a derivation must not change what a derivation would say.
+    #[test]
+    fn test_publish_unchanged_inputs_leave_the_table_as_it_was() {
+        let mut p = HirProgram::new();
+        p.push_function(returning("callee", lit(1, CALLEE_RESULT)));
+        let callees = CalleeLists::of(&p);
+        let mut summaries = ReturnSummaries::of(&p);
+        let known = CalleeSummaries::of(&p);
+        summaries.publish(&mut p, &callees, &known);
+        let first = p.fn_return_bounds.clone();
+        let known = CalleeSummaries::of(&p);
+        summaries.publish(&mut p, &callees, &known);
+        assert_eq!(p.fn_return_bounds, first);
     }
 }

@@ -14,6 +14,7 @@ use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter, UpsertRole};
 use super::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
 use super::function_kind::HirFunctionKind;
+use super::reach::Reach;
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LocalId, TypeId};
 use crate::program::HirAccessor;
@@ -346,6 +347,13 @@ pub struct HirFunction {
     /// line. Not persisted: a template or carried body is never split.
     #[serde(skip)]
     pub split_from: Option<FunctionId>,
+    /// Whether the program's entry can reach this function — see [`Reach`].
+    /// Stamped by `hir_passes::reach`, which drops the body of an unreached
+    /// one in the same step; codegen reads it to emit a declaration instead.
+    /// Not persisted: it is a fact about one program, and a template or a
+    /// carried body is judged in the program that instantiates it.
+    #[serde(skip)]
+    pub reach: Reach,
     /// What the source declared of how often the function runs (`@heat(cold)`).
     /// `hir_analyses::cold_fn` reads it into `HirProgram::cold_functions`, and
     /// `inline_decision` keeps a cold body out of line.

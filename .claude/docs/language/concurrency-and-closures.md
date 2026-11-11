@@ -46,20 +46,19 @@ Calling an `async fn` allocates the frame and returns at once; the body runs onl
 | `Future<T>`, whichever backing minted it | `await t`, `t.timeout(ms)` | `.isAlive()` |
 | `Thread` | `.join()` | `.isAlive()` |
 
-- **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719**.
-  > **Unverified:** the claim that the runtime also raises `IllegalStateException` behind the diagnostic was not traced to a runtime symbol.
-- **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume.
+- **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719** (`await_on_thread.axle` holds the `Thread` form). At run time the same mismatch raises `IllegalStateException`: `axle_coro_wait_for` does so for an OS-thread handle (`crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`).
+- **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume. Samples: `await_consumed_future.axle`, `timeout_consumed_future.axle`.
 - **Timeout.** `f.timeout(ms)` waits on either backing. On expiry it raises `TimeoutException`. A coroutine is cancelled. A spawned task cannot be stopped from outside, so it runs on to its end and its outcome is released rather than handed to anyone.
 - **What an `async fn` body refuses.** The same shapes are legal in an ordinary function, which is what `spawn` runs:
 
-| Code | Refuses, inside an `async fn` body |
-|---|---|
-| E0721 | `await` in a loop. |
-| E0722 | `await` under `defer`, `synchronized`, or a `try` with a `finally` or resources. |
-| E0723 | `async fn main`. |
-| E0725 | An arena allocation. |
-| E0726 | A body with no suspension point. |
-| E0767 | Anything that would park the task driving the machine: entering `synchronized`, or a call that reaches a function that waits. |
+| Code | Refuses, inside an `async fn` body | Sample (under `tests/samples/compile_fail/concurrency/`) |
+|---|---|---|
+| E0721 | `await` in a loop. | `async_await_in_loop.axle` |
+| E0722 | `await` under `defer`, `synchronized`, or a `try` with a `finally` (the three `ProtectedScope` variants). | `async_await_in_try_finally.axle` |
+| E0723 | `async fn main`. | `async_main.axle` |
+| E0725 | An arena allocation. No sample; the refusal is held by the unit test `test_async_check_arena_alloc_in_async_emits_e0725` in `crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/tests.rs`. | none |
+| E0726 | A body with no suspension point. | `async_no_suspension.axle` |
+| E0767 | Anything that would park the task driving the machine: entering `synchronized`, or a call that reaches a function that waits. | `async_fn_enters_synchronized_is_e0767.axle` |
 
 ### `Thread`
 
@@ -115,13 +114,15 @@ fn make_adder(n : i32) : (i32) => i32 {
 
 Captures are restricted to **by-value scalars** and `Shared<T>` handles. A `Shared<T>` is co-owned into the closure's environment, and its refcount is balanced like any other alias. Each restriction has its own diagnostic:
 
-| Rejected shape | Error |
-|---|---|
-| Capturing an owning or non-scalar value by value | E0731 |
-| Writing to a captured binding. Captures are by value, so the write would not be visible outside the lambda. | E0733 |
-| A capturing closure flowing into `spawn`, or held live across `await`, where its environment could outlive the creating frame | E0734 |
-| An untyped parameter with no inferable type, because no expected function type supplies one | E0730 |
-| A lambda that references `self`, or a nested capturing closure | E0700 |
+| Rejected shape | Error | Sample (under `tests/samples/compile_fail/`) |
+|---|---|---|
+| Capturing an owning or non-scalar value by value | E0731 | `functions/closure_capture_owned.axle` |
+| Writing to a captured binding. Captures are by value, so the write would not be visible outside the lambda. | E0733 | `functions/closure_capture_write.axle` |
+| A capturing closure flowing into `spawn`, or held live across `await`, where its environment could outlive the creating frame | E0734 | `functions/closure_capture_spawn.axle`, `concurrency/closure_in_a_struct_field_crosses_spawn_is_e0734.axle` |
+| An untyped parameter with no inferable type, because no expected function type supplies one | E0730 | none; the unit test `test_convert_fn_args_constructor_target_lambda_param_unresolved_errors` in `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/args/arg_slots.rs` |
+| A lambda that references `self`, or a nested capturing closure | E0700 | none; the refusal is `reject_capture` in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs` |
+
+Lambdas that do compile have their own samples: `compile_pass/functions/closure_capture_local.axle`, `closure_capture_shared.axle`, `lambda_discard_params.axle` and `lambda_block_body.axle`.
 
 The language tour and the north-star page also list `async (params) => body`
 under E0700. That form is design-only: the parser sets `is_async: false` on

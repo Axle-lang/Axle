@@ -24,22 +24,20 @@
 //! constructor the site resolved to ([`HirExpr::allocation_ctor_fid`]) says what
 //! happens to its arguments.
 
-use std::collections::HashSet;
-
 use axle_common::OwnershipKind;
 use axle_hir::builtins::builtin_retains_arg;
-use axle_hir::{ContainerMove, HirCallTarget, HirExpr, HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{
+    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram, HirType,
+    HirTypeDef, TypeId,
+};
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
+use crate::call::trait_rows::TraitRows;
 use crate::ownership::param::keep::{Keep, StoredTypes};
 use crate::ownership::param::store_away;
 
 #[cfg(any(test, feature = "testing"))]
 mod testing;
-
-/// Argument position of the receiver in every method-shaped call: sema
-/// prepends `self`, so a callee's first parameter is the receiver.
-const RECEIVER_ARGUMENT: usize = 0;
 
 /// Per-callee argument-ownership facts, indexed by id so an inner loop answers in
 /// O(1) without re-borrowing the program.
@@ -71,12 +69,10 @@ pub struct OwnershipFacts {
     value_types: Vec<bool>,
     /// …of those, the ones owning nothing, transitively.
     inert_value_types: Vec<bool>,
-    /// `FunctionId.0` of every shared `(trait, method)` dispatcher. Each forwards
-    /// its receiver to a trait method, whose receiver is a borrow E0513 forbids
-    /// storing, so no implementer keeps it. Without this the syntactic
-    /// `store_away` reads that forwarding call as a capture and every caller
-    /// withholds the release of the local it passes as a receiver.
-    borrow_receiver_fns: HashSet<u32>,
+    /// The bodies a trait slot can run. A call through one keeps an argument
+    /// at the join of what each implementer does with it: the body is a
+    /// run-time choice, the set it is chosen from is not.
+    trait_rows: TraitRows,
 }
 
 /// One value argument of a `new Class(..)` site, with what the constructor
@@ -129,7 +125,8 @@ impl OwnershipFacts {
                 _ => Vec::new(),
             })
             .collect();
-        let store_away = store_away::build(program);
+        let trait_rows = TraitRows::of(program);
+        let store_away = store_away::build(program, &trait_rows);
         let is_async = program.functions.iter().map(|f| f.is_async).collect();
         let container_move = program
             .functions
@@ -146,11 +143,6 @@ impl OwnershipFacts {
             .iter()
             .map(|(id, _)| program.is_inert_value_type(*id))
             .collect();
-        let borrow_receiver_fns = program
-            .trait_call_dispatchers
-            .values()
-            .map(|f| f.0)
-            .collect();
         Self {
             param_ownership,
             param_declared,
@@ -160,13 +152,14 @@ impl OwnershipFacts {
             store_away,
             value_types,
             inert_value_types,
-            borrow_receiver_fns,
+            trait_rows,
         }
     }
 
     /// A call target's `FunctionId.0`, or `None` for a target with no static
     /// parameter list (constructor, builtin, trait method, vector builtin, lambda,
-    /// import), which gets the conservative "retains" default.
+    /// import). A trait method is answered over its implementers
+    /// ([`Self::slot_bodies`]); the rest get the conservative "retains" default.
     pub fn resolve(&self, target: &HirCallTarget) -> Option<u32> {
         match target {
             HirCallTarget::Function(fid) => Some(fid.0),
@@ -179,33 +172,39 @@ impl OwnershipFacts {
         }
     }
 
+    /// The bodies a trait-method target can run, or `None` for any other target
+    /// and for a slot whose implementer set is not known whole.
+    fn slot_bodies(&self, target: &HirCallTarget) -> Option<Vec<FunctionId>> {
+        let HirCallTarget::TraitMethod {
+            trait_id,
+            method_index,
+        } = target
+        else {
+            return None;
+        };
+        self.trait_rows.bodies(*trait_id, *method_index)
+    }
+
     /// Whether the resolved callee keeps argument `i` past return: its parameter is
     /// `own` ([`OwnershipKind::retains_argument`]) **or** its body parks it (the
     /// `store_away` table, read first, since the convention answers `false` there,
     /// the double-free direction). An unresolved callee or out-of-range index is
-    /// `true`. Read by escape and `drop_insertion`; the FFI-string owner layers its
-    /// own policy on top.
+    /// `true`; a trait method retains when any body its slot can run does. Read by
+    /// escape and `drop_insertion`; the FFI-string owner layers its own policy on
+    /// top.
     pub fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
         // A builtin's row declares whether it keeps an argument.
         if let HirCallTarget::Builtin(id) = target {
             return builtin_retains_arg(*id);
         }
-        // A trait method's argument 0 is the receiver `self`, a borrow: E0513
-        // refuses storing a borrow into a field or element, so no implementer
-        // can keep it past the call. Its concrete body is a run-time choice,
-        // which is why it cannot be resolved like a `Method`; the receiver's
-        // convention is nevertheless the one every method has.
-        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == RECEIVER_ARGUMENT {
-            return false;
+        if let Some(bodies) = self.slot_bodies(target) {
+            return bodies
+                .into_iter()
+                .any(|body| self.retains_arg(&HirCallTarget::Function(body), i));
         }
         let Some(fid) = self.resolve(target) else {
             return true;
         };
-        // A shared trait dispatcher lends its receiver to a method that cannot
-        // store it; the syntactic `store_away` cannot see that.
-        if i == RECEIVER_ARGUMENT && self.borrow_receiver_fns.contains(&fid) {
-            return false;
-        }
         // A parked parameter outlives the call whatever its convention says; read
         // first, since the convention would answer `false` (a double free).
         if self
@@ -243,19 +242,16 @@ impl OwnershipFacts {
         if let HirCallTarget::Builtin(id) = target {
             return Keep::of_builtin(*id);
         }
-        // The receiver of a trait method is a borrow — see
-        // [`Self::retains_arg`]; the rung stays `Nothing` here so the two
-        // answers agree.
-        if matches!(target, HirCallTarget::TraitMethod { .. }) && i == RECEIVER_ARGUMENT {
-            return Keep::Nothing;
+        // The join over the slot's bodies, as [`Self::retains_arg`] reads it.
+        if let Some(bodies) = self.slot_bodies(target) {
+            return bodies
+                .into_iter()
+                .map(|body| self.keep_of(&HirCallTarget::Function(body), i))
+                .fold(Keep::Nothing, Keep::join);
         }
         let Some(fid) = self.resolve(target) else {
             return Keep::Retained;
         };
-        // See [`Self::retains_arg`]: the dispatcher's receiver is a borrow.
-        if i == RECEIVER_ARGUMENT && self.borrow_receiver_fns.contains(&fid) {
-            return Keep::Nothing;
-        }
         let stored = self
             .store_away
             .get(fid as usize)
@@ -272,6 +268,33 @@ impl OwnershipFacts {
             // rejects valid programs.
             .unwrap_or(Keep::Retained);
         stored.join(declared)
+    }
+
+    /// The row an export carries for `function`: the rung each parameter is
+    /// kept at, declaration and body joined ([`Self::keep_of`]).
+    ///
+    /// Joined, because the consumer rebuilds the declaration with every
+    /// parameter borrowed: an `own` the export did not restate would be lost
+    /// with the body.
+    pub fn exported_keeps(&self, function: &HirFunction) -> Vec<BodyKeep> {
+        let target = HirCallTarget::Function(function.id);
+        (0..function.params.len())
+            .map(|index| self.keep_of(&target, index).exported())
+            .collect()
+    }
+
+    /// What `function`'s **body** does with its parameter at `index`, the
+    /// declaration left out.
+    ///
+    /// The callee's side of [`Self::keep_of`]: a caller acts on the joined rung,
+    /// and a body that takes over a `borrowed` parameter its callers surrender
+    /// must read the very rung that made them surrender it.
+    pub fn body_keep_of_param(&self, function: FunctionId, index: usize) -> Keep {
+        self.store_away
+            .get(function.0 as usize)
+            .and_then(|params| params.get(index))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The escape-pass variant of [`Self::retains_arg`]: an `async` callee retains

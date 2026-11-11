@@ -168,7 +168,7 @@ section covers it.
 | `E0743`–`E0744` | `Struct { … }` literal omitting a field, or naming one twice | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0745` | Argument label not matching the parameter at its position | [Language tour → Naming arguments](./tour.md#naming-arguments-at-the-call-site) |
 | `E0747` | `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0720` | File-scope `const` or `static` field whose initialiser is not a literal | [Language tour → Variables](./tour.md#variables) |
+| `E0720` | File-scope `const` or `static` field whose initialiser is not a constant expression (a call, a cycle) | [Language tour → Variables](./tour.md#variables) |
 | `E0761` | `==` on a struct, tuple, array or SIMD vector | [Language tour → Operators](./tour.md#operators) |
 | `E0779`–`E0786` | impl-block diagnostics (wrong header, generic trait, unknown/missing/duplicate method, duplicate target, non-concrete target, ambiguous method) | [Generics and traits → impl blocks](./generics-and-traits.md#impl-blocks--equipping-a-type-with-a-trait) |
 | `E0772` | `===` on operands of two different types | [Language tour → Operators](./tour.md#operators) |

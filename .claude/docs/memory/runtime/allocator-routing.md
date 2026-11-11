@@ -49,10 +49,10 @@ it. The variants are :
 
 The classifier (`alloc_routing/strategy.rs`) decides on a constant
 element size × count and the shared thresholds
-`axle_common::limits::{STACK_ALLOC_BYTES_MAX, HUGE_PAGE_MIN_BYTES}` :
-a byte-replicable fill ≤ 32 KiB → `StackAlloca` ; a zero fill →
+`axle_common::limits::{STACK_ALLOC_BYTES_MAX, HUGE_PAGE_MIN_BYTES}`:
+a byte-replicable fill within `STACK_ALLOC_BYTES_MAX` → `StackAlloca` ; a zero fill →
 `LibcCalloc` / `HugeCalloc` ; otherwise `LibcMalloc` / `HugeAlloc`
-(huge above 2 MiB). A `NewArray` the escape stamp confined to its frame
+(huge at or above `HUGE_PAGE_MIN_BYTES`). A `NewArray` the escape stamp confined to its frame
 (`HirNewArray::confinement`) with a constant count of plain scalars within the
 same `STACK_ALLOC_BYTES_MAX` is `StackAlloca` too: codegen reserves an entry-block
 slot for its `[capacity|length]` header and data (`mem/frame_buffer.rs`) instead
@@ -90,11 +90,11 @@ described below.
 All four share a common tail (`alloc/heap.rs::lower_alloc`):
 
 1. Allocate storage
-2. `emit_memset_zero` — skipped when `needs_zero_init` is false. Codegen
-   reads sema's `HirProgram::requires_zero_init` map (keyed by the allocated
-   `TypeId`, stamped by the `hir_analyses::zero_init` pass, which itself
-   consumes each ctor's `HirFunction.ctor_inits_all`); an absent key reads as
-   `true` (memset required). The array-allocation paths
+2. `emit_memset_zero` — skipped when `read::class::needs_zero_init` is false
+   (`hir_codegen/read/class/policy.rs`). That function reads sema's
+   `HirProgram::requires_zero_init` map, keyed by the allocated `TypeId` and
+   stamped by the `hir_analyses::zero_init` pass from each constructor's
+   `HirFunction.ctor_inits_all`; an absent key reads as `true` (memset required). The array-allocation paths
    use a separate `uninit_ok` flag (`ArrayRepeat`) or `data_init` stamp
    (`NewArray`) flipped by
    [`hir_passes::unzeroed_alloc`](../../sema/transforms/overview.md) when a
@@ -208,5 +208,5 @@ from. See [`block-cache.md`](block-cache.md).
 | Item | State | Where it would plug in |
 |---|---|---|
 | Storage-only strategies on a heap-buffer site | Refused by `resolve_tier` with a typed internal error, not routed to libc. | Sema stamping the right tier at the site. |
-| Dynamic `T[]` tier | Not stamped. The release decides by the mapping registry at run time. | See the heap page's Limits. |
+| Dynamic `T[]` literal tier | The router stamps `LibcMalloc` unconditionally, since a literal is always a header-bearing libc buffer. A spread or concatenation is stamped by `strategy::decide_array_concat`, and the libc-or-huge split of that buffer is chosen at run time. | the `HeapArrayInit` and `ArrayConcat` arms of `alloc_routing/router.rs` |
 | Arena rewind per iteration | Only for a loop body that proves its arena values stay inside the iteration. | `loop_arena_scope`'s qualification rule in `hir_analyses`. |

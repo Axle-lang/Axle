@@ -64,7 +64,7 @@ publication does not.
  raise each co-owned Shared<T>          │
  axle_spawn_args_alloc + arg stores     │
  axle_task_spawn_releasing(@thunk, ─────┼──▶ __axle_spawn_thunk_N(%arg):
-   %args, kind, dtor)                   │      unpack args, axle_spawn_args_free
+   %args, kind, dtor, @reclaim)         │      unpack args, axle_spawn_args_free
                                          │      dispatch on SpawnKind:
                                          │        Function      → call, widen
                                          │        Constructor   → alloc+ctor, widen
@@ -298,6 +298,54 @@ doors can raise `IllegalStateException` on a platform refusal.
 `Thread::create` asks the platform for nothing — it files the prepared entry
 and its argument block — so it never raises, and its poll is never taken.
 
+### A launch the door refuses
+
+A door that refuses raises, answers `NO_TASK_HANDLE` and runs no worker. By
+then the frame has raised each co-owned count, withheld its own release of each
+transferred value and published the argument block, all for a worker that will
+release them — and there is none. The runtime cannot give them back by itself:
+only codegen knows the block's size and what each field owes.
+
+So every door takes, as its last argument, a **reclaim function**
+(`concurrency/refused_launch.rs`), `__axle_spawn_reclaim_N(ptr block)`: the
+worker thunk with its target taken out. It unpacks the block, frees it, and
+releases the arguments, so a refused launch releases exactly what a launch
+whose target returned at once would have. The door calls it on every path
+where it refuses, before it raises (`LaunchReclaim::refuse` in the runtime's
+`concurrency/refusal.rs`, the one way a launch door refuses).
+
+- **Handed to the door, not called by the frame.** A test of the handle after
+  each launch would put a compare and a branch on the path of every launch
+  that succeeds. The reclaim is one constant argument instead, and the only
+  code that runs for it is on the refusing path, inside the runtime.
+- **A prepared thread keeps it.** `Thread::create` asks nothing of the
+  platform and cannot refuse; the refusal comes at `run()`, in another frame.
+  The runtime files the reclaim beside the thunk and the block
+  (`UnstartedThread`), so that later refusal gives the block back too.
+- **A launch that packs nothing passes null.** It handed nothing over.
+- **One body releases the arguments.** The thunk and the reclaim both call
+  `__axle_spawn_release_N(args…)` (`concurrency/handed_release.rs`): one
+  parameter per argument, `release_handed` inside. Emitted in each caller, the
+  element walk and destructor calls of a transferred value would sit in the
+  module twice and could drift apart. It is `noinline` for the same reason —
+  inlined into the thunk it would be duplicated again for the reclaim's copy —
+  and the call it costs comes once per task. A shape that owes nothing (every
+  argument lent or abandoned) has no such function, and neither caller emits
+  a call.
+- **Both are functions of the argument block's shape alone** (field types,
+  argument types, handovers), so every launch of that shape shares one of each
+  (`LaunchReclaims`, `HandedReleases`). The reclaim is `cold` and `noinline`,
+  and both are emitted under a fresh state like the thunk: their releases are
+  the detached ones, and the launching frame's arena cursor is not theirs to
+  leave out of step.
+- **The block has one type.** It is packed, unpacked and freed through
+  `concurrency/args_block.rs`, so the launch site, the thunk and the reclaim
+  cannot disagree on its layout or on the size its free names.
+
+A thread prepared by `Thread::create` and never run is not covered: its entry
+is dropped with the table at the end of the thread that filed it, and the
+block and its arguments leak.
+
 The node is typed `User(Thread)`, never `Future<T>`. `Thread` is a stdlib **handle
 class** — a native instance surface plus a `handle : i64` field — so a reference
 to it lowers to the bare `i64` the runtime answered with, which is the same
@@ -317,7 +365,7 @@ args }`; codegen transcribes it:
 store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 %fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
-                                  ptr %frame_drops, i64 %drop_count,
+                                  ptr %frame_drops, i64 %frame_drop_count,
                                   i64 %result_kind, ptr %result_dtor)
 ```
 
@@ -325,12 +373,12 @@ store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 |---|---|
 | `resume` | the resume fn |
 | `frame`, `frame_size` | the owned frame, and its byte size |
-| `frame_drops`, `drop_count` | the frame's **teardown descriptor** (below) |
+| `frame_drops`, `frame_drop_count` | the frame's **teardown descriptor** (below) |
 | `result_kind`, `result_dtor` | how to release a resolved-but-cancelled `Future<T>`'s payload on teardown (below) |
 
 ### The teardown descriptor
 
-`drop_count` entries of `{ i64 byte_offset; i64 kind; ptr dtor }`, one per
+`frame_drop_count` entries of `{ i64 byte_offset; i64 kind; ptr dtor }`, one per
 field the coroutine is the last owner of. The runtime releases each still-live
 slot on every teardown path — completion, exception, and cancel — which is the
 only thing that frees a payload a frame cancelled mid-suspend still holds. An

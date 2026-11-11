@@ -1,0 +1,21 @@
+[package]
+name = "axle_toolchain"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+description = "Axle language — fetches the system libraries a Windows link needs"
+
+[[bin]]
+name = "axle-toolchain"
+path = "src/main.rs"
+
+[dependencies]
+# No `axle_*` crate, on purpose: this binary must build and run without LLVM.
+# What it writes is checked by `axle toolchain install`, which owns the layout.
+clap.workspace = true
+xwin.workspace = true
+indicatif.workspace = true
+
+[lints]
+workspace = true

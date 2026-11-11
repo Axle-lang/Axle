@@ -58,8 +58,8 @@ pub(crate) mod shared;
 
 pub(crate) use abi::{load_abi_attrs, main_signature, param_abi_attrs, param_ref_attrs};
 pub(crate) use arithmetic::{
-    assume_utility, div_guard, float_divisor, index_signedness, loop_invariant_divisor,
-    nonneg_params, positive_range, scalar_signedness,
+    assume_utility, div_guard, index_signedness, loop_invariant_divisor, nonneg_params,
+    positive_range, scalar_signedness,
 };
 pub(crate) use bounds::{
     accessor_coalesce, bounds_dom, bounds_redundancy, narrowing_roundtrip, range, relational,
@@ -89,7 +89,9 @@ pub(crate) use shared::{enumerated_calls, inline_expansion, mul_induction, nonne
 // the name from the module tree a doc reference resolves against.
 
 pub(in crate::hir_analyses) use memory::array_count_check_downgrade;
-pub(in crate::hir_analyses) use shared::{call_graph, div_facts, purity_compose, return_summary};
+pub(in crate::hir_analyses) use shared::{
+    call_graph, callee_lists, div_facts, purity_compose, return_summary,
+};
 
 pub(crate) mod schedule;
 mod schedule_bounds;

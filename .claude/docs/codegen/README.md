@@ -111,13 +111,18 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`pipeline/overview.md`](pipeline/overview.md) — the 3-pass structure
   - [`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md) — folding the stdlib / runtime bitcode by need, in blob order
   - [`pipeline/state-carriers.md`](pipeline/state-carriers.md) — `EmitState`
+  - [`pipeline/ir-kernel.md`](pipeline/ir-kernel.md) — the L0 IR kernel behind `cg.ir()`: the emission guard, φ seals, regions, element addresses, entry slots
 - [`types/`](types/) — type mapping, naming, labels
+  - [`types/rtti-tag.md`](types/rtti-tag.md) — the `__type_id` slot: where it lives, its width and its value
+  - [`types/field-layout.md`](types/field-layout.md) — where a field sits: the stamped permutation and inline children
 - [`lowering/`](lowering/) — control-flow, loops, memory, calls, exceptions, concurrency
   - [`lowering/calls.md`](lowering/calls.md) — the call boundary: parameter/return shape, argument adaptation, what the site reads off the stamps
-  - [`lowering/memory.md`](lowering/memory.md) → [`lowering/memory/allocation.md`](lowering/memory/allocation.md) + [`lowering/memory/addressing.md`](lowering/memory/addressing.md) + [`lowering/memory/lifecycle.md`](lowering/memory/lifecycle.md)
+  - [`lowering/control-flow.md`](lowering/control-flow.md) — `if`, `match` and the value forms; [`lowering/scope-exit.md`](lowering/scope-exit.md) — `break`, `continue`, `return` and their cleanup order; [`lowering/narrow-checked.md`](lowering/narrow-checked.md) — the checked narrowing
+  - [`lowering/loops.md`](lowering/loops.md) — loop shapes, the range induction and the hoisted prechecks; [`lowering/loop-metadata.md`](lowering/loop-metadata.md) — the `!llvm.loop` property; [`lowering/bulk-idioms.md`](lowering/bulk-idioms.md) — a loop replaced by one memset or memcpy
+  - [`lowering/memory.md`](lowering/memory.md) — the memory index → [`allocation`](lowering/memory/allocation.md), [`addressing`](lowering/memory/addressing.md), [`length-source`](lowering/memory/length-source.md), [`address-of`](lowering/memory/address-of.md), [`array-layout`](lowering/memory/array-layout.md), [`lifecycle`](lowering/memory/lifecycle.md), [`transitions`](lowering/memory/transitions.md), [`prefetch-hint`](lowering/memory/prefetch-hint.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
-- [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup
+- [`binary/`](binary/) — target-spec, object emit, [codegen units](binary/codegen-units.md), linker, lib lookup, [Windows system libraries](binary/system-libs.md)
 - [`introspection.md`](introspection.md) — lowering attribution: which HIR node produced which SSA value, observed without emitting anything (the byte-identity guard)
 - `hir_codegen/read/` — the reading surface onto the HIR (see below)
 
@@ -157,7 +162,7 @@ a bounds-checked table lookup decides nothing.
 4. **All LLVM labels from `labels/`.**
 5. **All runtime symbols from `axle_common::abi`.**
 6. **All runtime declarations through `declare_runtime` / `declare_shaped_fn`** — which refuse each other's symbols — usually by way of `RuntimeCall`; `llvm.*` intrinsics through the kernel's `module::get_or_declare_fn`.
-7. **All allocations dispatch on a sema stamp** — array buffers on the sema-stamped `HirAllocStrategy`, object construction on the HIR variant (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`). Codegen emits the matching sequence and never re-derives the tier from size or threshold. The one known exception is listed in [`lowering/memory/allocation.md`](lowering/memory/allocation.md#limits--uncabled).
+7. **All allocations dispatch on a sema stamp** — array buffers on the sema-stamped `HirAllocStrategy`, object construction on the HIR variant (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `SharedAlloc`). Codegen emits the matching sequence and never re-derives the tier from size or threshold.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`. The raw `cg.mcg.builder` is reached only through that accessor (`ctx/llvm_helpers.rs`); a lowerer that names it directly is a finding of `axle_internal_lint`'s `raw-builder-in-codegen`.
 10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).

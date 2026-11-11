@@ -54,7 +54,7 @@ mod writes;
 
 pub use access_bytes::{AccessBytes, ProvenAlign};
 pub use allocation::AllocationShape;
-pub use call_effect::{CallEffect, TailPosition};
+pub use call_effect::{CallEffect, CallReturn, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
@@ -76,7 +76,7 @@ pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,
 };
-pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay};
+pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
 pub use vector_op::VectorOp;
 pub use vector_shape::{VectorElem, VectorShape};
 pub use writes::ExprWrite;
@@ -111,6 +111,16 @@ impl HirExpr {
             ty,
             kind: HirExprKind::Error,
         }
+    }
+
+    /// Move this node out, leaving an `Error` placeholder that keeps its id and
+    /// span, for a rewrite that rebuilds the node around its own content and
+    /// writes the result back. A placeholder with a fresh or a zero id would be
+    /// a second node as far as an id-keyed table is concerned, for as long as it
+    /// stands.
+    pub fn detach(&mut self) -> HirExpr {
+        let placeholder = HirExpr::error(self.id, self.span, HirType::Unit);
+        std::mem::replace(self, placeholder)
     }
 }
 

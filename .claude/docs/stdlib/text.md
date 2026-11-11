@@ -96,7 +96,7 @@ A growable UTF-8 byte buffer, written in pure Axle with no native shim. Its buff
 | `clear` / `reverse` | `() : StringBuilder` |
 | `dispose` (logical clear; the buffer is not released) | `() : void` |
 
-**Growth.** Every writer reserves what it needs first. The reservation doubles the capacity from a floor of 16 until it fits, so `n` appends cost `O(n)` amortised rather than one reallocation per append. The doubling is written in the `alloc; copy; free; publish` form that `hir_passes::idioms::realloc_idiom` folds into a single stamped `realloc`.
+**Growth.** Every writer reserves what it needs first. The reservation doubles the capacity from a floor of 16 until it fits, so `n` appends cost `O(n)` amortised rather than one reallocation per append. The doubling is written in the `alloc; copy; free; publish` form. In a user program, `hir_passes::idioms::realloc_idiom` folds that form into one stamped `realloc`; the stdlib's copy is not folded, because the fold is a property of one `HirProgram` and cannot reach inside the stdlib's bitcode (see [`../sema/analyses/lowering-stamps/allocation.md`](../sema/analyses/lowering-stamps/allocation.md)).
 
 **Ownership.** `toString` makes exactly one allocation and one copy. The builder keeps its buffer, so a loop that calls `toString` allocates on every iteration. `clear` and `dispose` both keep the capacity for reuse. The backing `i8[]` is reclaimed by the synthesised destructor when the builder leaves scope, so nothing is freed by hand.
 
@@ -240,7 +240,7 @@ Hex (lowercase, no spaces), base64 standard (`+/`, padded) and base64url (`-_`, 
 | fn | sig | throws |
 |---|---|---|
 | `hexEncode(s)` / `base64Encode(s)` / `base64UrlEncode(s)` | `(string) : string` | — |
-| `hexDecode(s)` / `base64Decode(s)` / `base64UrlDecode(s)` | `(string) : string` | `ParseException` |
+| `hexDecode(s)` / `base64Decode(s)` / `base64UrlDecode(s)` | `(string) : string` | `ParseException`, `IllegalArgumentException` |
 
 ## `std/text/escape`
 

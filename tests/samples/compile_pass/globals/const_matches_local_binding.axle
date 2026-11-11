@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// A constant takes the value the same expression has in a local binding: named
+// operands keep their own types and the finished value is widened into the
+// slot by the rule a `let` applies, so `A / B` over two `i32` constants is the
+// integer quotient widened to `f64`, `~U` complements the `u32` it names, and a
+// literal too wide for its partner keeps its own type and meets it at the wider.
+// Shifts are bit operations and wrap within their type.
+//
+// exit codes:
+//   1 - the quotient of two typed constants divided as floats
+//   2 - `~U` complemented at the slot's width instead of the operand's
+//   3 - an integer literal pair took the float slot (`7 / 2`)
+//   4 - a literal beside a float literal did not divide as floats
+//   5 - a typed constant was not widened into a wider slot
+//   6 - a literal wider than its i32 partner did not meet it at i64
+//   7 - the parenthesised spelling of that literal typed differently
+//   8 - `1 << 31` did not wrap into the sign bit
+//   9 - `-1 >>> 1` was not the logical shift of the unsigned image
+//  10 - `-1 >> 1` did not replicate the sign
+
+const A : i32 = 7;
+const B : i32 = 2;
+const HALF : f64 = A / B;
+const U : u32 = 5;
+const WIDE : u64 = ~U;
+const LITERALS : f64 = 7 / 2;
+const MIXED : f64 = 7 / 2.0;
+const SMALL : i16 = 300;
+const WIDENED : i64 = SMALL;
+const SCALED : i64 = A * 1099511627776;
+const SCALED_SUM : i64 = A * (1099511627776 + 0);
+const SIGN : i32 = 1 << 31;
+const LOGICAL : i32 = -1 >>> 1;
+const ARITHMETIC : i32 = -1 >> 1;
+
+fn main() : i32 {
+    let a : i32 = 7;
+    let b : i32 = 2;
+    let half : f64 = a / b;
+    if (HALF != half) { return 1; }
+
+    let u : u32 = 5;
+    let wide : u64 = ~u;
+    if (WIDE != wide) { return 2; }
+
+    let literals : f64 = 7 / 2;
+    if (LITERALS != literals) { return 3; }
+    let mixed : f64 = 7 / 2.0;
+    if (MIXED != mixed) { return 4; }
+
+    let small : i16 = 300;
+    let widened : i64 = small;
+    if (WIDENED != widened) { return 5; }
+
+    let scaled : i64 = a * 1099511627776;
+    if (SCALED != scaled) { return 6; }
+    let scaled_sum : i64 = a * (1099511627776 + 0);
+    if (SCALED_SUM != scaled_sum) { return 7; }
+
+    let sign : i32 = 1 << 31;
+    if (SIGN != sign) { return 8; }
+    let logical : i32 = -1 >>> 1;
+    if (LOGICAL != logical) { return 9; }
+    let arithmetic : i32 = -1 >> 1;
+    if (ARITHMETIC != arithmetic) { return 10; }
+    return 0;
+}

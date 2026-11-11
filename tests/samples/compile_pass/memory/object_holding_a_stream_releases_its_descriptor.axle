@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// An object that keeps a stream in a field and is dropped without a `close()`
+// releases the descriptor: the stream class's own `drop()` runs at teardown,
+// flushing a writer first. A descriptor that leaked would exhaust the process
+// table well before the loop ends, and the open would fail.
+use std::io::{BufferedReader, BufferedWriter, File, FileInputStream, FileOpenMode, FileOutputStream};
+use std::lang::{FileNotFoundException, IOException};
+
+const ROUNDS : i32 = 3000;
+
+// Written before it is read, so the sample brings its own file on every platform.
+const PROBE : string = "axle_sample_stream_teardown.tmp";
+
+class Source {
+    reader : BufferedReader;
+
+    constructor(path : string) ! FileNotFoundException {
+        self.reader = new BufferedReader(new FileInputStream(path));
+    }
+}
+
+class Sink {
+    writer : BufferedWriter;
+
+    constructor(path : string) ! IOException {
+        self.writer = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
+    }
+}
+
+fn readOnce(path : string) : void ! FileNotFoundException {
+    let source = new Source(path);
+}
+
+fn writeOnce(path : string) : void ! IOException {
+    let sink = new Sink(path);
+}
+
+fn main() : i32 ! IOException {
+    let mut round : i32 = 0;
+    while (round < ROUNDS) {
+        writeOnce(PROBE);
+        readOnce(PROBE);
+        round = round + 1;
+    }
+    let probe : File = new File(PROBE);
+    probe.delete();
+    probe.close();
+    return 0;
+}

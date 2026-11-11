@@ -1,153 +1,148 @@
-# Parameter ABI attributes — `ParamAbiAttrs`
+# Parameter ABI attributes: `ParamAbiAttrs`
 
-**What.** Every function parameter carries six LLVM-level flags:
-`nonnull`, `noundef`, `noalias`, `readonly`, `writeonly` and `nocapture`. They
-tell LLVM what it may assume about a pointer or a value at the call boundary.
+**What.** Every function parameter carries six flags that describe what LLVM may
+assume about the argument at the call boundary: `nonnull`, `noundef`, `noalias`,
+`readonly`, `writeonly` and `nocapture`. Codegen spells each true flag as the matching
+LLVM parameter attribute.
 
-**Why.** Each flag removes a class of assumption LLVM would otherwise have to
-keep. Two rules follow from the design:
+**Why.** Each flag removes an assumption LLVM would otherwise have to keep: that a
+pointer may be null, that a value may be uninitialised, that two pointers may refer to
+the same memory, that the callee may read or write through a pointer, or that a copy
+of the pointer may outlive the call. A wrong flag is a silent miscompile (a deleted
+store, a dropped load, a reused live allocation), so each flag is granted only when
+sema can prove it.
 
-- **Sema decides, codegen reads.** Sema computes the flags and stores them on
-  the HIR. Codegen only stamps them. It never re-derives one from `HirType`, so
-  the rule lives in one place.
-- **A flag is claimed only when it is sound.** Axle does not reject mutable
-  aliasing, so a flag that assumes no aliasing must be granted with care.
+**How to read it.** Two sema passes fill the flags, and codegen transcribes them.
 
-**How.** Two sema passes fill the flags on each parameter. Codegen then applies
-each true flag to the matching LLVM parameter slot.
+- `hir_analyses::abi::param_abi_attrs` decides `nonnull`, `noundef` and `noalias`
+  from the parameter's type, its ownership and the function's shape.
+- `hir_analyses::abi::param_ref_attrs` decides `readonly`, `writeonly` and
+  `nocapture` from one read-only walk of the function body.
+
+Sema decides, codegen reads (CONV-001): codegen never re-derives a flag from
+`HirType`. The flags live on `HirParameter::abi_attrs`:
 
 ```rust
+// axle_hir::program::model::binding
 pub struct ParamAbiAttrs {
-    pub nonnull: bool,    // pointer is guaranteed non-null at every callsite
-    pub noundef: bool,    // value is always fully initialised (no poison)
-    pub noalias: bool,    // pointer doesn't alias any other parameter
-    pub readonly: bool,   // never written through this pointer, never escapes
+    pub nonnull: bool,    // pointer is non-null at every call site
+    pub noundef: bool,    // value is fully initialised
+    pub noalias: bool,    // pointer aliases no other parameter
+    pub readonly: bool,   // the body never writes through it, and it never escapes
+    pub writeonly: bool,  // the body writes through it, never reads it, and it never escapes
     pub nocapture: bool,  // no copy of the pointer outlives the call
-    pub writeonly: bool,  // written through but never read; never escapes
-}
-
-pub struct HirParameter {
-    // ...
-    pub abi_attrs: ParamAbiAttrs,
 }
 ```
 
-Source: `axle_hir::program::model::binding::{ParamAbiAttrs, HirParameter}`, the
-field being `HirParameter.abi_attrs`.
+Related: [`destructors.md`](destructors.md) (index), [`allocator-routing.md`](allocator-routing.md)
+(the other storage-class decision sema makes for codegen),
+[`../../codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md)
+(the codegen side, per attribute).
 
-## What gets stamped
+## What each pass stamps
 
-| Pass | Flags it fills |
-|---|---|
-| `hir_analyses::abi::param_abi_attrs` | `nonnull`, `noundef`, `noalias` (per-type and structural) |
-| `hir_analyses::abi::param_ref_attrs` | `readonly`, `writeonly`, `nocapture` (body walk) |
-
-## Derivation rules (sema)
-
-The `param_abi_attrs` pass walks every `HirFunction` and fills the first three
-flags.
-
-| Attribute | True when |
-|---|---|
-| `nonnull` | `PointerNullability::admits_nonnull_attr` holds. That is the case for a `HeapOwned`, `HeapWeak`, `Borrow` or `ArenaRef` type, which excludes `Nullable<...>`, because Axle's type system rules out null for them. It is also the case for a `HeapShared` parameter whose `nullability` is proven `NonNull`, since a zeroed `new Shared<T>[n]` slot can hand one out as null. |
-| `noundef` | Always. Axle parameters are fully initialised at every call site. |
-
-`bool`, `i32` and similar scalars get `noundef` but not `nonnull`, since they
-are not pointers.
-
-The `param_ref_attrs` pass is a read-only walk of each function body. It is not
-derived from the ownership keyword: `OwnershipKind::Borrowed` is the default and
-is not enforced read-only.
-
-- `readonly`: no write lvalue roots at the parameter, and the parameter never
-  escapes.
-- `writeonly`: the mirror. It writes through the parameter, never reads its
-  pointee, and never escapes. A dynamic `T[]` is excluded, because its bounds
-  guard loads the length through the pointer.
-- `nocapture`: the escapable-reference pointer never escapes the call.
-
-See [`../../codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md).
-
-### `noalias` is decided in one place
-
-`noalias` is the only flag that is not purely per-type. `param_abi_attrs::run`
-is the one place that decides it. The flag is the OR of two sound sources:
-
-- **The source `@noalias` annotation.** It is carried into `abi_attrs.noalias`
-  at parameter lowering, with default `false`. The author takes responsibility.
-- **The structural lone-pointer rule.** An `own<T>` (`OwnershipKind::Owned`)
-  pointer parameter that is the **only** pointer parameter of its function has
-  no sibling pointer to alias, so `noalias` is sound there.
-
-Stamping every `own<T>` pointer would be unsound. Axle does not reject mutable
-aliasing, so a caller can pass the same buffer twice (`let b = a; f(a, b)`). A
-false `noalias` would then let LLVM miscompile. A function with two or more
-pointer parameters therefore gets no structural `noalias`.
-
-**Which parameters count as pointers.** The predicate mirrors codegen's
-`param_abi_type` lowering. A pointer-like type, `String`, an `Array`, a raw
-`Ptr`, a function pointer or a non-handle `User(id)` counts. A `User(id)` is
-decided by `HirTypeDef::param_abi_is_pointer`, so a class, an exception and a
-trait all count. Stdlib handle classes lower to `i64` and do not. A parameter
-stamped `ByAddress` (a `mut` struct) is a pointer whatever its type says, and
-counts as a pointer sibling: it forfeits the structural `noalias` of an `own`
-pointer beside it, and earns no `readonly` or `writeonly`.
-
-## Why it matters
-
-- `nonnull`: LLVM drops a null check on the parameter that it would otherwise
-  keep.
-- `noundef`: LLVM may treat the value as initialised, so a branch on an
-  undefined value can be proven one-sided.
-- `noalias`: LLVM may reorder loads and stores across two pointer parameters,
-  since they cannot refer to the same memory.
-
-## Codegen consumption
-
-Three appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs`
-read each `HirParameter.abi_attrs`. Each applies its flags through
-`axle_codegen_kernel::attributes::declare::apply_param_attr(types, function, AttrKind::*, index)`,
-never through `Function::add_attribute` directly.
-
-| Applier | Flags | Slot |
+| Pass | Flags | Input it reads |
 |---|---|---|
-| `nullness` | `nonnull`, `noundef` | `nonnull` on pointer slots only; `noundef` on any slot |
-| `annotated` | `noalias` | pointer slot only |
-| `ref_attrs` | `readonly`, `writeonly`, `nocapture` | pointer slot only; `readonly` and `writeonly` are mutually exclusive |
+| `hir_analyses::abi::param_abi_attrs` | `nonnull`, `noundef`, `noalias` | the parameter type, its ownership keyword, `@noalias`, the function's other parameters |
+| `hir_analyses::abi::param_ref_attrs` | `readonly`, `writeonly`, `nocapture` | a walk of the function body |
 
-Each applier holds no derivation logic. It is a projection of sema's decision:
+## `nonnull` and `noundef`
+
+`nonnull` holds when `PointerNullability::admits_nonnull_attr` says the type cannot be
+null: `HeapOwned`, `HeapWeak`, `Borrow` and `ArenaRef` qualify. A `Nullable<…>` type
+does not. A `HeapShared` parameter qualifies only when its nullability is proven
+non-null at the call site, because a zero-initialised `Shared<T>` slot can hand one
+out as null.
+
+`noundef` holds for every parameter. Axle has no uninitialised parameter surface, so
+the caller always initialises one. A scalar such as `i32` gets `noundef` but not
+`nonnull`, since it is not a pointer.
+
+## `noalias`: two sources, one unique-owner condition
+
+`noalias` is the OR of two sources, and both are decided in `param_abi_attrs`:
+
+- **The explicit `@noalias` annotation**, carried into `abi_attrs.noalias` at
+  parameter lowering. The author takes responsibility for it.
+- **The structural rule.** A parameter earns `noalias` from the structure alone only
+  when **both** hold:
+  1. it is the function's only pointer parameter, so no sibling can alias it.
+     "Pointer parameter" is taken over `param_carries_pointer`, which counts an
+     aggregate passed by value that carries a pointer into memory the callee reaches
+     (a tuple, a function value), not only a parameter that lowers to an LLVM pointer;
+  2. it is a provable unique owner of what it reaches (`param_is_unique_owner`).
+
+Neither condition suffices alone. Axle does not reject mutable aliasing: a caller can
+pass the same buffer twice (`let b = a; f(a, b)`), and an aliasable pointer (`Shared`,
+`Weak`, `ArenaRef`, `Ptr`, `Borrow`, or a `Nullable` of one) can reach an object still
+reachable elsewhere. `noalias` is among the most miscompile-prone attributes LLVM
+has, so a pointer that is not a unique owner earns it only from an explicit
+annotation.
+
+A binding that is native (implemented in Rust) stamps its claims only when it speaks
+for its symbol alone, meaning no other native links that symbol and the runtime
+catalogue does not own it (`bindings_speaking_for_their_symbol`).
+
+## `readonly`, `writeonly` and `nocapture`
+
+These are **not** derived from the ownership keyword. `OwnershipKind::Borrowed` is the
+default and is not enforced read-only: `self` is `Borrowed`, yet a method writes
+`self.field`. Reading the attributes off the keyword would miscompile.
+
+The walk (`param_ref_attrs`) is conservative. Any use it does not model counts as the
+disqualifying case.
+
+| Flag | Granted when | Refused when |
+|---|---|---|
+| `readonly` | no write lvalue roots at the parameter (`p.f = …`, `p[i] = …`, `*p = …`, `p.f++`, an array operation into `p`) **and** the pointer never escapes | a captured copy could later be written through an alias, which writes through `p` |
+| `writeonly` | a write roots at the parameter, the pointee is never read, and the pointer never escapes. A direct store (`p.f = …`, `p[i] = …`, `*p = …`) is read-free; a deeper write (`p.a.b = …`) may load an intermediate pointer, so it counts as a read | a dynamic `T[]` parameter, always: codegen's bounds check loads the length header through the pointer, a read the HIR does not carry. A static `T[N]` has a compile-time length and stays eligible |
+| `nocapture` | the pointer reaches no escaping position (returned, thrown, stored into memory or an aggregate, passed to a call, spawned, captured by a closure, address taken) **and** the type is an escapable reference | `Array`, `Function`, `Future` and `Ptr` types, whose capture semantics the attribute would misstate |
+
+`readonly` and `writeonly` are mutually exclusive: a write rules out `readonly`.
+
+The one parameter use that leaves a pointer provably clean is a load through it, or a
+comparison. An interior address (`&p.f`, `&p[i]`) is not clean: it carries the
+parameter's provenance to a write the walk never sees. The `super(args)` call is
+included in the walk, since its base constructor writes through a `self` that the
+argument list does not mention.
+
+## Codegen
+
+Each flag reaches LLVM through a slot-level answer. The applier for each group
+(`nullness`, `annotated`, `ref_attrs` under
+`hir_codegen/optimization/attrs/param_attrs/`) takes the parameter's stamps and the
+slot's shape, and returns the attribute kinds that apply. The answer is data, so a
+test compares values:
 
 ```rust
-// nullness.rs: reads the stamp, applies the LLVM enum attr by slot index.
-if is_ptr && p.abi_attrs.nonnull { apply_param_attr(types, llvm_fn, AttrKind::Nonnull, i); }
-if p.abi_attrs.noundef           { apply_param_attr(types, llvm_fn, AttrKind::Noundef, i); }
-// annotated.rs: pointer slot only
-if p.abi_attrs.noalias           { apply_param_attr(types, llvm_fn, AttrKind::Noalias, i); }
-// ref_attrs.rs: pointer slot only
-if p.abi_attrs.readonly          { apply_param_attr(types, llvm_fn, AttrKind::ReadonlyParam, i); }
-if p.abi_attrs.writeonly         { apply_param_attr(types, llvm_fn, AttrKind::WriteonlyParam, i); }
-if p.abi_attrs.nocapture         { apply_param_attr(types, llvm_fn, AttrKind::CapturesNone, i); }
-// AttrKind::CapturesNone is LLVM 21's `captures(none)`, the retired standalone `nocapture`.
+// hir_codegen/optimization/attrs/param_attrs/annotated.rs
+attrs(&param(true), SlotShape::Pointer)  // == [AttrKind::Noalias]
+attrs(&param(true), SlotShape::Other)    // == []: noalias needs a pointer slot
 ```
 
-## Invariant — single source of truth
+`contribute` in the same folder is the single walk that asks LLVM what shape a slot
+has and files each answer into one plan for the parameter. The plan is attached once
+to the function. The per-attribute mapping, including the pointee's
+`dereferenceable` and `align`, is in
+[`../../codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md).
 
-If you write `if param.ty.is_pointer() && ...` inside codegen, stop. Move the
-rule to `axle_sema::hir_analyses::abi::param_abi_attrs` and stamp the boolean.
-Otherwise the rule lives in two places and the two drift apart.
+The `nocapture` flag is spelled `AttrKind::CapturesNone`: LLVM 21 replaced the
+standalone `nocapture` with `captures(none)`.
 
-The same pattern governs `SlotClass`. See
-[`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md):
-sema annotates the HIR, codegen reads.
+Codegen holds no derivation logic. If a rule like "is this a pointer parameter" is
+written inside codegen, it belongs in `param_abi_attrs` as a stamped boolean. Otherwise
+the rule lives in two places and the two drift apart. `SlotClass` follows the same
+pattern ([`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md)).
 
-## See also
-
-- [`allocator-routing.md`](allocator-routing.md): the sister pattern for storage class.
-- [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md): the slot-class annotate pass.
-- `axle_hir::program::model::binding::{ParamAbiAttrs, HirParameter}`: the data.
-
-## Limits / Uncabled
+## Limits
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Structural `noalias` for functions with two or more pointer parameters | Not granted. A per-call-site aliasing analysis could recover it for the non-aliased majority. This is recorded as an optimisation that was left out for soundness. | An aliasing analysis in `hir_analyses::abi::param_abi_attrs`. |
+| Structural `noalias` for a parameter that is not a provable unique owner, or in a function with two or more pointer parameters | not granted. A per-call-site aliasing analysis could recover it for the non-aliased majority | an aliasing analysis in `hir_analyses::abi::param_abi_attrs` |
+
+## See also
+
+- [`destructors.md`](destructors.md): index of the runtime release mechanisms.
+- [`allocator-routing.md`](allocator-routing.md): the sister decision of storage class.
+- [`../../codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md): what each attribute becomes in LLVM.
+- [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md): the slot-class annotate pass.

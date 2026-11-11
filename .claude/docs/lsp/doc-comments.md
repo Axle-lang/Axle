@@ -67,9 +67,9 @@ See [Limits](#limits--uncabled) for what this means for a gap that holds a keywo
 - `DocComments::scan(source)` collects the blocks of both kinds, merged and sorted by start offset.
 - `markdown_for(source, decl_start)` returns the Markdown for the declaration starting at byte `decl_start` (a `HirFunction`, field or type span), or `None`. It uses `lines_for`, which picks the closest preceding block whose gap passes the binding rule.
 
-`hover.rs` appends the result after a `---` separator, below the type signature. `Document::doc_comments()` caches the scan per edit, not per request.
+`hover.rs` appends the result after a `---` separator, below the type signature. `signature_help::callee_docs` reads the same scan for a callee declared in the open document. A declaration in another file of the unit is read from the `SourceMap` and scanned on demand (`hover_docs::doc_for_span`). `Document::doc_comments()` caches the scan per edit, not per request.
 
-User docs appear **on hover only**. Completion items carry stdlib docs from the metadata (`completion::doc_markup`), and user symbols in completion carry no documentation. The scan uses no sema data: it is a pure source scan, keyed by the span sema already produced.
+User docs appear in hover and signature help, not in completion. Completion items carry stdlib docs from the metadata (`completion::doc_markup`), and user symbols in completion carry no documentation. The scan uses no sema data: it is a pure source scan, keyed by the span sema already produced.
 
 ## Consumer 2 — the shipped stdlib, build-time
 

@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0501
+// `k` names an element of the set, and `remove` releases that element while
+// the loop variable still holds it: the print below would read freed memory.
+use std::collections::hashset::HashSet;
+
+fn main() : i32 {
+    let set : HashSet<string> = new HashSet<string>();
+    set.add("a");
+    for k of set {
+        set.remove(k);
+        print(k);
+    }
+    return 0;
+}

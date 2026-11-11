@@ -1086,7 +1086,7 @@ fn test_trace_joins_the_pass_order_with_its_verdicts() {
 /// reader would take silence for "this pass is irrelevant".
 ///
 /// The rows that legitimately carry no verdict are the lowering *phases*
-/// (`register-names`, `freeze`, …) — they are timed like passes but decide
+/// (`lower`, `freeze`, …) — they are timed like passes but decide
 /// nothing, so the assertions below name scheduled passes rather than
 /// demanding every row speak.
 #[test]

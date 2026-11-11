@@ -12,6 +12,20 @@ the finished `BuiltCfg`; the oracles (`DomTree`, `PostDomTree`, `LoopForest`)
 are asked of that graph. Pure graph algorithm over caller-minted node ids: no Axle
 type appears, so it stays L0 (R-09, `check_l0_purity.sh`).
 
+```
+caller describes a shape                 graph::build::StructuredBuilder
+  Shape · LoopPlan · BranchArms ──────▶  mints every node id, threads a Frontier
+                                          (Frontier::entry · dead · at · union)
+                                                   │
+                                                   ▼
+                                          BuiltCfg: preds · succ · seeds · widen_at · entry
+                                                   │
+          ┌────────────────────────────┬───────────┴───────────────┬─────────────────────┐
+          ▼                            ▼                           ▼                     ▼
+  dataflow solvers             DomTree (idom, dominates)   PostDomTree (always-runs)  LoopForest · DomFrontier
+  (solve_forward …)            bounds_redundancy           loop_bounds_hoist          no sema reader
+```
+
 | Module | Answers |
 |---|---|
 | `graph::cfg::CfgGraph` | the predecessor accumulator a builder fills |
@@ -22,6 +36,18 @@ type appears, so it stays L0 (R-09, `check_l0_purity.sh`).
 | `graph::dominance::DomFrontier` | where a fact proven at `b` stops being guaranteed |
 | `graph::dominance::PostDomTree` | does `a` always run after `b`? |
 | `graph::dominance::LoopForest` | which blocks are *inside* a loop, plus `irreducible_edges` |
+| `graph::chain::walk_chain` | a bounded single-successor walk that ends at a root, a reported cycle, or the depth budget |
+
+## Oracles and walks: what each guarantees
+
+| Engine | Kernel guarantees | Caller must guarantee | Consumers |
+|---|---|---|---|
+| `BuiltCfg` | every predecessor id in range; a node exists only if control reaches it; every cycle passes a header (`widen_at`); `seeds` records where control enters | nothing: the builder is the only writer | `solve_forward`, `forward_dataflow_widened`, `axle_hir_facts::cfg::descent`, `bounds_redundancy`, `loop_bounds_hoist` |
+| `DomTree` | Cooper–Harvey–Kennedy idoms; the entry has no idom; an unreachable block is dominated only by itself | predecessor lists built from one graph (`BuiltCfg::dominators`) | `bounds_redundancy::run` |
+| `PostDomTree` | dominance on the reversed graph, one virtual exit behind all real ones | the exit list is the function's real exits | `loop_bounds_hoist::unconditional` |
+| `DomFrontier` | Cytron-style frontiers, `O(edges + |DF|)` | the tree and the predecessor lists come from the same graph | none in sema or codegen |
+| `LoopForest` | natural loop bodies; a retreating edge whose target does not dominate its source is reported, never made a loop | the same as `DomFrontier` | none in sema or codegen |
+| `walk_chain` | `Root`, `Cycle` or `DepthLimit`, never a silent prefix | `step` is pure over the walk | `inheritance_check`, `synth_dtor`, `axle_hir::program::query::hierarchy` |
 
 ## `BuiltCfg` — three properties, all from one writer
 
@@ -58,7 +84,8 @@ lowered body — the escape hatch exists for the graph, not for the language.
 
 `PostDomTree` has one: `loop_bounds_hoist::unconditional` asks whether an
 access runs on **every** iteration, and without that answer an `arr[i]` under an
-`if` justified a precheck that abandoned a faultless program.
+`if` justified a precheck that abandoned a faultless program. `DomTree` has one
+too: `bounds_redundancy` orders two accesses by dominance.
 
 `DomFrontier` and `LoopForest` have none, and the reason is a missing *question*
 rather than a missing wire:
@@ -83,8 +110,12 @@ tested, until a reader arrives with their question.
 
 ## See also
 
+- [`../kernels.md`](../kernels.md) — the L0 kernels overview
 - [`dataflow.md`](dataflow.md) — the fixpoint engines that consume a `BuiltCfg`
+- [`domains.md`](domains.md) — the abstract domains a consumer runs on the same graph
+- [`pass-scheduler.md`](pass-scheduler.md) — the driver a pass body that builds a graph runs under
 - [`../../sema/analyses/value-range/bounds-dom.md`](../../sema/analyses/value-range/bounds-dom.md) — the region-grained dominance `DomFrontier` would coarsen
+- `crates/2-sema/axle_sema_kernel/src/graph/` — `build/` (the builder, `BuiltCfg`, `Frontier`), `cfg.rs`, `structured.rs`, `dominators.rs`, `dominance/` (`DomFrontier`, `PostDomTree`, `LoopForest`), `chain.rs`
 
 ## Limits / Uncabled
 

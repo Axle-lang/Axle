@@ -34,6 +34,9 @@ pub(super) enum EscapeCause {
     /// The `field`th field of `owner` holds the class through a `Shared` / `Weak`
     /// layer, and `owner` is reachable from a class that crosses a thread.
     SharedField { owner: TypeId, field: usize },
+    /// A value declared as `declared` crosses a thread, and the class may be
+    /// what that value really is: an implementer of the trait, or a subclass.
+    InstanceOf { declared: TypeId },
 }
 
 impl EscapeCause {
@@ -64,6 +67,10 @@ impl EscapeCause {
             EscapeCause::NativeSignature { function } => format!(
                 "`{class}` is in the signature of the extern function `{}`, which may hand it to a thread this program cannot see",
                 function_name(*function),
+            ),
+            EscapeCause::InstanceOf { declared } => format!(
+                "a value declared as `{}` crosses a thread, and it may be an instance of `{class}`",
+                program.type_def(*declared).name(),
             ),
             EscapeCause::SharedField { owner, field } => {
                 let owner_def = program.type_def(*owner);

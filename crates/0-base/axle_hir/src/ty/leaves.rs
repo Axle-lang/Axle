@@ -72,6 +72,57 @@ impl HirType {
         }
     }
 
+    /// Hand `visit` every class, struct, enum or trait this type names,
+    /// descending through every type that wraps or contains other types.
+    pub fn for_each_named_type(&self, visit: &mut impl FnMut(TypeId)) {
+        match self {
+            HirType::User(id) => visit(*id),
+            HirType::TraitObject { trait_id, args } => {
+                visit(*trait_id);
+                args.iter().for_each(|arg| arg.for_each_named_type(visit));
+            }
+            HirType::ArenaRef(inner, _)
+            | HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner)
+            | HirType::Future(inner)
+            | HirType::Range(inner)
+            | HirType::Ptr(Some(inner)) => inner.for_each_named_type(visit),
+            HirType::Array { elem, .. } | HirType::Vec { elem, .. } => {
+                elem.for_each_named_type(visit)
+            }
+            HirType::Tuple(parts) => parts
+                .elems
+                .iter()
+                .for_each(|part| part.for_each_named_type(visit)),
+            HirType::Function(sig) => {
+                sig.params
+                    .iter()
+                    .for_each(|param| param.for_each_named_type(visit));
+                sig.return_type.for_each_named_type(visit);
+            }
+            HirType::Ptr(None)
+            | HirType::TypeParam(_)
+            | HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Error => {}
+        }
+    }
+
     /// This type with every `User(id)` leaf replaced by `replacement` — a
     /// trait's `Self` (which resolves to `User(trait_id)`) made the concrete
     /// implementing type. Any other `User` is left untouched.

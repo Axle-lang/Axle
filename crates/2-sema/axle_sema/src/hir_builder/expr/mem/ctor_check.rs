@@ -326,5 +326,10 @@ pub(in crate::hir_builder) fn render_candidates(
 ///   tagged `{ i1, T }` nullable representation the parameter expects —
 ///   without it the slot would receive a raw scalar (a silent miscompile).
 fn check_arg_types(ctx: &mut LowerCtx, args: &mut [HirExpr], param_types: &[HirType]) {
-    calls::coerce_call_args(ctx, param_types, args);
+    calls::coerce_call_args(
+        ctx,
+        param_types,
+        args,
+        calls::signature::LeadingReceiver::Absent,
+    );
 }

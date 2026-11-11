@@ -44,7 +44,7 @@ fn test_an_alias_of_a_claimed_backing_is_told_it_is_second() {
     // `let b = a` — one buffer, two names. The producer that files against
     // `b` need not have recognised the alias.
     let mut l = L::new();
-    claim(&mut l, "a", Plan(1));
+    let _ = claim(&mut l, "a", Plan(1));
     let _ = l.alias("b", "a");
     assert!(matches!(claim(&mut l, "b", Plan(2)), Claim::Held(_)));
     assert_eq!(l.len(), 1);
@@ -57,8 +57,8 @@ fn test_aliasing_after_both_claimed_keeps_the_canonical_owner() {
     // The two producers each filed before the alias was known — the case a
     // skip set discovers too late. The merge drops one, and says which.
     let mut l = L::new();
-    claim(&mut l, "a", Plan(1));
-    claim(&mut l, "c", Plan(2));
+    let _ = claim(&mut l, "a", Plan(1));
+    let _ = claim(&mut l, "c", Plan(2));
     let d = l.alias("a", "c");
     assert_eq!(d.superseded, Some("a"), "the alias source loses its filing");
     assert_eq!(l.len(), 1);
@@ -74,7 +74,7 @@ fn test_aliasing_after_both_claimed_keeps_the_canonical_owner() {
 fn test_aliasing_moves_a_lone_filing_onto_the_merged_backing() {
     // Only the absorbed side had filed: the release survives, re-keyed.
     let mut l = L::new();
-    claim(&mut l, "a", Plan(1));
+    let _ = claim(&mut l, "a", Plan(1));
     l.declare("c");
     let _ = l.alias("a", "c");
     assert_eq!(l.len(), 1);
@@ -93,7 +93,7 @@ fn test_withholding_refuses_a_later_claim_and_drops_an_earlier_one() {
     assert!(before.is_empty());
 
     let mut after = L::new();
-    claim(&mut after, "a", Plan(1));
+    let _ = claim(&mut after, "a", Plan(1));
     let d = after.withhold("a", ());
     assert_eq!(d.superseded, Some("a"));
     assert!(after.is_empty());
@@ -110,7 +110,7 @@ fn test_a_withholding_reaches_every_name_of_the_backing() {
     assert!(matches!(claim(&mut l, "b", Plan(1)), Claim::Withheld(_)));
 
     let mut other = L::new();
-    claim(&mut other, "c", Plan(1));
+    let _ = claim(&mut other, "c", Plan(1));
     let _ = other.withhold("d", ());
     // `c = d` — d's storage is released elsewhere, so c's filing must go.
     let displaced = other.alias("d", "c");
@@ -139,7 +139,7 @@ fn test_a_withholding_carries_its_reason_to_every_name_of_the_backing() {
 #[test]
 fn test_withdraw_reopens_the_backing_where_withhold_closes_it() {
     let mut l = L::new();
-    claim(&mut l, "a", Plan(1));
+    let _ = claim(&mut l, "a", Plan(1));
     assert!(l.withdraw(&"a"), "there was a filing to retract");
     assert!(l.is_empty());
     assert!(
@@ -161,7 +161,7 @@ fn test_withdraw_reopens_the_backing_where_withhold_closes_it() {
 #[test]
 fn test_the_plan_survives_a_withholding_and_a_retraction() {
     let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
-    claim(&mut l, "a", Plan(7));
+    let _ = claim(&mut l, "a", Plan(7));
     let _ = l.withhold("a", Why::MovedOut);
     assert_eq!(
         l.plan(&"a"),
@@ -171,7 +171,7 @@ fn test_the_plan_survives_a_withholding_and_a_retraction() {
     assert!(!l.holds_release(&"a"), "and nothing here releases it");
 
     let mut m = L::new();
-    m.claim("b", Plan(8));
+    let _ = m.claim("b", Plan(8));
     m.withdraw(&"b");
     assert_eq!(m.plan(&"b"), Some(&Plan(8)));
 }
@@ -197,13 +197,13 @@ fn test_a_refused_claim_still_records_the_shape() {
 #[test]
 fn test_an_alias_carries_the_plan_onto_the_merged_backing() {
     let mut l = L::new();
-    claim(&mut l, "src", Plan(1));
+    let _ = claim(&mut l, "src", Plan(1));
     let _ = l.alias("dst", "src");
     assert_eq!(l.plan(&"dst"), Some(&Plan(1)));
 
     let mut m = L::new();
-    m.claim("root", Plan(1));
-    m.claim("other", Plan(2));
+    let _ = m.claim("root", Plan(1));
+    let _ = m.claim("other", Plan(2));
     let _ = m.alias("other", "root");
     assert_eq!(m.plan(&"other"), Some(&Plan(1)), "the root's plan stands");
 }
@@ -214,7 +214,7 @@ fn test_rebinding_a_place_hands_the_abandoned_storage_to_its_alias() {
     // owes nothing. Then `self.f = malloc(...)`: the container will
     // release the *new* buffer, and the old one is `old`'s to free.
     let mut l = L::new();
-    claim(&mut l, "self.f", Plan(9));
+    let _ = claim(&mut l, "self.f", Plan(9));
     let _ = l.alias("old", "self.f");
     assert!(matches!(claim(&mut l, "old", Plan(1)), Claim::Held(_)));
 
@@ -237,7 +237,7 @@ fn test_rebinding_a_place_hands_the_abandoned_storage_to_its_alias() {
 #[test]
 fn test_a_second_alias_of_an_abandoned_field_gets_no_release() {
     let mut l = L::new();
-    claim(&mut l, "self.f", Plan(9));
+    let _ = claim(&mut l, "self.f", Plan(9));
     let _ = l.alias("a", "self.f");
     let _ = l.alias("b", "self.f");
     l.withdraw(&"self.f");
@@ -253,7 +253,7 @@ fn test_a_second_alias_of_an_abandoned_field_gets_no_release() {
 fn test_claims_iterate_in_declaration_order() {
     let mut l = L::new();
     for (n, p) in [("a", 1u8), ("b", 2), ("c", 3)] {
-        claim(&mut l, n, Plan(p));
+        let _ = claim(&mut l, n, Plan(p));
     }
     let seen: Vec<_> = l.claims().map(|(k, p)| (*k, p.0)).collect();
     assert_eq!(seen, vec![("a", 1), ("b", 2), ("c", 3)]);
@@ -306,7 +306,7 @@ fn prop_one_backing_never_carries_two_releases_under_any_operation_order() {
         for (i, op) in order.iter().enumerate() {
             match *op {
                 Op::Claim(k) => {
-                    l.claim(k, Plan(i as u8));
+                    let _ = l.claim(k, Plan(i as u8));
                 }
                 Op::Withhold(k) => {
                     superseded_here |= l.withhold(k, ()).superseded.is_some();
@@ -459,7 +459,7 @@ fn test_repoint_of_the_last_name_withdraws_and_reports_abandonment() {
 #[test]
 fn test_repoint_leaves_the_joined_backing_untouched() {
     let mut l = L::new();
-    claim(&mut l, "a", Plan(1));
+    let _ = claim(&mut l, "a", Plan(1));
     l.originate("c", Origin::Acquired);
     let _ = l.withhold("c", ());
     let r = l.repoint("a", "c");
@@ -471,9 +471,9 @@ fn test_repoint_leaves_the_joined_backing_untouched() {
 #[test]
 fn test_repoint_by_a_name_that_did_not_hold_the_release_moves_nothing() {
     let mut l = L::new();
-    claim(&mut l, "a", Plan(1));
+    let _ = claim(&mut l, "a", Plan(1));
     let _ = l.alias("b", "a");
-    claim(&mut l, "c", Plan(2));
+    let _ = claim(&mut l, "c", Plan(2));
     let r = l.repoint("b", "c");
     assert_eq!(r.successor, None, "`a` held it and still does");
     assert_eq!(l.holder(&"a"), Some(&"a"));
@@ -518,7 +518,7 @@ fn prop_a_reassignment_never_leaves_a_backing_with_two_releases() {
         for (i, op) in order.iter().enumerate() {
             match *op {
                 Op::Claim(k) => {
-                    l.claim(k, Plan(i as u8));
+                    let _ = l.claim(k, Plan(i as u8));
                 }
                 Op::Alias(k, of) => {
                     let _ = l.alias(k, of);
@@ -829,7 +829,7 @@ fn prop_a_reassignment_against_a_by_hand_release_never_files_twice() {
         for (i, op) in order.iter().enumerate() {
             match *op {
                 Op::Claim(k) => {
-                    l.claim(k, Plan(i as u8));
+                    let _ = l.claim(k, Plan(i as u8));
                 }
                 Op::Alias(k, of) => {
                     let _ = l.alias(k, of);

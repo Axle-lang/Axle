@@ -248,16 +248,19 @@ escape, and the block then emits its body alone.
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| `a === b` with `i32` and `i64` | operands are not one type | E0772 |
-| `s === p` on structs | aggregate has no equality | E0761 |
-| `1 << 32` | literal shift count outside the width | E0001 (`shift_count_too_wide`) |
-| `a[i] &&= b` | target has a call or index | E0001 (`logical_compound_target_impure`) |
-| `obj.field` on a `T \| null` that is not narrowed | use `?.`, or narrow first | E0001 (`field_on_nullable_receiver`) |
-| `for (x of obj)` | not a range, an array, or a type with an iteration protocol | E0517 |
-| `for (f of 0.0..2.0)` | range element is not an integer | E0518 |
-| `synchronized (n)` on an `i32` | operand has no address | E0770 |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| `a === b` with `i32` and `i64` | operands are not one type | E0772 | `compile_fail/operators/strict_equals_across_widths_is_e0772.axle` |
+| `s === p` on structs | aggregate has no equality | E0761 | none located |
+| `1 << 32` | literal shift count outside the width | E0001 (`shift_count_too_wide`) | `compile_fail/shift_count_overflow.axle` |
+| `a[i] &&= b` | target has a call or index | E0001 (`logical_compound_target_impure`) | none located |
+| `obj.field` on a `T \| null` that is not narrowed | use `?.`, or narrow first | E0001 (`field_on_nullable_receiver`) | `compile_fail/field_on_nullable_unproven.axle` |
+| `for (x of obj)` | not a range, an array, or a type with an iteration protocol | E0517 | `compile_fail/loops/for_of_non_iterable.axle`, `compile_fail/loops/for_of_trait_typed_iterator.axle` |
+| `for (f of 0.0..2.0)` | range element is not an integer | E0518 | `compile_fail/loops/s08_for_of_float_range.axle` |
+| `synchronized (n)` on an `i32` | operand has no address | E0770 | `compile_fail/concurrency/synchronized_on_a_non_reference_is_e0770.axle` |
+| `drop x;` followed by a read of `x` | the released place is dead | E0506 | `compile_fail/memory/field_read_after_drop.axle`, `compile_fail/memory/slot_read_after_drop.axle` |
+| `drop p.f;` where `p` is a borrowed parameter | the caller still owns the buffer | E0514 | `compile_fail/memory/drop_of_a_field_of_a_borrowed_parameter.axle` |
+| `drop` of a static `T[N]` array | cannot be released by hand | E0001 | `compile_fail/memory/drop_of_a_static_array.axle` |
 
 ## See also
 
@@ -273,7 +276,7 @@ escape, and the block then emits its body alone.
 |---|---|---|
 | `obj?.[i]`, the safe-navigation index form | Not implemented. Chain through a non-null binding instead. | The postfix index path in `axle_parser` and its lowering in sema. |
 | `for … of` over a string | Rejected with E0517: a `string` declares neither protocol. | `nextSlot` / `elementAt` on a string surface, once a character read exists. |
-| `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Rejected with E0517. | A trait value that carries its type arguments, beside `stmt/loops/for_of_protocol.rs`. The contract cannot name the element type. |
+| `for … of` over a trait-typed iterator (`it : Iterator<i32>`) | Rejected with E0517. | A trait value that carries its type arguments, beside `crates/2-sema/axle_sema/src/hir_builder/stmt/loops/for_of_protocol.rs`. The contract cannot name the element type. |
 | `@vectorize` on a protocol `for … of` | Rejected with E0292. | The loop is a `while` over method calls. |
 | `for … of` over a map's entries | A `HashMap` iterates its keys; the value is `get(key)`. | A tuple-returning `elementAt` on the map. |
 

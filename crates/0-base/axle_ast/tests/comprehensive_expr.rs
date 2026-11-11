@@ -13,7 +13,6 @@ fn test_expr_int_literal() {
         NodeId::new(0),
     );
     assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
-    assert_eq!(expr.resolved_type, None);
 }
 
 #[test]
@@ -577,27 +576,6 @@ fn test_expr_match() {
         NodeId::new(0),
     );
     assert!(matches!(expr.kind, ExpressionKind::Match { .. }));
-}
-
-#[test]
-fn test_expr_resolved_type_none() {
-    let expr = Expression::new(
-        ExpressionKind::IntLiteral(42),
-        Span::new(0, 2),
-        NodeId::new(0),
-    );
-    assert!(expr.resolved_type.is_none());
-}
-
-#[test]
-fn test_expr_resolved_type_set() {
-    let mut expr = Expression::new(
-        ExpressionKind::IntLiteral(42),
-        Span::new(0, 2),
-        NodeId::new(0),
-    );
-    expr.resolved_type = Some(AxleType::I32);
-    assert_eq!(expr.resolved_type, Some(AxleType::I32));
 }
 
 // ============================================================================

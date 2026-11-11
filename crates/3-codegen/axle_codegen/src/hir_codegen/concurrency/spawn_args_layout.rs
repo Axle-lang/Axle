@@ -1,9 +1,8 @@
 //! Shared LLVM struct layout used by both sides of a `spawn` site.
 //!
-//! Both [`super::spawn::pack_args`] (materialising the heap args
-//! struct at the spawn site) and [`super::thunk::unpack_args`]
-//! (GEP-ing each field back out inside the thunk) must agree on the
-//! struct layout. Threading both through a single [`SpawnArgsLayout`]
+//! Both halves of [`super::args_block::ArgsBlock`] — `packed`, materialising
+//! the heap args struct at the spawn site, and `unpack`, GEP-ing each field
+//! back out on the other side — must agree on the struct layout. Threading both through a single [`SpawnArgsLayout`]
 //! makes that invariant structural: pack + unpack read fields off the
 //! same struct value rather than each rebuilding it from a shared
 //! `arg_llvm_tys` slice that no type captured.
@@ -12,7 +11,7 @@ use axle_codegen_kernel::types::{Packing, Repr, StructRepr, Types};
 
 /// Layout of the heap struct used to ferry args from a spawn site to
 /// its thunk. Produced once per spawn site and threaded through both
-/// `pack_args` (caller side) and `unpack_args` (thunk side).
+/// `ArgsBlock::packed` (caller side) and `ArgsBlock::unpack` (thunk side).
 pub(super) struct SpawnArgsLayout<'ctx> {
     /// LLVM struct type whose fields mirror `field_tys` 1:1, packed
     /// flag `false` (default alignment).

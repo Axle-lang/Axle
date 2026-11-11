@@ -53,6 +53,11 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     }
     let addr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
+    // A value that never came back (a call that ends the process) leaves nothing
+    // to store, and the block admits no further instruction.
+    if cg.current_block_is_terminated() {
+        return Ok(v);
+    }
     // A `Unit` in a differently-typed slot is a **diverging** arm: every path
     // left, but both `catch` arms need one shape. It cannot run, so give it the
     // slot's own zero, not the placeholder `i8` — compared against the
@@ -62,8 +67,6 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     } else {
         v
     };
-    // Sema accepts a narrower value for a wider slot; `store` needs an exact width.
-    let v = coerce_numeric(cg, v, &value.ty, target_ty)?;
     // Byte-wide `bool[]` stores let LLVM vectorise / memset / memcpy them.
     let stored = if array_storage::is_array_element_target(target) {
         array_storage::widen_to_storage(cg, v, target_ty)?
@@ -237,8 +240,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     let lhs = coerce_numeric(cg, lhs, result_ty, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, rhs_ty, result_ty)?;
     if result_ty.is_float() {
-        // The stand-alone float path keeps the divisor-zero guard and FpMode
-        // stamping on `x /= y`.
+        // The stand-alone float path keeps the FpMode stamping on `x /= y`.
         let l = downcast::expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
         let r = downcast::expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
         let out = ops::arith_float(cg, ops::ArithOperands { op, lhs: l, rhs: r })?;

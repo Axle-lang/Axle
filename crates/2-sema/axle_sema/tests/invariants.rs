@@ -1625,7 +1625,11 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
                     self.withholding += 1;
                 }
                 let own = locals_read_by(replay.stmts);
-                let withheld = locals_read_by(replay.withheld);
+                let withheld: HashSet<LocalId> = replay
+                    .withheld
+                    .iter()
+                    .flat_map(|level| locals_read_by(&level.stmts))
+                    .collect();
                 if !own.is_disjoint(&withheld) {
                     self.overlapping += 1;
                 }

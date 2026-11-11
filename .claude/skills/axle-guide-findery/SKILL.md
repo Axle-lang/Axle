@@ -97,6 +97,16 @@ Practical rules for a big batch:
 - Proving absence. "No result" means no *near* chunk; an exact `Grep` over the tree is the proof that a name is gone.
 - Anything the compiler itself can answer: *why a pass refused* is the introspection surface (`axle-guide-mcp`), not a search.
 
+- The `.axle` sources. The index holds Rust, Markdown and TOML: a sample, a stdlib `.axle` module or a demo program is found by its path (`Glob`) and its text (`Grep`). A search that returns no sample says nothing about whether the sample exists.
+
+## Briefing a subagent to search
+
+An agent that is not told to use the index greps, and reads far more than it needs. Put the
+protocol in the brief: the project ids, a minimum number of varied queries per file or page
+(the axes above), sent in parallel batches, and a query log in the report naming the ones that
+paid. Say what the index cannot answer (the `.axle` sources, absence) so a miss is not reported
+as a fact.
+
 ## Recipes for this repository
 
 - **Which doc page owns this?** `project: docs`, `task: docs`, the concept as a sentence; then read the page's own `## See also`.

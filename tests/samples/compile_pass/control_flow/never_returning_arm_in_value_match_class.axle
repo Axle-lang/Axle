@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 7
+// The same shape with a class result: the dead arm must not store a placeholder
+// into a pointer-typed result slot, and the live arm's object survives the merge.
+use std::ffi::runtime::panicMsg;
+
+class Box {
+    pub value : i32;
+    constructor(value : i32) { self.value = value; }
+}
+
+fn pick() : i32 {
+    return 2;
+}
+
+fn main() : i32 {
+    let n : i32 = pick();
+    let b : Box = match n {
+        0 => panicMsg("zero"),
+        _ => new Box(7),
+    };
+    return b.value;
+}

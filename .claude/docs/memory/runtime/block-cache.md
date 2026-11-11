@@ -144,10 +144,9 @@ between per-thread caches, bounded by the per-class cap.
 
 ### Strings — the allocation this language actually makes
 
-The allocation volume of Axle is not objects, it is string buffers. They
-dominate every bench that touches text, they are small and of a uniform size —
-one block per element, taken and released — and most benches that allocate at
-all allocate almost nothing else. The per-bench figures live in
+String buffers are the allocation that the language makes most often: they are
+small, of a uniform size, and taken and released one per element. The per-benchmark
+allocation figures live in
 [`../../../../tests/bench/alloc-baseline.md`](../../../../tests/bench/alloc-baseline.md).
 
 The invariant holds here because the layout has exactly **one** allocation site

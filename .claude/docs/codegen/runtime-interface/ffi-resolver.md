@@ -6,6 +6,19 @@
 
 **How.** `AbiResolver::new(&cg.stdlib_meta).resolve_internal(role)` reads one entry of that metadata. Ordinary runtime symbols take the other door, `runtime_symbol(key)`.
 
+```
+ stdlib build                              codegen
+ ────────────                              ───────
+ [internal] entries ──► stdlib_meta.bin
+                            │ internal_functions[role]
+                            ▼
+ InternalRole::StringConcat ──► AbiResolver::resolve_internal ──► "__axle_stdlib_text___string_concat"
+                                                                      │
+                                                  expr/strings.rs lower_pair ──► call (ptr, ptr) -> ptr
+
+ fn_name key ──► abi::runtime_fn row ──► runtime_symbol(key) ──► declare_runtime / RuntimeCall
+```
+
 `crates/3-codegen/axle_codegen/src/abi_resolver.rs::AbiResolver` — resolves
 **internal roles** (`StringConcat`, `ArrayIndexGet`, …) to concrete FFI
 symbols via `StdlibMetadata`.

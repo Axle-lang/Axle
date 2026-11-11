@@ -70,4 +70,4 @@ reader, which refuses ⊥ and crossed ranges (see [div-guard.md](div-guard.md)).
 |---|---|---|
 | Relations between two variables, or to a runtime array length | Not expressible: an interval holds constants only | The difference-bound domain in [`../relational.md`](../relational.md) |
 | Bit-level facts (known bits, alignment) | Not modelled: `and_mask` bounds the result only for a non-negative constant mask, and a negative mask gives ⊤ | No known-bits lattice exists; a new kernel domain would be needed |
-| Float divisors | No float interval: `float_divisor` proves non-zero with its own flow walk | `hir_analyses/arithmetic/float_divisor/` |
+| Float values | No float interval: a float division carries no guard (IEEE-754), so nothing asks for one | A float lattice in `axle_sema_kernel`, should a float fact ever be worth proving |

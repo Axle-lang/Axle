@@ -2,6 +2,7 @@
 //! to confirm sema actively rejects the given shape.
 
 use super::analyze_code;
+use crate::error::ErrorCode;
 
 // ============ INTENTIONAL ERROR TESTS (should fail at sema) ============
 
@@ -299,7 +300,6 @@ fn test_error_cannot_call_non_function() {
 /// binds first and collides here, which is the case under test.
 #[test]
 fn test_use_alias_clashes_with_global() {
-    use crate::error::ErrorCode;
     let result = analyze_code(
         "let foo : i32 = 0;
          use somewhere::foo;
@@ -322,7 +322,6 @@ fn test_use_alias_clashes_with_global() {
 /// program and biasing name resolution to the last declaration.
 #[test]
 fn test_duplicate_global_emits_e0003() {
-    use crate::error::ErrorCode;
     let result = analyze_code("let foo : i32 = 0;\nlet foo : i32 = 1;\n");
     let errs = result.expect_err("a redeclared global must surface E0003");
     assert!(
@@ -338,7 +337,6 @@ fn test_duplicate_global_emits_e0003() {
 /// ignoring the other.
 #[test]
 fn test_global_vs_function_name_clash_emits_e0003() {
-    use crate::error::ErrorCode;
     let result = analyze_code("let foo : i32 = 0;\nfn foo() : void {}\n");
     let errs = result.expect_err("a global clashing with a function must surface E0003");
     assert!(
@@ -355,7 +353,6 @@ fn test_global_vs_function_name_clash_emits_e0003() {
 /// canonical source.
 #[test]
 fn test_unknown_type_in_signature_emits_once() {
-    use crate::error::ErrorCode;
     let result = analyze_code("fn f(x : Inconnu) : Inconnu { return x; }");
     let errs = result.expect_err("two unknown types in signature must produce errors");
     let e0014_count = errs.iter().filter(|e| e.code == ErrorCode::E0014).count();
@@ -372,7 +369,6 @@ fn test_unknown_type_in_signature_emits_once() {
 /// stale copy → cross-thread abort).
 #[test]
 fn test_new_shared_handle_class_rejected_e0031() {
-    use crate::error::ErrorCode;
     let result = analyze_code(
         "use std::concurrent::AtomicI32; \
          fn main() : void { let mut a = share new AtomicI32(0); }",
@@ -383,4 +379,20 @@ fn test_new_shared_handle_class_rejected_e0031() {
         "expected E0031, got {:#?}",
         errs,
     );
+}
+
+/// `y /= 0` and `y %= 0` over an integer are refused with E0019 as `y / 0`
+/// is, while the same compound over a float follows IEEE-754 and compiles.
+#[test]
+fn test_compound_division_by_literal_zero_over_integer_rejected_e0019() {
+    for op in ["/=", "%="] {
+        let source = format!("fn main() : void {{ let mut y : i32 = 8; y {op} 0; }}");
+        let errs = analyze_code(&source).expect_err("an integer `y op= 0` must be rejected");
+        assert!(
+            errs.iter().any(|e| e.code == ErrorCode::E0019),
+            "`y {op} 0`: expected E0019, got {errs:#?}",
+        );
+    }
+    analyze_code("fn main() : void { let mut y : f64 = 8.0; y /= 0.0; y /= 0; }")
+        .expect("a float compound division by zero is IEEE-754, not an error");
 }

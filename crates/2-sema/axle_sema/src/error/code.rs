@@ -47,7 +47,7 @@ pub enum ErrorCode {
     E0016, // Field not found on type
     E0017, // Undefined namespace
     E0018, // Callee expression is not callable
-    E0019, // Division by zero (literal RHS)
+    E0019, // Integer division by zero (literal RHS)
     E0021, // Unreachable code after a terminator
     E0022, // retired: instantiate abstract class
     E0026, // Class implements a trait but is missing one of its methods
@@ -399,6 +399,10 @@ pub enum ErrorCode {
     /// as a function value: a call through a value passes every argument by value.
     /// Raised by `hir_checks::unsupported_features`.
     E0792,
+    /// A `mut` struct parameter of a function that has no caller storage to write: a
+    /// constructor, an `async fn`, an `extern "C"` function, a lambda, or the target of a `spawn`.
+    /// The body would write a copy. Raised by `hir_checks::ownership::mut_struct`.
+    E0793,
 }
 
 #[cfg(test)]

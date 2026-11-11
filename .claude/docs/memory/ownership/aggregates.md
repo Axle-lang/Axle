@@ -58,7 +58,7 @@ and a trait call agree.
 
 | Declaration | Meaning | Passage | State |
 |---|---|---|---|
-| `p : S` | read only by contract, does not outlive the call | by value, as an aggregate | a write compiles and lands in a private copy |
+| `p : S` | read only by contract, does not outlive the call | by value, as an aggregate | a write, a `mut self` call or a lend to a `mut` parameter is refused (E0283) |
 | `mut p : S` (struct) | writes through to the caller, `p = S { … }` included | a pointer to the caller's storage | implemented |
 | `mut p : S` (enum, scalar) | nothing: the value is a word, copied | by value | `mut` is accepted and changes nothing |
 | `own p : S` | the caller loses it | by value | by value |
@@ -100,8 +100,10 @@ temporary the `&` of a non-place already gets.
 Always by value, whatever the declaration: an `extern "C"` function (the C convention classifies a record into
 registers) and a C export, an `async fn` (the coroutine frame owns its arguments), the function a `spawn` launches (the
 task owns the copy it runs from, and the launching frame may be gone), a constructor and a destructor (their callers are
-the allocation sites), the code of a lambda, and an `own` parameter. A function with a by-address parameter cannot be
-named as a function value: an indirect call knows a signature of types and would hand it a copy (**E0792**).
+the allocation sites), the code of a lambda, and an `own` parameter. A `mut` struct parameter on one of them would
+write a copy, so it is refused where it is declared, and at the launch for a `spawn` target (**E0793**). A function
+with a by-address parameter cannot be named as a function value: an indirect call knows a signature of types and
+would hand it a copy (**E0792**).
 
 ## What a by-address argument must reach
 
@@ -120,15 +122,18 @@ argument passed to a `ByAddress` parameter is an address taken and a write:
 | tail-call and caller-local caches | the pointer-typed argument is not a by-value scalar, so the call is neither `tail` nor assumed to preserve caller locals |
 | self-recursive tail rewrite | a by-address parameter is not shadowable: the shadow would hold a copy |
 | `E0281` | a `mut` parameter lent on to another by-address parameter counts as mutated |
-| `E0283` | the rule that refuses a write through a read-only `self` extends to every ordinary parameter; not part of this mechanism |
 
 ## Sharing
 
-`share a` on a struct moves it into a shared block: the refcount header followed by the struct's bytes, with no copy.
-`s.x` reads and writes through the handle, the last release runs the struct's synthesised destructor over the
-payload's address (the `StackDtor` shape a struct local already gets) and then frees the block. As for a class, the
-payload is not synchronised; `synchronized` is what protects it. Open: `unshare` returns `S | null`, and a struct that
-owns a resource cannot be nullable (the tagged form carries no teardown), so its return shape is undecided.
+The decided shape, not yet built (see the limits table): `share a` on a struct would move it into a shared block, the
+refcount header followed by the struct's bytes, with no copy. `s.x` would read and write through the handle, and the
+last release would run the struct's synthesised destructor over the payload's address (the `StackDtor` shape a struct
+local already gets) and then free the block. As for a class, the payload would not be synchronised; `synchronized`
+is what protects it. Open: `unshare` returns `S | null`, and a struct that owns a resource cannot be nullable (the
+tagged form carries no teardown), so its return shape is undecided.
+
+The sharing the compiler does build today is the class case, described in
+[`transitions.md`](transitions.md): `share` consumes an owned class object into a `Shared<T>` block.
 
 ## Limits / Uncabled
 

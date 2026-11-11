@@ -1,8 +1,12 @@
 # `LowerCtx` — sema state design
 
+**What this page covers.** The state `LowerCtx` carries during the AST → HIR
+walk, partitioned by the window in which each cluster is written, and the
+doors that keep each cluster's rules beside it.
+
 `LowerCtx` (in `hir_builder/ctx/lower_ctx.rs`) carries the shared
 state during the AST → HIR walk. The type is `pub(crate)`, and its fields are
-declared `pub`; because the type does not leave the crate, neither do they. Sema's external surface is
+declared `pub` (or `pub(super)`); because the type does not leave the crate, neither do they. Sema's external surface is
 `analyze_with_opts` / `AnalyzeOptions`, never the lowering context.
 
 The state is partitioned by **who writes it and when**, so a reader can tell a
@@ -18,7 +22,7 @@ beside the state.
 | per function | `fn_ctx: FunctionCtx` | `ctx/function_ctx.rs` | one function, reset by `begin_function` |
 | monomorphisation | `generics: GenericsCtx` | `ctx/generics.rs` | `stdlib_class::instantiate` only |
 | class-synthesis re-entry | `synthesis_guards: SynthesisGuards` | `ctx/synthesis_guards.rs` | while a `synthesize` call is on the stack |
-| per crate | `crate_ctx: CrateCtx` | `ctx/crate_ctx.rs` | once per crate, by `enter_crate` |
+| per crate | `crate_ctx: CrateCtx` | `ctx/crate_ctx.rs` | once per crate: `enter_crate` installs the crate and its aliases, `record_exports` fills the export table |
 | per declaration | `current_module: ModuleKey` | `ctx/lower_ctx.rs` | once per top-level declaration, by the walk |
 
 The doors onto each cluster live with it: `ctx/scope_doors.rs` (the balanced
@@ -76,9 +80,12 @@ and no export entries — inert, which every reader already handles.
 | `dep_aliases: HashMap<String, CrateId>` | the crate's `use <alias>::…` → `CrateId` map, consulted when a path root is neither a local name nor a stdlib module alias |
 | `exports: ExportTable` | the whole-workspace `pub`-item index, filled crate-by-crate by `record_exports` and read by cross-crate resolution |
 
-`enter_crate` is the single door that installs `dep_aliases` and `exports`
-together, so an alias can never name a crate the export table does not hold;
-`resolve_crate_item` and `crate_class_statics` are the readers. The module
+`enter_crate` is the door that installs `current_crate` and `dep_aliases` and
+clears `current_module`; `record_exports` fills `exports` beside it. The two
+halves are installed by the two steps of one loop iteration, so an alias the
+export table does not back resolves every `dep::item` through it to `Missing`
+(`ctx/crate_ctx.rs`, module `//!`). `resolve_crate_item` and
+`crate_class_statics` are the readers. The module
 whose declarations are being lowered is **per-declaration** state and stays on
 `LowerCtx` as `current_module`, because a trait's default body and a `when`
 method are grafted onto a class in another file: the module moves per
@@ -95,6 +102,8 @@ downstream has to ask whether generics were used.
 | `free_fns: HashMap<(FunctionId, InstantiationKey), FunctionId>` | generic free-function monomorphisation cache |
 | `param_bounds` / `trait_impl_targets` | resolved bounds per generic-class param (E0601) / exact types a trait's impl blocks equip |
 | `depth: u32` | recursion guard for `try_instantiate` |
+| `template_in_progress: Option<TypeId>` | the class whose body is being lowered, so a generic application written there becomes an abstract instance it owns; written only by `with_template_in_progress` |
+| `abstract_uses: HashMap<TypeId, Vec<TypeId>>` | per template, the abstract instances its members name, in first-named order; written by `note_abstract_use` |
 
 `InstantiationKey` is a newtype over the argument list's derived `Debug`
 rendering, minted only by `InstantiationKey::of`. `HirType` is `PartialEq` but
@@ -202,6 +211,19 @@ does not call them by hand: `LowerFnCtx` (`hir_builder/ctx/snapshot.rs`) is a
 is dropped, so an early return from the nested body still restores the parent.
 `hir_builder/stmt/nested.rs` constructs it around each nested function.
 
+```text
+  stmt::nested::lower_function
+          │
+          ▼
+  LowerFnCtx::new ── save_function_state: fn_ctx moved out as the snapshot,
+          │          fn_ctx reset to FunctionCtx::fresh()
+          ▼
+  function::convert (the nested body, on the blank slate)
+          │
+          ▼
+  drop(LowerFnCtx) ── restore_function_state: the snapshot is put back
+```
+
 Any new per-fn field added to `FunctionCtx` is captured by the swap
 without touching the snapshot site — the bug class is closed
 structurally.
@@ -216,7 +238,9 @@ constructors on `LowerCtx`:
   lowering that failed — never a `TypeId::new(0)` sentinel).
 - `make_call(span, ty, target, args, callee_span)` — the shortcut over
   `NodeBuilder::build_call`; the per-site `CallEffect` is stamped later
-  by `hir_analyses::call_effects`.
+  by `hir_analyses::call_effects`, except `CallReturn`, which `make_call`
+  writes from the callee's catalogue row because the flow facts that read
+  it run while the body is still being lowered.
 - `push_local(id, name, ty, span)` — push `HirLocal::new(id, name, ty,
   span)` onto `fn_ctx.current_locals`; the analysis-phase fields keep
   their defaults until their passes stamp them. Sites needing a

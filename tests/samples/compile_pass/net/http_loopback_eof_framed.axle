@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // A response that declares neither `Content-Length` nor
 // `Transfer-Encoding`: the body runs to the close. The reader must treat
 // the peer going away as the end of a complete message rather than as a

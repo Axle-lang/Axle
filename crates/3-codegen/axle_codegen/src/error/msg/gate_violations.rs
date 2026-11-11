@@ -72,3 +72,7 @@ pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =
 pub const SPAWN_FN_ID_OUT_OF_RANGE: &str =
     "internal: spawn target FunctionId out of range — the function table is \
      frozen by sema before codegen, so a missing entry is an upstream invariant break";
+pub const NULLABLE_VALUE_NOT_IN_SLOT_SHAPE: &str =
+    "internal: a value reached a `T | null` slot without the `{ present, value }`      pair its type promises — sema lowers every value against the slot it meets";
+pub const NULLABLE_PAYLOAD_ALREADY_A_PAIR: &str =
+    "internal: a value typed as a non-null payload reached a `T | null` slot      already wrapped — its HIR type and its lowered shape disagree";

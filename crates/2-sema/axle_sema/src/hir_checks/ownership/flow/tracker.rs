@@ -19,15 +19,18 @@
 //!   of them, so its entry state is their join.
 //! - `errors` — append-only diagnostic sink.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirParameter, HirProgram, HirStmt};
+use axle_hir::{naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::binders::ScrutineeOwnedBinders;
+use super::element_views::plain_binding;
+use super::element_views::ElementViews;
+use super::explicit_drops::ExplicitDrops;
 use super::field_aliases::FieldAliases;
-use super::state::{BindingKey, State};
+use super::state::{BindingKey, BindingState, State};
 use crate::error::SemanticError;
 
 pub(super) struct Tracker<'a> {
@@ -67,6 +70,15 @@ pub(super) struct Tracker<'a> {
     /// The locals that are another name for a field's storage: a release
     /// through either spelling is a release of the other.
     pub(super) field_aliases: FieldAliases,
+    /// Where each binding the function drops by hand is first dropped, which
+    /// is the span a partial drop is reported at.
+    pub(super) explicit_drops: ExplicitDrops,
+    /// The loop variables that view an element a container owns: a call that
+    /// may write the container releases them.
+    pub(super) element_views: ElementViews,
+    /// Bindings already reported as partially dropped, so one binding is one
+    /// diagnostic however many exits it reaches.
+    pub(super) reported_partial_drops: HashSet<BindingKey>,
 }
 
 impl<'a> Tracker<'a> {
@@ -142,6 +154,7 @@ impl<'a> Tracker<'a> {
     /// again. A `throw` is not such an exit: a `catch` around it keeps the
     /// outer bindings alive, and a field refilled after it is not a fault.
     pub(super) fn leave_function(&mut self, state: &mut State) {
+        self.report_partial_drops(state, |_| true);
         self.emit_charged(state.charged_fields().collect());
         state.forget_charged_fields();
     }
@@ -153,6 +166,10 @@ impl<'a> Tracker<'a> {
     /// Reporting only at [`Self::leave_function`] would miss these: the forget
     /// erases the charge before the exit is reached.
     pub(super) fn leave_scope(&mut self, state: &mut State, locals: &[u32]) {
+        self.report_partial_drops(
+            state,
+            |key| matches!(key, BindingKey::Local(id) if locals.contains(&id)),
+        );
         self.emit_charged(
             state
                 .charged_fields()
@@ -160,6 +177,50 @@ impl<'a> Tracker<'a> {
                 .collect(),
         );
         state.forget_local_keys(locals);
+    }
+
+    /// A call that may write a container releases the elements its loop
+    /// variables view: from here on each such variable is dead, as one handed
+    /// to an `own` parameter is.
+    pub(super) fn release_element_views(&self, call: &HirCallExpr, at: Span, state: &mut State) {
+        let Some(container) = call.args.first().and_then(plain_binding) else {
+            return;
+        };
+        let callee = self.program.callee_receiver(&call.target);
+        if !callee.is_some_and(|callee| CalleeReceiver::may_write(&callee)) {
+            return;
+        }
+        for &view in self.element_views.views_of(container) {
+            let key = BindingKey::Local(view);
+            if matches!(
+                state.get(key),
+                Some(BindingState::LiveOwned | BindingState::LiveBorrow)
+            ) {
+                state.set(key, BindingState::Consumed { at });
+            }
+        }
+    }
+
+    /// A binding dropped on some paths only, leaving through an exit: the path
+    /// that did not drop it is released by nobody. Reported at the first `drop`,
+    /// once per binding.
+    fn report_partial_drops(&mut self, state: &State, in_scope: impl Fn(BindingKey) -> bool) {
+        let mut keys: Vec<BindingKey> = state
+            .whole_bindings()
+            .filter(|(key, _)| in_scope(*key))
+            .filter(|(_, bound)| matches!(bound, BindingState::MaybeDropped { .. }))
+            .map(|(key, _)| key)
+            .collect();
+        keys.sort();
+        for key in keys {
+            let Some(at) = self.explicit_drops.span_of(key) else {
+                continue;
+            };
+            if self.reported_partial_drops.insert(key) {
+                let name = self.name_of(key);
+                self.errors.push(SemanticError::conditional_drop(&name, at));
+            }
+        }
     }
 
     fn emit_charged(&mut self, mut places: Vec<(BindingKey, Span)>) {

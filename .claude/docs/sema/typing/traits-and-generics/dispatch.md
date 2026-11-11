@@ -20,7 +20,9 @@ entirely by sema (`hir_builder/expr/ctrl/match_type.rs`):
   stands in for its value with the type of the first arm that has a real
   body — an `unsupported` arm's body is an `Error` placeholder, and reading
   a placeholder as the node's type would absorb every check the template
-  body runs on the value. The arms are not reconciled against each other here — the instantiation's fold checks the arm it selects — and a switch whose every arm is `unsupported` stands in as `Unit` until an instantiation selects one and reports E0602. At instantiation
+  body runs on the value. The arms are not reconciled against each other here: the instantiation's fold
+  checks the arm it selects. A switch whose every arm is `unsupported` stands in
+  as `Unit` until an instantiation selects one and reports E0602. At instantiation
   `match_type_fold::fold` (driven by `BodySubstituter`) substitutes the
   scrutinee and splices in the chosen arm's body. A selected `unsupported`
   arm or a non-exhaustive switch at the instantiation is recorded as a
@@ -145,10 +147,11 @@ trait is the shared one, and boxing rather than re-typing is what fits a
 value type into it. Per element it runs the same
 `try_box_coercion` the argument / var-init boundaries use: a class flows in
 as its object pointer, a struct / enum / primitive is boxed into a tagged
-class-box, and a **non-implementer** is rejected with the element-type
-diagnostic (E0001, worded against the trait). The declared element type
-reaches the literal through `stmt::var_decl` (`let items : dyn Draw[] =
-[…]`), which threads `declared_array_elem` into `array_init_with_target`
+class-box, and a **non-implementer** is rejected with the heterogeneous-element
+diagnostic (`array_heterogeneous`), worded against the trait. The declared element type
+reaches the literal from a `let` (`let items : dyn Draw[] =
+[…]`), which `expr::coerce::into_slot::lower_by_shape` answers by threading
+`declared_array_elem` into `array_init_with_target`
 exactly as it already does for `ArrayRepeat`.
 
 Iterating and calling a method per element — `items[i].m(…)` — needs **no
@@ -198,7 +201,27 @@ Rejected at parse time:
 - an unknown derivable trait (the message lists the registry);
 - a non-identifier argument (`@derive("Eq")`);
 - derivation on a generic class (`ERR_DERIVE_ON_GENERIC_CLASS`): the
-  synthesised members would need the class's own type arguments.
+  synthesised members would need the class's own type arguments;
+- derivation on an `exception` (`ERR_DERIVE_ON_EXCEPTION`): an exception
+  implements no trait, so the synthesised supertype would be refused (E0609).
+
+## How a trait call is dispatched
+
+```
+  call site   m.hit()        (m : Mob, a trait-typed receiver)
+        │  trait_method_call: resolve `hit` in Mob's contract (E0030 if absent)
+        ▼
+  HirCallTarget::TraitMethod { trait: Mob, method_index }
+        │  hir_passes::dispatch::bound_dispatch, after instantiation
+        ├── value receiver with an impl-block arm ──▶ Function(arm body), direct call
+        ├── class whose instances all run one body ─▶ Function(sole body), direct call
+        └── anything else ─────────────────────────▶ kept: codegen reads __type_id,
+                                                     indexes trait_dispatch_rows
+```
+
+The direct call is what the ownership walks can see through; the kept
+`TraitMethod` is the one that needs the RTTI tag. `x is Trait` reads the same
+implementer set (`trait_impl_closure`).
 
 ## See also
 

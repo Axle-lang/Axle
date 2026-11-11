@@ -1,4 +1,9 @@
+use std::mem;
+
 use super::*;
+
+/// The most an `Expression` may weigh, in bytes.
+const EXPRESSION_NODE_BYTES_MAX: usize = 144;
 
 #[test]
 fn test_int_literal() {
@@ -8,18 +13,18 @@ fn test_int_literal() {
         NodeId::new(0),
     );
     assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
-    assert_eq!(expr.resolved_type, None);
 }
 
+/// An expression node is allocated once per expression of every crate a build
+/// parses, so a field added here is paid that many times. The ceiling is the
+/// node as it stands; a field that raises it has to be worth the whole tree.
 #[test]
-fn test_expression_with_type() {
-    let expr = Expression::with_type(
-        ExpressionKind::IntLiteral(42),
-        Span::new(0, 2),
-        AxleType::I32,
-        NodeId::new(0),
+fn test_expression_node_stays_within_its_size_ceiling() {
+    let size = mem::size_of::<Expression>();
+    assert!(
+        size <= EXPRESSION_NODE_BYTES_MAX,
+        "Expression is {size} bytes"
     );
-    assert_eq!(expr.resolved_type, Some(AxleType::I32));
 }
 
 #[test]

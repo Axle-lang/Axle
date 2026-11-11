@@ -10,6 +10,17 @@ from one value, or a cross-compile would mix them.
 **How.** A `TargetSpec` is a platform and an architecture. Everything
 downstream derives its choices from it.
 
+```
+                 TargetSpec { platform, arch }
+                              │
+      ┌──────────────┬────────┴────────┬───────────────────┐
+      ▼              ▼                 ▼                   ▼
+ triple()      data layout        library suffix      linker
+ (LLVM triple  pinned on the      lib<stem>.a or      lld-link in-process
+  for Machine) module before any  <stem>.lib          | cc + ld.lld
+                instruction      (is_windows())      (is_windows / is_linux)
+```
+
 ## Where it lives
 
 | Item | Location |

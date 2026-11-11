@@ -24,7 +24,7 @@ use axle_hir::HirProgram;
 
 use axle_lexer::{tokenize_with_source, SpannedToken};
 use axle_project::UnitFile;
-use axle_sema::{EntryPoint, OptionalPasses};
+use axle_sema::{EntryPoint, OptionalPasses, UnreachedBodies};
 
 use super::{stdlib_metadata, AnalyzeOptions, OptLevel};
 use crate::{errors, project};
@@ -142,13 +142,14 @@ pub(crate) fn run_analysis_pipeline(
     facts: &TargetFacts,
     simd: SimdCapabilities,
     prof: &Profiler,
+    unreached: UnreachedBodies,
 ) -> Result<(Program, HirProgram), ()> {
     let one = [UnitFile {
         path: PathBuf::from(path),
         original: source.to_string(),
         sema_source: source.to_string(),
     }];
-    run_analysis_pipeline_unit(&one, opt, facts, simd, prof, true)
+    analyse_unit(&one, opt, facts, simd, prof, true, unreached).map(|(p, h, _)| (p, h))
 }
 
 /// The analysis pipeline over a whole unit, for a caller with no
@@ -161,7 +162,16 @@ pub(crate) fn run_analysis_pipeline_unit(
     prof: &Profiler,
     require_entry: bool,
 ) -> Result<(Program, HirProgram), ()> {
-    analyse_unit(files, opt, facts, simd, prof, require_entry).map(|(p, h, _)| (p, h))
+    analyse_unit(
+        files,
+        opt,
+        facts,
+        simd,
+        prof,
+        require_entry,
+        UnreachedBodies::Kept,
+    )
+    .map(|(p, h, _)| (p, h))
 }
 
 /// The same, handing back the per-file frames so a caller that renders
@@ -180,6 +190,7 @@ pub(crate) fn analyse_unit(
     simd: SimdCapabilities,
     prof: &Profiler,
     require_entry: bool,
+    unreached: UnreachedBodies,
 ) -> Result<(Program, HirProgram, Vec<FileFrame>), ()> {
     let mut source_map = SourceMap::new();
     let (program, frames) = parse_unit(files, &mut source_map, prof)?;
@@ -194,7 +205,8 @@ pub(crate) fn analyse_unit(
         .with_profiler(prof)
         .with_optional_passes(OptionalPasses::from_transforms_enabled(
             opt.enables_hir_transforms(),
-        ));
+        ))
+        .with_unreached_bodies(unreached);
     // The cap `@vectorize(width: N)` is validated against, and the lane width
     // `auto_vectorize` plans, are the emitted target's (E0292).
     analyze_opts.simd_capabilities = Some(simd);

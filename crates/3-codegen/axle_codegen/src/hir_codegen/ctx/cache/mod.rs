@@ -4,9 +4,8 @@
 //!
 //! One responsibility — a memoised value valid only within the basic block that
 //! produced it. `block_cache_state` declares the shape, `block_caches` the
-//! invalidation registry, `cache_keys` the key types; the three `cache_api*`
-//! modules carry the accessors, split by what they hold (value / address /
-//! array-argument spill).
+//! invalidation registry, `cache_keys` the key types; the two `cache_api*`
+//! modules carry the accessors, split by what they hold (value / address).
 //!
 //! Entry: every cache is empty, so the first lookup rotates before it can serve
 //! an entry. Exit: no entry survives a block change or an alias-leaking call —
@@ -23,5 +22,4 @@ pub(crate) mod block_cache_state;
 pub(crate) mod block_caches;
 pub(crate) mod cache_api;
 pub(crate) mod cache_api_addresses;
-pub(crate) mod cache_api_array_spill;
 pub(crate) mod cache_keys;

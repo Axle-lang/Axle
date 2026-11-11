@@ -1,7 +1,6 @@
 //! `axle build` — compile a `.axle` source to the requested artefact
 //! (binary / IR / bitcode / asm / object / HIR / AST dump).
 
-use std::fs;
 use std::path::Path;
 
 use axle_cli::manifest::Manifest;
@@ -10,7 +9,7 @@ use axle_cli::{build_cache, pipeline, port_audit, project};
 use axle_codegen::OptLevel;
 use axle_project::{version_req, ActivePorts};
 
-use super::{DEFAULT_OPT_LEVEL, DEFAULT_RELEASE_OPT_LEVEL};
+use super::{output_path, DEFAULT_OPT_LEVEL, DEFAULT_RELEASE_OPT_LEVEL};
 
 /// What the command line asked a project build to be, before the
 /// manifest's `[profile]` table and `[package] axle` requirement get
@@ -115,9 +114,9 @@ pub(crate) fn build_command(
     // it keeps the single-file behaviour.
     let files = project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
-    // Create the output's parent directory (`-o out/x.ll` with no `out/`)
-    // before emitting, mirroring the project build.
-    ensure_output_parent(output)?;
+    // The output's parent directory (`-o out/x.ll` with no `out/`) and its
+    // writability, settled before emitting, as the project build does.
+    output_path::prepare(output)?;
 
     // The cache key is derived from the fully-resolved source (so a sibling
     // edit is seen) plus every codegen-affecting option; a cache hit skips
@@ -201,18 +200,6 @@ fn default_project_output(name: &str, emit: EmitKind) -> String {
     format!("target/{}", file)
 }
 
-/// Create the parent directory of an output artefact (`-o dir/x` with no
-/// `dir/`) before emitting. A bare filename has an empty parent and is a
-/// no-op. Shared by the single-file and project build paths so the
-/// "cannot create" wording lives in one place.
-fn ensure_output_parent(out: &str) -> Result<(), String> {
-    match Path::new(out).parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create output directory {}: {}", parent.display(), e)),
-        _ => Ok(()),
-    }
-}
-
 /// Build a project described by `<project_dir>/axle.toml`: merge the
 /// entry and every dependency's sources into one unit, link the
 /// manifest's `[link]` libraries (plus any from the CLI), and emit to
@@ -263,7 +250,7 @@ pub(crate) fn build_project_command(
             .to_string_lossy()
             .to_string()
     });
-    ensure_output_parent(&out)?;
+    output_path::prepare(&out)?;
 
     // The root crate's one active port. Selected here rather than inside
     // the resolver because R2 / R3 are questions about the *manifest* —

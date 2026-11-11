@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0793
+// An `async fn` owns its arguments in its own frame, which outlives the call
+// that started it: a `mut` struct parameter there has no caller storage left
+// to write.
+struct P { x : i32; }
+
+async fn bump(mut p : P) : i32 { p.x = p.x + 1; return p.x; }
+
+fn main() : i32 {
+    let mut a = P { x : 1 };
+    let f : Future<i32> = bump(a);
+    return await f;
+}

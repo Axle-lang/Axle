@@ -1,0 +1,384 @@
+// Voxel ray walk that skips empty space three ways. The world is 128^3 cells in
+// 8^3 sections of 16^3 (a heightfield of blocky hashed terrain plus a few
+// hashed floating cells, so most of the air above the ground is whole empty
+// sections). A u8 per section says empty or mixed. A u8 gap field, computed
+// once before the timed loop (not timed), holds for every cell the radius,
+// capped at 4, of the largest cube of empty cells centred on it.
+//
+// The timed loop walks rays from hashed points in the air. At each cell: in an
+// empty section, leave the 16-box in one move; in a mixed section whose cell
+// has gap >= 2, leave the (2g+1)-cube in one move; otherwise take one
+// Amanatides-Woo step. Leaving a box recomputes the three exit times from the
+// box faces, takes the smallest, and re-derives the cell on the two other axes
+// by the floor of the point; the walk stops on a solid cell, on leaving the
+// world, or after GUARD iterations.
+//
+// Stresses: data-dependent branches (three walking modes), u8 and u16 loads
+// with bounds checks, float -> int floors, a class whose section fields are
+// written and reloaded across calls.
+//
+// One line is printed: rays that hit, the sum of the hit cell indices, the
+// total number of walk iterations.
+//
+// Equivalent to gap_dda.{c,cpp,rs} - same world, same gap field, same rays,
+// same walk, same printed line.
+
+const N_RAYS : u32 = 4000000;
+const GUARD : i32 = 512;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+const NEVER : f32 = 1.0e30;
+const PARALLEL : f32 = 1.0e-6;
+const T_MAX : f32 = 400.0;
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+fn ifloor(v : f32) : i32 {
+    let i : i32 = v as i32;
+    if ((i as f32) > v) {
+        return i - 1;
+    }
+    return i;
+}
+
+// The index of cell (x, y, z) in the section-major arrays: the section in the
+// high bits, the cell inside it in the low twelve.
+fn cellIndex(x : i32, y : i32, z : i32) : i32 {
+    let sec : i32 = (((y >> 4) * 8 + (z >> 4)) * 8) + (x >> 4);
+    return (sec << 12) | ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+}
+
+// The solid cells inside the box [x0, x1) x [y0, y1) x [z0, z1) from the prefix sums.
+fn boxSum(pre : i32[], x0 : i32, y0 : i32, z0 : i32, x1 : i32, y1 : i32, z1 : i32) : i32 {
+    return pre[(y1 * 129 + z1) * 129 + x1] - pre[(y0 * 129 + z1) * 129 + x1] - pre[(y1 * 129 + z0) * 129 + x1]
+        - pre[(y1 * 129 + z1) * 129 + x0] + pre[(y0 * 129 + z0) * 129 + x1] + pre[(y0 * 129 + z1) * 129 + x0]
+        + pre[(y1 * 129 + z0) * 129 + x0] - pre[(y0 * 129 + z0) * 129 + x0];
+}
+
+class Walker {
+    pub classes : u8[];
+    pub cache : u16[];
+    pub gaps : u8[];
+    pub steps : i64;
+    pub cSec : i32;
+    pub cBase : i64;
+    pub cCls : i32;
+
+    constructor(classes : u8[], cache : u16[], gaps : u8[]) {
+        self.classes = classes;
+        self.cache = cache;
+        self.gaps = gaps;
+        self.steps = 0;
+        self.cSec = 0;
+        self.cBase = 0;
+        self.cCls = 0;
+    }
+
+    // Looks up the section of cell (cx, cy, cz): its number, the base of its cells and its class.
+    pub fn resolve(mut self, cx : i32, cy : i32, cz : i32) : void {
+        let sec : i32 = (((cy >> 4) * 8 + (cz >> 4)) * 8) + (cx >> 4);
+        self.cSec = sec;
+        self.cBase = ((sec as i64) << 12);
+        self.cCls = self.classes[sec] as i32;
+    }
+
+    // Walks the ray from (ox, oy, oz) along (dx, dy, dz); the index of the solid
+    // cell it enters, or -1.
+    pub fn walk(mut self, ox : f32, oy : f32, oz : f32, dx : f32, dy : f32, dz : f32) : i32 {
+        let mut cx : i32 = ifloor(ox);
+        let mut cy : i32 = ifloor(oy);
+        let mut cz : i32 = ifloor(oz);
+
+        let mut stepX : i32 = 1;
+        let mut stepY : i32 = 1;
+        let mut stepZ : i32 = 1;
+        let mut tdx : f32 = NEVER;
+        let mut tdy : f32 = NEVER;
+        let mut tdz : f32 = NEVER;
+        let mut tmx : f32 = NEVER;
+        let mut tmy : f32 = NEVER;
+        let mut tmz : f32 = NEVER;
+        if (dx > PARALLEL) {
+            tdx = (1.0 as f32) / dx;
+            tmx = ((cx + 1) as f32 - ox) * tdx;
+        } else if (dx < -PARALLEL) {
+            stepX = -1;
+            tdx = (-1.0 as f32) / dx;
+            tmx = (ox - (cx as f32)) * tdx;
+        }
+        if (dy > PARALLEL) {
+            tdy = (1.0 as f32) / dy;
+            tmy = ((cy + 1) as f32 - oy) * tdy;
+        } else if (dy < -PARALLEL) {
+            stepY = -1;
+            tdy = (-1.0 as f32) / dy;
+            tmy = (oy - (cy as f32)) * tdy;
+        }
+        if (dz > PARALLEL) {
+            tdz = (1.0 as f32) / dz;
+            tmz = ((cz + 1) as f32 - oz) * tdz;
+        } else if (dz < -PARALLEL) {
+            stepZ = -1;
+            tdz = (-1.0 as f32) / dz;
+            tmz = (oz - (cz as f32)) * tdz;
+        }
+
+        let cache : u16[] = self.cache;
+        let gaps : u8[] = self.gaps;
+        let mut t : f32 = 0.0;
+        let mut axis : i32 = 1;
+        self.resolve(cx, cy, cz);
+        let mut cls : i32 = self.cCls;
+        let mut base : i64 = self.cBase;
+        let mut csx : i32 = cx >> 4;
+        let mut csy : i32 = cy >> 4;
+        let mut csz : i32 = cz >> 4;
+        let mut guard : i32 = 0;
+        let mut found : i32 = -1;
+        while (guard < GUARD) {
+            guard = guard + 1;
+
+            let mut box : i32 = 0;
+            let mut lx : i32 = 0;
+            let mut ly : i32 = 0;
+            let mut lz : i32 = 0;
+            if (cls == 0) {
+                box = 16;
+                lx = cx & -16;
+                ly = cy & -16;
+                lz = cz & -16;
+            } else {
+                let g : i32 = gaps[base + (((cy & 15) << 8) | ((cz & 15) << 4) | (cx & 15)) as i64] as i32;
+                if (g >= 2) {
+                    box = 2 * g + 1;
+                    lx = cx - g;
+                    ly = cy - g;
+                    lz = cz - g;
+                }
+            }
+
+            if (box > 0) {
+                let mut ex : f32 = NEVER;
+                let mut ey : f32 = NEVER;
+                let mut ez : f32 = NEVER;
+                if (dx > PARALLEL) {
+                    ex = (((lx + box) as f32) - ox) * tdx;
+                } else if (dx < -PARALLEL) {
+                    ex = (ox - (lx as f32)) * tdx;
+                }
+                if (dy > PARALLEL) {
+                    ey = (((ly + box) as f32) - oy) * tdy;
+                } else if (dy < -PARALLEL) {
+                    ey = (oy - (ly as f32)) * tdy;
+                }
+                if (dz > PARALLEL) {
+                    ez = (((lz + box) as f32) - oz) * tdz;
+                } else if (dz < -PARALLEL) {
+                    ez = (oz - (lz as f32)) * tdz;
+                }
+                if (ex <= ey && ex <= ez) {
+                    t = ex;
+                    axis = 0;
+                } else if (ey <= ez) {
+                    t = ey;
+                    axis = 1;
+                } else {
+                    t = ez;
+                    axis = 2;
+                }
+                if (t > T_MAX) {
+                    break;
+                }
+                if (axis == 0) {
+                    if (stepX > 0) {
+                        cx = lx + box;
+                    } else {
+                        cx = lx - 1;
+                    }
+                } else {
+                    cx = ifloor(ox + dx * t);
+                }
+                if (axis == 1) {
+                    if (stepY > 0) {
+                        cy = ly + box;
+                    } else {
+                        cy = ly - 1;
+                    }
+                } else {
+                    cy = ifloor(oy + dy * t);
+                }
+                if (axis == 2) {
+                    if (stepZ > 0) {
+                        cz = lz + box;
+                    } else {
+                        cz = lz - 1;
+                    }
+                } else {
+                    cz = ifloor(oz + dz * t);
+                }
+                if (dx > PARALLEL) {
+                    tmx = (((cx + 1) as f32) - ox) * tdx;
+                } else if (dx < -PARALLEL) {
+                    tmx = (ox - (cx as f32)) * tdx;
+                }
+                if (dy > PARALLEL) {
+                    tmy = (((cy + 1) as f32) - oy) * tdy;
+                } else if (dy < -PARALLEL) {
+                    tmy = (oy - (cy as f32)) * tdy;
+                }
+                if (dz > PARALLEL) {
+                    tmz = (((cz + 1) as f32) - oz) * tdz;
+                } else if (dz < -PARALLEL) {
+                    tmz = (oz - (cz as f32)) * tdz;
+                }
+            } else {
+                if (tmx < tmy && tmx < tmz) {
+                    cx = cx + stepX;
+                    t = tmx;
+                    tmx = tmx + tdx;
+                    axis = 0;
+                } else if (tmy < tmz) {
+                    cy = cy + stepY;
+                    t = tmy;
+                    tmy = tmy + tdy;
+                    axis = 1;
+                } else {
+                    cz = cz + stepZ;
+                    t = tmz;
+                    tmz = tmz + tdz;
+                    axis = 2;
+                }
+                if (t > T_MAX) {
+                    break;
+                }
+            }
+
+            if (cx < 0 || cx >= 128 || cy < 0 || cy >= 128 || cz < 0 || cz >= 128) {
+                break;
+            }
+            if ((cx >> 4) != csx || (cy >> 4) != csy || (cz >> 4) != csz) {
+                csx = cx >> 4;
+                csy = cy >> 4;
+                csz = cz >> 4;
+                self.resolve(cx, cy, cz);
+                cls = self.cCls;
+                base = self.cBase;
+            }
+
+            let s : i32 = cache[base + (((cy & 15) << 8) | ((cz & 15) << 4) | (cx & 15)) as i64] as i32;
+            if (s != 0) {
+                found = (cy * 128 + cz) * 128 + cx;
+                break;
+            }
+        }
+        self.steps = self.steps + (guard as i64);
+        return found;
+    }
+}
+
+fn main() : void {
+    // Terrain: blocky heights plus fine grain, 20 to 59 cells high.
+    let mut hm = new i32[16384];
+    for (z of 0..128) {
+        for (x of 0..128) {
+            let coarse : u32 = hash32(((x >> 3) as u32) * 1013 + ((z >> 3) as u32) * 7919 + 0x1234567) % 36;
+            let fine : u32 = hash32((x as u32) * 65537 + (z as u32) + 0xabc) % 5;
+            hm[z * 128 + x] = 20 + (coarse as i32) + (fine as i32);
+        }
+    }
+    let mut cache = new u16[2097152];
+    let mut classes = new u8[512];
+    for (y of 0..128) {
+        for (z of 0..128) {
+            for (x of 0..128) {
+                let ci : i32 = cellIndex(x, y, z);
+                if (y < hm[z * 128 + x]) {
+                    cache[ci] = (1 + ((x + y + z) & 3)) as u16;
+                } else if (hash32((ci as u32) + 0x51ed270b) % 65536 < 4) {
+                    cache[ci] = 9;
+                }
+                if (cache[ci] != 0) {
+                    classes[ci >> 12] = 1;
+                }
+            }
+        }
+    }
+
+    // Prefix sums of the solid cells, then the gap field from them.
+    let mut pre = new i32[2146689];
+    for (y of 1..129) {
+        for (z of 1..129) {
+            for (x of 1..129) {
+                let mut solid : i32 = 0;
+                if (cache[cellIndex(x - 1, y - 1, z - 1)] != 0) {
+                    solid = 1;
+                }
+                pre[(y * 129 + z) * 129 + x] = solid + pre[((y - 1) * 129 + z) * 129 + x]
+                    + pre[(y * 129 + (z - 1)) * 129 + x] + pre[(y * 129 + z) * 129 + (x - 1)]
+                    - pre[((y - 1) * 129 + (z - 1)) * 129 + x] - pre[((y - 1) * 129 + z) * 129 + (x - 1)]
+                    - pre[(y * 129 + (z - 1)) * 129 + (x - 1)] + pre[((y - 1) * 129 + (z - 1)) * 129 + (x - 1)];
+            }
+        }
+    }
+    let mut gaps = new u8[2097152];
+    for (y of 0..128) {
+        for (z of 0..128) {
+            for (x of 0..128) {
+                let ci : i32 = cellIndex(x, y, z);
+                if (cache[ci] == 0) {
+                    let mut g : i32 = 0;
+                    let mut more : bool = true;
+                    while (more && g < 4) {
+                        let n : i32 = g + 1;
+                        if (x - n >= 0 && x + n <= 127 && y - n >= 0 && y + n <= 127 && z - n >= 0 && z + n <= 127
+                            && boxSum(pre, x - n, y - n, z - n, x + n + 1, y + n + 1, z + n + 1) == 0) {
+                            g = n;
+                        } else {
+                            more = false;
+                        }
+                    }
+                    gaps[ci] = g as u8;
+                }
+            }
+        }
+    }
+
+    let w : Walker = new Walker(classes, cache, gaps);
+    let mut hits : i64 = 0;
+    let mut idxSum : i64 = 0;
+    let mut r : u32 = 0;
+    while (r < N_RAYS) {
+        let b : u32 = r * 16;
+        let x0 : i32 = (hash32(b + 1) % 128) as i32;
+        let z0 : i32 = (hash32(b + 2) % 128) as i32;
+        let mut y0 : i32 = 60 + ((hash32(b + 3) % 68) as i32);
+        while (y0 < 127 && w.cache[cellIndex(x0, y0, z0)] != 0) {
+            y0 = y0 + 1;
+        }
+        let ox : f32 = (x0 as f32) + unit(hash32(b + 4));
+        let oy : f32 = (y0 as f32) + unit(hash32(b + 5));
+        let oz : f32 = (z0 as f32) + unit(hash32(b + 6));
+        let dx : f32 = unit(hash32(b + 7)) * (2.0 as f32) - (1.0 as f32);
+        let dy : f32 = (unit(hash32(b + 8)) * (2.0 as f32) - (1.0 as f32)) * (0.6 as f32) - (0.5 as f32);
+        let dz : f32 = unit(hash32(b + 9)) * (2.0 as f32) - (1.0 as f32);
+        let hit : i32 = w.walk(ox, oy, oz, dx, dy, dz);
+        if (hit >= 0) {
+            hits = hits + 1;
+            idxSum = idxSum + (hit as i64);
+        }
+        r = r + 1;
+    }
+    println("${hits} ${idxSum} ${w.steps}");
+}

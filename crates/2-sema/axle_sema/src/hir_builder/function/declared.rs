@@ -62,3 +62,17 @@ pub(in super::super) fn resolve(
         binding: DeclaredBinding::from_resolved(&resolved),
     }
 }
+
+/// How the declaration on `site` binds, read without lowering it.
+///
+/// Pass 1 asks this to reserve a native binding that says what it binds to
+/// before its own declaration is lowered; the answer is the one
+/// [`resolve`] stamps on the function, read through the same engine.
+pub(in super::super) fn resolve_binding(
+    ctx: &LowerCtx,
+    annotations: &[Annotation],
+    site: Site,
+) -> DeclaredBinding {
+    let resolved = annotation::read(annotations, site, ctx.opts.annotations());
+    DeclaredBinding::from_resolved(&resolved)
+}

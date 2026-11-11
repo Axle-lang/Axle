@@ -59,6 +59,9 @@ exact spelling of the factories and the cross-family uniqueness guards).
 
 ## Constants
 
+The block below shows the spelling convention on a few names; the family files
+listed above are the complete list.
+
 ```rust
 pub const LL_ENTRY_BB: &str = "entry";
 pub const LL_IF_THEN: &str = "if.then";
@@ -129,8 +132,8 @@ them:
 - **Arithmetic / casts** — `LL_ADD` … `LL_FREM`, `LL_ICMP` / `LL_FCMP`,
   `LL_AND` … `LL_ASHR`, `LL_SEXT` … `LL_BITCAST`.
 
-Guard-label families fold the per-step block names — the scalar div
-guards (`LL_SDIV_GUARD_*` / `LL_FDIV_GUARD_*`) and the vector div/mod
+Guard-label families fold the per-step block names — the scalar integer div
+guards (`LL_SDIV_GUARD_*` / `LL_UDIV_GUARD_*`) and the vector div/mod
 guard (`LL_VDIV_GUARD_*`: `rzero` / `rneg1` / `lmin` / `ovf` / `bad` /
 `any` / `panic` / `ok` / `abort` — the per-lane bad-divisor mask
 steps), the array-size overflow guard (`LL_ARR_SIZE_*`), and the index
@@ -173,7 +176,8 @@ lowering site:
   `BITREVERSE` / `BSWAP` / `FSHL` / `FSHR` hold the name **without** a width
   (`llvm.cttz`). The width belongs to the call site, and LLVM's mangling
   joins the two in one kernel function,
-  `axle_codegen_kernel::module::int_intrinsic_symbol(stem, bits)` →
+  `axle_codegen_kernel::module::int_intrinsic_symbol(stem, bits)` (defined in
+  `crates/3-codegen/axle_codegen_kernel/src/intrinsics.rs`) →
   `llvm.cttz.i32`, so a symbol cannot be built at one width while its
   signature is built at another. `labels::tests` pins that no stem carries a
   width suffix and that the near-twins (`cttz`/`ctlz`, `fshl`/`fshr`) stay

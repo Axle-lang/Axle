@@ -2,8 +2,8 @@
 //!
 //! Three entry points with progressive fall-through:
 //!
-//! * `try_stack_alloc_buffer`: entry-block `alloca [N x T]` when the total size
-//!   is within `STACK_ALLOC_BYTES_MAX` and the fill byte is byte-replicable.
+//! * `try_stack_alloc_buffer`: entry-block `alloca [N x T]` for the buffer sema
+//!   stamped `StackAlloca`, filled by a byte-replicable fill.
 //! * `try_calloc_buffer`: `calloc(count, size)` (or
 //!   `__axle_runtime_huge_calloc` for the huge tier) for a constant `count` and
 //!   `sizeof(elem)`.
@@ -16,7 +16,7 @@
 //! decision would pair mismatched deallocators.
 
 use axle_common::abi::symbol;
-use axle_common::limits::{ALLOCATION_ALIGN, STACK_ALLOC_BYTES_MAX};
+use axle_common::limits::ALLOCATION_ALIGN;
 use axle_common::IntBits;
 use axle_hir::{HirAllocStrategy, HirType};
 
@@ -34,13 +34,14 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// An entry-block `alloca [N x T]` filled by one `@llvm.memset` of the
-/// byte-replicable `fill`, when `count` and `sizeof(elem)` are static and their
-/// product is within `STACK_ALLOC_BYTES_MAX`. `None` (the caller takes the heap
-/// path) for a dynamic count or an oversize request.
+/// byte-replicable `fill`. `None` when the count or `sizeof(elem)` is not
+/// static, or their product does not fit: there is then no array type to give
+/// the slot.
 ///
-/// The size is [`elem_size_bytes`], the width sema's `decide_array_repeat`
-/// measured when it stamped `StackAlloca`, so the alloca is the buffer that
-/// decision was taken for.
+/// Whether the buffer belongs on the stack is sema's verdict (`StackAlloca`,
+/// stamped by `decide_array_repeat` against the shared threshold); this emits
+/// the slot that verdict names and does not weigh the size again. The size is
+/// [`elem_size_bytes`], the width that decision measured.
 pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
@@ -55,14 +56,13 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
         Some(s) => s,
         None => return Ok(None),
     };
-    let total = match elem_size.checked_mul(count_const) {
-        Some(t) if t <= STACK_ALLOC_BYTES_MAX => t,
-        _ => return Ok(None),
+    let Some(total) = elem_size.checked_mul(count_const) else {
+        return Ok(None);
     };
     let align = elem_alignment(cg, elem)?;
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-    // The stack bound keeps `count_const` far below `u32::MAX`; the typed refusal
-    // rather than a `debug_assert` because a short `[N x T]` misplaces addresses.
+    // A typed refusal rather than a `debug_assert`: a count LLVM cannot carry
+    // would give a short `[N x T]` and misplace every address past it.
     let arr_ty = types::array_type_of(elem_ty, count_const)?;
     let alloca = cg.entry_slot(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 

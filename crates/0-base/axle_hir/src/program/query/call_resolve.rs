@@ -105,7 +105,7 @@ impl HirProgram {
     /// The parameters a call's callee declares, receiver first: a body's, or a
     /// trait contract's for a call through the trait. Empty when the target
     /// names neither.
-    fn callee_params(&self, target: &HirCallTarget) -> &[program::HirParameter] {
+    pub fn callee_params(&self, target: &HirCallTarget) -> &[program::HirParameter] {
         if let HirCallTarget::TraitMethod {
             trait_id,
             method_index,

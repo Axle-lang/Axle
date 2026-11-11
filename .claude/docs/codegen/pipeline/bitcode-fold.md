@@ -70,7 +70,7 @@ definition in list order. That order depends on the blob alone — every
 definition is created afresh, whatever the destination already declares.
 
 So the blobs are **written in that order** at build time:
-`Compiler::merge_bitcodes` (the last step of both the stdlib and the runtime
+`Compiler::merge_bitcodes` (the merge step of both the stdlib and the runtime
 build) folds its result into an empty module once more
 (`module::bitcode_in_creation_order`). Re-folding a blob written that way
 changes nothing, which makes list position *the* creation rank. A fold by need
@@ -125,3 +125,9 @@ the data and their layout are the whole fold's.
 | Item | State | Where it would plug in |
 |---|---|---|
 | A blob symbol shaped as an alias, a comdat, or a weak or `linkonce` definition | Folded whole, never by need: the fold by need declines such a blob | `link_shim.cpp` (the decline path) and the shape test before the `Linker::LinkOnlyNeeded` link |
+
+## See also
+
+- [`overview.md`](overview.md) — where the fold sits in the user-module preparation
+- [`../optimization/overview.md`](../optimization/overview.md) — the native-leaf fold that `NeededFold::finish` runs after
+- [`../binary/codegen-units.md`](../binary/codegen-units.md) — the fold paid once per codegen unit

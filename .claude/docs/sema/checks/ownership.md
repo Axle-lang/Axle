@@ -1,4 +1,4 @@
-# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
+# Ownership checks — E0281 + E0283 + E0793 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
 
 **What this page covers.** The ownership walkers in `hir_checks/ownership/`.
 They decide who may read, move or lend a value. An `own` value has exactly one
@@ -53,26 +53,43 @@ the parameter on to a callee taking it `mut` (`x.inc()` with `mut self`,
 to a method that does not take `mut self` does not. If the write counter is 0,
 warn.
 
-## E0283 — read-only `self` receiver mutated
+## E0283 — read-only parameter written
 
-`receiver_mut.rs` fires only for a method whose receiver is declared bare
-`self` (`OwnershipKind::Borrowed`, keyed on `naming::SELF_PARAM_NAME`) — not
-`mut self` / `own self`. Such a receiver borrows the object read-only, so the
-body may read `self.field` but may not, *through the receiver*:
+`receiver_mut.rs` runs once per `self` receiver and per **struct** parameter
+declared without `mut` / `own` (`OwnershipKind::Borrowed`). Such a parameter
+borrows the value read-only, so the body may read it but may not, *through the
+parameter*:
 
-- **write a field** — `self.field = v` (`receiver_readonly_write`), nor
-- **call a `mut self` / `own self` method** on the receiver
-  (`receiver_readonly_call`) — that would mutate it transitively. The callee
+- **write a field or an element** — `self.field = v` (`receiver_readonly_write`),
+  `p.field = v` (`param_readonly_write`), nor
+- **call a `mut self` / `own self` method** on it
+  (`receiver_readonly_call`, `param_readonly_call`) — that would mutate it transitively. The callee
   is found for every call shape: a free or struct function (`Function`), a
   class method (`Method`, resolved through the class's method table) and a call
   through a trait, whose receiver is the one the contract declares
   (`TraitMethod`). Held by
-  `compile_fail/oop/self_readonly_calls_mut_method.axle`.
+  `compile_fail/oop/self_readonly_calls_mut_method.axle` and
+  `compile_fail/functions/param_readonly_struct_*.axle`.
 
-Both spellings key on the same E0283. Constructors and destructors carry an
+All four factories key on the same E0283. An ordinary parameter is checked only
+when it is a struct, the one whose write is lost (passed by value, the write
+lands in a copy); a class or an array parameter is an address and the write
+reaches the caller. Reassigning a parameter as a whole (`n = n + 1`) is not a
+write through it. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
-`hir_builder::function::builder`) and are never checked. The rule covers the
-receiver only (see the Limits section below).
+`hir_builder::function::builder`) and are never checked. Handing the parameter to a callee's `mut` struct parameter is a write too
+(`readonly_param_lent_to_mut`): the callee writes the struct it is handed, and
+a read-only parameter is a copy.
+
+## E0793 — a `mut` struct parameter with no caller storage
+
+`mut_struct.rs` refuses a `mut` struct parameter where `param_passing` keeps
+the by-value convention: a constructor or destructor, an `async fn`, an
+`extern "C"` function or export, a lambda, and at the launch site a `spawn`
+whose target declares one. The body would write a copy and the caller's value
+would stay as it was. An argument that names no storage (`bump(make())`) is
+accepted: the value is a temporary nobody else holds, as
+`compile_pass/structs/mut_param_writes_through_to_the_caller_local.axle` holds.
 Rejecting here keeps a `mut self` promise honest: a method that mutates must
 declare it, so a caller passing a shared receiver knows what can change.
 
@@ -87,12 +104,12 @@ declare it, so a caller passing a shared receiver knows what can change.
 ### The lattice and its `meet`
 
 Each binding sits in one of five states (`flow/state.rs`): `LiveOwned`,
-`LiveBorrow`, `Consumed { at }`, `Dropped { at }`, and `MaybeConsumed { at }`
+`LiveBorrow`, `Consumed { at }`, `Dropped { at }`, `MaybeDropped { at }`, and `MaybeConsumed { at }`
 — the "consumed on some paths but not others" state a branch join produces.
 `State::meet` is the branch-join reduction, defined arm-by-arm rather than by a
 catch-all: a `Consumed` on one side against a still-readable other widens to
 `MaybeConsumed` (the conditional-consume that fires E0505 on the next read);
-`Dropped` dominates any pairing (use-after-free already surfaced); a
+`Dropped` against a readable side widens to `MaybeDropped` (a `drop` on some paths only, reported where the binding leaves scope); a
 `MaybeConsumed` on either side sticks; and — the arm the catch-all would
 otherwise swallow — `Consumed × Consumed` stays `Consumed`, keeping the
 **earliest** span so the double-move diagnostic points at the first move
@@ -326,8 +343,8 @@ object whose own `drop()` the base does not know is not seen.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| E0283 on an ordinary `borrowed` parameter | not enforced; the read-only rule is scoped to the bare `self` receiver | `hir_checks/ownership/receiver_mut.rs`, extended to other borrowed parameters |
 | Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
+| A class or an array written through a parameter declared without `mut` | accepted: the write reaches the caller's object, and the signature does not say so | a contract decision before any code (the wide rule was tried and touches hundreds of sites) |
 
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
 the carried-body model itself is in

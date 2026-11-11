@@ -80,6 +80,12 @@ impl ExternLink {
         }
     }
 
+    /// `true` when the symbol is defined elsewhere and only declared here: the
+    /// body-less binding to a native.
+    pub fn is_import(self) -> bool {
+        matches!(self, Self::Import(_))
+    }
+
     /// `true` when this program defines the symbol. The question codegen
     /// asks — an export keeps external linkage and survives the
     /// internalisation an ordinary function does not.

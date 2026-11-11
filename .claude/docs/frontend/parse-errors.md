@@ -26,6 +26,13 @@ Two situations look alike from the outside and must not be treated alike:
   There is no other branch, so it is returned as `Speculation::Refused`, kept in the accumulator, and reported —
   discarding it would hand the author the next branch's "expected `)`" about a token they never typed.
 
+```text
+speculative attempt (with_speculation)
+  ├─ parses                            → Fit(value)      commit
+  ├─ fails, error without a hint       → NoFit           rewind position and errors; try the next shape
+  └─ fails, signposted (has a hint)    → Refused(error)  keep it, report it; no other branch
+```
+
 ## A refusal consumes what it refused
 
 A refusal that stops at the wrong word leaves the rest of the construct to be parsed as something else:

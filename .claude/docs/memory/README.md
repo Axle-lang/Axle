@@ -23,7 +23,7 @@ Why there is no GC and no borrow checker is argued in
 | Tier | When | Allocator | Cleanup | Header |
 |---|---|---|---|---|
 | **Stack** | Object proven local (does not escape) | LLVM `alloca` | Frame pop | none |
-| **Arena** | Request-scoped, crosses at least one lifetime | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
+| **Arena** | The object escapes its block but not its frame, on a class whose teardown can be registered | inlined bump pointer (`axle_arena_alloc_slow` on chunk exhaustion) | `axle_arena_reset_to_mark` (cost is the chunks since the mark; codegen never emits the whole-pool `axle_arena_reset`) | none |
 | **Heap (owned)** | `new T(...)` that is neither stack nor arena | `malloc` for single objects; large `T[]` buffers use the huge tier, see [`tiers/huge-alloc.md`](tiers/huge-alloc.md) | `free` / destructor | none |
 | **Shared** | Long-lived collections, threaded `spawn`, constructor return | `axle_shared_alloc` | refcount, then `axle_shared_free(ptr)` | 16 B (strong and weak `AtomicU32` and payload `size`) |
 
@@ -58,8 +58,29 @@ Lifecycle of one allocation:
   [`ownership/aggregates.md`](ownership/aggregates.md) is the specification
   (not yet built) of how a struct, an array or an object is owned, lent and
   shared.
-- [`runtime/`](runtime/) covers allocator routing, the block recycler,
-  destructors and `defer`, and the ABI parameter attributes.
+- [`runtime/`](runtime/) covers what happens at run time and on the way out of
+  a scope:
+
+  | Page | Answers |
+  |---|---|
+  | [`runtime/allocator-routing.md`](runtime/allocator-routing.md) | which allocator a tier reaches |
+  | [`runtime/block-cache.md`](runtime/block-cache.md) | the thread-local block recycler |
+  | [`runtime/abi-attributes.md`](runtime/abi-attributes.md) | the attributes a pointer parameter earns |
+  | [`runtime/destructors.md`](runtime/destructors.md) | index of teardown: who releases what, and where |
+  | [`runtime/synthesised-destructors.md`](runtime/synthesised-destructors.md) | the destructor a class gets without writing one |
+  | [`runtime/explicit-drop.md`](runtime/explicit-drop.md) | `drop x`: what it accepts and what it refuses |
+  | [`runtime/defer.md`](runtime/defer.md) | `defer` and its order among the releases |
+  | [`runtime/exit-chain.md`](runtime/exit-chain.md) | the steps of a clean function exit |
+  | [`runtime/unwind-floor.md`](runtime/unwind-floor.md) | which `try` receives an exception, and how far a site releases |
+  | [`runtime/propagated-exception.md`](runtime/propagated-exception.md) | what an exception leaving a `try` or the frame owes |
+  | [`runtime/task-and-thread-results.md`](runtime/task-and-thread-results.md) | launch arguments and results |
+- **One object, several owners.** A class instance stored into a field is
+  released by its container, which assumes the container is its only holder.
+  Where that is not provable, the object's class family is counted. The sema
+  verdict is in
+  [`../sema/analyses/lowering-stamps/layout-and-dispatch.md`](../sema/analyses/lowering-stamps/layout-and-dispatch.md);
+  the lattice it is decided on is the kernel's sharing ledger, in
+  [`../overview/kernels/ownership.md`](../overview/kernels/ownership.md#multiplicity-what-the-ceiling-cannot-see).
 - **Not allocating twice.** The tier a site got says which allocator it
   reaches, not how often it reaches it. A churn loop's alloc and free pairs
   are intercepted by a thread-local size-classed recycler, shared by the
@@ -102,7 +123,7 @@ Each point below is an invariant the memory subsystem keeps end to end.
   fall-through, `Return`, `Throw`, `Break` and `Continue`. A source `defer`
   joins the same per-block list where it was written, so its body and the
   releases interleave in one reverse-registration order (see
-  [`runtime/destructors.md`](runtime/destructors.md#defer)).
+  [`runtime/defer.md`](runtime/defer.md)).
 - **The release kind is read from the binding's `HirType`.** It emits one of:
 
   | Emitted statement or expression | Applies to |
@@ -219,7 +240,7 @@ Each point below is an invariant the memory subsystem keeps end to end.
   the rest. Codegen re-emits them on the unwind edge taken when no `try`
   encloses the site, so a propagated exception releases what the abandoned
   scope owned. See
-  [`runtime/destructors.md`](runtime/destructors.md#owned-local-cleanup-on-a-propagated-exception).
+  [`runtime/propagated-exception.md`](runtime/propagated-exception.md).
 - **Mutex registry.** The runtime mutex registry evicts its own entries. Each
   entry carries a `refs` liveness count, and the final `axle_mutex_unlock`
   brings it to zero and removes the entry. The registry therefore holds only

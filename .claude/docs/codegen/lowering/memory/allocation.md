@@ -64,7 +64,7 @@ not from literals in codegen.
 | `TierOps` | `alloc/tier_resolver.rs` | `kind`, `allocator`, `header_size` | a symbol, a header size and a tier flag travelling as separate values |
 | `DataInit` | `axle_common` (`lang.rs`) | `Zeroed`, `Unzeroed` | a positional `bool` for "clear the data region"; the AST field (`NewArray.data_init`), the HIR stamp (`HirNewArray.data_init`) and the codegen argument are one type |
 
-Sema writes the strategy. The routing pass is `hir_analyses::alloc_routing`.
+Sema writes the strategy. The routing pass is `hir_analyses::memory::alloc_routing`.
 
 ## Common tail: zero-init + `invoke_ctor`
 
@@ -75,7 +75,14 @@ Object paths converge in `alloc/heap.rs`:
    `HirFunction::ctor_inits_all` proof that the constructor writes every field.
    Codegen reads the map and does not recombine the constructor index with
    `ctor_inits_all`.
-2. **Constructor.** `call_ctor` invokes the user constructor, if there is one.
+2. **Constructor.** `call_ctor` invokes the constructor the site names
+   (`HirAllocation::ctor_fid`), read through `read::class::site_constructor`.
+   Sema stamps it on every site of an analysed program: where the source wrote
+   `new C(args)` the overload is resolved from the arguments, and a site the
+   compiler built is answered by `hir_analyses::dispatch::site_constructor`
+   (the class's only constructor, else the nearest ancestor's). A launch
+   (`concurrency/spawn.rs`) reads the same door, so the two lowerers cannot
+   answer differently for one site.
 
 The array-repeat path skips zero-init when sema stamped `uninit_ok`. A `new T[n]`
 clears its data region only when `data_init` is `Zeroed` **and** the stamped tier
@@ -127,9 +134,3 @@ direct `__dtor` call on the slot.
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../memory/tiers/heap.md`](../../../memory/tiers/heap.md) — tier semantics
 - [`../../../sema/analyses/lowering-stamps/allocation.md`](../../../sema/analyses/lowering-stamps/allocation.md) — the stamp that decides `HirAllocStrategy` and the tier, which this page's dispatch table transcribes
-
-## Limits / Uncabled
-
-| item | state | where it would plug in |
-|---|---|---|
-| Array stack fast path compares the byte count with `STACK_ALLOC_BYTES_MAX` in codegen | `try_stack_alloc_buffer` (`aggregates/array/alloc.rs`) checks the threshold itself, so codegen still derives the stack decision for literal buffers. The stamp (`StackAlloca`) is the fact that should decide alone. | sema's `alloc_routing` stamp; codegen then reads the strategy only |

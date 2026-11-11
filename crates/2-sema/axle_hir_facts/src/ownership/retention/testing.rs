@@ -54,7 +54,7 @@ impl OwnershipFacts {
             container_move: Vec::new(),
             value_types: Vec::new(),
             inert_value_types: Vec::new(),
-            borrow_receiver_fns: Default::default(),
+            trait_rows: Default::default(),
         }
     }
 }

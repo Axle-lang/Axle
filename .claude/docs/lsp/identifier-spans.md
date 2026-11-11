@@ -26,7 +26,7 @@ Sema therefore guarantees three identifier-only spans on the HIR: one for calls,
 | `HirStructInit.name_span` | `Span` | AST `ExpressionKind::StructInit { name_span }` | Span of the type identifier in `Foo { … }`. |
 | `HirTypeDef::{Struct,Class,Exception,Trait,Enum,Alias}.span` | `Span` | The declaration span passed down by the `lower_decls` pre-pass | Span of the declaration head, read through `HirProgram::type_def_span`. |
 
-Sema-synthesised call nodes (reference-count increments and decrements, constructor and destructor inserts, the trivial inliner, string concatenation, the abs idiom, SIMD vector builtins) have no source identifier. Their `callee_span` falls back to the enclosing expression span, and their span carries `SourceId::ANONYMOUS`. The LSP's cross-source guard drops every span with that source, so these nodes never reach the editor.
+Sema-synthesised call nodes (reference-count increments and decrements, constructor and destructor inserts, the trivial inliner, string concatenation, the abs idiom) have no source identifier. Their `callee_span` falls back to the enclosing expression span, and their span carries `SourceId::ANONYMOUS`. The LSP's cross-source guard drops every span with that source, so these nodes never reach the editor. An author-written vector builtin (`f32x4.splat(0.0)`) is a user call and keeps its source span.
 
 ## AST extensions
 
@@ -71,7 +71,7 @@ impl HirProgram {
 }
 ```
 
-A third helper, `axle_hir::naming::is_synthetic_function`, answers "is this a compiler-synthesised constructor or destructor?" It tests the terminal `::__ctor` or `::__dtor` suffix, so a mid-string occurrence does not match. Completion, call hierarchy and workspace symbols call it rather than open-coding a string test.
+A third helper, `axle_hir::naming::is_synthetic_function`, answers "is this a compiler-synthesised constructor or destructor?" It tests the terminal `::__ctor` or `::__dtor` suffix, so a mid-string occurrence does not match. Completion and rename call it rather than open-coding a string test.
 
 ## Consumption status
 

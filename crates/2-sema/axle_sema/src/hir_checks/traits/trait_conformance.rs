@@ -359,6 +359,7 @@ mod tests {
             abi_attrs: Default::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
         };
@@ -375,6 +376,7 @@ mod tests {
                 abi_attrs: Default::default(),
                 container_move: Default::default(),
                 rc_convention: Default::default(),
+                body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
             })
@@ -665,6 +667,7 @@ mod tests {
                     abi_attrs: Default::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
+                    body_keep: Default::default(),
                     nullability: Default::default(),
                     passing: Default::default(),
                 })

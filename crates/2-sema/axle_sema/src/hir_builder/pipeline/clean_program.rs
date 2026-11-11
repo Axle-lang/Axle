@@ -11,6 +11,7 @@ use axle_hir::HirProgram;
 
 use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use super::orchestrate::SemaPipeline;
+use crate::hir_builder::ctx::UnreachedBodies;
 use crate::hir_builder::synth_dtor;
 use crate::pass::watch::run_step;
 use crate::{hir_analyses as analysis, hir_checks as checks, hir_passes as transforms};
@@ -28,10 +29,16 @@ struct ProgramStep {
 /// read the registry, and before `crate-symbols`, which rewrites only the
 /// functions present when it runs: a destructor synthesised later would stay
 /// unmangled and fuse two crates' homonymous classes onto one teardown.
+/// `site-constructors` runs first: every later reader of an allocation finds
+/// the constructor it runs on the node, the compiler-built sites included.
 /// `bound-dispatch` retargets the trait calls instantiation left on a receiver
 /// with one body to run — a value's impl-block arm, a class nothing overrides —
 /// ahead of the safety walkers; a value has no header to dispatch through.
-const BEFORE_PRE_CHECK: [ProgramStep; 3] = [
+const BEFORE_PRE_CHECK: [ProgramStep; 4] = [
+    ProgramStep {
+        label: "site-constructors",
+        run: analysis::dispatch::site_constructor::run,
+    },
     ProgramStep {
         label: "synth-destructors",
         run: synth_dtor::run,
@@ -110,6 +117,7 @@ impl SemaPipeline<'_> {
         }
         self.run_owned_string_elems();
         self.lower_async();
+        self.drop_unreached_bodies();
         self.run_post_check();
         self.run_analyses();
         self.assert_invariants();
@@ -157,6 +165,24 @@ impl SemaPipeline<'_> {
         timed(prof, "blocking-checks", 1, || {
             run_blocking_checks(&mut self.ctx.program, &mut self.errors, &flags, prof);
         });
+    }
+
+    /// Drop the bodies the entry point cannot reach, so the optional
+    /// transforms, the analyses and codegen walk the program and not its
+    /// dependencies.
+    ///
+    /// After the blocking checks, which must judge every body, and after the
+    /// coroutine rewrite, so the machines it mints are reached through their
+    /// creation sites. Only where the driver asked for it: a binary, which
+    /// would not contain them, and never a dump or a check, which shows a
+    /// function whether or not anything calls it.
+    fn drop_unreached_bodies(&mut self) {
+        if self.ctx.opts.unreached_bodies == UnreachedBodies::Dropped {
+            let prof = self.prof;
+            timed(prof, "reach", 1, || {
+                transforms::reach::run(&mut self.ctx.program);
+            });
+        }
     }
 
     /// Rewrite every `async fn` into its coroutine state machine and every call

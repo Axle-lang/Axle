@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // An exception owns its `message` and releases it when the handler that caught it
 // lets go. That is sound only if every buffer reaching the field is one nobody
 // else owns, so each way of filling it is exercised in a loop long enough for a

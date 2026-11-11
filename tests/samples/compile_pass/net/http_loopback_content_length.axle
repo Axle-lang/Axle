@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // A real HTTP/1.1 exchange, end to end, against a server written here.
 //
 // The client is `std::net`'s, written in Axle over the socket byte

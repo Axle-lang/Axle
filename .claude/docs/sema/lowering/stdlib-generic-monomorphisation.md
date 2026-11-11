@@ -60,6 +60,22 @@ either today. Schema is `CURRENT_SCHEMA_VERSION`
 When user code instantiates a generic stdlib class, sema rebuilds the
 template class from the carried bodies, then monomorphises per concrete arg:
 
+```text
+  stdlib_meta.bin: generic_body + generic_body_refs (name tables)
+          │
+          ▼
+  generic_template ── rebuild HirFunction, carried_body = true
+          │           build_type_map / build_fn_map / build_string_map
+          ▼           remap_stdlib_body  (an IdDrift is a diagnostic)
+  body_subst ── TypeParam(i) → arg[i], User(template) → User(instance)
+          │      respecialise: generic free-fn calls on concrete args
+          ▼
+  method_clone ── link_symbol None ⇒ defined in the user module;
+          │       element_ownership: per-instance Shared<U> incs
+          ▼
+  instance emitted in the user's module
+```
+
 1. **Rebuild the template** — `stdlib_class::generic_template` reconstructs the
    class's methods as real `HirFunction`s from each `generic_body` (a
    non-native body), rebinding each method's
@@ -79,9 +95,9 @@ template class from the carried bodies, then monomorphises per concrete arg:
    wrong class layout, a wrong string literal or an out-of-range read
    (CONV-001). The type map is complete before the walk or the body is given
    up: `build_type_map` resolves every name the collector wrote, synthesising
-   on demand, and a name declared in no module is reported as drift there
-   (a name declared but unbuildable is left to its synthesiser's own
-   diagnostic). Nothing downstream would catch a stale class id — it names
+   on demand, and a name it cannot place is reported as drift there, naming
+   the type, whether or not a synthesiser already spoke on the way. Nothing
+   downstream would catch a stale class id — it names
    whichever user class inherited the slot, and that class's layout is what
    every field access through it reads. The function map is completed on the
    one axis the naming table cannot answer: a carried body may call a stdlib
@@ -167,9 +183,15 @@ Two filters keep it sound, neither hard-coding a collection name:
   incing there would double-count once per rehash. Only `put` / `add` (reached
   solely from user code) is a genuine co-ownership entry point.
 
+The return half is `element_ownership::insert_return_incs`: each `return` of a
+strong `Shared` projection is prefixed with the `RefcountInc` that makes the
+caller's value a co-owner. It is not gated on the internal-helper test, because
+a helper that returns a stored element hands a reference out like any reader.
+
 This makes `ArrayList<Shared<U>>` / `HashMap<K, Shared<U>>` /
 `HashSet<Shared<U>>` sound across grows and rehashes (drop-counter samples in
-`tests/samples/compile_pass/memory/`).
+`tests/samples/compile_pass/collections/`, e.g.
+`hashmap_shared_rehash_probe_every_key.axle`).
 
 Two sibling per-instance rewrites in `element_ownership` close the remaining
 element-teardown gaps:
@@ -231,7 +253,8 @@ per-element cleanup of a *stdlib collection* remains open.
   (`HirTypeIdRewrite`).
 - User side: `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/`
   `{generic_template, body_remap}.rs`, `instantiate/{body_subst, method_clone,
-  subst, element_ownership, match_type_fold, bounds}.rs`.
+  subst, element_ownership, element_reclaim, respecialise, match_type_fold,
+  bounds}.rs`.
 - Flag: `axle_hir::HirFunction::carried_body`.
 
 ## See also

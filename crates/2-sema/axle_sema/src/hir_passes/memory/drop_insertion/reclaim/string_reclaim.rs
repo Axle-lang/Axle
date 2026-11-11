@@ -135,7 +135,7 @@ impl Walker<'_> {
         }
         let accumulators = &self.string_accumulators;
         self.borrow_aliases
-            .withdraw(local, |source| accumulators.contains(source));
+            .withdraw(&local, |source| accumulators.contains(*source));
     }
 
     /// `s = v;` → `let old = s; s = v; drop old;`.

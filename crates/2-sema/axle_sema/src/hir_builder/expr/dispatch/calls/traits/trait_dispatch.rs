@@ -25,6 +25,7 @@ use axle_sema_kernel::dataflow::{walk_ordered, Order};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::{
     wrap_implicit_widening, wrap_nullable_param, CalledMethod,
@@ -186,6 +187,7 @@ fn check_contract_args(
         // `i32` literal `0` into an `i64` slot). Mirrors the regular-call and `new` sites;
         // without it the trait call emits an argument whose type disagrees with the callee
         // signature — invalid IR the stdlib bitcode merge rejects on re-parse.
+        struct_value::read_through_address(ctx, arg, pty);
         wrap_implicit_widening(ctx.node_ids(), arg, pty);
         // Materialise the tagged `{ i1, T }` nullable representation when a
         // bare value flows into a `T | null` contract slot — the same wrap

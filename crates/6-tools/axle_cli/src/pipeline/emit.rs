@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use axle_codegen::FinalArtifact;
 use axle_hir::decision::Decision;
-use axle_sema::pretty;
+use axle_sema::{pretty, UnreachedBodies};
 
 use super::decisions;
 use super::front::{self, run_analysis_pipeline};
@@ -77,6 +77,49 @@ pub enum EmitKind {
     Decisions,
 }
 
+impl EmitKind {
+    /// `true` for the one artefact printed from the parsed tree. Every other
+    /// is produced from the analysed program, so the tree can be released as
+    /// soon as the analysis is over: it is most of what the front end
+    /// allocated, and codegen's peak sits on top of whatever is still held.
+    pub fn prints_the_parsed_tree(self) -> bool {
+        match self {
+            EmitKind::Ast => true,
+            EmitKind::Binary
+            | EmitKind::Llvm
+            | EmitKind::LlvmRaw
+            | EmitKind::Bitcode
+            | EmitKind::Asm
+            | EmitKind::Object
+            | EmitKind::Hir
+            | EmitKind::Header
+            | EmitKind::Decisions => false,
+        }
+    }
+
+    /// What sema does with the bodies the entry point cannot reach.
+    ///
+    /// Only a binary drops them: it would not contain them, and analysing them
+    /// is most of the cost of a program built on libraries. Every other
+    /// artefact is read by somebody — an IR dump, an object another program
+    /// links, a header — and shows each function whether or not `main` calls
+    /// it.
+    pub fn unreached_bodies(self) -> UnreachedBodies {
+        match self {
+            EmitKind::Binary => UnreachedBodies::Dropped,
+            EmitKind::Llvm
+            | EmitKind::LlvmRaw
+            | EmitKind::Bitcode
+            | EmitKind::Asm
+            | EmitKind::Object
+            | EmitKind::Hir
+            | EmitKind::Ast
+            | EmitKind::Header
+            | EmitKind::Decisions => UnreachedBodies::Kept,
+        }
+    }
+}
+
 /// Compile `source` (named `path` in diagnostics) straight to a binary at
 /// `output`, with no IR text round-trip.
 ///
@@ -102,6 +145,7 @@ pub fn compile_to_binary_with_opts(
         &opts.target_facts(),
         opts.simd_capabilities(),
         &prof,
+        EmitKind::Binary.unreached_bodies(),
     )?;
     let mut opts = opts;
     opts.spend_program_link_libs(&hir);
@@ -167,9 +211,13 @@ pub fn compile_emit_unit(
         opts.simd_capabilities(),
         &prof,
         needs_entry,
+        emit.unreached_bodies(),
     );
     let journal = recorder.map(|r| r.take()).unwrap_or_default();
-    let (program, hir, frames) = analysed?;
+    let (mut program, hir, frames) = analysed?;
+    if !emit.prints_the_parsed_tree() {
+        program.declarations = Vec::new();
+    }
     let mut opts = opts;
     opts.spend_program_link_libs(&hir);
     let Some(entry) = front::entry_frame(&frames) else {

@@ -13,6 +13,28 @@ that, and the binding's scope exit frees it exactly once.
 
 A single-object `new T(...)` lowers to `libc::malloc`, except for a stdlib handle class. That class is an `i64` registry handle returned by its native `_new`, and no struct is allocated. The huge-page allocator ([`huge-alloc.md`](huge-alloc.md)) is reached only for large **array** allocations (`T[N]` repeats and `new T[N]`) whose constant total size is ≥ 2 MiB, via the `HirAllocStrategy` stamped by `hir_analyses::alloc_routing`.
 
+**Routes at a glance.** The heap tier covers single objects and several kinds of
+buffer. Each row names the decider and the release that pairs with the allocator.
+
+| Object or buffer | Who decides | Allocator | Released by |
+|---|---|---|---|
+| `new T(...)` (`HeapAlloc`) | sema default; escape analysis left it on the heap | `malloc` through `emit_struct_malloc` (never the huge tier) | `T::__dtor` if the class has one, then `free` |
+| stdlib handle class (`StdlibFfiHandle`) | sema | the class's native `_new`, an `i64` registry handle, no struct | depends on the class |
+| `T[N](v)` below 2 MiB, not stack-stamped | `alloc_routing` (`LibcMalloc` / `LibcCalloc`) | `malloc` / `calloc` | `free` (`DropArray` with `free_size: None`) |
+| `T[N](v)` at or above 2 MiB | `alloc_routing` (`HugeAlloc` / `HugeCalloc`) | `__axle_runtime_huge_alloc` / `_calloc` | `__axle_runtime_huge_free(base, size)` |
+| `new T[n]` on the heap | `alloc_routing::strategy::decide_new_array` plus `DataInit` | `malloc` / `calloc`, or the huge pair above 2 MiB; `[capacity \| length]` header | `free` or huge free; a dynamic `T[]` binding goes through `free_dynamic_array_buffer` |
+| string buffer | the string recycler, not `HirAllocStrategy` | `axle_string_pool_alloc` | `axle_string_free` → `axle_string_pool_free` |
+
+```
+ new T(...) ──► sema: HeapAlloc (default, escape left it heap)
+      │
+      ▼ codegen: alloc/heap.rs::allocate_storage(Heap)
+ emit_struct_malloc ──► libc malloc ──► emit_memset_zero (unless ctor_inits_all)
+      │                                  └─► constructor call, RTTI tag
+      ▼ scope exit: drop_insertion
+ DropOwnedObject ──► T::__dtor(self) if the class has one ──► libc free
+```
+
 ## Codegen pipeline
 
 ```
@@ -25,7 +47,7 @@ HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::ma
 
 ## `unzeroed_alloc` — skip the zero-fill
 
-When sema's [`hir_passes::unzeroed_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop — a `for-of` over `0..N` or a counted `while (i < N) { …; i++ }` whose counter starts at `0` — it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — removing a write of the whole buffer's bytes (element count × element size), which on a large array dwarfs the allocation bookkeeping.
+When sema's [`hir_passes::memory::unzeroed_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop — a `for-of` over `0..N` or a counted `while (i < N) { …; i++ }` whose counter starts at `0` — it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — removing a write of the whole buffer's bytes (element count × element size), which on a large array dwarfs the allocation bookkeeping.
 
 The matching is intentionally narrow: top-level `local[idx] = expr` inside the canonical `for (idx of 0..N)` head, no aliasing of `local`, no nested conditional store. One false positive would expose uninitialised memory.
 
@@ -59,7 +81,7 @@ The overflow guard is never elided on the strength of non-negativity: non-negati
 
 A constant count folds through `checked_mul` / `checked_add` ahead of all three: LLVM rejects `mul` / `add` constant *expressions* in bitcode, so a const-count allocation must not emit one.
 
-When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy::HugeAlloc` (see [`huge-alloc.md`](huge-alloc.md)).
+When the constant total byte size is >= 2 MiB, routing stamps `HirAllocStrategy::HugeAlloc`, or `HugeCalloc` while a `new T[n]` must start zeroed (see [`huge-alloc.md`](huge-alloc.md)).
 
 ## Free path
 
@@ -92,8 +114,10 @@ rather than aborting, so `AxleString::build` can raise `IllegalStateException`.
 
 ## See also
 
+- [`overview.md`](overview.md) — the four tiers and the decision path
 - [`../runtime/block-cache.md`](../runtime/block-cache.md) — the block recycler behind `Shared<T>` and string buffers
 - [`huge-alloc.md`](huge-alloc.md) — THP path for ≥ 2 MiB
+- [`arena.md`](arena.md) — the sibling tier for objects that escape their block but not their frame
 - [`stack.md`](stack.md) — when escape analysis redirects to the stack
 - [`../runtime/destructors.md`](../runtime/destructors.md) — defer + drop elaboration
 

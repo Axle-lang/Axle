@@ -60,7 +60,8 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // Per-fn purity classification — drives `memory(none)`.
         analysis!("purity", purity::run, flips = purity),
-        // Per-fn termination — drives `willreturn` / `mustprogress`.
+        // Per-fn termination — drives `mustprogress`; `will_return` gates callees
+        // and is never LLVM's `willreturn`, which a trap-ending path would violate.
         analysis!("termination", termination::compute, flips = termination),
         // Per-fn "always throws" — drives the LLVM `cold` attribute.
         analysis!("cold_fn", cold_fn::run, flips = cold_fn),
@@ -154,12 +155,6 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         optional(analysis!(
             "positive_range",
             positive_range::run,
-            requires = &["div_guard", "range"]
-        )),
-        // Float `/` `%` guard elision; after `div_guard`, whose reset would erase it.
-        optional(analysis!(
-            "float_divisor",
-            float_divisor::run,
             requires = &["div_guard", "range"]
         )),
         // Magic-multiply for a loop-invariant divisor; a profitability gate only.
@@ -433,7 +428,6 @@ mod tests {
         "may_throw_post_fault",
         "call_effects_post_fault",
         "positive_range",
-        "float_divisor",
         "loop_invariant_divisor",
         "main_signature",
         "tail_expr",

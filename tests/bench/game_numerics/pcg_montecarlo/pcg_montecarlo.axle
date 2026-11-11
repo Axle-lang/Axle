@@ -1,0 +1,69 @@
+// PCG32 (XSH-RR) driving four Monte-Carlo estimators at once, an
+// integer + f64 mix: pi by the quarter-circle hit count, the integral of
+// 1/(1+x^2) over [0,1] (a division per sample), the mean of z^3 for a cosine
+// hemisphere sample z = sqrt(1-v) (a sqrt per sample), and a 6-bucket
+// histogram of a bounded-integer draw (multiply-shift, no modulo). Three
+// generator calls per iteration.
+//
+// Stresses: 64-bit multiply-add state update, 32-bit rotate by a variable
+// count, u32 -> f64 conversion, f64 sqrt and division, a data-dependent
+// counter, a tiny array update (a bounds check).
+//
+// One line is printed: circle hits, the quantised 1/(1+x^2) sum and z^3 sum
+// (x 1000, truncated), then the six histogram counts.
+//
+// Equivalent to pcg_montecarlo.{c,cpp,rs} - same generator, same estimators,
+// same printed line.
+
+const N_ITER : i64 = 300000000;
+
+const PCG_MULT : u64 = 6364136223846793005;
+const PCG_INC : u64 = 1442695040888963407;
+const INV32 : f64 = 2.3283064365386963e-10;
+
+class Pcg {
+    state : u64;
+
+    constructor(seed : u64) {
+        self.state = seed;
+    }
+
+    pub fn next(mut self) : u32 {
+        let old : u64 = self.state;
+        self.state = old * PCG_MULT + PCG_INC;
+        let xs : u32 = ((((old >> 18) ^ old) >> 27) & 0xFFFFFFFF) as u32;
+        let rot : u32 = (old >> 59) as u32;
+        return (xs >> rot) | (xs << ((0 - rot) & 31));
+    }
+
+    pub fn unit(mut self) : f64 {
+        return (self.next() as f64) * INV32;
+    }
+}
+
+fn main() : void {
+    let g : Pcg = new Pcg(0x853c49e6748fea9b);
+    let mut hist = new i64[6];
+    let mut inside : i64 = 0;
+    let mut sumF : f64 = 0.0;
+    let mut sumZ3 : f64 = 0.0;
+
+    let mut i : i64 = 0;
+    while (i < N_ITER) {
+        let u : f64 = g.unit();
+        let v : f64 = g.unit();
+        if (u * u + v * v < 1.0) {
+            inside = inside + 1;
+        }
+        sumF = sumF + 1.0 / (1.0 + u * u);
+        let z : f64 = (1.0 - v).sqrt();
+        sumZ3 = sumZ3 + z * z * z;
+        let d : u32 = g.next();
+        let bucket : i32 = (((d as u64) * 6) >> 32) as i32;
+        hist[bucket] = hist[bucket] + 1;
+        i = i + 1;
+    }
+    let qf : i64 = (sumF * 1000.0) as i64;
+    let qz : i64 = (sumZ3 * 1000.0) as i64;
+    println("${inside} ${qf} ${qz} ${hist[0]} ${hist[1]} ${hist[2]} ${hist[3]} ${hist[4]} ${hist[5]}");
+}

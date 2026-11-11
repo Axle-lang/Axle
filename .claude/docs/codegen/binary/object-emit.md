@@ -6,6 +6,22 @@
 
 **How.** Every write goes through one kernel door that verifies the module first. The rest of this page covers the CPU, relocation and scratch-directory choices around that door.
 
+```
+ LLVM module (one per codegen unit, see codegen-units.md)
+      │  pin_to_triple, pin_reloc_flags, fold stdlib, verify
+      ▼
+ machine::write_module ── MachineSource: Shared(pass machine) | Build{cpu, opt, reloc}
+      │
+      ▼
+ axle_codegen_kernel::emit::verify_and_write   (Module::verify, then write_to_file)
+      │
+      ▼
+ scratch dir (TempBuildDir):  module.obj | module.<n>.obj | module.s
+      │
+      ▼
+ linker::link_to_executable  (linker.md)  ──►  executable
+```
+
 `crates/3-codegen/axle_codegen/src/binary/object/` — converts the LLVM module
 to an object file (`.o` / `.obj`), assembly, or a full binary through the
 kernel's `Machine`. Split by step:
@@ -121,7 +137,7 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
   tight loops light up AVX2 / SSE4 / etc.
 
 The build's **default** CPU is neither: it is the effective target's portable
-baseline (`target::baseline_cpu` — `x86-64-v2` / `generic`), stamped per
+baseline (`axle_codegen_kernel::target::baseline_cpu` — `x86-64-v2` / `generic`), stamped per
 function at every level and carried into the pass machine's CPU string. It
 never names the build machine, so a binary built at `-O3` on one host still
 runs on another. An explicit `--target-cpu` / `--target-features`
@@ -148,7 +164,7 @@ carries the size-vs-speed signal for `Os`/`Oz`; see
 ## Reloc / code model
 
 Every machine — here, the pass machine
-([`../pipeline`](../optimization/overview.md)), and the layout scrape the
+([`../optimization/overview.md`](../optimization/overview.md)), and the layout scrape the
 kernel's own triple pin performs — is built through the single kernel
 constructor `axle_codegen_kernel::target::build_machine(triple, cpu, features,
 opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:

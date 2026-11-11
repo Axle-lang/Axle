@@ -1,0 +1,254 @@
+// A hot function that returns a large record by value. `Hit` has 18 fields (a
+// flag, the distance, three cell coordinates, a face, a 3-float normal, four
+// ints, a float, an int and a 3-float vector: 72 bytes). `probe` shoots a ray
+// at an axis-aligned unit grid: three guarded reciprocals, the nearest of the
+// three plane crossings, and every field of the record filled from it. The
+// caller `plain` stores the whole record into the `last` slot of the tracer
+// (a field of long-lived state, as a worker does with the hit it just made)
+// and the loop then accumulates from four of its fields. Neither function is
+// marked inline or noinline. Each hashed ray is probed twice (the ray and its
+// coordinate-rotated twin), so `plain` has two call sites and a compiler cannot just
+// fold the one call into the loop.
+//
+// Stresses: the aggregate return convention, the copy of a 72-byte record into
+// a field, store-to-load forwarding of the fields read back, a mutating method
+// on a class (three cell stores and a counter per call).
+//
+// One line is printed: hits, sum of hit distances (x 256, truncated), sum of
+// the x coordinates of the hits, sum of their faces, sum of their colours.
+//
+// Equivalent to hit_record.{c,cpp,rs} - same rays, same record, same printed
+// line.
+
+const N_RAYS : u32 = 12000000;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+const NEVER : f32 = 1.0e30;
+const PARALLEL : f32 = 1.0e-6;
+const T_MAX : f32 = 0.75;
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+fn ifloor(v : f32) : i32 {
+    let i : i32 = v as i32;
+    if ((i as f32) > v) {
+        return i - 1;
+    }
+    return i;
+}
+
+struct Vec3 {
+    x : f32;
+    y : f32;
+    z : f32;
+}
+
+struct Hit {
+    hit : bool;
+    t : f32;
+    x : i32;
+    y : i32;
+    z : i32;
+    face : i32;
+    nx : f32;
+    ny : f32;
+    nz : f32;
+    state : i32;
+    kind : i32;
+    color : i32;
+    fluid : i32;
+    top : f32;
+    emit : i32;
+    tr : Vec3;
+}
+
+class Tracer {
+    pub ax : i32;
+    pub ay : i32;
+    pub az : i32;
+    pub cx : i32;
+    pub cy : i32;
+    pub cz : i32;
+    pub calls : i64;
+    pub last : Hit;
+
+    constructor() {
+        self.ax = 3;
+        self.ay = -5;
+        self.az = 11;
+        self.cx = 0;
+        self.cy = 0;
+        self.cz = 0;
+        self.calls = 0;
+        self.last = Hit {
+            hit: false,
+            t: 0.0,
+            x: 0,
+            y: 0,
+            z: 0,
+            face: 1,
+            nx: 0.0,
+            ny: 1.0,
+            nz: 0.0,
+            state: 0,
+            kind: 0,
+            color: 0,
+            fluid: 0,
+            top: 1.0,
+            emit: 0,
+            tr: Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+        };
+    }
+
+    // The first plane crossing of the ray from (ox, oy, oz) along (dx, dy, dz)
+    // through the unit grid anchored at (ax, ay, az), as a record.
+    pub fn probe(mut self, ox : f32, oy : f32, oz : f32, dx : f32, dy : f32, dz : f32) : Hit {
+        let ax : i32 = self.ax;
+        let ay : i32 = self.ay;
+        let az : i32 = self.az;
+        let cx : i32 = ax + ifloor(ox);
+        let cy : i32 = ay + ifloor(oy);
+        let cz : i32 = az + ifloor(oz);
+
+        let mut stepX : i32 = 1;
+        let mut stepY : i32 = 1;
+        let mut stepZ : i32 = 1;
+        let mut tdx : f32 = NEVER;
+        let mut tdy : f32 = NEVER;
+        let mut tdz : f32 = NEVER;
+        let mut tmx : f32 = NEVER;
+        let mut tmy : f32 = NEVER;
+        let mut tmz : f32 = NEVER;
+        if (dx > PARALLEL) {
+            tdx = (1.0 as f32) / dx;
+            tmx = (((cx + 1 - ax) as f32) - ox) * tdx;
+        } else if (dx < -PARALLEL) {
+            stepX = -1;
+            tdx = (-1.0 as f32) / dx;
+            tmx = (ox - ((cx - ax) as f32)) * tdx;
+        }
+        if (dy > PARALLEL) {
+            tdy = (1.0 as f32) / dy;
+            tmy = (((cy + 1 - ay) as f32) - oy) * tdy;
+        } else if (dy < -PARALLEL) {
+            stepY = -1;
+            tdy = (-1.0 as f32) / dy;
+            tmy = (oy - ((cy - ay) as f32)) * tdy;
+        }
+        if (dz > PARALLEL) {
+            tdz = (1.0 as f32) / dz;
+            tmz = (((cz + 1 - az) as f32) - oz) * tdz;
+        } else if (dz < -PARALLEL) {
+            stepZ = -1;
+            tdz = (-1.0 as f32) / dz;
+            tmz = (oz - ((cz - az) as f32)) * tdz;
+        }
+
+        let mut t : f32 = tmx;
+        let mut x : i32 = cx;
+        let mut y : i32 = cy;
+        let mut z : i32 = cz;
+        let mut face : i32 = 0;
+        let mut nx : f32 = 0.0;
+        let mut ny : f32 = 0.0;
+        let mut nz : f32 = 0.0;
+        if (tmx <= tmy && tmx <= tmz) {
+            x = cx + stepX;
+            face = stepX > 0 ? 5 : 4;
+            nx = stepX > 0 ? (-1.0 as f32) : (1.0 as f32);
+        } else if (tmy <= tmz) {
+            t = tmy;
+            y = cy + stepY;
+            face = stepY > 0 ? 0 : 1;
+            ny = stepY > 0 ? (-1.0 as f32) : (1.0 as f32);
+        } else {
+            t = tmz;
+            z = cz + stepZ;
+            face = stepZ > 0 ? 3 : 2;
+            nz = stepZ > 0 ? (-1.0 as f32) : (1.0 as f32);
+        }
+
+        let state : i32 = (x * 31 + y * 17 + z * 7) & 1023;
+        let kind : i32 = state & 7;
+        self.cx = cx;
+        self.cy = cy;
+        self.cz = cz;
+        self.calls = self.calls + 1;
+        return Hit {
+            hit: t <= T_MAX,
+            t: t,
+            x: x,
+            y: y,
+            z: z,
+            face: face,
+            nx: nx,
+            ny: ny,
+            nz: nz,
+            state: state,
+            kind: kind,
+            color: state * 66051 + 255,
+            fluid: (state >> 3) & 1,
+            top: (1.0 as f32) - t * (0.125 as f32),
+            emit: (state >> 6) & 15,
+            tr: Vec3 {
+                x: (1.0 as f32) - t * (0.05 as f32),
+                y: (1.0 as f32) - t * (0.1 as f32),
+                z: (1.0 as f32) - t * (0.2 as f32),
+            },
+        };
+    }
+
+    // Probes the ray, keeps the whole record in `last` and answers whether it hit.
+    pub fn plain(mut self, ox : f32, oy : f32, oz : f32, dx : f32, dy : f32, dz : f32) : bool {
+        let res : Hit = self.probe(ox, oy, oz, dx, dy, dz);
+        self.last = res;
+        return res.hit;
+    }
+}
+
+fn main() : void {
+    let tr : Tracer = new Tracer();
+    let mut hits : i64 = 0;
+    let mut sumT : i64 = 0;
+    let mut sumX : i64 = 0;
+    let mut sumFace : i64 = 0;
+    let mut sumColor : i64 = 0;
+    let mut r : u32 = 0;
+    while (r < N_RAYS) {
+        let b : u32 = r * 8;
+        let ox : f32 = unit(hash32(b + 1)) * (64.0 as f32);
+        let oy : f32 = unit(hash32(b + 2)) * (64.0 as f32);
+        let oz : f32 = unit(hash32(b + 3)) * (64.0 as f32);
+        let dx : f32 = unit(hash32(b + 4)) * (2.0 as f32) - (1.0 as f32);
+        let dy : f32 = unit(hash32(b + 5)) * (2.0 as f32) - (1.0 as f32);
+        let dz : f32 = unit(hash32(b + 6)) * (2.0 as f32) - (1.0 as f32);
+        if (tr.plain(ox, oy, oz, dx, dy, dz)) {
+            hits = hits + 1;
+            sumT = sumT + ((tr.last.t * (256.0 as f32)) as i64);
+            sumX = sumX + (tr.last.x as i64);
+            sumFace = sumFace + (tr.last.face as i64);
+            sumColor = sumColor + (tr.last.color as i64);
+        }
+        if (tr.plain(oz, ox, oy, dz, dx, dy)) {
+            hits = hits + 1;
+            sumT = sumT + ((tr.last.t * (256.0 as f32)) as i64);
+            sumX = sumX + (tr.last.x as i64);
+            sumFace = sumFace + (tr.last.face as i64);
+            sumColor = sumColor + (tr.last.color as i64);
+        }
+        r = r + 1;
+    }
+    println("${hits} ${sumT} ${sumX} ${sumFace} ${sumColor}");
+}

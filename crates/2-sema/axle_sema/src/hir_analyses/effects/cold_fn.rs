@@ -253,6 +253,7 @@ mod tests {
                 value: dummy_expr(),
                 thrown_class: None,
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         )

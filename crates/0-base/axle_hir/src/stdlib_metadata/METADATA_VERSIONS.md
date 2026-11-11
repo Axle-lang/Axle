@@ -1262,3 +1262,76 @@ as its absence. No `#[serde(default)]` helps: bincode reports no missing field.
 **Snapshot:** to be re-read from the pinned-shape test; the removed tag and the
 widened stamp are bytes of a variant inside `HirExprKind`, which may or may not
 move a `size_of` pin.
+
+## 78 — a call states whether control comes back from it
+
+**What changed:** the serialized `CallEffect` of every `HirCallExpr` gains a
+`returns: CallReturn` field (`Returns` or `NeverReturns`), placed after
+`buffer_bytes` and before the skipped `site`. Sema stamps it when the call is
+lowered, from the callee's catalogue row, so `exit(..)` and `panicMsg(..)` end
+the path they are written on.
+
+**Why the bytes move:** `CallEffect` is carried inside every body a generic
+stdlib method exports, and bincode is positional: the new variant tag is one
+byte read where a stale v77 blob has the next call's first field, so every
+later field of the call, and of the expression tree that follows, reads one
+position out.
+
+**What the mis-decode would have cost:** a stdlib generic body decoded one byte
+off — a wrong call target or argument list in `ArrayList` / `HashMap` growth,
+silently. No `#[serde(default)]` helps: bincode reports no missing field.
+
+**Snapshot:** the encoded default `CallEffect` grows from three bytes to four
+(`EXPECTED_ENCODED`); the `size_of` pins are expected to hold, since the one-byte tag fits the
+padding the struct carries beside its pointer-sized `site`. `returns`
+also carries `#[serde(default)]` like its sibling `buffer_bytes`, which keeps a
+hand-written fixture decoding; it cannot rescue a positional blob of the old
+version.
+
+## 79 — a class export states whether it declares its own destructor
+
+**What changed:** the serialized `HirClassExport` gains `has_destructor: bool`,
+placed after `is_exception`. The stdlib build sets it for a non-generic class
+whose `drop()` is compiled into `stdlib.bc`; the class's `methods` list no
+longer names `Class::__dtor`.
+
+**Why the bytes move:** an appended field of a struct carried in every module
+export: bincode is positional, so a stale v78 blob has the next class export's
+first field where the flag is read, and every later class of the module reads
+one position out.
+
+**What the mis-decode would have cost:** every stdlib class after the first
+decoded one byte off: wrong field layouts and method tables, silently. No
+`#[serde(default)]` helps: bincode reports no missing field.
+
+**Snapshot:** `HirClassExport` grows by one `bool`; the `size_of` pin for the
+carried types is expected to move with it.
+
+## 80 — what a body does with its parameters crosses
+
+**What changed:** `HirFunctionExport` gains `kept_params: Vec<BodyKeep>`, after
+`returns_fresh_alloc`, and `HirClassExport` gains `ctor_kept_params: Vec<BodyKeep>`,
+after `ctor_throws`. Each row is index-aligned with the parameter list beside it and
+holds the rung the exporting build's `store_away` table derived from the body.
+
+**Why the bytes move:** a length-prefixed sequence inserted in every function entry and
+every class entry: bincode is positional, so a stale v79 blob has the next field where
+the length is read, and everything after the first function of a module reads out of
+place.
+
+**What the mis-decode would have cost:** every export after the first decoded off its
+position: wrong signatures and method tables, silently. No `#[serde(default)]` helps:
+bincode reports no missing field.
+
+**Why the field exists.** A consumer receives a stdlib method bodiless and read each
+parameter off its declared convention. `ByteArrayInputStream`'s constructor declares
+`data : i8[]` and stores it in a field: the caller kept the buffer on its own release
+list, the stream's teardown released it too, and a program that wrapped a buffer and
+let both go out of scope aborted on the second release. Consumed through
+`HirParameter::set_body_keep`, which the stdlib synthesis calls for each parameter of
+the declaration it builds; `store_away` seeds a body-less function's row from it.
+Prediscovery writes an empty row, superseded by the lowered-HIR export.
+
+**Snapshot:** `HirFunctionExport` and `HirClassExport` each grow by one `Vec`; the
+`size_of` pins for the carried types are expected to move with them. `HirParameter`
+is unchanged on the wire: `body_keep` is `#[serde(skip)]`.

@@ -6,7 +6,10 @@
 
 1. the **signature** block: the type or signature, rendered once by `render.rs`;
 2. the **documentation** block: the user or stdlib doc comment of what the cursor names, when one exists;
-3. the **memory** block: how the compiler treats a local or parameter, when the cursor is on one.
+3. the **memory** block: how the compiler treats a local or parameter, when the cursor is on one;
+4. the **expected-parameter** block: when the cursor is on a call argument, the callee's `name: Type` for that slot and its `@param` text (`hover/arguments.rs`).
+
+A pure literal argument shows only the expected-parameter block. A pure literal anywhere else, with no memory or doc block, earns no hover.
 
 ## Request flow
 
@@ -25,10 +28,12 @@ position → byte offset
         │        └─ goto::find_expr_with_fn → HirExpr + enclosing HirFunction
         │             signature block + doc block + memory block (locals/params)
         │
-        └─ 2. no expression → hover_declaration(offset)
-                 ├─ parameter or local declaration span
-                 ├─ type declaration head (class / struct / enum / …)
-                 └─ field or enum-variant name
+        ├─ 2. no expression → hover_declaration(offset)
+        │        ├─ parameter or local declaration span
+        │        ├─ type declaration head (class / struct / enum / …)
+        │        └─ field or enum-variant name
+        │
+        └─ 3. nothing above → keyword construct doc (`own`, `defer`, `fn`, …)
         │
         ▼
 Hover { contents: Markup(markdown), range: None }
@@ -47,7 +52,7 @@ Hover reads only the **current** report, through `Document::current_analysis`. A
 
 ## Type rendering — one SSOT
 
-The hover and signature-help spellings of a type go through `render.rs`, as do the function signatures shared with the outline and completion details. Completion's pre-sema stdlib surface is spelled by its own `completion/type_ref.rs`. That module is a thin entry point onto `axle_sema::pretty` (`pretty_type_named` when generic parameter names are known), the same renderer sema uses for its error messages. The LSP and the compiler's diagnostics therefore spell `Point*`, `Array<T>` and `null` identically.
+The hover and signature-help spellings of a type go through `render.rs`, as do the function signatures shared with the outline and completion details. Completion's pre-sema stdlib surface is spelled by its own `completion/type_ref.rs`, a renderer for the syntactic `HirTypeRef`. It never goes through sema, so it has no resolved type to hand to `axle_sema::pretty`. The resolved types of hover and signature help go through `render.rs`, which calls `axle_sema::pretty::pretty_type_named`, the renderer sema uses for its error messages. The LSP and the compiler's diagnostics therefore spell `Point*`, `i32[3]` and `null` identically.
 
 `render::param_labels` skips the synthetic `self` receiver that sema stamps at `params[0]` of methods and constructors. The signature labels then match the arguments the user types.
 

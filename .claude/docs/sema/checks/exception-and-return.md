@@ -229,8 +229,7 @@ allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
 `SharedAlloc`) carries the stamp on its own node id, and codegen's
 `invoke_ctor` reads it on the post-ctor unwind edge.
 See
-[`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)
-§"Owned-local cleanup on a propagated exception".
+[`../../memory/runtime/propagated-exception.md`](../../memory/runtime/propagated-exception.md).
 
 ## `return_type.rs` — E0001 return compat
 

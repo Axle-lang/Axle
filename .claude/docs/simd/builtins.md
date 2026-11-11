@@ -75,13 +75,15 @@ Detection at the call site:
 | `vec ⊕ vec` (arith) | `expr::binary::arith::check` — see [`vector-arith.md`](vector-arith.md) |
 | `vec ⊕ vec`, `vec << n`, `~vec` (bitwise) | `expr::binary::bit_vector::check_operands` — see [`vector-arith.md`](vector-arith.md); a scalar shift count becomes a `Splat` built by `make_vec_call` |
 
-`vector_builtins/mod.rs` resolves `method` → `VectorOp` via
-`method_to_op`. The type-name path `type_receiver::dispatch_method` handles
+A method name resolves to its `VectorOp` through `VectorOp::from_method_name`
+(`axle_hir`), which is derived from `VectorOp::method_name`: a builtin's name
+is written once, and the lowering, the diagnostics and any tool that lists the
+builtins read the same table. The type-name path `type_receiver::dispatch_method` handles
 only the producers, `select` and the conversions (delegating to `splat.rs` /
 `memory.rs::build_load` / `blend.rs::build_select` / `convert.rs`) and rejects
 every instance op's type-name spelling with **E0714**. The conversions and the
 general shuffle carry data on the op (`Convert { to }`, `Permute { lanes }`),
-so they are built by their modules rather than named by `method_to_op`.
+so they are built by their modules rather than selected by name.
 
 The instance path `instance::dispatch_vec_instance` rejects producers,
 `Select` and the conversions with **E0714**, then hands every other op to

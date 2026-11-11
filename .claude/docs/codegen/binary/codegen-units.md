@@ -4,7 +4,25 @@
 
 **Why.** LLVM work is the bulk of a build, and a single module cannot use more than one thread. A split trades a fixed cost per unit (the stdlib merge) for parallel work.
 
-**How.** A reachability probe picks the live bodies, a partition assigns each body to a unit, and shared module state is given one owner. The partition is deterministic, so the same program at the same unit count yields the same binary.
+**How.** The live bodies are read off sema's reach stamp, or off a reachability probe when nothing was stamped; a partition assigns each body to a unit, and shared module state is given one owner. The partition is deterministic, so the same program at the same unit count yields the same binary.
+
+```
+ HirProgram
+    │
+    ├─► reach probe: whole-program module, lowered serially ─► defined_symbols
+    │                                                          (live bodies only)
+    ▼
+ units::plan  (LPT by expanded_size; Always bodies Replicated into every unit)
+    │
+    ├──────────────┬──────────────┬─────────── …
+    ▼              ▼              ▼
+ unit 0          unit 1        unit K-1       each: own LLVM Context,
+ lower + opt     lower + opt   lower + opt    declares all types and fns,
+ + write         + write       + write        defines only its bodies
+    │              │              │
+ module.obj    module.1.obj   module.K-1.obj
+    └──────────────┴──────────────┴──► one link (linker.md)
+```
 
 `crates/3-codegen/axle_codegen/src/units.rs` (the plan),
 `crates/3-codegen/axle_codegen/src/compiler/parallel.rs` (the workers),
@@ -101,9 +119,18 @@ arrives whether the program calls it or not.
 
 A split build cannot internalise a body another unit may call, so it cannot rely
 on that deletion happening afterwards. The reachability question is therefore
-answered **before** the partition: the binary path builds the whole-program
-module first, and reads the names it was left with
-(`emit::defined_symbols`, read into `units::EmittedSet`). Bodies
+answered **before** the partition, from one of two sources:
+
+| Source | When | Cost |
+|---|---|---|
+| Sema's stamp (`HirFunction::reach`, see [`reach`](../../sema/transforms/reach.md)) | a function of the program is stamped unreached (`units::reach_is_stamped`) | none: `EmittedSet::whole_program` already is the reached set, and the units are planned from the HIR (`Compiler::units_from_stamped_reach`) |
+| The probe | nothing is stamped: sema was not asked to prune, or had nothing to drop | one whole-program module, built serially, whose surviving names are read (`emit::defined_symbols`, into `units::EmittedSet`) |
+
+The stamp is the coarser of the two: it follows calls, while the probe reads
+what `globaldce` left after inlining. A body every caller inlined is reached for
+sema and gone for the probe, so a build planned from the stamp emits a few
+bodies the probe would have dropped. That is size, never behaviour, and the
+probe stays the answer whenever the stamp has nothing to say. Bodies
 nothing reaches are then lowered by no unit at all, rather than by one of them
 and deleted.
 
@@ -205,7 +232,7 @@ CPU time and read as a regression against the serial build the row exists to be
 compared with. `link` is the one link, unchanged.
 
 ```
-reach-probe            the whole-program module, lowered serially
+reach-probe            the whole-program module, lowered serially (absent when sema stamped the reach)
 emit+link
 ├── ir-build           max across units
 ├── llvm-opt           max
@@ -218,7 +245,8 @@ because in a split build that is where they happen — the workers run inside
 it — and a row filed at its parent's depth renders as work done *beside* the
 parent. And the probe has a row of its own rather than a second `ir-build`:
 it is a cost only a split build pays, and two rows under one name leave no way
-to tell which is which.
+to tell which is which. A build planned from sema's stamp has no such row: no
+module was built to find out.
 
 Which of the two names the whole-program module is filed under is decided
 **before** it is built, by `Compiler::may_split` reading the HIR alone. That
@@ -252,3 +280,9 @@ is bounded by `CODEGEN_UNITS_MAX` and by the body count, as above.
 |---|---|---|
 | Stdlib merge paid once per unit | each unit re-merges the blobs; a shared merged object is not built, so K units pay K merges | a stdlib object linked once and shared across units, instead of a bitcode fold per unit |
 | A function split across units | not possible: the wall clock of a split build is bounded by its largest function | none in the partition; a body-level split would need a lowering that emits one function over several modules |
+
+## See also
+
+- [`object-emit.md`](object-emit.md) — the door each unit's object is written through
+- [`linker.md`](linker.md) — the one link that consumes every unit's object
+- [`lib-lookup.md`](lib-lookup.md) — the four archives each link line carries

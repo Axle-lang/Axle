@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 12
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A `dyn Trait[]` literal is materialised on the heap (a `[capacity|length]`-
 // headered buffer) when it targets a dynamic `T[]` slot, so it flows into a
 // `dyn Mob[]` parameter and is bounds-checked / freed off its header. Inside

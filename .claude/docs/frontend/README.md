@@ -7,6 +7,22 @@ leaves every semantic question to sema. **How.** A `logos` lexer that recovers, 
 parser with a Pratt table for expressions, a recovering driver, and a speculation primitive for the places
 a prefix does not decide the shape.
 
+## Main path
+
+```text
+source text
+  │ axle_lexer::tokenize → Result<Vec<SpannedToken>, Vec<LexError>>
+  │   (tokenize_recovering returns the tokens and the errors together, for the IDE)
+  ▼
+tokens, ending in Token::Eof
+  │ axle_parser::parse_recovering → parse_program
+  │   top level: parse_top_level_item; on error, synchronise to the next declaration start
+  │   block:     parse_statement / parse_block; on error, synchronize_in_block
+  │   expression: Pratt loop (parse_expression_bp); precedence in operator.rs
+  ▼
+axle_ast::Program  +  Vec<ParseError>        no semantic checks: sema starts here
+```
+
 ## Entry and exit
 
 - **Entry:** `tokenize(source)` returns `Result<Vec<SpannedToken>, Vec<LexError>>`; the stream always ends in `Token::Eof`.
@@ -83,6 +99,7 @@ token that can start a declaration, so one bad declaration does not drop its wel
 block the same idea is local: `synchronize_in_block` advances to the next statement start or to the block's
 own `}` **without consuming it**, because consuming the closer would discard the whole function body.
 `expect_semicolon_recovering` records a missing `;` at the end of the statement just parsed and keeps going.
+Inside a type body, `synchronize_in_type_body` resumes at the next member start and leaves the body's `}` in place.
 Every recovery step makes forward progress; a loop that can call a failing production without consuming a
 token is a defect.
 
@@ -91,7 +108,7 @@ of other languages are refused at which word are in [`parse-errors.md`](parse-er
 
 ## Invariants
 
-- No panic on any input — the language server lexes and parses half-typed text continuously. The invariant holds for the recursion the depth guard covers (see below); statement nesting is a known gap.
+- No panic on any input — the language server lexes and parses half-typed text continuously. The recursive entries (expressions, types, statements, `else if` links and expression chains) are each under a depth guard (see below).
 - One mistake earns **one** error. A refusal consumes what it refused so the rest of the function is not read as something else.
 - Precedence lives in one table, never per call site.
 - Literals are read back from their span; the AST never re-derives a spelling from a parsed value.
@@ -115,3 +132,4 @@ a fixed point.
 - [`../language.md`](../language.md) — the surface the grammar accepts
 - [`../fmt/README.md`](../fmt/README.md) — the main consumer of the extents
 - [`../overview/pipeline.md`](../overview/pipeline.md) — where the front end sits
+- [`../../../crates/1-frontend/axle_lexer/README.md`](../../../crates/1-frontend/axle_lexer/README.md) and [`../../../crates/1-frontend/axle_parser/README.md`](../../../crates/1-frontend/axle_parser/README.md) — the two crates as shipped

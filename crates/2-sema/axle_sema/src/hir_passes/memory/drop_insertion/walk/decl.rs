@@ -346,7 +346,7 @@ impl Walker<'_> {
         if init.ty.is_value_primitive() || self.call_returns_fresh_owned(Some(init)) {
             return;
         }
-        let sources = self
+        let sources: Vec<LocalId> = self
             .exit_retention
             .locals_kept_by(init)
             .into_iter()

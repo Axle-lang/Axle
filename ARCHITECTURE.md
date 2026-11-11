@@ -45,10 +45,10 @@ Exceptions, strings, and generics are **not** separate phases — they are HIR v
 
 ## The layered workspace
 
-Twenty-six crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
+Twenty-seven crates form a strict descending hierarchy. Dependencies always point **down**: L4 → L3 → L2 → L1 → L0. An upward or cross-layer edge is a CI failure.
 
 ```
-L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift
+L4  DRIVERS       axle_cli · axle_lsp · axle_bench · axle_stdlib_drift · axle_toolchain
                   (dev only) axle_doc · axle_doccheck · axle_internal_lint · axle_mcp
      │            pipeline orchestration, the CLI, the language server, tooling
      ▼
@@ -70,7 +70,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 
 | Layer | Crate | Role |
 |---|---|---|
-| **L0** kernel | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval domain, CFG/dominators, scope stack — reusable apart from Axle |
+| **L0** kernel | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval and relational domains, CFG/dominators, scope stack, and the ownership engines (the release ledger, the exit frames, the reach relation) — reusable apart from Axle |
 | | [`axle_codegen_kernel`](crates/3-codegen/axle_codegen_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
 | **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
 | | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceId` / `SourceMap` / `SourceSpan` |
@@ -91,6 +91,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | **L4** drivers | [`axle_cli`](crates/6-tools/axle_cli/) | The `axle` binary — pipeline orchestration + CLI |
 | | [`axle_lsp`](crates/6-tools/axle_lsp/) | The `axle-lsp` language server |
 | | [`axle_bench`](crates/6-tools/axle_bench/) | Benchmark + profile harness |
+| | [`axle_toolchain`](crates/6-tools/axle_toolchain/) | The `axle-toolchain` binary: downloads the Windows SDK and MSVC runtime import libraries from Microsoft. Its own binary so that the compiler links no network client; it depends on no `axle_*` crate |
 | | [`axle_doc`](crates/7-dev/axle_doc/) | *(dev)* Stdlib doc-comment extractor → reference pages |
 | | [`axle_doccheck`](crates/7-dev/axle_doccheck/) | *(dev)* Reference watchdog — every citation in `.claude/docs/`, `docs/` **and every Rust comment** resolves, plus the mesh and coverage readings |
 | | [`axle_internal_lint`](crates/7-dev/axle_internal_lint/) | *(dev)* The `CONVENTIONS.md` invariants, asked of the syntax tree |
@@ -113,9 +114,9 @@ Escape analysis routes every allocation to one of four tiers, and the compiler i
 | **Stack** | The value provably stays local | Frame pop |
 | **Arena** | Scoped / short-lived | O(1) bulk reset |
 | **Owned heap** | Escapes its frame | Compiler-inserted free at the owner's scope exit |
-| **Shared** | Crosses threads / aliased | Atomic refcount, `Weak<T>` for cycles |
+| **Shared** | Crosses threads / aliased | Refcount, atomic only for a class that can reach another thread; `Weak<T>` for cycles |
 
-Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Full model: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
+Ownership is three parameter keywords (borrow / `mut` / `own`), checked by a branch-aware flow lattice; use-after-move and double-free are compile errors. Underneath, one kernel ledger grants at most one release per storage and reports storage acquired and never released, and one kernel structure answers which releases each way out of a scope runs — a return, a loop jump, a raise — so no pass slices the scope stack by hand. Full model: [`.claude/docs/memory/`](.claude/docs/memory/README.md).
 
 ---
 

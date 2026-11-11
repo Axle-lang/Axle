@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A function that hands back the payload of one variant takes the whole enum
+// from its caller: the caller releases neither the enum nor the value it gets
+// back twice. So the payload of the variant that is *not* handed back is the
+// function's to release, on the arm that ignores it. Both arms run here, many
+// times, and the allocation count says whether every guard was released.
+const TURNS : i32 = 100;
+
+class Guard {
+    pub weight : i64;
+
+    constructor(weight : i64) {
+        self.weight = weight;
+    }
+}
+
+enum Slot {
+    Kept(Guard),
+    Replaced(Guard),
+}
+
+fn pick(slot : Slot, fallback : i64) : Guard {
+    return match slot {
+        Slot::Kept(guard) => guard,
+        Slot::Replaced(ignored) => new Guard(fallback),
+    };
+}
+
+fn main() : i32 {
+    let mut total : i64 = 0;
+    for (turn of 0..TURNS) {
+        let kept : Guard = pick(Slot::Kept(new Guard(1)), 5);
+        let replaced : Guard = pick(Slot::Replaced(new Guard(3)), 5);
+        total = total + kept.weight + replaced.weight;
+    }
+    let expected : i64 = (TURNS as i64) * 6;
+    if (total != expected) { return 1; }
+    return 0;
+}

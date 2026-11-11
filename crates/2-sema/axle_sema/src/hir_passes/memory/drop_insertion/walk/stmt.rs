@@ -24,11 +24,8 @@ impl Walker<'_> {
     /// block structure (should be unreachable). `pub(super)` so the
     /// per-binding handlers in `walk::decl` register through it.
     pub(in super::super) fn register_cleanup(&mut self, local: LocalId) {
-        match self.scopes.last_mut().map(|s| &mut s.entries) {
-            Some(scope) => scope.push(CleanupEntry::Release(local)),
-            None => self
-                .errors
-                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        if self.exits.register(CleanupEntry::Release(local)).is_err() {
+            self.report_drift();
         }
     }
 
@@ -57,7 +54,7 @@ impl Walker<'_> {
         // The binder took the field out of the scrutinee's union, so the move
         // itself is this body's acquisition — the door that states origins is
         // told so by the entry point it offers for it.
-        let _ = self.file_release_acquired(local, ReleasePlan::ByType);
+        self.file_release_acquired(local, ReleasePlan::ByType);
     }
 
     /// Rewrite a `try` with its body's floor recorded **and what it receives**,
@@ -67,13 +64,14 @@ impl Walker<'_> {
     /// (`unwind::unwind_reach`). The catches and the finally are not inside
     /// the try they belong to, and see the enclosing frames.
     fn rewrite_try_catch(&mut self, tc: &mut HirTryCatchStmt) {
-        self.try_frames.push(TryFrame::open(
-            self.scopes.len(),
+        self.exits.enter_handler(TryFrame::open(
             &tc.catches,
             Finally::of(tc.finally_block.as_ref()),
         ));
         self.rewrite_block(&mut tc.try_block);
-        self.try_frames.pop();
+        if self.exits.leave_handler().is_err() {
+            self.report_drift();
+        }
         for catch in &mut tc.catches {
             self.rewrite_block(&mut catch.body);
         }
@@ -90,11 +88,12 @@ impl Walker<'_> {
     /// `defer b.close()` written under `let b` runs while `b` is still
     /// whole. Codegen sees no `Defer` statement at all.
     fn register_defer(&mut self, body: HirStmt) {
-        match self.scopes.last_mut() {
-            Some(scope) => scope.entries.push(CleanupEntry::Defer(Box::new(body))),
-            None => self
-                .errors
-                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        if self
+            .exits
+            .register(CleanupEntry::Defer(Box::new(body)))
+            .is_err()
+        {
+            self.report_drift();
         }
     }
 
@@ -104,14 +103,11 @@ impl Walker<'_> {
     /// [`ScopeSerial::NONE_OPEN`] when the stack is empty, which no correct walk
     /// reaches.
     pub(in super::super) fn current_scope(&self) -> ScopeSerial {
-        self.scopes
-            .last()
-            .map(|s| s.serial)
-            .unwrap_or(ScopeSerial::NONE_OPEN)
+        self.exits.innermost().unwrap_or(ScopeSerial::NONE_OPEN)
     }
 
     pub(in super::super) fn scope_is_open(&self, serial: ScopeSerial) -> bool {
-        self.scopes.iter().any(|s| s.serial == serial)
+        self.exits.is_open(serial)
     }
 
     /// Register `local`'s cleanup in the block that serial names, rather than
@@ -123,11 +119,9 @@ impl Walker<'_> {
     /// store that hands an abandoned buffer to a local declared elsewhere — the
     /// release is owed when *that* local's block exits, and nowhere else.
     pub(in super::super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
-        match self.scopes.iter_mut().find(|s| s.serial == serial) {
-            Some(scope) => scope.entries.push(CleanupEntry::Release(local)),
-            None => self
-                .errors
-                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        let entry = CleanupEntry::Release(local);
+        if self.exits.register_in(serial, entry).is_err() {
+            self.report_drift();
         }
     }
 
@@ -136,11 +130,8 @@ impl Walker<'_> {
     /// the scope stack and the ledger cannot disagree about what will be
     /// emitted.
     pub(in super::super) fn drop_scope_entry(&mut self, local: LocalId) {
-        for scope in &mut self.scopes {
-            scope
-                .entries
-                .retain(|e| !matches!(e, CleanupEntry::Release(l) if *l == local));
-        }
+        self.exits
+            .retract(|entry| entry.released_local() == Some(local));
     }
 
     pub(in super::super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
@@ -162,7 +153,11 @@ impl Walker<'_> {
                 // The class this `throw` names decides which enclosing `try`
                 // receives it, and therefore how far down the releases reach.
                 let raised = Raised::from_thrown_class(throw.thrown_class);
-                self.emit_throw_exit_decs(out, &referenced, &raised, span);
+                let withheld = self.emit_throw_exit_decs(out, &referenced, &raised, span);
+                // What sits below the floor is kept for the handlers and the
+                // `finally` bodies of this frame, and is owed only once the
+                // exception has left them all behind.
+                throw.set_withheld(self.withheld_throw_decs(withheld, &referenced, span));
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
             }
             HirStmtKind::While(mut s) => {
@@ -312,7 +307,7 @@ mod tests {
             // Filed through the ledger, as the declaration path does — the
             // plan lives on the backing, so there is no second table to seed.
             w.local_tys.insert(LocalId::new(0), owned_buffer());
-            w.releases.claim(
+            let _ = w.releases.claim(
                 Backed::Local(LocalId::new(0)),
                 ReleasePlan::Buffer(ArrayBufferDrop {
                     has_header: true,

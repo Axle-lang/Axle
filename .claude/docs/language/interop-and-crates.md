@@ -384,9 +384,22 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 | Captures in a C callback | Refused by design (**E0748**). A thin pointer has no environment, so a callback that needs state reaches it through a global, since the caller passes no environment. | `adopt_thin_fn_type` and `refusal` in `crates/2-sema/axle_sema/src/hir_builder/expr/thin_fn.rs`. |
 | Throwing or `async` callback | Refused by design (**E0748**). | The same refusal function. |
 | Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema/src/hir_checks/ffi/extern_layout.rs`. |
-| Trait default body of a dependency crate | Grafted onto an implementer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the implementer. | `type_def/trait_default_carry.rs`. |
+| Trait default body of a dependency crate | Grafted onto an implementer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the implementer. | `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_carry.rs`. |
 | Link libraries on every build path | The page states that every build path spends `HirProgram::link_libs`. The method `spend_program_link_libs` exists, but each caller was not traced. | The build entry points under `crates/6-tools/axle_cli/src/pipeline/`. |
 
-`Selection::holds` in `passes/target_filter.rs`
+`Selection::holds` in `crates/2-sema/axle_sema/src/hir_builder/passes/target_filter.rs`
 is where a member's own `@target` narrows the block's: it requires every `@target`
 a declaration carries to select the target.
+
+## Diagnostics at a glance
+
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| `extern "C" fn` binding a runtime symbol with another arity or width | the catalogue's one signature | E0764 | `compile_fail/ffi/catalogued_binding_arity.axle`, `compile_fail/ffi/catalogued_binding_return.axle` |
+| a second binding of one uncatalogued C symbol in one crate | one binding per symbol | E0778 | `compile_fail/ffi/duplicate_native_symbol.axle` |
+| `@layout(packed)` on a record that is not `extern "C"` | padding is not observable | E0751 | none located |
+| `sizeof` / `offsetof` on an ordinary record | layout is not promised | E0752 | none located |
+| an exported signature with a string, a class, or a record by value | no C representation | E0753 | `compile_fail/ffi/export_record_by_value.axle`, `compile_fail/ffi/export_signature_not_c.axle` |
+| a lambda, a throwing function or an `async fn` as a C function pointer | one word cannot carry it | E0748 | `compile_fail/ffi/c_function_pointer_lambda.axle`, `compile_fail/ffi/c_function_pointer_throws.axle` |
+| a `ptr` cast to or from a thin function pointer outside `unsafe` | the address is unchecked | E0707 | `compile_fail/ffi/c_function_pointer_cast_outside_unsafe.axle` |
+| an annotation other than `@target` on an `extern "C" from` block | a binding names one member | E0012 | none located |

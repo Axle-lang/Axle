@@ -1,0 +1,99 @@
+# Launch arguments and launch results
+
+**What.** What a `spawn`, a `Thread` entry or an `await` does with the values that
+cross the launch: the arguments the task takes over, and the value it hands back.
+
+**Why.** A task outlives the statement that launched it. The frame that made an
+argument may release it before the task reads it, or the task may return an alias
+of an object its holder still releases. Each case needs one owner for every value,
+decided before codegen runs.
+
+**How to read it.** Sema stamps each launch (`HirSpawn`, `HirJoinCreate`) with the
+release its result owes. Codegen reads the stamp on the worker or the consumer
+side. A shape with no stamped release is left alone, which leaks; it is never
+released through a guessed primitive.
+
+Related: [`destructors.md`](destructors.md) (index),
+[`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md)
+(the launch thunks).
+
+## Arguments: the task owns what it is given
+
+A launch argument is not a borrow for the length of a call. The task:
+
+- co-owns a `Shared<T>`;
+- takes over an owned value, a `string` included, that the frame never names again.
+  The worker runs the release the scope would have run;
+- leaves a stdlib handle open.
+
+A task whose target may hand part of an argument back takes over none of it: the
+worker would release the argument under the value the task resolved to. The rule
+per argument is in
+[`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run).
+
+## Results: the value a task hands back
+
+A consumer owns the value only under the proof a direct call's result is released
+under (`hir_analyses::memory::launch_result`). The target must return:
+
+- an object or array it made (`returns_fresh`);
+- a `string` it minted (`returns_owned_string`);
+- a `Shared<T>`, which gives the caller one count.
+
+A target that never hands a value back (it throws, or never ends) has nothing to
+alias. A target that may return an alias, such as
+`fn child(h : Holder) : Node { return h.n; }`, resolves to an object its holder
+still releases, and every release site below refuses it.
+
+| Site | Released when |
+|---|---|
+| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, an `async fn` call, or a local every write of which is one. A handle from a parameter, a field or a call proves nothing. |
+| an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
+| the array an `await all` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
+| an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
+| a value nobody consumes, such as a handle a `.timeout` gave up on (`HirSpawn::unclaimed_release`, read by the runtime) | the target's stamped proof (`hir_analyses::thread_result_release`) |
+| a child a cancelled join will not hand on (`HirJoinCreate::elem_drop`) | every child is a proven launch (`HirJoinCreate::collected`, stamped by `drop_insertion` and read by `join_release`) |
+
+Each refusal is a leak: the value stays with whoever made it, or with nobody. It is
+never a second release.
+
+## The value a `Thread` entry returns
+
+`join()` yields nothing, so no consumer narrows the value. The launch thunk releases
+it on the worker right after the target returns. The release is stamped as
+`SpawnResult::Discarded(release)` on the launch, and emitted by
+`hir_codegen/concurrency/discard.rs`.
+
+| Value | Release on the worker |
+|---|---|
+| an owned object | its class destructor, then `free`, under a null guard (`alloc::array_free::emit_dtor_then_free` with `FreeDoor::Detached`, through `discard::drop_owned`) |
+| a `Shared<T>` | `axle_refcount_decrement`; on the last drop, the destructor and `axle_shared_free` |
+| a `string` | `axle_string_free` |
+| a dynamic `T[]` | the element walk, then the buffer (`HirSpawn::result_release`), behind the exception flag |
+| a struct with a destructor | the destructor over a spill of the returned value, behind the exception flag |
+| an owned object the entry took through `own` and handed back | its class destructor, then `free` (`HandedRelease::Object`), behind the exception flag |
+
+The release is owed only when the entry hands its caller ownership of the value:
+`hir_analyses::thread_result_release` reads `returns_fresh_alloc` and
+`returns_owned_string` for that. An entry that echoes a **borrowed** `string`
+argument leaves it to the frame that passed it, so it is released once. An entry
+that took the argument through `own` hands the buffer home, and the worker frees it.
+An object argument never reaches this question: a class parameter is borrowed, and
+returning it is rejected as an escape from its owner.
+
+Left alone: a shape with no stamped release (a tuple with owned fields, a handle
+class) and an entry not proven to transfer. That is a leak, never a second release
+or a free through the wrong primitive.
+
+## Limits
+
+| Item | State | Where it would plug in |
+|---|---|---|
+| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields, a handle class) | left alone, which leaks | `hir_codegen/concurrency/discard.rs` and the stamped `SpawnResult::Discarded` |
+
+## See also
+
+- [`synthesised-destructors.md`](synthesised-destructors.md): the element walk a
+  dynamic array result runs.
+- [`propagated-exception.md`](propagated-exception.md): a refused launch raises
+  `IllegalStateException` and replays the cleanups its frame owes on that edge.

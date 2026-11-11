@@ -61,8 +61,8 @@ static LLC_BYTES: AtomicI64 = AtomicI64::new(0);
 ///
 /// Codegen calls this **once per function**, from the entry block, and reuses
 /// the answer at every prefetch site in the body — so no loop carries the call.
-/// The `memory(none)` declaration it rides under is honest about what a *caller*
-/// can observe: the answer is fixed for the life of the process, and the cache
+/// The `memory(inaccessiblemem)` declaration it rides under is honest about what
+/// a *caller* can observe: the answer is fixed for the life of the process, and the cache
 /// behind it is not reachable from the program.
 #[no_mangle]
 pub extern "C" fn __axle_llc_bytes() -> i64 {

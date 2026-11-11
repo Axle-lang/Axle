@@ -152,8 +152,7 @@ impl RangeCtx {
     /// proven `interval` (the tightest bound reaches `codegen`, not just the
     /// sign). Called from `eval` only on the converged stamping pass, at the
     /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
-    /// operand) and at the operand of an integer-to-float cast proven `>= 1`,
-    /// which `float_divisor` reads.
+    /// operand).
     pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
         if !id.is_table_keyable() {
             return;

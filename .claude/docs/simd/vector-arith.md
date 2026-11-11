@@ -6,6 +6,20 @@
 
 **How.** Sema checks the operand shapes, then the operator lowers the same way a scalar does, with a vector type.
 
+```text
+a + b          both operands Vec<f32, 8>
+  │ sema: expr::binary::arith::check     same elem and lanes, no broadcast
+  ▼ ArithBinary, typed Vec<f32, 8>
+  │ codegen: ops/arith.rs::arith → arith_vector → build_float_op
+  ▼ fadd <8 x float>        (integer lanes: build_int_op; / and % guarded lane-wise)
+
+v >> n         n a scalar of the lane type
+  │ sema: bit::check → shift_count::confine → bit_vector::check_operands → broadcast_count
+  ▼ BitBinary on Vec, its count a Splat built by sema
+  │ codegen: ops::bit → bit_vector::bit_vector
+  ▼ ashr <8 x i32> or lshr <8 x i32>, by the stamped ScalarSignedness
+```
+
 The binary operators between `Vec<elem, lanes>` operands, and `~` on an
 integer-lane vector, lower as lane-wise `<lanes x elem>` instructions. Neither
 family has an HIR opcode of its own: a vector `a + b` is an `ArithBinary`, a
@@ -60,15 +74,18 @@ the signedness read off the lane type.
 
 ### Divisor guard
 
-Vector `/` and `%` carry the same runtime UB guard as their scalar
+Integer vector `/` and `%` carry the same runtime UB guard as their scalar
 counterparts, lifted lane-wise (`ops/vector_div_guard.rs::emit_vector_div_guard`,
 called from `ops/arith.rs`): the per-lane "bad divisor" mask (`r == 0`; for
 signed integers also `l == INT_MIN && r == -1`) folds to one `i1` through
 `llvm.vector.reduce.or.vNi1` and aborts via `axle_panic_msg` before the divide.
 A zero lane therefore traps like a scalar zero divisor instead of producing a
-poison (`sdiv`) or `±Inf` (`fdiv`) lane. `auto_vectorize` rewrites `/` only by a literal
-divisor no lane can trap on (`0` and `-1` are refused), so its vector loop
-carries no guard; the guard covers every other vector division. Fixture:
+poison (`sdiv`) lane. A float vector division takes no guard: like the scalar
+one it follows IEEE-754, so a zero lane is `±Inf` or `NaN`. `auto_vectorize`
+rewrites an integer `/` only by a literal divisor no lane can trap on (`0` and
+`-1` are refused), so its vector loop carries no guard; a float `/` is rewritten
+whatever its divisor, since no lane can trap. The guard covers every other
+integer vector division. Fixture:
 `tests/samples/compile_pass/simd/vector_div_nonzero_lanes.axle`.
 
 ## Bitwise and shifts — `& | ^ ~ << >> >>>`
@@ -159,7 +176,7 @@ let a : f64x4 = f64x4.splat(2.0);
 let b : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
 
 let sum  : f64x4 = a + b;          // fadd <4 x double>
-let quot : f64x4 = a / b;          // fdiv, lane-wise divisor guard
+let quot : f64x4 = a / b;          // fdiv (IEEE-754: a zero lane gives ±Inf / NaN)
 let rem  : f64x4 = a % b;          // frem (IEEE remainder per lane)
 
 let mut v : u32x8 = u32x8.splat(4000000000);

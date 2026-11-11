@@ -8,6 +8,25 @@ one token per classifiable node. The wire format is the LSP `Vec<u32>` of
 5-tuples `(deltaLine, deltaChar, length, tokenType, tokenModifiers)`
 delta-compressed against the previous token.
 
+```text
+semanticTokens/full | range (uri, [range])
+        │
+        ▼
+semantic_tokens::tokens | tokens_in_range          (semantic_tokens/mod.rs)
+        │
+        ├─ TokenCollector walks the cached HIR     (collector.rs)
+        │     decls.rs   declarations: names, parameters, locals, generic parameters
+        │     exprs.rs   uses: locals, calls, fields, literals, scoped paths
+        │     push_mod   keeps only spans of this document
+        │
+        └─ encode_tokens                           (encode.rs)
+              span → UTF-16 (line, column, length); drop multi-line and empty tokens
+              range only: keep the window's lines
+              sort, de-duplicate, delta-encode
+        ▼
+SemanticTokens: 5-tuples (deltaLine, deltaStart, length, type, modifiers)
+```
+
 ## Legend (15 token types, ordered)
 
 The order is `Tok::ALL` in `legend.rs` (a `tok_all_in_discriminant_order`
@@ -15,7 +34,7 @@ test enforces `ALL[i] as u32 == i`).
 
 | Index | Token type | Source |
 |---:|---|---|
-| 0 | `VARIABLE` | `HirExprKind::Local`, `Global` |
+| 0 | `VARIABLE` | `HirExprKind::Local`; `Global` with the `readonly` modifier |
 | 1 | `PARAMETER` | `HirExprKind::Param` |
 | 2 | `FUNCTION` | `Call(Function)`, `Call(Builtin)`, `Call(VectorBuiltin)` — emitted on `callee_span` (a static-path callee splits, see "Static-path call split") |
 | 3 | `METHOD` | `Call(Method { … })`, `Call(TraitMethod { … })` — emitted on `callee_span` |
@@ -79,15 +98,16 @@ directly.
 
 ## Type classification (Class / Trait / Enum / Type)
 
-When the collector emits a type-shaped token for a `TypeId`, it
-resolves to the most specific category the legend offers:
+When the collector emits a type-shaped token for a `TypeId`
+(`TokenCollector::type_token_for`), it resolves to the most specific
+category the legend offers:
 
 ```rust
 match self.hir.types.get(id.0 as usize).map(|(_, d)| d) {
-    Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => T_CLASS,
-    Some(HirTypeDef::Trait { .. }) => T_TRAIT,
-    Some(HirTypeDef::Enum { .. })      => T_ENUM,
-    _                                  => T_TYPE, // Struct, Alias, out-of-range
+    Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => Tok::Class,
+    Some(HirTypeDef::Trait { .. }) => Tok::Interface,
+    Some(HirTypeDef::Enum { .. }) => Tok::Enum,
+    _ => Tok::Type, // Struct, Alias, out-of-range
 }
 ```
 
@@ -102,7 +122,7 @@ in the VS Code extension manifest. See
 Synthesised HIR nodes (refcount inc/dec, ctor / dtor inserts,
 inlined bodies) carry spans with `SourceId::ANONYMOUS` or a source
 id that differs from the document being rendered. `push()` filters
-those out — only spans whose `source()` matches the document's
+those out (`push_mod`, which `push` calls) — only spans whose `source()` matches the document's
 `source_id` and is non-anonymous reach the wire.
 
 ## Single-line constraint

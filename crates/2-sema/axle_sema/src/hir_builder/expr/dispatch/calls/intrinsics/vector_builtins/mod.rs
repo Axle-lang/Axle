@@ -108,40 +108,6 @@ fn parse_vec_recv(name: &str) -> Option<VectorShape> {
     VectorShape::from_vec_type(&ty)
 }
 
-/// Reverse of `VectorOp::method_name()` — turn the spelled-out
-/// method into a typed `VectorOp`. Single source of truth so
-/// adding a new method = one match arm in both directions.
-pub(super) fn method_to_op(method: &str) -> Option<VectorOp> {
-    Some(match method {
-        "splat" => VectorOp::Splat,
-        "fma" => VectorOp::Fma,
-        "load" => VectorOp::Load,
-        "store" => VectorOp::Store,
-        "sum" => VectorOp::Sum,
-        "max" => VectorOp::Max,
-        "min" => VectorOp::Min,
-        "select" => VectorOp::Select,
-        "shuffle" => VectorOp::Shuffle,
-        "eq" => VectorOp::Eq,
-        "lt" => VectorOp::Lt,
-        "gt" => VectorOp::Gt,
-        "movemask" => VectorOp::Movemask,
-        "lane" => VectorOp::Extract,
-        "withLane" => VectorOp::Insert,
-        "laneMin" => VectorOp::LaneMin,
-        "laneMax" => VectorOp::LaneMax,
-        "abs" => VectorOp::Abs,
-        "addSaturating" => VectorOp::AddSaturating,
-        "subSaturating" => VectorOp::SubSaturating,
-        "mulHigh" => VectorOp::MulHigh,
-        "dotPairs" => VectorOp::DotPairs,
-        "leadingZeros" => VectorOp::LeadingZeros,
-        "popcount" => VectorOp::PopCount,
-        "storeCompressed" => VectorOp::StoreCompressed,
-        _ => return None,
-    })
-}
-
 /// Build the final `HirExpr::Call(VectorBuiltin)` node with the
 /// correct result type per op. The result shape comes from the single
 /// source [`return_ty::vector_builtin_return_type`] so the

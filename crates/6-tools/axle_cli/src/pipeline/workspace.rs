@@ -16,7 +16,7 @@
 
 use axle_diagnostics::SourceMap;
 
-use axle_sema::{AnalyzeOptions, OptionalPasses};
+use axle_sema::{AnalyzeOptions, OptionalPasses, UnreachedBodies};
 
 use super::front::{parse_unit, source_index, FileFrame};
 use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
@@ -45,8 +45,8 @@ pub fn compile_workspace_emit(
     opts: &PipelineOptions,
 ) -> Result<(), ()> {
     let prof = make_profiler(opts);
-    let front = front(units, root, &prof)?;
-    let Some(entry) = front.root_frame() else {
+    let mut front = front(units, root, &prof)?;
+    let Some(entry) = front.frames.get(front.root_frame) else {
         return Err(());
     };
     let index = source_index(&front.frames, entry);
@@ -58,9 +58,18 @@ pub fn compile_workspace_emit(
     } else {
         None
     };
-    let analysed = analyze(&front, &index, opts, &prof);
+    let analysed = analyze(
+        &front.crate_inputs,
+        &index,
+        opts,
+        &prof,
+        emit.unreached_bodies(),
+    );
     let journal = recorder.map(|r| r.take()).unwrap_or_default();
     let hir = analysed?;
+    if !emit.prints_the_parsed_tree() {
+        front.crate_inputs.iter_mut().for_each(release_parsed_tree);
+    }
 
     // Appended to whatever the manifests and `--link-lib` already asked
     // for; `spend_program_link_libs` de-duplicates, so a library named in both
@@ -71,7 +80,7 @@ pub fn compile_workspace_emit(
     let outcome = emit::emit_hir(emit::EmitRequest {
         hir: &hir,
         sources: &index,
-        program: front.root_program(),
+        program: &front.crate_inputs[front.root_index].program,
         path: &entry.path,
         output,
         emit,
@@ -105,7 +114,13 @@ pub fn check_workspace(
         return Err(());
     };
     let index = source_index(&front.frames, entry);
-    analyze(&front, &index, opts, &prof)?;
+    analyze(
+        &front.crate_inputs,
+        &index,
+        opts,
+        &prof,
+        UnreachedBodies::Kept,
+    )?;
     render(&prof);
     Ok(())
 }
@@ -128,7 +143,13 @@ pub fn deep_check_workspace(
         return Err(());
     };
     let index = source_index(&front.frames, entry);
-    let hir = analyze(&front, &index, opts, &prof)?;
+    let hir = analyze(
+        &front.crate_inputs,
+        &index,
+        opts,
+        &prof,
+        UnreachedBodies::Kept,
+    )?;
     let lowered = super::lower_and_verify(&hir, &entry.path, opts);
     render(&prof);
     lowered.map_err(|codegen_errors| errors::print_codegen_errors(&index, &codegen_errors))
@@ -153,11 +174,13 @@ impl Front {
     fn root_frame(&self) -> Option<&FileFrame> {
         self.frames.get(self.root_frame)
     }
+}
 
-    /// The root crate's parsed tree — what `--emit=ast` prints.
-    fn root_program(&self) -> &axle_ast::Program {
-        &self.crate_inputs[self.root_index].program
-    }
+/// Drop a crate's parsed declarations once the analysis has read them. The
+/// tree is most of what the front end allocated, and holding it through
+/// emission puts it under codegen's peak for nothing.
+fn release_parsed_tree(input: &mut axle_sema::CrateInput) {
+    input.program.declarations = Vec::new();
 }
 
 /// Lex and parse every crate into sema's input.
@@ -204,22 +227,24 @@ fn front(
 /// Lower every crate into one `HirProgram`, printing sema's diagnostics
 /// against `index` on failure.
 fn analyze(
-    front: &Front,
+    crates: &[axle_sema::CrateInput],
     index: &errors::SourceIndex<'_>,
     opts: &PipelineOptions,
     prof: &axle_common::Profiler,
+    unreached: UnreachedBodies,
 ) -> Result<axle_hir::HirProgram, ()> {
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(OptionalPasses::from_transforms_enabled(
             opts.opt_level.enables_hir_transforms(),
-        ));
+        ))
+        .with_unreached_bodies(unreached);
     analyze_opts.simd_capabilities = Some(opts.simd_capabilities());
     // Every crate's `@target` declarations are selected by the build's
     // target, the same one that selected each crate's port.
     analyze_opts.target = Some(opts.target_facts());
     match prof.time("sema", 0, || {
-        axle_sema::analyze_workspace(&front.crate_inputs, analyze_opts)
+        axle_sema::analyze_workspace(crates, analyze_opts)
     }) {
         Ok(hir) => Ok(hir),
         Err(es) => {

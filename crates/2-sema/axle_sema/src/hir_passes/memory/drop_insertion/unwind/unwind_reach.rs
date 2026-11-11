@@ -7,8 +7,10 @@
 //! does, the exception leaves through the dispatch chain and the bindings below
 //! the floor are released nowhere.
 //!
-//! Entry: the `try` frames enclosing the site (innermost last), what the site can
-//! raise, and the type table. Exit: the first scope its releases start at.
+//! Entry: one enclosing `try`, what the site can raise, and the type table.
+//! Exit: whether that `try` receives it. The kernel's exit frames hold each
+//! `try` with the depth it was entered at and turn the answer into the first
+//! scope the site releases from (`ExitFrames::raising`).
 //!
 //! The relation is read upwards, from the raised class: a clause
 //! `catch e : Base` receives every exception whose `base` chain reaches `Base`,
@@ -17,6 +19,14 @@
 //! binding the handler then reads. Walking the raised class's `base` chain — the
 //! same [`axle_hir::program::base_chain_walk`] the closure is built from — asks
 //! the same question on evidence that is final.
+//!
+//! A `throw` names the exact class it raises, and the dispatch compares that
+//! class. A callee's `throws` names an upper bound: the object it raises may be
+//! of any class below the one declared, so a clause on a *derived* class may
+//! receive it too. Which of the two happens is known only when the program
+//! runs, and the site carries one list: it takes the floor of the `try` that
+//! may handle it, and the bindings below are the withheld list's, owed only
+//! when the exception does leave.
 //!
 //! It errs towards the **innermost** floor, which is towards leaking, since a
 //! floor too low frees a binding the surviving handler reads. So every ignorance
@@ -35,11 +45,13 @@ pub(in super::super) enum Raised {
     /// Nothing names the classes. Every enclosing `try` is assumed to receive
     /// it — see the module doc.
     Unknown,
-    /// The classes the site names: the one a `throw` statement was stamped
-    /// with, or the set a callee declares. Never empty; an empty declaration
-    /// is [`Raised::Unknown`], because "declares nothing" and "raises nothing"
-    /// are not the same claim.
+    /// Exactly these classes: the one a `throw` statement was stamped with,
+    /// which is also the class its dispatch compares.
     These(Vec<TypeId>),
+    /// These classes or any class below one of them: the set a callee
+    /// declares. Never empty; an empty declaration is [`Raised::Unknown`],
+    /// because "declares nothing" and "raises nothing" are not the same claim.
+    Declared(Vec<TypeId>),
 }
 
 impl Raised {
@@ -48,7 +60,7 @@ impl Raised {
     pub(in super::super) fn from_declared(throws: &[HirType]) -> Raised {
         let classes: Vec<TypeId> = throws.iter().filter_map(HirType::peel_class_id).collect();
         if classes.len() == throws.len() && !classes.is_empty() {
-            Raised::These(classes)
+            Raised::Declared(classes)
         } else {
             // A type that peels to no class is a declaration this pass cannot
             // read, and reading *part* of a `throws` list would answer about a
@@ -66,12 +78,9 @@ impl Raised {
     }
 }
 
-/// What one enclosing `try` body receives, and where its scopes start.
+/// What one enclosing `try` body receives.
 #[derive(Debug, Clone)]
 pub(in super::super) struct TryFrame {
-    /// `scopes.len()` at the `try` body's entry — the floor a site inside it
-    /// releases from when this frame is the one that receives the exception.
-    pub(super) depth: usize,
     /// The classes this `try` receives.
     caught: Caught,
 }
@@ -106,13 +115,8 @@ impl Finally {
 
 impl TryFrame {
     /// The frame a `try` opens.
-    pub(in super::super) fn open(
-        depth: usize,
-        catches: &[HirCatchClause],
-        finally: Finally,
-    ) -> TryFrame {
+    pub(in super::super) fn open(catches: &[HirCatchClause], finally: Finally) -> TryFrame {
         let anything = TryFrame {
-            depth,
             caught: Caught::Anything,
         };
         if finally == Finally::Present {
@@ -128,54 +132,62 @@ impl TryFrame {
             }
         }
         TryFrame {
-            depth,
             caught: Caught::These(accepted),
         }
     }
 
     /// `true` when this `try` receives anything `raised` can be.
-    fn receives(&self, raised: &Raised, types: &[(TypeId, HirTypeDef)]) -> bool {
+    ///
+    /// A declared class is received from both sides: by a clause above it,
+    /// which handles every object the site raises, and by a clause below it,
+    /// which handles the ones whose class is that derived one. Answering
+    /// `false` for the second releases the whole frame on the edge into a
+    /// handler that then runs, and the scope exit releases it again.
+    pub(in super::super) fn receives(
+        &self,
+        raised: &Raised,
+        types: &[(TypeId, HirTypeDef)],
+    ) -> bool {
         match (&self.caught, raised) {
             (Caught::Anything, _) | (_, Raised::Unknown) => true,
-            (Caught::These(clauses), Raised::These(classes)) => classes
-                .iter()
-                .any(|class| inherits_from_any(types, *class, clauses)),
+            (Caught::These(clauses), Raised::These(classes)) => {
+                any_inherits_from_any(types, classes, clauses)
+            }
+            (Caught::These(clauses), Raised::Declared(classes)) => {
+                let a_clause_is_above = any_inherits_from_any(types, classes, clauses);
+                let a_clause_is_below = any_inherits_from_any(types, clauses, classes);
+                a_clause_is_above || a_clause_is_below
+            }
         }
     }
 }
 
-/// `true` when `class` is one of `clauses` or inherits from one of them.
-///
-/// A chain the walk could not finish answers `true`: the levels it never
-/// reached may hold the clause class, and the unproven direction here is the
-/// leaking one.
-fn inherits_from_any(types: &[(TypeId, HirTypeDef)], class: TypeId, clauses: &[TypeId]) -> bool {
-    let chain = base_chain_walk(types, class);
-    chain.seen().iter().any(|level| clauses.contains(level)) || chain.complete().is_none()
+/// `true` when one of `classes` is one of `ancestors` or inherits from one.
+fn any_inherits_from_any(
+    types: &[(TypeId, HirTypeDef)],
+    classes: &[TypeId],
+    ancestors: &[TypeId],
+) -> bool {
+    classes
+        .iter()
+        .any(|class| inherits_from_any(types, *class, ancestors))
 }
 
-/// The first scope a site raising `raised` releases from, given the `try`
-/// frames enclosing it (innermost **last**).
+/// `true` when `class` is one of `ancestors` or inherits from one of them.
 ///
-/// The innermost frame that receives it wins: on the path where that `try`
-/// handles the exception, everything below its floor is still read by the
-/// handler. A site no frame receives leaves the function, and `0` releases the
-/// whole frame — which is what a site with no enclosing `try` has always done.
-pub(in super::super) fn floor_for(
-    frames: &[TryFrame],
-    raised: &Raised,
-    types: &[(TypeId, HirTypeDef)],
-) -> usize {
-    frames
-        .iter()
-        .rev()
-        .find(|frame| frame.receives(raised, types))
-        .map_or(0, |frame| frame.depth)
+/// A chain the walk could not finish answers `true`: the levels it never
+/// reached may hold one of them, and the unproven direction here is the
+/// leaking one.
+fn inherits_from_any(types: &[(TypeId, HirTypeDef)], class: TypeId, ancestors: &[TypeId]) -> bool {
+    let chain = base_chain_walk(types, class);
+    chain.seen().iter().any(|level| ancestors.contains(level)) || chain.complete().is_none()
 }
 
 #[cfg(test)]
 mod tests {
     use std::slice;
+
+    use axle_sema_kernel::ownership::ExitFrames;
 
     use super::*;
 
@@ -184,22 +196,43 @@ mod tests {
     }
 
     /// A `try` receiving exactly the classes `ids` name, with no `finally`.
-    fn frame(depth: usize, ids: &[u32]) -> TryFrame {
-        TryFrame {
-            depth,
-            caught: Caught::These(ids.iter().copied().map(class).collect()),
-        }
+    fn frame(depth: usize, ids: &[u32]) -> (usize, TryFrame) {
+        let caught = Caught::These(ids.iter().copied().map(class).collect());
+        (depth, TryFrame { caught })
     }
 
-    fn frame_with_finally(depth: usize) -> TryFrame {
-        TryFrame {
-            depth,
-            caught: Caught::Anything,
+    fn frame_with_finally(depth: usize) -> (usize, TryFrame) {
+        let caught = Caught::Anything;
+        (depth, TryFrame { caught })
+    }
+
+    /// The first scope a site raising `raised` releases from under `tries`,
+    /// each paired with the depth it was entered at (innermost last) — read off
+    /// the exit frames the walker asks, one scope per depth.
+    fn floor_for(
+        tries: &[(usize, TryFrame)],
+        raised: &Raised,
+        types: &[(TypeId, HirTypeDef)],
+    ) -> usize {
+        let depth = tries.last().map_or(0, |(entered_at, _)| *entered_at) + 1;
+        let mut exits: ExitFrames<usize, TryFrame> = ExitFrames::new();
+        for scope in 0..depth {
+            for (_, frame) in tries.iter().filter(|(entered_at, _)| *entered_at == scope) {
+                exits.enter_handler(frame.clone());
+            }
+            exits.open().expect("a serial is available");
+            exits.register(scope).expect("a frame is open");
         }
+        let raise = exits.raising(|frame| frame.receives(raised, types));
+        raise.released.last().copied().unwrap_or(depth)
     }
 
     fn raising(ids: &[u32]) -> Raised {
         Raised::These(ids.iter().copied().map(class).collect())
+    }
+
+    fn declaring(ids: &[u32]) -> Raised {
+        Raised::Declared(ids.iter().copied().map(class).collect())
     }
 
     /// A type table where every id is a root exception class — no inheritance,
@@ -317,12 +350,36 @@ mod tests {
         assert_eq!(floor_for(&frames, &raising(&[0]), &types), 2, "the base");
     }
 
-    /// The relation runs one way only: a clause on a *derived* class does not
+    /// For a `throw` the relation runs one way only: the dispatch compares the
+    /// class the statement names, so a clause on a *derived* class does not
     /// receive its base.
     #[test]
-    fn test_floor_for_a_clause_below_the_raised_class_receives_nothing() {
+    fn test_floor_for_a_clause_below_the_thrown_class_receives_nothing() {
         let frames = [frame(2, &[4])];
         assert_eq!(floor_for(&frames, &raising(&[0]), &ladder(5)), 0);
+    }
+
+    /// A callee declaring a base may raise the derived class the clause names,
+    /// and then the handler runs and reads below the floor. Floor `0` here
+    /// releases those bindings on the edge into it and again at the scope exit.
+    #[test]
+    fn test_floor_for_a_clause_below_the_declared_class_keeps_the_floor() {
+        let frames = [frame(2, &[4])];
+        assert_eq!(floor_for(&frames, &declaring(&[0]), &ladder(5)), 2);
+    }
+
+    /// The control: a clause on a class unrelated to the declared one can
+    /// receive nothing the callee raises, so the site still releases the frame.
+    #[test]
+    fn test_floor_for_a_clause_unrelated_to_the_declared_class_releases_everything() {
+        assert_eq!(floor_for(&[frame(2, &[7])], &declaring(&[9]), &flat(12)), 0);
+    }
+
+    /// A declared class is still received by a clause above it.
+    #[test]
+    fn test_floor_for_a_clause_above_the_declared_class_keeps_the_floor() {
+        let frames = [frame(2, &[0])];
+        assert_eq!(floor_for(&frames, &declaring(&[4]), &ladder(5)), 2);
     }
 
     /// A class whose id is not in the table has an unwalkable chain of one
@@ -349,7 +406,7 @@ mod tests {
     /// no class, and a `try` whose clauses name none catches none.
     #[test]
     fn test_open_with_no_clauses_receives_nothing() {
-        let f = TryFrame::open(6, &[], Finally::Absent);
+        let f = (6, TryFrame::open(&[], Finally::Absent));
         assert_eq!(floor_for(&[f], &raising(&[7]), &flat(12)), 0);
     }
 
@@ -358,7 +415,7 @@ mod tests {
     #[test]
     fn test_open_with_an_unreadable_clause_receives_everything() {
         let catches = [clause(&[class(7)]), clause_of(&[HirType::I32])];
-        let f = TryFrame::open(2, &catches, Finally::Absent);
+        let f = (2, TryFrame::open(&catches, Finally::Absent));
         assert_eq!(floor_for(&[f], &raising(&[9]), &flat(12)), 2);
     }
 
@@ -366,7 +423,7 @@ mod tests {
     #[test]
     fn test_open_accumulates_every_clause() {
         let catches = [clause(&[class(7)]), clause(&[class(9)])];
-        let f = TryFrame::open(2, &catches, Finally::Absent);
+        let f = (2, TryFrame::open(&catches, Finally::Absent));
         let types = flat(12);
         assert_eq!(floor_for(slice::from_ref(&f), &raising(&[7]), &types), 2);
         assert_eq!(floor_for(slice::from_ref(&f), &raising(&[9]), &types), 2);
@@ -377,7 +434,7 @@ mod tests {
     /// receives every class even when its clauses are readable and narrow.
     #[test]
     fn test_open_with_a_finally_ignores_what_the_clauses_name() {
-        let f = TryFrame::open(2, &[clause(&[class(7)])], Finally::Present);
+        let f = (2, TryFrame::open(&[clause(&[class(7)])], Finally::Present));
         assert_eq!(floor_for(&[f], &raising(&[9]), &flat(12)), 2);
     }
 
@@ -388,7 +445,7 @@ mod tests {
     fn test_raised_from_declared_reads_a_whole_list_or_nothing() {
         assert_eq!(
             Raised::from_declared(&[HirType::User(class(7))]),
-            raising(&[7])
+            declaring(&[7])
         );
         assert_eq!(Raised::from_declared(&[]), Raised::Unknown);
         assert_eq!(

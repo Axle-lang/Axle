@@ -1,0 +1,176 @@
+// Quaternion slerp and nlerp chains with renormalisation, f32.
+//
+// One chain folds a hashed unit quaternion into the running orientation with
+// slerp (shortest arc; the half-angle comes from a polynomial atan2 of
+// sqrt(1 - d^2) and d, sin() from a degree-13 Taylor polynomial, both
+// written out here; near-parallel pairs fall back to nlerp). A second chain
+// does the same with nlerp alone. Every renormalisation is a sqrt and a
+// guarded divide.
+//
+// Stresses: a 16-byte struct passed and returned by value, sqrt and division
+// latency, a data-dependent branch between slerp and nlerp, polynomial
+// evaluation.
+//
+// One line is printed: sums of the quantised x, y, z components (x 1024,
+// truncated) of the slerp chain, then of the x component of the nlerp chain.
+//
+// Equivalent to quat_slerp.{c,cpp,rs} — same polynomials, same fallbacks,
+// same printed line.
+
+const N_ITER : u32 = 12000000;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+
+const S1 : f32 = -0.16666666666666666;
+const S2 : f32 = 0.008333333333333333;
+const S3 : f32 = -1.984126984126984e-4;
+const S4 : f32 = 2.7557319223985893e-6;
+const S5 : f32 = -2.505210838544172e-8;
+const S6 : f32 = 1.6059043836821613e-10;
+
+const ATAN0 : f32 = 8.05374449538e-2;
+const ATAN1 : f32 = -1.38776856032e-1;
+const ATAN2 : f32 = 1.99777106478e-1;
+const ATAN3 : f32 = -3.33329491539e-1;
+const TAN_3PI_8 : f32 = 2.414213562373095;
+const TAN_PI_8 : f32 = 0.4142135623730950;
+const PIO2 : f32 = 1.5707963267948966;
+const PIO4 : f32 = 0.7853981633974483;
+const PI : f32 = 3.141592653589793;
+
+struct Quat {
+    x : f32;
+    y : f32;
+    z : f32;
+    w : f32;
+
+    pub fn dot(self, b : Quat) : f32 {
+        return self.x * b.x + self.y * b.y + self.z * b.z + self.w * b.w;
+    }
+
+    pub fn scale(self, s : f32) : Quat {
+        return Quat { x: self.x * s, y: self.y * s, z: self.z * s, w: self.w * s };
+    }
+
+    pub fn plus(self, b : Quat) : Quat {
+        return Quat { x: self.x + b.x, y: self.y + b.y, z: self.z + b.z, w: self.w + b.w };
+    }
+
+    pub fn normalize(self) : Quat {
+        // Written out: `self.dot(self)` inside a struct method fails LLVM
+        // verification in Axle 0.20 (a by-value `self` argument is passed as a pointer).
+        let len2 : f32 = self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w;
+        if (len2 < (1.0e-12 as f32)) {
+            return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+        }
+        let inv : f32 = (1.0 as f32) / len2.sqrt();
+        return self.scale(inv);
+    }
+
+    pub fn nlerp(self, b : Quat, t : f32) : Quat {
+        let d : f32 = self.dot(b);
+        let bb : Quat = d < (0.0 as f32) ? b.scale(-1.0) : b;
+        return self.scale((1.0 as f32) - t).plus(bb.scale(t)).normalize();
+    }
+
+    pub fn slerp(self, b : Quat, t : f32) : Quat {
+        let mut d : f32 = self.dot(b);
+        let mut bb : Quat = b;
+        if (d < (0.0 as f32)) {
+            bb = b.scale(-1.0);
+            d = -d;
+        }
+        if (d > (0.9995 as f32)) {
+            return self.nlerp(bb, t);
+        }
+        let s2 : f32 = (1.0 as f32) - d * d;
+        let sn : f32 = s2 > (0.0 as f32) ? s2.sqrt() : (0.0 as f32);
+        let theta : f32 = atan2Poly(sn, d);
+        let s : f32 = sinTaylor(theta);
+        if (s < (1.0e-6 as f32)) {
+            return self.nlerp(bb, t);
+        }
+        let inv : f32 = (1.0 as f32) / s;
+        let w1 : f32 = sinTaylor(((1.0 as f32) - t) * theta) * inv;
+        let w2 : f32 = sinTaylor(t * theta) * inv;
+        return self.scale(w1).plus(bb.scale(w2)).normalize();
+    }
+}
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+fn sinTaylor(x : f32) : f32 {
+    let z : f32 = x * x;
+    return x * ((1.0 as f32) + z * (S1 + z * (S2 + z * (S3 + z * (S4 + z * (S5 + z * S6))))));
+}
+
+fn atanPoly(x : f32) : f32 {
+    let neg : bool = x < (0.0 as f32);
+    let mut a : f32 = neg ? -x : x;
+    let mut base : f32 = 0.0;
+    if (a > TAN_3PI_8) {
+        base = PIO2;
+        a = -((1.0 as f32) / a);
+    } else if (a > TAN_PI_8) {
+        base = PIO4;
+        a = (a - (1.0 as f32)) / (a + (1.0 as f32));
+    }
+    let z : f32 = a * a;
+    let p : f32 = ((((ATAN0 * z + ATAN1) * z + ATAN2) * z + ATAN3) * z) * a + a;
+    let r : f32 = base + p;
+    return neg ? -r : r;
+}
+
+fn atan2Poly(y : f32, x : f32) : f32 {
+    if (x == (0.0 as f32)) {
+        if (y > (0.0 as f32)) { return PIO2; }
+        if (y < (0.0 as f32)) { return -PIO2; }
+        return 0.0;
+    }
+    let a : f32 = atanPoly(y / x);
+    if (x < (0.0 as f32)) {
+        if (y >= (0.0 as f32)) { return a + PI; }
+        return a - PI;
+    }
+    return a;
+}
+
+fn main() : void {
+    let mut qs : Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    let mut qn : Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    let mut sx : i64 = 0;
+    let mut sy : i64 = 0;
+    let mut sz : i64 = 0;
+    let mut nx : i64 = 0;
+    let mut i : u32 = 0;
+    while (i < N_ITER) {
+        let b : u32 = i * 8;
+        let r : Quat = Quat {
+            x: unit(hash32(b + 1)) * (2.0 as f32) - (1.0 as f32),
+            y: unit(hash32(b + 2)) * (2.0 as f32) - (1.0 as f32),
+            z: unit(hash32(b + 3)) * (2.0 as f32) - (1.0 as f32),
+            w: unit(hash32(b + 4)) * (2.0 as f32) - (1.0 as f32),
+        }.normalize();
+        let t : f32 = unit(hash32(b + 5));
+        qs = qs.slerp(r, t);
+        qn = qn.nlerp(r, t);
+        sx = sx + ((qs.x * (1024.0 as f32)) as i64);
+        sy = sy + ((qs.y * (1024.0 as f32)) as i64);
+        sz = sz + ((qs.z * (1024.0 as f32)) as i64);
+        nx = nx + ((qn.x * (1024.0 as f32)) as i64);
+        i = i + 1;
+    }
+    println("${sx} ${sy} ${sz} ${nx}");
+}

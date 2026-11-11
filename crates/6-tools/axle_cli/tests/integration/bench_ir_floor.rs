@@ -161,11 +161,18 @@ fn test_bench_ir_o2_stays_at_the_floor() {
 /// once.
 const INLINED_APPEND_CLONES_ITS_COPY_GUARD: &[&str] = &["graph_bfs_hashset"];
 
+/// Benchmarks whose O2 build duplicates a region of one function that O1 keeps
+/// single: LLVM's loop transformations copy the body, the float-to-index
+/// conversion with it, and every copy keeps the bounds guard of the access it
+/// carries. The guards are the same proofs left open, counted once per copy.
+const DUPLICATED_REGION_CLONES_ITS_GUARDS: &[&str] = &["sparse_fill"];
+
 #[test]
 fn test_bench_ir_traps_never_grow_from_o1_to_o2() {
     let problems: Vec<String> = measurements()
         .iter()
         .filter(|m| !INLINED_APPEND_CLONES_ITS_COPY_GUARD.contains(&m.bench))
+        .filter(|m| !DUPLICATED_REGION_CLONES_ITS_GUARDS.contains(&m.bench))
         .filter_map(|m| match (&m.o1, &m.o2) {
             (Ok(o1), Ok(o2)) if o2.traps > o1.traps => Some(format!(
                 "{}: {} traps at O2 against {} at O1",

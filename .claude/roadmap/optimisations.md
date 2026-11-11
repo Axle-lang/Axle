@@ -869,9 +869,8 @@ par sema, pour qu'un `@float(fast)` ouvre la voie sans que codegen la redécide.
 `array_arg_pointer` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`)
 n'a d'adresse à passer que pour un `Local` ou un `Param`. Pour tout autre tableau
 statique — un littéral en argument, le résultat d'un appel — il lowere la valeur
-et la spille dans une alloca d'entrée, puis `record_array_arg_spill` met la spill
-en cache par `HirNodeId`. Sémantiquement sain ; le reste est une copie du tableau
-par site d'appel.
+et la spille dans une alloca d'entrée, une fois par occurrence. Sémantiquement
+sain ; le reste est une copie du tableau par site d'appel.
 
 **Fait manquant** : que sema stampe, pour l'argument, qu'il est un tableau
 temporaire dont l'adresse peut être passée sans copie (ou qu'il est un `Local`
@@ -880,8 +879,9 @@ après matérialisation). Aujourd'hui la décision se prend au lowering.
 serait dans `hir_passes` / `hir_analyses`, selon CONV-001.
 **Bench / repro** : aucun site chaud connu ; à reprendre le jour où un site chaud
 passe des tableaux temporaires.
-**Garde** : `test_array_arg_pointer_computed_temp_spills_once_and_reuses_cache`
-(`expr/args.rs`) tient le cache aujourd'hui.
+**Garde** : `test_array_arg_pointer_spills_each_computed_argument_for_itself`
+(`expr/args.rs`) tient qu'une occurrence a sa propre spill ; à remplacer par le
+test du stamp quand il existe.
 **Coût** : 🟢.
 **Dépendances** : aucune.
 

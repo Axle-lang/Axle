@@ -55,7 +55,7 @@ fn test_a_plain_spawn_takes_the_task_door() {
 /// The task door takes the release of a value nobody consumes, the OS-thread
 /// doors do not. A launch that swapped the two would still run — the argument
 /// count differs by two, which is the whole reason the door is asserted here and
-/// not in the exit code.
+/// not in the exit code. Every door takes the reclaim of its block last.
 #[test]
 fn test_the_task_door_is_the_one_that_takes_a_release() {
     let ir = raw_ir(TASK);
@@ -66,8 +66,8 @@ fn test_the_task_door_is_the_one_that_takes_a_release() {
         .expect("the sample launches a task");
     assert_eq!(
         launch.matches(',').count(),
-        3,
-        "the task door takes the entry, the argument block and the release pair:\n{launch}"
+        4,
+        "the task door takes the entry, the argument block, the release pair and the reclaim:\n{launch}"
     );
 }
 

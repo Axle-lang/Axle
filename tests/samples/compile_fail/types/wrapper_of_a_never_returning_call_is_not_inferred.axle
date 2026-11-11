@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0001
+// Only a call to the runtime's own entry point ends the path. `die` is an
+// ordinary function whose body is not known when its callers are lowered, so a
+// guard clause ending in it narrows nothing.
+use std::ffi::runtime::panicMsg;
+
+class Box {
+    pub value : i32;
+    constructor(value : i32) { self.value = value; }
+}
+
+fn die(message : string) : void {
+    panicMsg(message);
+}
+
+fn unwrap(x : Box | null) : i32 {
+    if (x == null) { die("null"); }
+    return x.value;
+}
+
+fn main() : i32 {
+    let b : Box | null = new Box(5);
+    return unwrap(b);
+}

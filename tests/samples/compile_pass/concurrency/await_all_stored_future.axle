@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // The storable requirement: `Async::all(...)` mints a real `Future<T[]>`
 // handle that is stored in a variable, passed as an argument, and awaited
 // only later — not restricted to `await`'s direct operand.

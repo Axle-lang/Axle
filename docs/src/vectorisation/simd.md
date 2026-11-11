@@ -277,18 +277,20 @@ Both operands must have identical `(elem, lanes)` **and** signedness. There is n
 implicit broadcasting and no signed and unsigned mixing. Use `.splat(...)` to
 lift a scalar.
 
-Lane-wise `/` and `%` carry the same divide-by-zero protection as their scalar
-counterparts. If any lane's divisor is zero, or (for *signed* integer lanes) a
-lane computes `INT_MIN / -1`, the program aborts with a runtime error before the
-divide, exactly as a scalar zero divisor would. Unsigned lanes are guarded only
-for a zero divisor, because `INT_MIN / -1` is not an overflow for `udiv` and
-`urem`. A bad lane never silently yields infinity or a poison value:
+Lane-wise integer `/` and `%` carry the same divide-by-zero protection as their
+scalar counterparts. If any lane's divisor is zero, or (for *signed* integer
+lanes) a lane computes `INT_MIN / -1`, the program aborts with a runtime error
+before the divide, exactly as a scalar zero divisor would. Unsigned lanes are
+guarded only for a zero divisor, because `INT_MIN / -1` is not an overflow for
+`udiv` and `urem`. A bad lane never silently yields a poison value.
+
+Float lanes follow IEEE-754, like scalar floats: a zero lane divisor gives `±Inf`
+or `NaN` in that lane and does not abort.
 
 ```axle
 let a : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
 let b : f64x4 = f64x4(2.0, 0.0, 2.0, 2.0);
-let q : f64x4 = a / b;   // aborts: vector float division:
-                         //         a lane divisor is zero
+let q : f64x4 = a / b;   // (0.5, +Inf, 1.5, 2.0)
 ```
 
 ### Bitwise and shift operators
@@ -457,7 +459,7 @@ Inside that statement, these expressions vectorise:
 | **AXPY** (scale and add) | `d[i] = k * a[i] + b[i]` | on float lanes, with an FMA-capable host, contracts into one `fma` |
 | `+`, `-`, `*` | `d[i] = a[i] - b[i]` | the core arithmetic |
 | **integer** negation | `d[i] = -a[i]` | lowered to `0 - a[i]`, which is exact for integers |
-| `/` by a **non-trapping literal** | `d[i] = a[i] / 4` | integer: the divisor is neither `0` nor `-1`; float: the divisor is not `0.0` |
+| `/` by a **non-trapping literal** | `d[i] = a[i] / 4` | integer: the divisor is neither `0` nor `-1`; float: any literal divisor |
 
 **The accumulator reduction.** The body is `acc = acc + <expression>`, where the
 expression is an element-wise addend over `s[i]` as above, and `acc` is a scalar

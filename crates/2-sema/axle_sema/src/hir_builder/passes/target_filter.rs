@@ -45,7 +45,7 @@ use axle_ast::{
     Annotation, AnnotationArg, ClassMember, Declaration, DeclarationKind, Expression,
     ExpressionKind, Program,
 };
-use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
+use axle_common::target::{axis, Arch, Platform, TargetFacts, TargetPredicate};
 
 use crate::hir_builder::annotation::{dedup_repeated, methods, TARGET};
 use crate::SemanticError;
@@ -188,9 +188,9 @@ fn predicate_of(
             return None;
         };
         match name.as_str() {
-            "os" => predicate.os = Some(axis_values(OS, value, span, errors)?),
-            "arch" => predicate.arch = Some(axis_values(ARCH, value, span, errors)?),
-            "feature" => {
+            axis::OS => predicate.os = Some(axis_values(OS, value, span, errors)?),
+            axis::ARCH => predicate.arch = Some(axis_values(ARCH, value, span, errors)?),
+            axis::FEATURE => {
                 let named = names_in(value).unwrap_or_default();
                 let first = named.first().map(String::as_str).unwrap_or("…");
                 errors.push(SemanticError::target_feature_unsupported(first, span));
@@ -219,13 +219,13 @@ struct Axis<T: 'static> {
 }
 
 const OS: Axis<Platform> = Axis {
-    key: "os",
+    key: axis::OS,
     parse: Platform::parse,
     valid: Platform::names,
 };
 
 const ARCH: Axis<Arch> = Axis {
-    key: "arch",
+    key: axis::ARCH,
     parse: Arch::parse,
     valid: Arch::names,
 };

@@ -403,13 +403,15 @@ pub const EXCEPTION_FREE: &str = "axle_exception_free";
 // Thread handle ABI — the OS-thread backing. Uniform `i64` handle +
 // `i64`-widened return so every target fits the same
 // `i64 (*mut u8) -> i64` thunk signature.
-/// `axle_thread_spawn(thunk_ptr, args_ptr) -> i64` — launch an OS thread,
-/// returning its handle. `i64` is the uniform handle/result ABI, not a
-/// typed overload.
+/// `axle_thread_spawn(thunk_ptr, args_ptr, reclaim_ptr) -> i64` — launch an
+/// OS thread, returning its handle. `i64` is the uniform handle/result ABI,
+/// not a typed overload. `reclaim_ptr` is what the entry calls on `args_ptr`
+/// when the platform refuses the thread; null for a launch with no argument.
 pub const THREAD_SPAWN: &str = "axle_thread_spawn";
-/// `axle_thread_create(thunk_ptr, args_ptr) -> i64` — prepare an OS thread
-/// without starting it, returning its handle; `Thread.run()` starts it. Same
-/// ABI as [`THREAD_SPAWN`].
+/// `axle_thread_create(thunk_ptr, args_ptr, reclaim_ptr) -> i64` — prepare
+/// an OS thread without starting it, returning its handle; `Thread.run()`
+/// starts it. Same ABI as [`THREAD_SPAWN`]: the reclaim is kept with the
+/// prepared thread for the refusal its `run()` may meet.
 pub const THREAD_CREATE: &str = "axle_thread_create";
 /// `axle_task_is_alive(handle) -> bool` — non-consuming liveness peek
 /// on a task handle: `true` while the handle has not settled (a running
@@ -429,11 +431,13 @@ pub const TASK_IS_ALIVE: &str = "axle_task_is_alive";
 /// the thread spawn takes; the runtime recopies what it needs onto the new
 /// stack, so `arg` is read before this returns.
 pub const TASK_SPAWN: &str = "axle_task_spawn";
-/// `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor) -> i64` —
-/// [`TASK_SPAWN`], plus the release of the task's result should nobody
-/// consume it (a `.timeout` that gave up on the handle): an `ASYNC_DROP_*`
-/// discriminant and the class destructor beside it, null when there is none —
-/// the pair `axle_coro_create` takes for a coroutine's result.
+/// `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor, reclaim)
+/// -> i64` — [`TASK_SPAWN`], plus the release of the task's result should
+/// nobody consume it (a `.timeout` that gave up on the handle): an
+/// `ASYNC_DROP_*` discriminant and the class destructor beside it, null when
+/// there is none — the pair `axle_coro_create` takes for a coroutine's result.
+/// `reclaim` is what the entry calls on `arg` when it refuses to host the
+/// task; null for a launch with no argument.
 pub const TASK_SPAWN_RELEASING: &str = "axle_task_spawn_releasing";
 /// `axle_await(handle) -> i64` — suspend until the handle resolves and
 /// return its widened result. Chosen by the caller, not the handle: a task
@@ -538,6 +542,28 @@ pub fn spawn_thunk_name(idx: u32) -> String {
     format!("{}{}", SPAWN_THUNK_PREFIX, idx)
 }
 
+/// Prefix of the internal-linkage functions that give a refused launch's
+/// arguments back: `{SPAWN_RECLAIM_PREFIX}{idx}` unpacks the argument block,
+/// frees it and releases what the worker would have released, for a launch the
+/// runtime answered no handle to.
+pub const SPAWN_RECLAIM_PREFIX: &str = "__axle_spawn_reclaim_";
+
+/// Build the refused-launch reclaim symbol for a given index.
+pub fn spawn_reclaim_name(idx: usize) -> String {
+    format!("{}{}", SPAWN_RECLAIM_PREFIX, idx)
+}
+
+/// Prefix of the internal-linkage functions that release what a launch handed
+/// over: `{SPAWN_RELEASE_PREFIX}{idx}` drops each co-owned reference and
+/// releases each transferred value. The worker thunk calls it once its target
+/// has returned, and the reclaim of a refused launch calls the same one.
+pub const SPAWN_RELEASE_PREFIX: &str = "__axle_spawn_release_";
+
+/// Build the handed-arguments release symbol for a given index.
+pub fn spawn_release_name(idx: usize) -> String {
+    format!("{}{}", SPAWN_RELEASE_PREFIX, idx)
+}
+
 /// Prefix used for the internal-linkage "join-resume" functions generated
 /// by `Async::all(futures)` / `await all futures`. Each call site emits one
 /// unique resume function (named `{JOIN_RESUME_PREFIX}{idx}`) that steps
@@ -617,6 +643,10 @@ mod tests {
     fn test_symbol_builders_produce_the_documented_spellings() {
         assert_eq!(spawn_thunk_name(3), "__axle_spawn_thunk_3");
         assert!(spawn_thunk_name(0).starts_with(SPAWN_THUNK_PREFIX));
+        assert_eq!(spawn_reclaim_name(4), "__axle_spawn_reclaim_4");
+        assert!(spawn_reclaim_name(0).starts_with(SPAWN_RECLAIM_PREFIX));
+        assert_eq!(spawn_release_name(5), "__axle_spawn_release_5");
+        assert!(spawn_release_name(0).starts_with(SPAWN_RELEASE_PREFIX));
         assert_eq!(fnval_adapter_name(7), "__axle_fnval_adapter_7");
         assert!(fnval_adapter_name(0).starts_with(FNVAL_ADAPTER_PREFIX));
         assert_eq!(array_drop_thunk_name(2), "__axle_array_drop_2");

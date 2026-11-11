@@ -110,8 +110,8 @@ test that holds the fix), **Taille** (S / M / L) and **Dépendances**.
 ## 2. Editing assistance
 
 - [ ] **Code actions for `E0014` / `E0015` / `E0016`.** `code_actions.rs`
-      offers fixes for `E0002` (typo suggestion and stdlib auto-import) and the
-      unused-`mut` lint. Undefined type (`E0014`), method not found (`E0015`)
+      offers fixes for `E0002` (typo suggestion and stdlib auto-import), the
+      unused-`mut` and unused-binding lints, and the generative cursor actions. Undefined type (`E0014`), method not found (`E0015`)
       and field not found (`E0016`) have none.
       - **Où** `crates/6-tools/axle_lsp/src/code_actions.rs`
       - **Docs** `.claude/docs/lsp/capabilities.md` (Editing), `.claude/docs/lsp/completion.md`
@@ -286,6 +286,14 @@ The extension is `editors/vscode/` (LSP client, TextMate grammar, 15-type
 semantic-token theming, inlay-hint and completion middleware toggles, four
 task providers, status bar, get-started walkthrough). Its manifest is
 `editors/vscode/package.json`.
+
+- [ ] **`axle.semanticHighlighting.enable` is declared and read by nothing.**
+      `editors/vscode/package.json` contributes the setting and the extension
+      README says disabling it falls back to the TextMate grammar; no file under
+      `editors/vscode/src` reads it. Either wire it (drop the semantic-token
+      capability on the client) or remove the setting and its README row.
+      - **Où** `editors/vscode/src/extension.ts`, `editors/vscode/package.json`
+      - **Taille** S.
 
 - [ ] **Marketplace icon.** No `icon` key is set in `package.json`, and no icon
       file is bundled under `editors/vscode/media/`. The package is published without one.

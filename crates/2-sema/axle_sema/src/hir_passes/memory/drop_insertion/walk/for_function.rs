@@ -21,14 +21,16 @@ use axle_hir::{
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 
+use axle_sema_kernel::ownership::ExitFrames;
+
 use super::walker::{BlockPosition, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
-use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias::BorrowAliases;
+use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
     collect_moved_out, TeardownFacts,
 };
-use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias::NetZeroSources;
+use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
@@ -36,7 +38,6 @@ use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRu
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_alias_roots;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
 use crate::hir_passes::memory::drop_insertion::ledger::withheld::{
     withheld_by_name, withheld_ledger,
 };
@@ -129,14 +130,13 @@ impl<'a> Walker<'a> {
         );
         let net_zero_pairs = f.locals_stamped(|l| l.refcount_pair_is_net_zero);
         let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
-        let net_zero_sources = NetZeroSources::of_function(f, &net_zero_pairs);
+        let net_zero_sources = net_zero_alias::sources_of(f, &net_zero_pairs);
         let handle_stores = HandleStores::of(f);
         let mut abandoned_futures = abandoned_future_handles(f);
         abandoned_futures.extend(handle_stores.handles());
         Walker {
             ids,
-            scopes: Vec::new(),
-            next_scope_serial: ScopeSerial::FIRST,
+            exits: ExitFrames::new(),
             block_position: BlockPosition::of_body(f),
             self_param: f.receiver_param(),
             adopted_params: HashSet::new(),
@@ -154,8 +154,6 @@ impl<'a> Walker<'a> {
             shared_roots,
             ruled_out: HashSet::new(),
             unwind_sets: HashMap::new(),
-            loop_scope_depth: Vec::new(),
-            try_frames: Vec::new(),
             declared_throws: tables.declared_throws,
             types: tables.types,
             trait_ids: tables.trait_ids,
@@ -163,7 +161,10 @@ impl<'a> Walker<'a> {
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
             handed_on: HashSet::new(),
-            borrow_aliases: BorrowAliases::default(),
+            borrow_aliases: borrow_alias::of_pattern_binders(
+                &f.body,
+                &f.locals_stamped(|l| l.binder_owns_payload),
+            ),
             field_aliases: HashMap::new(),
             field_plan: tables.field_plan,
             field_stores: FieldStoreRule::for_function(f),

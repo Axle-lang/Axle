@@ -814,6 +814,7 @@ mod tests {
                 value: int(0),
                 thrown_class: None,
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         );

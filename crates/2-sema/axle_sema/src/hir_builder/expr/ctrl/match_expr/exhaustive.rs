@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use axle_hir::{HirConstValue, HirExprKind, HirGlobal, HirMatchArm, HirPattern, HirType};
 
-use super::pattern_variant::{enum_def, peel_user_id};
+use super::pattern_variant::enum_def;
 use crate::hir_builder::ctx::LowerCtx;
 
 /// `true` when a pattern is a catch-all by its own shape — a root wildcard /
@@ -128,7 +128,7 @@ pub(super) fn missing_enum_variants(
     arms: &[HirMatchArm],
     scrutinee_ty: &HirType,
 ) -> Option<Vec<String>> {
-    let enum_id = peel_user_id(scrutinee_ty)?;
+    let enum_id = scrutinee_ty.nullable_user_id()?;
     let (_, variants) = enum_def(ctx, enum_id)?;
     let variant_names: Vec<String> = variants.iter().map(|v| v.name.clone()).collect();
     let mut covered = HashSet::new();

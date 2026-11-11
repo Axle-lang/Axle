@@ -103,7 +103,7 @@ impl RegisterVisitor<'_> {
                 reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
             }
             ClassMember::Field(f) if f.is_static => {
-                class_statics::register(ctx, owner, f);
+                class_statics::register(ctx, &mut self.constants, owner, f);
             }
             ClassMember::Field(_) => {}
         }

@@ -2,7 +2,8 @@
 
 use axle_diagnostics::Span;
 
-use crate::expr::HirExpr;
+use crate::expr::{HirExpr, HirExprKind};
+use crate::ids::LocalId;
 use crate::pattern::HirPattern;
 use crate::ty::HirType;
 
@@ -38,6 +39,19 @@ pub struct HirConditional {
 pub struct HirMatch {
     pub scrutinee: Box<HirExpr>,
     pub arms: Vec<HirMatchArm>,
+}
+
+impl HirMatch {
+    /// The local this `match` scrutinises, when the scrutinee is that local and
+    /// nothing else — the one shape in which every binder of every arm is known
+    /// to project a named binding's storage.
+    pub fn scrutinised_local(&self) -> Option<LocalId> {
+        if let HirExprKind::Local(local) = &self.scrutinee.kind {
+            Some(*local)
+        } else {
+            None
+        }
+    }
 }
 
 /// `match type <scrutinee> { Pattern => body, … }` payload — a

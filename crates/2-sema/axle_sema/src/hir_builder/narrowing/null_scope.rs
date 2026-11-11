@@ -7,7 +7,7 @@
 //! into siblings or the enclosing scope.
 //!
 //! The narrowing is consumed by the two member-access paths — field
-//! reads (`expr::access::field_access`) and method calls
+//! reads (`expr::access_grp::access::field_access`) and method calls
 //! (`expr::dispatch::calls::method::method_call`) — through the one
 //! predicate [`receiver_is_proven_non_null`]. If the receiver is a
 //! tracked binding proven non-null, the lookup runs against the inner

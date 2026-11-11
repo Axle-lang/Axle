@@ -1,79 +1,33 @@
-//! The cleanup frame: what one block owes at exit, and which block it is.
+//! What one block owes at exit.
 //!
 //! # Pipeline role
 //!
-//! `walk::walker::Walker` keeps a stack of these, one per block it enters. A frame
-//! carries the bindings that block releases and the `defer` bodies it runs,
-//! interleaved in a single list — because "which of the two runs first" has
-//! exactly one correct answer, registration order reversed, and no pair of
-//! separate lists can express it.
+//! `walk::walker::Walker` keeps the frames of the blocks it is inside in the
+//! kernel's [`ExitFrames`](axle_sema_kernel::ownership::ExitFrames), which owns
+//! their identity, their nesting and the slice of them each way out runs. This
+//! module is what those frames hold: a binding the block releases or a `defer`
+//! body it runs, interleaved in a single list — because "which of the two runs
+//! first" has exactly one correct answer, registration order reversed, and no
+//! pair of separate lists can express it.
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: a frame is pushed on block entry with a serial no other frame of this
-//! function walk has held. Exit: nothing is added except through
-//! `register_cleanup*` and nothing leaves except through `drop_scope_entry`, so
-//! this order and the release ledger say the same thing about who releases
-//! what.
+//! Entry: an entry is filed through `register_cleanup*` or `register_defer`.
+//! Exit: nothing leaves a frame except through `drop_scope_entry` or the frame
+//! closing, so this order and the release ledger say the same thing about who
+//! releases what.
 
 use axle_hir::{HirStmt, LocalId};
 
 /// Which block a cleanup frame is.
 ///
-/// A newtype and not a bare `u32`, because it is an identifier and travels
-/// beside one: `register_cleanup_in(local, serial)` takes a `LocalId` and this,
-/// and two bare integers in that position are a swap the compiler would accept
-/// and nothing would report — a release registered against the wrong block is
-/// a free on a path that never made the allocation.
-///
-/// Minted in the order blocks are entered and never reused within one function
-/// walk, so "is that block still open" is a lookup rather than an assumption
-/// about depth: a sibling block reopens at the same depth.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(in super::super) struct ScopeSerial {
-    ordinal: u32,
-}
-
-impl ScopeSerial {
-    /// The serial of the first block a walk enters.
-    pub(in super::super) const FIRST: Self = Self { ordinal: 0 };
-
-    /// The serial `next()` never mints, answered when the stack is empty — which
-    /// no correct walk reaches — so a lookup against it misses rather than
-    /// colliding with block zero.
-    pub(in super::super) const NONE_OPEN: Self = Self { ordinal: u32::MAX };
-
-    /// The serial after this one.
-    pub(in super::super) fn next(self) -> Self {
-        Self {
-            ordinal: self.ordinal + 1,
-        }
-    }
-
-    /// The serial of the `ordinal`-th block entered, for a fixture that builds
-    /// the scope stack by hand.
-    #[cfg(test)]
-    pub(in super::super) fn nth(ordinal: usize) -> Self {
-        Self {
-            ordinal: ordinal as u32,
-        }
-    }
-}
-
-/// One block's cleanup frame: which bindings it releases, and **which block it
-/// is**.
-///
-/// The identity is the load-bearing half. A cleanup can be registered from
-/// somewhere other than the declaration — a field store hands an abandoned
-/// buffer to the local that still reads it — and the release then belongs to
-/// *that local's* block, not to the one the store sits in. Depth alone cannot
-/// say so: a sibling block reopens at the same depth, and registering there
-/// releases a binding on a path that never wrote it.
-pub(in super::super) struct CleanupScope {
-    pub(in super::super) serial: ScopeSerial,
-    /// What this block owes at exit, in registration order.
-    pub(in super::super) entries: Vec<CleanupEntry>,
-}
+/// A cleanup can be registered from somewhere other than the declaration — a
+/// field store hands an abandoned buffer to the local that still reads it — and
+/// the release then belongs to *that local's* block, not to the one the store
+/// sits in. Depth alone cannot say so: a sibling block reopens at the same
+/// depth, and registering there releases a binding on a path that never wrote
+/// it.
+pub(in super::super) use axle_sema_kernel::ownership::FrameSerial as ScopeSerial;
 
 /// One thing a block owes at exit.
 ///
@@ -95,14 +49,13 @@ pub(in super::super) enum CleanupEntry {
     Defer(Box<HirStmt>),
 }
 
-impl CleanupScope {
-    /// The bindings this frame releases, in registration order — the view
-    /// every caller that reasons about *locals* wants, with the deferred
-    /// bodies filtered out.
-    pub(in super::super) fn releases(&self) -> impl DoubleEndedIterator<Item = LocalId> + '_ {
-        self.entries.iter().filter_map(|e| match e {
-            CleanupEntry::Release(id) => Some(*id),
+impl CleanupEntry {
+    /// The binding this entry releases, `None` for a deferred body — the view
+    /// every caller that reasons about *locals* wants.
+    pub(in super::super) fn released_local(&self) -> Option<LocalId> {
+        match self {
+            CleanupEntry::Release(local) => Some(*local),
             CleanupEntry::Defer(_) => None,
-        })
+        }
     }
 }

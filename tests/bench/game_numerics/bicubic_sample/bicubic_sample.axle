@@ -1,0 +1,122 @@
+// Bilinear and Catmull-Rom bicubic sampling of a 512 x 512 f32 image at
+// hashed coordinates that run four texels past every edge, so the
+// clamp-to-edge addressing is exercised on one sample in sixteen. The
+// bicubic filter reads a 4 x 4 neighbourhood: sixteen clamped, indexed loads
+// per sample.
+//
+// Stresses: array indexing with integer clamps (the bounds-check case: every
+// index is clamped, so a compiler that can prove it removes the checks),
+// f32 -> int floor, dependent multiply-add chains for the weights.
+//
+// One line is printed: the sum of the quantised bicubic results (x 4096,
+// truncated), of the bilinear results, and how many bicubic results
+// overshot 1.0.
+//
+// Equivalent to bicubic_sample.{c,cpp,rs} - same image, same taps, same
+// weights, same printed line.
+
+const W : i32 = 512;
+const H : i32 = 512;
+const N_SAMPLES : u32 = 60000000;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+fn ifloor(x : f32) : i32 {
+    let t : i32 = x as i32;
+    if ((t as f32) > x) {
+        return t - 1;
+    }
+    return t;
+}
+
+fn clampi(v : i32, lo : i32, hi : i32) : i32 {
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
+fn texel(img : f32[], x : i32, y : i32) : f32 {
+    return img[clampi(y, 0, H - 1) * W + clampi(x, 0, W - 1)];
+}
+
+fn lerp(a : f32, b : f32, t : f32) : f32 {
+    return a + (b - a) * t;
+}
+
+fn bilinear(img : f32[], u : f32, v : f32) : f32 {
+    let x0 : i32 = ifloor(u);
+    let y0 : i32 = ifloor(v);
+    let tx : f32 = u - (x0 as f32);
+    let ty : f32 = v - (y0 as f32);
+    let a : f32 = lerp(texel(img, x0, y0), texel(img, x0 + 1, y0), tx);
+    let b : f32 = lerp(texel(img, x0, y0 + 1), texel(img, x0 + 1, y0 + 1), tx);
+    return lerp(a, b, ty);
+}
+
+fn row4(img : f32[], y : i32, x0 : i32, w0 : f32, w1 : f32, w2 : f32, w3 : f32) : f32 {
+    return w0 * texel(img, x0 - 1, y) + w1 * texel(img, x0, y) + w2 * texel(img, x0 + 1, y)
+        + w3 * texel(img, x0 + 2, y);
+}
+
+fn bicubic(img : f32[], u : f32, v : f32) : f32 {
+    let x0 : i32 = ifloor(u);
+    let y0 : i32 = ifloor(v);
+    let tx : f32 = u - (x0 as f32);
+    let ty : f32 = v - (y0 as f32);
+    let xw0 : f32 = (((-0.5 as f32) * tx + (1.0 as f32)) * tx - (0.5 as f32)) * tx;
+    let xw1 : f32 = ((1.5 as f32) * tx - (2.5 as f32)) * tx * tx + (1.0 as f32);
+    let xw2 : f32 = (((-1.5 as f32) * tx + (2.0 as f32)) * tx + (0.5 as f32)) * tx;
+    let xw3 : f32 = ((0.5 as f32) * tx - (0.5 as f32)) * tx * tx;
+    let yw0 : f32 = (((-0.5 as f32) * ty + (1.0 as f32)) * ty - (0.5 as f32)) * ty;
+    let yw1 : f32 = ((1.5 as f32) * ty - (2.5 as f32)) * ty * ty + (1.0 as f32);
+    let yw2 : f32 = (((-1.5 as f32) * ty + (2.0 as f32)) * ty + (0.5 as f32)) * ty;
+    let yw3 : f32 = ((0.5 as f32) * ty - (0.5 as f32)) * ty * ty;
+    let r0 : f32 = row4(img, y0 - 1, x0, xw0, xw1, xw2, xw3);
+    let r1 : f32 = row4(img, y0, x0, xw0, xw1, xw2, xw3);
+    let r2 : f32 = row4(img, y0 + 1, x0, xw0, xw1, xw2, xw3);
+    let r3 : f32 = row4(img, y0 + 2, x0, xw0, xw1, xw2, xw3);
+    return yw0 * r0 + yw1 * r1 + yw2 * r2 + yw3 * r3;
+}
+
+fn main() : void {
+    let mut img = new f32[262144];
+    for (i of 0..262144) {
+        img[i] = unit(hash32(i as u32));
+    }
+
+    let mut cubicSum : i64 = 0;
+    let mut linearSum : i64 = 0;
+    let mut overshoot : i64 = 0;
+    let mut i : u32 = 0;
+    while (i < N_SAMPLES) {
+        let u : f32 = unit(hash32(i * 2 + 0x51000000)) * (520.0 as f32) - (4.0 as f32);
+        let v : f32 = unit(hash32(i * 2 + 0x51000001)) * (520.0 as f32) - (4.0 as f32);
+        let c : f32 = bicubic(img, u, v);
+        let l : f32 = bilinear(img, u, v);
+        cubicSum = cubicSum + ((c * (4096.0 as f32)) as i64);
+        linearSum = linearSum + ((l * (4096.0 as f32)) as i64);
+        if (c > (1.0 as f32)) {
+            overshoot = overshoot + 1;
+        }
+        i = i + 1;
+    }
+    println("${cubicSum} ${linearSum} ${overshoot}");
+}

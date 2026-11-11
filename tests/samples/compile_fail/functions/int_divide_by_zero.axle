@@ -1,7 +1,8 @@
 // EXPECT_ERROR: E0019
 // Division by a literal `0` is rejected for INTEGER division — an integer
-// `/ 0` traps (SIGFPE) at runtime. The float case lives in
-// `float_divide_by_zero.axle`; modulo in `divide_by_zero_modulo.axle`.
+// `/ 0` traps (SIGFPE) at runtime. A float `/ 0.0` is valid and yields `Inf` or
+// `NaN`: see `compile_pass/operators/float_division_ieee.axle`. Modulo is in
+// `divide_by_zero_modulo.axle`.
 fn main() : void {
     let n : i32 = 10;
     let r : i32 = n / 0;

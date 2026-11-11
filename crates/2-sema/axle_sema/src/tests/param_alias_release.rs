@@ -296,3 +296,73 @@ fn test_drop_insertion_object_returned_from_self_stays_an_alias() {
         "one release, and it is `n`'s — `c` names the same object and gets none"
     );
 }
+
+const SCRUTINISED: &str = "class Guard {
+     pub weight : i64;
+     constructor(weight : i64) { self.weight = weight; }
+ }
+ enum Slot { Kept(Guard), Replaced(Guard), }
+ fn pick(slot : Slot, fallback : i64) : Guard {
+     return match slot {
+         Slot::Kept(guard) => guard,
+         Slot::Replaced(ignored) => new Guard(fallback),
+     };
+ }
+ fn weigh(slot : Slot) : i64 {
+     return match slot {
+         Slot::Kept(guard) => guard.weight,
+         Slot::Replaced(guard) => guard.weight,
+     };
+ }
+ fn weigh_then_pick(slot : Slot, fallback : i64) : Guard {
+     let weight : i64 = weigh(slot);
+     return match slot {
+         Slot::Kept(guard) => guard,
+         Slot::Replaced(ignored) => new Guard(fallback + weight),
+     };
+ }
+";
+
+/// How many tag-keyed enum releases the named function's body carries.
+fn enum_releases(program: &HirProgram, function: &str) -> usize {
+    count_stmts(program, function, |kind| {
+        matches!(kind, HirStmtKind::DropEnumPayload { .. })
+    })
+}
+
+/// **An enum parameter whose payload the body hands back is the body's to
+/// release.**
+///
+/// Handing one variant's payload back makes every caller give the whole enum
+/// up, so the payload of the variant that is *not* handed back had no releaser
+/// at all. The body takes the enum over and owes its release.
+#[test]
+fn test_drop_insertion_enum_parameter_handed_back_by_a_match_is_released_by_the_callee() {
+    let program = analyze_code(SCRUTINISED).expect("the fixture compiles");
+
+    assert_eq!(
+        enum_releases(&program, "pick"),
+        1,
+        "the callers surrendered the enum: the unyielded payload is released here"
+    );
+}
+
+/// The two twins that keep the take-over honest. A body that only reads the
+/// payload leaves the enum to its caller; and a body that reads the parameter
+/// a second time cannot take it over, since that reading would meet the slot
+/// the handed-back binder cleared.
+#[test]
+fn test_drop_insertion_enum_parameter_read_or_read_twice_stays_the_callers() {
+    let program = analyze_code(SCRUTINISED).expect("the fixture compiles");
+
+    assert_eq!(
+        enum_releases(&program, "weigh"),
+        0,
+        "a borrow that reads the payload releases nothing"
+    );
+    assert_eq!(
+        enum_releases(&program, "weigh_then_pick"),
+        0,
+        "a second reading of the parameter rules the take-over out"
+    );
+}

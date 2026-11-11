@@ -69,6 +69,12 @@ pub struct HirClassExport {
     /// nothing".
     #[serde(default)]
     pub ctor_throws: Vec<String>,
+    /// What the constructor's body does with each argument past the call,
+    /// index-aligned with `ctor_params` (no receiver). It shares the reason
+    /// and the default of `HirFunctionExport::kept_params`, and is carried
+    /// here because a constructor is not one of the module's function exports.
+    #[serde(default)]
+    pub ctor_kept_params: Vec<crate::BodyKeep>,
     /// Raw `/** … */` doc text of the explicit `constructor(...)`
     /// declaration. Backs the LSP's `new ClassName(` popup: its
     /// description becomes the signature-level documentation and each
@@ -134,6 +140,16 @@ pub struct HirClassExport {
     /// wire-compatibility mechanism (see the schema-version note above).
     #[serde(default)]
     pub is_exception: bool,
+    /// Whether a non-generic class declares its own `drop()`, compiled into
+    /// `stdlib.bc` as `Class::__dtor`. User-compilation sema binds it as the
+    /// class's destructor rather than synthesising one from the exported
+    /// fields: the body decides what is released (a descriptor, a buffer), and
+    /// only the declaration knows.
+    ///
+    /// `#[serde(default)]` keeps the derive total; it is not a
+    /// wire-compatibility mechanism (see the schema-version note above).
+    #[serde(default)]
+    pub has_destructor: bool,
 }
 
 /// A generic class applied to type parameters of the class that names it —

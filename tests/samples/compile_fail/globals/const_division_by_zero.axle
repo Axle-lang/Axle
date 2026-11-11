@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0019
+// A constant divided by a constant zero is refused where it is declared.
+
+const ZERO : i32 = 0;
+const BAD : i32 = 10 / ZERO;
+
+fn main() : i32 { return BAD; }

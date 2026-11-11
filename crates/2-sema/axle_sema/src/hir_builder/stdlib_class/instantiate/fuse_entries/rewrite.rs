@@ -20,7 +20,7 @@ use std::mem;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     visitor, AccessBytes, ArraySize, FunctionId, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
+    HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
 };
 
 use super::{Half, Plan};
@@ -335,18 +335,10 @@ impl HirVisitMut for Rewrite<'_, '_> {
                         bytes: AccessBytes::default(),
                     };
                 }
-                let mut value = mem::replace(
-                    &mut a.value,
-                    Box::new(HirExpr::new(
-                        HirNodeId::new(0),
-                        expr.span,
-                        HirType::Unit,
-                        HirExprKind::SelfExpr,
-                    )),
-                );
+                let mut value = a.value.detach();
                 self.visit_expr(&mut value);
                 if let HirExprKind::Assign(a) = &mut expr.kind {
-                    a.value = value;
+                    *a.value = value;
                 }
                 return;
             }
@@ -359,16 +351,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
         };
         if let Some(half) = read_half {
             let ty = expr.ty.clone();
-            let span = expr.span;
-            let mut inner = mem::replace(
-                expr,
-                HirExpr::new(
-                    HirNodeId::new(0),
-                    span,
-                    HirType::Unit,
-                    HirExprKind::SelfExpr,
-                ),
-            );
+            let mut inner = expr.detach();
             if let HirExprKind::Index(i) = &mut inner.kind {
                 self.retype_receiver(&mut i.receiver);
                 self.visit_expr(&mut i.idx);

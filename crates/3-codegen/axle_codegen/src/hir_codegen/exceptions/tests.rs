@@ -10,7 +10,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
     HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirType,
-    HirTypeDef, LocalId, Rethrow, TypeId,
+    HirTypeDef, LocalId, Rethrow, TypeId, WithheldLevel,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -297,6 +297,7 @@ fn test_catch_abrupt_exit_frees_object_rethrow_does_not() {
                 ),
                 thrown_class: Some(TypeId::new(class)),
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         )
@@ -332,6 +333,7 @@ fn test_catch_abrupt_exit_frees_object_rethrow_does_not() {
                 ),
                 thrown_class: Some(TypeId::new(1)),
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         ),
@@ -372,6 +374,7 @@ fn test_throw_to_a_try_inside_a_handler_leaves_the_outer_object_alone() {
                 ),
                 thrown_class: Some(TypeId::new(2)),
                 value_owned: false,
+                withheld: Vec::new(),
             }),
             sp(),
         )]),
@@ -661,14 +664,28 @@ impl ExitReleaseScene {
         self.call_owing(vec![expr_stmt(unit_call(CLEANUP_MARKER))])
     }
 
-    /// A call to the callee whose exception, if it leaves the frame, owes
-    /// `withheld`.
+    /// A call to the callee, under one `try`, whose exception owes `withheld`
+    /// when it leaves that `try`.
     fn call_owing(&self, withheld: Vec<HirStmt>) -> HirExpr {
+        self.call_owing_per_try(vec![withheld])
+    }
+
+    /// A call to the callee whose exception owes one list per enclosing `try`
+    /// as it leaves each, the innermost first.
+    fn call_owing_per_try(&self, levels: Vec<Vec<HirStmt>>) -> HirExpr {
         let mut call = unit_call(THROWER);
         if let HirExprKind::Call(c) = &mut call.kind {
-            c.effect.site_mut().unwind_cleanups.withheld = withheld;
+            c.effect.site_mut().unwind_cleanups.withheld = levels
+                .into_iter()
+                .map(|stmts| WithheldLevel { stmts })
+                .collect();
         }
         call
+    }
+
+    /// One call to the cleanup marker, as a release statement.
+    fn a_release(&self) -> Vec<HirStmt> {
+        vec![expr_stmt(unit_call(CLEANUP_MARKER))]
     }
 
     /// `try { body } catch (E) {} finally { finally_marker(); }`.
@@ -783,13 +800,15 @@ fn test_post_call_sites_owing_nothing_emit_no_exit_release_block() {
     );
 }
 
-/// A site inside a `try` nested in another hands its release to the outer `try`
-/// along with the exception: the release runs once, at the outer rethrow that
-/// leaves the frame, and the module verifies.
+/// A site inside a `try` nested in another hands what it owes on leaving the
+/// frame to the outer `try` along with the exception: the release runs once, at
+/// the outer rethrow, and the module verifies.
 #[test]
 fn test_post_call_withheld_release_of_a_nested_try_moves_to_the_outer_rethrow() {
     let scene = ExitReleaseScene::new();
-    let inner = scene.try_over(vec![expr_stmt(scene.call_owing_a_release())]);
+    let owed_leaving_the_frame = vec![Vec::new(), scene.a_release()];
+    let call = scene.call_owing_per_try(owed_leaving_the_frame);
+    let inner = scene.try_over(vec![expr_stmt(call)]);
     let outer = scene.try_over(vec![inner]);
     let ir = scene.ir_of_f(vec![outer]);
 
@@ -797,6 +816,64 @@ fn test_post_call_withheld_release_of_a_nested_try_moves_to_the_outer_rethrow() 
         ir.matches("call void @cleanup_marker").count(),
         1,
         "the release is replayed at one rethrow only — IR:\n{ir}"
+    );
+}
+
+/// What a site owes on leaving the inner `try` runs at the inner rethrow, and
+/// what it owes on leaving the frame at the outer one: one replay each, under
+/// one selector, so the block of the site exists once per `try` left.
+#[test]
+fn test_post_call_each_nested_try_replays_its_own_level() {
+    let scene = ExitReleaseScene::new();
+    let call = scene.call_owing_per_try(vec![scene.a_release(), scene.a_release()]);
+    let inner = scene.try_over(vec![expr_stmt(call)]);
+    let outer = scene.try_over(vec![inner]);
+    let ir = scene.ir_of_f(vec![outer]);
+
+    assert_eq!(
+        ir.matches("call void @cleanup_marker").count(),
+        2,
+        "one replay per `try` the exception leaves — IR:\n{ir}"
+    );
+}
+
+/// A level owed on leaving the inner `try` alone is replayed there and nowhere
+/// else: the outer rethrow has nothing left to run for that site.
+#[test]
+fn test_post_call_a_level_of_the_inner_try_is_not_replayed_by_the_outer_one() {
+    let scene = ExitReleaseScene::new();
+    let call = scene.call_owing_per_try(vec![scene.a_release(), Vec::new()]);
+    let inner = scene.try_over(vec![expr_stmt(call)]);
+    let outer = scene.try_over(vec![inner]);
+    let ir = scene.ir_of_f(vec![outer]);
+
+    assert_eq!(
+        ir.matches("call void @cleanup_marker").count(),
+        1,
+        "the inner level runs once — IR:\n{ir}"
+    );
+}
+
+/// A site whose levels do not number the `try` scopes around it is refused:
+/// replayed one scope off, a level would release a local a handler still reads.
+#[test]
+fn test_post_call_levels_that_miss_a_try_are_refused() {
+    let mut scene = ExitReleaseScene::new();
+    let call = scene.call_owing(scene.a_release());
+    let inner = scene.try_over(vec![expr_stmt(call)]);
+    let outer = scene.try_over(vec![inner]);
+    scene.hir.push_function(fn_from_stmts(
+        "f",
+        HirType::I32,
+        vec![
+            outer,
+            HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+        ],
+    ));
+    let ctx = Context::new();
+    assert!(
+        compile_hir_to_module(&scene.hir, &ctx, "t").is_err(),
+        "one level under two open `try` scopes must not compile"
     );
 }
 
@@ -861,8 +938,8 @@ fn test_exit_release_that_returns_skips_what_follows_it() {
     );
 }
 
-/// A `throw` routed into a `try` of the same frame registers no exit release, so
-/// it writes the selector that says so beside the exception: a slot left at the
+/// A `throw` with nothing withheld, routed into a `try` of the same frame, writes
+/// the selector that owes nothing beside the exception: a slot left at the
 /// previous exception's selector would replay another site's release.
 #[test]
 fn test_throw_into_a_try_stores_the_owes_nothing_selector() {
@@ -876,6 +953,7 @@ fn test_throw_into_a_try_stores_the_owes_nothing_selector() {
             ),
             thrown_class: Some(TypeId::new(2)),
             value_owned: false,
+            withheld: Vec::new(),
         }),
         sp(),
     );
@@ -937,6 +1015,7 @@ fn uncaught_throw_ir(class_is_stdlib: bool) -> String {
             ),
             thrown_class: Some(class),
             value_owned: false,
+            withheld: Vec::new(),
         }),
         sp(),
     );

@@ -226,8 +226,8 @@ mod synchronized_monitor_ir;
 #[path = "integration/array_element_align_ir.rs"]
 mod array_element_align_ir;
 
-#[path = "integration/float_div_guard_ir.rs"]
-mod float_div_guard_ir;
+#[path = "integration/float_div_ieee_ir.rs"]
+mod float_div_ieee_ir;
 
 #[path = "integration/gather_unroll_boost_ir.rs"]
 mod gather_unroll_boost_ir;
@@ -643,3 +643,6 @@ mod fma_inline_on_fma_target_ir;
 
 #[path = "integration/payload_binder_move_ir.rs"]
 mod payload_binder_move_ir;
+
+#[path = "integration/never_returning_call_ir.rs"]
+mod never_returning_call_ir;

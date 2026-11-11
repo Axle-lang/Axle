@@ -50,9 +50,41 @@ impl CalleeSummaries {
     /// The summary of the one function `target` names, or `None` when it names
     /// none or the function has not been summarised.
     pub(crate) fn summary_of(&self, target: &HirCallTarget) -> Option<HirReturnBound> {
-        let callee =
-            target.named_function(|class, method| self.methods.get(&(class, method)).copied())?;
-        self.bounds.get(&callee).copied()
+        self.summary_of_function(self.callee_of(target)?)
+    }
+
+    /// The one function `target` names — the resolution every reader of a
+    /// summary shares, so a call is never resolved two ways.
+    fn callee_of(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        target.named_function(|class, method| self.methods.get(&(class, method)).copied())
+    }
+
+    /// The summary `function` carries, or `None` when it has none yet.
+    pub(in crate::hir_analyses) fn summary_of_function(
+        &self,
+        function: FunctionId,
+    ) -> Option<HirReturnBound> {
+        self.bounds.get(&function).copied()
+    }
+
+    /// These summaries cut down to the ones `callees` carry, over the same method
+    /// table. A body interpreted under the result can read no summary outside
+    /// `callees`, so what it derives is a function of the body and of
+    /// `callees`' summaries alone.
+    pub(in crate::hir_analyses) fn restricted_to(&self, callees: &[FunctionId]) -> Self {
+        Self {
+            bounds: callees
+                .iter()
+                .filter_map(|callee| Some((*callee, self.summary_of_function(*callee)?)))
+                .collect(),
+            methods: Rc::clone(&self.methods),
+        }
+    }
+
+    /// Whether `other` carries the same summaries — the method table is shared
+    /// by construction, so only the bounds are compared.
+    pub(in crate::hir_analyses) fn carries_same_summaries(&self, other: &Self) -> bool {
+        self.bounds == other.bounds
     }
 
     /// What a call to `target` returns, given that every integer argument at the

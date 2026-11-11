@@ -1,0 +1,157 @@
+// Order-2 spherical harmonics (9 coefficients x RGB): projection of an
+// analytic sky onto SH, then diffuse irradiance evaluation for many normals
+// (Ramamoorthi & Hanrahan).
+//
+// Directions come from rejection sampling the unit ball with hashed
+// coordinates and one sqrt and one division to normalise. The 27 projection
+// accumulators are f64 in a heap array; the basis lives in a small f32
+// scratch array that is written and read back every sample.
+//
+// Stresses: small-array loads and stores in the hot loop (bounds checks), an
+// f32 -> f64 widening, a rejection loop with a data-dependent branch, a sqrt
+// and a division per direction.
+//
+// One line is printed: the accepted projection samples, then the sums of the
+// quantised irradiance (x 1024, truncated, clamped at zero) for R, G and B.
+//
+// Equivalent to sh9_irradiance.{c,cpp,rs} — same sampling, same basis, same
+// accumulation order, same printed line.
+
+const N_PROJECT : i64 = 7000000;
+const N_EVAL : i64 = 16000000;
+const EVAL_SEED : u32 = 0x10000000;
+
+const INV24 : f32 = 5.9604644775390625e-8;
+
+const Y00 : f32 = 0.282095;
+const Y1 : f32 = 0.488603;
+const Y2A : f32 = 1.092548;
+const Y2B : f32 = 0.315392;
+const Y2C : f32 = 0.546274;
+
+struct Rgb {
+    r : f32;
+    g : f32;
+    b : f32;
+}
+
+fn hash32(x : u32) : u32 {
+    let mut h : u32 = x;
+    h = h ^ (h >> 16);
+    h = h * 0x7feb352d;
+    h = h ^ (h >> 15);
+    h = h * 0x846ca68b;
+    h = h ^ (h >> 16);
+    return h;
+}
+
+fn unit(h : u32) : f32 {
+    return ((h >> 8) as f32) * INV24;
+}
+
+fn shBasis(b : f32[], x : f32, y : f32, z : f32) : void {
+    b[0] = Y00;
+    b[1] = Y1 * y;
+    b[2] = Y1 * z;
+    b[3] = Y1 * x;
+    b[4] = Y2A * (x * y);
+    b[5] = Y2A * (y * z);
+    b[6] = Y2B * ((3.0 as f32) * z * z - (1.0 as f32));
+    b[7] = Y2A * (x * z);
+    b[8] = Y2C * (x * x - y * y);
+}
+
+// Radiance of the analytic sky seen along the unit vector (x, y, z).
+fn sky(x : f32, y : f32, z : f32) : Rgb {
+    let t : f32 = (0.5 as f32) * (y + (1.0 as f32));
+    let sd : f32 = x * (0.48 as f32) + y * (0.64 as f32) + z * (0.6 as f32);
+    let s : f32 = sd > (0.0 as f32) ? sd : (0.0 as f32);
+    let s2 : f32 = s * s;
+    let s4 : f32 = s2 * s2;
+    let s8 : f32 = s4 * s4;
+    return Rgb {
+        r: ((1.0 as f32) - t) * (0.9 as f32) + t * (0.25 as f32) + s8 * (6.0 as f32),
+        g: ((1.0 as f32) - t) * (0.8 as f32) + t * (0.45 as f32) + s8 * (5.0 as f32),
+        b: ((1.0 as f32) - t) * (0.7 as f32) + t * (0.85 as f32) + s8 * (3.5 as f32),
+    };
+}
+
+fn main() : void {
+    let mut acc = new f64[27];
+    let mut basis = new f32[9];
+
+    let mut accepted : i64 = 0;
+    let mut a : u32 = 0;
+    while (accepted < N_PROJECT) {
+        let k : u32 = a * 4;
+        a = a + 1;
+        let mut x : f32 = unit(hash32(k + 1)) * (2.0 as f32) - (1.0 as f32);
+        let mut y : f32 = unit(hash32(k + 2)) * (2.0 as f32) - (1.0 as f32);
+        let mut z : f32 = unit(hash32(k + 3)) * (2.0 as f32) - (1.0 as f32);
+        let r2 : f32 = x * x + y * y + z * z;
+        if (r2 > (1.0 as f32) || r2 < (1.0e-4 as f32)) {
+            continue;
+        }
+        let inv : f32 = (1.0 as f32) / r2.sqrt();
+        x = x * inv;
+        y = y * inv;
+        z = z * inv;
+        accepted = accepted + 1;
+        let l : Rgb = sky(x, y, z);
+        shBasis(basis, x, y, z);
+        for (j of 0..9) {
+            acc[j * 3 + 0] = acc[j * 3 + 0] + ((l.r * basis[j]) as f64);
+            acc[j * 3 + 1] = acc[j * 3 + 1] + ((l.g * basis[j]) as f64);
+            acc[j * 3 + 2] = acc[j * 3 + 2] + ((l.b * basis[j]) as f64);
+        }
+    }
+
+    // Fold in the 4 pi / N sphere weight and the cosine-lobe convolution.
+    let w : f64 = 12.566370614359172 / (N_PROJECT as f64);
+    let mut coef = new f32[27];
+    for (j of 0..9) {
+        let band : f64 = j == 0 ? 3.141592653589793 : (j
+            < 4 ? 2.0943951023931953 : 0.7853981633974483);
+        for (c of 0..3) {
+            coef[j * 3 + c] = (acc[j * 3 + c] * w * band) as f32;
+        }
+    }
+
+    let mut er : i64 = 0;
+    let mut eg : i64 = 0;
+    let mut eb : i64 = 0;
+    let mut e : u32 = 0;
+    let mut done : i64 = 0;
+    while (done < N_EVAL) {
+        let k : u32 = e * 4 + EVAL_SEED;
+        e = e + 1;
+        let mut x : f32 = unit(hash32(k + 1)) * (2.0 as f32) - (1.0 as f32);
+        let mut y : f32 = unit(hash32(k + 2)) * (2.0 as f32) - (1.0 as f32);
+        let mut z : f32 = unit(hash32(k + 3)) * (2.0 as f32) - (1.0 as f32);
+        let r2 : f32 = x * x + y * y + z * z;
+        if (r2 > (1.0 as f32) || r2 < (1.0e-4 as f32)) {
+            continue;
+        }
+        let inv : f32 = (1.0 as f32) / r2.sqrt();
+        x = x * inv;
+        y = y * inv;
+        z = z * inv;
+        done = done + 1;
+        shBasis(basis, x, y, z);
+        let mut sr : f32 = 0.0;
+        let mut sg : f32 = 0.0;
+        let mut sb : f32 = 0.0;
+        for (j of 0..9) {
+            sr = sr + coef[j * 3 + 0] * basis[j];
+            sg = sg + coef[j * 3 + 1] * basis[j];
+            sb = sb + coef[j * 3 + 2] * basis[j];
+        }
+        sr = sr > (0.0 as f32) ? sr : (0.0 as f32);
+        sg = sg > (0.0 as f32) ? sg : (0.0 as f32);
+        sb = sb > (0.0 as f32) ? sb : (0.0 as f32);
+        er = er + ((sr * (1024.0 as f32)) as i64);
+        eg = eg + ((sg * (1024.0 as f32)) as i64);
+        eb = eb + ((sb * (1024.0 as f32)) as i64);
+    }
+    println("${accepted} ${er} ${eg} ${eb}");
+}

@@ -12,17 +12,17 @@ table to see which fact you need, then the phase that carries it.
 
 ## The gap this design closes
 
-The table is the state **before** phase 1; the phases below say what replaced
-each row.
+The table names where each fact is read from today and the phase that
+replaces it. Phase 1 has landed for the member and extent rows.
 
-| Fact | Before | Where |
+| Fact | Read from today | Replaced by |
 |---|---|---|
-| Comments | `Trivia` re-scans the source for `//`, `/* */`, `///` | `crates/6-tools/axle_fmt/src/comments.rs` |
-| Blank lines | `blank_lines_before` walks bytes back from a span start | `crates/6-tools/axle_fmt/src/source.rs` |
-| A member's start (modifiers, annotations) | `decl_start` / `prev_boundary` / `lead_start` scan back from the body's `{` | `crates/6-tools/axle_fmt/src/lower/decls/member_span.rs` |
-| A verbatim item's extent | `decl_slice_end` scans for `;` or a closing `}` | `crates/6-tools/axle_fmt/src/lower/verbatim.rs` |
-| `// fmt: off` regions | byte ranges lifted from the comment scan | `crates/6-tools/axle_fmt/src/comments.rs` |
-| A comment's gap below it | `Comment::blank_after`, recovered at scan time | `crates/6-tools/axle_fmt/src/comments.rs` |
+| Comments | `Trivia` re-scans the source for `//`, `/* */`, `///` (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
+| Blank lines | `blank_lines_before` walks bytes back from a span start (`crates/6-tools/axle_fmt/src/source.rs`) | Phase 2 |
+| A member's start (modifiers, annotations) | the member's own `span`, opened at its first token (`crates/6-tools/axle_fmt/src/lower/decls/member_span.rs`) | Phase 1, done |
+| A verbatim item's extent | `Declaration::extent`, sliced by `crates/6-tools/axle_fmt/src/lower/verbatim.rs` | Phase 1, done |
+| `// fmt: off` regions | byte ranges lifted from the comment scan (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
+| A comment's gap below it | `Comment::blank_after`, recovered at scan time (`crates/6-tools/axle_fmt/src/comments.rs`) | Phase 2 |
 
 None of this is semantic. The compiler has never needed a comment, a blank
 line or a declaration's full extent, so the lexer discards comments and a
@@ -52,6 +52,9 @@ start so a field span that opens mid-line (`pub(file) instances`) reads
 correctly.
 
 ### Phase 2 — the program carries its trivia
+
+**Not built.** `Program` carries no trivia field today, and `Trivia::scan` still
+re-reads the source. The design:
 
 The lexer already visits comments to skip them. It records each one — kind,
 text, byte range — into a trivia stream, together with the run of newlines

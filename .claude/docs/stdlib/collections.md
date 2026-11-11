@@ -181,14 +181,14 @@ A slot is a position in the collection's own storage: an index for the list, a t
 - Sema writes the loop as the `while` an author would write over those two calls ([`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md)).
 - The loop binding is a **borrow of the slot's element**, as `get(i)`'s result is.
 
-`elementAt` carries no `!` clause, because the desugared loop is ordinary code and a raising read would force the exception into every enclosing `for` body. Its argument is what `nextSlot` answered. A program holding a slot from any other source calls **`elementAtChecked(slot)`**, which validates the position — the list's element count, or the hash containers' control byte — and raises `IndexOutOfBoundsException`. `elementAt` on an out-of-contract slot is a caller error the class does not detect: for the list it may read an allocated-but-unwritten slot, and for a hash container it may read a tombstone whose key was released.
+`elementAt` carries no `!` clause, because the desugared loop is ordinary code and a raising read would force the exception into every enclosing `for` body. Its argument is what `nextSlot` answered. A program holding a slot from any other source calls **`elementAtChecked(slot)`**, which validates the position — the list's element count, or the hash containers' control byte — and raises `IndexOutOfBoundsException`. `elementAt` on an out-of-contract slot aborts the process with a message (the list checks the slot against its length, a hash container against its control byte) rather than reading an unwritten slot or a released key; it still cannot raise, which is why the checked read exists.
 
 ### The binding after a mutation
 
 - The loop is memory-safe when its body adds or removes elements: every step re-searches.
 - Which elements it visits afterwards is unspecified.
-- Removing or overwriting the element the binding names releases its storage, so the binding must not be read after that call. For `string` and `Shared<T>` elements, that is a use after free.
-- `for_of_mutates_collection.axle` holds the safe discipline (take what you need from the element, then mutate). The compiler does not yet refuse the unsafe read.
+- Removing or overwriting the element the binding names releases its storage, so the binding is dead after any call that may write the container (`remove`, `set`, `clear`, …): reading it is E0501, as a binding handed to an `own` parameter is. Only a container held in a plain local or parameter is tracked; one reached through a field is left to the runtime.
+- `tests/samples/compile_pass/loops/for_of_mutates_collection.axle` holds the discipline the rule asks for (take what you need from the element, then mutate); `compile_fail/ownership/container_removed_while_iterated.axle` holds the refused read.
 
 ### Why two calls and not an iterator object
 

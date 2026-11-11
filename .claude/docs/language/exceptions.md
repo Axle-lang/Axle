@@ -139,8 +139,10 @@ the surface has none.
 
 An inline `expr catch e { … }` handles a single fallible expression in value
 position: it yields `expr`'s value on success, or binds the exception and runs
-the handler, which supplies a value of the expected type or exits
-(`return` / `throw`). `catch _ { … }` discards the binding. It desugars to a
+the handler, which supplies a value of the expected type or exits on every path
+(`return` / `throw`, a never-returning call, or any statement `HirBlock::terminates`
+accepts: an `if` / `else` returning on both sides, `while (true)`, a `try` / `finally`
+that exits). `catch _ { … }` discards the binding. It desugars to a
 block wrapping a `try`/`catch`, reusing the exception machinery unchanged:
 
 ```axle
@@ -175,15 +177,15 @@ for ownership rules around throw paths.
 
 ## Diagnostics at a glance
 
-| Form | Meaning | Diagnostic |
-|---|---|---|
-| `class C : Exception { }` | a throwable is declared with `exception` | E0001 |
-| `throw new X()` | `new` is redundant in throw position | E0001 (`throw_new_redundant`) |
-| `catch e : Object` | the catch type does not derive `Exception` | E0001 (`catch_non_throwable`) |
-| `A \| B` with a member outside `Exception` | a multi-catch member is not throwable | E0001 |
-| `read()?` | `?` does not propagate a failure | parse error (`ERR_POSTFIX_QUESTION_UNSUPPORTED`) |
-| `read()!` | postfix `!` is reserved, not built | parse error (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`) |
-| a throw or call that escapes its `!` set and is not caught | unwitnessed failure | E0005 |
+| Form | Meaning | Diagnostic | Sample (under `tests/samples/`) |
+|---|---|---|---|
+| `class C : Exception { }` | a throwable is declared with `exception` | E0001 | `compile_fail/classes/class_extends_exception_forbidden.axle` |
+| `throw new X()` | `new` is redundant in throw position | E0001 (`throw_new_redundant`) | `compile_fail/exceptions/throw_new_rejected.axle` |
+| `catch e : Object` | the catch type does not derive `Exception` | E0001 (`catch_non_throwable`) | none |
+| `A \| B` with a member outside `Exception` | a multi-catch member is not throwable | E0001 | `compile_fail/exceptions/multi_catch_non_throwable.axle` |
+| `read()?` | `?` does not propagate a failure | parse error (`ERR_POSTFIX_QUESTION_UNSUPPORTED`) | `compile_fail/exceptions/question_in_a_statement.axle` |
+| `read()!` | postfix `!` is reserved, not built | parse error (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`) | none; unit test `postfix_bang_on_identifier_is_rejected_as_capture` in `crates/1-frontend/axle_parser/src/expressions/tests.rs` |
+| a throw or call that escapes its `!` set and is not caught | unwitnessed failure | E0005 | `compile_fail/exceptions/unhandled_checked_exception.axle`, `compile_fail/exceptions/finally_throws_unhandled.axle` |
 
 ## See also
 
@@ -199,5 +201,6 @@ for ownership rules around throw paths.
 |---|---|---|
 | Capturing a fallible expression's outcome with a postfix `!` | Not built: the parser reserves the form and refuses it by name. | The postfix branch in `crates/1-frontend/axle_parser/src/expressions/`, with a `Result`-like carrier in the language. |
 | Exception chaining | Not provided: an exception carries its `message`, and the failure it wraps is not reachable from it. | An extra field on the `Exception` root in `crates/4-runtime/axle_runtime/axle/lang.axle`. |
-| `panicMsg` in a value position | Not provided: it is typed `void`, and Axle has no diverging type. | A `Never` type in sema, which would let `panicMsg` stand in a `catch _ { … }` value slot. |
-| Catching a division by zero or an out-of-bounds index | Not provided: those abort the process with a diagnostic and are outside the `!` contract. | No plug point: this is by design, and only a change to the failure model would alter it. |
+| `panicMsg` as an operand or initialiser | Not provided: it is typed `void`, and Axle has no diverging type, so `let x : i32 = panicMsg("m");` and `1 + exit(2)` are type errors. Accepted: a statement call (it ends its path), a call standing as a value `match` arm, and a value `catch` handler's tail (`let s : string = match n { 0 => panicMsg("m"), _ => "a" };`, `let v : i32 = f() catch _ { exit(2); };`): the arm is typed by its siblings and codegen caps its block with `unreachable`. Call lowering stamps `CallReturn::NeverReturns` from the callee's reserved declaration (a native binding to a catalogued symbol, wherever it is declared), and `HirStmt::terminates` / `HirExpr::diverges` read it. | A `Never` type in sema, which would let the call stand anywhere a value is expected. |
+| A user wrapper around a never-returning call (`fn die(m) { panicMsg(m); }`) | Not inferred: the wrapper's body is unknown while its callers are lowered, so a call to it falls through. | An interprocedural `never_returns` summary computed before the callers are lowered. |
+| Catching an integer division by zero or an out-of-bounds index | Not provided: those abort the process with a diagnostic and are outside the `!` contract. | No plug point: this is by design, and only a change to the failure model would alter it. |

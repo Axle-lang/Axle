@@ -1007,6 +1007,7 @@ fn prediscover_stdlib_classes(
                 ctor_params,
                 ctor_param_names,
                 ctor_throws,
+                ctor_kept_params: Vec::new(),
                 ctor_doc: None,
                 generic_params: generic_param_names,
                 method_docs: Vec::new(),
@@ -1019,6 +1020,9 @@ fn prediscover_stdlib_classes(
                 // sema'd during the stdlib's own build sees an exception as
                 // an exception rather than as a plain class.
                 is_exception,
+                // Settled from the lowered methods in `build_modules::metadata`,
+                // which sees the `drop()` the shallow pass does not.
+                has_destructor: false,
             });
         }
 
@@ -1168,6 +1172,7 @@ fn function_export(
         returns_borrowed_field: false,
         // Same supersession: the freshness verdict needs the lowered body.
         returns_fresh_alloc: false,
+        kept_params: Vec::new(),
         wait: binding.wait,
     }
 }

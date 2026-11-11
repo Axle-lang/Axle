@@ -31,8 +31,9 @@
 //! carries no LICM, so a per-site call would not be lifted, and one left in a
 //! gather loop costs a call per iteration to decide something that cannot
 //! change — **slower than issuing no hint at all**, on a table the size test then
-//! declines to hint anyway. `memory(none)` still earns its place above `-O1`,
-//! where the rest of the comparison can hoist and fold with it. `axle_cli`'s
+//! declines to hint anyway. The call's `memory(inaccessiblemem)` declaration
+//! still earns its place above `-O1`, where the rest of the comparison can hoist
+//! and fold with it. `axle_cli`'s
 //! `gather_prefetch_opt` asserts the placement on the emitted IR, because a
 //! guard left in the body still answers correctly.
 //!

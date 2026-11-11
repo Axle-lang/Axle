@@ -8,7 +8,7 @@
 //! the dispatch has a single answer and the call can be static.
 //!
 //! The answer is read off the dispatch rows
-//! (`hir_analyses::dispatch::trait_dispatch_rows::build_table`), the table
+//! (`axle_hir_facts::call::trait_rows::build_table`), the table
 //! codegen's `switch` is built from, so this table and the dispatch cannot
 //! disagree about which body a class runs.
 //!
@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
 
-use crate::hir_analyses::dispatch::trait_dispatch_rows::build_table;
+use axle_hir_facts::call::trait_rows;
 
 /// `(trait, method index, class)` → the body every instance of `class` and of its
 /// descendants runs for that trait method.
@@ -33,7 +33,7 @@ pub(super) struct SoleClassBodies {
 impl SoleClassBodies {
     /// Read the table off `program`.
     pub(super) fn of(program: &HirProgram) -> Self {
-        let rows = build_table(program);
+        let rows = trait_rows::build_table(program);
         let descendants = Descendants::of(program);
         let mut bodies = HashMap::new();
         for ((trait_id, class), row) in &rows {

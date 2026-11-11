@@ -44,6 +44,11 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 304 | À `-O1`, l'inliner duplique les bornes vives et rien ne les replie | 🟡 | pipeline LLVM |
 | 213 | Le domaine ne sait pas énoncer un produit de deux champs | 🟡 | sema bornes |
 | 212 | Pas de forme « un champ ≤ une constante » dans les invariants de classe | 🟡 | sema bornes |
+| 528 | Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour | 🟡 | sema bornes |
+| 530 | Les faits d'un passage sont reconstruits dans la passe qui les lit ; `drop_insertion` pèse près de 300 ms | 🟡 | sema mémoire |
+| 545 | Un stencil d'image garde une trappe par charge : l'indice est une variable portée (`at = at + 3`) ou `base + clamp(k)`, pas le compteur | 🔴 | sema bornes |
+| 546 | `x as i32` sur un flottant borné juste avant par `min` / `max` reste un `fptosi.sat` | 🟡 | sema plages + codegen |
+| 547 | Un petit helper qui prend un struct par valeur n'est pas inliné dans la boucle par pixel qui l'appelle deux fois | 🟡 | inliner |
 | 6.8 | Le temps de build est le backend, et le backend est les bornes | 🔴 | sema bornes → codegen |
 | 6.0 | Métadonnées LLVM bloquées côté moteur (`range`, `!range` enum) | 🔴 | kernel + codegen |
 | 6.3 | `!dereferenceable` résiduel et `!alias.scope` / `!noalias` | 🔴 | codegen metadata |
@@ -133,7 +138,7 @@ le `llvm.assume` posé sur l'argument d'un appel, que LLVM replie ensuite.
    langage). Sans l'un des deux, pas de réécriture soutenable.
 
 **Garde.** Pour le 1 : un échantillon `compile_pass` de `floorDiv` par 16 dont l'IR
-final ne contient plus de `sdiv` (test d'IR sur le modèle de `float_div_guard_ir.rs`).
+final ne contient plus de `sdiv` (test d'IR sur le modèle de `float_div_ieee_ir.rs`).
 Rouge aujourd'hui.
 
 **Dépendances.** §6.8, §213.
@@ -740,8 +745,7 @@ première classe, et la fonction `internal fastcc` ne peut pas le recevoir autre
 des `.fca.N.extract`. Ce ne sont pas des instructions qui coûtent à l'exécution, ce
 sont les scalaires que le prologue sépare, et que le SLP regroupe ensuite en
 `insertelement` / `shufflevector`. `bilinearLin` rend un `{double,double,double}` et
-n'est pas inliné dans la boucle de pixel. Une garde `fdiv.guard.rzero` reste par
-pixel.
+n'est pas inliné dans la boucle de pixel.
 
 **Où.** `hir_codegen/functions/declare.rs` (paramètres), `abi_resolver.rs`, §6.5.
 
@@ -1719,6 +1723,87 @@ qui est une décision d'ordonnancement.
 
 ---
 
+### 528. Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour 🟡
+
+**Le fait.** Depuis que `reach` retire les corps que `main` n'atteint pas, `relational`
+ne travaille plus que sur le programme. Il reste sa plus grosse phase : la dérivation des
+invariants de classe, sur les classes réellement construites. Sur un projet de taille
+modeste (144 classes visitées), `verify` prend près de 400 ms et `infer` une centaine, dont
+une seule classe utilisateur de treize méthodes pour 130 ms.
+
+`verify` est un plus grand point fixe : à chaque tour, `solve_body` clone le corps de chaque
+méthode qui réaffecte un champ, reconstruit son CFG, puis relance le flot de données, alors
+que seul l'ensemble supposé a changé d'un tour à l'autre.
+
+**Repro.** `axle build --verbose` dans un projet qui dépend d'un crate bibliothèque : lire la
+ligne `relational`. Un `Instant` autour de `infer` et de `verify` dans `class_invariants`
+donne le découpage.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/invariant/invariant.rs`
+(`class_invariants`, `verify`), `.../invariant/invariant_solve.rs` (`solve_body`).
+
+**Docs.** `.claude/docs/sema/analyses/` (bornes relationnelles),
+`.claude/docs/sema/transforms/reach.md`.
+
+**Pistes.**
+1. Construire le CFG d'une méthode une fois par classe et ne relancer que le flot de
+   données à chaque tour.
+2. Ne pas dériver pour une classe dont aucun terme candidat n'est une longueur de
+   tableau : un invariant entre deux champs scalaires ne décharge un accès que par
+   transitivité avec une longueur. À prouver avant de l'appliquer, sinon c'est une
+   élision perdue.
+
+**Garde.** `opt_floor_equivalence`, le corpus d'intégration et les planchers IR inchangés ;
+les tests de `relational_class_invariant_stamp.rs`.
+
+**Coût** 🟡 (de l'ordre de 15 % d'une compilation).
+
+---
+
+### 530. Les faits d'un passage sont reconstruits dans la passe qui les lit, et `drop_insertion` pèse près de 300 ms 🟡
+
+**Le fait.** `OwnershipFacts::build` est un instantané de tout le programme, d'environ
+15 ms ; une compilation en construit une vingtaine, une par passe qui en a besoin,
+sur un programme qui n'a pas changé depuis la construction précédente de la même
+passe. `drop_insertion` en est le cas le plus lisible : `ProgramFacts::of` construit
+l'instantané, puis `FieldPlan::build` appelle `owned_string_fields`, qui en reconstruit
+un second (avec les producteurs de chaînes) dans `OwnedStringFacts::build`.
+
+Mesuré sur un projet de taille modeste qui dépend de la stdlib, la passe pèse
+280 ms environ : `ProgramFacts::of` 135 à 145 ms (`OwnershipFacts` 15, `returns_fresh`
+22, `owned_arrays` 10, `FieldPlan::build` 60 dont `owned_string_fields` 28,
+`fields_with_shared_slots` 10, la marche de disqualification 10 et `never_read` 12,
+`FieldElementOwners::of` 19), la boucle par fonction 120 ms sans aucun corps au-delà de
+0,6 ms, et l'estampillage des nettoyages de déroulement 13 ms.
+
+**Repro.** `axle build --verbose` : lire la ligne `drop_insertion` de l'arbre de temps ;
+un `Instant` autour de chaque champ de `ProgramFacts::of` donne le découpage ci-dessus.
+
+**Où.** `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/program_facts.rs`
+(`ProgramFacts::of`), `.../drop_insertion/fields/field_plan.rs` (`FieldPlan::build`),
+`crates/2-sema/axle_sema/src/hir_builder/synth_dtor/owned_string_fields.rs`,
+`crates/2-sema/axle_sema/src/hir_analyses/memory/ffi_string_ownership/facts.rs`
+(`OwnedStringFacts::build`).
+
+**Docs.** `.claude/docs/sema/transforms/drop-insertion.md`.
+
+**Ce qui bloque.** Deux niveaux, de risque différent. Dans une passe, partager
+l'instantané déjà construit avec `owned_string_fields` est exact (le programme n'a pas
+bougé entre les deux constructions) mais change trois signatures, pour une vingtaine de
+millisecondes. Entre passes, un cache n'est correct que si chaque passe qui modifie des
+corps l'invalide : `escape_promote`, `drop_insertion` et `synth_destructors` en font
+partie, et un instantané périmé se paie en fuite ou en double libération.
+`OwnedStringFacts` relit en outre `CalleeVerdicts::from_stamps`, qui dépend des
+estampilles que `drop_insertion` pose après `ProgramFacts::of` : le partage ne peut donc
+porter que sur `OwnershipFacts` et `OwnedStringProducers`, pas sur la structure entière.
+
+**Garde.** Le corpus compile-et-exécute et `opt_floor_equivalence` inchangés ; un test
+qui construit deux fois l'instantané sur un programme intact et exige l'égalité des deux.
+
+**Coût** 🟡 (temps de compilation, de l'ordre de 5 % d'une compilation).
+
+---
+
 ## Appels, inlining et attributs
 
 ### 269. Rien ne dit qu'une fonction ne s'exécute qu'une fois 🟡
@@ -2643,3 +2728,154 @@ sur les textes longs).
 (un `i32[]` de 256) ; le curseur de parcours demande une décision de surface
 (une classe `CharCursor`, ou un index brut déjà renvoyé par une méthode
 existante).
+
+---
+
+## Audit : le rendu logiciel de Ludax (2026-11-11)
+
+Relevé en optimisant le traceur et l'affichage du jeu `games/blockland` de Ludax
+(`ludax`), avec `axle 0.20.0` (la release du PATH, `-O 3
+--codegen-units 1`). Chaque entrée a son banc dans `tests/bench/game_numerics/`, en quatre langages
+à sortie identique.
+
+> **À reconfirmer :** l'IR citée est celle de la release 0.20.0 ; aucune de ces entrées n'a été
+> relue sur le compilateur de dev.
+
+Temps des cinq bancs ajoutés ce jour-là (meilleur de 5, ms, Ryzen 9 9900X) :
+
+| Banc | Axle | C | C++ | Rust | Axle / C |
+|---|---|---|---|---|---|
+| `display_compose` | 561 | 410 | 405 | 595 | 1,37 |
+| `sparse_fill` | 353 | 279 | 278 | 373 | 1,27 |
+| `gap_dda` | 796 | 740 | 742 | 791 | 1,08 |
+| `shaft_march` | 643 | 682 | 681 | 695 | 0,94 |
+| `hit_record` | 441 | 495 | 495 | 496 | 0,89 |
+
+Ce que la table dit : là où Axle perd, Rust perd autant (les deux vérifient leurs indices) ; le
+retour par valeur d'un enregistrement de 72 octets (`hit_record`) n'est **pas** un coût, Axle y est
+devant.
+
+### 545. Un stencil d'image garde une trappe par charge quand l'indice n'est pas le compteur 🔴
+
+**Coût** 🔴 (la boucle d'affichage de Ludax : 21 charges par pixel, 921 600 pixels, chaque image).
+
+**Le fait.** `LumenPost.composeWords` (`ludax/src/render/pathlight/pathlight_post.axle`) lit, par
+pixel, quinze flottants de l'image (`hdr[at]`, `hdr[at ± 3]`, `hdr[at ± row]`, et leurs deux
+voisins de canal) et six du niveau de bloom (`lv1[rowA + k]`, `lv1[rowB + k]`). `at` est une
+variable portée (`at = at + 3` en fin de tour), `row`, `rowA`, `rowB` sont invariants de la boucle
+interne, `k` vaut `clamp((x >> 1) + 1, hw) * 3`. Aucun de ces indices n'est le compteur `x` : chacun
+garde son `icmp ult` + `br` vers `axle_panic_oob`. L'ancienne forme, un helper bilinéaire
+(`pkAcross`), en montrait douze à la suite dans son IR, une par charge, toutes contre la même
+longueur invariante.
+
+**Mesure.** `tests/bench/game_numerics/display_compose` : 561 ms contre 405 ms en C (1,37×), 595 ms
+en Rust. `sparse_fill` (interpolation à quatre coins, mêmes indices calculés) : 353 contre 279.
+`bicubic_sample` et `probe_trilinear` sont de la même famille.
+
+**Fait manquant.** (1) Reconnaître une variable d'induction écrite à la main (`at = at0 + 3 * x`)
+comme affine sur le compteur, pour que `loop_bounds_hoist` (§309) pose sa précondition sur
+`at ± c` ; (2) borner `base + clamp(e, n) * c` par `base + (n - 1) * c` sans regarder `e` ; (3)
+regrouper les gardes d'un même tableau dans un même tour en une seule sur le plus grand indice.
+
+**Ce qui bloque.** (1) demande une analyse des récurrences (la variable est assignée, pas déclarée
+par la boucle) ; (3) change l'indice rapporté par la trappe, donc le message.
+
+**Garde.** Un test d'IR sur `display_compose.axle` : la boucle interne n'a plus d'appel à
+`axle_panic_oob`.
+
+**Dépendances.** §309, §6.8.
+
+### 546. `x as i32` sur un flottant borné reste un `fptosi.sat` 🟡
+
+**Coût** 🟡 (sept conversions par pixel dans l'affichage, trois par pas dans un parcours de rayon).
+
+**Le fait.** `(min(max(x, 0.0), 1.0) * 65536.0 + 0.5) as i32` émet `llvm.fptosi.sat.i32.f32` : la
+conversion, une comparaison non ordonnée et une sélection pour le NaN et le dépassement, alors que
+l'opérande est dans `[0,5 ; 65536,5]` par construction. Le plancher écrit à la main
+(`let i = v as i32; if ((i as f32) > v) { i - 1 }`) paie la même chose avant sa propre
+comparaison. `§312` décrit la variante 64 bits de `floorToInt()` ; `optimisations.md` note que
+`fptosi.sat` n'est pas rabaissé en `fptosi` « quand l'opérande est borné » sans dire qui le borne.
+
+**Fait manquant.** Une plage flottante sur le résultat de `min` / `max` / `saturate` / `clamp` à
+bornes constantes, propagée par `*` et `+` de constantes, qui autorise `fptosi` nu.
+
+**Garde.** Un test d'IR : `(saturate(x) * 255.0 + 0.5) as i32` ne contient pas `fptosi.sat`.
+
+**Dépendances.** §312.
+
+### 547. Un helper à struct par valeur n'est pas inliné dans la boucle par pixel 🟡
+
+**Coût** 🟡 (deux appels par pixel).
+
+**Le fait.** `pkAcross(buf : f32[], w : i32, rows : PostRows, u : f32) : Vec3` (trois champs dans
+`PostRows`, corps d'une quarantaine de lignes, douze charges) était appelé deux fois par pixel
+depuis `composeWords` et restait un `call fastcc` dans l'IR `-O 3` : l'agrégat `%T.PostRows`
+passait par valeur, le résultat `{ float, float, float }` revenait par `extractvalue`. La boucle
+réécrite sans le helper (colonnes portées le long de la ligne) est passée de 39 ms à 17 ms par
+image avec les autres changements du même lot ; la part de l'appel n'a pas été isolée.
+
+**Fait manquant.** Le coût d'inlining d'un corps dominé par des gardes de bornes est gonflé par ces
+gardes (§6.8) : un helper de douze charges « pèse » plus de vingt-quatre blocs. Soit le coût ignore
+les blocs de trappe, soit une annotation dit au site que la boucle est chaude.
+
+**Garde.** Un test d'IR sur un helper bilinéaire appelé deux fois dans une boucle : pas de `call`
+dans la boucle à `-O 3`.
+
+**Dépendances.** §316, §6.8.
+
+## Empreinte mémoire du compilateur
+
+### §561 — Un `Statement` de l'AST pèse 384 octets et un `ExpressionKind` 112 : chaque nœud paie sa plus grosse variante 🟡
+
+**Le fait.** Les nœuds de l'AST sont des énumérations dont les variantes sont stockées en
+ligne. Un `Statement` a la taille de sa variante la plus large, un `ExpressionKind` aussi,
+et tous les nœuds — un `break`, un littéral — paient ce maximum. Sur un projet de trois
+crates, le parse est le premier poste de mémoire avant sema, et l'arbre reste alloué
+jusqu'à la fin de l'analyse.
+
+**Repro.** `mem::size_of::<Statement>()` et `mem::size_of::<ExpressionKind>()` dans un test
+de `axle_ast` ; `axle build --verbose` sur un projet à dépendances, lignes `parse`.
+
+**Où.** `crates/0-base/axle_ast/src/statement.rs` (`StatementKind`),
+`crates/0-base/axle_ast/src/expression/mod.rs` (`ExpressionKind`).
+
+**Pistes.**
+1. Mettre derrière un `Box` le payload des variantes larges et rares (`TryCatch`, `ForLoop`,
+   `Match`, `Lambda`, `New`), pour que le nœud courant tombe à la taille d'un pointeur plus
+   son étiquette.
+2. Mesurer la variante dominante avant de choisir : une variante large et fréquente se
+   découpe, elle ne se boxe pas.
+
+**Garde.** `test_expression_node_stays_within_its_size_ceiling` existe pour `Expression` ;
+le même plafond pour `Statement`, abaissé par le changement. Les tests du parseur et du
+formateur inchangés.
+
+**Coût** 🟡 (mémoire seulement ; le parse lui-même est court).
+
+---
+
+### §562 — Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build 🟡
+
+**Le fait.** Un build découpé lance une unité par cœur disponible. Chaque unité a son
+contexte LLVM, son module et sa copie des corps de la stdlib qu'elle atteint. Mesuré sur un
+jeu à trois crates : une unité, 365 Mo de pic et 5,1 s ; deux, 378 Mo et 4,2 s ; quatre,
+440 Mo et 3,5 s ; huit, 578 Mo et 2,9 s. Le temps suit le nombre d'unités, la mémoire aussi.
+
+**Repro.** `axle build --verbose --codegen-units N` pour N dans 1, 2, 4, 8 : lire la ligne
+`emit+link` et `total`.
+
+**Où.** `crates/3-codegen/axle_codegen/src/units.rs` (`unit_count_for`),
+`crates/3-codegen/axle_codegen/src/compiler/emit.rs` (`emit_split_binary`).
+
+**Docs.** `.claude/docs/codegen/binary/codegen-units.md` (« The stdlib merge is paid per
+unit »).
+
+**Pistes.**
+1. Un réglage de manifeste ou une variable qui borne les unités sur une machine à peu de
+   mémoire ; le défaut actuel choisit le temps.
+2. Réduire le coût fixe d'une unité : savoir ce qui, des trente Mo, est le module replié de
+   la stdlib et ce qui est l'état du backend, avant de toucher à quoi que ce soit.
+
+**Garde.** Le corpus exécuté à plusieurs nombres d'unités (balayage `--ignored`).
+
+**Coût** 🟡 (un arbitrage, pas un défaut : à décider par l'utilisateur).

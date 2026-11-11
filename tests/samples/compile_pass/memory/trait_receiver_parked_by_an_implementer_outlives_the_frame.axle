@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// A receiver an implementer stores away must outlive the frame that made it.
+//
+// `Circle::area` parks `self` in the registry it is handed. Called through
+// the trait, the receiver is an argument like another: the slot keeps it
+// because one of the bodies it can run does. `fill`'s object therefore lives
+// on the heap and belongs to the registry once the call returns. Read as a
+// borrow no implementer can keep, it was placed in `fill`'s frame, and
+// `reg.last` named a dead stack slot by the time `main` read it.
+trait Shape {
+    fn area(self, reg : Registry) : i64;
+}
+
+class Registry {
+    pub last : Circle | null;
+
+    constructor() {
+        self.last = null;
+    }
+}
+
+class Circle : Shape {
+    pub r : i64;
+
+    constructor(r : i64) {
+        self.r = r;
+    }
+
+    pub fn area(self, reg : Registry) : i64 {
+        reg.last = self;
+        return self.r * self.r;
+    }
+}
+
+fn fill(reg : Registry) : i64 {
+    let s : Shape = new Circle(3);
+    return s.area(reg);
+}
+
+fn clobber(n : i64) : i64 {
+    let mut pad : i64[8] = [n, n, n, n, n, n, n, n];
+    let mut sum : i64 = 0;
+    for i of 0..8 {
+        sum = sum + pad[i];
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let reg : Registry = new Registry();
+    let a : i64 = fill(reg);
+    let noise : i64 = clobber(77);
+    let kept : Circle | null = reg.last;
+    if (kept != null) {
+        return (kept.r + a + noise - 628) as i32;
+    }
+    return 1;
+}

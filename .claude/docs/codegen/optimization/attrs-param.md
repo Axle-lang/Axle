@@ -43,13 +43,23 @@ Every derivation reads `HirParameter.abi_attrs` and never inspects `HirType`,
 with one exception: `dereferenceable.rs` reads the pointee's class layout to
 *size* a pointee that sema already proved non-null (CONV-001).
 
+## Fact table
+
+| Attribute | Emitted on | Licensing fact | Stamped by | Read by |
+|---|---|---|---|---|
+| `noalias` | a pointer parameter | `ParamAbiAttrs.noalias`: the source `@noalias`, or the lone `own<T>` pointer rule | `hir_analyses::abi::param_abi_attrs::run` | `param_attrs/annotated.rs::attrs` |
+| `nonnull` | a pointer parameter | `ParamAbiAttrs.nonnull`, from `admits_nonnull_attr` (a `shared<T>` also needs the call-site proof) | `param_abi_attrs::run` | `param_attrs/nullness.rs::attrs` |
+| `noundef` | any parameter slot the stamp marks | `ParamAbiAttrs.noundef`: every Axle parameter is initialised at the call site | `param_abi_attrs::run` | `param_attrs/nullness.rs::attrs` |
+| `readonly` / `writeonly` / `captures(none)` | a pointer parameter | `ParamAbiAttrs.readonly` / `writeonly` / `nocapture`, from the body walk | `hir_analyses::abi::param_ref_attrs` | `param_attrs/ref_attrs.rs::attrs` |
+| `dereferenceable(N)`, `align A` | a pointer parameter whose pointee is a sized user class | the `nonnull` gate, then the pointee's class layout | the gate is sema's; the size is read by `pointee::layout_of` from the layout oracle | `param_attrs/dereferenceable.rs::promised_layout` |
+
 ## Attached attributes
 
 | Attribute | When | Source |
 |---|---|---|
 | `noalias` | `@noalias`-annotated params, and the lone `own<T>` pointer param of a function | sema `hir_analyses::abi::param_abi_attrs` (via `ParamAbiAttrs.noalias`) |
 | `nonnull` | pointer-shaped slots whose type admits `nonnull`: `HeapOwned`, `HeapWeak`, `Borrow`, `ArenaRef` always; `HeapShared` only with a call-site proof | sema `hir_analyses::abi::param_abi_attrs` (via `ParamAbiAttrs.nonnull`) |
-| `noundef` | every parameter (Axle initialises each one at the call site) | sema `hir_analyses::abi::param_abi_attrs` (via `ParamAbiAttrs.noundef`) |
+| `noundef` | every parameter slot the sema stamp marks, whatever its shape (Axle initialises each one at the call site) | sema `hir_analyses::abi::param_abi_attrs` (via `ParamAbiAttrs.noundef`) |
 | `captures(none)` (LLVM 21 spelling of the retired `nocapture`) | escapable-ref pointer params whose pointer provably never escapes the call | sema `hir_analyses::abi::param_ref_attrs` (via `ParamAbiAttrs.nocapture`) |
 | `dereferenceable(N)` | pointer slot, `nonnull` stamped, pointee a live sized user class | `pointee::layout_of` (sized by codegen's `abi_layout` oracle) |
 | `readonly` | pointer params the body never writes through **and** whose pointer never escapes | sema `hir_analyses::abi::param_ref_attrs` (via `ParamAbiAttrs.readonly`) |
@@ -108,8 +118,10 @@ pointer wrappers:
 Codegen never calls this predicate: `nullness.rs::attrs` reads the
 already-stamped `HirParameter.abi_attrs` (`ParamAbiAttrs`, populated by
 `axle_sema`'s `hir_analyses::abi::param_abi_attrs::run`) and lowers each
-boolean — `nonnull`, `noundef` — to the matching LLVM attribute on every
-pointer-shaped slot. `annotated.rs::attrs` does the same for `noalias`.
+boolean — `nonnull` — to the matching LLVM attribute on every
+pointer-shaped slot, and `noundef` on every slot whatever its shape
+(`nullness.rs`'s `noundef` rule, which a non-pointer slot earns too).
+`annotated.rs::attrs` does the same for `noalias`.
 
 `noalias` on a parameter is the OR of two sources, decided only in
 `param_abi_attrs::run`:

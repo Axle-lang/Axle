@@ -24,13 +24,16 @@ folder tree. A skill added mid-session is picked up on the next turn — no rest
 |---|---|
 | `axle-docs-*` | *What does this area say?* — one router per area of the design tree (and one for the public docs) |
 | `axle-guide-*` | *How do I do this job?* — one per task |
+| `axle-region-*` | *What does this region own, and what is it working towards?* — one home page per code region: its contract, where its knowledge is, its standing missions, its open work |
 | `axle-hunt-*` | *Where do bugs live in this region?* — one map per code region, for audits and hardening |
 | `axle-perf-*` | *Where does time go in this region?* — one map per layer, for pessimisation sweeps |
 
 Rule of thumb: when the task lands in an **area**, load that area's `docs` router first —
 it is the cheapest way to reach the pages that answer *why*, the half the Rust source cannot
-give back. When the task is a **job**, load the guide. When the job is a **sweep**, load the
-sweep guide and then one hunt or perf map per region.
+give back. When the task is a **job**, load the guide. When the work lands in a **region** of
+the code (a bug, a slowdown, a clean-up in one crate family), load the region's home page: it
+names the docs router, the hunt map and the perf map that go with it. When the job is a
+**sweep**, load the sweep guide and then one region page per reader.
 
 ## `axle-docs-*` — the area routers
 
@@ -81,6 +84,27 @@ true by `cargo run -p axle_doccheck -- --write`): use it to find a file inside a
 | `axle-guide-doc-writer` | the reflex itself — the page read before its area is touched, written in the same commit, and how to write one |
 | `axle-guide-roadmap` | choosing work from the ledger, recording a finding not fixed now, closing an entry by deleting it |
 | `axle-guide-commit` | turning a branch into readable history — the commit plan, the split, the branch order, verifying each commit alone |
+
+## `axle-region-*` — one home page per region
+
+A region page is the entry point for any work in that part of the code. It states what the
+region **owns** and its **contract**, the pages and maps that hold its knowledge and the order
+to load them in, the facts that are true there and cost a bug when forgotten, and four standing
+**missions** (correctness, performance, consolidation, proof). It never copies the ledger: it
+names the zones whose rows in the ledger's index tables belong to the region.
+
+| Skill | Region | Hunt map | Perf map |
+|---|---|---|---|
+| `axle-region-frontend` | lexer, parser, AST | `axle-hunt-frontend` | compile time only |
+| `axle-region-hir` | the HIR, shared vocabulary, shared facts | `axle-hunt-hir` | `axle-perf-sema` |
+| `axle-region-kernels` | the two kernels and their engines | `axle-hunt-kernels` | compile time only |
+| `axle-region-sema-lowering` | AST to HIR, checks, diagnostics | `axle-hunt-sema-lowering` | `axle-perf-sema` |
+| `axle-region-sema-analyses` | the facts stamped for codegen | `axle-hunt-sema-analyses` | `axle-perf-sema` |
+| `axle-region-sema-passes` | the rewrites, memory management included | `axle-hunt-sema-passes` | `axle-perf-sema` |
+| `axle-region-codegen` | HIR to LLVM, emission, link | `axle-hunt-codegen` | `axle-perf-codegen` |
+| `axle-region-runtime` | the runtime archives | `axle-hunt-runtime` | `axle-perf-runtime` |
+| `axle-region-stdlib` | the `.axle` surface and its native half | `axle-hunt-stdlib` | `axle-perf-runtime` |
+| `axle-region-tools` | CLI, project, fmt, LSP, bench, gates | `axle-hunt-tools` | compile time only |
 
 ## `axle-hunt-*` — bug-hunt maps, one per region
 

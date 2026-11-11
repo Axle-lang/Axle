@@ -77,6 +77,35 @@ impl BinaryOp {
         }
     }
 
+    /// The operator as it is written in source, for a diagnostic that names it.
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            BinaryOp::Add => "+",
+            BinaryOp::Sub => "-",
+            BinaryOp::Mul => "*",
+            BinaryOp::Div => "/",
+            BinaryOp::Mod => "%",
+            BinaryOp::Eq => "==",
+            BinaryOp::NotEq => "!=",
+            BinaryOp::StrictEq => "===",
+            BinaryOp::Less => "<",
+            BinaryOp::LessEq => "<=",
+            BinaryOp::Greater => ">",
+            BinaryOp::GreaterEq => ">=",
+            BinaryOp::And => "&&",
+            BinaryOp::Or => "||",
+            BinaryOp::BitAnd => "&",
+            BinaryOp::BitOr => "|",
+            BinaryOp::BitXor => "^",
+            BinaryOp::ShiftLeft => "<<",
+            BinaryOp::ShiftRight => ">>",
+            BinaryOp::UShiftRight => ">>>",
+            BinaryOp::Range => "..",
+            BinaryOp::RangeInclusive => "..=",
+            BinaryOp::NullCoalesce => "??",
+        }
+    }
+
     /// Is this operator a shift? A shift's right operand is a **count**, not a
     /// value joined with the left one, which is why it takes neither the
     /// promotion nor the slot's type.

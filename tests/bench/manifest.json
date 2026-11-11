@@ -194,5 +194,81 @@
   "wake_hops": {
     "category": "Concurrency",
     "blurb": "Where an empty fan-out's time goes, one hop at a time: eleven workers parked on one semaphore, released and collected by the caller. Run by hand with AXLE_CARRIERS swept — a wake whose cost grows with the pool is a wake that reaches every carrier."
+  },
+  "trig_poly": {
+    "category": "Game numerics",
+    "blurb": "20M iterations of sin, cos and atan2 from hand-written Cephes minimax polynomials (Cody-Waite reduction, Horner kernels, quadrant switch) in f32 - the same polynomial and operation order in every language, no libm call."
+  },
+  "voxel_dda": {
+    "category": "Game numerics",
+    "blurb": "6M Amanatides-Woo DDA rays through a 64^3 u8 voxel grid - a bounds-checked byte load per step, a three-way float compare ladder, integer cell stepping, guarded reciprocals."
+  },
+  "fbm_noise": {
+    "category": "Game numerics",
+    "blurb": "Five-octave 2D value-noise fBm over a 1024^2 grid for 16 passes - integer hash feeding f32 smoothstep and lerp chains through a tree of small calls."
+  },
+  "mat4_chain": {
+    "category": "Game numerics",
+    "blurb": "24M iterations of 4x4 f32 matrix multiply chains and point transforms with 64-byte structs passed and returned by value - M = M * Rx * Ry * T, rotations from a rational parameterisation."
+  },
+  "quat_slerp": {
+    "category": "Game numerics",
+    "blurb": "12M quaternion slerp and nlerp chain steps in f32 - struct by value, sqrt and guarded division per renormalisation, polynomial atan2 and Taylor sin for the slerp weights, a data-dependent slerp/nlerp branch."
+  },
+  "sh9_irradiance": {
+    "category": "Game numerics",
+    "blurb": "Order-2 spherical-harmonic projection of an analytic sky (7M rejection-sampled directions, f64 accumulators) and diffuse irradiance for 16M normals - small-array loads and stores in the hot loop."
+  },
+  "ggx_brdf": {
+    "category": "Game numerics",
+    "blurb": "250M Cook-Torrance GGX BRDF evaluations (GGX D, Smith-Schlick G, Schlick F, Lambert) over 4096 hashed N/V/L triples and 16 roughness values - dense f32 maths with several guarded divides."
+  },
+  "bicubic_sample": {
+    "category": "Game numerics",
+    "blurb": "60M bilinear plus Catmull-Rom bicubic samples of a 512^2 f32 image with clamp-to-edge addressing - sixteen clamped, indexed loads per sample, the bounds-check case."
+  },
+  "particles_grid": {
+    "category": "Game numerics",
+    "blurb": "20000 spheres in a 32^3 box for 150 steps - semi-implicit Euler, wall bounces, a counting-sort uniform grid rebuilt every step and pairwise impulse collisions over 27 neighbour cells."
+  },
+  "nbody_f64": {
+    "category": "Game numerics",
+    "blurb": "O(n^2) softened gravity over 1024 f64 bodies for 300 steps - an f64 sqrt and divide per pair, struct-of-arrays loads, a skip branch in the inner loop."
+  },
+  "pcg_montecarlo": {
+    "category": "Game numerics",
+    "blurb": "300M iterations of a PCG32-driven Monte Carlo - pi by hit count, an integral with a division, a cosine-hemisphere moment with a sqrt, and a multiply-shift histogram: integer state update mixed with f64 maths."
+  },
+  "astar_grid": {
+    "category": "Game numerics",
+    "blurb": "400 A* queries and 130 BFS flood fills on a 512^2 obstacle grid - a hand-rolled binary heap on an i64 array with packed keys and lazy deletion, stamped scratch arrays, a ring queue."
+  },
+  "tonemap_srgb": {
+    "category": "Game numerics",
+    "blurb": "Tone mapping of a 1024^2 HDR RGB f32 buffer for 60 exposures - ACES fit (one divide), sqrt-polynomial sRGB encode instead of pow, clamp and float-to-u8 store; bandwidth plus a vectorisable kernel."
+  },
+  "probe_trilinear": {
+    "category": "Game numerics",
+    "blurb": "40M trilinear lookups in a 48^3 RGB f32 light-probe grid - 24 indexed gathers and 21 lerps per sample."
+  },
+  "display_compose": {
+    "category": "Game numerics",
+    "blurb": "Display composition of a 1024x512 RGB f32 picture for 40 exposures - 5-point clamped sharpen (nine stencil loads), a bloom read carried along the row at exactly 2x, vignette, knee-gated desaturation divide, interpolated tone table, sRGB code table, dither and word packing."
+  },
+  "hit_record": {
+    "category": "Game numerics",
+    "blurb": "24M ray probes of a unit grid, each returning an 18-field 72-byte record by value that is then stored whole into a field of long-lived state and read back - aggregate return ABI, record copy, store-to-load forwarding, a mutating method on a class."
+  },
+  "gap_dda": {
+    "category": "Game numerics",
+    "blurb": "4M rays through a 128^3 world of 16^3 sections that skip empty space three ways - whole empty sections, a per-cell gap-field cube, or one Amanatides-Woo step: data-dependent branches, u8/u16 loads, float floors, class state reloaded across calls."
+  },
+  "shaft_march": {
+    "category": "Game numerics",
+    "blurb": "400 sun positions x 14400 blocks, each a 24-step screen-space march over a prefiltered 160x90 sky-share picture - bilinear reads with clamps, a smoothstep border window, a carried decaying weight, a sqrt and two divides per march."
+  },
+  "sparse_fill": {
+    "category": "Game numerics",
+    "blurb": "Fill of a 1024x512 picture from a light sample every 4th pixel for 128 passes - plane-id-validated bilinear blend, a two-sqrt nearest-compatible fallback, a 12-field corner struct passed by value to a helper, unpredictable branches."
   }
 }

@@ -29,7 +29,7 @@ pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
 pub use hir_builder::annotation::DeclaredBinding;
 pub use hir_builder::{
     declared_bindings, AnalyzeOptions, CrateInput, DeclaredBindings, EntryPoint, OptionalPasses,
-    TrivialInlining,
+    TrivialInlining, UnreachedBodies,
 };
 pub use hir_passes::transform::Transform;
 

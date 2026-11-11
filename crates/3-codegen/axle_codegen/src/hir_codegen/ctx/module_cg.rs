@@ -15,7 +15,9 @@ use axle_codegen_kernel::annotate::MdBuilder;
 use axle_codegen_kernel::ir::{Addr, Builder, Context, Function, Global};
 use axle_codegen_kernel::module::Module;
 
-use crate::hir_codegen::concurrency::{ArrayDropThunks, SpawnThunks};
+use crate::hir_codegen::concurrency::{
+    ArrayDropThunks, HandedReleases, LaunchReclaims, SpawnThunks,
+};
 use crate::hir_codegen::expr::leaves::string_literal::CStringPtr;
 use crate::hir_codegen::optimization::tbaa::TbaaTree;
 use crate::hir_codegen::types;
@@ -82,6 +84,12 @@ pub(crate) struct ModuleCg<'ctx> {
     /// The spawn thunks built so far, so two launches of one shape share one
     /// body ([`SpawnThunks`]).
     pub(crate) spawn_thunks: SpawnThunks<'ctx>,
+    /// The functions releasing what a launch handed over, one per argument
+    /// shape, shared by the worker thunk and the reclaim ([`HandedReleases`]).
+    pub(crate) handed_releases: HandedReleases<'ctx>,
+    /// The functions giving a refused launch's arguments back, one per
+    /// argument shape ([`LaunchReclaims`]).
+    pub(crate) launch_reclaims: LaunchReclaims<'ctx>,
     /// The functions releasing an owned `T[]` coroutine frame slot, one per
     /// distinct release ([`ArrayDropThunks`]).
     pub(crate) array_drop_thunks: ArrayDropThunks<'ctx>,
@@ -116,6 +124,8 @@ impl<'ctx> ModuleCg<'ctx> {
             arena_globals: None,
             thunk_counter: 0,
             spawn_thunks: SpawnThunks::default(),
+            handed_releases: HandedReleases::default(),
+            launch_reclaims: LaunchReclaims::default(),
             array_drop_thunks: ArrayDropThunks::default(),
             const_array_counter: 0,
             cstring_cache: HashMap::new(),

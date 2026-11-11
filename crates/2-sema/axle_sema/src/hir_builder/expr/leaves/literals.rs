@@ -11,6 +11,18 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::int_eval::limits;
 
+/// The type an integer literal takes when nothing asks for another: the
+/// narrowest of `i32`, `i64`, `u64` that holds `value`.
+pub(crate) fn untyped_int_type(value: i128) -> HirType {
+    if value > i64::MAX as i128 && value <= u64::MAX as i128 {
+        return HirType::U64;
+    }
+    if value > i32::MAX as i128 || value < i32::MIN as i128 {
+        return HirType::I64;
+    }
+    HirType::I32
+}
+
 /// Lower an integer literal, honouring an optional target type.
 ///
 /// Selection rule:
@@ -37,9 +49,7 @@ pub(crate) fn int_literal_with_target(
 ) -> HirExpr {
     let ty = match target {
         Some(t) if t.is_integer() => t.clone(),
-        _ if value > i64::MAX as i128 && value <= u64::MAX as i128 => HirType::U64,
-        _ if value > i32::MAX as i128 || value < i32::MIN as i128 => HirType::I64,
-        _ => HirType::I32,
+        _ => untyped_int_type(value),
     };
     // When the target is a sized int, reject values that don't fit
     // so users get a sema diagnostic with a span. Without this, a
@@ -82,7 +92,7 @@ pub(crate) fn adopt_literal_type(e: &mut HirExpr, target: &HirType) -> bool {
     // A `T | null` slot is compared against, and assigned from, its `T`: the
     // literal is never the `null`. Without the peel, `xs.get(0) != 4000000000`
     // on an `ArrayList<u32>` leaves the literal at its own default width and
-    // reads as a comparison between `u32?` and `i64`.
+    // reads as a comparison between `u32 | null` and `i64`.
     let target = target.peel_nullable();
     let Some(kind) = target.int_kind() else {
         return false;

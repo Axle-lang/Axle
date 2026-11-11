@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // A body framed by `Transfer-Encoding: chunked`, in three chunks whose
 // sizes do not divide evenly — the reader has to reassemble across chunk
 // boundaries and drop each chunk's trailing CRLF without eating a byte

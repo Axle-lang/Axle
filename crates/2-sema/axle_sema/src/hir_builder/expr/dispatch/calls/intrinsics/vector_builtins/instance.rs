@@ -17,8 +17,7 @@ use super::helpers::{
     rec_err, VectorCall,
 };
 use super::{
-    convert, lane, lanewise, make_vec_call, mask, memory, method_to_op, shuffle, LowerCtx,
-    SemanticError,
+    convert, lane, lanewise, make_vec_call, mask, memory, shuffle, LowerCtx, SemanticError,
 };
 use crate::hir_builder::expr::convert_expression;
 
@@ -34,7 +33,7 @@ pub(crate) fn dispatch_vec_instance(
     if convert::Conversion::named(method).is_some() {
         return needs_type_receiver(ctx, shape, method, args, span);
     }
-    let Some(op) = method_to_op(method) else {
+    let Some(op) = VectorOp::from_method_name(method) else {
         ctx.err(SemanticError::vector_method_unknown(
             &shape.name(),
             method,

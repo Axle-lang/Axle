@@ -30,8 +30,6 @@ pub struct Expression {
     pub span: Span,
     /// Stable unique identifier assigned by the parser.
     pub id: NodeId,
-    /// Type resolved — filled by axle_sema, None before.
-    pub resolved_type: Option<AxleType>,
     /// `true` when the source wrapped this expression in parentheses
     /// (`( expr )`). Purely cosmetic — it carries no semantic meaning, so
     /// sema and codegen read [`Expression::kind`] and ignore it. Only the
@@ -61,17 +59,6 @@ impl Expression {
             kind,
             span,
             id,
-            resolved_type: None,
-            parenthesized: false,
-        }
-    }
-
-    pub fn with_type(kind: ExpressionKind, span: Span, ty: AxleType, id: NodeId) -> Self {
-        Self {
-            kind,
-            span,
-            id,
-            resolved_type: Some(ty),
             parenthesized: false,
         }
     }

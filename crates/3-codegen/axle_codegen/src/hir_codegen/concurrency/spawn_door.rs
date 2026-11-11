@@ -29,8 +29,10 @@ pub(super) struct SpawnDoor {
 impl SpawnDoor {
     /// The door a spawn goes through.
     ///
-    /// The two thread entries are ABI-identical and the task entry differs only
-    /// by the release pair it also takes, so a wrong door could still run and
+    /// Every entry takes the thunk, the argument block and, last, the reclaim
+    /// it calls if it refuses ([`super::refused_launch`]). The two thread
+    /// entries are ABI-identical and the task entry differs only by the release
+    /// pair it also takes, so a wrong door could still run and
     /// only the IR label says which backing a handle came from: symbol, label
     /// and the release the door takes leave here together.
     pub(super) fn of(runtime: SpawnRuntime) -> Self {

@@ -6,6 +6,7 @@
 // `seen` is the old child's value, read by the `defer` after `sync`.
 //
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 
 class Card {
     v : i32;

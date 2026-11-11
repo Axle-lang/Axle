@@ -224,14 +224,39 @@ fn test_a_task_with_an_owned_result_hands_the_door_its_release() {
         .into_iter()
         .next()
         .expect("the sample launches a task");
-    assert!(
-        !launch.trim_end().ends_with("ptr null)"),
+    let release = ReleasePair::of(&launch);
+    assert_ne!(
+        release.destructor, "ptr null",
         "an owned result must reach the door with a release:\n{launch}"
     );
     assert!(
-        launch.contains("__dtor"),
+        release.destructor.contains("__dtor"),
         "the release an object needs is its destructor:\n{launch}"
     );
+}
+
+/// The release pair of a task door's call: its third and fourth arguments,
+/// between the argument block and the reclaim.
+struct ReleasePair<'a> {
+    kind: &'a str,
+    destructor: &'a str,
+}
+
+impl<'a> ReleasePair<'a> {
+    /// Where the kind sits among the door's arguments.
+    const KIND_ARGUMENT: usize = 2;
+    /// Where the destructor sits, right after the kind.
+    const DESTRUCTOR_ARGUMENT: usize = 3;
+
+    fn of(launch: &'a str) -> Self {
+        let opened = launch.find('(').expect("a call has an argument list");
+        let closed = launch.rfind(')').expect("a call's argument list closes");
+        let arguments: Vec<&str> = launch[opened + 1..closed].split(", ").collect();
+        Self {
+            kind: arguments[Self::KIND_ARGUMENT],
+            destructor: arguments[Self::DESTRUCTOR_ARGUMENT],
+        }
+    }
 }
 
 /// The other half: a value that owns nothing is handed `null`, and the door's
@@ -244,8 +269,10 @@ fn test_a_task_with_a_scalar_result_hands_the_door_no_release() {
         .into_iter()
         .next()
         .expect("the sample launches a task");
-    assert!(
-        launch.trim_end().ends_with("i64 0, ptr null)"),
+    let release = ReleasePair::of(&launch);
+    assert_eq!(
+        (release.kind, release.destructor),
+        ("i64 0", "ptr null"),
         "a scalar result owns nothing to release:\n{launch}"
     );
 }

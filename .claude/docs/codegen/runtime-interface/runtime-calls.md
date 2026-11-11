@@ -1,10 +1,26 @@
 # `RuntimeCall` builder
 
-**What.** `runtime/call_builder.rs::RuntimeCall`, the single fluent entry point for emitting a call into the runtime.
+**What.** `RuntimeCall` in `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/call_builder.rs`, the single fluent entry point for emitting a call into the runtime.
 
 **Why.** Every runtime call needs the same four steps (declare, look up, build the call, unwrap the result). One builder means the declaration, the signature check and the void/value handling are written once.
 
 **How.** Name the symbol, pass the arguments, then finish with `build` (value or void) or `build_basic` (value required).
+
+The path from the ABI table to the emitted `call`, with the file that owns each step:
+
+```
+ abi::runtime_fn row  (axle_common, one per symbol: signature + attributes)
+      │  declare_runtime(symbol)            hir_codegen/ctx/runtime_decl.rs
+      ▼
+ LLVM declaration  (signature from the row; runtime_attrs::apply attaches the catalogue attributes)
+      │  RuntimeCall::new(cg, symbol).arg(..)   hir_codegen/runtime/call_builder.rs
+      │    checks argument count and widths against the row
+      ▼
+ build / build_basic:  flush arena cursor ─► call ─► reload chunk slots
+      │                 (skipped when the row writes nothing)
+      ▼
+ returned::of_call / narrow  ──► Option<Value>  or a typed refusal
+```
 
 ## The pattern
 
@@ -79,7 +95,7 @@ one list, the kernel's `CallArgs`, and no restatement of the types beside it
 for the two to disagree about. A pointer, an integer and a struct go through
 the same door.
 
-## Reading the value at a kind — `runtime/returned.rs`
+## Reading the value at a kind — `crates/3-codegen/axle_codegen/src/hir_codegen/runtime/returned.rs`
 
 A site that reads a runtime call's value as an integer or a pointer goes
 through `returned::of_call::<K>(site, symbol)` (a call it emitted itself) or
@@ -287,4 +303,3 @@ declaration alike, in whatever order the bindings arrive.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `RuntimeCall::shaped` takes no row, so its arguments are not checked against a declared parameter list | Unchecked | A parameter list passed to `shaped`, compared through `CallArgs::mismatch_against` the way `check_args_against` does for a row |
-| The `memory(none)` wording in the `hir_codegen/mem/prefetch.rs` module doc names a verdict the catalogue does not carry for `__axle_llc_bytes` | Stale comment outside this page | The module doc of `hir_codegen/mem/prefetch.rs` |

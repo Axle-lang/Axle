@@ -11,6 +11,27 @@ not give one, so the allocator has to be custom.
 **How.** Size and tier are stamped by sema. Codegen emits one call per allocation,
 and the release asks a registry which allocator served the block.
 
+**Routes at a glance.** Only constant-size array buffers reach this tier; single
+objects never do. The stamp chooses the tier and the release side reads the same stamp.
+
+| Buffer | Decided by | Allocator | Released by |
+|---|---|---|---|
+| `T[N](v)` with `N × sizeof(T)` ≥ 2 MiB, non-zero fill | `alloc_routing` → `HugeAlloc` | `__axle_runtime_huge_alloc` | `__axle_runtime_huge_free(base, n)` |
+| `T[N](0)` ≥ 2 MiB | `alloc_routing` → `HugeCalloc` | `__axle_runtime_huge_calloc` | `__axle_runtime_huge_free(base, n)` |
+| `new T[N]` ≥ 2 MiB, zeroed | `alloc_routing` plus `DataInit::Zeroed` → `HugeCalloc` | `__axle_runtime_huge_calloc` | `__axle_runtime_huge_free(base, n)` |
+| `new T[N]` ≥ 2 MiB, overwritten (`Unzeroed`) | `unzeroed_alloc` → `HugeAlloc` | `__axle_runtime_huge_alloc` | `__axle_runtime_huge_free(base, n)` |
+| dynamic `T[]` binding or field | no static stamp (tier depends on the last stored value) | libc or mapping, whichever served it | `free_dynamic_array_buffer` → mapping registry |
+
+```
+ array site, constant total ≥ HUGE_PAGE_MIN_BYTES (2 MiB)
+      │ sema: alloc_routing stamps HugeAlloc / HugeCalloc
+      ▼ codegen: tier_resolver::resolve_tier ──► __axle_runtime_huge_{alloc,calloc}
+      │          (the runtime mmaps 2 MiB-aligned, hints THP, records the mapping)
+      ▼ scope exit / hand drop: DropArray { free_size: Some(total) }
+ tier_resolver::emit_buffer_free ──► __axle_runtime_huge_free(base, total)
+      │          (registry hit: munmap with the recorded length; miss: libc free)
+```
+
 ## Why a custom allocator
 
 `libc::malloc` returns 16-byte aligned pointers. The Linux kernel only promotes to 2 MiB pages for regions whose *start* is aligned on a 2 MiB page boundary. A `madvise(MADV_HUGEPAGE)` after `malloc` silently no-ops in practice.
@@ -31,7 +52,10 @@ and the release asks a registry which allocator served the block.
 
 Each step is best-effort: a refusal degrades to the next one, never to a
 failure of the allocation. The prefault keeps the first touch from paying a
-4 KiB fault per page.
+4 KiB fault per page. If the `mmap` itself fails, the request is served by libc
+instead (zeroed explicitly for a `calloc`-style request), so a huge-sized request
+can return a libc block; the release side tells the two apart through the mapping
+registry (see the section on the mismatch below).
 
 When the kernel returns a base that is not 2 MiB aligned, the runtime reissues
 the mapping with 2 MiB of slack and trims the front and back. The trim costs
@@ -162,7 +186,9 @@ All four symbols are declared in `axle_common::abi::symbol::*` (the role name `f
 
 ## See also
 
-- [`heap.md`](heap.md) — general heap path
+- [`overview.md`](overview.md) — the four tiers and the decision path
+- [`heap.md`](heap.md) — general heap path, and the libc tier this one falls back to
+- [`dynamic-arrays.md`](dynamic-arrays.md) — the `new T[n]` buffer whose tier a stamp cannot carry
 - [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md) — `lower_alloc` / `AllocKind` dispatch
 
 ## Limits / Uncabled

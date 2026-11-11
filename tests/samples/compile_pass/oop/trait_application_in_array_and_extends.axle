@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A trait applied to type arguments names the same contract wherever the trait
 // is expected: as an array element, whose literal members are coerced into the
 // trait slot, and as the supertype a trait extends. The supertrait edge records

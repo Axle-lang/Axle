@@ -9,7 +9,7 @@
 //!   is `result.is_err()`. Reading this file tells you what sema
 //!   actively rejects.
 //! - [`invariants`] — structural invariants on the typed program
-//!   (every `Expression.resolved_type` is populated, span collisions
+//!   (every lowered expression carries a resolved type, span collisions
 //!   don't leak, …).
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -173,7 +173,6 @@ mod accessor_coalesce;
 mod array_literal_element_width;
 mod async_handle_move;
 mod auto_vectorize_const_global_bound;
-mod compound_float_division;
 mod core;
 mod drop_clears_the_field;
 mod drop_places;
@@ -186,18 +185,23 @@ mod extern_layout;
 mod field_inline;
 mod for_of_iteration;
 mod generic_application;
+mod global_const_folding;
 mod invariants;
 mod local_nullability;
 mod loop_hoist_displaced;
 mod loop_hoist_purity;
+mod match_scrutinee_release;
 mod method_return_summary;
 mod nesting_limits;
+mod never_returning_call;
 mod nullable_owner_release;
+mod nullable_return_lift;
 mod object_sharing;
 mod ownership_verbs;
 mod param_alias_release;
 mod param_passing;
 mod pipeline_gating;
+mod reach;
 mod relational_class_invariant_stamp;
 mod relational_consume;
 mod relational_interproc;
@@ -208,6 +212,8 @@ mod relational_write_shape;
 mod same_frame_try_release;
 mod sealed_callees;
 mod short_trip_loops;
+mod site_constructor;
+mod slot_widening;
 mod stdlib_factory_release;
 mod store_consume;
 mod strict_errors;

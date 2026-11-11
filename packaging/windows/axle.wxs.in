@@ -6,6 +6,7 @@
   Inputs (resolved relative to `wixl`'s working directory at package time):
       artifacts/windows-x64/axle.exe
       artifacts/windows-x64/axle-lsp.exe
+      artifacts/windows-x64/axle-toolchain.exe
       artifacts/windows-x64/axle_stdlib.lib
       artifacts/windows-x64/axle_runtime.lib
       artifacts/windows-x64/axle_tls.lib
@@ -16,6 +17,7 @@
   Layout shipped on the user's machine:
       C:\Program Files\Axle\axle.exe
       C:\Program Files\Axle\axle-lsp.exe
+      C:\Program Files\Axle\axle-toolchain.exe
       C:\Program Files\Axle\axle_stdlib.lib
       C:\Program Files\Axle\axle_runtime.lib
       C:\Program Files\Axle\LICENSE
@@ -67,6 +69,16 @@
             <File Id="axle_lsp_exe"
                   Source="artifacts/windows-x64/axle-lsp.exe"
                   Name="axle-lsp.exe"
+                  KeyPath="yes"/>
+          </Component>
+
+          <!-- Beside `axle.exe`, where `axle toolchain install` looks for
+               it: the compiler does no network, so the download of the
+               Windows SDK libraries is this binary's. -->
+          <Component Id="AxleToolchain" Guid="C7A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_toolchain_exe"
+                  Source="artifacts/windows-x64/axle-toolchain.exe"
+                  Name="axle-toolchain.exe"
                   KeyPath="yes"/>
           </Component>
 
@@ -144,6 +156,7 @@
              ConfigurableDirectory="INSTALLDIR">
       <ComponentRef Id="AxleCompiler"/>
       <ComponentRef Id="AxleLsp"/>
+      <ComponentRef Id="AxleToolchain"/>
       <ComponentRef Id="AxleStdlibLib"/>
       <ComponentRef Id="AxleRuntimeLib"/>
       <ComponentRef Id="AxleTlsLib"/>

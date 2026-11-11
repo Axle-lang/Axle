@@ -1884,3 +1884,220 @@ où le lecteur du langage attend ce que le tampon contient (CONV-039).
 valeur de `data_init`.
 
 **Taille** : M.
+
+## Audit `hir_builder` / `hir_codegen` (2026-11-11)
+
+### §552 — `hash_key`, `cmp3`, `sort_key` et la coercition de `print` se dispatchent sur le type dans codegen 🟡
+
+Quatre lowerers choisissent leur émission en inspectant `args[0].ty` : plus d'une
+centaine de tests de forme sur `HirType` à eux quatre. Leurs en-têtes l'assument — le
+choix est fait là pour que la monomorphisation n'ait rien à réécrire. C'est une
+décision de forme prise par codegen (CONV-001) : un type sans stratégie sort en erreur
+interne sans `Span` utilisateur, aucune passe HIR ne peut spécialiser ou plier ces
+appels, et le tableau « quel type se hache comment » est réparti entre trois fichiers.
+
+**Repro** : `grep -c "HirType::" crates/3-codegen/axle_codegen/src/hir_codegen/builtins/{hash,cmp3,sortkey}.rs crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/coerce.rs`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/hash.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/cmp3.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/builtins/sortkey.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/coerce.rs`.
+
+**Pistes** : une passe sema placée après la monomorphisation stampe la stratégie sur le
+nœud d'appel ; codegen la transcrit. L'argument « la monomorphisation reste aveugle »
+tient toujours, puisque la passe tourne après elle.
+
+**Garde** : `opt_floor_equivalence` et les planchers IR inchangés ; un `compile_fail`
+pour un type sans stratégie, aujourd'hui erreur interne.
+
+**Détail** : [`ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md).
+
+**Taille** : L.
+
+### §553 — Deux lecteurs de codegen gardent en production un repli que seules les fixtures de test atteignent 🟢
+
+`signature_return_type` recalcule le type de retour promu quand `effective_return_type`
+vaut `Unit` et que le type déclaré ne l'est pas. `read::class::site_constructor` répond
+pour un site d'allocation sans constructeur stampé par la règle que le stamp transcrit (le
+seul constructeur de la classe, sinon celui de l'ancêtre le plus proche). Les deux cas
+n'existent que pour un HIR construit à la main : sema stampe les deux faits sur tout
+programme analysé. Aucun des deux replis ne diverge, mais chacun masque un stamp oublié au
+lieu de le signaler.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/functions/return_policy.rs` (`signature_return_type`),
+`crates/3-codegen/axle_codegen/src/hir_codegen/read/class/registry.rs` (`site_constructor`).
+
+**Mesure** : les deux replis désactivés, le corpus compilé et exécuté passe en entier,
+et 188 tests unitaires de `axle_codegen` échouent, tous sur la même erreur de
+vérification LLVM (un `ret` de valeur dans une fonction déclarée `void`) : ce sont les
+fixtures qui posent `return_type` sans `effective_return_type`. Aucun échec n'a été
+attribué au repli du constructeur, que le premier masque peut-être.
+
+**Pistes** : les fixtures passent par un constructeur de test qui applique `main_signature`
+et `site_constructor::run` ; les deux lecteurs deviennent des lectures nues, et un site
+sans stamp dont la chaîne déclare un constructeur devient une erreur interne.
+
+**Garde** : les tests de `functions/` et de `alloc/` verts sans les replis.
+
+**Taille** : M (le nombre de fixtures à faire passer par le constructeur de test).
+
+### §555 — Vingt-deux `mod.rs` portent de la logique, et quatre modules de tests en ligne restent à sortir 🟢
+
+CONV-019 veut un `mod.rs` de câblage. Dans `hir_builder` et `hir_codegen`, vingt-deux
+dépassent 120 lignes de production, jusqu'à 380 (`hir_builder/expr/mod.rs`, qui est le
+dispatch de toute expression).
+
+Les modules de tests géants sont sortis dans des fichiers frères, sauf quatre dont le
+corps contient une fixture en colonne zéro (une chaîne multi-lignes), qu'un déplacement
+mécanique pourrait altérer : `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/casts.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/coerce/string_concat.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default.rs`.
+Les fabriques de fixtures (`sp`, `int`, `lit`) restent réécrites dans chaque module de
+tests.
+
+**Repro** : `wc -l` sur les `mod.rs` des deux dossiers, en s'arrêtant au premier
+`#[cfg(test)]` ; les deux tableaux de la fiche en donnent le relevé.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/`, `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+
+**Pistes** : le contenu d'un `mod.rs` descend dans un fichier nommé ; les quatre modules
+restants se déplacent à la main, en vérifiant leurs fixtures ; un `test_support` par crate
+porte les fabriques.
+
+**Garde** : une règle `axle_internal_lint` sur la taille de production d'un `mod.rs`,
+avec sa fixture refusée.
+
+**Détail** : [`ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md`](../audit/architecture/ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md),
+qui porte aussi la coupe des dossiers trop larges.
+
+**Taille** : L, découpable fichier par fichier.
+
+### §556 — La monomorphisation retrouve la classe et la méthode d'un symbole en le découpant, et les noms synthétisés sont écrits en ligne 🟡
+
+`method_clone.rs` retrouve la classe et la méthode d'un symbole de la stdlib en le
+découpant (`strip_prefix`, puis `find("_Class_")`), et renomme un symbole utilisateur en
+remplaçant un préfixe. Le découpage ment dès qu'un nom de classe en contient un autre
+précédé d'un soulignement. Par ailleurs les noms que le lowering fabrique
+(`safe$recv$…`, `…$mono…`, `…::Entry`) et le nom de méthode `concat` sont des littéraux
+au site d'usage (CONV-005, CONV-044).
+
+**Repro** : `grep -n 'fn rebrand_user_class_symbol\|fn parse_stdlib_method_symbol' crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/method_clone.rs`.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/method_clone.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/safe_nav.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/free_fn.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method.rs`.
+
+**Pistes** : un symbole se construit depuis ses parties (module, classe, méthode)
+conservées sur la fonction, il ne se re-parse pas ; les noms synthétisés passent par des
+fabriques nommées dans un module, comme `labels/` côté codegen.
+
+**Garde** : un test qui instancie deux classes génériques dont un nom contient l'autre.
+
+**Taille** : M.
+
+### §557 — Le HIR abrège les noms de l'AST, et ses nœuds portent trente-trois drapeaux `bool` 🟢
+
+`AddressOf` devient `AddrOf`, `Assignment` `Assign`, `CompoundAssignment` `Compound`,
+`Unshare` `TryUnwrapShared` ; la famille des libérations mêle `Free`, `Drop` et
+`Destroy` dans deux ordres de mots (CONV-039). Dix payloads d'expression ou de
+statement et vingt-trois champs de `HirFunction` / `HirLocal` / `HirParameter` sont des
+`bool` (CONV-015), ce que `§503` relève déjà pour un seul d'entre eux.
+
+**Où** : `crates/0-base/axle_ast/src/`, `crates/0-base/axle_hir/src/expr/`,
+`crates/0-base/axle_hir/src/stmt/`.
+
+**Pistes** : la table de correspondance de la fiche, un renommage par commit ; chaque
+`bool` devient une énumération à deux variantes derrière son `set_*`.
+
+**Garde** : `axle_doccheck` (les noms cités) et les dispatchers exhaustifs.
+
+**Détail** : [`ARCHITECTURE_AST_HIR_VOCABULARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_AST_HIR_VOCABULARY_2026-11-11.md).
+
+**Taille** : L.
+
+### §558 — `fuse_entries` réécrit les accès par une marche à bras `_ =>` 🟡
+
+La fusion clé/valeur → entrées reconnaît `Local`, `Field`, `Index` et `Assign(Index)`
+et laisse passer toute autre forme (dix bras `_ =>`). Une nouvelle forme d'accès à l'un
+des deux tableaux fusionnés ne serait pas réécrite et ne casserait rien à la compilation
+(CONV-003).
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/fuse_entries/rewrite.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/fuse_entries/mod.rs`.
+
+**Pistes** : la marche nomme les variantes qu'elle ignore, ou `verify.rs` refuse la fusion
+dès qu'un des deux tableaux apparaît sous une forme que la réécriture ne connaît pas.
+
+**Garde** : un test sema sur une classe fusionnée dont une méthode lit la longueur
+d'un des deux tableaux fusionnés.
+
+**Taille** : S.
+
+### §559 — Le store d'une adresse dans un champ entier de frame async est réconcilié d'après la forme LLVM 🟢
+
+`reconcile_store_shape` regarde le type LLVM de la valeur et celui du slot : un pointeur
+écrit dans un slot entier devient un `ptrtoint`, un pointeur écrit dans un tableau en
+ligne est refusé. Le premier cas est celui d'un champ de frame de coroutine déclaré à une
+largeur entière et qui tient une adresse : c'est une forme que le lowering async connaît
+et que rien ne dit dans le HIR. (Les frontières `T | null` qui étaient décidées de la
+même façon ne le sont plus : sema pose le `NullableWrap`, codegen lit le type HIR.)
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/assignment/store_shape.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/`.
+
+**Pistes** : le lowering async type le champ comme une adresse, ou pose un cast explicite
+sur la valeur qu'il y range ; `reconcile_store_shape` ne garde que le refus.
+
+**Garde** : le corpus des coroutines ; une erreur interne si une valeur arrive sans la
+forme du slot.
+
+**Taille** : S.
+
+### §563 — Les conditionnels que des passes sema fabriquent ont des bras de largeurs différentes, réconciliés à l'émission 🟢
+
+Un `let`, un store, un champ de littéral de struct, un argument, un `return` et les bras
+d'un `if` expression ou d'un `match` écrits dans le source portent leur élargissement
+numérique comme un `Cast` posé par sema. Il reste les conditionnels que des passes
+construisent elles-mêmes : le `get(i) ?? d` ouvert par `accessor_coalesce`, la garde de
+`?.`, la normalisation async, la garde d'un prefetch, le repli de Mersenne. Leurs deux
+bras n'ont pas toujours la largeur du nœud, et `coerce_numeric` les y amène à l'émission
+à partir des deux types HIR. Retirer cette réconciliation fait échouer le corpus sur
+« diamond branches produced mismatched LLVM types ».
+
+**Repro** : retirer l'appel à `coerce_numeric` dans `lower_arm` et lancer le corpus.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/control.rs` (`lower_arm`),
+`crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_expr.rs` (`store_arm_result`) ; les producteurs :
+`crates/2-sema/axle_sema/src/hir_analyses/bounds/accessor_coalesce/`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/method/safe_nav.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/normalize.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/loops/gather_prefetch/mod.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/numeric/mersenne_modulo/fold.rs`.
+
+**Pistes** : une porte unique de construction d'un conditionnel dans `axle_hir`, qui
+prend le type du nœud et pose le cast sur chaque bras ; chaque producteur passe par elle.
+
+**Garde** : le corpus et les planchers IR ; une erreur interne si deux bras arrivent à
+des largeurs différentes.
+
+**Taille** : M.
+
+### §564 — Les diagnostics affichent encore `Point*`, `&T` et `arena<T>`, et la complétion `[T; n]` 🟢
+
+`pretty_type` rend `HeapOwned<T>` en `T*`, un emprunt en `&T` et une référence d'arène en
+`arena<T>` : trois formes qui ne s'écrivent pas en Axle, où une classe se nomme sans étoile
+et où le palier n'apparaît pas dans le type. La complétion du LSP rend de son côté un
+tableau en `[T; n]` et `[T]`, la syntaxe de Rust, quand le langage écrit `T[n]` et `T[]`.
+(Le nullable, lui, s'affiche désormais `T | null`.)
+
+**Repro** : `let p : Point = 3;` → le message cite `Point*`.
+
+**Où** : `crates/2-sema/axle_sema/src/pretty/mod.rs` (`pretty_with`),
+`crates/6-tools/axle_lsp/src/completion/type_ref.rs` (`format_type_ref`).
+
+**Pistes** : décider ce qu'un diagnostic doit montrer du palier (rien, ou une note à part),
+puis rendre la forme source ; aligner la complétion sur `pretty_type`.
+
+**Garde** : les tests de `pretty` et ceux de la complétion.
+
+**Taille** : S.

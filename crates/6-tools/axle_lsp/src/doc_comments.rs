@@ -68,10 +68,10 @@ impl DocComments {
     }
 }
 
-/// The text between a doc block and the declaration it documents may
-/// hold only whitespace, annotations (`@link(…)`), and modifier
-/// keywords. A `{`, `}`, `;`, or another block close `*/` means the
-/// block belongs to something else, not this declaration.
+/// A doc block documents the declaration below it unless something that
+/// ends an item sits between them: a `{`, `}`, `;`, or another block
+/// close `*/`. Whitespace, annotations (`@link(…)`) and modifier keywords
+/// are what a gap normally holds, but the test is the negative one.
 fn gap_attaches(gap: &str) -> bool {
     !gap.contains(['{', '}', ';']) && !gap.contains("*/")
 }

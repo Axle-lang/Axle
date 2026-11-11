@@ -27,8 +27,8 @@ names the transition, so no pass after sema learns a new shape.
 | `upgrade w` | `UpgradeWeak` | `ownership_verbs::transition` |
 
 `share`, `unshare`, `downgrade` and `upgrade` are **contextual**: the parser reads
-one as a verb only when the next token starts an operand (a name, `new` or
-`self`), so `upgrade(x)`, `upgrade.n`, `upgrade[0]` and a bare `upgrade` stay
+one as a verb only when the next token starts an operand (a name, `new`,
+`self` or `ptr`), so `upgrade(x)`, `upgrade.n`, `upgrade[0]` and a bare `upgrade` stay
 ordinary identifiers (`Parser::at_ownership_verb`). The operand binds like a unary
 operator's: postfix operations belong to it, binary ones do not.
 
@@ -154,8 +154,9 @@ if is_last {
   surviving holders free at their own scope exits.
 - `Nullable<own T>` lowers to an opaque pointer, so the merge is a single phi
   against null.
-- The `Acquire` fence inside the decrement, on last drop, orders the `memcpy`
-  after another thread's last write.
+- On the unique branch an `Acquire` fence precedes the `memcpy` when the count is
+  atomic, so the copy sees the writes another thread made before its release
+  decrement.
 
 ### Scope exit of the recovered value
 
@@ -180,7 +181,7 @@ destructor:
 |---|---|
 | a class, with a destructor | `HirStmtKind::DropOwnedObject`: call `__dtor`, then `free` |
 | a class, no destructor | `HirStmtKind::DropOwnedObject` with the dtor call absent, then `free` |
-| not a class | `HirStmtKind::DropOwnedObject` with no class id, so a plain `free` |
+| not a class | `HirStmtKind::Free`, a plain null-safe `free` |
 
 **Alias safety.** Storing a `HeapOwned` object into a field, as in
 `outer.inner = new Inner()`, is sound. The escape pass force-marks the object as
@@ -249,8 +250,8 @@ Two drivers reach the verdict, each needed for a shape the other cannot see:
   transfer once `ctor_inline` has spliced the constructor.
 - `apply_alloc_consume` reads the allocation node's argument list. That is the
   caller's whole side of the transfer when the constructor is **not** spliced.
-  A derived class is kept out of this transform, and so is a call whose argument
-  is a projection.
+  A derived class is kept out of `ctor_inline`, so a derived constructor's
+  transfer is read here.
 
 A value read out of a **field**, not held in a binding (`new Wrapper(h.buf)`),
 is charged to that **field**, not to the root binding. The object it left still
@@ -261,10 +262,11 @@ per-slot teardown is emitted only when nothing outside the binding can reach
 the objects its slots hold, so `dst[0] = src[0]` abandons the object rather
 than releasing it twice.
 
-> **Unverified:** the exclusion of a derived class and of a projection argument
-> from the transfer. `apply_alloc_consume` (`hir_checks/ownership/flow/diagnostics.rs`)
-> reads `allocation_ctor_args` (the verdicts of the constructor the site resolved) and does
-> not itself test either shape; the gate that does was not located.
+> **Unverified:** the handling of a projection argument (`new C(h.buf)`) by the
+> constructor-call side. `apply_alloc_consume` (`hir_checks/ownership/flow/transfers.rs`)
+> reads `allocation_ctor_args` (the verdicts of the constructor the site resolved)
+> and resolves each argument through `transfer_source`; it carries no shape test of
+> its own, and the code that answers for a projection was not located.
 
 ## See also
 

@@ -435,7 +435,7 @@ Every synthesised node carries
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| An owned `T[]` local live across a suspension | No frame entry, so a cancel leaks its buffer. `AsyncDropKind` has no array arm. | a new `AsyncDropKind` arm and the runtime release (see [`async-exceptions.md`](async-exceptions.md#limits--uncabled)) |
+| An owned `T[]` a coroutine resolves to and nobody awaits | A frame's own `T[]` fields are released on cancel (`AsyncFrameArrayDrop`, one entry per field, carrying the release the body chose). A discarded array **result** is not: `AsyncDropKind`, which describes a result, has no array arm, so it leaks. | a new `AsyncDropKind` arm and the runtime release (see [`async-exceptions.md`](async-exceptions.md#limits--uncabled)) |
 | `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | `frame_release::FrameSlots::released_slot` gives no entry, so a cancel leaks them. | `frame_release::FrameSlots::released_slot` |
 | `await` in a lazy operand (ternary branch, `match` arm, `&&` / `\|\|` / `??`) or in a position the hoist does not descend (assignment target index, `Compound` value, block expression, `spawn` operand) | Not hoisted and not segmented. It drives the loop inline, holding the native stack frame until it resolves; the assignment/compound shapes are pinned by samples. | the segmenter, if lazy operands were split into arms |
 | `await` inside a loop, `defer` / `synchronized`, or a `try` with `finally` | Rejected by E0721 / E0722. Not modelled. | a suspension-aware loop and scope model in the segmenter |

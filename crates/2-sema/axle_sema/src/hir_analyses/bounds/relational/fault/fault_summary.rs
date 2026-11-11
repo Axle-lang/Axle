@@ -140,6 +140,9 @@ fn is_literal(e: &HirExpr) -> bool {
     )
 }
 
+/// `true` for the `null` literal, read through the lift a return into a tagged
+/// `T | null` wraps it in: the wrap changes how the value is carried, not what
+/// it is.
 fn is_null(e: &HirExpr) -> bool {
-    matches!(e.kind, HirExprKind::NullLiteral)
+    matches!(e.peel_nullable_wrap().kind, HirExprKind::NullLiteral)
 }
