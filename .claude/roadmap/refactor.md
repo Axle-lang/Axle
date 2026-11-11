@@ -1925,6 +1925,12 @@ lieu de le signaler.
 **Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/functions/return_policy.rs` (`signature_return_type`),
 `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/registry.rs` (`site_constructor`).
 
+**Mesure** : les deux replis désactivés, le corpus compilé et exécuté passe en entier,
+et 188 tests unitaires de `axle_codegen` échouent, tous sur la même erreur de
+vérification LLVM (un `ret` de valeur dans une fonction déclarée `void`) : ce sont les
+fixtures qui posent `return_type` sans `effective_return_type`. Aucun échec n'a été
+attribué au repli du constructeur, que le premier masque peut-être.
+
 **Pistes** : les fixtures passent par un constructeur de test qui applique `main_signature`
 et `site_constructor::run` ; les deux lecteurs deviennent des lectures nues, et un site
 sans stamp dont la chaîne déclare un constructeur devient une erreur interne.
