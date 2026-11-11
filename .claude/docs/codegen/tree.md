@@ -284,13 +284,13 @@ src/
     mod.rs                                   345
     parallel.rs                              149
     pipeline.rs                              366
-  error/                                    2205  (16 fichiers)
+  error/                                    2209  (16 fichiers)
     mod.rs                                   167
-    msg/                                    2038  (15 fichiers)
+    msg/                                    2042  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 41
       exception.rs                            94
-      gate_violations.rs                      74
+      gate_violations.rs                      78
       layout.rs                               97
       linker.rs                              179
       mod.rs                                  47
@@ -303,7 +303,7 @@ src/
         memory.rs                            232
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             38506  (292 fichiers)
+  hir_codegen/                             38584  (292 fichiers)
     mod.rs                                   194
     aggregates/                             1592  (16 fichiers)
       enum_ctor.rs                            96
@@ -436,8 +436,8 @@ src/
       unwind.rs                              139
       unwind_arm.rs                           96
       unwind_route.rs                        145
-    exit/                                    444  (4 fichiers)
-      clean.rs                               212
+    exit/                                    445  (4 fichiers)
+      clean.rs                               213
       failure.rs                             180
       mod.rs                                  14
       termination.rs                          38
@@ -610,12 +610,12 @@ src/
       return_stmt.rs                          30
       tests.rs                               269
       var_decl.rs                            160
-    types/                                  1359  (8 fichiers)
+    types/                                  1436  (8 fichiers)
       array_storage.rs                        91
       callable.rs                            150
       decl_types.rs                          325
       mod.rs                                  18
-      nullable.rs                            178
+      nullable.rs                            255
       rtti_tag.rs                            183
       table.rs                               346
       union_storage.rs                        68

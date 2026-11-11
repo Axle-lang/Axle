@@ -2039,33 +2039,76 @@ d'un des deux tableaux fusionnés.
 
 **Taille** : S.
 
-### §559 — Cinq frontières `T | null` sont emballées par codegen d'après la forme LLVM de la valeur 🟠
+### §559 — Le store d'une adresse dans un champ entier de frame async est réconcilié d'après la forme LLVM 🟢
 
-Sema sait stamper l'emballage : `CastKind::NullableWrap`, que `expr/casts.rs` transcrit.
-Mais cinq autres frontières — le `return` (`exit/clean.rs`), le résultat d'un `if`
-expression (`expr/control.rs`), la lecture d'un champ (`mem/field.rs`), la déclaration
-d'un `let` (`stmt/var_decl.rs`) et le store d'une affectation
-(`assignment/store_shape.rs`, pour une adresse tenue en entier) — appellent
-`coerce_nullable_boundary` ou `reconcile_store_shape`, qui **devinent la source d'après
-le type LLVM de la valeur** : même struct que la cible, on passe ; un pointeur, c'est
-`null` ; autre chose, on emballe. C'est la doctrine « deux portes pour une frontière »,
-et une décision de forme prise par codegen (CONV-001) sur un critère que le commentaire
-lui-même dit fragile (un payload struct ne se distingue de son enveloppe que par
-égalité de types).
+`reconcile_store_shape` regarde le type LLVM de la valeur et celui du slot : un pointeur
+écrit dans un slot entier devient un `ptrtoint`, un pointeur écrit dans un tableau en
+ligne est refusé. Le premier cas est celui d'un champ de frame de coroutine déclaré à une
+largeur entière et qui tient une adresse : c'est une forme que le lowering async connaît
+et que rien ne dit dans le HIR. (Les frontières `T | null` qui étaient décidées de la
+même façon ne le sont plus : sema pose le `NullableWrap`, codegen lit le type HIR.)
 
-**Repro** : `grep -rn "coerce_nullable_boundary\|reconcile_store_shape" crates/3-codegen/axle_codegen/src/hir_codegen/`.
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/assignment/store_shape.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/`.
 
-**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/types/nullable.rs` (`coerce_nullable_boundary`),
-`crates/3-codegen/axle_codegen/src/hir_codegen/assignment/store_shape.rs`, et les cinq sites d'appel ci-dessus.
-Voisin : §288 (le `return` et `lower_into_slot`).
+**Pistes** : le lowering async type le champ comme une adresse, ou pose un cast explicite
+sur la valeur qu'il y range ; `reconcile_store_shape` ne garde que le refus.
 
-**Pistes** : chaque frontière passe par `lower_into_slot` côté sema, qui pose le
-`NullableWrap` ; codegen n'a plus qu'une porte, celle du cast, et les cinq appels
-deviennent une assertion « la valeur a déjà la forme du slot ».
+**Garde** : le corpus des coroutines ; une erreur interne si une valeur arrive sans la
+forme du slot.
 
-**Garde** : un sample par frontière avec un payload struct et un payload scalaire
-(`EXPECTED_EXIT`), plus une erreur interne si une valeur arrive sans la forme du slot.
+**Taille** : S.
 
-**Détail** : [`ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md).
+### §563 — L'élargissement numérique implicite d'un `let`, d'un store, d'un littéral de struct et d'un bras d'`if` n'est pas dans le HIR 🟡
+
+Sema matérialise un `Cast` quand une valeur numérique plus étroite rencontre un paramètre
+(`wrap_implicit_widening`) ou un type de retour (`hir_passes::numeric::return_widening`).
+Aux autres frontières, l'assignabilité accepte et le HIR garde la valeur à sa largeur :
+c'est `coerce_numeric`, côté codegen, qui l'amène au type du slot à partir des deux types
+HIR. Le résultat est correct et déterministe, mais la conversion n'existe pas dans l'arbre :
+une passe HIR qui raisonne sur les largeurs (plages, repli de constantes, vectorisation)
+ne la voit pas, et chaque nouvelle frontière doit penser à rappeler `coerce_numeric`.
+
+**Repro** : `grep -rn "coerce_numeric(" crates/3-codegen/axle_codegen/src/hir_codegen/` — `stmt/var_decl.rs`,
+`assignment/assign.rs`, `mem/struct_init.rs`, `expr/control.rs`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/numeric.rs` (`coerce_numeric`),
+`crates/2-sema/axle_sema/src/hir_builder/expr/coerce/into_slot.rs` (`lower_into_slot`, la porte qui
+devrait poser le cast).
+
+**Pistes** : `lower_into_slot` pose le cast de largeur comme il pose le `NullableWrap` ;
+les bras d'un `if` expression et d'un `match` passent par la même porte ; `coerce_numeric`
+ne reste que pour les opérandes d'un opérateur, où le type commun est déjà stampé.
+
+**Garde** : `opt_floor_equivalence` et les planchers IR inchangés ; un test sema par
+frontière qui lit le `Cast`.
 
 **Taille** : M.
+
+### §564 — Les diagnostics affichent des types sous une forme que le langage n'écrit pas (`i64?`, `Point*`, `&T`) 🟡
+
+`pretty_type` rend `Nullable<T>` en `T?`, `HeapOwned<T>` en `T*`, un emprunt en `&T` et une
+référence d'arène en `arena<T>`. Aucune de ces formes ne s'écrit en Axle : le nullable est
+`T | null` (et la page des types précise que `T?` n'est pas une forme de type), une classe
+se nomme sans étoile. Un utilisateur lit donc « expected i64?, found i32 » et ne peut pas
+recopier le type attendu.
+
+**Repro** :
+
+```axle
+fn bind(n : i32) : i32 { let x : i64 | null = n; return 0; }
+fn main() : i32 { return bind(5); }
+```
+
+`axle check` → `Type mismatch: declared i64?, initializer is i32`.
+
+**Où** : `crates/2-sema/axle_sema/src/pretty/mod.rs` (`pretty_with`).
+
+**Pistes** : rendre la forme source (`i64 | null`, `Point`), et garder la forme interne
+pour les sorties de débogage seulement. Les messages attendus des samples `compile_fail`
+et des tests qui citent `T?` bougent dans le même commit.
+
+**Garde** : les tests de `pretty` ; un `compile_fail` dont le message attendu cite
+`i64 | null`.
+
+**Taille** : S pour le rendu, M avec les attentes à mettre à jour.
