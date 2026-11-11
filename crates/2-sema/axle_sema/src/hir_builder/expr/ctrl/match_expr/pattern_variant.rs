@@ -13,7 +13,7 @@
 //! the prefix as the source of truth would let `Other::Red` stamp a
 //! discriminant from a different enum than the tag codegen loads.
 //!
-//! [`enum_def`] and [`peel_user_id`] live here rather than beside the
+//! [`enum_def`] lives here rather than beside the
 //! dispatcher because the exhaustiveness check in [`super`] resolves
 //! the same enum the same way, and one resolution is what keeps the
 //! covered-variant set and the stamped discriminants in agreement.
@@ -26,16 +26,6 @@ use super::pattern_lower::declare_pattern_local;
 use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-
-/// Peel `Nullable` wrappers down to a `User(TypeId)` candidate — the
-/// enum a variant pattern matches against. Non-user shapes yield `None`.
-pub(super) fn peel_user_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::Nullable(inner) => peel_user_id(inner),
-        _ => None,
-    }
-}
 
 /// The `(name, variants)` of the enum registered at `id`, or `None` when
 /// `id` is not an enum. Indexed lookup — `program.types` is ordered by
@@ -58,7 +48,8 @@ pub(super) fn bare_name_is_enum_variant(
     scrutinee_ty: &HirType,
 ) -> bool {
     let variant = name.rsplit("::").next().unwrap_or(name);
-    peel_user_id(scrutinee_ty)
+    scrutinee_ty
+        .nullable_user_id()
         .and_then(|id| enum_def(ctx, id))
         .is_some_and(|(_, variants)| variants.iter().any(|v| v.name == variant))
 }
@@ -83,7 +74,7 @@ pub(super) fn convert_variant_pattern(
     // Snapshot the scrutinee enum's (name, [(variant, discriminant, fields)])
     // under an immutable borrow, then drop it before any `ctx.err` (which
     // needs `&mut`). A non-enum scrutinee can't carry a variant pattern.
-    let snapshot = peel_user_id(scrutinee_ty).and_then(|id| {
+    let snapshot = scrutinee_ty.nullable_user_id().and_then(|id| {
         enum_def(ctx, id).map(|(enum_name, variants)| {
             (
                 id,

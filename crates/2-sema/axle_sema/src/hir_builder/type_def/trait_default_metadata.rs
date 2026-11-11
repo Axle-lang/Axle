@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use axle_ast::declaration::{ClassDecl, TraitDecl};
 use axle_diagnostics::Span;
 use axle_hir::{
-    naming, visitor, FunctionId, HirExpr, HirFunction, HirType, HirVisitMut, NodeIdAllocator,
+    naming, visitor, FunctionId, HirExpr, HirFunction, HirVisitMut, NodeIdAllocator,
     TraitDefaultImpl, TypeId,
 };
 
@@ -136,7 +136,7 @@ fn reconstruct_metadata_default(
 ) -> Option<HirFunction> {
     let mut f = find_metadata_default_export(ctx, c, method_name)?;
     let mut type_map: HashMap<TypeId, TypeId> = HashMap::new();
-    if let Some(sid) = f.params.first().and_then(|p| peel_user_id(&p.ty)) {
+    if let Some(sid) = f.params.first().and_then(|p| p.ty.peel_user_id()) {
         type_map.insert(sid, class_id);
     }
     remap_signature_ids(&mut f, &|id| type_map.get(&id).copied().unwrap_or(id));
@@ -189,20 +189,6 @@ fn find_metadata_default_export(
         }
     }
     None
-}
-
-/// Recover the `User(TypeId)` under the carried `self` slot's wrappers.
-fn peel_user_id(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::User(id) => Some(*id),
-        HirType::HeapOwned(i)
-        | HirType::HeapShared(i)
-        | HirType::HeapWeak(i)
-        | HirType::Borrow(i)
-        | HirType::Nullable(i) => peel_user_id(i),
-        HirType::ArenaRef(i, _) => peel_user_id(i),
-        _ => None,
-    }
 }
 
 /// `HirVisitMut` re-allocating each expression's node id and re-mapping its
