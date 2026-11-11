@@ -15,6 +15,17 @@ under **Breaking**.
 
 ### Breaking
 
+- **A `mut` struct parameter is refused where it could only write a copy.** A constructor,
+  an `async fn`, an `extern "C"` function, a lambda and the target of a `spawn` work on a copy
+  of their arguments, so `constructor(mut p : Point) { p.x = 1; }` compiled and left the
+  caller's `Point` unchanged. Declaring such a parameter is now `E0793`, and so is spawning a
+  function that declares one. Take the struct by value and return the new one.
+
+- **A read-only struct parameter can no longer be passed to a `mut` parameter.**
+  `fn relay(p : Point) { set(p); }` with `fn set(mut p : Point)` let `set` write `relay`'s
+  private copy; the caller of `relay` saw nothing. It is now `E0283`, like a direct write
+  through `p`. Declare `relay`'s parameter `mut p`.
+
 - **Float `/` and `%` follow IEEE-754.** A float division by zero no longer stops
   the program, and `x / 0.0` is no longer a compile error (**E0019**): `1.0 / 0.0`
   is `+Inf`, `-1.0 / 0.0` is `-Inf`, and `0.0 / 0.0` and `x % 0.0` are `NaN`, for

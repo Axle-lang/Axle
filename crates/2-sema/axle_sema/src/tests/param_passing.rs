@@ -9,7 +9,8 @@
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, HirType, ParamPassing};
 
-use super::{analyze_code_uninlined, user_fn};
+use super::{analyze_code, analyze_code_uninlined, user_fn};
+use crate::error::ErrorCode;
 
 /// The arguments of every call in `function`'s body that names the free function
 /// `callee`, one list per call.
@@ -98,11 +99,13 @@ fn main() : i32 { return 0; }
     }
 }
 
+/// A constructor and a spawned task have no caller storage to hand a `mut`
+/// struct parameter: each is refused, where it used to write a copy and leave
+/// the caller's value as it was.
 #[test]
-fn test_param_passing_launch_target_and_constructor_keep_their_copy() {
-    let program = analyze_code_uninlined(
-        "\
-struct P { x : i32; }
+fn test_param_passing_launch_target_and_constructor_refuse_a_mut_struct() {
+    let errors = analyze_code(
+        "struct P { x : i32; }
 class Holder {
     pub n : i32;
     constructor(mut p : P) { p.x = 1; self.n = p.x; }
@@ -115,19 +118,17 @@ fn main() : i32 {
     return await t;
 }
 ",
-    );
-    assert_eq!(passing_of(&program, "task"), [ParamPassing::ByValue]);
-    let constructor = program
-        .iter_user_functions()
-        .find(|f| f.name.ends_with("__ctor") && f.name.starts_with("Holder"))
-        .expect("the class declares a constructor");
-    assert!(
-        constructor
-            .params
-            .iter()
-            .all(|p| p.passing == ParamPassing::ByValue),
-        "a constructor's callers are the allocation sites, which pass values"
-    );
+    )
+    .expect_err("a `mut` struct parameter with no caller storage is refused");
+
+    let refused: Vec<&str> = errors
+        .iter()
+        .filter(|e| e.code == ErrorCode::E0793)
+        .map(|e| e.message.as_str())
+        .collect();
+    assert_eq!(refused.len(), 2, "{errors:?}");
+    assert!(refused.iter().any(|m| m.contains("constructor")));
+    assert!(refused.iter().any(|m| m.contains("cannot be spawned")));
 }
 
 #[test]

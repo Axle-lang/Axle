@@ -86,7 +86,7 @@ and keeps no variant.
 | `E0041` | `super(...)` where no class up the base chain declares a constructor — only a constructor written on a class is reachable, the compiler synthesises none | live | `error/msg/flow.rs` |
 | `E0281` | mut<T> parameter declared but never mutated | live | `error/msg/ownership.rs` |
 | `E0282` | a refcount operation on a non-`Shared<T>` operand; no lowering reaches it | retired | `error/code.rs` header |
-| `E0283` | A read-only `self` receiver or struct parameter is mutated: a field write, or a call to a `mut self` / `own self` method, through one declared without `mut`. Raised by… | live | `error/msg/ownership.rs` |
+| `E0283` | A read-only `self` receiver or struct parameter is mutated: a field write, a call to a `mut self` / `own self` method, or the parameter handed to a `mut` struct parameter of a callee, through one declared without `mut`. Raised by `hir_checks/ownership/receiver_mut.rs` | live | `error/msg/ownership.rs` |
 | `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the compiling machine whichever `--target` is given). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
 | `E0294` | Index proven negative. | live | `error/msg/bounds.rs` |
@@ -201,6 +201,7 @@ and keeps no variant.
 | `E0791` | A carried-body collection (`HashMap` / `ArrayList` / `HashSet`) instantiated with a `T \| null` over a `struct` or `enum`: its readers answer `V \| null`, so a stored null and an absent entry would be one answer with no single representation | live | `error/msg/oop.rs` |
 
 | `E0792` | A function with a `mut` struct parameter named as a function value (`apply(bump, a)`): the parameter takes the caller's struct by address, and a call through a value passes every argument by value, so the write would land in a copy | live | `error/msg/unsupported.rs` |
+| `E0793` | A `mut` struct parameter of a function that has no caller storage to write: a constructor, an `async fn`, an `extern "C"` function, a lambda, or the target of a `spawn`. Such a function takes every struct by value, so the body would write a copy and the caller's value would stay as it was | live | `error/msg/ownership.rs` |
 
 ## Numbers that are not slots
 

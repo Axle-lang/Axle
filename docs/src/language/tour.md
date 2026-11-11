@@ -729,7 +729,10 @@ The argument names a place — a local, a field (`bump(h.pos)`), an array elemen
 (`bump(xs[i])`). A temporary (`bump(make())`) has no place to write to and is
 handed a copy. A function with a `mut` struct parameter cannot be used as a
 function value (**E0792**): a call through a value passes every argument by
-value.
+value. For the same reason a constructor, an `async fn`, an `extern "C"`
+function, a lambda and the target of a `spawn` cannot declare one (**E0793**):
+each works on a copy of its arguments. Take the struct by value there and
+return the new one.
 
 A literal supplies **every** field — omitting one is **E0743**, because the slot
 would keep its zero bytes rather than a value you chose. A field whose value

@@ -3,7 +3,8 @@
 //! A `self` receiver, and a **struct** parameter, declared without `mut` / `own`
 //! is a read-only borrow: the body may read it but may not **write** a field
 //! or an element through it, nor **call a `mut self` / `own self` method** on
-//! it (which would mutate it transitively).
+//! it (which would mutate it transitively), nor **hand it to a `mut` struct
+//! parameter** of a callee (which writes the struct it is handed).
 //!
 //! Only a struct is checked among the ordinary parameters, because only there
 //! is the write lost: a struct is passed by value, so the write lands in a copy
@@ -22,8 +23,8 @@
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    CalleeReceiver, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirParameter,
-    HirProgram, HirType,
+    naming, CalleeReceiver, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirLValue, HirParameter, HirProgram, HirType,
 };
 
 use crate::error::SemanticError;
@@ -119,6 +120,9 @@ impl HirVisit for ReadOnlyChecker<'_> {
                         self.report_call(callee.method, expr);
                     }
                 }
+                if self.lends_param_to_a_mut_struct(call) {
+                    self.report_lend(expr);
+                }
             }
             _ => {}
         }
@@ -152,6 +156,31 @@ impl ReadOnlyChecker<'_> {
             ),
         };
         self.errors.push(error);
+    }
+
+    /// Whether `call` binds the parameter to a `mut` struct parameter of its
+    /// callee, the receiver aside (a `mut self` call is reported on its own).
+    /// The callee writes the struct it is handed, and a read-only struct
+    /// parameter is a copy: the write would stop in this frame.
+    fn lends_param_to_a_mut_struct(&self, call: &HirCallExpr) -> bool {
+        self.program
+            .callee_params(&call.target)
+            .iter()
+            .zip(&call.args)
+            .filter(|(callee_param, _)| callee_param.name != naming::SELF_PARAM_NAME)
+            .filter(|(callee_param, _)| {
+                callee_param.ownership == OwnershipKind::Mutable
+                    && is_struct_value(self.program, &callee_param.ty)
+            })
+            .any(|(_, argument)| self.expr_roots_at_param(argument))
+    }
+
+    fn report_lend(&mut self, expr: &HirExpr) {
+        self.errors.push(SemanticError::readonly_param_lent_to_mut(
+            &self.param.name,
+            self.in_function,
+            expr.span,
+        ));
     }
 
     /// Whether an lvalue write target ultimately writes through the parameter

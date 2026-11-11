@@ -1,4 +1,4 @@
-# Ownership checks — E0281 + E0283 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
+# Ownership checks — E0281 + E0283 + E0793 + flow lattice E0501-E0506 + borrow escape E0513 + receiver move E0765 + consumed-receiver drop E0788
 
 **What this page covers.** The ownership walkers in `hir_checks/ownership/`.
 They decide who may read, move or lend a value. An `own` value has exactly one
@@ -77,8 +77,19 @@ lands in a copy); a class or an array parameter is an address and the write
 reaches the caller. Reassigning a parameter as a whole (`n = n + 1`) is not a
 write through it. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
-`hir_builder::function::builder`) and are never checked. An argument lent to a callee's `mut` parameter
-is not yet read as a write (see the Limits section below).
+`hir_builder::function::builder`) and are never checked. Handing the parameter to a callee's `mut` struct parameter is a write too
+(`readonly_param_lent_to_mut`): the callee writes the struct it is handed, and
+a read-only parameter is a copy.
+
+## E0793 — a `mut` struct parameter with no caller storage
+
+`mut_struct.rs` refuses a `mut` struct parameter where `param_passing` keeps
+the by-value convention: a constructor or destructor, an `async fn`, an
+`extern "C"` function or export, a lambda, and at the launch site a `spawn`
+whose target declares one. The body would write a copy and the caller's value
+would stay as it was. An argument that names no storage (`bump(make())`) is
+accepted: the value is a temporary nobody else holds, as
+`compile_pass/structs/mut_param_writes_through_to_the_caller_local.axle` holds.
 Rejecting here keeps a `mut self` promise honest: a method that mutates must
 declare it, so a caller passing a shared receiver knows what can change.
 
@@ -333,7 +344,7 @@ object whose own `drop()` the base does not know is not seen.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
-| An argument lent to a callee's `mut` parameter, from a read-only parameter | not read as a write: `fn f(p : P) { g(p); }` with `fn g(mut p : P)` compiles | `hir_checks/ownership/receiver_mut.rs`, one more arm on `Call` |
+| A class or an array written through a parameter declared without `mut` | accepted: the write reaches the caller's object, and the signature does not say so | a contract decision before any code (the wide rule was tried and touches hundreds of sites) |
 
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
 the carried-body model itself is in

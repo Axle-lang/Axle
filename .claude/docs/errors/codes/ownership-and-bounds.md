@@ -26,6 +26,11 @@ The codes group by the mistake a user makes:
 | E0281 | A `mut` parameter is never mutated | `` `mut` parameter '{name}' is never mutated; drop the `mut` qualifier `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
 | E0283 | A read-only `self` receiver or struct parameter is written through, or a `mut self` / `own self` method is called on it | `Cannot mutate through a read-only `self` receiver in `{in_method}`` and `Cannot write through the read-only parameter `{name}` in `{in_function}`` (write), with call-form factories (`receiver_readonly_call`, `param_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle`, `compile_fail/functions/param_readonly_struct_field_write.axle` |
 
+**E0283 also covers a lend:** `fn relay(p : P) { set(p); }` with `fn set(mut p : P)`
+hands a read-only copy to a callee that writes the struct it is given
+(`readonly_param_lent_to_mut`, held by
+`compile_fail/ownership/readonly_struct_param_lent_to_a_mut_parameter.axle`).
+
 **E0283 fix:** declare the method `mut self`, or the parameter `mut p`, to write
 through it. Constructors and destructors carry an implicitly mutable receiver
 and are exempt.
@@ -49,6 +54,21 @@ variant and no factory; see [Limits / Uncabled](#limits--uncabled).
 **Retired:** E0280 (an `own<T>` consumed twice, counted without regard to
 paths). The branch-blind counter gave false positives, and the flow walker
 [E0501](#ownership-flow-lattice-e0501-e0514) replaced it. The slot is not reused.
+
+
+## A `mut` struct parameter with no caller storage (E0793)
+
+| Code | Meaning | Emitted by | Held by sample |
+|---|---|---|---|
+| E0793 | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_async_fn`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_in_an_async_fn.axle`, `mut_struct_param_of_a_spawned_function.axle` |
+
+`mut p : S` on a struct is the caller's own storage. These functions are handed
+a copy of every argument (the allocation site, the coroutine frame, the C
+convention, a function value's signature, the task), so the body would write a
+copy and the caller's value would stay as it was, with nothing said.
+
+**Fix:** take the struct by value and return the new one, or move the write
+into a function called on the caller's own value.
 
 ## Bounds (E0293-E0294)
 

@@ -40,6 +40,42 @@ impl SemanticError {
     );
 
     def_error!(
+        readonly_param_lent_to_mut(name: &str, in_function: &str) = E0283,
+        "Cannot pass the read-only parameter `{name}` to a `mut` parameter in `{in_function}`",
+        hint = "Declare it `mut {name}`: the callee writes the struct it is handed, and a                 read-only `{name}` is a copy the caller of `{in_function}` never sees."
+    );
+
+    def_error!(
+        mut_struct_param_in_constructor(name: &str, function: &str) = E0793,
+        "`mut {name}` cannot write the caller's struct in the constructor `{function}`",
+        hint = "A constructor is handed a copy of each argument by the allocation site.                 Take `{name}` by value and keep what the object needs in a field."
+    );
+
+    def_error!(
+        mut_struct_param_in_async_fn(name: &str, function: &str) = E0793,
+        "`mut {name}` cannot write the caller's struct in the `async fn` `{function}`",
+        hint = "An `async fn` owns its arguments in its own frame, which outlives the call                 that started it. Take `{name}` by value and return the new struct."
+    );
+
+    def_error!(
+        mut_struct_param_in_extern_fn(name: &str, function: &str) = E0793,
+        "`mut {name}` cannot write the caller's struct in the `extern \"C\"` function `{function}`",
+        hint = "The C convention passes a struct by value. Take a `ptr<T>` to write through,                 or return the new struct."
+    );
+
+    def_error!(
+        mut_struct_param_in_lambda(name: &str) = E0793,
+        "`mut {name}` cannot write the caller's struct in a lambda",
+        hint = "A lambda is called through a function value, which hands every argument                 over by value. Take `{name}` by value and return the new struct."
+    );
+
+    def_error!(
+        mut_struct_param_spawned(function: &str, name: &str) = E0793,
+        "`{function}` cannot be spawned: its `mut` parameter `{name}` writes the caller's struct",
+        hint = "A spawned task runs on a copy of its arguments, which the launching frame                 may not outlive. Give the task a function that takes `{name}` by value and                 returns the new struct."
+    );
+
+    def_error!(
         use_after_consume(name: &str) = E0501,
         "Use of '{name}' after it was consumed by an `own` argument earlier on this path",
         hint = "Move the read above the consuming call, or clone the value before passing it."
