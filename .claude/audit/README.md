@@ -43,6 +43,7 @@ ce que son dossier contient, et ce qu'il faut savoir avant de le croire.
 | Dossier | Contenu | Vérifié contre l'arbre |
 |---|---|---|
 | `contract/` | contrats sema↔codegen : quel fait sema stampe, quel site codegen le lit, et le canal par lequel les deux divergeraient | **oui** (2026-09-14) |
+| `architecture/` | structure de `hir_builder` et de `hir_codegen` : ce que codegen décide encore, la coupe des dossiers et des fichiers, le vocabulaire AST ↔ HIR — trois fiches, chacune renvoyée par ses entrées du ledger (`§551` à `§558`) | **oui** (2026-11-11) |
 | `concurrency/` | lowering `spawn` / coroutines / `await`, unwind et teardown async — cartographie d'invariants, pas liste de bugs | **oui** (2026-09-14) |
 | `diagnostics/` | couverture du catalogue `E0xxx`, hints, **homogénéité de tournure des messages** | **oui** (2026-08-09) |
 | `perf/sema-hir/` | passes HIR, une fiche par famille — **lire son README d'abord** : il porte la carte de ce qui reste | **oui** (2026-08-31) |

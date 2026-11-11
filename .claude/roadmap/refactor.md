@@ -1884,3 +1884,191 @@ où le lecteur du langage attend ce que le tampon contient (CONV-039).
 valeur de `data_init`.
 
 **Taille** : M.
+
+## Audit `hir_builder` / `hir_codegen` (2026-11-11)
+
+### §551 — Le constructeur d'une classe qui n'en déclare pas est choisi par codegen, par deux portes qui ne répondent pas pareil 🟠
+
+`HirAllocation::ctor_fid` est une `Option`. Vide, c'est codegen qui cherche le
+constructeur à lancer, et ses deux sites ne cherchent pas la même chose :
+`alloc/heap.rs` (`resolve_ctor`) remonte la chaîne des bases jusqu'au premier ancêtre
+qui déclare un constructeur ; `concurrency/spawn.rs` ne regarde que la classe
+elle-même, alors que son commentaire annonce le repli sur l'ancêtre. La règle « quel
+constructeur initialise une sous-classe sans constructeur » est une règle du langage
+(CONV-001) et elle a aujourd'hui deux réponses.
+
+**Repro** (à confirmer par exécution) :
+
+```axle
+class Base { n : i64; constructor(n : i64) { self.n = n; } }
+class Leaf : Base { }
+fn main() : i32 {
+    let direct : Leaf = new Leaf(1);          // heap.rs : constructeur de Base
+    let later : Future<Leaf> = spawn new Leaf(2);   // spawn.rs : aucun trouvé ?
+    return 0;
+}
+```
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs` (`resolve_ctor`),
+`crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/read/class/registry.rs` (`constructor`).
+
+**Pistes** : sema renseigne toujours le constructeur à lancer sur le site, hérité
+compris, sous un type qui dit aussi « aucun » ; codegen ne lit plus
+`read::class::constructor` depuis un site d'allocation.
+
+**Garde** : le repro en sample `compile_pass` avec `EXPECTED_EXIT`, plus un test sema
+qui lit le constructeur stampé sur les deux sites.
+
+**Détail** : [`ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md).
+
+**Taille** : S.
+
+### §552 — `hash_key`, `cmp3`, `sort_key` et la coercition de `print` se dispatchent sur le type dans codegen 🟡
+
+Quatre lowerers choisissent leur émission en inspectant `args[0].ty` : plus d'une
+centaine de tests de forme sur `HirType` à eux quatre. Leurs en-têtes l'assument — le
+choix est fait là pour que la monomorphisation n'ait rien à réécrire. C'est une
+décision de forme prise par codegen (CONV-001) : un type sans stratégie sort en erreur
+interne sans `Span` utilisateur, aucune passe HIR ne peut spécialiser ou plier ces
+appels, et le tableau « quel type se hache comment » est réparti entre trois fichiers.
+
+**Repro** : `grep -c "HirType::" crates/3-codegen/axle_codegen/src/hir_codegen/builtins/{hash,cmp3,sortkey}.rs crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/coerce.rs`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/hash.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/cmp3.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/builtins/sortkey.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/coerce.rs`.
+
+**Pistes** : une passe sema placée après la monomorphisation stampe la stratégie sur le
+nœud d'appel ; codegen la transcrit. L'argument « la monomorphisation reste aveugle »
+tient toujours, puisque la passe tourne après elle.
+
+**Garde** : `opt_floor_equivalence` et les planchers IR inchangés ; un `compile_fail`
+pour un type sans stratégie, aujourd'hui erreur interne.
+
+**Détail** : [`ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md).
+
+**Taille** : L.
+
+### §553 — `signature_return_type` garde en production un repli qui ne sert qu'aux fixtures de test 🟢
+
+Le lecteur recalcule le type de retour promu quand `effective_return_type` vaut `Unit`
+et que le type déclaré ne l'est pas — cas qui n'existe que pour un `HirFunction`
+construit à la main. Le repli appelle le promoteur canonique, donc il ne diverge pas,
+mais il masque un stamp oublié au lieu de le signaler.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/functions/return_policy.rs` (`signature_return_type`).
+
+**Pistes** : les fixtures passent par un constructeur de test qui applique
+`main_signature` ; le lecteur devient une lecture nue.
+
+**Garde** : les tests de `functions/` verts sans le repli.
+
+**Taille** : S.
+
+### §554 — L'atomicité d'un refcount sans nœud HIR est relue par classe dans codegen 🟡
+
+La capture d'une fermeture, la libération de son environnement et `unshare` n'ont pas
+de nœud `RefcountInc` / `RefcountDec` où lire `atomicity`. Ils passent par
+`ProgramCodegen::refcount_atomicity(class_id)`, qui rejoue le choix depuis une table de
+programme. Le fait a donc deux porteurs (le nœud, la table), et un site sans nœud ne
+peut pas recevoir une réponse plus fine que sa classe.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/program_codegen.rs` (`refcount_atomicity`),
+`crates/3-codegen/axle_codegen/src/hir_codegen/closures/`.
+
+**Pistes** : `ClosureEnvLayout` porte l'atomicité de chaque capture, le nœud `unshare`
+la sienne ; la méthode disparaît.
+
+**Garde** : un test IR par site (capture, drop d'environnement, `unshare`) sur une
+classe partagée entre threads et une qui ne l'est pas.
+
+**Taille** : M.
+
+### §555 — Vingt-deux `mod.rs` portent de la logique, et des modules de tests en ligne noient la production 🟢
+
+CONV-019 veut un `mod.rs` de câblage. Dans `hir_builder` et `hir_codegen`, vingt-deux
+dépassent 120 lignes de production, jusqu'à 380 (`hir_builder/expr/mod.rs`, qui est le
+dispatch de toute expression). Par ailleurs le plafond de CONV-017 ne compte que la
+production : une douzaine de fichiers passent le lint avec deux à dix fois plus de
+tests en ligne que de code, et les fabriques de fixtures (`sp`, `int`, `lit`) sont
+réécrites dans chaque module.
+
+**Repro** : `wc -l` sur les `mod.rs` des deux dossiers, en s'arrêtant au premier `#[cfg(test)]` ; les deux tableaux de la fiche en donnent le relevé.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/`, `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+
+**Pistes** : le contenu descend dans un fichier nommé ; au-delà de 300 lignes, le module
+de tests devient un fichier frère ; un `test_support` par crate porte les fabriques.
+
+**Garde** : une règle `axle_internal_lint` sur la taille de production d'un `mod.rs`,
+avec sa fixture refusée.
+
+**Détail** : [`ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md`](../audit/architecture/ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md),
+qui porte aussi la coupe des dossiers trop larges.
+
+**Taille** : L, découpable fichier par fichier.
+
+### §556 — Des noms de surface et des symboles sont écrits ou re-parsés en dur dans le lowering 🟡
+
+Le lowering compare des noms par littéral — vingt-cinq noms de builtins vectoriels dans
+un `match`, les axes `"os"` / `"arch"` / `"feature"` à deux endroits, `"concat"` — et
+`method_clone.rs` retrouve la classe et la méthode d'un symbole en le découpant
+(`strip_prefix`, `find("_Class_")`). Le découpage ment dès qu'un nom de classe en
+contient un autre ; les littéraux n'ont pas de table que le LSP ou la doc puissent lire
+(CONV-005, CONV-044).
+
+**Repro** : `grep -n '" =>' crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/passes/target_filter.rs`, `crates/2-sema/axle_sema/src/hir_builder/expr/leaves/scoped_path.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/method_clone.rs`
+(`rebrand_user_class_symbol`, `parse_stdlib_method_symbol`).
+
+**Pistes** : une table nom ↔ variante à côté de `VectorOp` ; des constantes d'axe ; un
+symbole construit depuis ses parties conservées sur la fonction, jamais re-parsé.
+
+**Garde** : un test qui instancie deux classes génériques dont un nom préfixe l'autre.
+
+**Détail** : [`ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md`](../audit/architecture/ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md).
+
+**Taille** : M.
+
+### §557 — Le HIR abrège les noms de l'AST, et ses nœuds portent trente-trois drapeaux `bool` 🟢
+
+`AddressOf` devient `AddrOf`, `Assignment` `Assign`, `CompoundAssignment` `Compound`,
+`Unshare` `TryUnwrapShared` ; la famille des libérations mêle `Free`, `Drop` et
+`Destroy` dans deux ordres de mots (CONV-039). Dix payloads d'expression ou de
+statement et vingt-trois champs de `HirFunction` / `HirLocal` / `HirParameter` sont des
+`bool` (CONV-015), ce que `§503` relève déjà pour un seul d'entre eux.
+
+**Où** : `crates/0-base/axle_ast/src/`, `crates/0-base/axle_hir/src/expr/`,
+`crates/0-base/axle_hir/src/stmt/`.
+
+**Pistes** : la table de correspondance de la fiche, un renommage par commit ; chaque
+`bool` devient une énumération à deux variantes derrière son `set_*`.
+
+**Garde** : `axle_doccheck` (les noms cités) et les dispatchers exhaustifs.
+
+**Détail** : [`ARCHITECTURE_AST_HIR_VOCABULARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_AST_HIR_VOCABULARY_2026-11-11.md).
+
+**Taille** : L.
+
+### §558 — `fuse_entries` réécrit les accès par une marche à bras `_ =>` et fabrique des `HirNodeId` nuls 🟡
+
+La fusion clé/valeur → entrées reconnaît `Local`, `Field`, `Index` et `Assign(Index)`
+et laisse passer toute autre forme (dix bras `_ =>`). Une nouvelle forme d'accès à l'un
+des deux tableaux fusionnés ne serait pas réécrite et ne casserait rien à la compilation
+(CONV-003). Le même fichier fabrique deux `HirNodeId::new(0)` comme bouche-trous de
+`mem::replace` : écrasés ensuite, mais l'id zéro est attribuable et a déjà fait
+collision dans une table indexée par nœud.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/fuse_entries/rewrite.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/fuse_entries/mod.rs`.
+
+**Pistes** : la marche passe par `HirVisitMut` et nomme les variantes qu'elle ignore ;
+le bouche-trou vient d'une porte `HirExpr::placeholder` qui prend un id frais.
+
+**Garde** : un test sema sur une classe fusionnée dont une méthode lit la longueur
+d'un des deux tableaux fusionnés.
+
+**Taille** : S.
