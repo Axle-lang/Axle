@@ -40,6 +40,7 @@ pub mod redact;
 pub mod span_width;
 pub mod strength_reduce;
 pub mod target;
+pub mod target_axis;
 pub mod target_features;
 pub mod vectorize;
 pub mod word;

@@ -6,7 +6,7 @@
 //! emit a diagnostic.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_common::target::{Arch, Platform};
+use axle_common::target::{axis, Arch, Platform};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
 
@@ -131,13 +131,17 @@ fn target_axis(
         return TargetAxis::NotTarget;
     }
     let (enum_name, variant) = match name {
-        "os" => (TARGET_OS_ENUM, platform_variant(ctx.opts.target_facts.os)),
-        "arch" => (TARGET_ARCH_ENUM, arch_variant(ctx.opts.target_facts.arch)),
+        axis::OS => (TARGET_OS_ENUM, platform_variant(ctx.opts.target_facts.os)),
+        axis::ARCH => (TARGET_ARCH_ENUM, arch_variant(ctx.opts.target_facts.arch)),
         // A closed set, like the axes a `when` may name: an unknown one
         // would be a value that is silently nothing rather than a typo
         // somebody is told about.
         _ => {
-            ctx.err(SemanticError::target_axis_unknown(name, "os, arch", span));
+            ctx.err(SemanticError::target_axis_unknown(
+                name,
+                axis::READABLE,
+                span,
+            ));
             return TargetAxis::Refused;
         }
     };

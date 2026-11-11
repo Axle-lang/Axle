@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use axle_common::target::{Arch, Platform, TargetPredicate};
+use axle_common::target::{axis, Arch, Platform, TargetPredicate};
 
 use crate::layout;
 use crate::manifest::{Manifest, OneOrMany, PortSection, WhenSection};
@@ -189,8 +189,8 @@ fn predicate_from_section(
     when: &WhenSection,
     declared_features: &BTreeSet<&String>,
 ) -> Result<TargetPredicate, PortError> {
-    let os = parse_axis(port, "os", &when.os, Platform::parse, Platform::names)?;
-    let arch = parse_axis(port, "arch", &when.arch, Arch::parse, Arch::names)?;
+    let os = parse_axis(port, axis::OS, &when.os, Platform::parse, Platform::names)?;
+    let arch = parse_axis(port, axis::ARCH, &when.arch, Arch::parse, Arch::names)?;
 
     let features = when
         .feature
