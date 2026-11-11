@@ -2072,3 +2072,57 @@ le bouche-trou vient d'une porte `HirExpr::placeholder` qui prend un id frais.
 d'un des deux tableaux fusionnés.
 
 **Taille** : S.
+
+### §559 — Cinq frontières `T | null` sont emballées par codegen d'après la forme LLVM de la valeur 🟠
+
+Sema sait stamper l'emballage : `CastKind::NullableWrap`, que `expr/casts.rs` transcrit.
+Mais cinq autres frontières — le `return` (`exit/clean.rs`), le résultat d'un `if`
+expression (`expr/control.rs`), la lecture d'un champ (`mem/field.rs`), la déclaration
+d'un `let` (`stmt/var_decl.rs`) et le store d'une affectation
+(`assignment/store_shape.rs`, pour une adresse tenue en entier) — appellent
+`coerce_nullable_boundary` ou `reconcile_store_shape`, qui **devinent la source d'après
+le type LLVM de la valeur** : même struct que la cible, on passe ; un pointeur, c'est
+`null` ; autre chose, on emballe. C'est la doctrine « deux portes pour une frontière »,
+et une décision de forme prise par codegen (CONV-001) sur un critère que le commentaire
+lui-même dit fragile (un payload struct ne se distingue de son enveloppe que par
+égalité de types).
+
+**Repro** : `grep -rn "coerce_nullable_boundary\|reconcile_store_shape" crates/3-codegen/axle_codegen/src/hir_codegen/`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/types/nullable.rs` (`coerce_nullable_boundary`),
+`crates/3-codegen/axle_codegen/src/hir_codegen/assignment/store_shape.rs`, et les cinq sites d'appel ci-dessus.
+Voisin : §288 (le `return` et `lower_into_slot`).
+
+**Pistes** : chaque frontière passe par `lower_into_slot` côté sema, qui pose le
+`NullableWrap` ; codegen n'a plus qu'une porte, celle du cast, et les cinq appels
+deviennent une assertion « la valeur a déjà la forme du slot ».
+
+**Garde** : un sample par frontière avec un payload struct et un payload scalaire
+(`EXPECTED_EXIT`), plus une erreur interne si une valeur arrive sans la forme du slot.
+
+**Détail** : [`ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md`](../audit/architecture/ARCHITECTURE_SEMA_CODEGEN_BOUNDARY_2026-11-11.md).
+
+**Taille** : M.
+
+### §560 — Le lowering réécrit des peleurs de type à côté de `axle_hir::ty::peel` 🟢
+
+`axle_hir` porte la famille canonique (`peel_class_id`, `peel_nullable`,
+`peel_ownership`, …). `hir_builder` en réécrit trois en fonctions libres : deux
+`peel_user_id` homonymes qui n'enlèvent pas les mêmes couches
+(`type_def/trait_default_metadata.rs` pèle la propriété et le nullable,
+`expr/ctrl/match_expr/pattern_variant.rs` le nullable seul), et `peel_class_owner`.
+Un lecteur qui trouve l'un croit avoir trouvé la règle (CONV-041), et les deux
+finissent par `_ => None`.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/type_def/trait_default_metadata.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_variant.rs`,
+`crates/2-sema/axle_sema/src/hir_builder/types/resolve_ctx.rs`, `crates/0-base/axle_hir/src/ty/peel.rs`.
+
+**Pistes** : deux méthodes nommées pour ce qu'elles pèlent sur `HirType`, à côté des
+autres ; les copies locales disparaissent.
+
+**Garde** : les tests de `match_expr` et de `trait_default` inchangés.
+
+**Détail** : [`ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md`](../audit/architecture/ARCHITECTURE_LOWERING_AND_EMISSION_LAYOUT_2026-11-11.md).
+
+**Taille** : S.

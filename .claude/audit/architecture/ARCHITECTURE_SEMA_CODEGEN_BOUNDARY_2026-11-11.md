@@ -3,7 +3,7 @@
 > Snapshot du 11 novembre 2026. Périmètre : `axle_sema/src/hir_builder` et
 > `axle_codegen/src/hir_codegen`, lus contre `.claude/docs/`. Aucun changement de
 > comportement n'est proposé ici ; le travail à prendre est au ledger
-> (`§551` à `§554`).
+> (`§551` à `§554`, `§559`).
 
 ## Ce qui tient
 
@@ -18,7 +18,7 @@ La frontière est globalement respectée, et il faut le dire avant la liste des 
 | Variables d'environnement | Aucune lecture dans les deux régions. |
 | `unsafe { … }` | Disparaît au lowering ; seul sema en tient compte. |
 
-## Les quatre écarts
+## Les cinq écarts
 
 ### 1. Le constructeur d'une classe qui n'en déclare pas (`§551`)
 
@@ -82,6 +82,42 @@ peut pas recevoir une réponse plus fine que sa classe.
 Cible : `ClosureEnvLayout` porte l'atomicité de chaque capture, le nœud `unshare`
 la sienne ; `refcount_atomicity` disparaît.
 
+### 5. L'emballage `T | null` deviné d'après la forme LLVM (`§559`)
+
+Sema stampe `CastKind::NullableWrap`, et `expr/casts.rs` le transcrit. Cinq autres
+frontières n'attendent pas ce stamp :
+
+```
+exit/clean.rs            return            coerce_nullable_boundary(ret_ty, v)
+expr/control.rs          if-expression     coerce_nullable_boundary(result_ty, v)
+mem/field.rs             lecture de champ  coerce_nullable_boundary(result_ty, loaded)
+stmt/var_decl.rs         let               coerce_nullable_boundary(ty, v)
+assignment/assign.rs     store             reconcile_store_shape(addr, v)
+```
+
+`coerce_nullable_boundary` regarde le type LLVM de `v` : identique à la struct
+cible, la valeur passe ; un pointeur, c'est le littéral `null` ; sinon on emballe
+`{ true, v }`. Le commentaire de la fonction dit lui-même où le critère est
+mince : un payload struct ne se distingue de son enveloppe que par égalité de
+types. `reconcile_store_shape` fait le même geste pour une adresse rangée dans
+un champ entier de frame async.
+
+C'est la décision la plus proche d'une vraie re-dérivation dans tout
+`hir_codegen` : codegen ne lit pas un fait, il le reconstruit depuis sa propre
+sortie. Cible : `lower_into_slot` (sema) est la seule porte de toute frontière
+typée, elle pose le `NullableWrap` ; les cinq appels deviennent une assertion.
+
+Le site `stmt/drop_enum.rs` (`emit_shared_dec`) relève de l'écart 4 : il lit la
+classe sur le type du champ parce qu'aucun nœud ne la porte.
+
+### Déjà au ledger, à lire avec cette fiche
+
+- `refactor.md` 15.8 : le saut du refcount sur un paramètre `Borrows`, décidé par
+  un `if let HirExprKind::Param` que le lint ne voit pas ; un `TypeParam`
+  résiduel émis en `i8` muet.
+- `§286` : la liste des types affichables écrite deux fois (recoupe l'écart 2).
+- `§288` : le `return` et `lower_into_slot` (recoupe l'écart 5).
+
 ## Ce que le HIR ne porte pas
 
 | Manque | Conséquence | Statut |
@@ -92,7 +128,7 @@ la sienne ; `refcount_atomicity` disparaît.
 
 ## Ordre conseillé
 
-1. `§551` (une divergence observable possible, petite).
+1. `§551` et `§559` (les deux où une divergence est observable).
 2. `§553` (suppression pure).
 3. `§554` (un champ sur une structure existante).
 4. `§552` (la plus grosse : une passe post-monomorphisation, trois lowerers à vider).

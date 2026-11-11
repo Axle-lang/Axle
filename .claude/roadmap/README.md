@@ -268,6 +268,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§556` | Des noms de surface et des symboles sont écrits ou re-parsés en dur dans le lowering | [`refactor.md`](refactor.md) |
 | `§557` | Le HIR abrège les noms de l'AST, et ses nœuds portent trente-trois drapeaux `bool` | [`refactor.md`](refactor.md) |
 | `§558` | `fuse_entries` réécrit les accès par une marche à bras `_ =>` et fabrique des `HirNodeId` nuls | [`refactor.md`](refactor.md) |
+| `§559` | Cinq frontières `T | null` sont emballées par codegen d'après la forme LLVM de la valeur | [`refactor.md`](refactor.md) |
+| `§560` | Le lowering réécrit des peleurs de type à côté de `axle_hir::ty::peel` | [`refactor.md`](refactor.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
 | `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |

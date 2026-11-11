@@ -1,7 +1,7 @@
 # Structure de `hir_builder` et de `hir_codegen` : dossiers, fichiers, doublons
 
 > Snapshot du 11 novembre 2026. Mesures prises sur l'arbre de ce jour ; elles
-> dérivent, les mécanismes non. Travail à prendre : ledger `§555`, `§556`, `§558`.
+> dérivent, les mécanismes non. Travail à prendre : ledger `§555`, `§556`, `§558`, `§560`.
 
 ## Les deux régions en chiffres
 
@@ -107,6 +107,14 @@ le même nom de dossier dans `hir_builder` et dans `hir_codegen`. Aujourd'hui :
 | `expr/dispatch/calls/method.rs` | `method == "concat"` | une constante de surface à côté de `array_concat` |
 | `stdlib_class/instantiate/method_clone.rs` | `rebrand_user_class_symbol` et `parse_stdlib_method_symbol` découpent des symboles par `strip_prefix` / `find("_Class_")` | le symbole se **construit** depuis ses parties (`stem`, classe, méthode) conservées sur la fonction, il ne se re-parse pas ; une classe dont le nom contient celui d'une autre fait mentir `find` |
 | `safe_nav.rs`, `free_fn.rs`, `fuse_entries` | `"safe$recv$…"`, `"…$mono…"`, `"…::Entry"` | fabriques nommées dans un module `synth_names`, comme `labels/` côté codegen |
+
+### Peleurs de type réécrits (`§560`)
+
+`axle_hir::ty::peel` porte la famille canonique. Trois copies locales vivent dans
+`hir_builder` : deux `peel_user_id` homonymes qui n'enlèvent pas les mêmes couches
+(`type_def/trait_default_metadata.rs`, `expr/ctrl/match_expr/pattern_variant.rs`)
+et `types/resolve_ctx.rs::peel_class_owner`. Elles deviennent des méthodes de
+`HirType`, nommées pour ce qu'elles pèlent.
 
 ## 5. Bras `_ =>` dans le lowering
 
