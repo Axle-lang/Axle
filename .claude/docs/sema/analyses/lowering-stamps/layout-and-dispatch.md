@@ -23,7 +23,7 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `rtti_layout` | `ClassFacts.rtti: RttiLayout` | `hir_analyses::layout::rtti_layout` | `read::class::keeps_rtti_header`, `ProgramCodegen::class_has_rtti_header` | whether the leading `__type_id` header exists |
 | `field_inline` | `HirProgram.inline_fields` | `hir_analyses::layout::field_inline` | `read::class` | which owned children live inside their parent |
 | `field_layout` | `HirProgram.field_slots` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index` | the physical slot of each field |
-| `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::is_thread_local_shared`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
+| `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::refcount_atomicity`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
 | `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `optimization::attrs::call_conv::is_fastcc_eligible` | which functions must keep the C calling convention |
 | `intrinsic_lowering` | `HirFunction.intrinsic` | `hir_analyses::dispatch::intrinsic_lowering` | the function-call lowerer (`ops::float_intrinsic`) | which libm bindings lower to an `@llvm` intrinsic |
