@@ -116,6 +116,16 @@ in the storage / call-arg / match-arm / return contexts:
   shape a `cause : Exception | null` field, a constructor parameter and a
   setter all need.
 
+**A literal takes the payload's type.** A constant has no width of its own to
+keep, so `7` written into an `i64 | null` slot is an `i64`, wherever the slot
+is: `lower_into_slot` threads the slot's **payload** into the value it lowers
+(a `let`, a store, a `return`), and a call argument that failed assignability
+adopts the parameter's payload (`literals::adopt_literal_type`) before it takes
+the same wraps as any other argument. A *value* of another width is refused as
+the binding rule above says; `nullable_slot_rejects_a_widened_scalar.axle`
+holds the refusal and `nullable_slot_takes_a_literal_at_its_payload_width.axle`
+the literal.
+
 `T | null → T` is the one direction still refused: it requires a check
 (`x != null` flow narrowing — see [`nullable-narrowing.md`](nullable-narrowing.md)).
 

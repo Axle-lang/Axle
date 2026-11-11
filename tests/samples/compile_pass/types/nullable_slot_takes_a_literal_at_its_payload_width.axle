@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A literal written into a `T | null` slot takes the payload's type, in every
+// position where a value meets the slot: binding, return, field store,
+// argument. A value of another width is still refused (the wrap does not
+// widen); a constant has no width of its own to keep.
+class Holder {
+    pub slot : i64 | null;
+    constructor() { self.slot = 9; }
+    pub fn put(mut self) : void { self.slot = 11; }
+}
+fn give() : i64 | null { return 7; }
+fn give_wide() : i64 | null { return 5000000000; }
+fn take(v : i64 | null) : i64 { return v ?? -1; }
+fn main() : i32 {
+    let bound : i64 | null = 3;
+    if ((bound ?? 0) != 3) { return 1; }
+    if ((give() ?? 0) != 7) { return 2; }
+    if ((give_wide() ?? 0) != 5000000000) { return 3; }
+    let h : Holder = new Holder();
+    if ((h.slot ?? 0) != 9) { return 4; }
+    h.put();
+    if ((h.slot ?? 0) != 11) { return 5; }
+    if (take(13) != 13) { return 6; }
+    let small : u8 | null = 200;
+    if (small == null) { return 7; }
+    return 0;
+}

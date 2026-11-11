@@ -184,14 +184,15 @@ pub(crate) fn coerce_call_args(
             // A bare literal takes the parameter's type (`xs.add(1)` on an
             // `ArrayList<u32>` passes a `u32`), but only once the flow has
             // failed: adopting first would retype literals that flow fine and
-            // change the HIR later passes are built against.
-            if literals::adopt_literal_type(arg, pty)
-                && ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument)
-            {
+            // change the HIR later passes are built against. An adopted literal
+            // is then an argument like any other and takes the wraps below: one
+            // adopted into a `T | null` parameter is still a bare `T`.
+            let adopted = literals::adopt_literal_type(arg, pty)
+                && ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument);
+            if !adopted {
+                ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
                 continue;
             }
-            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
-            continue;
         }
         if slot >= receiver.slots() {
             struct_value::read_through_address(ctx, arg, pty);

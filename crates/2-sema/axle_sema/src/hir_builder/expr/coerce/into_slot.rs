@@ -78,8 +78,11 @@ pub(crate) fn lower_into_slot(
     let Some(declared) = declared_ty else {
         return convert_expression(ctx, e);
     };
-    let declared_ty = Some(declared);
-    let mut lowered = lower_by_shape(ctx, e, declared_ty, kind);
+    // The shape a value adopts is its payload's: a literal written into an
+    // `i64 | null` slot is an `i64`, which the wrap below then lifts. Typed
+    // against the whole nullable it would keep its default width and be
+    // refused by a slot that accepts it.
+    let mut lowered = lower_by_shape(ctx, e, Some(declared.peel_nullable()), kind);
     struct_value::read_through_address(ctx, &mut lowered, declared);
     wrap_for_nullable_slot(ctx, &mut lowered, declared);
     lowered

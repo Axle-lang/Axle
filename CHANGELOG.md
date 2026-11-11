@@ -94,6 +94,15 @@ under **Breaking**.
 
 ### Fixed
 
+- **A literal written into a `T | null` slot takes the slot's payload type.**
+  `let n : i64 | null = 7;`, `return 7;` from a function returning `i64 | null` and
+  `self.count = 7;` on an `i64 | null` field were refused (`declared i64?, initializer is
+  i32`): the literal kept its default width where a plain `i64` slot would have retyped it.
+  They compile now. The same literal passed as an argument to an `i64 | null` parameter
+  was accepted but stopped the build with an internal LLVM verification error; it is
+  passed correctly. A *value* of another width is still refused: the nullable wrap does not
+  widen.
+
 - **A Windows machine without the Microsoft libraries is told so.** A build on a machine
   with neither Visual Studio nor a sysroot stopped on the linker's `could not open
   'kernel32.lib'`. It now names the missing libraries, every place searched, and the two
