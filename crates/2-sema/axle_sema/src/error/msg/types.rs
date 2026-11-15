@@ -143,6 +143,12 @@ impl SemanticError {
         argument_type_mismatch(expected: &str, found: &str) = E0001,
         "Argument type mismatch: expected {expected}, found {found}"
     );
+    def_error!(
+        fixed_array_into_buffer_slot(expected: &str, found: &str) = E0001,
+        "a `{found}` is laid out where it is declared and cannot fill a `{expected}`, \
+         which holds a buffer of its own",
+        hint = "Write `[...value]` to copy the elements into a new buffer."
+    );
     def_error!(invalid_cast(from: &str, to: &str) = E0001, "invalid cast: cannot cast {from} to {to}");
 
     def_error!(

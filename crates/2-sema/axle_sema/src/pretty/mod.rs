@@ -43,7 +43,9 @@ pub fn pretty_type_named(types: &[(TypeId, HirTypeDef)], ty: &HirType, names: &[
 /// The single type-rendering recursion, parameterised by how a
 /// [`HirType::TypeParam`] index is spelled (`render_param`). [`pretty_type`]
 /// spells it positionally; [`pretty_type_named`] resolves it to a declared
-/// name. Threading one closure through every compound arm keeps a nested
+/// name.
+///
+/// Threading one closure through every compound arm keeps a nested
 /// `TypeParam` (e.g. inside a `Vec` lane) rendered the same way at any depth,
 /// rather than reverting to positional at the first non-name-aware arm.
 fn pretty_with(
@@ -65,6 +67,7 @@ fn pretty_with(
         HirType::F64 => "f64".into(),
         HirType::Bool => "bool".into(),
         HirType::Char => "char".into(),
+
         // Surface spelling matches the lexer / prelude
         // (`string` lowercase). `String` is the boxed class form
         // reached via `use std::io::String;`, not the primitive.
@@ -72,6 +75,7 @@ fn pretty_with(
         HirType::Unit => "void".into(),
         HirType::Error => "<type error>".into(),
         HirType::User(id) => pretty_type_id(types, *id),
+
         // In the source form the user wrote: `Source<i32>`.
         HirType::TraitObject { trait_id, args } => {
             let parts: Vec<String> = args.iter().map(&rec).collect();
@@ -82,14 +86,17 @@ fn pretty_with(
         HirType::HeapWeak(inner) => format!("Weak<{}>", rec(inner)),
         HirType::Borrow(inner) => format!("&{}", rec(inner)),
         HirType::ArenaRef(inner, _) => format!("arena<{}>", rec(inner)),
+
         // `Nullable(Unit)` is only built by the `null` literal and
         // null-propagation fallback — render it back as the literal
         // the user wrote (`null`) rather than the opaque internal
         // spelling.
         HirType::Nullable(inner) if matches!(**inner, HirType::Unit) => "null".into(),
+
         // The one form the language writes. A reader has to be able to copy
         // the expected type out of a diagnostic into their source.
         HirType::Nullable(inner) => format!("{} | null", rec(inner)),
+
         // Render arrays in source form so the fixed-size and dynamic
         // shapes are distinguishable (`i32[3]` vs `i32[]`) — a diagnostic
         // comparing the two must not print an identical `Array<i32>` twice.
@@ -107,6 +114,7 @@ fn pretty_with(
                 ArraySize::Dynamic => format!("{elem}[]"),
             }
         }
+
         // Rendered without the labels, deliberately. They are not part of
         // the type, so printing them would let one diagnostic show
         // `(w: i32, h: i32)` against `(i32, i32)` for two types that are
@@ -119,6 +127,7 @@ fn pretty_with(
         HirType::Future(inner) => format!("Future<{}>", rec(inner)),
         HirType::Function(sig) => {
             let params: Vec<String> = sig.params.iter().map(&rec).collect();
+
             // The ABI is part of the type, not a decoration: a thin `C` pointer
             // and an Axle function value with identical parameters are different
             // things, and rendering both as `fn(…)` tells the reader nothing.
@@ -308,6 +317,168 @@ mod tests {
             lanes: 4,
         };
         assert_eq!(pretty_type_named(&[], &ty, &names), "Tx4");
+    }
+
+    #[test]
+    fn test_pretty_type_every_primitive_renders_to_a_distinct_nonempty_name() {
+        let primitives = [
+            HirType::I8,
+            HirType::I16,
+            HirType::I32,
+            HirType::I64,
+            HirType::U8,
+            HirType::U16,
+            HirType::U32,
+            HirType::U64,
+            HirType::F32,
+            HirType::F64,
+            HirType::Bool,
+            HirType::Char,
+            HirType::String,
+            HirType::Unit,
+        ];
+        let names: std::collections::HashSet<String> =
+            primitives.iter().map(|ty| pretty_type(&[], ty)).collect();
+        assert!(names.iter().all(|name| !name.is_empty()));
+        assert_eq!(names.len(), primitives.len());
+    }
+
+    #[test]
+    fn test_pretty_type_signed_and_unsigned_of_each_width_render_differently() {
+        let pairs = [
+            (HirType::I8, HirType::U8),
+            (HirType::I16, HirType::U16),
+            (HirType::I32, HirType::U32),
+            (HirType::I64, HirType::U64),
+        ];
+        for (signed, unsigned) in pairs {
+            assert_ne!(pretty_type(&[], &signed), pretty_type(&[], &unsigned));
+        }
+    }
+
+    #[test]
+    fn test_pretty_type_heap_wrappers_each_keep_their_own_spelling() {
+        let owned = HirType::HeapOwned(Box::new(HirType::I32));
+        let shared = HirType::HeapShared(Box::new(HirType::I32));
+        let weak = HirType::HeapWeak(Box::new(HirType::I32));
+        let borrow = HirType::Borrow(Box::new(HirType::I32));
+        assert_eq!(pretty_type(&[], &owned), "i32*");
+        assert_eq!(pretty_type(&[], &shared), "Shared<i32>");
+        assert_eq!(pretty_type(&[], &weak), "Weak<i32>");
+        assert_eq!(pretty_type(&[], &borrow), "&i32");
+    }
+
+    #[test]
+    fn test_pretty_type_raw_pointer_with_and_without_a_pointee_differ() {
+        let bare = HirType::Ptr(None);
+        let typed = HirType::Ptr(Some(Box::new(HirType::I32)));
+        assert_eq!(pretty_type(&[], &bare), "ptr");
+        assert_eq!(pretty_type(&[], &typed), "ptr<i32>");
+    }
+
+    #[test]
+    fn test_pretty_type_zero_length_static_array_renders_its_zero_bound() {
+        let ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(0),
+        };
+        assert_eq!(pretty_type(&[], &ty), "i32[0]");
+    }
+
+    #[test]
+    fn test_pretty_type_static_array_at_i32_max_renders_the_bound_not_a_placeholder() {
+        let ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(2147483647),
+        };
+        assert_eq!(pretty_type(&[], &ty), "i32[2147483647]");
+    }
+
+    #[test]
+    fn test_pretty_type_dynamic_and_static_arrays_of_one_element_differ() {
+        let dynamic = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let fixed = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(3),
+        };
+        assert_eq!(pretty_type(&[], &dynamic), "i32[]");
+        assert_eq!(pretty_type(&[], &fixed), "i32[3]");
+    }
+
+    #[test]
+    fn test_pretty_type_null_literal_type_and_void_differ() {
+        let null_type = HirType::Nullable(Box::new(HirType::Unit));
+        assert_eq!(pretty_type(&[], &null_type), "null");
+        assert_eq!(pretty_type(&[], &HirType::Unit), "void");
+    }
+
+    #[test]
+    fn test_pretty_type_range_future_and_tuple_each_render_their_wrapper() {
+        let range = HirType::Range(Box::new(HirType::I64));
+        let future = HirType::Future(Box::new(HirType::I64));
+        let tuple = HirType::Tuple(vec![HirType::I64].into());
+        assert_eq!(pretty_type(&[], &range), "Range<i64>");
+        assert_eq!(pretty_type(&[], &future), "Future<i64>");
+        assert_eq!(pretty_type(&[], &tuple), "(i64)");
+    }
+
+    #[test]
+    fn test_pretty_type_vector_lane_count_is_part_of_the_name() {
+        let four = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 4,
+        };
+        let eight = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 8,
+        };
+        assert_eq!(pretty_type(&[], &four), "f32x4");
+        assert_eq!(pretty_type(&[], &eight), "f32x8");
+    }
+
+    #[test]
+    fn test_pretty_type_unnamed_type_param_falls_back_to_its_index() {
+        assert_eq!(pretty_type(&[], &HirType::TypeParam(7)), "T7");
+    }
+
+    #[test]
+    fn test_pretty_type_function_parameter_and_return_are_not_interchangeable() {
+        let sig = |param: HirType, ret: HirType| {
+            HirType::Function(axle_hir::FunctionSig {
+                params: vec![param],
+                return_type: Box::new(ret),
+                is_async: false,
+                is_variadic: false,
+                abi: FnAbi::Axle,
+            })
+        };
+        let widening_return = sig(HirType::I32, HirType::I64);
+        let widening_param = sig(HirType::I64, HirType::I32);
+        assert_eq!(pretty_type(&[], &widening_return), "fn(i32) : i64");
+        assert_eq!(pretty_type(&[], &widening_param), "fn(i64) : i32");
+    }
+
+    #[test]
+    fn test_pretty_type_two_declared_types_render_their_own_names() {
+        let declared = |name: &str| HirTypeDef::Struct {
+            name: name.into(),
+            fields: vec![],
+            implements: vec![],
+            methods: vec![],
+            span: Span::dummy(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+        };
+        let types = vec![
+            (TypeId::new(0), declared("Point")),
+            (TypeId::new(1), declared("Vec2")),
+        ];
+        assert_eq!(pretty_type(&types, &HirType::User(TypeId::new(0))), "Point");
+        assert_eq!(pretty_type(&types, &HirType::User(TypeId::new(1))), "Vec2");
     }
 
     #[test]

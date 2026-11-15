@@ -80,10 +80,11 @@ pub enum ErrorCode {
     E0293,
     /// Index proven negative.
     E0294,
-    /// A `@target(…)` predicate that cannot be read: an axis the compiler has no name for, a value
-    /// that axis does not have, a positional argument, or a `feature` gate, which is refused until
-    /// a declaration can be checked against the manifest that declares the feature.
-    /// Raised by `hir_builder::passes::target_filter`.
+    /// A `@target(…)` predicate that cannot be read: an axis the compiler has
+    /// no name for, a value that axis does not have, a positional argument, or
+    /// a `feature` gate, which is refused until a declaration can be checked
+    /// against the manifest that declares the feature. Raised by
+    /// `hir_builder::passes::target_filter`.
     E0757,
     /// A class declares a `static fn` and an instance method under one name, both taking the same
     /// number of arguments the caller writes.
@@ -92,9 +93,9 @@ pub enum ErrorCode {
     /// `Template::method(…)` on a class that declares type parameters and was given none.
     /// Raised by `hir_builder::expr::dispatch::calls::static_call`.
     E0759,
-    /// A `struct` field's `= <expr>` default reads something the expression alone does not settle —
-    /// a name, a call, an aggregate the site would have to build.
-    /// Raised by `hir_builder::type_def::field_default`.
+    /// A `struct` field's `= <expr>` default reads something the expression
+    /// alone does not settle — a name, a call, an aggregate the site would have
+    /// to build. Raised by `hir_builder::type_def::field_default`.
     E0760,
     /// `a == b` where an operand is an **aggregate** — a `struct`, a tuple, a fixed-size array, a
     /// SIMD vector — or a `T | null` over one compared against anything but the bare `null`
@@ -105,10 +106,10 @@ pub enum ErrorCode {
     /// negative, or a count whose `header + count * sizeof(elem)` total leaves `u64`.
     /// Raised by `hir_checks::allocation_count`.
     E0762,
-    /// A word-access intrinsic (`getU32BE`, `setU16LE`, …) whose buffer is not a byte-array place:
-    /// an element other than `u8` / `i8`, a type with no length, or an expression that is not a
-    /// variable or field.
-    /// Raised by `hir_builder::expr::dispatch::calls::word_access`.
+    /// A word-access intrinsic (`getU32BE`, `setU16LE`, …) whose buffer is not
+    /// a byte-array place: an element other than `u8` / `i8`, a type with no
+    /// length, or an expression that is not a variable or field. Raised by
+    /// `hir_builder::expr::dispatch::calls::word_access`.
     E0763,
     /// A native binding to a symbol the runtime catalogue declares, whose arity, a parameter or its
     /// return contradicts the catalogue's row.
@@ -127,10 +128,10 @@ pub enum ErrorCode {
     /// call of its own.
     /// Raised by `hir_checks::async_check`.
     E0767,
-    /// A task borrows a local its launching function keeps — the launch could not take the value
-    /// over — and the task's handle leaves that function: returned, stored outside its locals, put
-    /// in a struct, or handed to a callee that keeps it.
-    /// Raised by `hir_checks::async_check`.
+    /// A task borrows a local its launching function keeps — the launch could
+    /// not take the value over — and the task's handle leaves that function:
+    /// returned, stored outside its locals, put in a struct, or handed to a
+    /// callee that keeps it. Raised by `hir_checks::async_check`.
     E0769,
     /// A `synchronized` block's operand is not a reference to an object.
     E0770,
@@ -149,8 +150,8 @@ pub enum ErrorCode {
     E0506,
     /// `spawn fn(&local, …)` — argument captures the address of a caller-local.
     E0509,
-    /// Double-await on the same handle — a `Future<T>` handle is a one-shot consumable, drained on
-    /// the first await.
+    /// Double-await on the same handle — a `Future<T>` handle is a one-shot
+    /// consumable, drained on the first await.
     E0510,
     /// A local of a `Closeable`-implementing class went out of scope without a visible `close()`
     /// call.
@@ -166,8 +167,8 @@ pub enum ErrorCode {
     /// `for … of <expr>` iterable is none of a `Range<T>`, an array, or a class that declares an
     /// iteration protocol (`hasNext` / `next`, or `nextSlot` / `elementAt`).
     E0517,
-    /// `for … of` over a `Range<T>` whose element type `T` is not an integer (e.g. a floating-point
-    /// range `0.0..2.0`).
+    /// `for … of` over a `Range<T>` whose element type `T` is not an integer
+    /// (e.g. a floating-point range `0.0..2.0`).
     E0518,
     // ── Generics / traits / monomorphization (E0601) ─────────────────────────
     /// A trait bound `<T: Trait>` is not satisfied by the concrete type supplied at the call site
@@ -205,8 +206,8 @@ pub enum ErrorCode {
     /// Nested type declaration (`class` / `struct` / `trait` inside a function body) not
     /// implemented — only nested `fn` is lifted to a top-level item.
     E0705,
-    /// Raw-pointer operation outside an `unsafe { … }` block — dereference of a `ptr<T>`, or a `i64
-    /// ↔ ptr<T>` cast.
+    /// Raw-pointer operation outside an `unsafe { … }` block — dereference of a
+    /// `ptr<T>`, or a `i64 ↔ ptr<T>` cast.
     E0707,
     /// `getUnchecked` / `setUnchecked` (a bounds-guard-skipping array access) used outside an
     /// `unsafe { … }` block.
@@ -228,7 +229,8 @@ pub enum ErrorCode {
     /// `spawn` requires a direct function / method call or `new ClassName(...)`.
     E0713,
     // ── SIMD vector method dispatch (E0714 .. E0718) ─────────────────────────
-    /// `f32x8.frobnicate()` — method name not in the SIMD builtin table for the given vector type.
+    /// `f32x8.frobnicate()` — method name not in the SIMD builtin table for the
+    /// given vector type.
     E0714,
     /// `f32x8.fma(a, b)` — wrong number of arguments for a SIMD vector builtin.
     E0715,
@@ -247,27 +249,28 @@ pub enum ErrorCode {
     /// a constant expression.
     E0720,
     // ── async state-machine structural gates (E0721 .. E0726) ────────────────
-    /// `await` inside a loop in an `async fn` body — the flat loop+dispatch machine cannot re-enter
-    /// a structured loop.
+    /// `await` inside a loop in an `async fn` body — the flat loop+dispatch
+    /// machine cannot re-enter a structured loop.
     E0721,
-    /// `await` inside `defer` / `try` / `synchronized` in an `async fn` body — the protected scope
-    /// would fire at every suspension.
+    /// `await` inside `defer` / `try` / `synchronized` in an `async fn` body —
+    /// the protected scope would fire at every suspension.
     E0722,
     /// `async fn main` — the entry point cannot be a coroutine.
     E0723,
     /// Reserved and never emitted: `spawn` of an `async fn` is supported (the thunk drives the
     /// coroutine on the task's stack).
     E0724,
-    /// Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is
-    /// an exit.
+    /// Arena allocation in an `async fn` body — the arena resets at every exit
+    /// and a suspension is an exit.
     E0725,
     /// `async fn` without a suspension point — a one-state machine is a plain function paying
     /// coroutine overhead for nothing.
     E0726,
     E0727, // retired: `movemask` over more than 32 lanes
-    /// `await` on a non-`Future` operand — `await` peels `Future<T>` only, so awaiting an already-
-    /// resolved value (e.g. the result of `fut.timeout(ms)`) or any non-awaitable would emit a
-    /// coroutine resume over a value with no future handle.
+    /// `await` on a non-`Future` operand — `await` peels `Future<T>` only, so
+    /// awaiting an already- resolved value (e.g. the result of
+    /// `fut.timeout(ms)`) or any non-awaitable would emit a coroutine resume
+    /// over a value with no future handle.
     E0728,
     /// `spawn` / `await` of a value whose result type cannot ride the uniform `i64` handle ABI —
     /// the spawn thunk widens the target's return to `i64` and `await` narrows it back, so a SIMD
@@ -281,8 +284,8 @@ pub enum ErrorCode {
     /// A lambda captures an owning / non-scalar value by value (Stage 1 captures only by-value
     /// scalars).
     E0731,
-    /// An assignment writes to a captured variable — captures are by value, so the write would not
-    /// be visible outside the lambda.
+    /// An assignment writes to a captured variable — captures are by value, so
+    /// the write would not be visible outside the lambda.
     E0733,
     /// A capturing closure flows into `spawn` or is held live across `await` — its environment
     /// could outlive the creating frame.
@@ -346,10 +349,11 @@ pub enum ErrorCode {
     E0772,
     /// A `T[N](expr)` initialiser into an inline `T[N]` place, where `expr` is not a constant.
     E0773,
-    /// `new C(…)` (or `super(…)`) against a class that declares several constructors, where more
-    /// than one accepts the arguments — resolved by arity then by argument types, an argument the
-    /// compiler would widen reaches every candidate that accepts the wider type.
-    /// Raised by `hir_builder::expr::mem::ctor_check`.
+    /// `new C(…)` (or `super(…)`) against a class that declares several
+    /// constructors, where more than one accepts the arguments — resolved by
+    /// arity then by argument types, an argument the compiler would widen
+    /// reaches every candidate that accepts the wider type. Raised by
+    /// `hir_builder::expr::mem::ctor_check`.
     E0774,
     /// `print` / `println` (or an `eprint` twin) of a value whose type has no rendering: a value-
     /// type `struct` / `enum`, a fixed-size array, a tuple, a function.
@@ -403,6 +407,16 @@ pub enum ErrorCode {
     /// constructor, an `async fn`, an `extern "C"` function, a lambda, or the target of a `spawn`.
     /// The body would write a copy. Raised by `hir_checks::ownership::mut_struct`.
     E0793,
+    /// A struct that holds an array, an object or a `Shared<T>`, read whole into a second
+    /// place with neither `copy` nor `own` written: the line would share the resource.
+    E0794,
+    /// A `copy` or an `own` where the gesture has no meaning: an operand that is not a
+    /// struct, an `own` of a field or an element, or a gesture written for a parameter that
+    /// only reads the value.
+    E0795,
+    /// A `copy` of a struct holding a field nothing duplicates: an object whose class
+    /// declares no `clone()`, a function value, a `Weak<T>`.
+    E0796,
 }
 
 #[cfg(test)]

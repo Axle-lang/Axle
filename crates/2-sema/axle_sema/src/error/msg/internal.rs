@@ -145,6 +145,14 @@ impl SemanticError {
     );
 
     def_error!(
+        reached_body_already_dropped(function: &str) = E0001,
+        "internal: `{function}` is reached by the program, but its body was \
+         dropped before the checks as one nothing reaches; a step after that \
+         pruning minted a call the pruning could not see. This is a compiler \
+         bug — please report it"
+    );
+
+    def_error!(
         instantiation_shape_invalid(name: &str) = E0001,
         "internal: instantiating generic template `{name}` produced a type \
          shape that is neither `User` / `HeapOwned` / `HeapShared` nor a \

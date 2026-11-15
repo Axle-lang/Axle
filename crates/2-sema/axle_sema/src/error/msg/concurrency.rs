@@ -10,8 +10,10 @@
 //!   something that is not a call, and a method a `Future<T>` does not have.
 //! - **E0006** — arity: `timeout(ms)` takes one argument, `isAlive()` takes
 //!   none, and `Thread::run` needs an entry function.
-//! - **E0509** — `spawn f(&local)` would leak a stack-frame pointer onto a
-//!   task stack the caller's frame does not bound.
+//! - **E0509** — a launch argument the task cannot keep alive: `spawn f(&local)`
+//!   would leak a stack-frame pointer onto a task stack the caller's frame does
+//!   not bound, and a borrowed object handed to a thread or task is read after
+//!   the call that lent it has ended.
 //! - **E0510** — a `Future<T>` handle is one-shot: a second `await` reads
 //!   through an entry the runtime already released.
 //! - **E0719** — the wrong consuming verb, both ways: `.join()` on a
@@ -32,6 +34,15 @@ impl SemanticError {
         hint = "Pass the value by ownership (clone or move onto the heap) \
                 instead of `&{name}`; a reference to a caller-local can't \
                 outlive the frame that owns it."
+    );
+
+    def_error!(
+        launch_argument_borrowed(name: &str) = E0509,
+        "`{name}` is only borrowed here, and a thread or task launched with it \
+         keeps reading it after the call that lent it has ended",
+        hint = "Hold '{name}' as a `Shared<T>` so the task keeps a count of its \
+                own, or take it as `own` and hand it over: the task then becomes \
+                its only owner and releases it when it ends."
     );
 
     def_error!(

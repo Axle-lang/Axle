@@ -1,11 +1,11 @@
 //! `SemanticError` — the diagnostic value passed up through
 //! `Result<_, Vec<SemanticError>>`.
 //!
-//! The `def_error!` macro declared here is the canonical way to add
-//! a new factory: it generates the constructor body and keeps the
-//! message format string colocated with the function signature.
-//! Bespoke factories (multi-line text, runtime-computed type names,
-//! etc.) stay hand-written in their themed `msg/*.rs` module.
+//! The [`def_error!`] macro declared here is the canonical way to add a new
+//! factory: it generates the constructor body and keeps the message format
+//! string colocated with the function signature. Bespoke factories (multi-line
+//! text, runtime-computed type names, etc.) stay hand-written in their themed
+//! `msg/*.rs` module.
 
 use std::fmt;
 
@@ -134,7 +134,7 @@ impl std::error::Error for SemanticError {}
 ///
 /// Two shapes:
 ///
-/// ```ignore
+/// ```text
 /// def_error!(name(arg: ty, …) = E0001, "format {arg}");
 /// def_error!(name(arg: ty, …) = E0001, "msg", hint = "hint");
 /// ```
@@ -236,6 +236,68 @@ mod tests {
         let e = SemanticError::break_outside_loop(Span::dummy()).with_label(Span::dummy(), "here");
         assert_eq!(e.labels.len(), 1);
         assert_eq!(e.labels[0].1, "here");
+    }
+
+    // The factory takes `(written, callee)` and the message names the callee first,
+    // so the reader sees which function was called before the label that is wrong.
+    #[test]
+    fn test_argument_name_unknown_message_names_the_callee_before_the_label() {
+        let e = SemanticError::argument_name_unknown("celles", "checker", Span::dummy());
+        assert_eq!(e.code, ErrorCode::E0745);
+        assert_eq!(e.message, "`checker` has no parameter named `celles`");
+    }
+
+    #[test]
+    fn test_argument_name_mismatch_message_states_both_names_at_one_position() {
+        let e = SemanticError::argument_name_mismatch(2, "b", "a", Span::dummy());
+        assert_eq!(e.code, ErrorCode::E0745);
+        assert_eq!(e.message, "argument 2 is named `b`, but parameter 2 is `a`");
+    }
+
+    #[test]
+    fn test_shift_count_too_wide_message_states_count_type_and_range_in_order() {
+        let e = SemanticError::shift_count_too_wide(32, 32, "i32", Span::dummy());
+        assert_eq!(e.code, ErrorCode::E0001);
+        assert_eq!(
+            e.message,
+            "Shift count 32 is out of range for type i32 (must be 0..32)"
+        );
+    }
+
+    #[test]
+    fn test_layout_not_promised_message_names_the_operation_then_the_type() {
+        let e = SemanticError::layout_not_promised("sizeof", "Point", Span::dummy());
+        assert_eq!(e.code, ErrorCode::E0752);
+        assert_eq!(
+            e.message,
+            "`sizeof` needs a promised layout, and `Point` does not have one"
+        );
+    }
+
+    #[test]
+    fn test_duplicate_declaration_factory_is_e0003_with_the_name() {
+        let e = SemanticError::duplicate_declaration("x", Span::dummy());
+        assert_eq!(e.code, ErrorCode::E0003);
+        assert_eq!(e.message, "Duplicate declaration: x");
+    }
+
+    #[test]
+    fn test_every_sampled_factory_has_a_nonempty_message_and_a_round_tripping_code() {
+        let errors = [
+            SemanticError::argument_name_unknown("a", "f", Span::dummy()),
+            SemanticError::argument_name_mismatch(1, "a", "b", Span::dummy()),
+            SemanticError::shift_count_too_wide(9, 8, "u8", Span::dummy()),
+            SemanticError::layout_not_promised("offsetof", "Point", Span::dummy()),
+            SemanticError::duplicate_declaration("x", Span::dummy()),
+        ];
+        for e in errors {
+            assert!(!e.message.is_empty(), "{e:?}");
+            assert_eq!(
+                ErrorCode::from_stable_id(e.code.stable_id()),
+                Some(e.code),
+                "{e:?}"
+            );
+        }
     }
 
     #[test]
