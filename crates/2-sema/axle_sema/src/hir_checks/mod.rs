@@ -9,10 +9,12 @@
 //! (control-flow validity and reachability), `ownership/` (a value escaped,
 //! moved or closed through the wrong door), `traits/` (conformance and
 //! dispatch) and `types/` (a value whose lowering the type model cannot
-//! carry). A check with no sibling family — [`allocation_count`],
-//! [`main_present`], [`unsupported_features`] — sits at this root, as do the
-//! shared mechanisms `harness` (the per-function driver) and `zero_init_owner`
-//! (the zero-init-owner predicate): mechanisms, not checks.
+//! carry).
+//!
+//! A check with no sibling family — [`allocation_count`], [`main_present`],
+//! [`unsupported_features`] — sits at this root, as do the shared mechanisms
+//! [`harness`] (the per-function driver) and [`zero_init_owner`] (the
+//! zero-init-owner predicate): mechanisms, not checks.
 //!
 //! The `pub use` re-exports below keep every `hir_checks::<name>` path
 //! resolving: `hir_builder::pipeline` names each check through this module, and
@@ -56,6 +58,9 @@ pub(crate) mod test_support {
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirLocal, HirStmt};
 
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
+
     /// Free `HirFunction` named `f` whose body is `stmts` and whose
     /// `locals` table is `locals` — the shape the flow / double-await
     /// checks need (a function carrying declared locals).
@@ -68,5 +73,23 @@ pub(crate) mod test_support {
             span: sp,
             ..Default::default()
         }
+    }
+
+    /// The codes the front end refuses `source` with, one per diagnostic, in the
+    /// order the pipeline reports them. Empty for an accepted source and for one
+    /// that does not lex or parse, so an assertion of an exact refusal fails on a
+    /// fixture that never reached the checks.
+    pub(crate) fn refusals(source: &str) -> Vec<ErrorCode> {
+        match analyze_code(source) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.iter().map(|error| error.code).collect(),
+        }
+    }
+
+    /// Whether the front end accepts `source`. A source that does not parse is
+    /// not accepted, so an acceptance twin cannot pass on a fixture that never
+    /// reached the checks.
+    pub(crate) fn accepts(source: &str) -> bool {
+        analyze_code(source).is_ok()
     }
 }

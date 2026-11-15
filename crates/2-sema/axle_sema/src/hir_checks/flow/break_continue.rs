@@ -40,6 +40,7 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 self.errors
                     .push(SemanticError::continue_outside_loop(stmt.span));
             }
+
             // Bump depth inside loop bodies so nested break/continue
             // resolve against the innermost loop.
             HirStmtKind::While(w) => {
@@ -83,6 +84,7 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 self.loop_depth -= 1;
                 return;
             }
+
             // Not a loop, so no depth change — descent runs via `walk_hir_stmt`
             // below. `Break`/`Continue` reach here only at `loop_depth > 0` (the
             // guarded arms caught depth 0), i.e. legally nested. Enumerated (not
@@ -133,6 +135,7 @@ mod tests {
 
     use super::*;
     use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
 
     fn sp() -> Span {
         Span::dummy()
@@ -347,6 +350,143 @@ mod tests {
             errs.is_empty(),
             "nested break resolves to innermost loop, got {:?}",
             errs
+        );
+    }
+
+    fn source_refusals(source: &str) -> Vec<SemanticError> {
+        analyze_code_recovering(source).1
+    }
+
+    fn count_of(errors: &[SemanticError], code: ErrorCode) -> usize {
+        errors.iter().filter(|e| e.code == code).count()
+    }
+
+    /// A `for` that has ended no longer encloses the statement after it, so a
+    /// `continue` there is stray.
+    #[test]
+    fn test_break_continue_after_a_finished_for_loop_reports_e0013() {
+        let source = r#"fn f(n : i32) : void {
+    for (i of 0..n) { }
+    continue;
+}
+fn main() : i32 { return 0; }
+"#;
+        let errors = source_refusals(source);
+        assert_eq!(count_of(&errors, ErrorCode::E0013), 1, "{errors:?}");
+    }
+
+    /// A `break` in the inner loop is bound to it, and the `continue` after it
+    /// is bound to the outer `while` — the inner loop's exit restores depth.
+    #[test]
+    fn test_break_continue_inner_loop_break_then_outer_continue_is_clean() {
+        let source = r#"fn f() : void {
+    while (true) {
+        for (i of 0..2) { break; }
+        continue;
+    }
+}
+fn main() : i32 { return 0; }
+"#;
+        let errors = source_refusals(source);
+        assert_eq!(count_of(&errors, ErrorCode::E0008), 0, "{errors:?}");
+        assert_eq!(count_of(&errors, ErrorCode::E0013), 0, "{errors:?}");
+    }
+
+    /// A `break` under an `if` inside a `for-of` body is bound to that loop.
+    #[test]
+    fn test_break_continue_break_under_if_in_for_of_body_is_clean() {
+        let source = r#"fn f(n : i32) : void {
+    for (i of 0..n) {
+        if (i > 1) { break; }
+    }
+}
+fn main() : i32 { return 0; }
+"#;
+        let errors = source_refusals(source);
+        assert_eq!(count_of(&errors, ErrorCode::E0008), 0, "{errors:?}");
+    }
+}
+
+/// Source-level loop-exit refusals, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    /// The `if` does not open a loop, so the `break` inside it has no target.
+    const BREAK_IN_AN_IF_WITH_NO_LOOP: &str = r#"
+fn main() : void {
+    let x : i32 = 1;
+    if (x == 1) {
+        break;
+    }
+}
+"#;
+
+    const CONTINUE_WITH_NO_LOOP: &str = r#"
+fn main() : void {
+    continue;
+}
+"#;
+
+    const BREAK_UNDER_AN_IF_IN_A_WHILE: &str = r#"
+fn count_to_two() : i32 {
+    let mut i : i32 = 0;
+    while (i < 10) {
+        i = i + 1;
+        if (i == 2) {
+            break;
+        }
+    }
+    return i;
+}
+fn main() : i32 { return count_to_two(); }
+"#;
+
+    const CONTINUE_UNDER_AN_IF_IN_A_WHILE: &str = r#"
+fn count_odd() : i32 {
+    let mut i : i32 = 0;
+    let mut n : i32 = 0;
+    while (i < 4) {
+        i = i + 1;
+        if (i == 2) {
+            continue;
+        }
+        n = n + 1;
+    }
+    return n;
+}
+fn main() : i32 { return count_odd(); }
+"#;
+
+    #[test]
+    fn test_break_continue_break_in_an_if_with_no_loop_is_e0008() {
+        assert_eq!(
+            refusals(BREAK_IN_AN_IF_WITH_NO_LOOP),
+            vec![ErrorCode::E0008]
+        );
+    }
+
+    #[test]
+    fn test_break_continue_continue_with_no_loop_is_e0013() {
+        assert_eq!(refusals(CONTINUE_WITH_NO_LOOP), vec![ErrorCode::E0013]);
+    }
+
+    #[test]
+    fn test_break_continue_break_under_an_if_in_a_while_is_accepted() {
+        assert!(
+            accepts(BREAK_UNDER_AN_IF_IN_A_WHILE),
+            "{:?}",
+            refusals(BREAK_UNDER_AN_IF_IN_A_WHILE)
+        );
+    }
+
+    #[test]
+    fn test_break_continue_continue_under_an_if_in_a_while_is_accepted() {
+        assert!(
+            accepts(CONTINUE_UNDER_AN_IF_IN_A_WHILE),
+            "{:?}",
+            refusals(CONTINUE_UNDER_AN_IF_IN_A_WHILE)
         );
     }
 }

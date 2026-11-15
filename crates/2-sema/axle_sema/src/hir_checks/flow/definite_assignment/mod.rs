@@ -1,17 +1,19 @@
 //! **E0010** read of a possibly-uninitialized local.
 //!
-//! A local declared without an initialiser (`let x : T;`) and *read* before it is
-//! assigned on every path reaching the read parses and lowers cleanly, then
+//! A local declared without an initialiser (`let x : T;`) and *read* on a path
+//! that reaches the read without an assignment parses and lowers cleanly, then
 //! trips a codegen `internal_err` on its `Direct` slot. This pass turns that ICE
 //! into a `compile_fail` and the codegen message into an unreachable invariant.
 //!
-//! ## Conservatism contract
+//! ## Soundness contract
 //!
-//! Fires only on a read uninitialised on **every** path. The forward dataflow
+//! Refuses a read that **some** path reaches unassigned: the forward dataflow
 //! carries the locals "definitely assigned so far" and keeps the **intersection**
-//! at a join; an arm leaving the join (`return`, `throw`, a terminal
-//! `break` / `continue`) does not constrain it. A loop body that may run zero
-//! times contributes no post-loop assignment; a `do-while` body runs once.
+//! at a join, so one unassigned path is enough. An arm leaving the join
+//! (`return`, `throw`, a terminal `break` / `continue`) does not constrain it.
+//! A loop body that may run zero times contributes no post-loop assignment; a
+//! `do-while` body runs once unless it can break or continue first. Both
+//! approximations refuse some valid programs, and never accept an unassigned read.
 //!
 //! Only locals declared without an initialiser **and** of an SSA-fitting scalar
 //! or pointer type are tracked: exactly the bindings `slot_class` can downgrade
@@ -127,12 +129,14 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                     self.visit_expr(init);
                     self.mark_assigned(v.local);
                 }
+
                 // No initialiser: the local stays unassigned; the
                 // pre-pass already placed it in `tracked`.
             }
             HirStmtKind::If(i) => {
                 self.visit_expr(&i.condition);
                 let then_state = self.run_branch(|s| s.visit_scope(&i.then_block));
+
                 // A diverging arm never reaches the merge and must not constrain it.
                 let then_div = i.then_block.leaves_join();
 
@@ -140,6 +144,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 let (else_state, else_div) = match (i.else_block(), i.else_if()) {
                     (Some(b), _) => (self.run_branch(|s| s.visit_scope(b)), b.leaves_join()),
                     (None, Some(ei)) => (self.run_branch(|s| s.visit_stmt(ei)), ei.leaves_join()),
+
                     // No else: the fall-through arm assigns nothing and never diverges.
                     (None, None) => (self.assigned.clone(), false),
                 };
@@ -155,6 +160,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             }
             HirStmtKind::While(w) => {
                 self.visit_expr(&w.condition);
+
                 // Body may run zero times: its assignments do not
                 // survive to the post-loop state.
                 let _ = self.run_branch(|s| s.visit_scope(&w.body));
@@ -177,6 +183,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 if let Some(cond) = &fl.condition {
                     self.visit_expr(cond);
                 }
+
                 // Body and update run only when entered; the update sees the body's assignments.
                 let _ = self.run_branch(|s| {
                     s.visit_scope(&fl.body);
@@ -189,6 +196,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 self.visit_expr(&fo.iterable);
                 let _ = self.run_branch(|s| s.visit_scope(&fo.body));
             }
+
             // `defer` runs at scope exit: checked against `assigned_anywhere`, so a
             // local assigned later is fine, one never assigned still fires, and the
             // body's assignments do not leak into the main flow.
@@ -198,6 +206,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 self.visit_stmt(inner);
                 self.assigned = saved;
             }
+
             // A branch join: a throw may precede any try assignment, so each catch
             // starts from the pre-try state; `finally` runs on every exit and
             // threads over the post-join state.
@@ -207,6 +216,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 if !tc.try_block.leaves_join() {
                     survivors.push(try_state);
                 }
+
                 // `run_branch` restored the pre-try state.
                 for clause in &tc.catches {
                     let catch_state = self.run_branch(|s| s.visit_scope(&clause.body));
@@ -219,6 +229,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                     self.visit_scope(finally_block);
                 }
             }
+
             // Enumerated, not `_`: a new branch-joining statement must not be walked
             // straight-line and read a partial assignment as definite.
             HirStmtKind::Expression(_)
@@ -257,6 +268,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 self.visit_expr(&a.value);
                 self.visit_assign_target(&a.target);
             }
+
             // Treated as a definition: the ICE this rule guards is the pure-read path only.
             HirExprKind::Compound(c) => {
                 self.visit_expr(&c.value);
@@ -281,10 +293,12 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                     });
                     survivors.push(arm_state);
                 }
+
                 // A `match` may fall through every arm: the pre-match state survives.
                 survivors.push(self.assigned.clone());
                 self.join(survivors);
             }
+
             // Short-circuit: the RHS assignment is conditional, joined with the LHS-only state.
             HirExprKind::LogicBinary(b) => {
                 self.visit_expr(&b.lhs);
@@ -292,6 +306,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 let lhs_only = self.assigned.clone();
                 self.join(vec![lhs_only, rhs_state]);
             }
+
             // The RHS runs only when the LHS is null: conditional like `&&`.
             HirExprKind::NullCoalesce(nc) => {
                 self.visit_expr(&nc.lhs);
@@ -299,6 +314,7 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 let lhs_only = self.assigned.clone();
                 self.join(vec![lhs_only, rhs_state]);
             }
+
             // Enumerated, not `_`: a new branch-joining expression must not
             // over-approximate the assigned set and mask an E0010.
             HirExprKind::IntLiteral(_)
@@ -799,5 +815,140 @@ fn f(c : bool) : i32 {\n\
 ";
         let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+}
+
+/// Source-level init-before-use, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    /// Only the `then` branch assigns, so the fall-through reaches the read with
+    /// `x` still unset.
+    const ASSIGNED_IN_ONE_BRANCH: &str = r#"
+fn pick(flag : bool) : i32 {
+    let mut x : i32;
+    if (flag) {
+        x = 7;
+    }
+    return x;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+
+    const ASSIGNED_IN_BOTH_BRANCHES: &str = r#"
+fn pick(flag : bool) : i32 {
+    let mut x : i32;
+    if (flag) {
+        x = 7;
+    } else {
+        x = 9;
+    }
+    return x;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+
+    const READ_WITH_NO_ASSIGNMENT: &str = r#"
+fn read_first() : i32 {
+    let mut x : i32;
+    return x;
+}
+fn main() : i32 {
+    return read_first();
+}
+"#;
+
+    const ASSIGNED_BEFORE_THE_READ: &str = r#"
+fn assign_then_read() : i32 {
+    let mut x : i32;
+    x = 4;
+    return x;
+}
+fn main() : i32 {
+    return assign_then_read();
+}
+"#;
+
+    /// The assignment is in the `try` only; a throw before it enters the handler
+    /// with `x` unset.
+    const ASSIGNED_ONLY_IN_THE_TRY: &str = r#"
+exception Boom {}
+
+fn attempt() : i32 {
+    let mut x : i32;
+    try {
+        x = 1;
+    } catch e : Boom {
+    }
+    return x;
+}
+fn main() : i32 {
+    return attempt();
+}
+"#;
+
+    /// The `else` leaves the function, so only the `then` path reaches the read
+    /// and it has assigned `x`.
+    const ASSIGNED_OR_RETURNED: &str = r#"
+fn pick(c : bool) : i32 {
+    let mut x : i32;
+    if (c) {
+        x = 1;
+    } else {
+        return 0;
+    }
+    return x;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+
+    #[test]
+    fn test_definite_assignment_assigned_in_one_branch_then_read_is_e0010() {
+        assert_eq!(refusals(ASSIGNED_IN_ONE_BRANCH), vec![ErrorCode::E0010]);
+    }
+
+    #[test]
+    fn test_definite_assignment_assigned_in_both_branches_then_read_is_accepted() {
+        assert!(
+            accepts(ASSIGNED_IN_BOTH_BRANCHES),
+            "{:?}",
+            refusals(ASSIGNED_IN_BOTH_BRANCHES)
+        );
+    }
+
+    #[test]
+    fn test_definite_assignment_read_with_no_assignment_is_e0010() {
+        assert_eq!(refusals(READ_WITH_NO_ASSIGNMENT), vec![ErrorCode::E0010]);
+    }
+
+    #[test]
+    fn test_definite_assignment_assigned_before_the_read_is_accepted() {
+        assert!(
+            accepts(ASSIGNED_BEFORE_THE_READ),
+            "{:?}",
+            refusals(ASSIGNED_BEFORE_THE_READ)
+        );
+    }
+
+    #[test]
+    fn test_definite_assignment_assigned_only_in_try_then_read_is_e0010() {
+        assert_eq!(refusals(ASSIGNED_ONLY_IN_THE_TRY), vec![ErrorCode::E0010]);
+    }
+
+    #[test]
+    fn test_definite_assignment_other_branch_returns_then_read_is_accepted() {
+        assert!(
+            accepts(ASSIGNED_OR_RETURNED),
+            "{:?}",
+            refusals(ASSIGNED_OR_RETURNED)
+        );
     }
 }

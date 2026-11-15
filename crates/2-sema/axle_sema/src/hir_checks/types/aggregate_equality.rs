@@ -2,12 +2,14 @@
 //!
 //! # Pipeline role
 //!
-//! A read-only check over the lowered HIR. Equality lowers to a comparison of two
-//! *words*: a numeric compare, a pointer identity on a class / exception / trait
-//! object, `__stringEquals` on a `string`, an enum's tag. An **aggregate** (a
-//! `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, a function value) is none of those, and
-//! what "equal" means for a field the author never put in the identity is a
-//! decision, not a derivation.
+//! A read-only check over the lowered HIR.
+//!
+//! Equality lowers to a comparison of two *words*: a numeric compare, a pointer
+//! identity on a class / exception / trait object, `__stringEquals` on a
+//! `string`, an enum's tag. An **aggregate** (a `struct`, a tuple, a fixed-size
+//! `T[N]`, a SIMD vector, a function value) is none of those, and what "equal"
+//! means for a field the author never put in the identity is a decision, not a
+//! derivation.
 //!
 //! `binary::cmp` accepts the pair (the types are compatible) but cannot ask
 //! whether a *lowering* exists: a `User(id)` declared later in the file is still
@@ -16,14 +18,18 @@
 //! here, once the type table is complete, as for `extern_layout` and
 //! `type_circuit`.
 //!
-//! Entry: the type table is final and every `CmpBinary` carries resolved operand
-//! types. Exit: unchanged program; one E0761 per refused comparison. An
+//! Entry: the type table is final and every `CmpBinary` carries resolved
+//! operand types.
+//!
+//! Exit: unchanged program; one E0761 per refused comparison. An
 //! aggregate reaching codegen's scalar core is then an internal breach.
 //!
 //! Still accepted: `x == null` over a `T | null` aggregate, a present-flag test
 //! `cmp::nullable` answers without the payload, and a function value tested
-//! against the `null` literal, which types as the function itself. Ordering needs no arm:
-//! `binary::cmp` refuses every non-numeric operand at lowering.
+//! against the `null` literal, which types as the function itself.
+//!
+//! Ordering needs no arm: `binary::cmp` refuses every non-numeric operand at
+//! lowering.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{ArraySize, CmpOp, HirExpr, HirExprKind, HirProgram, HirType};
@@ -66,12 +72,9 @@ impl AggregateEquality<'_> {
             return;
         }
         // The left operand names the type; both are aggregates in practice.
-        let offender = [lhs, rhs]
-            .into_iter()
-            .find(|ty| self.is_aggregate(ty))
-            .cloned();
+        let offender = [lhs, rhs].into_iter().find(|ty| self.is_aggregate(ty));
         if let Some(ty) = offender {
-            let pretty = pretty::pretty_type(&self.program.types, &ty);
+            let pretty = pretty::pretty_type(&self.program.types, ty);
             self.errors
                 .push(SemanticError::equality_on_aggregate(&pretty, span));
         }
@@ -87,15 +90,18 @@ impl AggregateEquality<'_> {
         match ty {
             // Only a `struct` is an aggregate `User`; the rest are addresses or a tag.
             HirType::User(id) => self.program.is_struct_type(*id),
+
             // Inline storage versus a pointer to a buffer.
             HirType::Array {
                 size: ArraySize::Static(_),
                 ..
             } => true,
+
             // A function value is a code address paired with its captured
             // environment: two lambdas of one body differ by environment, and
             // no comparison lowering reads the pair.
             HirType::Tuple(_) | HirType::Vec { .. } | HirType::Function(_) => true,
+
             // Comparable exactly when its payload is (`cmp::nullable` folds in the
             // present flag); the bare `null` literal never reaches here.
             HirType::Nullable(inner) => self.is_aggregate(inner),
@@ -113,6 +119,7 @@ impl AggregateEquality<'_> {
             | HirType::F64
             | HirType::Bool
             | HirType::Char
+
             // Addresses: compared by identity, or by content for a `string`.
             | HirType::String
             | HirType::Array {
@@ -125,8 +132,10 @@ impl AggregateEquality<'_> {
             | HirType::Borrow(_)
             | HirType::Ptr(_)
             | HirType::ArenaRef(..)
+
             // An applied trait object is an address like the bare one.
             | HirType::TraitObject { .. }
+
             // Already refused or never compared: `Unit` is an errored operand,
             // `Range` / `Future` are not `==`-able, `TypeParam` is gone, `Error` reported.
             | HirType::Unit
@@ -142,4 +151,151 @@ impl AggregateEquality<'_> {
 /// a present-flag test and lowers.
 fn is_bare_null(ty: &HirType) -> bool {
     matches!(ty, HirType::Nullable(inner) if matches!(**inner, HirType::Unit))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code_recovering;
+
+    /// Every diagnostic `source` draws. The fixture must lex and parse, so an
+    /// accepted program is never an empty list born of a broken fixture.
+    fn refusals(source: &str) -> Vec<SemanticError> {
+        analyze_code_recovering(source).1
+    }
+
+    fn count(errors: &[SemanticError], code: ErrorCode) -> usize {
+        errors.iter().filter(|e| e.code == code).count()
+    }
+
+    /// Byte offset of the first `needle` in `source`, in the form a span reports.
+    fn offset(source: &str, needle: &str) -> u32 {
+        source
+            .find(needle)
+            .expect("the fixture contains the needle") as u32
+    }
+
+    #[test]
+    fn test_aggregate_equality_struct_eq_refused_once_at_the_comparison() {
+        let source = r#"struct Point { pub x : i32; pub y : i32; }
+fn main() : i32 {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    if (a == b) { return 1; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, ErrorCode::E0761);
+        assert_eq!(errors[0].span.start(), offset(source, "a == b"));
+    }
+
+    #[test]
+    fn test_aggregate_equality_struct_not_eq_refused_once() {
+        let source = r#"struct Point { pub x : i32; pub y : i32; }
+fn main() : i32 {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    if (a != b) { return 1; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, ErrorCode::E0761);
+    }
+
+    #[test]
+    fn test_aggregate_equality_tuple_eq_refused_once() {
+        let source = r#"fn main() : i32 {
+    let a = (1, 2);
+    let b = (1, 2);
+    if (a == b) { return 1; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, ErrorCode::E0761);
+    }
+
+    /// A fixed-size array is inline storage, so it is an aggregate even
+    /// though its element is a word.
+    #[test]
+    fn test_aggregate_equality_static_array_eq_refused_once() {
+        let source = r#"fn main() : i32 {
+    let a : i32[3] = i32[3](1);
+    let b : i32[3] = i32[3](1);
+    if (a == b) { return 1; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(count(&errors, ErrorCode::E0761), 1, "{errors:?}");
+    }
+
+    /// `x == null` is a present-flag test on a nullable aggregate; the payload
+    /// is never compared, so the aggregate rule must stay silent.
+    #[test]
+    fn test_aggregate_equality_nullable_struct_against_null_is_accepted() {
+        let source = r#"struct Point { pub x : i32; pub y : i32; }
+fn main() : i32 {
+    let here : Point | null = Point { x: 3, y: 4 };
+    let gone : Point | null = null;
+    if (here == null) { return 1; }
+    if (gone != null) { return 2; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(count(&errors, ErrorCode::E0761), 0, "{errors:?}");
+    }
+
+    /// A dynamic array is the pointer to its buffer and compares by identity,
+    /// so it is a word for this rule.
+    #[test]
+    fn test_aggregate_equality_dynamic_array_identity_is_accepted() {
+        let source = r#"fn main() : i32 {
+    let a : i32[] = new i32[2];
+    let b : i32[] = new i32[2];
+    if (a == b) { return 1; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(count(&errors, ErrorCode::E0761), 0, "{errors:?}");
+    }
+
+    /// A tag-only enum is its tag: an address-free word the comparison core takes.
+    #[test]
+    fn test_aggregate_equality_enum_tag_eq_is_accepted() {
+        let source = r#"enum Color { Red, Green }
+fn main() : i32 {
+    let a : Color = Color::Red;
+    let b : Color = Color::Green;
+    if (a == b) { return 1; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(count(&errors, ErrorCode::E0761), 0, "{errors:?}");
+    }
+
+    /// The `while` condition is walked at the loop's own position, so an
+    /// aggregate comparison there is refused as it is in a plain `if`.
+    #[test]
+    fn test_aggregate_equality_in_while_condition_refused_once() {
+        let source = r#"struct Point { pub x : i32; pub y : i32; }
+fn main() : i32 {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    while (a == b) { return 1; }
+    return 0;
+}
+"#;
+        let errors = refusals(source);
+        assert_eq!(count(&errors, ErrorCode::E0761), 1, "{errors:?}");
+        assert_eq!(errors[0].span.start(), offset(source, "a == b"));
+    }
 }

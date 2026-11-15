@@ -2,14 +2,18 @@
 //!
 //! A `T | null` is the null pointer when `T` is pointer-shaped
 //! (`axle_hir::nullable::is_tagged`: a class, exception, `string` or heap
-//! wrapper). Anything else, the value primitives and the value types, has no bit
+//! wrapper).
+//!
+//! Anything else, the value primitives and the value types, has no bit
 //! pattern to spare and lowers to the tagged `{ i1 present, T value }` form.
 //!
-//! The tagged form carries no teardown. For a payload owning nothing that is the
-//! whole story (`Event | null` works). For a payload holding a `string`, an
-//! object, a `Shared` / `Weak` handle or an array, the release would have to be
-//! *conditioned on the present flag*, which no drop path emits: the resource would
-//! never be released. This check refuses the type rather than leak.
+//! The tagged form carries no teardown. For a payload owning nothing that is
+//! the whole story (`Event | null` works).
+//!
+//! For a payload holding a `string`, an object, a `Shared` / `Weak` handle or
+//! an array, the release would have to be *conditioned on the present flag*,
+//! which no drop path emits: the resource would never be released. This check
+//! refuses the type rather than leak.
 //!
 //! # Why a check, not a rule in type resolution
 //!
@@ -144,5 +148,101 @@ fn type_children(ty: &HirType) -> Vec<&HirType> {
         | HirType::Error => Vec::new(),
         // Trait arguments describe the contract, not storage: the value is the object pointer.
         HirType::TraitObject { .. } => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code_recovering;
+
+    /// Every diagnostic `source` draws. The fixture must lex and parse, so an
+    /// accepted program is never an empty list born of a broken fixture.
+    fn refusals(source: &str) -> Vec<SemanticError> {
+        analyze_code_recovering(source).1
+    }
+
+    fn count(errors: &[SemanticError], code: ErrorCode) -> usize {
+        errors.iter().filter(|e| e.code == code).count()
+    }
+
+    /// `Slot` owns a `string`, so `Slot | null` has no teardown the flag can guard.
+    const OWNING_SLOT: &str = r#"struct Slot { pub name : string; pub index : i32; }
+"#;
+
+    #[test]
+    fn test_nullable_repr_owning_struct_parameter_refused_once() {
+        let source = format!(
+            "{OWNING_SLOT}fn take(s : Slot | null) : i32 {{ return 0; }}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        let errors = refusals(&source);
+        assert_eq!(count(&errors, ErrorCode::E0001), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn test_nullable_repr_owning_struct_local_refused_once() {
+        let source = format!(
+            "{OWNING_SLOT}fn main() : i32 {{\n    let s : Slot | null = null;\n    return 0;\n}}\n"
+        );
+        let errors = refusals(&source);
+        assert_eq!(count(&errors, ErrorCode::E0001), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn test_nullable_repr_owning_struct_return_type_refused_once() {
+        let source = format!(
+            "{OWNING_SLOT}fn find() : Slot | null {{\n    return null;\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        let errors = refusals(&source);
+        assert_eq!(count(&errors, ErrorCode::E0001), 1, "{errors:?}");
+    }
+
+    /// A composite is walked, so a nullable hidden in a tuple is refused as a
+    /// bare one would be.
+    #[test]
+    fn test_nullable_repr_owning_struct_inside_tuple_refused_once() {
+        let source = format!(
+            "{OWNING_SLOT}fn take(t : (Slot | null, i32)) : i32 {{ return 0; }}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        let errors = refusals(&source);
+        assert_eq!(count(&errors, ErrorCode::E0001), 1, "{errors:?}");
+    }
+
+    /// A field is a declared storage location: the struct that holds it is
+    /// checked even when no function ever mentions it.
+    #[test]
+    fn test_nullable_repr_owning_struct_field_refused_once() {
+        let source = format!(
+            "{OWNING_SLOT}struct Holder {{ pub slot : Slot | null; }}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        let errors = refusals(&source);
+        assert_eq!(count(&errors, ErrorCode::E0001), 1, "{errors:?}");
+    }
+
+    /// A payload owning nothing has no release to condition, so `T | null`
+    /// over it lowers to the tagged pair and is accepted.
+    #[test]
+    fn test_nullable_repr_inert_struct_parameter_is_accepted() {
+        let source = r#"struct Pt { pub x : i32; pub y : i32; }
+fn take(p : Pt | null) : i32 { return 0; }
+fn main() : i32 { return 0; }
+"#;
+        let errors = refusals(source);
+        assert_eq!(count(&errors, ErrorCode::E0001), 0, "{errors:?}");
+    }
+
+    /// A class nullable is the null pointer itself, so the payload's ownership
+    /// does not change the representation.
+    #[test]
+    fn test_nullable_repr_nullable_class_is_accepted() {
+        let source = r#"class Cell {
+    pub(file) n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+fn take(c : Cell | null) : i32 { return 0; }
+fn main() : i32 { return 0; }
+"#;
+        let errors = refusals(source);
+        assert_eq!(count(&errors, ErrorCode::E0001), 0, "{errors:?}");
     }
 }

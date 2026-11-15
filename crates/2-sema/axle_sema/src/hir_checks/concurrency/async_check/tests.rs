@@ -302,6 +302,7 @@ fn test_async_check_arena_alloc_in_async_emits_e0725() {
             unwind: Default::default(),
             finalizer: None,
             ctor_fid: None,
+            ctor: Default::default(),
         }),
     );
     // Keep a real suspension so E0726 (no-await) does not also fire.
@@ -1022,4 +1023,125 @@ fn test_async_check_parking_destructor_in_a_plain_fn_is_clean() {
         "only an `async fn` body is gated: {:?}",
         codes(&errors)
     );
+}
+
+/// Source-level refusals of the async-body rules, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    /// The latch wait parks the caller on the machine's stack, which an `async fn`
+    /// may not do.
+    const ASYNC_WAITS_ON_A_LATCH: &str = r#"
+use std::concurrent::Async;
+use std::concurrent::CountDownLatch;
+async fn gate(latch : CountDownLatch) : i32 ! InterruptedException {
+    await Async::sleep(1);
+    latch.waitFor();
+    return 0;
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+
+    const ASYNC_SLEEPS_ONLY: &str = r#"
+use std::concurrent::Async;
+async fn f() : i32 {
+    await Async::sleep(1);
+    return 1;
+}
+fn main() : i32 { return 0; }
+"#;
+
+    const AWAIT_INSIDE_A_LOOP: &str = r#"
+use std::concurrent::Async;
+async fn f() : i32 {
+    let mut i : i32 = 0;
+    while (i < 3) {
+        await Async::sleep(1);
+        i = i + 1;
+    }
+    return i;
+}
+fn main() : i32 { return 0; }
+"#;
+
+    /// The handle returned from `start` is awaited after `start` is gone, while
+    /// the task still reads a field of the argument `start` kept.
+    const TASK_BORROWING_A_KEPT_LOCAL_RETURNED: &str = r#"
+class Node {
+    pub(file) v : i32;
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+class Holder {
+    pub(file) n : Node;
+    constructor(own n : Node) {
+        self.n = n;
+    }
+}
+fn makeHolder(v : i32) : Holder {
+    return new Holder(new Node(v));
+}
+fn child(h : Holder) : Node {
+    return h.n;
+}
+fn start() : Future<Node> {
+    let h : Holder = makeHolder(7);
+    return spawn child(h);
+}
+fn main() : i32 {
+    let n : Node = await start();
+    return n.v - 7;
+}
+"#;
+
+    const ASYNC_CALLS_A_PLAIN_FUNCTION: &str = r#"
+use std::concurrent::Async;
+fn twice(x : i32) : i32 { return x * 2; }
+async fn f() : i32 {
+    await Async::sleep(1);
+    return twice(3);
+}
+fn main() : i32 { return 0; }
+"#;
+
+    #[test]
+    fn test_async_check_latch_wait_in_an_async_fn_is_e0767() {
+        assert_eq!(refusals(ASYNC_WAITS_ON_A_LATCH), vec![ErrorCode::E0767]);
+    }
+
+    #[test]
+    fn test_async_check_sleep_only_async_fn_is_accepted() {
+        assert!(
+            accepts(ASYNC_SLEEPS_ONLY),
+            "{:?}",
+            refusals(ASYNC_SLEEPS_ONLY)
+        );
+    }
+
+    #[test]
+    fn test_async_check_await_inside_a_loop_is_e0721() {
+        assert_eq!(refusals(AWAIT_INSIDE_A_LOOP), vec![ErrorCode::E0721]);
+    }
+
+    #[test]
+    fn test_async_check_task_returned_while_borrowing_a_kept_local_is_e0769() {
+        assert_eq!(
+            refusals(TASK_BORROWING_A_KEPT_LOCAL_RETURNED),
+            vec![ErrorCode::E0769]
+        );
+    }
+
+    #[test]
+    fn test_async_check_plain_call_from_an_async_fn_is_accepted() {
+        assert!(
+            accepts(ASYNC_CALLS_A_PLAIN_FUNCTION),
+            "{:?}",
+            refusals(ASYNC_CALLS_A_PLAIN_FUNCTION)
+        );
+    }
 }

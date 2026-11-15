@@ -767,3 +767,172 @@ fn test_await_of_each_for_of_element_is_clean() {
     );
     assert_eq!(e0510_count(&src), 0);
 }
+
+/// Source-level refusals of a second await, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const AWAIT_TWICE: &str = r#"
+fn work() : i32 {
+    return 42;
+}
+fn main() : void {
+    let f : Future<i32> = spawn work();
+    let a : i32 = await f;
+    let b : i32 = await f;
+    println(a + b);
+}
+"#;
+
+    const AWAIT_ONCE: &str = r#"
+fn work() : i32 {
+    return 42;
+}
+fn main() : void {
+    let f : Future<i32> = spawn work();
+    let a : i32 = await f;
+    println(a);
+}
+"#;
+
+    #[test]
+    fn test_double_await_second_await_of_a_handle_is_e0510() {
+        assert_eq!(refusals(AWAIT_TWICE), vec![ErrorCode::E0510]);
+    }
+
+    #[test]
+    fn test_double_await_single_await_of_a_handle_is_accepted() {
+        assert!(accepts(AWAIT_ONCE), "{:?}", refusals(AWAIT_ONCE));
+    }
+
+    /// The loop body replays, so the second iteration awaits the handle the first
+    /// one drained; the handle is declared outside the loop and never renewed.
+    #[test]
+    fn test_double_await_in_a_loop_on_an_outer_handle_is_e0510() {
+        const AWAIT_IN_LOOP: &str = r#"
+fn work() : i32 {
+    return 42;
+}
+fn main() : i32 {
+    let f : Future<i32> = spawn work();
+    let mut i : i32 = 0;
+    while (i < 2) {
+        let a : i32 = await f;
+        i = i + 1;
+    }
+    return 0;
+}
+"#;
+        let codes = refusals(AWAIT_IN_LOOP);
+        assert!(codes.contains(&ErrorCode::E0510), "{codes:?}");
+    }
+
+    /// An assignment of a fresh launch mints a new handle into the local, so the
+    /// await after it drains a handle nothing drained before.
+    #[test]
+    fn test_await_of_a_local_reassigned_to_a_fresh_launch_is_accepted() {
+        const REASSIGNED_LAUNCH: &str = r#"
+fn work() : i32 {
+    return 42;
+}
+fn main() : i32 {
+    let mut f : Future<i32> = spawn work();
+    let a : i32 = await f;
+    f = spawn work();
+    let b : i32 = await f;
+    return a + b;
+}
+"#;
+        assert!(
+            accepts(REASSIGNED_LAUNCH),
+            "{:?}",
+            refusals(REASSIGNED_LAUNCH)
+        );
+    }
+
+    /// The two arms of an `if` are exclusive, so awaiting the same handle in each
+    /// is one consumption on every path.
+    #[test]
+    fn test_await_in_both_exclusive_branches_is_accepted() {
+        const AWAIT_IN_EACH_ARM: &str = r#"
+fn work() : i32 {
+    return 42;
+}
+fn pick(c : bool) : i32 {
+    let f : Future<i32> = spawn work();
+    let mut a : i32 = 0;
+    if (c) {
+        a = await f;
+    } else {
+        a = await f;
+    }
+    return a;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+        assert!(
+            accepts(AWAIT_IN_EACH_ARM),
+            "{:?}",
+            refusals(AWAIT_IN_EACH_ARM)
+        );
+    }
+
+    /// A consumption on one path only does not drain the handle at the join, so
+    /// the await after the `if` is not a guaranteed second consumption.
+    #[test]
+    fn test_await_after_a_conditional_consumption_is_accepted() {
+        const AWAIT_AFTER_CONDITIONAL: &str = r#"
+fn work() : i32 {
+    return 42;
+}
+fn pick(c : bool) : i32 {
+    let f : Future<i32> = spawn work();
+    let mut a : i32 = 0;
+    if (c) {
+        a = await f;
+    }
+    let b : i32 = await f;
+    return a + b;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+        assert!(
+            accepts(AWAIT_AFTER_CONDITIONAL),
+            "{:?}",
+            refusals(AWAIT_AFTER_CONDITIONAL)
+        );
+    }
+
+    /// Both arms consume the handle, so the join leaves it drained and the await
+    /// after the `if` is a second consumption on every path.
+    #[test]
+    fn test_await_after_both_arms_consumed_the_handle_is_e0510() {
+        const AWAIT_AFTER_BOTH_ARMS: &str = r#"
+fn work() : i32 {
+    return 42;
+}
+fn pick(c : bool) : i32 {
+    let f : Future<i32> = spawn work();
+    let mut a : i32 = 0;
+    if (c) {
+        a = await f;
+    } else {
+        a = await f;
+    }
+    let b : i32 = await f;
+    return a + b;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+        let codes = refusals(AWAIT_AFTER_BOTH_ARMS);
+        assert!(codes.contains(&ErrorCode::E0510), "{codes:?}");
+    }
+}

@@ -1,12 +1,12 @@
 //! E0001 — program contains no top-level `main` function.
 //!
-//! The CLI compiles every `.axle` source as an executable.
-//! Without a top-level `fn main(): i32` (or `void`), the linker
-//! fails late with an undefined-symbol error that gives users no
-//! line / hint. Surface the missing entry point at sema time
-//! instead, with a span anchored at the start of the source so
-//! the diagnostic renderer still highlights *something* even when
-//! the program is otherwise empty.
+//! The CLI compiles every `.axle` source as an executable. Without a top-level
+//! `fn main(): i32` (or `void`), the linker fails late with an undefined-symbol
+//! error that gives users no line / hint.
+//!
+//! Surface the missing entry point at sema time instead, with a span anchored
+//! at the start of the source so the diagnostic renderer still highlights
+//! *something* even when the program is otherwise empty.
 //!
 //! A `main` that is declared with another shape — parameters, or a result
 //! other than `i32` / `void` — is the likelier mistake, and is reported at
@@ -155,5 +155,65 @@ mod tests {
             errors[0].message
         );
         assert!(!errors[0].message.contains("no `main` function defined"));
+    }
+
+    /// A `main` returning `bool` is reported with its own shape, not as a missing
+    /// entry point, the same way a `main` with parameters is.
+    #[test]
+    fn test_main_present_main_returning_bool_reports_its_shape() {
+        let mut program = HirProgram::new();
+        program.push_function(main_fn(HirType::Bool, vec![]));
+        let mut errors = Vec::new();
+        check(&program, &mut errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, ErrorCode::E0001);
+        assert!(
+            errors[0].message.contains("fn main() : bool"),
+            "{}",
+            errors[0].message
+        );
+    }
+
+    /// A native declaration named `main` is not the program's entry, so a program
+    /// with only such a declaration has no entry point.
+    #[test]
+    fn test_main_present_native_main_is_not_an_entry_point() {
+        let mut native = main_fn(HirType::I32, vec![]);
+        native.is_native = true;
+        let mut program = HirProgram::new();
+        program.push_function(native);
+        let mut errors = Vec::new();
+        check(&program, &mut errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].message.contains("no `main` function defined"),
+            "{}",
+            errors[0].message
+        );
+    }
+
+    /// Every misshapen `main` is reported, so a second declaration is not hidden
+    /// behind the first one.
+    #[test]
+    fn test_main_present_every_misshapen_main_is_reported() {
+        let mut program = HirProgram::new();
+        program.push_function(main_fn(HirType::I32, vec![param(HirType::I32)]));
+        program.push_function(main_fn(HirType::I32, vec![param(HirType::String)]));
+        let mut errors = Vec::new();
+        check(&program, &mut errors);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert!(errors.iter().all(|e| e.code == ErrorCode::E0001));
+    }
+
+    /// A well-shaped `main` beside a misshapen one is the entry point, so the
+    /// check stays silent.
+    #[test]
+    fn test_main_present_valid_main_beside_a_misshapen_one_is_silent() {
+        let mut program = HirProgram::new();
+        program.push_function(main_fn(HirType::I32, vec![param(HirType::I32)]));
+        program.push_function(main_fn(HirType::I32, vec![]));
+        let mut errors = Vec::new();
+        check(&program, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 }
