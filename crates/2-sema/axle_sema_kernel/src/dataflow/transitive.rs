@@ -232,4 +232,52 @@ mod tests {
     fn test_accumulate_transitive_empty_graph_is_empty() {
         assert!(accumulate_transitive(&[], &[], |_, _| true).is_empty());
     }
+
+    #[test]
+    fn test_accumulate_transitive_a_two_cycle_charges_the_forward_edge_and_skips_the_back_edge() {
+        let own = [1, 2];
+        let succ = vec![vec![1], vec![0]];
+        assert_eq!(accumulate_transitive(&own, &succ, |_, _| true), vec![3, 2]);
+    }
+
+    #[test]
+    fn test_accumulate_transitive_saturates_at_the_largest_weight() {
+        let own = [usize::MAX, 1];
+        let succ = vec![vec![1], vec![]];
+        assert_eq!(
+            accumulate_transitive(&own, &succ, |_, _| true),
+            vec![usize::MAX, 1]
+        );
+    }
+
+    #[test]
+    fn test_accumulate_transitive_asks_the_predicate_once_per_edge_of_a_shared_diamond() {
+        let own = [1, 1, 1, 1];
+        let succ = vec![vec![1, 2], vec![3], vec![3], vec![]];
+        let mut asked = 0;
+        let total = accumulate_transitive(&own, &succ, |_, _| {
+            asked += 1;
+            true
+        });
+        assert_eq!(asked, 4, "one question per edge, not per path");
+        assert_eq!(total, vec![5, 2, 2, 1]);
+    }
+
+    #[test]
+    fn test_accumulate_transitive_a_deep_chain_totals_every_node_on_the_tail() {
+        const DEPTH: usize = 50_000;
+        let own = vec![1usize; DEPTH];
+        let succ: Vec<Vec<usize>> = (0..DEPTH)
+            .map(|n| {
+                if n + 1 < DEPTH {
+                    vec![n + 1]
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect();
+        let total = accumulate_transitive(&own, &succ, |_, _| true);
+        assert_eq!(total[0], DEPTH);
+        assert_eq!(total[DEPTH - 1], 1);
+    }
 }

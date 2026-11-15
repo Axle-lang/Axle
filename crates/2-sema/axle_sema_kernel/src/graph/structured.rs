@@ -3,11 +3,13 @@
 //! `continue` / `return`) into a [`CfgGraph`] repeats.
 //!
 //! [`CfgGraph`] holds the edges; it does not know that node 7 is a loop header
-//! whose `break`s must land on node 9. That bookkeeping — a stack of enclosing
-//! loops, the set of terminating nodes, wiring the latch back to the header — is
-//! identical for every such builder, and getting one piece of it wrong is a
-//! *soundness* bug rather than a missed optimisation. So it lives here, tested,
-//! instead of being re-derived per analysis.
+//! whose `break`s must land on node 9.
+//!
+//! That bookkeeping — a stack of enclosing loops, the set of terminating nodes,
+//! wiring the latch back to the header — is identical for every such builder,
+//! and getting one piece of it wrong is a *soundness* bug rather than a missed
+//! optimisation. So it lives here, tested, instead of being re-derived per
+//! analysis.
 //!
 //! # The frontier discipline
 //!
@@ -15,6 +17,7 @@
 //! be at after the construct just built. A statement consumes the incoming
 //! frontier and returns a new one; a terminator (`return`, `throw`, `break`,
 //! `continue`) returns the **empty** frontier, because nothing flows past it.
+//!
 //! [`StructuredCfg`] owns the two frontier operations that are easy to get
 //! wrong:
 //!
@@ -27,10 +30,14 @@
 //! # A dropped edge is not a benign loss
 //!
 //! Every operation here reports the edges it could not wire, and none of them
-//! swallows a failure. A missing edge removes a predecessor, hence a `meet`, and
-//! for a **must**-analysis fewer merges give a *more precise* state — that is,
-//! **more** facts "proven". A lost latch edge is the sharp case: the header stops
-//! being a [`back_edge_targets`](crate::dataflow::back_edge_targets) hit, nothing
+//! swallows a failure.
+//!
+//! A missing edge removes a predecessor, hence a `meet`, and for a
+//! **must**-analysis fewer merges give a *more precise* state — that is,
+//! **more** facts "proven".
+//!
+//! A lost latch edge is the sharp case: the header stops being a
+//! [`back_edge_targets`](crate::dataflow::back_edge_targets) hit, nothing
 //! widens there, and the pre-loop bound is read as holding on every iteration.
 //! The loop becomes indistinguishable from straight-line code and a check is
 //! elided on a bound that breaks on the second pass. So a builder that cannot
@@ -46,6 +53,7 @@
 //! check with no bound behind it. So the exit *join* is its own node, the
 //! guard-false assumption sits on a node **before** it, and `break` edges target
 //! the join directly, bypassing the assumption.
+//!
 //! [`open_loop`](StructuredCfg::open_loop) takes the two node ids separately to
 //! make that shape explicit at the call site.
 //!
@@ -564,5 +572,105 @@ mod tests {
         assert_eq!(cfg.nodes(), &[0, 42]);
         assert_eq!(cfg.node_count(), 2);
         assert_eq!(cfg.graph().succ()[a], vec![b]);
+    }
+
+    #[test]
+    fn test_open_loop_with_an_unpushed_header_is_refused_and_pushes_no_frame() {
+        // The header is checked first, so a valid exit join does not rescue an
+        // invalid header into a frame.
+        let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
+        let join = cfg.push("join", &[]).expect("no predecessors");
+        assert_eq!(
+            cfg.open_loop(9, join),
+            Err(CfgError::EdgeNodeOutOfRange {
+                node: 9,
+                node_count: 1
+            })
+        );
+        assert_eq!(cfg.loop_depth(), 0, "no frame was opened");
+    }
+
+    #[test]
+    fn test_close_loop_with_an_unpushed_header_is_refused_even_with_no_latch_to_wire() {
+        // With no body exit there is no edge whose failure would reveal the bad
+        // header, so the refusal must come from validating the header itself.
+        let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
+        cfg.push("header", &[]).expect("no predecessors");
+        assert_eq!(
+            cfg.close_loop(7, &[]),
+            Err(CfgError::EdgeNodeOutOfRange {
+                node: 7,
+                node_count: 1
+            })
+        );
+        assert!(cfg.preds()[0].is_empty(), "nothing was wired");
+    }
+
+    #[test]
+    fn test_a_jump_with_no_loop_is_named_before_its_frontier_is_examined() {
+        // The missing loop is the fact the caller must learn about; a bad frontier
+        // reported first would send it to the wrong node.
+        let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
+        cfg.push("stmt", &[]).expect("no predecessors");
+        assert_eq!(
+            cfg.jump(Jump::Break, &[42]),
+            Err(JumpError::NoEnclosingLoop { jump: Jump::Break })
+        );
+    }
+
+    #[test]
+    fn test_a_jump_reports_the_first_unpushed_frontier_node_in_order() {
+        let (_, _, _, _, mut cfg) = while_loop();
+        assert_eq!(
+            cfg.jump(Jump::Break, &[42, 77]),
+            Err(JumpError::Edge(CfgError::PredOutOfRange {
+                pred: 42,
+                node_count: 6
+            }))
+        );
+    }
+
+    #[test]
+    fn test_continue_in_a_nested_loop_re_enters_the_inner_header_not_the_outer() {
+        let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
+        let outer_h = cfg.push("outer header", &[]).expect("no predecessors");
+        let outer_join = cfg.push("outer join", &[outer_h]).expect("pushed");
+        cfg.open_loop(outer_h, outer_join).expect("both are pushed");
+        let inner_h = cfg.push("inner header", &[outer_h]).expect("pushed");
+        let inner_join = cfg.push("inner join", &[inner_h]).expect("pushed");
+        cfg.open_loop(inner_h, inner_join).expect("both are pushed");
+        let deep = cfg.push("deep stmt", &[inner_h]).expect("pushed");
+        cfg.jump(Jump::Continue, &[deep]).expect("inside a loop");
+        assert!(
+            cfg.preds()[inner_h].contains(&deep),
+            "continue lands on the innermost header"
+        );
+        assert!(!cfg.preds()[outer_h].contains(&deep));
+    }
+
+    #[test]
+    fn test_into_parts_hands_back_the_exits_alongside_the_graph() {
+        let mut cfg: StructuredCfg<&str> = StructuredCfg::new();
+        let ret = cfg.push("return", &[]).expect("no predecessors");
+        cfg.record_exit(ret);
+        let (preds, nodes, exits) = cfg.into_parts();
+        assert_eq!(preds, vec![Vec::<usize>::new()]);
+        assert_eq!(nodes, vec!["return"]);
+        assert_eq!(exits, vec![ret], "the exit survives the consumption");
+    }
+
+    #[test]
+    fn test_jump_error_from_a_cfg_error_wraps_it_as_an_edge_failure() {
+        let wrapped = JumpError::from(CfgError::PredOutOfRange {
+            pred: 3,
+            node_count: 1,
+        });
+        assert_eq!(
+            wrapped,
+            JumpError::Edge(CfgError::PredOutOfRange {
+                pred: 3,
+                node_count: 1
+            })
+        );
     }
 }

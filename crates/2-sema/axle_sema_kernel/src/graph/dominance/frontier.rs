@@ -4,17 +4,21 @@
 //! # Role
 //!
 //! `b` dominates every block on its frontier's *predecessors*, but not the
-//! frontier blocks themselves: control can reach them another way. So a fact
-//! established at `b` holds through everything `b` dominates and lapses exactly
-//! at the frontier. That is where a merge undoes a branch's knowledge, and — for
-//! a consumer building an SSA-shaped structure — where a φ belongs.
+//! frontier blocks themselves: control can reach them another way.
+//!
+//! So a fact established at `b` holds through everything `b` dominates and
+//! lapses exactly at the frontier. That is where a merge undoes a branch's
+//! knowledge, and — for a consumer building an SSA-shaped structure — where a φ
+//! belongs.
 //!
 //! # Entry / exit invariants
 //!
-//! [`DomFrontier::of`] takes the tree **and** the predecessor lists it was built
-//! from; passing a tree from a different graph is meaningless, and requiring
-//! both makes the pairing visible at the call site. An unreachable block has an
-//! empty frontier: it dominates nothing and nothing is guaranteed there.
+//! [`DomFrontier::of`] takes the tree **and** the predecessor lists it was
+//! built from; passing a tree from a different graph is meaningless, and
+//! requiring both makes the pairing visible at the call site.
+//!
+//! An unreachable block has an empty frontier: it dominates nothing and nothing
+//! is guaranteed there.
 //!
 //! Cost is Cytron et al.'s: each edge walks up the tree only as far as the
 //! merge's immediate dominator, so the whole build is `O(edges + |DF|)`.
@@ -30,7 +34,9 @@ impl DomFrontier {
     /// Build the frontiers of the graph `tree` was built over.
     ///
     /// Every incoming edge is walked, not only those of multi-predecessor
-    /// merges. A single-predecessor block is immediately dominated by that
+    /// merges.
+    ///
+    /// A single-predecessor block is immediately dominated by that
     /// predecessor, so its walk stops at once and costs nothing — except at the
     /// entry, whose immediate dominator is `None` and which a self-loop
     /// therefore does put on its own frontier. Skipping single-predecessor
@@ -254,5 +260,55 @@ mod tests {
     #[test]
     fn prop_frontier_matches_the_definition_three_nodes() {
         check_against_oracle::<3>();
+    }
+
+    #[test]
+    fn prop_frontier_matches_the_definition_four_nodes() {
+        check_against_oracle::<4>();
+    }
+
+    /// The entry has no immediate dominator to stop the climb, so a self-loop
+    /// on it is the one place the climb runs to the root and must still record
+    /// the merge it started from.
+    #[test]
+    fn test_of_an_entry_with_a_self_loop_lies_on_its_own_frontier() {
+        let preds = vec![vec![0]];
+        let tree = DomTree::from_preds(&preds, b(0));
+        let df = DomFrontier::of(&preds, &tree);
+        assert_eq!(df.of_block(b(0)), &[b(0)]);
+    }
+
+    /// Each arm of a wide join climbs one step to the block all arms share and
+    /// stops there, so the entry never receives the join on its frontier.
+    #[test]
+    fn test_a_join_of_a_thousand_arms_is_on_each_arms_frontier_and_not_the_entry() {
+        const ARMS: usize = 1000;
+        let join = ARMS + 1;
+        let mut preds: Vec<Vec<usize>> = vec![Vec::new(); join + 1];
+        for arm in 1..=ARMS {
+            preds[arm].push(0);
+            preds[join].push(arm);
+        }
+        let tree = DomTree::from_preds(&preds, b(0));
+        let df = DomFrontier::of(&preds, &tree);
+        assert_eq!(tree.idom(b(join as u32)), Some(b(0)));
+        assert!(
+            df.of_block(b(0)).is_empty(),
+            "the climb stops at the join's idom"
+        );
+        for arm in 1..=ARMS {
+            assert_eq!(df.of_block(b(arm as u32)), &[b(join as u32)]);
+        }
+    }
+
+    /// A repeated edge is the same edge twice: the second copy climbs to a block
+    /// whose frontier already lists the merge, so the entry must not appear twice.
+    #[test]
+    fn test_a_repeated_edge_does_not_repeat_a_frontier_entry() {
+        let preds = vec![vec![], vec![0], vec![0], vec![1, 1, 2]];
+        let tree = DomTree::from_preds(&preds, b(0));
+        let df = DomFrontier::of(&preds, &tree);
+        assert_eq!(df.of_block(b(1)), &[b(3)]);
+        assert_eq!(df.of_block(b(2)), &[b(3)]);
     }
 }

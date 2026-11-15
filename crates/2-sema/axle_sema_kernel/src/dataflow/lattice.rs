@@ -56,10 +56,12 @@ pub trait Lattice: Clone + PartialEq {
 
     /// Widening `self ▽ other` — the loop-fixpoint termination operator. It
     /// over-approximates the join (`self ⊔ other ⊑ self ▽ other`) while
-    /// forcing the ascending chain to stabilise. The default is the plain join,
-    /// sound and terminating for a **finite-height** lattice; an
-    /// infinite-height domain (e.g. [`Interval`]) overrides it with a genuine
-    /// widening that jumps a moving endpoint outward in one step.
+    /// forcing the ascending chain to stabilise.
+    ///
+    /// The default is the plain join, sound and terminating for a
+    /// **finite-height** lattice; an infinite-height domain (e.g. [`Interval`])
+    /// overrides it with a genuine widening that jumps a moving endpoint
+    /// outward in one step.
     fn widen(&self, other: &Self) -> Self {
         self.join(other)
     }
@@ -183,6 +185,12 @@ impl<K: Ord + Clone, V: Lattice> MapLattice<K, V> {
         }
     }
 
+    /// Unconstrain every key `keep` refuses, in one pass over the entries.
+    /// Dropping an entry reads its key as ⊤ again, so the map stays canonical.
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
+        self.entries.retain(|(k, v)| keep(k, v));
+    }
+
     /// The lattice order `self ⊑ other`, reading an absent key as ⊤. Only the
     /// keys constrained on either side can disagree — outside their union both
     /// sides are ⊤ and `⊤ ⊑ ⊤` holds vacuously — so the union is enough to
@@ -218,9 +226,10 @@ impl<K: Ord + Clone, V: Lattice> MapLattice<K, V> {
     /// the head state and `other` the post-join body state (`self ⊑ other`).
     /// Each key of `self` widens against `other`'s value (⊤ when absent); a key
     /// that widens to ⊤ is dropped, and a key present only in `other` is
-    /// body-local — not loop-carried — so it is not widened in. The result is
-    /// canonical, and because every value climbs its own finite widening chain
-    /// the map stabilises.
+    /// body-local — not loop-carried — so it is not widened in.
+    ///
+    /// The result is canonical, and because every value climbs its own finite
+    /// widening chain the map stabilises.
     pub fn widen(&self, other: &Self) -> Self {
         let mut entries = Vec::with_capacity(self.entries.len());
         let mut theirs = other.entries.iter().peekable();
@@ -260,11 +269,13 @@ impl<K: Ord + Clone, V: Lattice> Lattice for MapLattice<K, V> {
     ///
     /// This domain has **no representable ⊥**: a true bottom would carry `V`'s
     /// bottom at every key, and the canonical sparse form stores only non-⊤
-    /// values over the finitely many keys mentioned so far. Returning ⊤ here is
-    /// the safe reading — it claims nothing — and it is never what a
-    /// reachability-sensitive solver wants as its seed. Such a solver wraps this
-    /// in [`Lifted`], which supplies a genuine ⊥ *outside* the map and never
-    /// calls this method.
+    /// values over the finitely many keys mentioned so far.
+    ///
+    /// Returning ⊤ here is the safe reading — it claims nothing — and it is
+    /// never what a reachability-sensitive solver wants as its seed.
+    ///
+    /// Such a solver wraps this in [`Lifted`], which supplies a genuine ⊥
+    /// *outside* the map and never calls this method.
     fn bottom() -> Self {
         Self::new()
     }
@@ -362,9 +373,10 @@ impl<L: Lattice> Lattice for Lifted<L> {
 
     /// The lifted widening. First reach takes the new value outright — there is
     /// no prior state to widen *against*, and widening `Unreached` against the
-    /// first facts would otherwise have to invent one. Past that, `L`'s own
-    /// widening bounds the chain, so the lifted chain has height
-    /// `1 + height(L)` and still stabilises.
+    /// first facts would otherwise have to invent one.
+    ///
+    /// Past that, `L`'s own widening bounds the chain, so the lifted chain has
+    /// height `1 + height(L)` and still stabilises.
     fn widen(&self, other: &Self) -> Self {
         match (self, other) {
             (Lifted::Unreached, s) | (s, Lifted::Unreached) => s.clone(),
@@ -732,5 +744,189 @@ mod tests {
         let f = Lifted::Facts(Interval::range(1, 2));
         assert!(f.is_reached());
         assert_eq!(f.facts(), Some(&Interval::range(1, 2)));
+    }
+
+    #[test]
+    fn test_map_set_on_a_constrained_key_replaces_the_value_in_place() {
+        let mut m = MapLattice::new();
+        m.set(0u8, Interval::range(0, 5));
+        m.set(0u8, Interval::range(1, 2));
+        assert_eq!(m.len(), 1, "one key, one entry");
+        assert_eq!(m.get(&0), Interval::range(1, 2));
+    }
+
+    #[test]
+    fn test_map_set_top_on_an_absent_key_stores_nothing() {
+        let mut m: MapLattice<u8, Interval> = MapLattice::new();
+        m.set(5u8, Interval::top());
+        assert!(m.is_empty());
+        assert_canonical(&m);
+    }
+
+    #[test]
+    fn test_map_le_the_all_top_environment_is_never_below_a_constrained_one() {
+        let mut constrained = MapLattice::new();
+        constrained.set(0u8, Interval::range(0, 1));
+        let top: MapLattice<u8, Interval> = MapLattice::new();
+        assert!(constrained.le(&top));
+        assert!(
+            !top.le(&constrained),
+            "top is not below a constrained environment"
+        );
+    }
+
+    #[test]
+    fn test_map_join_with_the_all_top_environment_is_the_all_top_environment() {
+        let mut constrained = MapLattice::new();
+        constrained.set(0u8, Interval::range(0, 1));
+        constrained.set(3u8, Interval::range(-4, -2));
+        let top: MapLattice<u8, Interval> = MapLattice::new();
+        assert_eq!(constrained.join(&top), top);
+        assert_eq!(top.join(&constrained), top);
+    }
+
+    #[test]
+    fn test_map_a_bottom_value_is_stored_because_only_top_is_the_absent_default() {
+        let mut m = MapLattice::new();
+        m.set(2u8, Interval::empty());
+        assert_eq!(m.len(), 1);
+        assert_eq!(m.get(&2), Interval::empty());
+        assert_canonical(&m);
+    }
+
+    #[test]
+    fn test_map_join_and_widen_with_itself_leave_every_environment_unchanged() {
+        for a in all_maps() {
+            assert_eq!(a.join(&a), a, "join must be idempotent: {a:?}");
+            assert_eq!(
+                a.widen(&a),
+                a,
+                "widening a state with itself must not move it: {a:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_map_join_is_commutative_over_the_grid() {
+        let maps = all_maps();
+        for a in &maps {
+            for b in &maps {
+                assert_eq!(a.join(b), b.join(a), "join must commute: {a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_lattice_interval_top_absorbs_every_join_and_widening() {
+        for a in all_intervals() {
+            assert_eq!(
+                Lattice::join(&Interval::top(), &a),
+                Interval::top(),
+                "top join {a:?}"
+            );
+            assert_eq!(
+                Lattice::widen(&Interval::top(), &a),
+                Interval::top(),
+                "top widen {a:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_lattice_interval_bottom_is_the_join_identity_on_the_grid() {
+        for a in all_intervals() {
+            assert_eq!(
+                Lattice::join(&Interval::empty(), &a),
+                a,
+                "bottom join {a:?}"
+            );
+            assert_eq!(
+                Lattice::join(&a, &Interval::empty()),
+                a,
+                "{a:?} join bottom"
+            );
+        }
+    }
+
+    #[test]
+    fn test_lifted_widen_chain_reaches_top_and_top_stays_put() {
+        let candidates = [
+            Interval::range(0, 0),
+            Interval::range(0, 1),
+            Interval::range(-1, 1),
+        ];
+        let mut state: Lifted<Interval> = Lifted::Unreached;
+        for candidate in candidates {
+            state = state.widen(&Lifted::Facts(candidate));
+        }
+        assert_eq!(state, Lifted::Facts(Interval::top()));
+        assert_eq!(state.widen(&Lifted::Facts(Interval::range(-9, 9))), state);
+    }
+
+    #[test]
+    fn test_lifted_le_is_reflexive_and_transitive_on_the_ladder() {
+        let ladder = all_lifted();
+        for a in &ladder {
+            assert!(a.le(a), "reflexive: {a:?}");
+            for b in &ladder {
+                for c in &ladder {
+                    if a.le(b) && b.le(c) {
+                        assert!(a.le(c), "transitive: {a:?} {b:?} {c:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_map_retain_drops_exactly_the_refused_keys() {
+        let mut m = MapLattice::new();
+        for key in 0u8..6 {
+            m.set(key, Interval::constant(i128::from(key)));
+        }
+        m.retain(|key, _| key % 2 == 0);
+        let kept: Vec<u8> = m.iter().map(|(key, _)| *key).collect();
+        assert_eq!(kept, [0, 2, 4]);
+        assert_eq!(m.get(&1), Interval::top(), "a dropped key reads as top");
+        assert_eq!(m.get(&4), Interval::constant(4));
+    }
+
+    #[test]
+    fn test_map_retain_decides_on_the_value_too() {
+        let mut m = MapLattice::new();
+        m.set(0u8, Interval::constant(1));
+        m.set(1u8, Interval::constant(9));
+        m.retain(|_, value| *value == Interval::constant(9));
+        assert_eq!(m.len(), 1);
+        assert_eq!(m.get(&1), Interval::constant(9));
+    }
+
+    #[test]
+    fn test_map_retain_keeping_everything_changes_nothing() {
+        for m in all_maps() {
+            let mut kept = m.clone();
+            kept.retain(|_, _| true);
+            assert_eq!(kept, m);
+        }
+    }
+
+    #[test]
+    fn test_map_retain_refusing_everything_is_the_all_top_environment() {
+        for mut m in all_maps() {
+            m.retain(|_, _| false);
+            assert!(m.is_empty());
+        }
+    }
+
+    #[test]
+    fn test_map_retain_matches_setting_each_refused_key_to_top() {
+        for m in all_maps() {
+            let mut retained = m.clone();
+            retained.retain(|key, _| *key != 0);
+            let mut reset = m.clone();
+            reset.set(0, Interval::top());
+            assert_eq!(retained, reset);
+            assert_canonical(&retained);
+        }
     }
 }

@@ -12,6 +12,8 @@ use crate::error::KernelError;
 use crate::graph::dominators::BlockId;
 use crate::graph::structured::StructuredCfg;
 
+use super::shape::LoopIds;
+
 type B = StructuredBuilder<&'static str>;
 
 /// Wire `stmt` from `f` and return the frontier that follows.
@@ -588,4 +590,153 @@ fn returns_to_self_avoiding(start: usize, succ: &[Vec<usize>], avoid: &[bool]) -
         }
     }
     false
+}
+
+/// A handle reusing the depth of the open loop but naming a different frame:
+/// the only way to reach a same-depth mismatch, since the public handle is
+/// consumed by its own close.
+#[test]
+fn test_closing_with_a_forged_handle_at_the_open_depth_is_refused_and_keeps_the_frame() {
+    let mut b = B::new();
+    let opening = b.open_loop(&Frontier::entry(), while_plan()).expect("live");
+    let live = opening
+        .handle
+        .ids
+        .expect("a reachable loop mints its nodes");
+    let forged = LoopHandle {
+        ids: Some(LoopIds {
+            header: live.header,
+            exit_join: live.exit_join + 1,
+        }),
+        depth: 1,
+    };
+    assert_eq!(
+        b.close_loop_with(forged, &Frontier::dead()).err(),
+        Some(KernelError::LoopFrameMismatch {
+            expected_depth: 1,
+            actual_depth: 1
+        })
+    );
+    assert_eq!(
+        b.loop_depth(),
+        1,
+        "the refused close must not pop the open frame"
+    );
+    assert!(
+        b.close_loop_with(opening.handle, &Frontier::dead()).is_ok(),
+        "the genuine loop still closes"
+    );
+}
+
+/// The header of a loop opened at the entry is minted from the entry frontier,
+/// and the latch later gives it a predecessor; it must stay recorded as a seed.
+#[test]
+fn test_a_header_opened_at_the_entry_stays_a_seed_after_its_latch_is_wired() {
+    let mut b = B::new();
+    let opening = b.open_loop(&Frontier::entry(), while_plan()).expect("live");
+    let body = leaf(&mut b, &opening.body, "body");
+    let after = b
+        .close_loop_with(opening.handle, &body)
+        .expect("depth matches");
+    b.record_exits(&after);
+    let g = b.finish();
+    assert!(
+        g.preds()[0].contains(&4),
+        "the latch gives the header a predecessor"
+    );
+    assert_eq!(g.seeds(), &[0], "control still enters at the header");
+    assert_eq!(g.entry_seeded(), vec![true, false, false, false, false]);
+}
+
+#[test]
+fn test_open_branch_from_unreachable_code_mints_no_condition_node() {
+    let mut b = B::new();
+    let arms = b
+        .open_branch(&Frontier::dead(), "cond")
+        .expect("an unreachable branch is not an error");
+    assert!(arms.then_arm.is_dead());
+    assert!(arms.else_arm.is_dead());
+    assert_eq!(b.node_count(), 0, "no node is minted in dead code");
+}
+
+#[test]
+fn test_inline_branch_from_unreachable_code_terminates_and_mints_nothing() {
+    let mut b = B::new();
+    let step = b
+        .step(
+            &Frontier::dead(),
+            Shape::Branch {
+                cond: "cond",
+                then_arm: Some("assume c"),
+                else_arm: Some("assume !c"),
+            },
+        )
+        .expect("an unreachable branch is not an error");
+    assert!(matches!(step, Step::Terminated));
+    assert_eq!(b.node_count(), 0);
+}
+
+#[test]
+fn test_terminator_from_unreachable_code_records_no_exit() {
+    let mut b = B::new();
+    let step = b
+        .step(&Frontier::dead(), Shape::Terminator { payload: "return" })
+        .expect("an unreachable terminator is not an error");
+    assert!(matches!(step, Step::Terminated));
+    let g = b.finish();
+    assert_eq!(g.node_count(), 0);
+    assert!(
+        g.exits().is_empty(),
+        "a return that never runs is not an exit"
+    );
+}
+
+/// Both arms of an inline branch that carry no node of their own continue from
+/// the condition, so the join is the condition alone and no node is added.
+#[test]
+fn test_inline_branch_with_no_arm_nodes_continues_from_the_condition_alone() {
+    let mut b = B::new();
+    let after = b
+        .step(
+            &Frontier::entry(),
+            Shape::Branch {
+                cond: "cond",
+                then_arm: None,
+                else_arm: None,
+            },
+        )
+        .expect("live")
+        .frontier();
+    assert!(!after.is_dead());
+    assert_eq!(after.nodes(), &[0]);
+    assert_eq!(b.node_count(), 1);
+}
+
+#[test]
+fn test_a_break_from_a_two_node_frontier_edges_every_node_to_the_join() {
+    // A break after a branch: both arms reach it, and each must edge the join.
+    let mut b = B::new();
+    let opening = b.open_loop(&Frontier::entry(), while_plan()).expect("live");
+    let arms = b.open_branch(&opening.body, "cond").expect("live");
+    let then_tail = leaf(&mut b, &arms.then_arm, "then");
+    let else_tail = leaf(&mut b, &arms.else_arm, "else");
+    let tail = Frontier::union(&[then_tail, else_tail]);
+    b.step(&tail, Shape::Jump(Jump::Break))
+        .expect("inside a loop");
+    let after = b
+        .close_loop_with(opening.handle, &Frontier::dead())
+        .expect("depth matches");
+    b.record_exits(&after);
+    let g = b.finish();
+
+    let (then_id, else_id, exit_join) = (5, 6, 2);
+    assert_eq!(g.nodes()[exit_join], "join");
+    assert!(
+        g.preds()[exit_join].contains(&then_id),
+        "the then-arm breaks"
+    );
+    assert!(
+        g.preds()[exit_join].contains(&else_id),
+        "the else-arm breaks"
+    );
 }

@@ -6,27 +6,32 @@
 //! A forward least fixpoint starts from "nothing proven" and only ever adds
 //! what the incoming path already establishes. That is exactly wrong for a
 //! loop-carried relation whose only justification is *itself on the previous
-//! iteration*: the body cannot re-derive `x ≤ y` at the back edge unless `x ≤ y`
-//! held at the header, and it does not hold at the header until the back edge
-//! supplies it. The least fixpoint sees the pre-loop path prove it once, the
-//! body's own arithmetic drift lose it, and the header `meet(pre-loop, back-edge)`
-//! drop it — every iteration after the first is unproven. No amount of merge
-//! pinning recovers an edge the incoming path already lost.
+//! iteration*: the body cannot re-derive `x ≤ y` at the back edge unless `x ≤
+//! y` held at the header, and it does not hold at the header until the back
+//! edge supplies it.
+//!
+//! The least fixpoint sees the pre-loop path prove it once, the body's own
+//! arithmetic drift lose it, and the header `meet(pre-loop, back-edge)` drop it
+//! — every iteration after the first is unproven. No amount of merge pinning
+//! recovers an edge the incoming path already lost.
 //!
 //! The co-inductive answer runs the other way. **Guess** the invariant at the
 //! header, run the body *under that assumption*, and **verify** the back edge
 //! still establishes it. If it does, the guess is self-supporting and sound by
 //! induction over iterations: it holds on entry (the pre-loop path), and each
-//! iteration preserves it. If it does not, drop it and re-run — a candidate
-//! whose support came only from a dropped sibling falls in the next round.
+//! iteration preserves it.
+//!
+//! If it does not, drop it and re-run — a candidate whose support came only
+//! from a dropped sibling falls in the next round.
 //!
 //! # Soundness (paramount — a wrongly-retained invariant is an OOB downstream)
 //!
 //! The contract that makes a survivor trustworthy is that it was verified
-//! **under the very set returned**, not under some larger intermediate guess. The
-//! active set only ever shrinks, so on return every survivor's last verification
-//! ran against a superset of the answer — and the final confirming round ran
-//! against the answer itself. Three ways out, all fail-closed:
+//! **under the very set returned**, not under some larger intermediate guess.
+//!
+//! The active set only ever shrinks, so on return every survivor's last
+//! verification ran against a superset of the answer — and the final confirming
+//! round ran against the answer itself. Three ways out, all fail-closed:
 //!
 //! - a candidate the solve does not re-establish is **dropped**;
 //! - a `solve` that reports [`None`] (its dataflow did not converge, the body was
@@ -78,16 +83,18 @@ impl LoopInvariants {
 /// does not re-establish, repeat until a round removes nothing.
 ///
 /// `solve(assumed)` is the caller's whole analysis for one round. It receives
-/// the current active mask — which candidates to inject at the loop header — and
-/// returns, per candidate, whether the solved state **re-establishes** it around
-/// the loop, or [`None`] when the solve itself cannot be trusted (non-convergent
-/// dataflow, unmodellable body). It is called once per round, never once per
-/// candidate, because a round's cost is one dataflow solve shared by every
-/// candidate.
+/// the current active mask — which candidates to inject at the loop header —
+/// and returns, per candidate, whether the solved state **re-establishes** it
+/// around the loop, or [`None`] when the solve itself cannot be trusted
+/// (non-convergent dataflow, unmodellable body).
+///
+/// It is called once per round, never once per candidate, because a round's
+/// cost is one dataflow solve shared by every candidate.
 ///
 /// # Termination
 /// The active set strictly shrinks each non-final round, so a fixpoint is
 /// reached in at most `n + 1` solves regardless of what `solve` reports.
+///
 /// `max_rounds` is therefore a **compile-latency** guard, not a correctness one:
 /// pass `n as u32 + 1` (or a limits constant) and it is never hit. Exceeding it
 /// discards the result.
@@ -110,6 +117,7 @@ where
         };
     }
     let mut rounds: u32 = 0;
+
     // Either failure mode latches: once set, every later round rejects
     // everything so the refinement settles immediately on the empty set instead
     // of burning more solves, and the outcome is reported as discarded.
@@ -322,5 +330,73 @@ mod tests {
         assert!(out.active.is_empty());
         assert!(!out.any());
         assert_eq!(calls, 0, "nothing to verify ⇒ no solve is run");
+    }
+
+    #[test]
+    fn test_loop_invariant_the_first_round_assumes_every_candidate() {
+        let mut first_assumption: Option<Vec<bool>> = None;
+        let out = assume_verify_loop_invariants(2, 8, |assumed| {
+            if first_assumption.is_none() {
+                first_assumption = Some(assumed.to_vec());
+            }
+            Some(vec![true, true])
+        });
+        assert!(out.converged);
+        assert_eq!(first_assumption, Some(vec![true, true]));
+    }
+
+    #[test]
+    fn test_loop_invariant_a_zero_round_budget_discards_before_any_solve() {
+        let mut calls = 0;
+        let out = assume_verify_loop_invariants(3, 0, |_| {
+            calls += 1;
+            Some(vec![true; 3])
+        });
+        assert!(!out.converged);
+        assert_eq!(out.rounds, 0);
+        assert_eq!(calls, 0, "the budget is checked before the solve runs");
+    }
+
+    #[test]
+    fn test_loop_invariant_a_confirming_round_past_the_budget_discards_the_drop_that_fit() {
+        let out = assume_verify_loop_invariants(2, 1, |_| Some(vec![true, false]));
+        assert!(
+            !out.converged,
+            "the drop needed a second solve the budget does not allow"
+        );
+        assert_eq!(out.active, vec![false, false]);
+    }
+
+    #[test]
+    fn test_loop_invariant_no_candidates_converges_even_with_no_budget() {
+        let out = assume_verify_loop_invariants(0, 0, |_| Some(Vec::new()));
+        assert!(out.converged);
+        assert_eq!(out.rounds, 0);
+    }
+
+    #[test]
+    fn test_loop_invariant_an_all_dropped_fixpoint_reports_no_survivor() {
+        let out = assume_verify_loop_invariants(2, 8, |_| Some(vec![false, false]));
+        assert!(out.converged, "a verified empty set is a genuine fixpoint");
+        assert!(!out.any());
+    }
+
+    #[test]
+    fn test_loop_invariant_a_collapse_chain_of_three_takes_exactly_four_solves() {
+        let deps = [vec![1usize], vec![2usize], Vec::<usize>::new()];
+        let base_ok = [true, true, false];
+        let out = assume_verify_loop_invariants(3, 4, |assumed| {
+            Some(
+                (0..3)
+                    .map(|c| base_ok[c] && deps[c].iter().all(|&d| assumed[d]))
+                    .collect(),
+            )
+        });
+        assert!(out.converged);
+        assert_eq!(
+            out.rounds, 4,
+            "n + 1 solves for a chain that drops one link per round"
+        );
+        assert_eq!(out.active, vec![false; 3]);
     }
 }

@@ -2,18 +2,21 @@
 //!
 //! Pure, language-agnostic mechanism (L0, R-09): a bounded integer interval
 //! `[lo, hi]` with ±∞ endpoints, its lattice operations (join / meet / the
-//! **widening** that guarantees a loop fixpoint terminates and the **narrowing**
-//! that recovers precision on the way down), the branch-narrowing refinements a
-//! comparison edge applies (`< <= > >= == !=`), and the integer-arithmetic
-//! transfer functions (`+ − × / & | ^ % << >>`, negation). `axle_sema` maps HIR
-//! expressions onto these and drives them to a fixpoint with [`crate::dataflow`];
-//! the kernel owns the algebra and the convergence, never an Axle type.
+//! **widening** that guarantees a loop fixpoint terminates and the
+//! **narrowing** that recovers precision on the way down), the branch-narrowing
+//! refinements a comparison edge applies (`< <= > >= == !=`), and the
+//! integer-arithmetic transfer functions (`+ − × / & | ^ % << >>`, negation).
+//!
+//! `axle_sema` maps HIR expressions onto these and drives them to a fixpoint
+//! with [`crate::dataflow`]; the kernel owns the algebra and the convergence,
+//! never an Axle type.
 //!
 //! Endpoints are `i128`, wide enough to hold every machine-integer window this
 //! compiler has — `u64::MAX` does not fit in an `i64`, and `i64::MIN` does not
 //! fit in a `u64`, so nothing narrower would hold both. [`i128::MIN`] /
-//! [`i128::MAX`] serve as the `∓∞` sentinels no real value collides with. All
-//! arithmetic **saturates** to those sentinels rather than wrapping — an
+//! [`i128::MAX`] serve as the `∓∞` sentinels no real value collides with.
+//!
+//! All arithmetic **saturates** to those sentinels rather than wrapping — an
 //! abstract bound that overflows i128 is simply "unbounded on that side", which
 //! is sound (a superset of the concrete set).
 //!
@@ -37,7 +40,7 @@ pub const POS_INF: i128 = i128::MAX;
 pub enum Interval {
     /// ⊥ — no concrete value (unreachable code / a contradictory meet).
     Empty,
-    /// `[lo, hi]`, invariant `lo <= hi`; `NEG_INF` / `POS_INF` are ∓∞.
+    /// `[lo, hi]`, invariant `lo <= hi`; [`NEG_INF`] / [`POS_INF`] are ∓∞.
     Range { lo: i128, hi: i128 },
 }
 
@@ -257,7 +260,7 @@ impl Interval {
 }
 
 /// Saturating add that keeps ∓∞ absorbing.
-fn sat_add(x: i128, y: i128) -> i128 {
+pub(crate) fn sat_add(x: i128, y: i128) -> i128 {
     if x == NEG_INF || y == NEG_INF {
         return NEG_INF;
     }
@@ -267,7 +270,8 @@ fn sat_add(x: i128, y: i128) -> i128 {
     x.saturating_add(y)
 }
 
-fn sat_sub(x: i128, y: i128) -> i128 {
+/// Saturating subtraction that keeps ∓∞ absorbing.
+pub(crate) fn sat_sub(x: i128, y: i128) -> i128 {
     sat_add(x, sat_neg(y))
 }
 
@@ -293,8 +297,9 @@ fn sat_mul(x: i128, y: i128) -> i128 {
 }
 
 /// The largest magnitude `|x|` any `x ∈ [lo, hi]` can take, saturating an
-/// infinite endpoint to `+∞`. Sentinel-aware: `NEG_INF` *is* `i128::MIN`, whose
-/// bare `.abs()` overflows, so the sentinels short-circuit before any negate.
+/// infinite endpoint to `+∞`. Sentinel-aware: [`NEG_INF`] *is* `i128::MIN`,
+/// whose bare `.abs()` overflows, so the sentinels short-circuit before any
+/// negate.
 fn mag_bound(lo: i128, hi: i128) -> i128 {
     abs_sat(lo).max(abs_sat(hi))
 }

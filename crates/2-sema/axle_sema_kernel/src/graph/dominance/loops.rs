@@ -5,25 +5,30 @@
 //!
 //! A back-edge target names a loop header. Everything a consumer wants to do
 //! next — hoist, count nesting depth, decide whether a block runs on every
-//! iteration, forget what the body writes — needs the **body**. That derivation
-//! (backward reachability from the latch, stopping at the header) has one
-//! correct form, so it lives here.
+//! iteration, forget what the body writes — needs the **body**.
+//!
+//! That derivation (backward reachability from the latch, stopping at the
+//! header) has one correct form, so it lives here.
 //!
 //! # Which edges close a loop, and which only look like it
 //!
 //! A retreating edge is one whose target is still on the depth-first stack when
 //! it is followed. It closes a **natural** loop only when its target dominates
 //! its source: then every path into the region passes the header, and an
-//! analysis may assume the header holds whenever any body block does. When the
-//! target does *not* dominate the source, the region has two entries and that
-//! assumption is false.
+//! analysis may assume the header holds whenever any body block does.
+//!
+//! When the target does *not* dominate the source, the region has two entries
+//! and that assumption is false.
 //!
 //! Such an edge is put in [`LoopForest::irreducible_edges`] and in **no** loop.
+//!
 //! Treating it as a loop anyway is the failure this exists to prevent: a header
-//! wrongly assumed to precede the body lets a bound proven at the header be read
-//! as holding on a path that never reached it. A caller that needs soundness
-//! abandons the function when this list is non-empty; one that only wants a
-//! heuristic may read the loops it did find, which are genuine.
+//! wrongly assumed to precede the body lets a bound proven at the header be
+//! read as holding on a path that never reached it.
+//!
+//! A caller that needs soundness abandons the function when this list is
+//! non-empty; one that only wants a heuristic may read the loops it did find,
+//! which are genuine.
 
 use crate::graph::dominators::{invert, BlockId, DomTree};
 
@@ -438,9 +443,7 @@ mod tests {
 
     /// Enumerate every digraph on `N` nodes rooted at 0 and check the loop
     /// bodies against the definition, and the irreducible edges against theirs.
-    #[test]
-    fn prop_loop_bodies_match_the_definition_over_every_small_digraph() {
-        const N: usize = 3;
+    fn check_loop_bodies_against_definition<const N: usize>() {
         let edges: Vec<(usize, usize)> = (0..N).flat_map(|i| (0..N).map(move |j| (i, j))).collect();
         let mut loops_found = 0;
         let mut irreducible_found = 0;
@@ -503,5 +506,62 @@ mod tests {
             "the sweep found real irreducible edges, so the second half of the \
              property is not quantified over nothing"
         );
+    }
+
+    #[test]
+    fn prop_loop_bodies_match_the_definition_over_every_small_digraph() {
+        check_loop_bodies_against_definition::<3>();
+    }
+
+    #[test]
+    fn prop_loop_bodies_match_the_definition_over_every_four_node_digraph() {
+        check_loop_bodies_against_definition::<4>();
+    }
+
+    /// An entry that loops on itself is a one-block loop: the back edge's target
+    /// dominates its source trivially, so it is natural, not irreducible.
+    #[test]
+    fn test_an_entry_that_loops_on_itself_is_a_one_block_loop() {
+        let f = forest(&[vec![0]]);
+        assert_eq!(f.loops().len(), 1);
+        assert_eq!(f.loops()[0].header, b(0));
+        assert_eq!(f.loops()[0].body, vec![b(0)]);
+        assert_eq!(f.depth_of(b(0)), 1);
+    }
+
+    /// Block 0 enters the cycle 1 → 2 → 3 → 1 at all three of its blocks, so no
+    /// block dominates the rest of the cycle. The one retreating edge closes no
+    /// loop and is reported as irreducible.
+    #[test]
+    fn test_a_cycle_with_three_entries_forms_no_loop_and_reports_its_retreating_edge() {
+        let preds = vec![vec![], vec![0, 3], vec![0, 1], vec![0, 2]];
+        let f = forest(&preds);
+        assert!(f.loops().is_empty(), "no natural loop: {:?}", f.loops());
+        assert_eq!(f.irreducible_edges(), &[(b(3), b(1))]);
+    }
+
+    /// Two loops at one depth come back in header order, neither nested in the
+    /// other, so a consumer iterating them sees a stable sequence.
+    #[test]
+    fn test_sibling_loops_are_reported_in_header_order_with_no_parent() {
+        let preds = vec![vec![], vec![0, 1], vec![0, 2]];
+        let f = forest(&preds);
+        let headers: Vec<BlockId> = f.loops().iter().map(|l| l.header).collect();
+        assert_eq!(headers, vec![b(1), b(2)]);
+        assert!(f.loops().iter().all(|l| l.parent.is_none()));
+    }
+
+    /// Queries about a block the forest was not built over answer "outside every
+    /// loop" rather than indexing past the table.
+    #[test]
+    fn test_depth_and_membership_of_an_unknown_block_are_none_and_zero() {
+        let f = forest(&[vec![], vec![0, 1]]);
+        assert_eq!(
+            f.depth_of(b(1)),
+            1,
+            "the self-loop on block 1 is a real loop"
+        );
+        assert_eq!(f.depth_of(b(9)), 0);
+        assert!(f.innermost_containing(b(9)).is_none());
     }
 }

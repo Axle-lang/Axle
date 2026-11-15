@@ -3,25 +3,32 @@
 //!
 //! # Role
 //!
-//! Dominance says what has already happened. Its dual says what is still
-//! guaranteed to happen: `a` post-dominates `b` when every path from `b` to an
-//! exit passes through `a`. A caller placing an obligation (a drop, a
-//! finalisation, a postcondition check) needs the second, and computing it as
-//! dominance on the reversed graph is where the subtlety is — a function has
-//! several exits, and dominance needs one root.
+//! Dominance says what has already happened.
+//!
+//! Its dual says what is still guaranteed to happen: `a` post-dominates `b`
+//! when every path from `b` to an exit passes through `a`.
+//!
+//! A caller placing an obligation (a drop, a finalisation, a postcondition
+//! check) needs the second, and computing it as dominance on the reversed graph
+//! is where the subtlety is — a function has several exits, and dominance needs
+//! one root.
 //!
 //! # One virtual exit behind however many real ones
 //!
-//! [`PostDomTree::from_preds`] reverses the edges and roots the tree at a single
-//! synthetic block that every declared exit flows from. That block is not in the
-//! caller's numbering and never surfaces: [`ipdom`](PostDomTree::ipdom) returns
-//! `None` rather than naming it, so "nothing real always runs after me" and "the
-//! function ends" read the same, which is what they mean.
+//! [`PostDomTree::from_preds`] reverses the edges and roots the tree at a
+//! single synthetic block that every declared exit flows from.
+//!
+//! That block is not in the caller's numbering and never surfaces:
+//! [`ipdom`](PostDomTree::ipdom) returns `None` rather than naming it, so
+//! "nothing real always runs after me" and "the function ends" read the same,
+//! which is what they mean.
 //!
 //! # A function with no reachable exit is inert, and says so
 //!
-//! An infinite loop, or a body whose exits were never recorded, has nothing that
-//! always runs after anything. The tree is then empty and
+//! An infinite loop, or a body whose exits were never recorded, has nothing
+//! that always runs after anything.
+//!
+//! The tree is then empty and
 //! [`post_dominates`](PostDomTree::post_dominates) answers `false` for every
 //! pair but the reflexive one — the conservative reading, since a caller that
 //! places an obligation on the strength of a post-dominance it does not have
@@ -209,12 +216,11 @@ mod tests {
         false
     }
 
-    #[test]
-    fn prop_post_dominance_matches_the_delete_a_block_oracle_three_nodes() {
-        // Every digraph on three blocks, with block 2 as the sole exit.
-        const N: usize = 3;
+    /// Every digraph on `N` blocks, checked against the deletion oracle with the
+    /// given blocks as the exits.
+    fn check_post_dominance_against_oracle<const N: usize>(exits: &[usize]) {
         let edges: Vec<(usize, usize)> = (0..N).flat_map(|i| (0..N).map(move |j| (i, j))).collect();
-        let exits = [N - 1];
+        let exit_ids: Vec<BlockId> = exits.iter().map(|&e| b(e as u32)).collect();
         let mut positives = 0;
         let mut pairs = 0;
         for mask in 0u32..(1 << edges.len()) {
@@ -226,11 +232,11 @@ mod tests {
                     preds[j].push(i);
                 }
             }
-            let pd = PostDomTree::from_preds(&preds, &[b((N - 1) as u32)]);
+            let pd = PostDomTree::from_preds(&preds, &exit_ids);
             for a in 0..N {
                 for target in 0..N {
                     let got = pd.post_dominates(b(a as u32), b(target as u32));
-                    let want = oracle(&succ, &exits, a, target);
+                    let want = oracle(&succ, exits, a, target);
                     assert_eq!(got, want, "post_dominates({a}, {target}) for succ={succ:?}");
                     pairs += 1;
                     if got && a != target {
@@ -245,5 +251,65 @@ mod tests {
             "at least one non-reflexive post-dominance was found, so the two \
              sides are not agreeing on nothing"
         );
+    }
+
+    #[test]
+    fn prop_post_dominance_matches_the_delete_a_block_oracle_three_nodes() {
+        check_post_dominance_against_oracle::<3>(&[2]);
+    }
+
+    #[test]
+    fn prop_post_dominance_matches_the_delete_a_block_oracle_four_nodes() {
+        check_post_dominance_against_oracle::<4>(&[3]);
+    }
+
+    #[test]
+    fn prop_post_dominance_matches_the_delete_a_block_oracle_four_nodes_two_exits() {
+        check_post_dominance_against_oracle::<4>(&[0, 3]);
+    }
+
+    /// A loop that can leave, beside the exit it leaves through: block 0 always
+    /// reaches the exit 2, and block 1 always goes back through 0 first.
+    #[test]
+    fn test_a_loop_with_an_exit_post_dominates_along_its_own_chain() {
+        let preds = vec![vec![1], vec![0], vec![0]];
+        let pd = PostDomTree::from_preds(&preds, &[b(2)]);
+        assert_eq!(pd.ipdom(b(0)), Some(b(2)));
+        assert_eq!(pd.ipdom(b(1)), Some(b(0)));
+        assert_eq!(pd.ipdom(b(2)), None);
+    }
+
+    /// A loop that never leaves, next to an exit it cannot reach: nothing in the
+    /// loop reaches an exit, so nothing post-dominates it.
+    #[test]
+    fn test_a_loop_that_never_exits_is_not_post_dominated_by_an_unrelated_exit() {
+        let preds = vec![vec![1], vec![0], vec![]];
+        let pd = PostDomTree::from_preds(&preds, &[b(2)]);
+        assert!(!pd.reaches_an_exit(b(0)));
+        assert!(!pd.reaches_an_exit(b(1)));
+        assert!(pd.reaches_an_exit(b(2)));
+        assert!(!pd.post_dominates(b(2), b(0)));
+    }
+
+    /// An exit that is also the entry is post-dominated only by itself, and
+    /// nothing real runs after it.
+    #[test]
+    fn test_an_entry_that_is_also_the_exit_post_dominates_only_itself() {
+        let preds: Vec<Vec<usize>> = vec![Vec::new()];
+        let pd = PostDomTree::from_preds(&preds, &[b(0)]);
+        assert!(pd.post_dominates(b(0), b(0)));
+        assert!(pd.reaches_an_exit(b(0)));
+        assert_eq!(pd.ipdom(b(0)), None);
+    }
+
+    /// Post-dominance is about the paths that leave the block, not about how the
+    /// block was entered: block 1 has no predecessor at all and still always runs
+    /// into the exit 0.
+    #[test]
+    fn test_post_dominance_does_not_depend_on_the_block_being_reachable_from_the_entry() {
+        let preds = vec![vec![1], vec![]];
+        let pd = PostDomTree::from_preds(&preds, &[b(0)]);
+        assert!(pd.post_dominates(b(0), b(1)));
+        assert!(pd.reaches_an_exit(b(1)));
     }
 }

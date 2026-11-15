@@ -1,8 +1,10 @@
 //! Graph reachability **whose visit order is part of the answer**.
 //!
-//! [`super::propagate`] returns a `HashSet` — the right shape for a membership
-//! test, the wrong one when the caller resolves a conflict by "first one
-//! wins". The order is then the answer, and a set replaces a decision with
+//! [`super::propagate`] returns a [`HashSet`] — the right shape for a
+//! membership test, the wrong one when the caller resolves a conflict by "first
+//! one wins".
+//!
+//! The order is then the answer, and a set replaces a decision with
 //! whatever the hash iteration yields: the same source compiles to a different
 //! program depending on hash seeding. Two entry points, so a caller picks the
 //! one whose contract it can state.
@@ -311,5 +313,30 @@ mod tests {
         };
         assert_eq!(walk_ordered([0], Order::Depth, succ), vec![0, 2, 3, 1]);
         assert_eq!(walk_ordered([0], Order::Breadth, succ), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn test_walk_ordered_repeated_and_self_successors_are_yielded_once_under_both_orders() {
+        let succ = |n: u32| match n {
+            0 => vec![1, 1, 0],
+            _ => vec![],
+        };
+        assert_eq!(walk_ordered([0], Order::Breadth, succ), vec![0, 1]);
+        assert_eq!(walk_ordered([0], Order::Depth, succ), vec![0, 1]);
+    }
+
+    #[test]
+    fn test_walk_ordered_a_long_chain_is_visited_end_to_end_under_both_orders() {
+        const CHAIN_LEN: u32 = 64;
+        let chain = |n: u32| {
+            if n + 1 < CHAIN_LEN {
+                vec![n + 1]
+            } else {
+                vec![]
+            }
+        };
+        let expected: Vec<u32> = (0..CHAIN_LEN).collect();
+        assert_eq!(walk_ordered([0], Order::Breadth, chain), expected);
+        assert_eq!(walk_ordered([0], Order::Depth, chain), expected);
     }
 }

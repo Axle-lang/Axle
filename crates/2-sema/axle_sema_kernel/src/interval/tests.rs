@@ -803,6 +803,144 @@ fn test_bitxor_nonneg_bit_span() {
     );
 }
 
+#[test]
+fn test_excludes_neg_one_is_strict_at_both_edges_of_the_minus_one() {
+    assert!(Interval::range(0, 5).excludes_neg_one());
+    assert!(Interval::range(-3, -2).excludes_neg_one());
+    assert!(!Interval::range(-1, 5).excludes_neg_one());
+    assert!(!Interval::range(-2, -1).excludes_neg_one());
+    assert!(!Interval::constant(-1).excludes_neg_one());
+    assert!(Interval::empty().excludes_neg_one());
+}
+
+#[test]
+fn test_excludes_zero_is_strict_at_the_zero_endpoint() {
+    assert!(!Interval::range(0, 3).excludes_zero());
+    assert!(!Interval::range(-1, 0).excludes_zero());
+    assert!(!Interval::constant(0).excludes_zero());
+    assert!(Interval::range(1, 3).excludes_zero());
+    assert!(Interval::range(-3, -1).excludes_zero());
+}
+
+#[test]
+fn test_proves_nonneg_refuses_bottom_while_is_nonneg_accepts_it() {
+    // ⊥ is vacuously non-negative as a lattice reading; a rule that raises a floor
+    // on it must not fire.
+    assert!(Interval::empty().is_nonneg());
+    assert!(!Interval::empty().proves_nonneg());
+    assert!(Interval::constant(0).proves_nonneg());
+    assert!(!Interval::range(-1, 0).proves_nonneg());
+}
+
+#[test]
+fn test_is_positive_needs_a_floor_of_one() {
+    assert!(Interval::empty().is_positive());
+    assert!(Interval::range(1, 5).is_positive());
+    assert!(!Interval::range(0, 5).is_positive());
+}
+
+#[test]
+fn test_shl_by_a_count_of_the_width_is_unbounded_and_one_below_is_exact() {
+    // `1 << 127` is i128::MIN, so the count range must stop at 126.
+    assert_eq!(
+        Interval::constant(1).shl_by(Interval::constant(127)),
+        Interval::top()
+    );
+    assert_eq!(
+        Interval::constant(1).shl_by(Interval::constant(126)),
+        Interval::constant(1i128 << 126)
+    );
+}
+
+#[test]
+fn test_shr_by_a_count_of_the_width_is_unbounded() {
+    assert_eq!(
+        Interval::constant(5).shr_by(Interval::constant(127)),
+        Interval::top()
+    );
+    assert_eq!(
+        Interval::constant(5).shr_by(Interval::constant(126)),
+        Interval::constant(0)
+    );
+}
+
+#[test]
+fn test_shl_const_of_exactly_the_width_is_unbounded_and_one_below_is_exact() {
+    assert_eq!(Interval::constant(1).shl_const(127), Interval::top());
+    assert_eq!(
+        Interval::constant(1).shl_const(126),
+        Interval::constant(1i128 << 126)
+    );
+}
+
+#[test]
+fn test_bitor_cover_is_the_all_ones_mask_over_the_top_bit_of_the_larger_operand() {
+    // Every value in [0, 5] OR'd with 0 stays under 8: the cover is 0b111.
+    assert_eq!(
+        Interval::range(0, 5).bitor(Interval::constant(0)),
+        Interval::range(0, 7)
+    );
+}
+
+#[test]
+fn test_bitor_cover_just_below_the_top_bit_is_the_all_ones_mask() {
+    // 2^125 has its top bit at 125, so the cover is the 126-bit all-ones mask.
+    assert_eq!(
+        Interval::constant(1i128 << 125).bitor(Interval::constant(0)),
+        Interval::range(1i128 << 125, (1i128 << 126) - 1)
+    );
+}
+
+#[test]
+fn test_bitwise_cover_goes_unbounded_once_the_top_bit_is_reached() {
+    // 2^126 needs bit 126 in its cover, which no finite i128 mask provides.
+    let top_bit = Interval::constant(1i128 << 126);
+    assert_eq!(
+        top_bit.bitor(Interval::constant(0)),
+        Interval::range(1i128 << 126, POS_INF)
+    );
+    assert_eq!(
+        top_bit.bitxor(Interval::constant(0)),
+        Interval::range(0, POS_INF)
+    );
+}
+
+#[test]
+fn test_fits_index_rejects_the_length_itself_and_admits_the_last_slot() {
+    assert!(Interval::range(0, 3).fits_index(4));
+    assert!(!Interval::range(0, 4).fits_index(4));
+    assert!(!Interval::range(-1, 2).fits_index(5));
+    assert!(Interval::empty().fits_index(0));
+}
+
+#[test]
+fn test_range_normalises_a_crossed_pair_to_bottom_and_keeps_a_point() {
+    assert_eq!(Interval::range(3, 2), Interval::empty());
+    assert_eq!(Interval::range(2, 2), Interval::constant(2));
+}
+
+#[test]
+fn test_widen_thresholds_with_a_bottom_side_returns_the_other_side() {
+    let ladder = [0i128, 10];
+    assert_eq!(
+        Interval::empty().widen_thresholds(Interval::range(1, 2), &ladder),
+        Interval::range(1, 2)
+    );
+    assert_eq!(
+        Interval::range(1, 2).widen_thresholds(Interval::empty(), &ladder),
+        Interval::range(1, 2)
+    );
+}
+
+#[test]
+fn test_rem_by_a_zero_constant_does_not_route_to_the_constant_remainder() {
+    // A zero divisor traps and bounds nothing here; the dividend bound is the answer.
+    assert_eq!(
+        Interval::range(0, 7).rem_by(Interval::constant(0)),
+        Interval::range(0, 7)
+    );
+}
+
 /// Soundness of a branch-narrowing: it never widens `self`, and it drops no
 /// concrete `x ∈ self` that satisfies `rel(x, y)` for some `y ∈ bound`.
 fn assert_narrow_sound(

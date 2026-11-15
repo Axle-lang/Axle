@@ -1,5 +1,5 @@
 //! The driver itself: the frontier discipline, and the wiring that turns a
-//! described [`Shape`](super::shape::Shape) into nodes and edges.
+//! described [`Shape`] into nodes and edges.
 //!
 //! Every node id in the finished graph is minted here — see [`super`] for why
 //! that is the invariant this module exists to hold.
@@ -231,15 +231,15 @@ impl<N> StructuredBuilder<N> {
             header: ids.header,
             exit_join: ids.exit_join,
         };
-        match self.cfg.close_frame() {
-            Some(frame) if frame == expected => {}
-            _ => {
-                return Err(KernelError::LoopFrameMismatch {
-                    expected_depth: handle.depth,
-                    actual_depth,
-                })
-            }
+        // Read before popping: a refusal must leave the frame in place, or a
+        // forged handle would remove a loop it never opened.
+        if self.cfg.innermost_loop() != Some(expected) {
+            return Err(KernelError::LoopFrameMismatch {
+                expected_depth: handle.depth,
+                actual_depth,
+            });
         }
+        let _ = self.cfg.close_frame();
         self.cfg.close_loop(ids.header, body_tail.nodes())?;
         Ok(Frontier::at(ids.exit_join))
     }

@@ -6,22 +6,26 @@
 //! out-state flows into `node`) and a per-node payload the caller attaches
 //! (a transfer descriptor, a source span, …) — and keeps them in lock-step:
 //! [`push`](CfgGraph::push) appends both, so a node index is always valid in
-//! both. Branches wire a node to several predecessors up front; a loop's
-//! back edge is added after the body is built with
-//! [`add_edge`](CfgGraph::add_edge).
+//! both.
+//!
+//! Branches wire a node to several predecessors up front; a loop's back edge is
+//! added after the body is built with [`add_edge`](CfgGraph::add_edge).
 //!
 //! **Every id that enters the predecessor lists is validated as it enters.**
 //! A predecessor is an index into these very lists, and the engines built on
 //! them ([`crate::dataflow::forward_dataflow`],
 //! [`crate::graph::dominators::DomTree::from_preds`]) dereference it directly.
-//! So both writers — `push`'s `entry_preds` and `add_edge`'s `from` / `node` —
-//! reject an id no `push` has minted, and an out-of-range predecessor is a
+//!
+//! So both writers — [`push`](CfgGraph::push)'s `entry_preds` and
+//! [`add_edge`](CfgGraph::add_edge)'s `from` / `node` — reject an id no
+//! [`push`](CfgGraph::push) has minted, and an out-of-range predecessor is a
 //! state this type cannot be brought into rather than a panic deep inside a
 //! solver.
 //!
-//! The graph names no domain type: node ids are bare `usize`, and the
-//! payload `N` is a caller generic, so it stays L0 (R-09). The
-//! `preds()` view feeds [`crate::dataflow::forward_dataflow`] directly.
+//! The graph names no domain type: node ids are bare `usize`, and the payload
+//! `N` is a caller generic, so it stays L0 (R-09). The
+//! [`preds()`](CfgGraph::preds) view feeds
+//! [`crate::dataflow::forward_dataflow`] directly.
 
 use std::fmt::{self, Display, Formatter};
 
@@ -147,11 +151,12 @@ impl<N> CfgGraph<N> {
     }
 
     /// The successor lists, materialised by inverting the predecessor
-    /// adjacency: `succ[from]` holds every node `to` with an edge
-    /// `from → to`. Successor order within a list follows ascending target
-    /// index and is not the source order edges were pushed in. A successor
-    /// view lets a cycle or forward-dataflow consumer read out-edges without
-    /// hand-rolling a transpose of [`preds`](Self::preds).
+    /// adjacency: `succ[from]` holds every node `to` with an edge `from → to`.
+    /// Successor order within a list follows ascending target index and is not
+    /// the source order edges were pushed in.
+    ///
+    /// A successor view lets a cycle or forward-dataflow consumer read
+    /// out-edges without hand-rolling a transpose of [`preds`](Self::preds).
     pub fn succ(&self) -> Vec<Vec<usize>> {
         let n = self.preds.len();
         let mut succ = vec![Vec::new(); n];
@@ -334,5 +339,61 @@ mod tests {
         assert_eq!(g.add_edge(a, b), Ok(()));
         assert_eq!(g.add_edge(a, b), Ok(()));
         assert_eq!(g.preds()[b], vec![a, a]);
+    }
+
+    #[test]
+    fn test_add_edge_with_both_ends_unpushed_names_the_source_first() {
+        let mut g: CfgGraph<()> = CfgGraph::new();
+        assert_eq!(
+            g.add_edge(9, 7),
+            Err(CfgError::PredOutOfRange {
+                pred: 9,
+                node_count: 0
+            }),
+            "the source is checked before the target"
+        );
+    }
+
+    #[test]
+    fn test_a_refused_push_does_not_consume_an_index() {
+        let mut g: CfgGraph<char> = CfgGraph::new();
+        assert_eq!(g.push('a', &[]), Ok(0));
+        assert!(g.push('b', &[5]).is_err());
+        assert_eq!(
+            g.push('c', &[0]),
+            Ok(1),
+            "the index after the last accepted node is the one handed out"
+        );
+    }
+
+    #[test]
+    fn test_nodes_mut_rewrites_a_payload_in_place_without_growing_the_graph() {
+        let mut g: CfgGraph<&str> = CfgGraph::new();
+        g.push("placeholder", &[]).expect("no predecessors");
+        g.nodes_mut()[0] = "descriptor";
+        assert_eq!(g.nodes(), &["descriptor"]);
+        assert_eq!(g.node_count(), 1);
+    }
+
+    #[test]
+    fn test_succ_keeps_a_repeated_edge_as_a_repeated_successor() {
+        let mut g: CfgGraph<()> = CfgGraph::new();
+        let a = g.push((), &[]).expect("no predecessors");
+        let b = g.push((), &[]).expect("no predecessors");
+        g.add_edge(a, b).expect("both pushed");
+        g.add_edge(a, b).expect("both pushed");
+        assert_eq!(g.succ()[a], vec![b, b], "deduplication is the caller's job");
+    }
+
+    #[test]
+    fn test_into_parts_keeps_the_predecessor_and_payload_lists_aligned() {
+        let mut g = CfgGraph::new();
+        let a = g.push('a', &[]).expect("no predecessors");
+        let b = g.push('b', &[a]).expect("a is pushed");
+        g.push('c', &[b]).expect("b is pushed");
+        let (preds, nodes) = g.into_parts();
+        assert_eq!(preds.len(), nodes.len());
+        assert_eq!(preds[2], vec![1]);
+        assert_eq!(nodes[2], 'c');
     }
 }
