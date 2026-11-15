@@ -51,7 +51,7 @@ use crate::hir_passes::loops::auto_vectorize::refusal::{
     PRECHECK_BOUNDS_ABOVE_ONLY,
 };
 use crate::hir_passes::loops::auto_vectorize::{
-    exhausted, is_local, shape_refusal, Refusal, VecCtx, Vectorizer,
+    exhausted, shape_refusal, Refusal, VecCtx, Vectorizer,
 };
 
 /// One vectorisable integer reduction, fully classified: the induction and
@@ -152,7 +152,7 @@ impl Vectorizer<'_> {
         }
         // Exactly one operand is a bare read of the accumulator; the other
         // is the per-iteration addend fed into the vector accumulator.
-        let addend = match (is_local(&add.lhs, acc), is_local(&add.rhs, acc)) {
+        let addend = match (add.lhs.is_local(acc), add.rhs.is_local(acc)) {
             (true, false) => add.rhs.as_ref(),
             (false, true) => add.lhs.as_ref(),
             _ => return Err(shape_refusal(EXACTLY_ONE_OPERAND_READS_ACCUMULATOR)),

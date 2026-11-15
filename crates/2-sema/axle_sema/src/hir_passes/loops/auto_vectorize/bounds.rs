@@ -69,7 +69,7 @@ impl<'e> LaneSpan<'e> {
     /// the body writes is not the value those later reads meant.
     /// [`super::reduce`] refuses a reduction whose accumulator is such a bound.
     pub(super) fn reads_binding(self, local: LocalId) -> bool {
-        super::is_local(self.lo, local) || super::is_local(self.hi, local)
+        self.lo.is_local(local) || self.hi.is_local(local)
     }
 }
 

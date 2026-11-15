@@ -1,23 +1,27 @@
 //! HIR-level inlining of trivial functions.
 //!
-//! Replaces a `Call` (or a `Method` call, whose body the method table names) with
-//! a substituted clone of the callee's return expression when the whole body is
-//! one `return <e>` — `e` a pure arithmetic leaf, or a memory read that writes
-//! none and yields a value owning nothing — and every argument is pure, so a
-//! parameter read more than once can be duplicated without changing what the
-//! program observes. [`substitute`] holds the splice; `trivial_return_expr`
-//! documents why the shape is narrower than the family `inline_decision` stamps
+//! Replaces a `Call` (or a `Method` call, whose body the method table names)
+//! with a substituted clone of the callee's return expression when the whole
+//! body is one `return <e>` — `e` a pure arithmetic leaf, or a memory read that
+//! writes none and yields a value owning nothing — and every argument is pure,
+//! so a parameter read more than once can be duplicated without changing what
+//! the program observes.
+//!
+//! [`substitute`] holds the splice; [`trivial_return_expr`] documents why the
+//! shape is narrower than the family `inline_decision` stamps
 //! `InlineHint::Always` on.
 //!
 //! Not for the call overhead: codegen stamps `alwaysinline` off
 //! `HirFunction::inline_hint`, so LLVM's `AlwaysInliner` opens these sites anyhow.
+//!
 //! What LLVM cannot do is hand the **later sema passes** an already-substituted
 //! body — `const_fold_cleanup` / `peephole_cleanup` fold the identities it
 //! exposes, `licm` / `cse` see through a call they otherwise cannot, and
-//! `loop_bounds_hoist` reads the accessor's reads as the loop's own — so the pass
-//! is `Optimise` and genuinely off at the floor. The original `HirFunction` slot
-//! is left untouched, so a skipped site (recursion, dynamic dispatch, an impure
-//! argument) still resolves.
+//! `loop_bounds_hoist` reads the accessor's reads as the loop's own — so the
+//! pass is `Optimise` and genuinely off at the floor.
+//!
+//! The original [`HirFunction`] slot is left untouched, so a skipped site
+//! (recursion, dynamic dispatch, an impure argument) still resolves.
 //!
 //! A `Method` call is inlined the same way, its body named by the method table, so
 //! a trivial accessor reached through dispatch collapses without waiting for LLVM
@@ -186,10 +190,10 @@ impl Callees<'_> {
 /// was reached.
 ///
 /// A trivial body is call-free by construction (both `is_pure_arith_leaf` and
-/// `is_read_only_expr` reject `HirExprKind::Call`), so a single bottom-up walk
-/// already converges: no
-/// substituted subtree can introduce a fresh trivial call site. The budget is
-/// the defensive belt — the second round substitutes nothing and stops.
+/// `is_read_only_expr` reject [`HirExprKind::Call`]), so a single bottom-up
+/// walk already converges: no substituted subtree can introduce a fresh trivial
+/// call site. The budget is the defensive belt — the second round substitutes
+/// nothing and stops.
 ///
 /// **A capped run is kept, not discarded.** Each substitution is a
 /// semantics-preserving rewrite on its own, so exhausting the budget only
@@ -226,14 +230,14 @@ fn inline_to_fixpoint(
 /// Return the lone `return <leaf>` payload when the function body
 /// matches the trivial-inlining shape, else `None`.
 ///
-/// This is the **substitutable** subset: a single `return
-/// <pure_arith_leaf>` body whose payload can be spliced into a caller by
-/// [`super`]. It is intentionally narrower than
-/// `hir_analyses::inline_decision`'s own verdict, which stamps
-/// `InlineHint::Always` for a wider shape family (the
-/// `if (leaf) { return leaf } return leaf` form, pure-leaf-arg calls,
-/// cast chains) that LLVM inlines but this pass does not open-code. The
-/// `alwaysinline` attribute is applied by codegen purely off that stamp
+/// This is the **substitutable** subset: a single `return <pure_arith_leaf>`
+/// body whose payload can be spliced into a caller by [`super`]. It is
+/// intentionally narrower than `hir_analyses::inline_decision`'s own verdict,
+/// which stamps `InlineHint::Always` for a wider shape family (the `if (leaf) {
+/// return leaf } return leaf` form, pure-leaf-arg calls, cast chains) that LLVM
+/// inlines but this pass does not open-code.
+///
+/// The `alwaysinline` attribute is applied by codegen purely off that stamp
 /// (`optimization::attrs::inline_hint::attr` matches on `f.inline_hint` and
 /// looks at nothing else) — codegen derives no trivial-shape fact of its own.
 ///
@@ -242,10 +246,12 @@ fn inline_to_fixpoint(
 /// arithmetic over them — and the struct owns nothing. Opened at the call site,
 /// the reads run where the call did, after the same arguments, so a guard traps
 /// at the same point; and a value with no teardown cannot need the release a
-/// call's result would have been given. A scalar read keeps its call: the
-/// relational and fault analyses model an accessor such as `size()` or
-/// `get(i)` at the call, and opening it would hand them a field read they do
-/// not. A struct of reads is a shape nothing models across a call.
+/// call's result would have been given.
+///
+/// A scalar read keeps its call: the relational and fault analyses model an
+/// accessor such as `size()` or `get(i)` at the call, and opening it would hand
+/// them a field read they do not. A struct of reads is a shape nothing models
+/// across a call.
 fn trivial_return_expr<'f>(program: &HirProgram, f: &'f HirFunction) -> Option<&'f HirExpr> {
     if f.is_native || f.is_async || kept_out_of_line(f) {
         return None;
@@ -267,14 +273,15 @@ fn trivial_return_expr<'f>(program: &HirProgram, f: &'f HirFunction) -> Option<&
 }
 
 /// A trivial callee's inlinable return expression, paired with the
-/// callee's arity. `try_inline_call` checks the call supplies at least
+/// callee's arity. [`try_inline_call`] checks the call supplies at least
 /// `arity` arguments before substituting — otherwise a `Param(idx)` the
 /// body references would be left unresolved and hoisted into the caller,
 /// where that `ParamId` may not exist (an out-of-bounds parameter read
-/// at codegen). Sema validates argument counts upstream so the
-/// guard never fires, but it makes the "every referenced param is
-/// covered" precondition explicit rather than relying on a silent no-op
-/// in `rewrite_params_in_place`.
+/// at codegen).
+///
+/// Sema validates argument counts upstream so the guard never fires, but it
+/// makes the "every referenced param is covered" precondition explicit rather
+/// than relying on a silent no-op in `rewrite_params_in_place`.
 struct TrivialBody {
     arity: usize,
     /// The position of the receiver argument `self` reads, for a method.
@@ -322,6 +329,7 @@ fn try_inline_call(expr: &mut HirExpr, callees: &Callees<'_>, ids: &mut NodeIdAl
     let Some(trivial) = callees.body_of(&call.target) else {
         return false;
     };
+
     // The call must cover every param the body can reference, or a `Param(idx)`
     // with `idx >= args.len()` survives substitution as an orphan in the caller.
     // Abort rather than emit corrupt IR — the conservative miss: a real call
@@ -333,11 +341,13 @@ fn try_inline_call(expr: &mut HirExpr, callees: &Callees<'_>, ids: &mut NodeIdAl
         return false;
     }
     let inlined = substitute_call(&trivial.body, &call.args, trivial.receiver, ids);
+
     // `kind` travels to the call but `ty` does not: a root typed differently
     // would weld a kind and a type that describe different values.
     if inlined.ty != expr.ty {
         return false;
     }
+
     // `substitute_call` → `renumber_in_place` already allocated a
     // fresh `HirNodeId` for the substituted root, so reuse it rather
     // than minting a second id from `next_node_id` for the same node
@@ -933,6 +943,229 @@ mod tests {
         assert!(
             calls.iter().any(|c| c == "Table.first"),
             "the scalar accessor keeps its call: {calls:?}"
+        );
+    }
+
+    /// The callees the decline and positive fixtures share: `sq` is a trivial
+    /// body, `g` has a second statement and so keeps its call.
+    const SQUARE_AND_OPAQUE_CALLEES: &str = "
+fn sq(x : i32) : i32 { return x * x; }
+fn g(x : i32) : i32 { let y : i32 = x + 1; return y; }
+";
+
+    /// A pure-leaf argument is the one shape a trivial call may be duplicated
+    /// over, so the call to `sq` opens. This is the positive twin of the
+    /// declines below: without it, a pass that never fires passes them all.
+    #[test]
+    fn test_inline_trivial_pure_argument_call_opens_to_its_body() {
+        let source = format!("{SQUARE_AND_OPAQUE_CALLEES}fn main() : i32 {{ return sq(3); }}");
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            !calls.iter().any(|c| c == "sq"),
+            "the pure-argument call is opened: {calls:?}"
+        );
+    }
+
+    /// `sq(g(2))` would evaluate `g` twice once `x * x` reads its parameter
+    /// twice, so the call to `sq` stays.
+    #[test]
+    fn test_inline_trivial_impure_argument_keeps_the_call() {
+        let source = format!("{SQUARE_AND_OPAQUE_CALLEES}fn main() : i32 {{ return sq(g(2)); }}");
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            calls.iter().any(|c| c == "sq"),
+            "a call argument must not be duplicated into the body: {calls:?}"
+        );
+    }
+
+    /// A body that is a single `return` of a call is not a pure leaf, so a
+    /// self-call is never substituted into the caller.
+    #[test]
+    fn test_inline_trivial_self_recursive_body_keeps_its_call() {
+        let source = "
+fn spin(x : i32) : i32 { return spin(x); }
+fn main() : i32 { return spin(1); }
+";
+        let program = crate::tests::analyze_code(source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            calls.iter().any(|c| c == "spin"),
+            "a recursive callee is never opened at its call site: {calls:?}"
+        );
+    }
+
+    /// `g` declares a `let` before its `return`, so its body is not the one
+    /// expression the substitution splices; its call stays.
+    #[test]
+    fn test_inline_trivial_two_statement_body_keeps_its_call() {
+        let source = format!("{SQUARE_AND_OPAQUE_CALLEES}fn main() : i32 {{ return g(2); }}");
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            calls.iter().any(|c| c == "g"),
+            "a body with a `let` is not substituted: {calls:?}"
+        );
+    }
+
+    /// Nested trivial calls open from the inside out: the inner `sq(2)`
+    /// becomes the arithmetic leaf `2 * 2`, which is itself a pure argument
+    /// for the outer call. Only literal arguments would stop the outer one.
+    #[test]
+    fn test_inline_trivial_nested_trivial_calls_open_from_the_inside() {
+        let source = format!("{SQUARE_AND_OPAQUE_CALLEES}fn main() : i32 {{ return sq(sq(2)); }}");
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            !calls.iter().any(|c| c == "sq"),
+            "both nested calls are opened: {calls:?}"
+        );
+    }
+
+    /// A struct of reads with pure arguments is opened at the call site: the
+    /// positive twin of the decline below.
+    #[test]
+    fn test_inline_trivial_struct_reader_with_pure_argument_opens() {
+        let source = "
+struct Pair {
+    pub a : i32;
+    pub b : i32;
+}
+fn mk(p : i32) : Pair { return Pair { a: p, b: p }; }
+fn main() : i32 {
+    let mut q : Pair = mk(2);
+    return q.a;
+}
+";
+        let program = crate::tests::analyze_code(source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            !calls.iter().any(|c| c == "mk"),
+            "a struct of pure reads opens: {calls:?}"
+        );
+    }
+
+    /// The same struct-of-reads callee, reached with an argument that is a
+    /// call: the argument would run once per read, so `mk` keeps its call.
+    #[test]
+    fn test_inline_trivial_struct_reader_with_impure_argument_keeps_its_call() {
+        let source = format!(
+            "{SQUARE_AND_OPAQUE_CALLEES}
+struct Pair {{
+    pub a : i32;
+    pub b : i32;
+}}
+fn mk(p : i32) : Pair {{ return Pair {{ a: p, b: p }}; }}
+fn main() : i32 {{
+    let mut q : Pair = mk(g(2));
+    return q.a;
+}}
+"
+        );
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            calls.iter().any(|c| c == "mk"),
+            "a call argument keeps the struct reader's call: {calls:?}"
+        );
+    }
+
+    /// A class with one trivial method, shared by the receiver cases below.
+    const TOKEN_CLASS: &str = "
+class Token {
+    pub(file) v : i32;
+    constructor(v : i32) { self.v = v; }
+    pub(file) fn plus(self, k : i32) : i32 { return k + 1; }
+}
+fn make_token() : Token { return new Token(1); }
+";
+
+    /// A method whose receiver is a local is opened: the receiver is a pure
+    /// leaf, so duplicating it into the body changes nothing.
+    #[test]
+    fn test_inline_trivial_accessor_method_on_a_local_receiver_opens() {
+        let source = format!(
+            "{TOKEN_CLASS}fn main() : i32 {{ let t : Token = new Token(1); return t.plus(2); }}"
+        );
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            !calls.iter().any(|c| c == "Token.plus"),
+            "a method on a local receiver is opened: {calls:?}"
+        );
+    }
+
+    /// The same method on a call's result: the receiver is then an argument that
+    /// is not a pure leaf, and duplicating it would run the call once per read.
+    #[test]
+    fn test_inline_trivial_accessor_method_on_a_call_receiver_keeps_its_call() {
+        let source = format!("{TOKEN_CLASS}fn main() : i32 {{ return make_token().plus(2); }}");
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        let receiver_evaluations = calls.iter().filter(|c| *c == "make_token").count();
+        assert_eq!(
+            receiver_evaluations, 1,
+            "the receiver call runs exactly once whether or not the method opens: {calls:?}"
+        );
+    }
+
+    /// The callee's body types the substitution; a call expression of a
+    /// different type would take a value its own type does not describe, so
+    /// the call stays.
+    #[test]
+    fn test_run_call_typed_differently_from_its_body_keeps_the_call() {
+        let mut program = lcg_caller_program();
+        let HirStmtKind::Return(Some(ret)) = &mut program.functions[1].body.stmts[0].kind else {
+            panic!("main returns the call");
+        };
+        ret.ty = HirType::I64;
+        run(&mut program);
+        let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
+            panic!("main still returns the call");
+        };
+        assert!(
+            matches!(ret.kind, HirExprKind::Call(_)),
+            "a call of another type is not opened, got {:?}",
+            ret.kind
+        );
+    }
+
+    /// Every expression of `function`'s body, in visiting order.
+    fn expr_ids_in(program: &HirProgram, function: &str) -> Vec<HirNodeId> {
+        struct Ids(Vec<HirNodeId>);
+        impl HirVisit for Ids {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                self.0.push(e.id);
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut ids = Ids(Vec::new());
+        ids.visit_block(&crate::tests::user_fn(program, function).body);
+        ids.0
+    }
+
+    /// Two substitutions of one body must not share the body's node ids: the
+    /// spliced subtrees are renumbered, or the program-wide uniqueness that
+    /// validation and the span index rely on breaks. The constant and peephole
+    /// folds are left out so both substituted subtrees survive to be counted.
+    #[test]
+    fn test_inline_trivial_fresh_ids_keep_every_expression_id_unique() {
+        let source =
+            format!("{SQUARE_AND_OPAQUE_CALLEES}fn main() : i32 {{ return sq(3) + sq(4); }}");
+        let program = crate::tests::analyze_code_without_transforms(
+            &source,
+            &[crate::Transform::ConstFold, crate::Transform::Peephole],
+        )
+        .expect("the fixture compiles");
+        let ids = expr_ids_in(&program, "main");
+        let duplicated = ids
+            .iter()
+            .enumerate()
+            .any(|(i, id)| ids[i + 1..].contains(id));
+        assert!(
+            !duplicated,
+            "every expression of `main` has its own node id: {ids:?}"
         );
     }
 }

@@ -6,20 +6,24 @@
 //!
 //! # Sound by restriction
 //!
-//! A candidate is a pure-arithmetic expression — no `Div` / `Mod` (a trap is not
-//! a value), no memory read, no call — so evaluating it once cannot lose an
+//! A candidate is a pure-arithmetic expression — no `Div` / `Mod` (a trap is
+//! not a value), no memory read, no call — so evaluating it once cannot lose an
 //! effect, and only an operator root (unary / arith / bit / cmp) is worth a
-//! temporary. [`key`] is the structural fingerprint a candidate and its
-//! duplicates share, memoised by node **identity** rather than `HirNodeId`;
-//! two nodes merge only when their keys are equal, and a width tag keeps `i64`
-//! and `i32` literal products apart, so a rewrite never fuses values that differ.
+//! temporary.
+//!
+//! [`key`] is the structural fingerprint a candidate and its duplicates share,
+//! memoised by node **identity** rather than `HirNodeId`; two nodes merge only
+//! when their keys are equal, and a width tag keeps `i64` and `i32` literal
+//! products apart, so a rewrite never fuses values that differ.
 //!
 //! Availability is a position, not the block. [`writes`] records the writes
 //! visible at each statement, so a subexpression is reusable at a later one
-//! only while every operand is still stable there. A binding whose address is
-//! taken anywhere in the function is poisoned at every memory-write position — a
-//! store through the escaped pointer (`*p = …`) could route to it, and the write
-//! window cannot attribute that store to the binding.
+//! only while every operand is still stable there.
+//!
+//! A binding whose address is taken anywhere in the function is poisoned at
+//! every memory-write position — a store through the escaped pointer (`*p = …`)
+//! could route to it, and the write window cannot attribute that store to the
+//! binding.
 //!
 //! Candidates come from a statement's top-level value, from an `if` / `while`
 //! condition, and by descent into a read-only carrier: the index of an
@@ -157,13 +161,11 @@ impl Cse<'_> {
     /// For each repeated key first seen in `e`, materialise `let _cse =
     /// <subtree>` into `out` and record the temporary.
     fn emit_decls(&mut self, e: &HirExpr, scope: &mut KeyScope<'_>, emission: &mut Emission<'_>) {
-        if is_operator_root(e) {
-            if let Some(key) = scope.key_of(e) {
-                if emission.repeated.contains(&key) && !emission.emitted.contains_key(&key) {
-                    let tmp = self.fresh_local(&e.ty, e.span);
-                    emission.out.push(make_decl(tmp, e.clone()));
-                    emission.emitted.insert(key, tmp);
-                }
+        if let Some(key) = scope.operator_key(e) {
+            if emission.repeated.contains(&key) && !emission.emitted.contains_key(&key) {
+                let tmp = self.fresh_local(&e.ty, e.span);
+                emission.out.push(make_decl(tmp, e.clone()));
+                emission.emitted.insert(key, tmp);
             }
         }
         for c in cse_children(e) {
@@ -196,13 +198,11 @@ impl Cse<'_> {
         scope: &mut KeyScope<'_>,
         emitted: &HashMap<Key, LocalId>,
     ) {
-        if is_operator_root(e) {
-            if let Some(key) = scope.key_of(e) {
-                if let Some(&tmp) = emitted.get(&key) {
-                    let (span, ty) = (e.span, e.ty.clone());
-                    *e = self.build_expr(span, ty, HirExprKind::Local(tmp));
-                    return;
-                }
+        if let Some(key) = scope.operator_key(e) {
+            if let Some(&tmp) = emitted.get(&key) {
+                let (span, ty) = (e.span, e.ty.clone());
+                *e = self.build_expr(span, ty, HirExprKind::Local(tmp));
+                return;
             }
         }
         for c in cse_children_mut(e) {
@@ -306,8 +306,7 @@ fn make_decl(local: LocalId, init: HirExpr) -> HirStmt {
 /// The top-level value expression(s) a statement owns unconditionally —
 /// the places CSE candidates are gathered: a bound / returned / evaluated
 /// value, plus an `if` / `while` guard. Conservative: statements not
-/// listed contribute none. Only one loop variant (`While`) is named, well
-/// under the manual-full-walk threshold.
+/// listed contribute none.
 fn stmt_values(stmt: &HirStmt) -> Vec<&HirExpr> {
     match &stmt.kind {
         HirStmtKind::VariableDecl(vd) => vd.init.iter().collect(),
@@ -346,23 +345,9 @@ fn value_of(e: &HirExpr) -> &HirExpr {
     }
 }
 
-/// `true` when `e`'s root is an arithmetic operator — the only shapes
-/// worth a temporary (a bare leaf is free to recompute).
-fn is_operator_root(e: &HirExpr) -> bool {
-    matches!(
-        e.kind,
-        HirExprKind::Unary(_)
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::CmpBinary(_)
-    )
-}
-
 fn count_keys(e: &HirExpr, scope: &mut KeyScope<'_>, counts: &mut HashMap<Key, usize>) {
-    if is_operator_root(e) {
-        if let Some(key) = scope.key_of(e) {
-            *counts.entry(key).or_insert(0) += 1;
-        }
+    if let Some(key) = scope.operator_key(e) {
+        *counts.entry(key).or_insert(0) += 1;
     }
     for c in cse_children(e) {
         count_keys(c, scope, counts);
@@ -371,15 +356,17 @@ fn count_keys(e: &HirExpr, scope: &mut KeyScope<'_>, counts: &mut HashMap<Key, u
 
 #[cfg(test)]
 mod tests {
+    use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirCmpBinary,
-        HirIfStmt, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness,
-        ScalarSignedness,
+        builtins, AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CallEffect, CmpOp,
+        HirArithBinary, HirCallExpr, HirCallTarget, HirCmpBinary, HirIfStmt, HirIndexExpr,
+        HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness, ScalarSignedness,
     };
 
     use super::*;
     use crate::hir_passes;
+    use crate::tests::{analyze_code, count_stmts};
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -825,6 +812,68 @@ mod tests {
         );
     }
 
+    /// The bulk copy `array_idioms` leaves behind: a store through `dst` with no
+    /// `Assign` for the expression walk to find.
+    fn array_copy_stmt(dst: u32, src: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ArrayCopy(axle_hir::HirArrayCopyStmt {
+                dst: local(dst),
+                src: local(src),
+                elem_ty: HirType::I32,
+                range: axle_hir::HirRangeBinary {
+                    inclusive: false,
+                    lo: Box::new(int(0)),
+                    hi: Box::new(int(4)),
+                    signedness: Default::default(),
+                },
+                lower_mode: axle_hir::ArrayBulkMode::RuntimeIntrinsic,
+                bounds: axle_hir::BulkBounds::Proven,
+            }),
+            Span::new(0, 1),
+        )
+    }
+
+    /// `let a = x*3; dst[0..4] = src[0..4]; let b = x*3;` with `x` escaped: the
+    /// copy may land on `x` through the escaped pointer, so the second product
+    /// is not the first one's value.
+    #[test]
+    fn test_cse_not_reused_across_a_bulk_copy_to_an_address_taken_operand() {
+        let mut addr = AddressTaken::default();
+        addr.locals.insert(LocalId::new(0));
+        let out = run_block_with_addr(
+            vec![
+                let_stmt(5, mul(local(0), int(3))),
+                array_copy_stmt(9, 8),
+                let_stmt(6, mul(local(0), int(3))),
+            ],
+            Vec::new(),
+            addr,
+        );
+        assert_eq!(
+            hoisted_temps(&out),
+            0,
+            "a bulk store breaks the reuse window"
+        );
+    }
+
+    /// The same window closed by a release: freeing storage an escaped pointer
+    /// reaches is a write.
+    #[test]
+    fn test_cse_not_reused_across_a_free_of_an_address_taken_operand() {
+        let mut addr = AddressTaken::default();
+        addr.locals.insert(LocalId::new(0));
+        let out = run_block_with_addr(
+            vec![
+                let_stmt(5, mul(local(0), int(3))),
+                HirStmt::new(HirStmtKind::Free(local(9)), Span::new(0, 1)),
+                let_stmt(6, mul(local(0), int(3))),
+            ],
+            Vec::new(),
+            addr,
+        );
+        assert_eq!(hoisted_temps(&out), 0, "a release breaks the reuse window");
+    }
+
     // ── width tag: different-width literal trees never merge ─────────
 
     fn int_ty(ty: HirType, n: i128) -> HirExpr {
@@ -933,5 +982,236 @@ mod tests {
         let mut p = HirProgram::new();
         run(&mut p);
         assert!(p.functions.is_empty());
+    }
+
+    fn cmp_of(op: CmpOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                signedness: ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    /// A call to the `abs` builtin over `args`. The pass treats every call as
+    /// a possible writer and as opaque to its keys, so the callee's identity
+    /// is only a carrier for the arguments.
+    fn call_of(args: Vec<HirExpr>) -> HirExpr {
+        let id = builtins::id_for(fn_name::ABS).expect("the abs builtin is registered");
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Builtin(id),
+                args,
+                callee_span: Span::new(0, 1),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    fn call_stmt(args: Vec<HirExpr>) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(call_of(args)), Span::new(0, 1))
+    }
+
+    /// A division traps on a zero divisor, so two occurrences are not one
+    /// value to share: the first trap must not move to a point the program
+    /// would not reach.
+    #[test]
+    fn test_cse_does_not_merge_repeated_division() {
+        let init = add(
+            arith(ArithOp::Div, local(0), local(1)),
+            arith(ArithOp::Div, local(0), local(1)),
+        );
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 0, "a division is never hoisted");
+    }
+
+    /// The remainder shares the trap, so it is excluded for the same reason.
+    #[test]
+    fn test_cse_does_not_merge_repeated_remainder() {
+        let init = add(
+            arith(ArithOp::Mod, local(0), local(1)),
+            arith(ArithOp::Mod, local(0), local(1)),
+        );
+        let out = run_block(vec![let_stmt(5, init)], Vec::new());
+        assert_eq!(hoisted_temps(&out), 0, "a remainder is never hoisted");
+    }
+
+    /// An array element is a memory read, not an arithmetic leaf: two reads of
+    /// the same element are not proven to see the same value.
+    #[test]
+    fn test_cse_does_not_merge_repeated_memory_read() {
+        let read = || mul(index(arr_local(9), int(0)), int(2));
+        let out = run_block(vec![let_stmt(5, read()), let_stmt(6, read())], Vec::new());
+        assert_eq!(hoisted_temps(&out), 0, "a memory read is not a key");
+    }
+
+    /// An ordered comparison is pure and repeats, so it shares one temporary.
+    #[test]
+    fn test_cse_merges_repeated_ordered_comparison() {
+        let less = || cmp_of(CmpOp::Less, local(0), local(1));
+        let out = run_block(
+            vec![
+                let_stmt_ty(5, HirType::Bool, less()),
+                let_stmt_ty(6, HirType::Bool, less()),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(hoisted_temps(&out), 1, "`r0 < r1` is computed once");
+    }
+
+    /// `<` does not commute: `r1 < r0` is a different predicate on the same
+    /// operands, so it must not reuse the temporary for `r0 < r1`.
+    #[test]
+    fn test_cse_does_not_merge_mirrored_ordered_comparison() {
+        let out = run_block(
+            vec![
+                let_stmt_ty(5, HirType::Bool, cmp_of(CmpOp::Less, local(0), local(1))),
+                let_stmt_ty(6, HirType::Bool, cmp_of(CmpOp::Less, local(1), local(0))),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(hoisted_temps(&out), 0, "`<` is positional");
+    }
+
+    /// Equality is symmetric, so the mirrored spelling reuses the temporary.
+    #[test]
+    fn test_cse_merges_mirrored_equality() {
+        let out = run_block(
+            vec![
+                let_stmt_ty(5, HirType::Bool, cmp_of(CmpOp::Eq, local(0), local(1))),
+                let_stmt_ty(6, HirType::Bool, cmp_of(CmpOp::Eq, local(1), local(0))),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(hoisted_temps(&out), 1, "`==` commutes");
+    }
+
+    /// The product inside a call's argument is a pure read-only operand of the
+    /// call, so it is shared with a later use outside the call.
+    #[test]
+    fn test_cse_descends_into_call_arguments_for_a_shared_product() {
+        let out = run_block(
+            vec![
+                let_stmt(5, call_of(vec![mul(local(0), int(3))])),
+                let_stmt(6, mul(local(0), int(3))),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(
+            hoisted_temps(&out),
+            1,
+            "the argument's product is computed once"
+        );
+    }
+
+    /// A call may write through any pointer it was handed, so a binding whose
+    /// address escaped is not stable across it.
+    #[test]
+    fn test_cse_call_between_repeats_breaks_reuse_of_an_address_taken_operand() {
+        let mut addr = AddressTaken::default();
+        addr.locals.insert(LocalId::new(0));
+        let out = run_block_with_addr(
+            vec![
+                let_stmt(5, mul(local(0), int(3))),
+                call_stmt(vec![local(0)]),
+                let_stmt(6, mul(local(0), int(3))),
+            ],
+            Vec::new(),
+            addr,
+        );
+        assert_eq!(
+            hoisted_temps(&out),
+            0,
+            "the call may have stored through `&x`"
+        );
+    }
+
+    /// Control for the test above: with no escaped address the same call
+    /// cannot reach `x`, so the repeat is still shared.
+    #[test]
+    fn test_cse_call_between_repeats_keeps_reuse_of_an_unaliased_operand() {
+        let out = run_block(
+            vec![
+                let_stmt(5, mul(local(0), int(3))),
+                call_stmt(vec![local(0)]),
+                let_stmt(6, mul(local(0), int(3))),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(
+            hoisted_temps(&out),
+            1,
+            "nothing can write `x` through the call"
+        );
+    }
+
+    /// A second run over a block the pass already rewrote finds no repeat left:
+    /// the temporary's reads are leaves, and its one definition is a single use.
+    #[test]
+    fn test_cse_second_run_hoists_nothing_more() {
+        let first = run_block(
+            vec![
+                let_stmt(5, mul(local(0), local(1))),
+                let_stmt(6, mul(local(0), local(1))),
+            ],
+            Vec::new(),
+        );
+        let first_temps = hoisted_temps(&first);
+        let second = run_block(first, Vec::new());
+        assert_eq!(first_temps, 1, "the first run shares the product");
+        assert_eq!(
+            hoisted_temps(&second),
+            first_temps,
+            "the second run adds no temporary"
+        );
+    }
+
+    /// Front end: two statements sharing `a * b` get one temporary in the real
+    /// function, not one per use.
+    #[test]
+    fn test_cse_front_end_shares_a_product_between_two_lets() {
+        let src = "fn f(a : i32, b : i32) : i32 {
+    let x : i32 = a * b + 1;
+    let y : i32 = a * b + 2;
+    return x + y;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert_eq!(
+            count_stmts(&program, "f", is_cse_temp),
+            1,
+            "`a * b` is computed once"
+        );
+    }
+
+    /// Front end: the same shape over a division is left alone, because each
+    /// division is its own trap.
+    #[test]
+    fn test_cse_front_end_leaves_repeated_division_alone() {
+        let src = "fn f(a : i32, b : i32) : i32 {
+    let x : i32 = a / b + 1;
+    let y : i32 = a / b + 2;
+    return x + y;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert_eq!(
+            count_stmts(&program, "f", is_cse_temp),
+            0,
+            "no division is shared"
+        );
+    }
+
+    fn is_cse_temp(kind: &HirStmtKind) -> bool {
+        matches!(kind, HirStmtKind::VariableDecl(vd) if vd.name == "_cse")
     }
 }

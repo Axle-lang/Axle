@@ -1,15 +1,16 @@
 //! The two recognisers — one per direction the place can be re-pointed — and
-//! the obligations each one discharges before a `Plan` is returned.
+//! the obligations each one discharges before a [`Plan`] is returned.
 //!
 //! Both answer the same question: *is one buffer copied into another and then
 //! released, on this straight line of statements?* They differ only in what the
-//! evidence has to be, because what can observe the old buffer differs. When
-//! the allocation writes the place, the old buffer survives only in a local the
-//! block can be scanned for. When the allocation is bound to a temp and the
-//! place is published afterwards, the old buffer lives in the place itself,
-//! which any callee reaching the receiver can read — so the span between the
-//! allocation and the store is required to be inert instead of merely
-//! unmentioned.
+//! evidence has to be, because what can observe the old buffer differs.
+//!
+//! When the allocation writes the place, the old buffer survives only in a
+//! local the block can be scanned for. When the allocation is bound to a temp
+//! and the place is published afterwards, the old buffer lives in the place
+//! itself, which any callee reaching the receiver can read — so the span
+//! between the allocation and the store is required to be inert instead of
+//! merely unmentioned.
 
 use axle_common::IntKind;
 use axle_hir::{
@@ -34,6 +35,10 @@ pub(crate) struct Plan {
     pub(crate) copy: usize,
     /// Index of the `free_array(old)`, deleted.
     pub(crate) free: usize,
+    /// Index of the snapshot `let` a release after the store reads the old
+    /// buffer from. The stamp takes over its initialiser, so the `let` goes with
+    /// the free: left in place it would share a node id with the stamp.
+    pub(crate) snapshot: Option<usize>,
     /// The copy's element count — the witness kept on the stamp.
     pub(crate) preserved: HirExpr,
     /// Whether the copy's accesses were proven, or keep their guard.
@@ -75,6 +80,9 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
     let bound = PlaceKey::of_local(old);
     let copy = (alloc + 1..free).find(|&i| copy_between(&stmts[i], &place, &bound).is_some())?;
     let prefix = copy_between(&stmts[copy], &place, &bound)?;
+    if !prefix.starts_at_slot_zero(&stmts[..copy]) {
+        return None;
+    }
     if !guard_can_move(&prefix, &stmts[alloc + 1..copy]) {
         return None;
     }
@@ -101,48 +109,121 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
         alloc,
         copy,
         free,
+        snapshot: None,
         preserved: prefix.count,
         copy_bounds: prefix.bounds,
     })
 }
 
-/// `let new = malloc(n); copy new ← place; drop place; place = new`.
+/// `let new = malloc(n); copy new ← place; drop place; place = new`, or the
+/// same with the old buffer released after the store, from a snapshot:
+/// `…; copy new ← place; let old = place; place = new; drop old`.
 ///
 /// The place still names the old buffer until the store, so the proof is
-/// positional rather than name-based: the copy, the free and the store are
+/// positional rather than name-based: the copy, the release and the store are
 /// adjacent, and everything between the allocation and the copy is inert. No
 /// call can run while the place is stale, and no path can leave the block
 /// before the store republishes it.
 fn find_published_temp(block: &HirBlock) -> Option<Plan> {
-    let stmts = &block.stmts;
-    (0..stmts.len()).find_map(|store| published_at(stmts, store))
+    (0..block.stmts.len()).find_map(|store| published_at(block, store))
 }
 
-/// The plan whose publishing store is `stmts[store]`, if there is one.
-fn published_at(stmts: &[HirStmt], store: usize) -> Option<Plan> {
+/// The plan whose publishing store is `block.stmts[store]`, if there is one.
+fn published_at(block: &HirBlock, store: usize) -> Option<Plan> {
+    let stmts = &block.stmts;
     let (old, new) = publication(&stmts[store])?;
     // A place re-pointed to the buffer it already holds is not two buffers.
     if old == PlaceKey::of_local(new) {
         return None;
     }
-    let free = store.checked_sub(1)?;
-    if freed_place(&stmts[free])? != old {
+    let release =
+        released_before(stmts, store, old).or_else(|| released_after(block, store, old))?;
+    let copy = release.copy;
+    let prefix = copy_between(&stmts[copy], &PlaceKey::of_local(new), &old)?;
+    if !prefix.starts_at_slot_zero(&stmts[..copy]) {
         return None;
     }
-    let copy = free.checked_sub(1)?;
-    let prefix = copy_between(&stmts[copy], &PlaceKey::of_local(new), &old)?;
     let alloc = allocation_before(stmts, copy, new, old)?;
     if !guard_can_move(&prefix, &stmts[alloc + 1..copy]) {
         return None;
     }
-    let old_expr = freed_ptr(&stmts[free])?.clone();
     Some(Plan {
-        old_expr,
+        old_expr: release.old_expr,
         alloc,
         copy,
-        free,
+        free: release.free,
+        snapshot: release.snapshot,
         preserved: prefix.count,
         copy_bounds: prefix.bounds,
+    })
+}
+
+/// Where a publishing store's old buffer is released, and the expression that
+/// names that buffer at the allocation.
+struct Release {
+    /// Index of the copy, the last statement before the release sequence.
+    copy: usize,
+    /// Index of the `free_array`.
+    free: usize,
+    /// Index of the snapshot `let`, when the release follows the store.
+    snapshot: Option<usize>,
+    /// The old buffer as the allocation reads it: the place itself, since the
+    /// place is not re-pointed until the store.
+    old_expr: HirExpr,
+}
+
+/// `copy; drop place; place = new` — the release spliced before the store,
+/// addressed at the place.
+fn released_before(stmts: &[HirStmt], store: usize, old: PlaceKey) -> Option<Release> {
+    let free = store.checked_sub(1)?;
+    if freed_place(&stmts[free])? != old {
+        return None;
+    }
+    Some(Release {
+        copy: free.checked_sub(1)?,
+        free,
+        snapshot: None,
+        old_expr: freed_ptr(&stmts[free])?.clone(),
+    })
+}
+
+/// `copy; let snap = place; place = new; drop snap` — the release after the
+/// store, from a snapshot of the place.
+///
+/// The snapshot names the old buffer and nothing else may read it: once the
+/// free is gone it holds the pointer `realloc` may have moved. Its own
+/// initialiser is the place, which at the allocation still reads the old
+/// buffer, so that is what the stamp names.
+fn released_after(block: &HirBlock, store: usize, old: PlaceKey) -> Option<Release> {
+    let stmts = &block.stmts;
+    let free = store + 1;
+    let snapshot = store.checked_sub(1)?;
+    let snap = freed_local(stmts.get(free)?)?;
+    let HirStmtKind::VariableDecl(decl) = &stmts[snapshot].kind else {
+        return None;
+    };
+    let init = decl.init.as_ref()?;
+    if decl.local != snap || place_key(init)? != old {
+        return None;
+    }
+    let snap_place = PlaceKey::of_local(snap);
+    let read_elsewhere = stmts
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != snapshot && i != free)
+        .any(|(_, st)| mentions_place(st, snap_place))
+        || block
+            .result
+            .as_deref()
+            .is_some_and(|tail| expr_mentions_place(tail, snap_place));
+    if read_elsewhere {
+        return None;
+    }
+    Some(Release {
+        copy: snapshot.checked_sub(1)?,
+        free,
+        snapshot: Some(snapshot),
+        old_expr: init.clone(),
     })
 }
 
@@ -186,8 +267,10 @@ fn inert_between(st: &HirStmt, place: PlaceKey) -> bool {
 /// of a place no statement of `window` — the span between the two — can
 /// write. A window statement qualifies when it is a binding, or a store into
 /// another place, and computes nothing that could call: then no callee runs
-/// in the window to reach the place either. The count is signed, as the
-/// loop's `i < n` compared it. A proven copy has no guard to move.
+/// in the window to reach the place either.
+///
+/// The count is signed, as the loop's `i < n` compared it. A proven copy has no
+/// guard to move.
 fn guard_can_move(prefix: &CopiedPrefix, window: &[HirStmt]) -> bool {
     match prefix.bounds {
         CopyBounds::Proven => true,

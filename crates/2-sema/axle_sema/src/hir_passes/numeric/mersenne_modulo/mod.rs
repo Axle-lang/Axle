@@ -30,6 +30,7 @@ mod tests;
 
 use std::mem;
 
+use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirProgram, NodeIdAllocator};
 
@@ -73,7 +74,7 @@ impl MersenneFolder<'_> {
         };
         let mut fold = MersenneFold {
             ids: self.ids,
-            span: MersenneFold::synthetic_span(expr.span),
+            span: Span::inherited_from(expr.span, SyntheticReason::StrengthReduce),
             ty: expr.ty.clone(),
             divisor,
         };

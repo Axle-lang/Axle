@@ -72,7 +72,7 @@ fn normalize_self_tail_result(f: &mut HirFunction, self_id: FunctionId, arity: u
     }
     if let Some(e) = f.body.result.take() {
         let e = *e;
-        let span = synth(e.span);
+        let span = Span::inherited_from(e.span, SyntheticReason::TailCallElim);
         f.body
             .stmts
             .push(HirStmt::new(HirStmtKind::Return(Some(e)), span));
@@ -82,7 +82,7 @@ fn normalize_self_tail_result(f: &mut HirFunction, self_id: FunctionId, arity: u
 /// Build the shadow locals + seed decls, then swap params, expand tail
 /// returns, and wrap the body in `while(true)`.
 fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId, arity: usize) {
-    let span = synth(f.span);
+    let span = Span::inherited_from(f.span, SyntheticReason::TailCallElim);
     let (shadows, map, seeds) = prepare_shadows(f, ids, span);
 
     let seed = hir_passes::mint_seed(f);
@@ -156,16 +156,6 @@ fn seed_decl(local: LocalId, name: &str, ty: &HirType, init: HirExpr, span: Span
         }),
         span,
     )
-}
-
-/// A synthesised node's span: inherits the source position it was
-/// rewritten from, tagged with the tail-call-elimination provenance
-/// (never `Span::dummy` in production). Re-exported for [`super::rewrite`].
-pub(super) fn synth(from: Span) -> Span {
-    Span::Inherited {
-        from: from.primary(),
-        reason: SyntheticReason::TailCallElim,
-    }
 }
 
 /// The self-calls one function's rewrite can turn into a loop: those returned

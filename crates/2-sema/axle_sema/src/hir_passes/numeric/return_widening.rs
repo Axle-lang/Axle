@@ -20,6 +20,7 @@
 //! A return into a **tagged** `T | null` (a payload with no spare bit pattern
 //! for `null`, carried as a `{ present, value }` pair) is wrapped too, in a
 //! `NullableWrap` cast, whether the value is a `T` or the `null` literal.
+//!
 //! Lowering wraps where the slot is known to be tagged, which a generic body
 //! is not: `return null` in `fn get() : T | null` only becomes a tagged return
 //! once `T` is `i64`. This pass runs on the instantiated body, so the return
@@ -136,7 +137,7 @@ impl HirVisitMut for ReturnWidener<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{CastKind, HirExpr, HirExprKind, HirFunction, HirNodeId, LambdaId};
+    use axle_hir::{CastKind, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId, LambdaId};
 
     use super::*;
 
@@ -246,6 +247,103 @@ mod tests {
         assert!(
             matches!(&tail.kind, HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening)),
             "the tail value is wrapped in a widening cast"
+        );
+    }
+
+    fn bool_lit(value: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(value),
+        )
+    }
+
+    /// A return inside a branch is settled like a top-level one: the walk
+    /// reaches nested blocks, so the branch's value is widened too.
+    #[test]
+    fn test_run_return_inside_a_branch_is_widened() {
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(true),
+                then_block: return_block(int_lit(HirType::I32, 1)),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        );
+        let mut p = program_returning(HirType::I64, HirBlock::new(vec![branch], Span::dummy()));
+        run(&mut p);
+        let HirStmtKind::If(taken) = &p.functions[0].body.stmts[0].kind else {
+            panic!("the branch is kept");
+        };
+        let HirStmtKind::Return(Some(e)) = &taken.then_block.stmts[0].kind else {
+            panic!("expected the return inside the branch");
+        };
+        assert!(
+            matches!(&e.kind, HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening)),
+            "the nested return is wrapped in a widening cast"
+        );
+    }
+
+    /// A narrowing return wraps its value in a conversion to the declared width.
+    /// The check is the target and the cast kind, not the operand.
+    #[test]
+    fn test_run_i64_return_in_i32_fn_is_wrapped_in_a_narrowing_cast() {
+        let mut p = program_returning(HirType::I32, return_block(int_lit(HirType::I64, 7)));
+        run(&mut p);
+        let HirStmtKind::Return(Some(e)) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected the return statement");
+        };
+        let HirExprKind::Cast(c) = &e.kind else {
+            panic!("expected a narrowing Cast wrapper around the return value");
+        };
+        assert!(
+            matches!(
+                c.kind,
+                CastKind::IntTruncation | CastKind::CheckedIntNarrowing
+            ),
+            "a narrowing is a truncation, checked or not"
+        );
+        assert_eq!(c.to, HirType::I32);
+    }
+
+    /// `f32` to `f64` is a float widening, not an integer conversion.
+    #[test]
+    fn test_run_f32_return_in_f64_fn_is_wrapped_in_a_float_widening() {
+        let value = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::F32,
+            HirExprKind::FloatLiteral(1.5),
+        );
+        let mut p = program_returning(HirType::F64, return_block(value));
+        run(&mut p);
+        let HirStmtKind::Return(Some(e)) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected the return statement");
+        };
+        let HirExprKind::Cast(c) = &e.kind else {
+            panic!("expected a float Cast wrapper around the return value");
+        };
+        assert!(matches!(c.kind, CastKind::FloatWidening));
+        assert_eq!(c.to, HirType::F64);
+    }
+
+    /// Running the pass again sees a value already at the declared type and
+    /// adds no second cast.
+    #[test]
+    fn test_run_second_pass_adds_no_second_cast() {
+        let mut p = program_returning(HirType::I64, return_block(int_lit(HirType::I32, 7)));
+        run(&mut p);
+        run(&mut p);
+        let HirStmtKind::Return(Some(e)) = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected the return statement");
+        };
+        let HirExprKind::Cast(c) = &e.kind else {
+            panic!("expected a widening Cast wrapper around the return value");
+        };
+        assert!(
+            matches!(c.expr.kind, HirExprKind::IntLiteral(7)),
+            "the operand is wrapped once, not Cast(Cast(_))"
         );
     }
 }

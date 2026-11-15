@@ -12,7 +12,7 @@
 //! for (i of 0..n) { if (converged) break; …; converged = true; iter = i; }
 //! ```
 //!
-//! Entry: `run`, every function of the program. Exit: the rewritten body, the
+//! Entry: [`run`], every function of the program. Exit: the rewritten body, the
 //! synthesised guard stamped `SyntheticReason::MonotonicBreak`. The shape gates
 //! live in `pattern.rs`.
 //!
@@ -31,18 +31,20 @@
 //! different final count. A header that reuses an enclosing `i`, or whose
 //! condition or update has an observable side effect, is refused — the break
 //! stops the loop the iteration after the flag flips, so those would run
-//! **fewer** times. A `while` / `do-while` never qualifies: its induction
-//! update sits in the body, outside the guard, so the body is never wholly the
-//! guard.
+//! **fewer** times.
+//!
+//! A `while` / `do-while` never qualifies: its induction update sits in the
+//! body, outside the guard, so the body is never wholly the guard.
 //!
 //! # Soundness
 //!
 //! The body must be wholly the guard, with no side effect outside it, and the
 //! flag must be provably monotonic: flipped to `true` once and never back to
-//! `false`. That is what `pattern::ForbiddenLocals` checks — refusing any local
-//! assigned a dynamic boolean or `&`-taken, and disqualifying the locals a
-//! closure captures, since its out-of-line body could reset the flag unseen.
-//! Any condition failing skips the rewrite, leaving the loop element by element.
+//! `false`. That is what [`pattern::ForbiddenLocals`] checks — refusing any
+//! local assigned a dynamic boolean or `&`-taken, and disqualifying the locals
+//! a closure captures, since its out-of-line body could reset the flag unseen.
+//! Any condition failing skips the rewrite, leaving the loop element by
+//! element.
 
 mod pattern;
 mod rewrite;
@@ -689,6 +691,203 @@ mod tests {
         assert!(
             f.contains(LocalId::new(0)) && f.contains(LocalId::new(42)),
             "an opaque lambda must fall back to forbidding every local"
+        );
+    }
+
+    /// A flag written `false` anywhere can fall back, so `scan` must record it.
+    /// The `true`-only twin shows the disqualification turns on the value written.
+    #[test]
+    fn test_forbidden_locals_flag_assigned_false_is_disqualified_and_true_is_not() {
+        let false_body = HirBlock::new(vec![assign(0, bool_lit(false))], sp());
+        assert!(
+            ForbiddenLocals::scan(&false_body).contains(LocalId::new(0)),
+            "a flag written `false` can fall back and must be disqualified"
+        );
+        let true_body = HirBlock::new(vec![assign(0, bool_lit(true))], sp());
+        assert!(
+            !ForbiddenLocals::scan(&true_body).contains(LocalId::new(0)),
+            "a flag only ever set to `true` stays monotonic"
+        );
+    }
+
+    /// `&flag` lets a callee write through a pointer this walk cannot follow, so
+    /// the address-of disqualifies that local and no other.
+    #[test]
+    fn test_forbidden_locals_flag_whose_address_is_taken_is_disqualified() {
+        let address = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::AddrOf(Box::new(local_expr(0, HirType::Bool))),
+        );
+        let body = HirBlock::new(vec![expr_stmt(address)], sp());
+        let scanned = ForbiddenLocals::scan(&body);
+        assert!(
+            scanned.contains(LocalId::new(0)),
+            "an address-taken flag must be disqualified"
+        );
+        assert!(
+            !scanned.contains(LocalId::new(5)),
+            "an unrelated local stays eligible"
+        );
+    }
+
+    /// A compound assignment (`flag |= …`) is not a plain `flag = true`, so the
+    /// flag it writes is disqualified.
+    #[test]
+    fn test_forbidden_locals_flag_updated_by_a_compound_is_disqualified() {
+        let compound = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(bool_lit(true)),
+            }),
+        );
+        let body = HirBlock::new(vec![expr_stmt(compound)], sp());
+        assert!(
+            ForbiddenLocals::scan(&body).contains(LocalId::new(0)),
+            "a compound write to the flag must disqualify it"
+        );
+    }
+
+    /// `if (condition) { flag = true; }` as a whole `for-of` body.
+    fn flag_guard(condition: HirExpr) -> HirBlock {
+        let if_stmt = HirIfStmt {
+            condition,
+            then_block: HirBlock::new(vec![assign(0, bool_lit(true))], sp()),
+            else_arm: None,
+        };
+        HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp())
+    }
+
+    /// A guard negated by something other than logical `!` is not the monotonic
+    /// shape; the logical negation is the control.
+    #[test]
+    fn test_detect_rejects_a_guard_negated_by_a_non_logical_operator() {
+        let forbidden = ForbiddenLocals::for_tests(&[], &[]);
+        let negated_by_neg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(local_expr(0, HirType::Bool)),
+            }),
+        );
+        assert_eq!(
+            detect_monotonic_flag_pattern(&flag_guard(negated_by_neg), &forbidden),
+            None,
+            "a guard that is not a logical negation is not the monotonic shape"
+        );
+        assert_eq!(
+            detect_monotonic_flag_pattern(&flag_guard(not_local(0)), &forbidden),
+            Some(LocalId::new(0)),
+            "the logical negation is the control"
+        );
+    }
+
+    /// `!x` over an `i32` operand is not a flag test, whatever the flag's name.
+    #[test]
+    fn test_detect_rejects_a_guard_whose_operand_is_not_a_bool() {
+        let forbidden = ForbiddenLocals::for_tests(&[], &[]);
+        let integer_operand = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::LogicalNot,
+                operand: Box::new(local_expr(0, HirType::I32)),
+            }),
+        );
+        assert_eq!(
+            detect_monotonic_flag_pattern(&flag_guard(integer_operand), &forbidden),
+            None,
+            "a non-bool operand is not a monotonic flag"
+        );
+        assert_eq!(
+            detect_monotonic_flag_pattern(&flag_guard(not_local(0)), &forbidden),
+            Some(LocalId::new(0)),
+            "a bool operand is the control"
+        );
+    }
+
+    /// Every statement of the then-arm is hoisted after the break check, in order.
+    /// Dropping any of them changes what the loop does on its first flipping pass.
+    #[test]
+    fn test_rewrite_hoists_every_then_statement_after_the_break_check_in_order() {
+        use super::rewrite::rewrite_body_with_break;
+
+        let then_block = HirBlock::new(
+            vec![assign(0, bool_lit(true)), assign(4, bool_lit(true))],
+            sp(),
+        );
+        let if_stmt = HirIfStmt {
+            condition: not_local(0),
+            then_block,
+            else_arm: None,
+        };
+        let mut body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
+        let forbidden = ForbiddenLocals::for_tests(&[], &[]);
+        let mut ids = NodeIdAllocator::new(0);
+        let mut rw = Rewriter {
+            forbidden: &forbidden,
+            ids: &mut ids,
+        };
+        rewrite_body_with_break(&mut body, LocalId::new(0), &mut rw);
+
+        assert_eq!(body.stmts.len(), 3, "break-check + both hoisted assigns");
+        assert_eq!(
+            assigned_local(&body.stmts[1]),
+            Some(LocalId::new(0)),
+            "the flag assignment comes first"
+        );
+        assert_eq!(
+            assigned_local(&body.stmts[2]),
+            Some(LocalId::new(4)),
+            "the second then-statement is not dropped"
+        );
+    }
+
+    /// The local an expression statement assigns, if it is a plain assignment.
+    fn assigned_local(stmt: &HirStmt) -> Option<LocalId> {
+        let HirStmtKind::Expression(e) = &stmt.kind else {
+            return None;
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            return None;
+        };
+        a.target.as_local()
+    }
+
+    /// `expr` as the update of a C-style header, incrementing local `id`.
+    fn incdec_of(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                op: axle_hir::IncDecOp::PostInc,
+            }),
+        )
+    }
+
+    /// `i++` is an induction step only when it writes the header's own local; an
+    /// increment of an enclosing variable would run fewer times under the break.
+    #[test]
+    fn test_header_increment_of_a_foreign_local_is_refused() {
+        let foreign = for_loop(Some(decl_stmt(3)), Some(incdec_of(9)));
+        assert!(
+            !header_owns_its_induction(&foreign),
+            "an increment of a foreign local must keep the loop"
+        );
+        let own = for_loop(Some(decl_stmt(3)), Some(incdec_of(3)));
+        assert!(
+            header_owns_its_induction(&own),
+            "an increment of the header's own induction is the control"
         );
     }
 }

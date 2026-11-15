@@ -33,6 +33,7 @@ pub(crate) mod reach;
 pub(crate) mod temp_local;
 pub(crate) mod transform;
 pub mod transforms_schedule;
+pub(crate) mod write_effects;
 
 pub use concurrency::async_lowering;
 pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial, param_passing};

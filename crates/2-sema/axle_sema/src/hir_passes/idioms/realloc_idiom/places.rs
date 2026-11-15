@@ -16,12 +16,71 @@ use axle_hir::{
     LocalId,
 };
 
-/// The prefix a copy carries across: how many elements, and whether its
-/// accesses were proven.
+/// The prefix a copy carries across: how many elements, whether its accesses
+/// were proven, and where its first index comes from.
 #[derive(Debug)]
 pub(crate) struct CopiedPrefix {
     pub(crate) count: HirExpr,
     pub(crate) bounds: CopyBounds,
+    pub(crate) first_index: FirstIndex,
+}
+
+/// Where a copy's first index comes from.
+///
+/// `count` is a number of *leading* elements only when the copy starts at slot
+/// zero: a copy from `lo` leaves `[0..lo)` as the allocator returned it, which
+/// an in-place grow would fill with the old buffer's contents instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FirstIndex {
+    /// The statement itself starts at the literal zero.
+    Zero,
+    /// A counter the loop reads and does not initialise: what it holds on
+    /// entry is stated by the statements before the loop.
+    Counter(LocalId),
+}
+
+impl CopiedPrefix {
+    /// Whether the copy starts at slot zero, `before` being the statements of
+    /// the block that precede it.
+    ///
+    /// A counter is proven by the last statement that names it: that one must
+    /// set it to the literal zero. One declared outside the block, or read or
+    /// rewritten in between, proves nothing and the copy is left a loop.
+    pub(crate) fn starts_at_slot_zero(&self, before: &[HirStmt]) -> bool {
+        let counter = match self.first_index {
+            FirstIndex::Zero => return true,
+            FirstIndex::Counter(counter) => counter,
+        };
+        let place = PlaceKey::of_local(counter);
+        before
+            .iter()
+            .rev()
+            .find(|st| declares(st, counter) || mentions_place(st, place))
+            .is_some_and(|st| sets_to_zero(st, counter))
+    }
+}
+
+/// Whether `st` is the declaration of `local`.
+fn declares(st: &HirStmt, local: LocalId) -> bool {
+    matches!(&st.kind, HirStmtKind::VariableDecl(decl) if decl.local == local)
+}
+
+/// `let counter = 0;` or `counter = 0;`, a cast of the literal included: it
+/// changes the width the zero is held in, not the zero.
+fn sets_to_zero(st: &HirStmt, counter: LocalId) -> bool {
+    let value = match &st.kind {
+        HirStmtKind::VariableDecl(decl) if decl.local == counter => decl.init.as_ref(),
+        HirStmtKind::Expression(store) => match &store.kind {
+            HirExprKind::Assign(assign)
+                if lvalue_key(&assign.target) == Some(PlaceKey::of_local(counter)) =>
+            {
+                Some(assign.value.as_ref())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    value.is_some_and(|value| matches!(value.peel_casts().kind, HirExprKind::IntLiteral(0)))
 }
 
 /// A place expressed as a comparable key — a self field or a local.
@@ -71,12 +130,6 @@ fn is_self(e: &HirExpr) -> bool {
         || matches!(&e.kind, HirExprKind::Param(id) if id.0 == 0)
 }
 
-/// Is this expression a read of exactly that local? The loop recogniser's
-/// counter test, where the question is identity rather than which buffer.
-pub(crate) fn is_local(e: &HirExpr, id: LocalId) -> bool {
-    matches!(&e.kind, HirExprKind::Local(l) if *l == id)
-}
-
 /// The prefix `dst[..n] = src[..n]` carried across, whichever way the front
 /// end spells it — the count `n`.
 ///
@@ -104,6 +157,7 @@ pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Opti
             .then(|| CopiedPrefix {
                 count: (*c.range.hi).clone(),
                 bounds: CopyBounds::Proven,
+                first_index: FirstIndex::Zero,
             }),
         HirStmtKind::While(_) => copy_loop(st, dst, src),
         HirStmtKind::ForOf(fo) => copy_range_loop(fo, dst, src),
@@ -127,7 +181,9 @@ enum Bump<'a> {
 }
 
 /// `while (i < n) { dst[i] = src[i]; i = i + 1 }` — the count `n`, when the
-/// body does exactly that and nothing more.
+/// body does exactly that and nothing more. The loop does not say where `i`
+/// starts, so the prefix names the counter for the caller to prove
+/// ([`CopiedPrefix::starts_at_slot_zero`]).
 ///
 /// A checked access aborts when `n` passes its buffer's length, and `realloc`
 /// aborts on nothing, so the prefix says which it was: a `Checked` one keeps
@@ -172,11 +228,12 @@ fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<CopiedPrefi
         return None;
     };
     (matches!(add.op, ArithOp::Add)
-        && is_local(&add.lhs, *counter)
+        && add.lhs.is_local(*counter)
         && matches!(add.rhs.kind, HirExprKind::IntLiteral(1)))
     .then(|| CopiedPrefix {
         count: (*c.rhs).clone(),
         bounds,
+        first_index: FirstIndex::Counter(*counter),
     })
 }
 
@@ -219,6 +276,7 @@ fn copy_range_loop(fo: &HirForOfStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<
     Some(CopiedPrefix {
         count: (*range.hi).clone(),
         bounds,
+        first_index: FirstIndex::Zero,
     })
 }
 
@@ -242,13 +300,13 @@ fn slot_copy_bounds(
     else {
         return None;
     };
-    if place_key(receiver)? != *dst || !is_local(idx, counter) {
+    if place_key(receiver)? != *dst || !idx.is_local(counter) {
         return None;
     }
     let HirExprKind::Index(read) = &assign.value.kind else {
         return None;
     };
-    if place_key(&read.receiver)? != *src || !is_local(&read.idx, counter) {
+    if place_key(&read.receiver)? != *src || !read.idx.is_local(counter) {
         return None;
     }
     Some(if guards(*check) || guards(read.check) {
@@ -309,8 +367,10 @@ pub(crate) fn freed_place(st: &HirStmt) -> Option<PlaceKey> {
 /// `old = <other>` between the two breaks exactly that: the stamp lowers the
 /// place at the allocation site and the deleted free would have released
 /// whatever the store put there — two different blocks, one leaked and one
-/// released twice. A write target is an `HirLValue`, which the expression walk
-/// never reaches, so it has to be caught here.
+/// released twice.
+///
+/// A write target is an [`HirLValue`], which the expression walk never reaches,
+/// so it has to be caught here.
 struct Mentions {
     found: bool,
     place: PlaceKey,

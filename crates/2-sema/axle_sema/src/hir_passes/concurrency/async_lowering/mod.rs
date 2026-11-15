@@ -3,20 +3,22 @@
 //!
 //! Pipeline role: a dedicated stage between `run_blocking_checks` and
 //! `run_post_check` (skipped on the LSP path, and whenever blocking
-//! checks errored). Entry invariant: every check saw the natural
-//! body — in particular `drop_insertion` already materialised the
-//! cleanup statements (their `HirExpr` operands travel through the
-//! frame rewrite verbatim), and `async_check` rejected the shapes the
-//! flat machine cannot express (awaits in loops / protected blocks,
-//! arena use, async main). Exit invariant: an async
-//! fn's sole parameter is its heap frame, its body is the
-//! `while(true)` dispatch machine, `effective_return_type` is `I64`
-//! (the resume ABI), `async_frame` carries the frame `TypeId`, no claim
-//! about the declared return survives on `returns_fresh_alloc`, and no
-//! plain `Call` to an async fn remains anywhere in the program — in a body or
-//! in the unwind-cleanup list a raising node replays. A trait contract cannot
-//! be `async`, so an `async` implementation of a trait method is refused by
-//! trait conformance before this pass runs.
+//! checks errored).
+//!
+//! Entry invariant: every check saw the natural body — in particular
+//! `drop_insertion` already materialised the cleanup statements (their
+//! `HirExpr` operands travel through the frame rewrite verbatim), and
+//! `async_check` rejected the shapes the flat machine cannot express (awaits in
+//! loops / protected blocks, arena use, async main).
+//!
+//! Exit invariant: an async fn's sole parameter is its heap frame, its body is
+//! the `while(true)` dispatch machine, `effective_return_type` is `I64` (the
+//! resume ABI), `async_frame` carries the frame `TypeId`, no claim about the
+//! declared return survives on `returns_fresh_alloc`, and no plain `Call` to an
+//! async fn remains anywhere in the program — in a body or in the
+//! unwind-cleanup list a raising node replays. A trait contract cannot be
+//! `async`, so an `async` implementation of a trait method is refused by trait
+//! conformance before this pass runs.
 //!
 //! The pass leans on three precedents: `self_tail_call` (structural
 //! body rewrite + id minting), `synth_dtor` (post-freeze type
@@ -39,7 +41,7 @@ use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, FunctionId, HirBlock, HirCallTarget,
-    HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirType,
+    HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirParameter, HirProgram, HirStmt, HirType,
     HirTypeDef, MethodId, NodeIdAllocator, ParamId, Stamped, TypeId,
 };
 use axle_hir_facts::cfg::unwind;
@@ -50,10 +52,10 @@ use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
 use frame_release::{FieldRelease, FrameSlots};
 use release_nulling::ThrownFields;
 
-/// The rewritten resume function's sole parameter — the frame
-/// pointer. Original parameter references are all rewritten to frame
-/// fields before any `Param(FRAME_PARAM)` node is minted, so the id
-/// can never collide.
+/// The rewritten resume function's sole parameter — the frame pointer.
+///
+/// Original parameter references are all rewritten to frame fields before any
+/// `Param(FRAME_PARAM)` node is minted, so the id can never collide.
 const FRAME_PARAM: ParamId = ParamId::new(0);
 
 /// Run the transform over the whole program.
@@ -108,6 +110,7 @@ fn lower_one(
     errors: &mut Vec<SemanticError>,
 ) -> TypeId {
     let span = program.functions[idx].span;
+
     // Read once, before the body rewrite: the proof the value this fn resolves
     // to is its consumer's. It decides the result's own release AND whether the
     // frame takes its moved-in arguments over (step 3c).
@@ -136,6 +139,7 @@ fn lower_one(
     //     release and its null are still adjacent (`release_nulling`'s `//!`).
     let slots = FrameSlots::of(layout.type_id);
     let mut released = release_nulling::run(&mut body, slots, ids);
+
     // The fields the descriptor frees unconditionally — the `owns_ffi_string`
     // locals — are the ones a `throw` must clear from the frame as it hands them
     // to its exception, or the teardown frees the buffer under the caught
@@ -149,9 +153,11 @@ fn lower_one(
     .null_in(&mut body, ids, &mut program.functions[idx]);
     let handed_on = release_nulling::handed_on_fields(&body, slots);
     released.retain_fields(|field| !handed_on.contains(&field));
+
     // The layout's fields have no release in the body to find.
     let mut frame_drops = mem::take(&mut layout.sole_owned_fields);
     frame_drops.extend(released.values);
+
     // 3c. An argument moved into the frame is the frame's to release only when
     //     the callee's result cannot name it. A result that may alias an
     //     argument (`return h.n;`) leaves that argument with its caller, who
@@ -183,12 +189,14 @@ fn lower_one(
         ..HirParameter::default()
     }];
     f.set_effective_return_type(HirType::I64);
+
     // Read before the freshness stamp below is erased.
     let result_drop = if result_hands_over {
         AsyncDropKind::of_value(&f.return_type, &program.stdlib_handle_classes)
     } else {
         None
     };
+
     // The freshness proof was about the declared return, and the machine
     // emits a resume code in its place: kept, it puts `noalias` on an `i64`,
     // which LLVM rejects. `drop_insertion` read it before this pass ran, so
@@ -259,10 +267,12 @@ impl AsyncFrames {
 /// Call-site rewriter: a call to an async fn — named by id (a free
 /// function) or by class slot (a method, static or not) — becomes a
 /// [`HirExprKind::CoroCreate`] of its frame, in a body or in the unwind-cleanup
-/// list a raising node carries. The expression's type is
-/// already `Future<T>` (stamped at call typing), and the arguments travel
-/// verbatim: an instance method's receiver is `args[0]` on both sides,
-/// because the frame's first field is the `self` parameter it promoted.
+/// list a raising node carries.
+///
+/// The expression's type is already `Future<T>` (stamped at call typing), and
+/// the arguments travel verbatim: an instance method's receiver is `args[0]` on
+/// both sides, because the frame's first field is the `self` parameter it
+/// promoted.
 struct CallSites<'a> {
     frames: &'a HashMap<FunctionId, TypeId>,
     method_frames: &'a HashMap<(TypeId, MethodId), (FunctionId, TypeId)>,
@@ -324,21 +334,21 @@ impl CallSites<'_> {
             if cleanups.stmts.is_empty() && cleanups.withheld.is_empty() {
                 return;
             }
-            let mut block = HirBlock::new(mem::take(&mut cleanups.stmts), span);
-            self.rewrite_block(&mut block);
-            cleanups.stmts = block.stmts;
+            self.rewrite_stmts(&mut cleanups.stmts, span);
             for level in &mut cleanups.withheld {
-                let mut withheld = HirBlock::new(mem::take(&mut level.stmts), span);
-                self.rewrite_block(&mut withheld);
-                level.stmts = withheld.stmts;
+                self.rewrite_stmts(&mut level.stmts, span);
             }
             return;
         }
         if let Some(cleanups) = unwind::node_unwind_cleanups_mut_keeping_set(expr) {
-            let mut block = HirBlock::new(mem::take(cleanups), span);
-            self.rewrite_block(&mut block);
-            *cleanups = block.stmts;
+            self.rewrite_stmts(cleanups, span);
         }
+    }
+
+    fn rewrite_stmts(&mut self, stmts: &mut Vec<HirStmt>, span: Span) {
+        let mut block = HirBlock::new(mem::take(stmts), span);
+        self.rewrite_block(&mut block);
+        *stmts = block.stmts;
     }
 }
 
@@ -1363,6 +1373,132 @@ fn main() : i32 {
         assert!(
             !scan.found,
             "an unwind list still holds a plain call to an async fn"
+        );
+    }
+
+    /// The `__pend` slot names of the named async function's frame, in layout order.
+    fn pend_slot_names(p: &HirProgram, function: &str) -> Vec<String> {
+        let frame_ty = crate::tests::user_fn(p, function)
+            .async_frame
+            .expect("the function is lowered to a machine");
+        let HirTypeDef::Struct { fields, .. } = p.type_def(frame_ty) else {
+            panic!("a coroutine frame is a struct");
+        };
+        fields
+            .iter()
+            .filter(|field| field.name.starts_with("__pend"))
+            .map(|field| field.name.clone())
+            .collect()
+    }
+
+    /// An `else if` whose condition awaits is a suspension in the else arm. The
+    /// normaliser hoists that await ahead of the `else if`, and the `else if`
+    /// statement itself must come through the hoist whole, with its body.
+    #[test]
+    fn test_async_lowering_else_if_await_condition_keeps_its_branch_body() {
+        let src = r#"
+async fn truthy() : bool {
+    await Async::sleep(0);
+    return true;
+}
+
+async fn pick(a : bool) : i32 {
+    let mut r : i32 = 0;
+    if (a) {
+        r = 11;
+    } else if (await truthy()) {
+        r = 77;
+    }
+    return r;
+}
+
+fn main() : i32 {
+    return await pick(false);
+}
+"#;
+        let p = analyze_code(src).expect("must analyze");
+        let dump = pretty::pretty_hir(&p);
+        assert!(dump.contains("77"), "the else-if body was lost:\n{dump}");
+        assert_eq!(
+            pend_slot_names(&p, "pick").len(),
+            1,
+            "the else-if's await is one suspension"
+        );
+    }
+
+    /// The control for the test above: an `else if` whose condition is await-free
+    /// and whose body awaits already segments, and is the only suspension in
+    /// `pick`.
+    #[test]
+    fn test_async_lowering_else_if_await_body_segments_with_one_pend_slot() {
+        let src = r#"
+async fn double(x : i32) : i32 {
+    await Async::sleep(0);
+    return x * 2;
+}
+
+async fn pick(a : bool, x : i32) : i32 {
+    let mut r : i32 = 0;
+    if (a) {
+        r = 1;
+    } else if (a) {
+        r = await double(x);
+    }
+    return r;
+}
+
+fn main() : i32 {
+    return await pick(false, 3);
+}
+"#;
+        let p = analyze_code(src).expect("must analyze");
+        assert_eq!(pend_slot_names(&p, "pick").len(), 1);
+    }
+
+    /// Awaits on both arms of an `if` each get their own pend slot: the two
+    /// suspensions resume in different arms, so their slots must not share a name.
+    #[test]
+    fn test_async_lowering_two_branch_awaits_allocate_distinct_pend_slots() {
+        let src = r#"
+async fn double(x : i32) : i32 {
+    await Async::sleep(0);
+    return x * 2;
+}
+
+async fn triple(x : i32) : i32 {
+    await Async::sleep(0);
+    return x * 3;
+}
+
+async fn pick(flag : bool, x : i32) : i32 {
+    let mut r : i32 = 0;
+    if (flag) {
+        r = await double(x);
+    } else {
+        r = await triple(x);
+    }
+    return r + 1;
+}
+
+fn main() : i32 {
+    return await pick(true, 10);
+}
+"#;
+        let p = analyze_code(src).expect("must analyze");
+        const BRANCH_AWAITS: usize = 2;
+        let names = pend_slot_names(&p, "pick");
+        let mut distinct = names.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(
+            names.len(),
+            BRANCH_AWAITS,
+            "one pend slot per branch await: {names:?}"
+        );
+        assert_eq!(
+            distinct.len(),
+            BRANCH_AWAITS,
+            "the slots carry distinct names: {names:?}"
         );
     }
 }

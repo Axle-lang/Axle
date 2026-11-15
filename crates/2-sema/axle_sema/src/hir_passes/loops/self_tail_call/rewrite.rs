@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use axle_ast::Mutability;
-use axle_diagnostics::Span;
+use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt,
@@ -25,7 +25,6 @@ use axle_hir::{
     NodeIdAllocator, ParamId,
 };
 
-use super::synth;
 use crate::hir_passes::LocalMinter;
 
 /// Mutating context for one function's TRE rewrite.
@@ -219,7 +218,7 @@ impl Tre<'_> {
     /// then commit, so interdependent updates (`fact(n-1, acc*n)`) stay
     /// simultaneous.
     fn emit_continue_seq(&mut self, args: Vec<HirExpr>, span: Span, out: &mut Vec<HirStmt>) {
-        let syn = synth(span);
+        let syn = Span::inherited_from(span, SyntheticReason::TailCallElim);
         let mut commits: Vec<(LocalId, LocalId, HirType)> = Vec::with_capacity(args.len());
         for (k, arg) in args.into_iter().enumerate() {
             let ty = arg.ty.clone();

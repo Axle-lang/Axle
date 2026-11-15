@@ -127,6 +127,23 @@ impl KeyScope<'_> {
         let key = struct_key(e, self.cache)?;
         (!key_reads_written(&key, self.writes)).then_some(key)
     }
+
+    /// The key of `e` when its root is an arithmetic operator — the only shapes
+    /// worth a temporary (a bare leaf is free to recompute).
+    pub(super) fn operator_key(&mut self, e: &HirExpr) -> Option<Key> {
+        let is_operator_root = matches!(
+            e.kind,
+            HirExprKind::Unary(_)
+                | HirExprKind::ArithBinary(_)
+                | HirExprKind::BitBinary(_)
+                | HirExprKind::CmpBinary(_)
+        );
+        if is_operator_root {
+            self.key_of(e)
+        } else {
+            None
+        }
+    }
 }
 
 /// Memoised structural key (position-independent): builds the fingerprint

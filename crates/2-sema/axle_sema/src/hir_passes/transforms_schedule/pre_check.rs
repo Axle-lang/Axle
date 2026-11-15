@@ -58,7 +58,9 @@ pub(super) fn pre_check_schedule(
             destroys: drops_plan(),
             requires: &[],
             gate: |t, _| t.const_fold,
-            body: RowBody::WithInputs(|p, i| const_fold::fold_program(p, i.lets)),
+            body: RowBody::WithInputs(|p, i| {
+                const_fold::fold_program(p, i.lets, AllocationOperands::Fold)
+            }),
         }
         .into_entry(),
         // `peephole`, `abs_idiom` and `array_idioms` are sibling

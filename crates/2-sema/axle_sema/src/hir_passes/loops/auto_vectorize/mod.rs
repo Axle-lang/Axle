@@ -333,7 +333,7 @@ impl Vectorizer<'_> {
         else {
             return Err(shape_refusal(DESTINATION_NOT_INDEXED));
         };
-        if !is_local(idx, induction) {
+        if !idx.is_local(induction) {
             return Err(shape_refusal(DESTINATION_NOT_INDEXED_BY_INDUCTION));
         }
         // A buffer addressed through a pointer: an owned or borrowed pointer, or
@@ -399,10 +399,6 @@ impl Vectorizer<'_> {
     }
 }
 
-fn is_local(expr: &HirExpr, id: LocalId) -> bool {
-    matches!(&expr.kind, HirExprKind::Local(l) if *l == id)
-}
-
 #[cfg(test)]
 mod tests {
     use axle_hir::HirNodeId;
@@ -429,9 +425,9 @@ mod tests {
 
     #[test]
     fn test_is_local_matches_only_same_id() {
-        assert!(is_local(&local_expr(2), LocalId::new(2)));
-        assert!(!is_local(&local_expr(2), LocalId::new(3)));
-        assert!(!is_local(&lit(2), LocalId::new(2)));
+        assert!(local_expr(2).is_local(LocalId::new(2)));
+        assert!(!local_expr(2).is_local(LocalId::new(3)));
+        assert!(!lit(2).is_local(LocalId::new(2)));
     }
 
     /// A program with no vectorisable loop must report `No`: the verdict drives

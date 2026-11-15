@@ -1,11 +1,12 @@
 //! One dispatcher per `(trait, method)`, shared by every non-applied call site.
 //!
 //! A `TraitMethod` call lowers to a `switch` over the trait's implementer
-//! closure, a direct call in each arm. Emitted at every site, the arms duplicate
-//! the same bodies: a widget tree measures and arranges hundreds of rows, and
-//! the inliner then copies the small bodies into every arm. This pass moves the
-//! switch into one function per `(trait, method)` and rewrites the sites to
-//! calls of it.
+//! closure, a direct call in each arm. Emitted at every site, the arms
+//! duplicate the same bodies: a widget tree measures and arranges hundreds of
+//! rows, and the inliner then copies the small bodies into every arm.
+//!
+//! This pass moves the switch into one function per `(trait, method)` and
+//! rewrites the sites to calls of it.
 //!
 //! Entry: a lowered program whose trait contracts and concrete method bodies are
 //! final (the blocking phase runs before the analyses that publish
@@ -25,13 +26,14 @@
 //!
 //! # Why a function and not a call-site cache
 //!
-//! The dispatcher is a real `HirFunction`, so the partition assigns it to one
+//! The dispatcher is a real [`HirFunction`], so the partition assigns it to one
 //! codegen unit and every other unit declares its signature — no external
-//! synthetic symbol, no linkage trick. Its body is a `TraitMethod` call on
-//! purpose: sema has already decided the dispatch, and a second node spelling
-//! "the same dispatch, but emitted once" would be a second representation of one
-//! decision. `@inline(never)` keeps the switch out of the sites, which is the
-//! point of the pass.
+//! synthetic symbol, no linkage trick.
+//!
+//! Its body is a `TraitMethod` call on purpose: sema has already decided the
+//! dispatch, and a second node spelling "the same dispatch, but emitted once"
+//! would be a second representation of one decision. `@inline(never)` keeps the
+//! switch out of the sites, which is the point of the pass.
 
 use std::collections::{HashMap, HashSet};
 
@@ -232,6 +234,7 @@ fn dispatcher_function(
             span,
             ..Default::default()
         };
+
         // The dispatcher takes each argument the way the contract passes it,
         // and hands the contract call the same address it was lent.
         forwarded.set_passing(param.passing);
@@ -243,6 +246,7 @@ fn dispatcher_function(
         });
     }
     let result_ty = method.return_type.clone();
+
     // The dispatcher declares what the contract declares: the one `TraitMethod`
     // in its body raises exactly that set (every implementer's set is a subset,
     // which trait conformance enforces), so the call sites keep the error-set
@@ -279,6 +283,7 @@ fn dispatcher_function(
         params,
         return_type: result_ty,
         throws,
+
         // One switch per pair, never folded back into a site.
         inline_request: InlineRequest::Never,
         body,
@@ -413,5 +418,88 @@ fn main() : i32 ! IOException {
             program.exception_name(&published.throws[0]).as_deref(),
             Some("IOException")
         );
+    }
+
+    /// A generic trait's contract is written over its argument, so one bare
+    /// dispatcher cannot stand for every instantiation. The site keeps the
+    /// inline switch and no dispatcher is published for it.
+    #[test]
+    fn test_a_generic_trait_call_keeps_its_inline_dispatch() {
+        let source = r#"
+trait Source<T> {
+    fn pull(self) : T;
+}
+
+class Counter : Source<i32> {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    fn pull(self) : i32 {
+        return self.n;
+    }
+}
+
+fn make() : Source<i32> {
+    return new Counter(3);
+}
+
+fn main() : i32 {
+    let s : Source<i32> = make();
+    return s.pull();
+}
+"#;
+        let program = analyze_code_uninlined(source);
+        assert!(
+            program.trait_call_dispatchers.is_empty(),
+            "a generic trait publishes no shared dispatcher"
+        );
+        let main = program
+            .functions
+            .iter()
+            .find(|f| f.name == "main")
+            .expect("the fixture declares main");
+        let mut calls = Calls::default();
+        calls.visit_block(&main.body);
+        assert_eq!(calls.trait_methods, 1, "the site keeps its inline dispatch");
+        assert_eq!(calls.shared, 0, "no site reaches a shared dispatcher");
+    }
+
+    /// Each dispatched method of one trait gets its own dispatcher, keyed by the
+    /// method's index: two methods called through one trait are two entries.
+    #[test]
+    fn test_two_methods_of_one_trait_each_get_their_own_dispatcher() {
+        let source = r#"
+trait Cell { fn size(self) : i32; fn tag(self) : i32; }
+
+class Big : Cell {
+    constructor() {}
+    pub fn size(self) : i32 { return 1; }
+    pub fn tag(self) : i32 { return 2; }
+}
+
+fn main() : i32 {
+    let c : Cell = new Big();
+    return c.size() + c.tag();
+}
+"#;
+        let program = analyze_code_uninlined(source);
+        let cell = program
+            .types
+            .iter()
+            .find(|(_, def)| def.name() == "Cell")
+            .map(|(id, _)| *id)
+            .expect("the fixture declares Cell");
+        assert_eq!(
+            program.trait_call_dispatchers.len(),
+            2,
+            "one dispatcher per called method"
+        );
+        let size = program.trait_call_dispatchers.get(&(cell, 0));
+        let tag = program.trait_call_dispatchers.get(&(cell, 1));
+        assert!(size.is_some() && tag.is_some(), "both methods are keyed");
+        assert_ne!(size, tag, "the two methods do not share one function");
     }
 }

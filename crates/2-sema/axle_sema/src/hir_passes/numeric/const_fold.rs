@@ -1,34 +1,35 @@
 //! HIR constant-folding pass.
 //!
-//! Walks every `HirExpr` after lowering and replaces pure literal
-//! arithmetic trees with their evaluated `IntLiteral`. The work is
-//! delegated to [`int_eval::try_eval`] so the same overflow /
-//! div-by-zero rules that drive the let-binding overflow check
-//! also gate which expressions are folded — anything `try_eval`
-//! refuses to evaluate stays in the HIR untouched.
+//! Walks every [`HirExpr`] after lowering and replaces pure literal arithmetic
+//! trees with their evaluated `IntLiteral`. The work is delegated to
+//! [`int_eval::try_eval`] so the same overflow / div-by-zero rules that drive
+//! the let-binding overflow check also gate which expressions are folded —
+//! anything `try_eval` refuses to evaluate stays in the HIR untouched.
 //!
 //! # Where the fold is worth having
 //!
 //! Not at the floor: the pass is
 //! [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise), so `-O0`
 //! drops it — and from `-O1` up LLVM's own instcombine erases `add i32 2, 3`
-//! whether this ran or not. What the optimiser cannot do is hand a literal to
-//! the rest of **sema**, which is the whole purchase. `hir_analyses::alloc_routing`
-//! picks an allocation's tier from a constant count or fill and runs long before
-//! any IR exists, and `--emit=hir` is where a reader checks a stamp against the
+//! whether this ran or not.
+//!
+//! What the optimiser cannot do is hand a literal to the rest of **sema**,
+//! which is the whole purchase. `hir_analyses::alloc_routing` picks an
+//! allocation's tier from a constant count or fill and runs long before any IR
+//! exists, and `--emit=hir` is where a reader checks a stamp against the
 //! program it was computed from.
 //!
-//! That first reader is also why there are two entry points:
-//! `fold_program_preserving_allocations` is the run for after the drop plan is
-//! drawn, and it must not move a buffer out from under one.
+//! That first reader is also why [`fold_program`] takes an
+//! [`AllocationOperands`]: the [`AllocationOperands::Keep`] run comes after the
+//! drop plan is drawn, and it must not move a buffer out from under one.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
 use axle_hir::{
-    collect_binding_writes, visitor, GlobalId, HirConstValue, HirExpr, HirExprKind, HirFunction,
-    HirProgram, HirStmt, HirStmtKind, LocalId,
+    collect_binding_writes, visitor, GlobalId, HirBlock, HirConstValue, HirExpr, HirExprKind,
+    HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
 };
 use axle_sema_kernel::pass::Changed;
 
@@ -43,16 +44,19 @@ use crate::hir_builder::int_eval;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum LetPropagation {
     /// Substitute an unwritten `let` for its literal, and an integer global
-    /// for the constant sema stamped on it. The codegen path: the two
-    /// spellings mean the same constant, so they should compile to the same
-    /// facts — `for (i of 0..N)` is the loop `0..64` is to the vectoriser and
-    /// the bounds hoist.
+    /// for the constant sema stamped on it.
+    ///
+    /// The codegen path: the two spellings mean the same constant, so they
+    /// should compile to the same facts — `for (i of 0..N)` is the loop `0..64`
+    /// is to the vectoriser and the bounds hoist.
     Substitute,
     /// Leave every local identifier standing and fold only the arithmetic
-    /// around it. The editor path: a binding replaced by its literal is a name
-    /// the span index no longer holds, so hover and go-to-definition on it
-    /// resolve to nothing — the same trade the `dce` / `peephole` / `licm`
-    /// toggles make for the LSP.
+    /// around it.
+    ///
+    /// The editor path: a binding replaced by its literal is a name the span
+    /// index no longer holds, so hover and go-to-definition on it resolve to
+    /// nothing — the same trade the `dce` / `peephole` / `licm` toggles make
+    /// for the LSP.
     ///
     /// The default, so a caller that has not thought about it rewrites less
     /// rather than more.
@@ -67,6 +71,27 @@ impl LetPropagation {
     }
 }
 
+/// Whether the fold may rewrite an allocation's tier-deciding operands — the
+/// one thing the two pass rows that call [`fold_program`] differ by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_passes) enum AllocationOperands {
+    /// Freeze an allocation's count and fill to literals when they fold. This
+    /// is the run before the drop plan is drawn, and its verdict reports the
+    /// freeze.
+    Fold,
+    /// Leave every allocation's tier-deciding operand alone. This is the run
+    /// after the drop plan is drawn: freezing a count is the one rewrite here
+    /// that moves storage. `alloc_routing` reads the new literal and may pick
+    /// `StackAlloca`, while `drop_insertion` has already written a `FreeArray`
+    /// for a heap buffer, which would then free a frame address.
+    ///
+    /// Refusing that one rewrite is also what makes the row's tier true:
+    /// `PassTier::Optimise` means the pass can be left out with no observable
+    /// difference (CONV-037), which a pass that relocates a buffer cannot claim.
+    /// The cost is one unfolded count left standing in the `--emit=hir` dump.
+    Keep,
+}
+
 /// Fold every literal arithmetic tree in `program` to a single `IntLiteral`.
 ///
 /// # What the returned [`Changed`] means here
@@ -75,7 +100,8 @@ impl LetPropagation {
 /// would arm this pass's invalidation for folds nothing downstream reads. The
 /// verdict is narrower and matches exactly what the row declares it destroys:
 /// **`Yes` when a fold made an allocation's element count or fill value
-/// constant.**
+/// constant.** Under [`AllocationOperands::Keep`] no allocation operand moves,
+/// so the verdict is always `No`.
 ///
 /// That is the one rewrite here another pass draws a conclusion from.
 /// `hir_analyses::alloc_routing` reads both through `const_count` (an
@@ -87,54 +113,32 @@ impl LetPropagation {
 pub(in crate::hir_passes) fn fold_program(
     program: &mut HirProgram,
     lets: LetPropagation,
+    allocations: AllocationOperands,
 ) -> Changed {
     let mut folder = ConstFolder {
+        froze_an_allocation: false,
         lets,
-        freeze_allocations: true,
+        allocations,
+        written: HashSet::new(),
+        constants: HashMap::new(),
         globals: integer_globals(program),
-        ..Default::default()
     };
     folder.visit_program(program);
-    if folder.froze_an_allocation {
-        Changed::Yes
-    } else {
-        Changed::No
+    match allocations {
+        AllocationOperands::Fold if folder.froze_an_allocation => Changed::Yes,
+        AllocationOperands::Fold => Changed::No,
+        AllocationOperands::Keep => {
+            // The skip in the visitor is what makes the row's `FactSet::NONE`
+            // true, so it is checked rather than trusted: an edit that reaches an
+            // allocation operand from another arm would otherwise restore a stale
+            // plan in release with only this line to have said so.
+            debug_assert!(
+                !folder.froze_an_allocation,
+                "the allocation-preserving fold froze an allocation operand — the row declares it destroys nothing, and the drop plan is drawn"
+            );
+            Changed::No
+        }
     }
-}
-
-/// The same fold, leaving every allocation's tier-deciding operand alone.
-///
-/// For the run **after** the drop plan is drawn. Freezing a count is the one
-/// rewrite here that moves storage: `alloc_routing` reads the new literal and
-/// may pick `StackAlloca`, while `drop_insertion` has already written a
-/// `FreeArray` for a heap buffer — a `free` on a frame address.
-///
-/// Refusing that one rewrite is also what makes the row's tier true.
-/// `PassTier::Optimise` means the pass can be left out with no observable
-/// difference (CONV-037), which a pass that relocates a buffer cannot claim.
-/// The cost is one unfolded count left standing in the `--emit=hir` dump.
-/// Nothing else pays: LLVM folds the same arithmetic, and every sema reader of
-/// a constant count has already run by the time this row does.
-pub(in crate::hir_passes) fn fold_program_preserving_allocations(
-    program: &mut HirProgram,
-    lets: LetPropagation,
-) -> Changed {
-    let mut folder = ConstFolder {
-        lets,
-        freeze_allocations: false,
-        globals: integer_globals(program),
-        ..Default::default()
-    };
-    folder.visit_program(program);
-    // The skip above is what makes the row's `FactSet::NONE` true, so it is
-    // checked rather than trusted: a future edit that reaches an allocation
-    // operand from some other arm would otherwise restore the stale plan in
-    // release with only this line to have said so.
-    debug_assert!(
-        !folder.froze_an_allocation,
-        "the allocation-preserving fold froze an allocation operand — the row declares it destroys nothing, and the drop plan is drawn"
-    );
-    Changed::No
 }
 
 /// Whether an allocation node's tier-deciding operands are constant.
@@ -175,7 +179,6 @@ struct AllocOperands {
     fill: bool,
 }
 
-#[derive(Default)]
 struct ConstFolder {
     /// Set when a fold made an allocation's count or fill value constant — the
     /// only rewrite this pass performs that a later pass draws a conclusion
@@ -184,10 +187,7 @@ struct ConstFolder {
     /// How far the local substitution reaches.
     lets: LetPropagation,
     /// Whether an allocation's tier-deciding operands may be folded.
-    ///
-    /// `false` for the run that happens after the drop plan is drawn — see
-    /// [`fold_program_preserving_allocations`].
-    freeze_allocations: bool,
+    allocations: AllocationOperands,
     /// The locals the current body writes — empty and unused under
     /// [`LetPropagation::ConstOnly`]. Recomputed per function / lambda beside
     /// [`Self::constants`], so a stale set from a previous body cannot admit a
@@ -205,29 +205,30 @@ struct ConstFolder {
     globals: HashMap<GlobalId, i128>,
 }
 
-impl HirVisitMut for ConstFolder {
-    fn visit_function(&mut self, function: &mut HirFunction) {
+impl ConstFolder {
+    /// Reset the per-body state for the body about to be walked.
+    ///
+    /// A lambda is walked apart from its enclosing function and is its own
+    /// scope: the outer const-bound locals must not leak into it, and a capture
+    /// the enclosing function never writes may still be written in the lambda.
+    fn enter_body(&mut self, body: &HirBlock) {
         self.constants.clear();
         self.written = if self.lets.substitutes() {
-            collect_binding_writes(&function.body).locals
+            collect_binding_writes(body).locals
         } else {
             HashSet::new()
         };
+    }
+}
+
+impl HirVisitMut for ConstFolder {
+    fn visit_function(&mut self, function: &mut HirFunction) {
+        self.enter_body(&function.body);
         walk_hir_function_mut(self, function);
     }
 
     fn visit_lambda(&mut self, lambda: &mut axle_hir::HirLambda) {
-        // Lambdas are walked apart from their enclosing function; reset the
-        // constants map so the outer function's const-bound locals cannot leak
-        // into a body whose own scope never declared them.
-        self.constants.clear();
-        // A lambda body is its own scope, and its writes are its own: a capture
-        // the enclosing function never writes may still be written here.
-        self.written = if self.lets.substitutes() {
-            collect_binding_writes(&lambda.body).locals
-        } else {
-            HashSet::new()
-        };
+        self.enter_body(&lambda.body);
         visitor::walk_hir_lambda_mut(self, lambda);
     }
 
@@ -250,16 +251,21 @@ impl HirVisitMut for ConstFolder {
                 return;
             }
         }
+
         // An allocation whose operands must not move: skip the subtree whole,
         // before the walk and before the substitution, since substituting `n`
         // for its literal is itself the freeze.
-        if !self.freeze_allocations && allocation_operands_are_constant(expr).is_some() {
+        if self.allocations == AllocationOperands::Keep
+            && allocation_operands_are_constant(expr).is_some()
+        {
             return;
         }
+
         // Read the allocation operands before the walk and again after it. The
         // fold that matters happens while visiting the *count* child, so the
         // node itself is the only place both sides of that change are visible.
         let before = allocation_operands_are_constant(expr);
+
         // Walk children first: folding bottom-up simplifies inner sub-trees
         // before outer evaluation, so `(2 + 3) + dynamic` still folds its inner
         // add when the outer one cannot collapse.
@@ -281,9 +287,10 @@ impl HirVisitMut for ConstFolder {
 /// subsequent `Local(x)` references can fold to the literal.
 ///
 /// The init need not be a bare literal: any tree [`int_eval::try_eval`]
-/// can evaluate qualifies — `const K = 2 * 8` records `16`. `try_eval`
-/// applies the same overflow / div-by-zero rules as the fold, and the
-/// value must fit the binding's declared integer type, so the substituted
+/// can evaluate qualifies — `const K = 2 * 8` records `16`.
+///
+/// `try_eval` applies the same overflow / div-by-zero rules as the fold, and
+/// the value must fit the binding's declared integer type, so the substituted
 /// literal is bit-identical to the value the running program would hold.
 fn record_const_local_binding(
     stmt: &HirStmt,
@@ -330,13 +337,17 @@ fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<LocalId, i128>
     let Some(&value) = constants.get(&id) else {
         return;
     };
-    if !expr.ty.is_integer() {
-        return;
+    set_literal_if_fits(expr, value);
+}
+
+/// Overwrite `expr` with the literal `value` when `expr` is an integer and the
+/// value fits its type. An out-of-range literal would silently change the
+/// program's meaning, so the original tree stays for the let-binding overflow
+/// check (or codegen) to report at the right span.
+fn set_literal_if_fits(expr: &mut HirExpr, value: i128) {
+    if expr.ty.is_integer() && int_eval::limits::fits(value, &expr.ty) {
+        expr.kind = HirExprKind::IntLiteral(value);
     }
-    if !int_eval::limits::fits(value, &expr.ty) {
-        return;
-    }
-    expr.kind = HirExprKind::IntLiteral(value);
 }
 
 /// The integer globals' values, keyed by id — what [`substitute_const_global`]
@@ -358,16 +369,10 @@ fn substitute_const_global(expr: &mut HirExpr, globals: &HashMap<GlobalId, i128>
     let HirExprKind::Global(id) = expr.kind else {
         return;
     };
-    if !expr.ty.is_integer() {
-        return;
-    }
     let Some(&value) = globals.get(&id) else {
         return;
     };
-    if !int_eval::limits::fits(value, &expr.ty) {
-        return;
-    }
-    expr.kind = HirExprKind::IntLiteral(value);
+    set_literal_if_fits(expr, value);
 }
 
 /// Replace `expr` with a single `IntLiteral` when [`int_eval::try_eval`]
@@ -384,13 +389,7 @@ fn try_fold_in_place(expr: &mut HirExpr) {
     let Some(value) = int_eval::try_eval(expr) else {
         return;
     };
-    if !int_eval::limits::fits(value, &expr.ty) {
-        // Out-of-range fold would silently change semantics; leave
-        // the original tree so the let-binding overflow check
-        // (or codegen) reports the issue at the right span.
-        return;
-    }
-    expr.kind = HirExprKind::IntLiteral(value);
+    set_literal_if_fits(expr, value);
 }
 
 #[cfg(test)]
@@ -401,9 +400,22 @@ mod tests {
         HirType, IncDecOp, LocalId, ScalarSignedness, SlotClass,
     };
 
-    use axle_hir::HirGlobal;
+    use axle_hir::{BitOp, HirBitBinary, HirGlobal, HirUnaryExpr, UnaryOp};
 
     use super::*;
+
+    /// A folder driven directly by a test: no integer globals, and allocation
+    /// operands kept, so the walk answers for the expressions it is handed.
+    fn folder_with(lets: LetPropagation) -> ConstFolder {
+        ConstFolder {
+            froze_an_allocation: false,
+            lets,
+            allocations: AllocationOperands::Keep,
+            written: HashSet::new(),
+            constants: HashMap::new(),
+            globals: HashMap::new(),
+        }
+    }
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -442,7 +454,7 @@ mod tests {
     fn nested_literal_arith_collapses() {
         // (2 + 3) + 4 → walk_mut folds (2+3) → 5, then 5+4 → 9.
         let mut e = add(add(lit(2), lit(3)), lit(4));
-        ConstFolder::default().visit_expr(&mut e);
+        folder_with(LetPropagation::ConstOnly).visit_expr(&mut e);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(9)));
     }
 
@@ -637,10 +649,7 @@ mod tests {
             span: Span::dummy(),
             ..Default::default()
         };
-        let mut folder = ConstFolder {
-            lets: LetPropagation::Substitute,
-            ..Default::default()
-        };
+        let mut folder = folder_with(LetPropagation::Substitute);
         folder.visit_function(&mut f);
         let HirStmtKind::Return(Some(ret_expr)) = &f.body.stmts[1].kind else {
             panic!("expected return");
@@ -830,8 +839,38 @@ mod tests {
     fn test_folding_an_allocation_count_reports_changed() {
         let mut program = program_with_array_repeat(add(lit(2), lit(4)));
         assert_eq!(
-            fold_program(&mut program, LetPropagation::ConstOnly),
+            fold_program(
+                &mut program,
+                LetPropagation::ConstOnly,
+                AllocationOperands::Fold
+            ),
             Changed::Yes
+        );
+    }
+
+    /// The run after the drop plan is drawn keeps the count a tier reads, and
+    /// reports no change, so the plan it was drawn against stays true.
+    #[test]
+    fn test_keep_allocations_leaves_an_allocation_count_standing() {
+        let mut program = program_with_array_repeat(add(lit(2), lit(4)));
+        assert_eq!(
+            fold_program(
+                &mut program,
+                LetPropagation::ConstOnly,
+                AllocationOperands::Keep
+            ),
+            Changed::No
+        );
+        let HirStmtKind::Expression(repeat) = &program.functions[0].body.stmts[0].kind else {
+            panic!("the body is the one allocation statement");
+        };
+        let HirExprKind::ArrayRepeat { count, .. } = &repeat.kind else {
+            panic!("the statement is an array repeat");
+        };
+        assert!(
+            count.as_int_literal().is_none(),
+            "a kept allocation count must not be frozen: {:?}",
+            count.kind
         );
     }
 
@@ -844,7 +883,11 @@ mod tests {
     fn test_an_already_constant_count_reports_unchanged() {
         let mut program = program_with_array_repeat(lit(8));
         assert_eq!(
-            fold_program(&mut program, LetPropagation::ConstOnly),
+            fold_program(
+                &mut program,
+                LetPropagation::ConstOnly,
+                AllocationOperands::Fold
+            ),
             Changed::No
         );
     }
@@ -869,7 +912,11 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            fold_program(&mut program, LetPropagation::ConstOnly),
+            fold_program(
+                &mut program,
+                LetPropagation::ConstOnly,
+                AllocationOperands::Fold
+            ),
             Changed::No
         );
         // The fold still happened — otherwise the assertion above would hold for
@@ -909,7 +956,11 @@ mod tests {
     #[test]
     fn test_let_propagation_substitute_replaces_an_unwritten_binding() {
         let mut program = program_reading_an_unwritten_let();
-        let _ = fold_program(&mut program, LetPropagation::Substitute);
+        let _ = fold_program(
+            &mut program,
+            LetPropagation::Substitute,
+            AllocationOperands::Fold,
+        );
         assert!(
             matches!(tail_of(&program), HirExprKind::IntLiteral(16)),
             "an unwritten `let` is as constant as a declared `const`: {:?}",
@@ -924,7 +975,11 @@ mod tests {
     #[test]
     fn test_let_propagation_const_only_leaves_the_identifier_standing() {
         let mut program = program_reading_an_unwritten_let();
-        let _ = fold_program(&mut program, LetPropagation::ConstOnly);
+        let _ = fold_program(
+            &mut program,
+            LetPropagation::ConstOnly,
+            AllocationOperands::Fold,
+        );
         assert!(
             matches!(tail_of(&program), HirExprKind::Local(_)),
             "the editor path must still see the name the user wrote: {:?}",
@@ -954,7 +1009,7 @@ mod tests {
                 span: Span::dummy(),
                 ..Default::default()
             });
-            let _ = fold_program(&mut program, mode);
+            let _ = fold_program(&mut program, mode, AllocationOperands::Fold);
             let HirStmtKind::Expression(e) = &program.functions[0].body.stmts[2].kind else {
                 panic!("the third statement is the read of `w`");
             };
@@ -1004,7 +1059,11 @@ mod tests {
     #[test]
     fn test_substitute_integer_global_becomes_its_literal() {
         let mut program = program_reading_a_global(HirType::I32, axle_hir::HirConstValue::Int(64));
-        let _ = fold_program(&mut program, LetPropagation::Substitute);
+        let _ = fold_program(
+            &mut program,
+            LetPropagation::Substitute,
+            AllocationOperands::Fold,
+        );
         assert!(matches!(only_expr(&program), HirExprKind::IntLiteral(64)));
     }
 
@@ -1012,7 +1071,11 @@ mod tests {
     #[test]
     fn test_const_only_leaves_a_global_read_standing() {
         let mut program = program_reading_a_global(HirType::I32, axle_hir::HirConstValue::Int(64));
-        let _ = fold_program(&mut program, LetPropagation::ConstOnly);
+        let _ = fold_program(
+            &mut program,
+            LetPropagation::ConstOnly,
+            AllocationOperands::Fold,
+        );
         assert!(matches!(only_expr(&program), HirExprKind::Global(_)));
     }
 
@@ -1020,7 +1083,380 @@ mod tests {
     fn test_substitute_non_integer_global_is_left_standing() {
         let mut program =
             program_reading_a_global(HirType::F64, axle_hir::HirConstValue::Float(1.5));
-        let _ = fold_program(&mut program, LetPropagation::Substitute);
+        let _ = fold_program(
+            &mut program,
+            LetPropagation::Substitute,
+            AllocationOperands::Fold,
+        );
         assert!(matches!(only_expr(&program), HirExprKind::Global(_)));
+    }
+
+    const NEG_ONE: i128 = -1;
+    const FOUR: i128 = 4;
+    const FIVE: i128 = 5;
+    const SEVEN: i128 = 7;
+    const EIGHT: i128 = 8;
+    const SIXTEEN: i128 = 16;
+    const SIXTY_FOUR: i128 = 64;
+    const ONE_HUNDRED: i128 = 100;
+    const ONE_TWENTY_SEVEN: i128 = 127;
+    const TWENTY_SEVEN: i128 = 27;
+    const TWO_HUNDRED: i128 = 200;
+    const SHIFT_PAST_I32: i128 = 32;
+    const SHIFT_INTO_SIGN_I32: i128 = 31;
+    const SHIFT_INTO_SIGN_I64: i128 = 63;
+    const I8_MIN: i128 = -128;
+    const I32_MIN: i128 = i32::MIN as i128;
+    const I32_MAX: i128 = i32::MAX as i128;
+    const I64_MIN: i128 = i64::MIN as i128;
+
+    /// An integer literal carried at `ty`, so a fold's result is judged against
+    /// the width the program computes in.
+    fn lit_at(value: i128, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    /// `lhs op rhs` computed and typed at `ty`.
+    fn arith_at(op: ArithOp, lhs: HirExpr, rhs: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty.clone(),
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                signedness: ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: ty,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// `lhs op rhs` on a bit or shift operator, typed at `ty`.
+    fn bit_at(op: BitOp, lhs: HirExpr, rhs: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::BitBinary(HirBitBinary {
+                signedness: ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            }),
+        )
+    }
+
+    /// The kind `e` holds after one in-place fold attempt.
+    fn fold_once(mut e: HirExpr) -> HirExprKind {
+        try_fold_in_place(&mut e);
+        e.kind
+    }
+
+    /// `i32::MIN / -1` has no `i32` quotient; the division must stay standing
+    /// rather than become a literal the program's own `i32` cannot hold.
+    #[test]
+    fn test_fold_i32_min_divided_by_negative_one_is_declined() {
+        let quotient = arith_at(
+            ArithOp::Div,
+            lit_at(I32_MIN, HirType::I32),
+            lit_at(NEG_ONE, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(quotient), HirExprKind::ArithBinary(_)));
+        let halved = arith_at(
+            ArithOp::Div,
+            lit_at(I32_MIN, HirType::I32),
+            lit_at(1, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(halved), HirExprKind::IntLiteral(v) if v == I32_MIN));
+    }
+
+    /// Division by a literal zero is left for sema's E0019 to report and never
+    /// becomes a folded value.
+    #[test]
+    fn test_fold_division_by_a_literal_zero_is_declined() {
+        let quotient = arith_at(
+            ArithOp::Div,
+            lit_at(SEVEN, HirType::I32),
+            lit_at(0, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(quotient), HirExprKind::ArithBinary(_)));
+        let exact = arith_at(
+            ArithOp::Div,
+            lit_at(SEVEN, HirType::I32),
+            lit_at(1, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(exact), HirExprKind::IntLiteral(v) if v == SEVEN));
+    }
+
+    /// The remainder by a literal zero is refused in the same way as the quotient.
+    #[test]
+    fn test_fold_remainder_by_a_literal_zero_is_declined() {
+        let remainder = arith_at(
+            ArithOp::Mod,
+            lit_at(SEVEN, HirType::I32),
+            lit_at(0, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(remainder), HirExprKind::ArithBinary(_)));
+        let inside = arith_at(
+            ArithOp::Mod,
+            lit_at(SEVEN, HirType::I32),
+            lit_at(EIGHT, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(inside), HirExprKind::IntLiteral(v) if v == SEVEN));
+    }
+
+    /// A shift count equal to the operand width is poison at the instruction,
+    /// so it is not folded; a count inside the width is.
+    #[test]
+    fn test_fold_shift_count_at_the_operand_width_is_declined() {
+        let past_width = bit_at(
+            BitOp::Shl,
+            lit_at(1, HirType::I32),
+            lit_at(SHIFT_PAST_I32, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(past_width), HirExprKind::BitBinary(_)));
+        let inside = bit_at(
+            BitOp::Shl,
+            lit_at(1, HirType::I32),
+            lit_at(FOUR, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(inside), HirExprKind::IntLiteral(v) if v == SIXTEEN));
+    }
+
+    /// `1 << 31` over an `i32` is the sign bit, which the instruction produces by
+    /// dropping the bit that leaves the width; the fold must produce the same.
+    #[test]
+    fn test_fold_left_shift_into_the_i32_sign_bit_wraps_to_min() {
+        let shifted = bit_at(
+            BitOp::Shl,
+            lit_at(1, HirType::I32),
+            lit_at(SHIFT_INTO_SIGN_I32, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(shifted), HirExprKind::IntLiteral(v) if v == I32_MIN));
+    }
+
+    /// The same wrap at the 64-bit width, where the carrier `i128` holds `2^63`
+    /// and only the width's own wrap brings it back to `i64::MIN`.
+    #[test]
+    fn test_fold_left_shift_into_the_i64_sign_bit_wraps_to_min() {
+        let shifted = bit_at(
+            BitOp::Shl,
+            lit_at(1, HirType::I64),
+            lit_at(SHIFT_INTO_SIGN_I64, HirType::I64),
+            HirType::I64,
+        );
+        assert!(matches!(fold_once(shifted), HirExprKind::IntLiteral(v) if v == I64_MIN));
+    }
+
+    /// `>>>` masks the operand to its width before shifting, so `-1 >>> 1` over an
+    /// `i32` is the largest positive `i32`; `>>` keeps the sign and gives `-1`.
+    #[test]
+    fn test_fold_logical_and_arithmetic_right_shift_differ_on_a_negative_operand() {
+        let logical = bit_at(
+            BitOp::Ushr,
+            lit_at(NEG_ONE, HirType::I32),
+            lit_at(1, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(logical), HirExprKind::IntLiteral(v) if v == I32_MAX));
+        let arithmetic = bit_at(
+            BitOp::Shr,
+            lit_at(NEG_ONE, HirType::I32),
+            lit_at(1, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(arithmetic), HirExprKind::IntLiteral(v) if v == NEG_ONE));
+    }
+
+    /// Unsigned subtraction below zero has no `u32` value; the fold must refuse
+    /// it, and an in-range subtraction at the same type still folds.
+    #[test]
+    fn test_fold_unsigned_underflow_is_declined() {
+        let underflow = arith_at(
+            ArithOp::Sub,
+            lit_at(0, HirType::U32),
+            lit_at(1, HirType::U32),
+            HirType::U32,
+        );
+        assert!(matches!(fold_once(underflow), HirExprKind::ArithBinary(_)));
+        let in_range = arith_at(
+            ArithOp::Sub,
+            lit_at(5, HirType::U32),
+            lit_at(1, HirType::U32),
+            HirType::U32,
+        );
+        assert!(matches!(fold_once(in_range), HirExprKind::IntLiteral(v) if v == FOUR));
+    }
+
+    /// A `u8` sum past 255 is not a `u8` value and is not folded, while a sum that
+    /// fits the same type is.
+    #[test]
+    fn test_fold_unsigned_byte_overflow_is_declined() {
+        let overflow = arith_at(
+            ArithOp::Add,
+            lit_at(TWO_HUNDRED, HirType::U8),
+            lit_at(ONE_HUNDRED, HirType::U8),
+            HirType::U8,
+        );
+        assert!(matches!(fold_once(overflow), HirExprKind::ArithBinary(_)));
+        let fits = arith_at(
+            ArithOp::Add,
+            lit_at(ONE_HUNDRED, HirType::U8),
+            lit_at(TWENTY_SEVEN, HirType::U8),
+            HirType::U8,
+        );
+        assert!(matches!(fold_once(fits), HirExprKind::IntLiteral(v) if v == ONE_TWENTY_SEVEN));
+    }
+
+    /// An intermediate that leaves its `i8` operation width makes the whole tree
+    /// refuse to fold, because the running program wraps that intermediate. The
+    /// same tree with an in-width intermediate folds.
+    #[test]
+    fn test_fold_intermediate_overflow_at_i8_is_declined() {
+        let within = arith_at(
+            ArithOp::Sub,
+            arith_at(
+                ArithOp::Add,
+                lit_at(ONE_HUNDRED, HirType::I8),
+                lit_at(TWENTY_SEVEN, HirType::I8),
+                HirType::I8,
+            ),
+            lit_at(TWENTY_SEVEN, HirType::I8),
+            HirType::I8,
+        );
+        assert!(matches!(fold_once(within), HirExprKind::IntLiteral(v) if v == ONE_HUNDRED));
+        let past = arith_at(
+            ArithOp::Sub,
+            arith_at(
+                ArithOp::Add,
+                lit_at(ONE_HUNDRED, HirType::I8),
+                lit_at(ONE_HUNDRED, HirType::I8),
+                HirType::I8,
+            ),
+            lit_at(ONE_HUNDRED, HirType::I8),
+            HirType::I8,
+        );
+        assert!(matches!(fold_once(past), HirExprKind::ArithBinary(_)));
+    }
+
+    /// `-i32::MIN` has no `i32` value; the negation must stay a program operation.
+    #[test]
+    fn test_fold_negation_of_i32_min_is_declined() {
+        let negated = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(lit_at(I32_MIN, HirType::I32)),
+            }),
+        );
+        assert!(matches!(fold_once(negated), HirExprKind::Unary(_)));
+    }
+
+    /// Float arithmetic is never folded by this pass; the same shape at an integer
+    /// type does fold, so the float refusal is the type gate and not a dead pass.
+    #[test]
+    fn test_fold_float_typed_arithmetic_is_left_standing() {
+        let float_sum = arith_at(
+            ArithOp::Add,
+            lit_at(2, HirType::F64),
+            lit_at(3, HirType::F64),
+            HirType::F64,
+        );
+        assert!(matches!(fold_once(float_sum), HirExprKind::ArithBinary(_)));
+        let int_sum = arith_at(
+            ArithOp::Add,
+            lit_at(2, HirType::I32),
+            lit_at(3, HirType::I32),
+            HirType::I32,
+        );
+        assert!(matches!(fold_once(int_sum), HirExprKind::IntLiteral(v) if v == FIVE));
+    }
+
+    /// `&x` names the binding's storage, so substituting its literal would take
+    /// the address of a non-lvalue; a bare read of the same constant still folds.
+    #[test]
+    fn test_substitute_address_taken_local_is_left_standing() {
+        let mut folder = folder_with(LetPropagation::Substitute);
+        folder.constants.insert(LocalId::new(0), SIXTEEN);
+        let mut address = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::AddrOf(Box::new(local_expr(0))),
+        );
+        folder.visit_expr(&mut address);
+        assert!(matches!(
+            &address.kind,
+            HirExprKind::AddrOf(inner) if matches!(inner.kind, HirExprKind::Local(_))
+        ));
+        let mut bare = local_expr(0);
+        folder.visit_expr(&mut bare);
+        assert!(matches!(bare.kind, HirExprKind::IntLiteral(v) if v == SIXTEEN));
+    }
+
+    /// A global whose value does not fit its declared type is not substituted;
+    /// an in-range global of the same type is.
+    #[test]
+    fn test_substitute_out_of_range_global_is_left_standing() {
+        let mut out_of_range =
+            program_reading_a_global(HirType::I8, axle_hir::HirConstValue::Int(TWO_HUNDRED));
+        let _ = fold_program(
+            &mut out_of_range,
+            LetPropagation::Substitute,
+            AllocationOperands::Fold,
+        );
+        assert!(matches!(only_expr(&out_of_range), HirExprKind::Global(_)));
+        let mut in_range =
+            program_reading_a_global(HirType::I8, axle_hir::HirConstValue::Int(ONE_HUNDRED));
+        let _ = fold_program(
+            &mut in_range,
+            LetPropagation::Substitute,
+            AllocationOperands::Fold,
+        );
+        assert!(matches!(only_expr(&in_range), HirExprKind::IntLiteral(v) if *v == ONE_HUNDRED));
+    }
+
+    /// `16 * 8` at `i8` is `128`, which the type cannot hold.
+    #[test]
+    fn test_fold_i8_multiplication_overflow_is_declined() {
+        let product = arith_at(
+            ArithOp::Mul,
+            lit_at(SIXTEEN, HirType::I8),
+            lit_at(EIGHT, HirType::I8),
+            HirType::I8,
+        );
+        assert!(matches!(fold_once(product), HirExprKind::ArithBinary(_)));
+    }
+
+    /// The logical shift of `i8::MIN` masks to the eight bits first, so it yields
+    /// `64`; without the mask the arithmetic result `-64` would be folded.
+    #[test]
+    fn test_fold_logical_right_shift_at_i8_masks_the_sign_bit() {
+        let logical = bit_at(
+            BitOp::Ushr,
+            lit_at(I8_MIN, HirType::I8),
+            lit_at(1, HirType::I8),
+            HirType::I8,
+        );
+        assert!(matches!(fold_once(logical), HirExprKind::IntLiteral(v) if v == SIXTY_FOUR));
     }
 }
