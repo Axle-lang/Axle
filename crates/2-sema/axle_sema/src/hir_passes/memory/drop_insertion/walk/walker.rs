@@ -2,7 +2,7 @@
 //!
 //! # Pipeline role
 //!
-//! `Walker` is the carrier every lowering step in this pass threads through —
+//! [`Walker`] is the carrier every lowering step in this pass threads through —
 //! the scope stack it pushes and pops, the program-level tables it reads, and
 //! the [`axle_sema_kernel::ownership::ReleaseLedger`] that arbitrates who
 //! releases what. The steps themselves live in sibling modules
@@ -14,7 +14,7 @@
 //! # Entry / exit invariants
 //!
 //! Entry: every table borrowed here is already frozen for the walk — the facts
-//! were computed under a shared borrow in [`driver`] before any body was
+//! were computed under a shared borrow in `driver` before any body was
 //! rewritten. Exit: the scope stack is empty again, every frame pushed by
 //! `rewrite_block` having been popped by `finalize_block_tail`, and every
 //! release this body owes has been filed against a backing exactly once.
@@ -24,8 +24,8 @@ use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    CleanupSetId, FunctionId, HirFunction, HirNodeId, HirType, HirTypeDef, LocalId, NodeBuilder,
-    NodeIdAllocator, ParamId, PointerNullability, TypeId, UnwindCleanups,
+    CleanupSetId, FunctionId, HirFunction, HirNodeId, HirStmt, HirType, HirTypeDef, LocalId,
+    NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_kernel::ownership::{Closed, ExitFrames, Reach, ReleaseLedger};
@@ -82,21 +82,22 @@ pub(in super::super) struct Walker<'a> {
     /// `self` resolve to the same [`Backed::Param`] name as the parameter it
     /// is. `None` for a free function, where `SelfExpr` cannot appear.
     pub(in super::super) self_param: Option<ParamId>,
-    /// The entry bindings minted for the `own` parameters this scope is the sole
-    /// owner of — see [`Self::enter_body`]. `register_owned_object_cleanup`
-    /// reads it: an object reaching it through one of these carries a provenance
-    /// the initialiser's *shape* cannot show, a bare parameter being neither an
-    /// allocation nor a call.
+    /// The entry bindings minted for the `own` parameters this scope is the
+    /// sole owner of — see [`Self::enter_body`].
+    ///
+    /// `register_owned_object_cleanup` reads it: an object reaching it through
+    /// one of these carries a provenance the initialiser's *shape* cannot show,
+    /// a bare parameter being neither an allocation nor a call.
     pub(in super::super) adopted_params: HashSet<LocalId>,
     /// The frames of the blocks the walk is inside, the loop bodies and `try`
     /// bodies it is under, and what each way out of them runs.
     ///
     /// Each entry stores the local id alone: the release *shape* is resolved at
-    /// emit time from `local_tys` and the plan the ledger holds, and whether the
-    /// entry still owes anything at all is the ledger's answer too. Nothing is
-    /// filed here except through `register_cleanup*`, and nothing leaves except
-    /// through `drop_scope_entry` — the doors that keep this order and the
-    /// ledger saying the same thing about who releases what.
+    /// emit time from `local_tys` and the plan the ledger holds, and whether
+    /// the entry still owes anything at all is the ledger's answer too. Nothing
+    /// is filed here except through `register_cleanup*`, and nothing leaves
+    /// except through [`Self::drop_scope_entry`] — the doors that keep this
+    /// order and the ledger saying the same thing about who releases what.
     ///
     /// A `try` is entered with the classes it receives: an exception it
     /// receives is handled in this frame, so the site releases only what the
@@ -109,25 +110,28 @@ pub(in super::super) struct Walker<'a> {
     /// statement position never inherits the value position of the one around it.
     pub(in super::super) block_position: BlockPosition,
     /// `LocalId → type` lookup used by `emit_dec` to pick each binding's
-    /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
-    /// rather than a linear scan per dec (O(n²) over a function's decs).
+    /// cleanup shape.
+    ///
+    /// A map (not a `Vec`) so the emit-time lookup is O(1) rather than a linear
+    /// scan per dec (O(n²) over a function's decs).
     pub(in super::super) local_tys: HashMap<LocalId, HirType>,
     /// `LocalId → nullability` stamped by `local_nullability`, so a scope-exit
     /// dec keeps the null guard its co-owning inc kept.
     pub(super) local_nullability: HashMap<LocalId, PointerNullability>,
     /// The bindings `refcount_balance` stamped `refcount_pair_is_net_zero`: an
     /// alias of an enclosing binding that nothing hands on, which owes no
-    /// release because it took no share. Read off the stamp rather than
-    /// recomputed — that pass runs before the `first_store` fold above, so the
-    /// two see different bodies and a recomputation could take the dec without
-    /// the inc.
+    /// release because it took no share.
+    ///
+    /// Read off the stamp rather than recomputed — that pass runs before the
+    /// `first_store` fold above, so the two see different bodies and a
+    /// recomputation could take the dec without the inc.
     pub(super) net_zero_pairs: HashSet<LocalId>,
     /// What each of those aliases reads through, so an exit that reads one also
     /// reads the binding whose release would free it — see
     /// [`Self::reads_through`].
     pub(in super::super) net_zero_sources: Reach<LocalId>,
     /// The source of each `Shared<T>` alias's share — see
-    /// [`shared_alias_roots`]. Read by [`Self::mark_release_order`].
+    /// `shared_alias_roots`. Read by [`Self::mark_release_order`].
     pub(in super::super) shared_roots: HashMap<LocalId, LocalId>,
     /// The releases of the batch being emitted that cannot be the one that
     /// frees their object, because a co-owner's release follows them in the
@@ -147,16 +151,25 @@ pub(in super::super) struct Walker<'a> {
     /// fires in a sema-clean compilation.
     pub(in super::super) fn_span: Span,
     /// Per-`FunctionId.0` declared `throws` classes — what a call to that
-    /// function can raise. Read to ask the question above of a call site,
-    /// where the `throw` statement reads its own stamp instead.
+    /// function can raise.
+    ///
+    /// Read to ask the question above of a call site, where the `throw`
+    /// statement reads its own stamp instead.
     pub(super) declared_throws: &'a [Raised],
     /// The program's type table — read for the `base` chain that says whether
     /// a `catch` clause receives a raised class (`unwind::unwind_reach`).
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     /// Stores whose superseded buffer was handed to a name that still reaches
-    /// it. The reclaim before such a store stands down: the buffer has a
-    /// releaser, and the name that has it reads the buffer below the store.
+    /// it, or whose reclaim stands down. The reclaim before such a store is
+    /// skipped: the buffer has a releaser, and the name that has it reads the
+    /// buffer below the store.
     pub(in super::super) handed_on: HashSet<HirNodeId>,
+    /// The release of the value a store into a local displaces, owed right
+    /// after that store: the old value was copied into a temp before the store
+    /// and the temp is what this releases. Filled by `reclaim_reassigned_local`
+    /// and drained by whoever places the store — the statement walk, or the
+    /// block tail that parks it in a block's result.
+    pub(in super::super) store_epilogue: Vec<HirStmt>,
     /// The block each local was declared in, by serial.
     ///
     /// Recorded for **every** binding, not only the owning ones: the name that
@@ -225,10 +238,11 @@ pub(in super::super) struct Walker<'a> {
     /// Every local the body assigns to after its declaration.
     ///
     /// A scope-exit destructor is registered against a **local**, but codegen
-    /// runs it over the value that local holds when the scope ends. For a local
-    /// nothing rebinds those are the same object; for a rebound one they are
-    /// not, and the destructor runs over storage this declaration never
-    /// allocated — possibly of another tier entirely.
+    /// runs it over the value that local holds when the scope ends.
+    ///
+    /// For a local nothing rebinds those are the same object; for a rebound one
+    /// they are not, and the destructor runs over storage this declaration
+    /// never allocated — possibly of another tier entirely.
     pub(in super::super) rebound_locals: HashSet<LocalId>,
     /// Which locals the body only indexes or measures and never re-binds — the
     /// one answer the escape stamp that places a buffer in its frame is also
@@ -240,7 +254,7 @@ pub(in super::super) struct Walker<'a> {
     pub(super) dtor_elided_containers: HashSet<LocalId>,
     /// Enum `TypeId`s with at least one owning (`string`) payload field. A
     /// local of such an enum owes a scope-exit `DropEnumPayload`.
-    pub(super) owning_enums: &'a HashSet<TypeId>,
+    pub(in super::super) owning_enums: &'a HashSet<TypeId>,
     /// Every `TypeId` that names a struct. A struct local *is* its storage, so
     /// its `StackDtor` is handed the local's address; a class local already
     /// holds a pointer and its read is the operand.
@@ -253,16 +267,17 @@ pub(in super::super) struct Walker<'a> {
     /// Every stdlib class whose value is a registry index. An array slot of one
     /// holds a number, so the element walk must never free it.
     pub(in super::super) handle_classes: &'a HashSet<TypeId>,
-    /// The struct types that carry a teardown — see
-    /// `program::program_tables::ProgramTables::value_destructors`.
-    pub(in super::super) value_destructors: HashSet<TypeId>,
+    /// The struct types that carry a teardown. Such a local is reclaimable
+    /// too: the local is the storage, so a re-assignment overwrites its fields
+    /// and what they held loses its last name at that store.
+    pub(in super::super) value_destructors: &'a HashSet<TypeId>,
     /// The locals whose release the caller keeps because the body hands them on
     /// — kept for the entry bindings of [`Self::enter_body`], which asks the
     /// reclaim scan the same question over the body once they exist.
     pub(in super::super) moved_out: HashSet<LocalId>,
     /// The `string` temps this function parked a producer in, whose value a
     /// struct literal may take over — see [`sole_use_temps`].
-    pub(in super::super) sole_use_temps: sole_use_temps::SoleUseTemps,
+    pub(in super::super) sole_use_temps: sole_use_temps::SoleUseTemps<'a>,
     /// Mints hoisted return-value temps — checked, seeded past every existing
     /// local in [`Walker::for_function`] — and buffers them until the walk ends,
     /// when they are appended to the function's `locals`.
@@ -298,7 +313,9 @@ pub(in super::super) struct Walker<'a> {
     /// env-field layout so the teardown releases each co-owned `Shared<T>`.
     pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
     /// The program's callee facts and what licenses pruning a call's operands
-    /// from an exit. `facts` is the shared callee argument-ownership table
+    /// from an exit.
+    ///
+    /// `facts` is the shared callee argument-ownership table
     /// (resolution + per-param ownership) the escape passes read too: it lets
     /// the `Return` handler tell a borrowed argument (which the callee cannot
     /// hand back) from one that may alias the returned value, and resolves a
@@ -318,13 +335,14 @@ pub(in super::super) struct Walker<'a> {
     /// [`Self::stamp_throwing_calls`]; stamped onto the raising nodes it
     /// names after the walk.
     pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, UnwindCleanups>,
-    /// Reassigned owned locals whose superseded value is safe to reclaim
-    /// before EVERY overwrite — the flow-insensitive floor
-    /// (`reclaim::local_reclaim::eligible_reassigned_locals`). At a `s = V` store of
-    /// such a local `walk::stmt` prepends `mk_dec_stmt(s)`, freeing the old
-    /// value; scope-exit frees the final one — a disjoint set. A `string` is
-    /// never in it: its superseded value is released *after* the store, which
-    /// may read it — see [`Walker::string_accumulators`].
+    /// Reassigned owned locals whose superseded value is safe to reclaim before
+    /// EVERY overwrite — the flow-insensitive floor
+    /// (`reclaim::local_reclaim::eligible_reassigned_locals`). At a `s = V`
+    /// store of such a local `walk::stmt` prepends `mk_dec_stmt(s)`, freeing
+    /// the old value; scope-exit frees the final one — a disjoint set.
+    ///
+    /// A `string` is never in it: its superseded value is released *after* the
+    /// store, which may read it — see [`Walker::string_accumulators`].
     pub(in super::super) reclaim_locals: HashSet<LocalId>,
     /// The reassigned `string` locals whose every store releases the value it
     /// superseded, and whose final value is released at scope exit
@@ -351,10 +369,11 @@ pub(in super::super) struct Walker<'a> {
     /// will name a `DtorThenFree` (or a `TraitObject` dispatch, through
     /// `classify_with`), and a binding absent from it gets a buffer
     /// free with its slots abandoned — a leak, never a second `free` on an
-    /// object another owner still holds. The per-slot walk is the one release
-    /// path [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime
-    /// value, so no claim can be filed against it and the arity has to be
-    /// proven about the buffer instead.
+    /// object another owner still holds.
+    ///
+    /// The per-slot walk is the one release path [`Self::releases`] cannot
+    /// arbitrate: a slot's pointer is a runtime value, so no claim can be filed
+    /// against it and the arity has to be proven about the buffer instead.
     pub(in super::super) sole_object_owners: HashSet<LocalId>,
     /// The subset of [`Self::sole_object_owners`] whose slots are only ever
     /// written, never read — the stricter evidence an element store needs,

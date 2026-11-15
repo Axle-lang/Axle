@@ -1,8 +1,8 @@
 //! Emit the actual cleanup statement for one owning binding.
 //!
-//! `mk_dec_stmt` picks the right shape — `StackDtor` for stack-promoted
-//! classes with a `drop()`, `FreeArray` for dynamic `T[]` buffers
-//! (with a per-element cleanup discriminator), `RefcountDec` for
+//! [`Walker::mk_dec_stmt`] picks the right shape — `StackDtor` for
+//! stack-promoted classes with a `drop()`, `FreeArray` for dynamic `T[]`
+//! buffers (with a per-element cleanup discriminator), `RefcountDec` for
 //! `Shared<T>` bindings, `StringFree` for a `string` accumulator.
 
 use axle_diagnostics::Span;
@@ -22,6 +22,25 @@ impl Walker<'_> {
     /// table: surface a typed diagnostic and emit an `Error` statement so the
     /// rest of the block still walks.
     pub(in super::super) fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {
+        self.mk_dec_stmt_over(local, local, span)
+    }
+
+    /// [`Self::mk_dec_stmt`] for a release that runs over a **snapshot**: the
+    /// shape comes from `shaped_by`, the binding whose plan and stamps describe
+    /// the storage, and the statement names `snapshot`, the temp that copied the
+    /// value out before a store displaced it.
+    ///
+    /// Splitting the two lets the release be built while the ledger still holds
+    /// the plan of the storage `shaped_by` is about to leave, without filing the
+    /// temp as a second name on that backing (which a later move of
+    /// `shaped_by` would hand the release to).
+    pub(in super::super) fn mk_dec_stmt_over(
+        &mut self,
+        shaped_by: LocalId,
+        snapshot: LocalId,
+        span: Span,
+    ) -> HirStmt {
+        let local = shaped_by;
         let Some(local_ty) = self.local_tys.get(&local).cloned() else {
             self.errors.push(SemanticError::cleanup_local_type_missing(
                 local.0,
@@ -29,6 +48,7 @@ impl Walker<'_> {
             ));
             return HirStmt::new(HirStmtKind::Error, span);
         };
+
         // An owning-payload enum local: free the active variant's owned
         // fields by tag at scope exit. The enum is an inline value — no
         // allocation to free, just the embedded resources.
@@ -36,13 +56,14 @@ impl Walker<'_> {
             if self.owning_enums.contains(enum_id) {
                 return HirStmt::new(
                     HirStmtKind::DropEnumPayload {
-                        local,
+                        local: snapshot,
                         enum_ty: *enum_id,
                     },
                     span,
                 );
             }
         }
+
         // A `let g = make(...)` closure-env owner: free the heap environment at
         // scope exit. Only heap-env closures register here (a stack env dies
         // with the frame), and the stamped layout names the co-owned
@@ -51,7 +72,7 @@ impl Walker<'_> {
             let (field_tys, owned_fields) = (layout.field_tys, layout.owned_fields);
             return HirStmt::new(
                 HirStmtKind::DropClosureEnv {
-                    env_local: local,
+                    env_local: snapshot,
                     tier: EnvTier::Heap,
                     field_tys,
                     owned_fields,
@@ -59,7 +80,8 @@ impl Walker<'_> {
                 span,
             );
         }
-        let inner = self.build_expr(span, local_ty.clone(), HirExprKind::Local(local));
+        let inner = self.build_expr(span, local_ty.clone(), HirExprKind::Local(snapshot));
+
         // A `Future<T>` handle the frame abandons: release the task nobody
         // joins. `walk::decl` registers this only for a launch-minted handle
         // that no path reads, or whose only reads are stores that clear the
@@ -68,11 +90,13 @@ impl Walker<'_> {
         if local_ty.is_future_handle() {
             return HirStmt::new(HirStmtKind::CancelFutureHandle { handle: inner }, span);
         }
+
         // Only a `string` accumulator registers here (`string_reclaim`); the
         // string door skips a static literal.
         if matches!(local_ty, HirType::String) {
             return HirStmt::new(HirStmtKind::StringFree(inner), span);
         }
+
         // A stdlib handle-class owner: `close(handle)` once at scope exit. The
         // teardown `FunctionId` was resolved at registration off
         // `stdlib_handle_teardowns` and copied here, so codegen emits one FFI
@@ -88,6 +112,7 @@ impl Walker<'_> {
                 );
             }
         }
+
         // A heap array buffer local (`T[N](v)` / `new T[n]`) freed
         // tier-correctly — the plan (header + libc/huge size) was
         // resolved at registration from the init's alloc strategy.
@@ -113,6 +138,7 @@ impl Walker<'_> {
                     span,
                 );
             }
+
             // `DropArray` frees `ptr - ARRAY_HEADER_SIZE` with no null guard,
             // sound because a binding reaches here only with a registered
             // buffer plan and sema refuses `null` on a `T[]` slot. Guarded
@@ -136,6 +162,7 @@ impl Walker<'_> {
                  stack_alloc_class_with_dtor should never register \
                  array bindings"
             );
+
             // Every destructor's `self` is a pointer. A class local already
             // holds one; a struct local *is* the storage, so it passes its
             // address — reading it would hand the teardown a copy.
@@ -147,6 +174,12 @@ impl Walker<'_> {
             };
             return HirStmt::new(HirStmtKind::StackDtor { class, ptr }, span);
         }
+
+        // Filed only for a binding the element proof cleared (`walk::decl`).
+        if let Some(elements) = self.inline_value_elements(&local_ty) {
+            return self.inline_elements_teardown(snapshot, &local_ty, elements, span);
+        }
+
         // A payload binder took a `T[]` out of the scrutinee's union, where the
         // variant owned it outright: the arm's release walks the slots with the
         // same evidence `drop_enum` reads on the union field, not the weaker
@@ -163,6 +196,7 @@ impl Walker<'_> {
                         has_dtor: |class| self.destructors.contains(&class),
                         is_trait: |id| self.trait_ids.contains(&id),
                         is_heap_class: |id| self.is_heap_class(id),
+                        is_struct_value: |id| self.struct_values.contains(&id),
                     },
                     ElementOwnership::owns_objects(),
                 );
@@ -173,6 +207,7 @@ impl Walker<'_> {
                 return HirStmt::new(stmt, span);
             }
         }
+
         // Dynamic arrays own a libc buffer; the element-type discriminator
         // picks the per-slot release shape — `Shared<U>[]` releases each
         // refcount, `User<U>[]` calls the destructor per slot before the buffer
@@ -190,7 +225,7 @@ impl Walker<'_> {
             let buffer = self.build_expr(
                 span,
                 local_ty.peel_nullable().clone(),
-                HirExprKind::Local(local),
+                HirExprKind::Local(snapshot),
             );
             return HirStmt::new(
                 HirStmtKind::FreeArray {
@@ -200,6 +235,7 @@ impl Walker<'_> {
                 span,
             );
         }
+
         // A single heap object this scope owns — a `HeapOwned<T>` object, the
         // `Nullable<HeapOwned<T>>` a `Shared` recovery yields, or a
         // `dyn Trait` value. The class-erased shape has no single destructor to
@@ -225,6 +261,7 @@ impl Walker<'_> {
             };
             return HirStmt::new(kind, span);
         }
+
         // A `Weak<T>` local releases its weak ref (`axle_weak_decrement`)
         // — NOT a strong refcount dec. Distinct from the `HeapShared` /
         // `Nullable<HeapShared>` fallthrough below.
@@ -233,6 +270,7 @@ impl Walker<'_> {
             return HirStmt::new(HirStmtKind::Expression(dec), span);
         }
         let class_id = inner.ty.peel_class_id();
+
         // A co-owner released later in this same batch keeps the count above
         // one here, so the last-drop arm is unreachable — see
         // [`Walker::mark_release_order`]. Read from the batch, never re-derived.
@@ -268,6 +306,7 @@ mod tests {
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion;
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
 
     fn sp() -> Span {
@@ -481,6 +520,147 @@ mod tests {
         assert_eq!(
             dec_count, 0,
             "a transition-consumed Shared binding must not also get a scope-exit dec"
+        );
+    }
+
+    /// The `RefcountDec` a shared release emitted, read as its verdict.
+    fn refcount_last_drop(stmt: &HirStmt) -> Option<&LastDrop> {
+        match &stmt.kind {
+            HirStmtKind::Expression(e) => match &e.kind {
+                HirExprKind::RefcountDec { last_drop, .. } => Some(last_drop),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// A `Weak<T>` binding releases its weak reference, never a strong count: a
+    /// `RefcountDec` over it would decrement a count `downgrade` never raised.
+    #[test]
+    fn test_mk_dec_stmt_weak_binding_emits_weak_dec() {
+        let mut fx = Fixture::new();
+        let weak = HirType::HeapWeak(Box::new(HirType::I32));
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), weak)]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(&stmt.kind, HirStmtKind::Expression(e)
+                if matches!(&e.kind, HirExprKind::WeakDec(inner)
+                    if matches!(inner.kind, HirExprKind::Local(id) if id == LocalId::new(0)))),
+            "a weak binding must be released by WeakDec over itself"
+        );
+    }
+
+    /// A shared release a co-owner follows in its batch is ruled out, so it is
+    /// never the release that reaches zero.
+    #[test]
+    fn test_mk_dec_stmt_shared_release_with_a_co_owner_after_it_is_ruled_out() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), shared_ty())]);
+        w.ruled_out.insert(LocalId::new(0));
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(refcount_last_drop(&stmt), Some(LastDrop::RuledOut)),
+            "a release a co-owner outlives must not be marked as a possible last drop"
+        );
+    }
+
+    /// With no co-owner later in the batch a shared release may be the last
+    /// share, so it stays a possible last drop.
+    #[test]
+    fn test_mk_dec_stmt_shared_release_without_a_co_owner_is_possible() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), shared_ty())]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(refcount_last_drop(&stmt), Some(LastDrop::Possible)),
+            "a lone share can be the one that frees the object"
+        );
+    }
+
+    /// `T[] | null` is released by the same `FreeArray` as a non-null `T[]`, over
+    /// the buffer itself: the null case is the statement's, not a second plan.
+    #[test]
+    fn test_mk_dec_stmt_nullable_dynamic_array_emits_free_array_on_the_buffer() {
+        let mut fx = Fixture::new();
+        let nullable_array = HirType::Nullable(Box::new(HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        }));
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), nullable_array)]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(&stmt.kind, HirStmtKind::FreeArray { ptr, .. }
+                if matches!(ptr.kind, HirExprKind::Local(id) if id == LocalId::new(0))),
+            "a nullable array must be freed through FreeArray over its own buffer"
+        );
+    }
+
+    /// A `Future<T>` the frame abandons is cancelled, not freed: the runtime owns
+    /// the task it names, and a free would race it.
+    #[test]
+    fn test_mk_dec_stmt_future_handle_emits_cancel_handle() {
+        let mut fx = Fixture::new();
+        let future = HirType::Future(Box::new(HirType::I32));
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), future)]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(&stmt.kind, HirStmtKind::CancelFutureHandle { handle }
+                if matches!(handle.kind, HirExprKind::Local(id) if id == LocalId::new(0))),
+            "an abandoned future must be cancelled, not freed"
+        );
+    }
+
+    /// The verdict a batch leaves is the one the emitted release reads: of two
+    /// aliased shares, the one released first is ruled out and the last is not.
+    #[test]
+    fn test_batch_then_emit_marks_the_earlier_alias_release_ruled_out() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with_locals(
+            &mut fx,
+            vec![
+                (LocalId::new(0), shared_ty()),
+                (LocalId::new(1), shared_ty()),
+            ],
+        );
+        w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
+        w.batch(vec![
+            CleanupEntry::Release(LocalId::new(0)),
+            CleanupEntry::Release(LocalId::new(1)),
+        ]);
+        let earlier = w.mk_dec_stmt(LocalId::new(0), sp());
+        let last = w.mk_dec_stmt(LocalId::new(1), sp());
+        assert!(
+            matches!(refcount_last_drop(&earlier), Some(LastDrop::RuledOut)),
+            "the earlier share has a co-owner still counted after it"
+        );
+        assert!(
+            matches!(refcount_last_drop(&last), Some(LastDrop::Possible)),
+            "the last share has no co-owner after it"
+        );
+    }
+
+    /// A later batch does not inherit the verdict of an earlier one: a release
+    /// alone in its batch is a possible last drop again.
+    #[test]
+    fn test_mk_dec_stmt_after_a_later_batch_is_possible_again() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with_locals(
+            &mut fx,
+            vec![
+                (LocalId::new(0), shared_ty()),
+                (LocalId::new(1), shared_ty()),
+            ],
+        );
+        w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
+        w.batch(vec![
+            CleanupEntry::Release(LocalId::new(0)),
+            CleanupEntry::Release(LocalId::new(1)),
+        ]);
+        w.batch(vec![CleanupEntry::Release(LocalId::new(0))]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(refcount_last_drop(&stmt), Some(LastDrop::Possible)),
+            "a stale verdict would withhold the free of an object this share frees"
         );
     }
 }

@@ -14,6 +14,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirType, LocalId};
+use axle_hir_facts::ownership::rc::branch_owns_its_count;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
@@ -26,12 +27,14 @@ use crate::hir_passes::memory::drop_insertion::program::collectors::collect_loca
 /// because the value being handed out may name storage they own, or because a
 /// callee kept one past its return.
 ///
-/// The difference from `program::collectors::collect_locals` is the pruning at a
-/// call. Every operand is kept by default, and an operand is dropped only where
-/// the result cannot name what it owns — a scalar, a `string` of a proven
-/// producer, a scalar buffer built at the return
-/// ([`ExitEscapeCollector::result_may_name_an_operand`]); on the pruned path, the
-/// operands the callee keeps past its return are kept anyway, for the other
+/// The difference from `program::collectors::collect_locals` is the pruning at
+/// a call.
+///
+/// Every operand is kept by default, and an operand is dropped only where the
+/// result cannot name what it owns — a scalar, a `string` of a proven producer,
+/// a scalar buffer built at the return
+/// ([`ExitEscapeCollector::result_may_name_an_operand`]); on the pruned path,
+/// the operands the callee keeps past its return are kept anyway, for the other
 /// reason: it parked them.
 ///
 /// The three tables are program-level and read-only: the callee conventions
@@ -76,6 +79,29 @@ impl Walker<'_> {
         self.held_with(self.exit_retention.locals_kept_by(value))
     }
 
+    /// The bindings a `return` handing out `value` must not release.
+    ///
+    /// A strong `Shared<T>` returned through a pure projection
+    /// (`HirExpr::is_counted_projection`, `return o.table`) keeps none:
+    /// `refcount_balance`, which runs before this pass, already prefixed the
+    /// `return` with the count the caller receives, so the object it was read
+    /// out of drops only its own count here. Only a `return` is sure of that
+    /// count; a block tail or a `let` is answered by [`Self::kept_at_exit`].
+    /// Asked of the returned value only: `return o.table.child` hands out a
+    /// pointer the shared object owns, which takes no count, and keeps `o`.
+    ///
+    /// A branching handle whose every arm hands over a count of its own
+    /// (`branch_owns_its_count`, `return flag ? a : b` after `refcount_balance`
+    /// raised each alias arm) keeps none of the names its arms read either: the
+    /// value is hoisted before they are released, and holds its own count.
+    pub(in super::super) fn kept_at_return(&self, value: &HirExpr) -> HashSet<LocalId> {
+        let value = value.peel_transparent();
+        if value.is_counted_projection() || branch_owns_its_count(value, &self.local_tys) {
+            return self.held_with(HashSet::new());
+        }
+        self.kept_at_exit(value)
+    }
+
     /// The bindings an exit must not release while `value` is still to be
     /// evaluated: every one it reads.
     pub(in super::super) fn read_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
@@ -105,21 +131,41 @@ impl HirVisit for ExitEscapeCollector<'_> {
                     }
                 }
             }
+
             // An `ArrayConcat` (`[...a, b]` / `a + b`) allocates a fresh buffer
             // and copies each segment in — scalars by value, `Shared<U>` by a
             // per-slot `RefcountInc`, a borrowed string by pointer — so no
             // source local escapes through it. Pruning the subtree keeps every
             // source freeable (else `return a + b` leaks its buffers).
             HirExprKind::ArrayConcat { .. } => {}
+
             // A `Weak<T>` view, or a strong handle won from one, is a counted
             // reference of its own: it takes its own count when made, so the
             // handle it was read from owes its release at this exit like any
             // other. Keeping it would leave the block's strong count one too
             // high — the object would never be destroyed.
             HirExprKind::Downgrade(_) | HirExprKind::UpgradeWeak(_) => {}
+
+            // A constructor that keeps a `Shared<T>` argument stores it with a
+            // count of its own, paid at its store whatever the exit, so a strong
+            // handle argument — a bare binding (`new Holder(n)`) or a read
+            // through it (`new Keeper(o.table)`) — keeps nothing alive: the
+            // binding still owes its own release. Asked of the argument itself:
+            // in `new Keeper(o.table.child)` the pointer takes no count and keeps
+            // `o` through the ordinary walk.
+            HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_) => {
+                let args = expr.allocation_args().unwrap_or_default();
+                for arg in args.iter().filter(|arg| !arg.ty.is_strong_refcounted()) {
+                    self.visit_expr(arg);
+                }
+            }
             HirExprKind::Match(matched) if matched.scrutinised_local().is_some() => {
                 self.visit_arm_values(matched);
             }
+
             // Tail `arr[i] = s` yields `s`, and walking the target's receiver
             // would suppress the array's buffer free. Gated on `string`: an
             // owning element's per-slot cleanup would free the value that just
@@ -175,11 +221,13 @@ impl ExitEscapeCollector<'_> {
     /// Neither verdict the callee carries answers it. Freshness says what the
     /// result *is*, never what it was built from: a minted `Wrapper` may hold
     /// its argument's buffer, and E0513 refuses returning a borrowed
-    /// *parameter*, not storing a borrow of its field in a fresh object. The
-    /// argument's own convention says who owns the value that was passed, never
-    /// where the bytes that come back live: `fn firstOf(l : ArrayList<string>)
-    /// : string { return l.get(0) ?? ""; }` hands back an element `l` still
-    /// owns. Both readings freed what the caller had just been handed.
+    /// *parameter*, not storing a borrow of its field in a fresh object.
+    ///
+    /// The argument's own convention says who owns the value that was passed,
+    /// never where the bytes that come back live: `fn firstOf(l :
+    /// ArrayList<string>) : string { return l.get(0) ?? ""; }` hands back an
+    /// element `l` still owns. Both readings freed what the caller had just
+    /// been handed.
     ///
     /// Which way it errs: towards **holding**, so towards leaking. Two producer
     /// facts close the cases that are closed: a fresh scalar buffer, and a fresh
@@ -224,7 +272,7 @@ impl ExitEscapeCollector<'_> {
 mod tests {
     use axle_common::OwnershipKind::{Borrowed, Owned};
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
+    use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId};
 
     use crate::hir_passes::memory::drop_insertion::exit_scene::{
         CallSketch, ExitScene, ARGUMENT, CALLEE, INNER_CALLEE, SECOND_SOURCE,
@@ -600,6 +648,150 @@ mod tests {
         let call = CallSketch::function(CALLEE)
             .on(local_operand(ARGUMENT))
             .returning(ExitScene::owned_element_buffer());
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// `arr[0] = s` yielding a string hands out the stored value and nothing of
+    /// the array it was stored into: walking the target's receiver would hold
+    /// the array's buffer past its release at this exit.
+    #[test]
+    fn test_exit_retention_an_index_store_of_a_string_keeps_the_value_not_the_array() {
+        let scene = ExitScene::new();
+        let stored = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::String,
+            HirExprKind::Local(LocalId::new(SECOND_SOURCE)),
+        );
+        let store = index_store(stored);
+        assert!(scene.keeps(&store, SECOND_SOURCE));
+        assert!(scene.releases(&store, ARGUMENT));
+    }
+
+    /// `arr[0] = value` with the array as receiver, the store a block tail can
+    /// hand out.
+    fn index_store(value: HirExpr) -> HirExpr {
+        let index = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        );
+        let target = HirLValue::Index {
+            receiver: Box::new(local_operand(ARGUMENT)),
+            idx: Box::new(index),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+            bytes: Default::default(),
+        };
+        let ty = value.ty.clone();
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            ty,
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    /// `f(buf)` yielding a scalar, where `f` takes `buf` as `own`: the callee
+    /// parks the buffer past its return, so a scalar result does not license
+    /// releasing the operand at this exit.
+    #[test]
+    fn test_exit_retention_a_scalar_result_keeps_an_own_argument_the_callee_parks() {
+        let scene = ExitScene::new().with_callee(&[Owned]);
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::I64);
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A weak view passed to a call that may return storage counts for itself,
+    /// so the handle it was made from is not kept by the call: keeping it would
+    /// leave the strong count one too high and the object would never be freed.
+    #[test]
+    fn test_exit_retention_a_weak_view_passed_to_a_holding_call_does_not_keep_its_handle() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let view = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Unit,
+            HirExprKind::Downgrade(Box::new(local_operand(ARGUMENT))),
+        );
+        let call = CallSketch::function(CALLEE).on(view).returning_a_buffer();
+        assert!(scene.releases(&call, ARGUMENT));
+    }
+
+    /// A by-value `User` result is not a scalar and not an array, so the owned
+    /// array proof does not prune the operand of a call that returns one.
+    #[test]
+    fn test_exit_retention_a_by_value_user_result_is_not_pruned_by_an_owned_array_proof() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_callee_returning_an_owned_array();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::user_value());
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// The scalar-buffer proof covers only scalar buffers: a result that is an
+    /// array of owned elements may hold the operand's storage in its slots, so
+    /// the operand is kept even though the callee is proven to build a buffer.
+    #[test]
+    fn test_exit_retention_an_owned_element_buffer_is_not_pruned_by_a_scalar_buffer_proof() {
+        let scene = ExitScene::new().with_callee_returning_a_new_scalar_buffer();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(ExitScene::owned_element_buffer());
+        assert!(scene.keeps(&call, ARGUMENT));
+    }
+
+    /// A scalar-returning call whose borrowed argument is itself a call returning
+    /// a buffer: the scalar result names nothing, so the walk never reaches the
+    /// inner call and the local it reads is released.
+    #[test]
+    fn test_exit_retention_a_scalar_result_does_not_walk_into_a_borrowed_argument() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_callee(&[Borrowed]);
+        let inner = CallSketch::function(INNER_CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning_a_buffer();
+        let outer = CallSketch::function(CALLEE)
+            .on(inner)
+            .returning(HirType::I64);
+        assert!(scene.releases(&outer, ARGUMENT));
+    }
+
+    /// A scalar inner call inside a buffer-returning outer call: the inner result
+    /// is bits, so the operand it reads is not held by the outer result.
+    #[test]
+    fn test_exit_retention_a_scalar_inner_call_does_not_hold_the_outer_operand() {
+        let scene = ExitScene::new()
+            .with_callee(&[Borrowed])
+            .with_callee(&[Borrowed]);
+        let inner = CallSketch::function(INNER_CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::I64);
+        let outer = CallSketch::function(CALLEE).on(inner).returning_a_buffer();
+        assert!(scene.retained_by(&outer).is_empty());
+    }
+
+    /// A string result from a callee the producer proof covers still keeps an
+    /// argument the callee took as `own`: the callee parks it, whatever the
+    /// result is made of.
+    #[test]
+    fn test_exit_retention_a_proven_string_producer_keeps_an_own_argument() {
+        let scene = ExitScene::new()
+            .with_callee(&[Owned])
+            .with_string_producer();
+        let call = CallSketch::function(CALLEE)
+            .on(local_operand(ARGUMENT))
+            .returning(HirType::String);
         assert!(scene.keeps(&call, ARGUMENT));
     }
 }

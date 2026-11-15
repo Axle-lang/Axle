@@ -1,19 +1,23 @@
 //! The per-function walk: the state one body's rewrite carries and the statement,
-//! declaration, return and block-tail steps that register, reclaim and emit cleanups.
+//! declaration, return, throw and block-tail steps that register, reclaim and emit cleanups.
 //!
 //! Entry: `for_function` builds the walker from the frozen program tables. Exit: the
 //! body carries its scope-exit releases and a balanced scope stack.
 
 pub(super) mod block_tail;
+pub(super) mod branch_owner;
 pub(super) mod decl;
 pub(super) mod element_store;
 pub(super) mod emit_dec;
 pub(super) mod exit_retention;
+pub(super) mod exit_value;
 pub(super) mod first_store;
 pub(super) mod for_function;
+pub(super) mod inline_elements;
 pub(super) mod return_exit;
 pub(super) mod rewrite;
 pub(super) mod stmt;
 pub(super) mod terminates;
+pub(super) mod throw_exit;
 pub(super) mod walker;
 pub(super) mod walker_ops;

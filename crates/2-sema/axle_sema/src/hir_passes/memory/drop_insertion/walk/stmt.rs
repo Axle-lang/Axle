@@ -3,9 +3,11 @@
 //! `Walker::handle_stmt` routes each statement to the cleanup it contributes:
 //! a `VariableDecl` may register an owning binding (`handle_variable_decl`),
 //! a `Return` / `Throw` flushes the current chain skipping bindings the
-//! exit value still reads (`handle_return`), control-flow statements
-//! recurse into their bodies. Split into its own file because the
+//! exit value still reads (`handle_return`, `handle_throw`), control-flow
+//! statements recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
+
+use std::mem;
 
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
@@ -15,8 +17,7 @@ use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::handles::stores::AroundStatement;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
-use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, Raised, TryFrame};
+use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
 
 impl Walker<'_> {
     /// Push a binding onto the innermost cleanup scope, or record a
@@ -139,27 +140,7 @@ impl Walker<'_> {
         match stmt.kind {
             HirStmtKind::VariableDecl(decl) => self.handle_variable_decl(decl, span, out),
             HirStmtKind::Return(expr) => self.handle_return(expr, span, out),
-            HirStmtKind::Throw(mut throw) => {
-                // More conservative than `handle_return`: every local the
-                // thrown value reads is skipped, with no scratch-freeable
-                // hoist. A thrown value escapes the frame, so a copy cannot be
-                // proven non-aliasing — keeping the reads alive leaks on the
-                // exception path but never dangles.
-                self.stamp_throwing_calls(&throw.value, span);
-                // Before the releases below: they are what hands the value on,
-                // and the question is who owned it up to here.
-                throw.value_owned = self.thrown_value_is_owned_here(&throw.value);
-                let referenced = collect_locals(&throw.value);
-                // The class this `throw` names decides which enclosing `try`
-                // receives it, and therefore how far down the releases reach.
-                let raised = Raised::from_thrown_class(throw.thrown_class);
-                let withheld = self.emit_throw_exit_decs(out, &referenced, &raised, span);
-                // What sits below the floor is kept for the handlers and the
-                // `finally` bodies of this frame, and is owed only once the
-                // exception has left them all behind.
-                throw.set_withheld(self.withheld_throw_decs(withheld, &referenced, span));
-                out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
-            }
+            HirStmtKind::Throw(throw) => self.handle_throw(throw, span, out),
             HirStmtKind::While(mut s) => {
                 // A throwing call in the loop condition (`while (g())`) runs
                 // with the owned locals live; snapshot them on its unwind
@@ -254,6 +235,11 @@ impl Walker<'_> {
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Error) => {
+                // The displaced value of an owned field is released once the
+                // store has run, so the value it is replaced by reads a live
+                // buffer and a raise inside it leaves the field untouched.
+                let mut displaced_field_release = None;
+                let mut displaced_local_release = Vec::new();
                 let around = match &mut other {
                     HirStmtKind::Expression(e) => {
                         // The store may be a value-less buffer's acquisition:
@@ -263,7 +249,8 @@ impl Walker<'_> {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
-                        self.handle_field_store(e, out);
+                        displaced_local_release = mem::take(&mut self.store_epilogue);
+                        displaced_field_release = self.handle_field_store(e, out);
                         self.reclaim_element_store(e, span, out);
                         self.around_hand_over(e, span)
                     }
@@ -278,6 +265,8 @@ impl Walker<'_> {
                 };
                 out.extend(around.before);
                 visitor::walk_stmt_rewrite(self, HirStmt::new(other, span), out);
+                out.extend(displaced_local_release);
+                out.extend(displaced_field_release);
                 out.extend(around.after);
             }
         }

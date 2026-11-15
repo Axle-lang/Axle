@@ -31,6 +31,8 @@ impl Walker<'_> {
         block.settle_result_as_statement(|store| {
             self.string_accumulators.store_target(store).is_some()
                 || self.superseding_shared_store(store).is_some()
+                || self.superseded_shared_field(store).is_some()
+                || self.displaces_owned_field_value(store)
                 || self.handle_stores.surrounds(store)
         });
     }
@@ -93,11 +95,9 @@ impl HirStmtRewrite for Walker<'_> {
             // the statement walk never sees the store: file the acquisition it
             // hands a value-less buffer here, before the ledger move.
             self.claim_store_release(result);
-            if let Some(serial) = self.exits.innermost() {
-                self.defuse_tail_realiased_assigns(result, serial);
-            }
+            self.defuse_realiased_assigns(result);
             self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
-            self.handle_field_store(result, &mut rewritten);
+            self.handle_block_value_field_store(result, &mut rewritten);
             // A statement block's tail is discarded, so an element store parked
             // there owes the same release the statement arm emits. A value
             // block's tail is consumed by its caller, and releasing the slot
@@ -116,6 +116,10 @@ impl HirStmtRewrite for Walker<'_> {
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             if let Some(local) = self.superseding_shared_store(expr) {
                 self.release_superseded_shared(local, stmt, out);
+                return;
+            }
+            if let Some(held) = self.superseded_shared_field(expr) {
+                self.release_superseded_shared_field(held, stmt, out);
                 return;
             }
         }

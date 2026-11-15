@@ -20,9 +20,10 @@
 //!
 //! `ReclaimSlot` addresses `receiver[idx]` itself, so the index expression is
 //! evaluated a second time. A literal, a local or a parameter read is the same
-//! value both times; a call or an element read may not be, and would release a
-//! slot the store then leaves dangling. The insertion refuses those, and the
-//! proof already refuses an index that reads the array.
+//! value both times, and so is arithmetic over those (`i % n`); a call or an
+//! element read may not be, and would release a slot the store then leaves
+//! dangling. The insertion refuses those, and the proof already refuses an
+//! index that reads the array.
 //!
 //! # Why an unwritten slot is safe to probe
 //!
@@ -32,6 +33,10 @@
 //! proved a scalar element fully written, and an element that owns something is
 //! never proven that way. A literal buffer writes every slot. Neither half
 //! re-derives the other.
+//!
+//! A struct slot has no pointer to test, and rests on the same zeroing from the
+//! other side: an unwritten slot is a struct of null handles, which its
+//! destructor skips field by field.
 
 use std::mem;
 
@@ -42,8 +47,6 @@ use axle_hir::{
     refresh_subtree_ids, AccessBytes, ArrayElementCleanup, ElementOwnership, HirExpr, HirExprKind,
     HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder, TypeId,
 };
-
-use axle_hir_facts::place::alias::peel_transparent;
 
 use super::walker::Walker;
 
@@ -74,10 +77,15 @@ impl Walker<'_> {
         else {
             return;
         };
-        if !self.element_place_owned(receiver) || !re_evaluable(receiver) || !re_evaluable(idx) {
+
+        // A computed index is read twice like a named one, as long as reading
+        // it is arithmetic over names and literals and nothing else.
+        let index_reads_twice = re_evaluable(idx) || idx.is_pure_arith_leaf();
+        if !self.element_place_owned(receiver) || !re_evaluable(receiver) || !index_reads_twice {
             return;
         }
         let value_ty = assign.value.ty.clone();
+
         // The cleanup follows the **slot's declared element type** where the
         // receiver names one: the displaced object is whatever the slot held.
         // A `dyn Trait[]` needs the array's own dispatch; a `Shared<U>[]` slot
@@ -95,6 +103,7 @@ impl Walker<'_> {
                     has_dtor: |class| self.destructors.contains(&class),
                     is_trait: |id| self.trait_ids.contains(&id),
                     is_heap_class: |id| self.is_heap_class(id),
+                    is_struct_value: |id| self.struct_values.contains(&id),
                 },
                 ElementOwnership::owns_objects(),
             ),
@@ -105,6 +114,7 @@ impl Walker<'_> {
                 | ArrayElementCleanup::TraitObject(_)
                 | ArrayElementCleanup::RefcountDec(..)
                 | ArrayElementCleanup::WeakDec
+                | ArrayElementCleanup::ValueDtor(_)
         ) {
             return;
         }
@@ -163,7 +173,7 @@ impl Walker<'_> {
 
     /// `true` when the reclaim proof cleared the array place `receiver` names.
     fn element_place_owned(&self, receiver: &HirExpr) -> bool {
-        match &peel_transparent(receiver).kind {
+        match &receiver.peel_transparent().kind {
             HirExprKind::Local(id) => self.element_reclaim_locals.owns(*id),
             HirExprKind::Field(field) => self.element_fields.owns_field(field.origin, field.index),
             _ => false,
@@ -181,8 +191,8 @@ fn slot_element_type(ty: &HirType) -> Option<&HirType> {
 }
 
 /// Re-reading has no effect: a literal, a local, a parameter, or a field chain
-/// over one. Mirrors `field_store`'s `is_pure_place`, widened by the literals an
-/// index — rather than a place's receiver — is written with.
+/// over one. It admits the integer literals an element index is written with,
+/// and has no array-index arm, unlike `field_store`'s `is_pure_place`.
 fn re_evaluable(expr: &HirExpr) -> bool {
     match &expr.kind {
         HirExprKind::Field(field) => re_evaluable(&field.receiver),

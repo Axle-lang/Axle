@@ -10,10 +10,12 @@
 //! [`Walker::file_release`], which joins the backing the initialiser reaches
 //! before it claims: an alias, a container projection, a moved-out or
 //! explicitly-freed binding all come back refused, and only a granted claim
-//! reaches the scope stack. Every shape goes through the same three ledger
-//! operations — see the `ledger::release` module — rather than a per-shape
-//! skip list restated beside each branch, which is how two branches come to
-//! disagree about what a claim means.
+//! reaches the scope stack.
+//!
+//! Every shape goes through the same three ledger operations — see the
+//! `ledger::release` module — rather than a per-shape skip list restated beside
+//! each branch, which is how two branches come to disagree about what a claim
+//! means.
 //!
 //! The exception is `HeapShared<T>`: its aliases are exactly-*balanced* by
 //! `refcount_balance`, not exactly-*once*, so each keeps its own dec and it
@@ -31,7 +33,7 @@ use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
 use crate::hir_analyses::alloc_routing::{
-    allocates_in_frame, classify_constant_libc_buffer, ArrayBufferDrop,
+    classify_constant_libc_buffer, reclaimed_with_frame, ArrayBufferDrop,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 
@@ -53,6 +55,7 @@ impl Walker<'_> {
         // that later inherits an abandoned backing is the one that owed
         // nothing here — see `Walker::decl_scope`.
         self.decl_scope.insert(decl.local, self.current_scope());
+
         // Snapshot the owned-local cleanups active while `init` runs —
         // before this binding is registered — so a throwing call in the
         // initialiser unwinds them on the synthesized post-call edge.
@@ -60,6 +63,7 @@ impl Walker<'_> {
             self.stamp_throwing_calls(init, span);
             self.record_borrow_alias(decl.local, init);
         }
+
         // A value-less owning buffer starts at null. Its first store may sit in
         // a branch, so a path that exits before one must still release the
         // slot, and null releases nothing; the store itself files the release.
@@ -76,6 +80,7 @@ impl Walker<'_> {
         if self.abandoned_futures.contains(&decl.local) {
             self.register_cleanup(decl.local);
             let mut decl = decl;
+
             // A tracked handle is handed over by a store, which clears the local
             // after it, so the local is written after its declaration whatever
             // the source said.
@@ -85,6 +90,7 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
+
         // Track every binding whose type carries a heap allocation we own.
         // The emit-site looks the type back up to pick the right cleanup
         // shape (`RefcountDec` / `FreeArray` / `LibcFree`).
@@ -107,6 +113,7 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
+
         // A struct value whose fields own heap storage: the frame reclaims the
         // value, so the `StackDtor` releases only the fields' buffers. Filed
         // through the one door, so a copy of another struct comes back `Held`
@@ -120,6 +127,18 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
+
+        // A `T[N]` in the frame whose struct elements hold storage, proven the
+        // only route to it. The proof is the acquisition: the literal that
+        // filled the slots has no backing of its own to derive one from.
+        if self.sole_object_owners.contains(&decl.local)
+            && self.inline_value_elements(&decl.ty).is_some()
+        {
+            self.file_release_acquired(decl.local, ReleasePlan::ByType);
+            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            return;
+        }
+
         // `let g = make(...)` returning a fresh heap-env closure: this binding
         // is the environment's sole owner, so it files a scope-exit
         // `DropClosureEnv`, whose stamped layout names each co-owned `Shared<T>`
@@ -143,10 +162,19 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
+        // `let a = c ? new A() : new B()`: one release, filed against whichever
+        // arm ran. An initialiser no single release serves falls through to the
+        // shapes below, which file nothing for it.
+        if let Some(plan) = self.branch_release_plan(&decl) {
+            self.file_release(decl.local, decl.init.as_ref(), plan);
+            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            return;
+        }
         if self.owned_object_drop(&decl.ty).is_some() {
             self.register_owned_object_cleanup(decl, span, out);
             return;
         }
+
         // An owning-payload enum local needs a tag-keyed `DropEnumPayload`,
         // but the inline value is a single owner: a re-bind or a projection
         // must not register a second drop of the same payload.
@@ -157,6 +185,7 @@ impl Walker<'_> {
                 return;
             }
         }
+
         // A stdlib handle-class local is a shared `i64` registry index, so
         // `let m2 = m` makes two locals name one slot; a per-local `close`
         // would `Box`-reconstruct and free it twice. A handle moved out (an
@@ -168,6 +197,7 @@ impl Walker<'_> {
                 return;
             }
         }
+
         // A strong `Shared` binding needs a null-safe dec, balanced by
         // `refcount_balance`'s inc at every alias site, so each alias keeps
         // its own. A `Weak<T>` is different: its `WeakDec` has no `WeakInc`
@@ -175,14 +205,15 @@ impl Walker<'_> {
         let is_strong_shared = decl.ty.is_strong_refcounted();
         let is_weak = matches!(decl.ty, HirType::HeapWeak(_));
         if decl.ty.peel_nullable().is_dynamic_array() {
-            // A buffer the frame holds is reclaimed when the frame pops: filing
-            // the dispatcher free would hand a stack address to `libc::free`.
-            // Asked of the classifier the allocation site reads, so the two
-            // cannot disagree.
-            if decl.init.as_ref().is_some_and(allocates_in_frame) {
+            // A buffer in a frame slot or in the frame's arena is reclaimed by
+            // the frame: filing the dispatcher free would hand a stack or
+            // arena address to `libc::free`. Asked of the classifier the
+            // allocation site reads, so the two cannot disagree.
+            if decl.init.as_ref().is_some_and(reclaimed_with_frame) {
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                 return;
             }
+
             // A dynamic `T[]` buffer (the `FreeArray` path) is a single-owner
             // libc backing: freed once however many local names reach it, and a
             // projection or re-bind reaches storage another owner already
@@ -235,9 +266,11 @@ impl Walker<'_> {
 
     /// Register the scope-exit cleanup for an `is_drop_owned_object` binding
     /// — a `try_unwrap` recovery, a heap array buffer, an awaited result, or a
-    /// fresh owned object from a call. A plain surviving `HeapAlloc` has ESCAPED
-    /// (`escape_promote` would have rewritten a non-escaping `new T()` to
-    /// `StackAlloc`), so it is left for its new owner to free.
+    /// fresh owned object from a call.
+    ///
+    /// A plain surviving `HeapAlloc` has ESCAPED (`escape_promote` would have
+    /// rewritten a non-escaping `new T()` to `StackAlloc`), so it is left for
+    /// its new owner to free.
     fn register_owned_object_cleanup(
         &mut self,
         decl: axle_hir::HirVariableDecl,
@@ -257,6 +290,7 @@ impl Walker<'_> {
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
+
         // A headerless heap array buffer (`T[N](v)`, typed `HeapOwned<T>` by
         // `promote_array_size`) is a libc/mmap allocation this scope owns — file
         // a tier-aware `DropArray`. A stack/arena or unknown-size huge buffer
@@ -361,6 +395,7 @@ impl Walker<'_> {
     /// A `Shared<T>` decrements and a `Weak<T>` collapses its slot; the block
     /// goes back to the allocator only once the count reaches zero, which is
     /// what already makes an alias of one safe — `refcount_balance` paired it.
+    ///
     /// Withholding the decrement would not protect the result, it would keep
     /// an object alive the program let die: `let w = downgrade s;
     /// return w;` must still drop `s`, or `upgrade` recovers a payload

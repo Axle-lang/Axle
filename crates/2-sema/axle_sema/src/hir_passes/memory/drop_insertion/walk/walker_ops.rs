@@ -21,6 +21,7 @@ use axle_hir_facts::cfg::unwind;
 
 use axle_sema_kernel::ownership::Raise;
 
+use super::exit_value::ExitChain;
 use super::terminates;
 use super::walker::Walker;
 use crate::error::SemanticError;
@@ -34,18 +35,6 @@ struct ActiveUnwind {
     stmts: Vec<HirStmt>,
     set: CleanupSetId,
     withheld: Vec<Vec<CleanupEntry>>,
-}
-
-/// The releases of `entries` that `keep` accepts, with every deferred body.
-///
-/// A deferred body always runs: it is source the user wrote for this exit, and
-/// the escape analysis that spares a binding the exit value aliases has nothing
-/// to say about it.
-fn kept(entries: Vec<CleanupEntry>, keep: impl Fn(LocalId) -> bool) -> Vec<CleanupEntry> {
-    entries
-        .into_iter()
-        .filter(|entry| entry.released_local().is_none_or(&keep))
-        .collect()
 }
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
@@ -66,13 +55,18 @@ impl Walker<'_> {
 
     /// What a site raising `raised` owes, split by who runs it: the innermost
     /// `try` that receives it sets the floor.
-    fn raise_of(&self, raised: &Raised) -> Raise<CleanupEntry> {
+    pub(super) fn raise_of(&self, raised: &Raised) -> Raise<CleanupEntry> {
         let types = self.types;
         self.exits.raising(|frame| frame.receives(raised, types))
     }
 
     /// Emit `entries` in the order given, until one leaves the function.
-    fn emit_entries(&mut self, out: &mut Vec<HirStmt>, entries: Vec<CleanupEntry>, span: Span) {
+    pub(super) fn emit_entries(
+        &mut self,
+        out: &mut Vec<HirStmt>,
+        entries: Vec<CleanupEntry>,
+        span: Span,
+    ) {
         for entry in self.batch(entries) {
             if self.push_entry(out, entry, span) {
                 return;
@@ -122,37 +116,30 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        let entries = kept(self.exits.leaving_body(), |id| !skip.contains(&id));
-        self.emit_entries(out, entries, span);
+        let chain = self.return_chain(skip);
+        self.emit_chain(out, chain, span);
     }
 
-    /// [`Self::emit_exit_decs`] for a `throw`: an exception a `try` in this
-    /// frame receives is handled here, so only the bindings that body
-    /// registered are released — the handler reads the rest. One no `try`
-    /// receives leaves the function, and every binding goes.
-    ///
-    /// Returns what the same `throw` withholds for the handlers of this frame.
-    pub(super) fn emit_throw_exit_decs(
-        &mut self,
-        out: &mut Vec<HirStmt>,
-        skip: &HashSet<LocalId>,
-        raised: &Raised,
-        span: Span,
-    ) -> Vec<Vec<CleanupEntry>> {
-        let raise = self.raise_of(raised);
-        let released = kept(raise.released, |id| !skip.contains(&id));
-        self.emit_entries(out, released, span);
-        raise.withheld
+    /// What a `return` runs: every open frame, sparing the bindings of `skip`.
+    pub(super) fn return_chain(&self, skip: &HashSet<LocalId>) -> ExitChain {
+        ExitChain::sparing(self.exits.leaving_body(), skip)
     }
 
     /// The scope-exit cleanups active at a site raising `raised`, down to the
     /// floor of the `try` that receives it, built rather than emitted. Codegen
     /// replays them on the post-call unwind edge, which either dispatches into
     /// a `try` of this frame or propagates out of it — the floor is what makes
-    /// the one list right for both. Each call mints fresh node ids, so two
-    /// sites get independent statement copies.
-    fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> ActiveUnwind {
-        let raise = self.raise_of(raised);
+    /// the one list right for both.
+    ///
+    /// Each call mints fresh node ids, so two sites get independent statement
+    /// copies.
+    ///
+    /// `ran` is the chain the exit has already emitted ahead of the site: what
+    /// it released is gone, so the edge leaves it out and replays only what is
+    /// still owned.
+    fn active_unwind_decs(&mut self, raised: &Raised, span: Span, ran: &ExitChain) -> ActiveUnwind {
+        let mut raise = self.raise_of(raised);
+        raise.released.retain(|entry| !ran.has_run(entry));
         let set = self.cleanup_set_of(&raise.released);
         ActiveUnwind {
             stmts: self.release_batch(raise.released, span),
@@ -166,22 +153,34 @@ impl Walker<'_> {
     /// unwind edge can re-run them, into this frame's `try` or out of it.
     ///
     /// The first reading of a site decides it, and an empty list is a
-    /// decision too. A value-position block is rewritten before the statement
-    /// holding it, so a call inside `f() catch _ { … }` is read first under its
-    /// `try`'s floor and again as part of the enclosing initialiser. Letting
-    /// the second reading fill an empty first one stamps the call at the
-    /// frame's floor, and the edge into the `catch` releases a local the scope
-    /// exit releases again.
+    /// decision too.
+    ///
+    /// A value-position block is rewritten before the statement holding it, so
+    /// a call inside `f() catch _ { … }` is read first under its `try`'s floor
+    /// and again as part of the enclosing initialiser. Letting the second
+    /// reading fill an empty first one stamps the call at the frame's floor,
+    /// and the edge into the `catch` releases a local the scope exit releases
+    /// again.
     pub(in super::super) fn stamp_throwing_calls(&mut self, expr: &HirExpr, span: Span) {
-        let mut collector = CallIdCollector { ids: Vec::new() };
-        collector.visit_expr(expr);
-        for (id, target) in collector.ids {
+        self.stamp_throwing_calls_past(expr, span, &ExitChain::default());
+    }
+
+    /// [`Self::stamp_throwing_calls`] for a value an exit evaluates after
+    /// `ran`: the one door that stamps a site against a chain already
+    /// emitted, so a `return` and a `throw` replay only what the chain left.
+    pub(super) fn stamp_throwing_calls_past(
+        &mut self,
+        expr: &HirExpr,
+        span: Span,
+        ran: &ExitChain,
+    ) {
+        for (id, target) in CallIdCollector::of(expr).ids {
             if self.unwind_stamps.contains_key(&id) {
                 continue;
             }
             let is_call = target.is_some();
             let raised = self.raised_at(target);
-            let active = self.active_unwind_decs(&raised, span);
+            let active = self.active_unwind_decs(&raised, span, ran);
             let withheld = match is_call {
                 true => self.withheld_unwind_decs(active.withheld, span),
                 false => Vec::new(),
@@ -212,7 +211,7 @@ impl Walker<'_> {
     /// What a collected site can raise: a call's callee declares it, and every
     /// other raising shape — a constructor, an `await`, a `spawn` — names
     /// nothing.
-    fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
+    pub(super) fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
         target
             .and_then(|t| self.exit_retention.facts.resolve(&t))
             .and_then(|fid| self.declared_throws.get(fid as usize))
@@ -220,11 +219,12 @@ impl Walker<'_> {
             .unwrap_or(Raised::Unknown)
     }
 
-    /// Walk a loop body : push the current scope depth so any
-    /// `Break` / `Continue` inside the body knows where the loop
-    /// frame starts, then walk normally. The pop runs even if the
-    /// walk short-circuits because each loop kind owns its own
-    /// `walk_loop_body` call.
+    /// Walk a loop body : push the current scope depth so any `Break` /
+    /// `Continue` inside the body knows where the loop frame starts, then walk
+    /// normally.
+    ///
+    /// The pop runs even if the walk short-circuits because each loop kind owns
+    /// its own `walk_loop_body` call.
     pub(super) fn walk_loop_body(&mut self, body: &mut HirBlock) {
         self.exits.enter_loop();
         self.rewrite_block(body);
@@ -251,7 +251,7 @@ impl Walker<'_> {
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the
-    /// function's `locals`. Used to hoist a return value before the
+    /// function's `locals`. Used to hoist an exit's value before the
     /// scope-exit frees.
     pub(super) fn fresh_local(&mut self, ty: HirType, span: Span) -> LocalId {
         let id = self.minter.fresh(ret_temp_name, ty.clone(), span);
@@ -265,8 +265,8 @@ impl Walker<'_> {
     /// a `VariableDecl` statement binding the temp to `init`. The temp's
     /// name is assigned once, by [`Self::fresh_local`]; the decl reuses it
     /// rather than re-spelling the `__ret{n}` convention. Shared by the
-    /// `Return` POD-hoist (`walk::stmt`) and the block-result
-    /// hoist (`walk::walker::Walker::rewrite_block`).
+    /// exit-value hoist of a `return` and a `throw` (`walk::exit_value`) and
+    /// the block-result hoist (`walk::walker::Walker::rewrite_block`).
     pub(in super::super) fn hoist_into_temp(
         &mut self,
         init: HirExpr,
@@ -290,35 +290,24 @@ impl Walker<'_> {
     }
 
     /// `true` when at least one owning binding is registered for
-    /// scope-exit cleanup. A returnable-POD return value is a scalar copy,
-    /// so hoisting it into a temp before those frees is always sound — and
-    /// necessary when the value reads through a local that *borrow-aliases*
-    /// an owning binding's heap storage (`let p = b.get(); return p.x;`),
-    /// an aliasing relation this conservative pass does not track. Drives
-    /// the return-value POD hoist.
+    /// scope-exit cleanup.
+    ///
+    /// A returnable-POD return value is a scalar copy, so hoisting it into a
+    /// temp before those frees is always sound — and necessary when the value
+    /// reads through a local that *borrow-aliases* an owning binding's heap
+    /// storage (`let p = b.get(); return p.x;`), an aliasing relation this
+    /// conservative pass does not track. Drives the return-value POD hoist.
     pub(super) fn has_owning_binding_in_scope(&self) -> bool {
         self.exits
             .entries()
             .any(|entry| entry.released_local().is_some())
     }
 
-    /// `true` when some open frame still owes a deferred body at this exit.
-    ///
-    /// The exits that carry a value ask this before deciding where that
-    /// value is computed: a deferred body is user code that runs as part of
-    /// the exit chain, so an expression left in the terminator would be
-    /// evaluated after it, and `return x` would report what the deferred
-    /// body wrote rather than what the source read.
-    pub(super) fn has_pending_defer(&self) -> bool {
-        self.exits
-            .entries()
-            .any(|entry| matches!(entry, CleanupEntry::Defer(_)))
-    }
-
     /// `true` when `expr` reads an owning binding that does **not** alias
     /// the value it produces (`escaping`) — a scratch passed borrowed into
     /// the returned call. Such a binding is freeable, but only once the
     /// value is evaluated, so its presence drives the return-value hoist.
+    ///
     /// A net-zero alias counts as a read of the binding it stands for.
     pub(super) fn reads_freeable_owning_binding(
         &self,
@@ -333,9 +322,10 @@ impl Walker<'_> {
     }
 
     /// `true` when `init` is a `Call` to a function that provably returns
-    /// a freshly-allocated owned object (`returns_owned_fresh`). Gates the
-    /// `Call`-init `DropOwnedObject` registration: a callee returning an
-    /// alias (`return this` builder chaining, a returned parameter) is
+    /// a freshly-allocated owned object (`returns_owned_fresh`).
+    ///
+    /// Gates the `Call`-init `DropOwnedObject` registration: a callee returning
+    /// an alias (`return this` builder chaining, a returned parameter) is
     /// `false`, so its binding is never registered — registering it would
     /// double-free the shared backing (or `libc::free` a stack-promoted
     /// receiver).
@@ -363,10 +353,11 @@ impl Walker<'_> {
     }
 
     /// The env-teardown layout of the heap-env closure `init`'s callee
-    /// returns, or `None` when `init` is not such a call. Resolves the
-    /// callee through `facts` and reads its stamped `returns_owned_closure`
-    /// entry so the caller's `DropClosureEnv` releases the exact co-owned
-    /// `Shared<T>` fields.
+    /// returns, or `None` when `init` is not such a call.
+    ///
+    /// Resolves the callee through `facts` and reads its stamped
+    /// `returns_owned_closure` entry so the caller's `DropClosureEnv` releases
+    /// the exact co-owned `Shared<T>` fields.
     pub(super) fn closure_env_drop_of(
         &self,
         init: Option<&HirExpr>,
@@ -382,16 +373,28 @@ impl Walker<'_> {
 
 /// Collect the `HirNodeId` of every `Call` expression in a subtree.
 /// Used by [`Walker::stamp_throwing_calls`] to stamp the unwind-cleanup
-/// snapshot on each raising site. Descends through every expression node
-/// (including block / lambda children) — over-collection is harmless:
-/// an extra stamp is read only on a throwing call's unwind edge, and
-/// at worst carries an outer-scope cleanup list (a leak, never a
-/// double-free; see `stamp_throwing_calls`).
-struct CallIdCollector {
+/// snapshot on each raising site.
+///
+/// Descends through every expression node and block, but not a lambda: its body
+/// raises into its own frame, so [`HirExprKind::Lambda`] is a leaf.
+///
+/// Over-collection is harmless: an extra stamp is read only on a throwing
+/// call's unwind edge, and at worst carries an outer-scope cleanup list (a
+/// leak, never a double-free; see [`Walker::stamp_throwing_calls`]).
+pub(super) struct CallIdCollector {
     /// Each site, with the call target that names what it raises — `None` for
     /// the raising shapes that name nothing (a constructor, an `await`, a
     /// `spawn`).
-    ids: Vec<(HirNodeId, Option<HirCallTarget>)>,
+    pub(super) ids: Vec<(HirNodeId, Option<HirCallTarget>)>,
+}
+
+impl CallIdCollector {
+    /// The raising sites of `expr`.
+    pub(super) fn of(expr: &HirExpr) -> Self {
+        let mut collector = Self { ids: Vec::new() };
+        collector.visit_expr(expr);
+        collector
+    }
 }
 
 impl HirVisit for CallIdCollector {
@@ -411,14 +414,17 @@ impl HirVisit for CallIdCollector {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_hir::{
-        CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait, HirCallExpr,
-        HirCallTarget, HirCatchClause, TypeId, WithheldLevel,
+        ArraySize, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait, HirCallExpr,
+        HirCallTarget, HirCatchClause, LastDrop, TypeId, WithheldLevel,
     };
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
     use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
+    use crate::hir_passes::memory::drop_insertion::walk::exit_value::{ValueOrder, ValueReach};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -796,6 +802,343 @@ mod tests {
                 .map(|s| s.stmts.len()),
             Some(0),
             "a call with no live owned binding is decided with nothing to release"
+        );
+    }
+
+    /// `count` `Shared<T>` locals, numbered from zero.
+    fn shared_locals(count: u32) -> Vec<(LocalId, HirType)> {
+        (0..count).map(|i| (LocalId::new(i), shared_ty())).collect()
+    }
+
+    /// A quiet value that is recognisable, so a test can tell it from the
+    /// releases around it.
+    fn marker_value() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(90),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        )
+    }
+
+    /// A `defer` body that is one recognisable statement.
+    fn marker_stmt() -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(marker_value()), sp())
+    }
+
+    fn is_marker(stmt: &HirStmt) -> bool {
+        matches!(&stmt.kind, HirStmtKind::Expression(e)
+            if matches!(e.kind, HirExprKind::IntLiteral(7)))
+    }
+
+    /// The local and the verdict of each `RefcountDec` in `stmts`, in order.
+    fn refcount_verdicts(stmts: &[HirStmt]) -> Vec<(LocalId, bool)> {
+        stmts
+            .iter()
+            .filter_map(|stmt| match &stmt.kind {
+                HirStmtKind::Expression(e) => match &e.kind {
+                    HirExprKind::RefcountDec {
+                        inner, last_drop, ..
+                    } => match inner.kind {
+                        HirExprKind::Local(local) => {
+                            Some((local, matches!(last_drop, LastDrop::RuledOut)))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The releases of a `return` run last-registered-first, so a binding is
+    /// released before the one declared above it.
+    #[test]
+    fn test_release_batch_of_three_shared_locals_runs_last_registered_first() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(
+            &mut fx,
+            vec![vec![LocalId::new(0), LocalId::new(1), LocalId::new(2)]],
+            shared_locals(3),
+        );
+        let entries = w.exits.leaving_body();
+        let stmts = w.release_batch(entries, sp());
+        assert_eq!(
+            released_locals(&stmts),
+            vec![LocalId::new(2), LocalId::new(1), LocalId::new(0)]
+        );
+    }
+
+    /// A value that aliases one binding keeps that binding alive: the skip set
+    /// removes exactly that release and leaves the order of the others.
+    #[test]
+    fn test_emit_exit_decs_skips_the_named_binding_and_keeps_the_order_of_the_rest() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(
+            &mut fx,
+            vec![vec![LocalId::new(0), LocalId::new(1), LocalId::new(2)]],
+            shared_locals(3),
+        );
+        let skip: HashSet<LocalId> = [LocalId::new(1)].into_iter().collect();
+        let mut out = Vec::new();
+        w.emit_exit_decs(&mut out, &skip, sp());
+        assert_eq!(
+            released_locals(&out),
+            vec![LocalId::new(2), LocalId::new(0)]
+        );
+    }
+
+    /// A binding in an inner block is released before one in the block around it,
+    /// so an exit from the inner block never frees storage the outer one reads.
+    #[test]
+    fn test_emit_exit_decs_releases_an_inner_scope_before_the_outer_one() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(
+            &mut fx,
+            vec![vec![LocalId::new(0)], vec![LocalId::new(1)]],
+            shared_locals(2),
+        );
+        let mut out = Vec::new();
+        w.emit_exit_decs(&mut out, &HashSet::new(), sp());
+        assert_eq!(
+            released_locals(&out),
+            vec![LocalId::new(1), LocalId::new(0)]
+        );
+    }
+
+    /// A jump out of a loop releases the frames its body opened, not the block
+    /// the loop sits in.
+    #[test]
+    fn test_emit_loop_exit_decs_releases_only_the_loop_body_frames() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        w.local_tys = shared_locals(2).into_iter().collect();
+        w.exits.open().expect("a serial is available");
+        w.register_cleanup(LocalId::new(0));
+        w.exits.enter_loop();
+        w.exits.open().expect("a serial is available");
+        w.register_cleanup(LocalId::new(1));
+        let mut out = Vec::new();
+        w.emit_loop_exit_decs(&mut out, sp());
+        assert_eq!(released_locals(&out), vec![LocalId::new(1)]);
+    }
+
+    /// A loop body that owns nothing lets a jump out of it release nothing, even
+    /// with an owner live in the block around the loop.
+    #[test]
+    fn test_emit_loop_exit_decs_with_no_body_owner_releases_nothing_outside_the_loop() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        w.local_tys = shared_locals(1).into_iter().collect();
+        w.exits.open().expect("a serial is available");
+        w.register_cleanup(LocalId::new(0));
+        w.exits.enter_loop();
+        w.exits.open().expect("a serial is available");
+        let mut out = Vec::new();
+        w.emit_loop_exit_decs(&mut out, sp());
+        assert!(
+            out.is_empty(),
+            "the outer owner belongs to the function's exit"
+        );
+    }
+
+    /// A `break` or `continue` outside any loop has no frames to release, and the
+    /// owners of the block around it are left to the exit that owns them.
+    #[test]
+    fn test_emit_loop_exit_decs_outside_any_loop_releases_nothing() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(&mut fx, vec![vec![LocalId::new(0)]], shared_locals(1));
+        let mut out = Vec::new();
+        w.emit_loop_exit_decs(&mut out, sp());
+        assert!(out.is_empty());
+    }
+
+    /// Under nested loops a jump releases only the innermost loop's frames.
+    #[test]
+    fn test_emit_loop_exit_decs_under_nested_loops_releases_only_the_innermost() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        w.local_tys = shared_locals(3).into_iter().collect();
+        w.exits.open().expect("a serial is available");
+        w.register_cleanup(LocalId::new(0));
+        w.exits.enter_loop();
+        w.exits.open().expect("a serial is available");
+        w.register_cleanup(LocalId::new(1));
+        w.exits.enter_loop();
+        w.exits.open().expect("a serial is available");
+        w.register_cleanup(LocalId::new(2));
+        let mut out = Vec::new();
+        w.emit_loop_exit_decs(&mut out, sp());
+        assert_eq!(released_locals(&out), vec![LocalId::new(2)]);
+    }
+
+    /// A value that aliases every binding in scope keeps all of them: the exit
+    /// emits nothing and the value is returned over intact.
+    #[test]
+    fn test_emit_exit_decs_skipping_every_binding_emits_nothing() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(
+            &mut fx,
+            vec![vec![LocalId::new(0), LocalId::new(1)]],
+            shared_locals(2),
+        );
+        let skip: HashSet<LocalId> = [LocalId::new(0), LocalId::new(1)].into_iter().collect();
+        let mut out = Vec::new();
+        w.emit_exit_decs(&mut out, &skip, sp());
+        assert!(out.is_empty());
+    }
+
+    /// A return has something to release only when a binding is registered in an
+    /// open frame; an empty block registers nothing.
+    #[test]
+    fn test_has_owning_binding_in_scope_follows_the_registered_bindings() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(&mut fx, vec![Vec::new()], Vec::new());
+        assert!(!w.has_owning_binding_in_scope());
+        w.register_cleanup(LocalId::new(0));
+        assert!(w.has_owning_binding_in_scope());
+    }
+
+    /// A `defer` in an open frame is owed at every `return`, which is what makes
+    /// a `return` carrying a value compute that value first.
+    #[test]
+    fn test_return_chain_carries_a_defer_registered_in_an_open_frame() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(&mut fx, vec![Vec::new()], Vec::new());
+        assert_eq!(
+            w.return_chain(&HashSet::new()).value_order(ValueReach::Quiet),
+            ValueOrder::InTerminator
+        );
+        w.exits
+            .register(CleanupEntry::Defer(Box::new(marker_stmt())))
+            .expect("a frame is open");
+        assert_eq!(
+            w.return_chain(&HashSet::new()).value_order(ValueReach::Quiet),
+            ValueOrder::BeforeChain
+        );
+    }
+
+    /// A `defer` written after a binding runs before that binding's release: it
+    /// may read what was declared, so it must run while the binding is whole.
+    #[test]
+    fn test_emit_exit_decs_runs_a_defer_registered_after_a_release_first() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(&mut fx, vec![vec![LocalId::new(0)]], shared_locals(1));
+        w.exits
+            .register(CleanupEntry::Defer(Box::new(marker_stmt())))
+            .expect("a frame is open");
+        let mut out = Vec::new();
+        w.emit_exit_decs(&mut out, &HashSet::new(), sp());
+        assert!(out.first().is_some_and(is_marker));
+        assert_eq!(released_locals(&out), vec![LocalId::new(0)]);
+    }
+
+    /// A `defer` written before a binding runs after that binding's release, the
+    /// binding being the later declaration and so the first to run.
+    #[test]
+    fn test_emit_exit_decs_runs_a_defer_registered_before_a_release_last() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(&mut fx, vec![Vec::new()], shared_locals(1));
+        w.exits
+            .register(CleanupEntry::Defer(Box::new(marker_stmt())))
+            .expect("a frame is open");
+        w.register_cleanup(LocalId::new(0));
+        let mut out = Vec::new();
+        w.emit_exit_decs(&mut out, &HashSet::new(), sp());
+        assert_eq!(released_locals(&out), vec![LocalId::new(0)]);
+        assert!(out.last().is_some_and(is_marker));
+    }
+
+    /// A call's stamp is decided by its first reading: a later reading of the same
+    /// site, with another owner now live, keeps the list it was given first.
+    #[test]
+    fn test_stamp_throwing_calls_keeps_the_first_reading_when_more_owners_are_live() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(&mut fx, vec![vec![LocalId::new(0)]], shared_locals(2));
+        w.stamp_throwing_calls(&call_expr(7), sp());
+        w.register_cleanup(LocalId::new(1));
+        w.stamp_throwing_calls(&call_expr(7), sp());
+        let stamp = &fx.unwind_stamps[&HirNodeId::new(7)];
+        assert_eq!(
+            released_locals(&stamp.stmts),
+            vec![LocalId::new(0)],
+            "the second reading must not widen the first reading's list"
+        );
+    }
+
+    /// A call after its inner block has closed replays only the owners still
+    /// open: the block's own binding is no longer live at the call.
+    #[test]
+    fn test_stamp_throwing_calls_after_a_closed_scope_replays_only_the_open_one() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(
+            &mut fx,
+            vec![vec![LocalId::new(0)], vec![LocalId::new(1)]],
+            shared_locals(2),
+        );
+        w.exits.close().expect("the inner frame is open");
+        w.stamp_throwing_calls(&call_expr(7), sp());
+        let stamp = &fx.unwind_stamps[&HirNodeId::new(7)];
+        assert_eq!(released_locals(&stamp.stmts), vec![LocalId::new(0)]);
+    }
+
+    /// A live `T[]` is released in a call's replayed list by `FreeArray`, so the
+    /// unwind edge frees the buffer rather than leaking it.
+    #[test]
+    fn test_stamp_throwing_calls_replays_a_live_array_as_free_array() {
+        let mut fx = Fixture::new();
+        let array = HirType::Array {
+            size: ArraySize::Dynamic,
+            elem: Box::new(HirType::I32),
+        };
+        let mut w = walker_with(
+            &mut fx,
+            vec![vec![LocalId::new(0)]],
+            vec![(LocalId::new(0), array)],
+        );
+        w.stamp_throwing_calls(&call_expr(7), sp());
+        let stamp = &fx.unwind_stamps[&HirNodeId::new(7)];
+        assert!(
+            matches!(stamp.stmts.first().map(|s| &s.kind),
+                Some(HirStmtKind::FreeArray { ptr, .. })
+                    if matches!(ptr.kind, HirExprKind::Local(id) if id == LocalId::new(0))),
+            "the unwind edge must free the live buffer"
+        );
+    }
+
+    /// A site with no may-throw shape stamps nothing: the table holds only the
+    /// sites a call or an allocation can raise from.
+    #[test]
+    fn test_stamp_throwing_calls_on_a_literal_stamps_nothing() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(&mut fx, vec![vec![LocalId::new(0)]], shared_locals(1));
+        let literal = HirExpr::new(
+            HirNodeId::new(3),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        w.stamp_throwing_calls(&literal, sp());
+        assert!(fx.unwind_stamps.is_empty());
+    }
+
+    /// Two aliased shares live at one call: the one released first is ruled out
+    /// and the last keeps its test, in the order the unwind edge replays them.
+    #[test]
+    fn test_stamp_throwing_calls_marks_the_first_of_two_aliased_shares_ruled_out() {
+        let mut fx = Fixture::new();
+        let mut w = walker_with(
+            &mut fx,
+            vec![vec![LocalId::new(0), LocalId::new(1)]],
+            shared_locals(2),
+        );
+        w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
+        w.stamp_throwing_calls(&call_expr(7), sp());
+        let stamp = &fx.unwind_stamps[&HirNodeId::new(7)];
+        assert_eq!(
+            refcount_verdicts(&stamp.stmts),
+            vec![(LocalId::new(1), true), (LocalId::new(0), false)]
         );
     }
 }
