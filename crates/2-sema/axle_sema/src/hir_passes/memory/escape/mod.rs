@@ -28,8 +28,9 @@
 //!
 //! [`arena`] promotes the frame-confined remainder inside an arena-using function;
 //! [`owned_stack`] follows an inlined container's tier so an owned child never
-//! outlives or underlives it. Both run after the stack pass and read the same
-//! alias graph through [`OriginMap`].
+//! outlives or underlives it, and [`owned_arena`] does the same for a container
+//! the arena takes, on the gate [`owned_graph`] shares between the two. Both run
+//! after the stack pass and read the same alias graph through [`OriginMap`].
 //!
 //! Entry: pre-check, after `ctor_inline`, before the safety walkers. Exit: every
 //! `HeapAlloc` is `Confined` or `Escaped`, and only the `Confined` ones have been
@@ -45,11 +46,16 @@ mod collector;
 mod frame_confinement;
 mod handover;
 mod origin;
+mod owned_arena;
+mod owned_graph;
 mod owned_stack;
 mod owned_util;
+mod overwritten_fields;
 mod promoter;
 mod seal;
 mod stamp;
+#[cfg(test)]
+mod conditional_tests;
 #[cfg(test)]
 mod tests;
 
@@ -85,6 +91,23 @@ pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 /// a scalar field must still stack-promote `new Box(42)`). Only a
 /// pointer-/buffer-bearing value (a class pointer, `string`, array, …) can
 /// outlive the container as a dangling reference, so only those peel.
+///
+/// # A handle that pays its own count
+///
+/// The peel describes a receiver's stake in what escapes *through* it. Each
+/// classifier first asks the escaping value itself whether it needs its
+/// container at all: a strong `Shared<T>` read through a pure projection
+/// ([`axle_hir::HirExpr::is_counted_projection`]) does not. Every place that
+/// keeps one pays its own count — `refcount_balance` writes the `RefcountInc`
+/// at a `return`, a field or slot store and a `let` alias, a callee keeping a
+/// `Consumes` parameter at its own store, a launch raises it for the task, a
+/// heap closure environment for its capture — so the container's teardown drops
+/// only its own, and the container stays promotable and released.
+///
+/// Asked of the escaping value only, never of a receiver met while peeling: in
+/// `return o.table.child` the handle is the receiver of a pointer the shared
+/// object owns, which takes no count, so `o`'s count keeps the object alive and
+/// `o` escapes.
 pub(in crate::hir_passes) fn peel_escape_receiver(
     expr: &axle_hir::HirExpr,
 ) -> Option<&axle_hir::HirExpr> {
@@ -126,12 +149,12 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
             functions, lambdas, ..
         } = &mut *program;
         for function in functions.iter_mut() {
-            let escaped = collect_escaped_block(&function.body, &facts, &torn_down);
-            EscapeStamper::new(escaped).visit_block(&mut function.body);
+            let sets = collect_escaped_block(&function.body, &facts, &torn_down);
+            EscapeStamper::new(sets).visit_block(&mut function.body);
         }
         for lambda in lambdas.iter_mut() {
-            let escaped = collect_escaped_block(&lambda.body, &facts, &torn_down);
-            EscapeStamper::new(escaped).visit_block(&mut lambda.body);
+            let sets = collect_escaped_block(&lambda.body, &facts, &torn_down);
+            EscapeStamper::new(sets).visit_block(&mut lambda.body);
         }
     }
     handover::stamp_handovers(program, &facts);

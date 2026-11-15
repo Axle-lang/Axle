@@ -9,9 +9,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType, LocalId};
 
 use axle_hir_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
-use axle_hir_facts::place::alias;
 
-use super::classify::alias_source_local;
 use crate::hir_passes::memory::escape::seal::ReassignSource;
 use crate::hir_passes::memory::escape::{peel_escape_receiver, OriginMap};
 
@@ -35,24 +33,34 @@ pub(super) struct FrameWalker<'a> {
     pub(super) reassigns: Vec<(LocalId, ReassignSource)>,
     pub(super) local_origins: &'a OriginMap,
     pub(super) facts: &'a OwnershipFacts,
+    /// Bindings of the inlined containers whose owned children live in the arena
+    /// with them. An owned object stored through one is held by the container
+    /// like any other child, not forced onto the heap for a destructor that
+    /// never runs.
+    pub(super) child_hosts: &'a HashSet<LocalId>,
     /// Stack of currently visited alloc nodes — top is the parent container for
     /// any struct/array/tuple init child.
     pub(super) alloc_stack: Vec<HirNodeId>,
     /// `true` until the outermost (function-body) block's tail has been
     /// processed. Only that tail is a genuine implicit return that must
     /// frame-escape its value; a *nested* block's tail is either a
-    /// value-position `Block` expression (whose escape is decided by the context
-    /// it flows into — the enclosing `mark_frame` / origin peel that descends
-    /// through `Block`) or a discarded statement-block tail. So
-    /// `visit_block` marks the tail for the function body only, letting a nested
-    /// block's alloc be arena-promoted when the binding it feeds does not itself
-    /// escape.
+    /// value-position `Block` expression (whose escape is decided by the
+    /// context it flows into — the enclosing `mark_frame` / origin peel that
+    /// descends through `Block`) or a discarded statement-block tail.
+    ///
+    /// So `visit_block` marks the tail for the function body only, letting a
+    /// nested block's alloc be arena-promoted when the binding it feeds does
+    /// not itself escape.
     pub(super) is_fn_body_tail: bool,
 }
 
 impl<'a> FrameWalker<'a> {
     /// A walker over a body whose `let`-init origins are `local_origins`.
-    pub(super) fn new(local_origins: &'a OriginMap, facts: &'a OwnershipFacts) -> Self {
+    pub(super) fn new(
+        local_origins: &'a OriginMap,
+        facts: &'a OwnershipFacts,
+        child_hosts: &'a HashSet<LocalId>,
+    ) -> Self {
         Self {
             direct: HashSet::new(),
             held_by_alloc: HashMap::new(),
@@ -61,6 +69,7 @@ impl<'a> FrameWalker<'a> {
             reassigns: Vec::new(),
             local_origins,
             facts,
+            child_hosts,
             alloc_stack: Vec::new(),
             is_fn_body_tail: true,
         }
@@ -69,9 +78,25 @@ impl<'a> FrameWalker<'a> {
     /// Insert every alloc-id reachable from `expr` into `set`, peeling `Cast` /
     /// `AddrOf` / `Local` → origin. Shared by the direct frame-escape path and
     /// the dependency-edge builders.
+    ///
+    /// A strong handle read through a pure projection pays its own count
+    /// (`HirExpr::is_counted_projection`), so it reaches no allocation.
     fn collect_alloc_ids(set: &mut HashSet<HirNodeId>, expr: &HirExpr, origins: &OriginMap) {
+        if expr.is_counted_projection() {
+            return;
+        }
+        Self::collect_reached_alloc_ids(set, expr, origins);
+    }
+
+    /// The walk under [`Self::collect_alloc_ids`]: a receiver is peeled to its
+    /// container without being asked about its own count.
+    fn collect_reached_alloc_ids(
+        set: &mut HashSet<HirNodeId>,
+        expr: &HirExpr,
+        origins: &OriginMap,
+    ) {
         if let Some(recv) = peel_escape_receiver(expr) {
-            return Self::collect_alloc_ids(set, recv, origins);
+            return Self::collect_reached_alloc_ids(set, recv, origins);
         }
         match &expr.kind {
             HirExprKind::HeapAlloc(_)
@@ -80,18 +105,16 @@ impl<'a> FrameWalker<'a> {
             | HirExprKind::SharedAlloc(_) => {
                 set.insert(expr.id);
             }
-            HirExprKind::Cast(c) => Self::collect_alloc_ids(set, &c.expr, origins),
-            HirExprKind::AddrOf(inner) => Self::collect_alloc_ids(set, inner, origins),
+            HirExprKind::Cast(c) => Self::collect_reached_alloc_ids(set, &c.expr, origins),
+            HirExprKind::AddrOf(inner) => Self::collect_reached_alloc_ids(set, inner, origins),
             HirExprKind::Local(id) => {
-                if let Some(origin) = origins.lookup_local(*id) {
-                    set.insert(origin);
-                }
+                set.extend(origins.origins_of_local(*id));
             }
             // A block's tail escapes with the block; `visit_block` does not mark
             // a nested tail, so `is_fn_body_tail` stays sound only by this peel.
             HirExprKind::Block(b) => {
                 if let Some(tail) = &b.result {
-                    Self::collect_alloc_ids(set, tail, origins);
+                    Self::collect_reached_alloc_ids(set, tail, origins);
                 }
             }
             _ => {}
@@ -103,7 +126,7 @@ impl<'a> FrameWalker<'a> {
     pub(super) fn mark_frame(&mut self, expr: &HirExpr) {
         // The place `*&p` or a block ending in `p` names is `p`'s, as the release
         // side reads it.
-        let expr = alias::peel_transparent(expr);
+        let expr = expr.peel_transparent();
         Self::collect_alloc_ids(&mut self.direct, expr, self.local_origins);
         self.record_escaped_slot(expr);
     }
@@ -112,20 +135,28 @@ impl<'a> FrameWalker<'a> {
     /// a value reassigned into it later — untracked by `local_origins` — is
     /// reconciled to frame-escape by the shared seal.
     fn record_escaped_slot(&mut self, expr: &HirExpr) {
+        if expr.is_counted_projection() {
+            return;
+        }
+        self.record_reached_slot(expr);
+    }
+
+    /// The walk under [`Self::record_escaped_slot`], peeling receivers.
+    fn record_reached_slot(&mut self, expr: &HirExpr) {
         if let Some(recv) = peel_escape_receiver(expr) {
-            return self.record_escaped_slot(recv);
+            return self.record_reached_slot(recv);
         }
         match &expr.kind {
             HirExprKind::Local(id) => {
                 self.escaped_local_slots.insert(*id);
             }
-            HirExprKind::Cast(c) => self.record_escaped_slot(&c.expr),
-            HirExprKind::AddrOf(inner) => self.record_escaped_slot(inner),
+            HirExprKind::Cast(c) => self.record_reached_slot(&c.expr),
+            HirExprKind::AddrOf(inner) => self.record_reached_slot(inner),
             // Parity with `collect_alloc_ids`: a slot read through a
             // value-position block's tail is recorded.
             HirExprKind::Block(b) => {
                 if let Some(tail) = &b.result {
-                    self.record_escaped_slot(tail);
+                    self.record_reached_slot(tail);
                 }
             }
             _ => {}
@@ -141,7 +172,7 @@ impl<'a> FrameWalker<'a> {
         for a in allocs {
             self.reassigns.push((target, ReassignSource::Origin(a)));
         }
-        if let Some(src) = alias_source_local(rhs) {
+        if let Some(src) = rhs.peel_to_local() {
             self.reassigns.push((target, ReassignSource::Alias(src)));
         }
     }
@@ -159,10 +190,12 @@ impl<'a> FrameWalker<'a> {
 
     /// Route one argument of a `new Class(..)` allocation. An `own` constructor
     /// parameter retains the argument: the new object frees it with
-    /// `libc::free` (its destructor, or the constructor itself), so the argument
-    /// must stay heap-resident — tying it to the container's (possibly arena)
-    /// lifetime would let the arena reset reclaim a block the destructor also
-    /// frees. A `borrow` / inline argument is tied to the container. A
+    /// `libc::free` (its destructor, or the constructor itself), so the
+    /// argument must stay heap-resident — tying it to the container's (possibly
+    /// arena) lifetime would let the arena reset reclaim a block the destructor
+    /// also frees.
+    ///
+    /// A `borrow` / inline argument is tied to the container. A
     /// function-valued argument escapes whatever the ownership says: the object
     /// may store the closure and call it after this frame is gone.
     pub(super) fn place_ctor_arg(&mut self, container: HirNodeId, arg: ConstructorArgument<'_>) {

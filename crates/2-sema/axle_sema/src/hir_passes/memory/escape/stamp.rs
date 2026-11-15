@@ -2,8 +2,8 @@
 //!
 //! Entry invariant: every `HeapAlloc` and every `Closure` carries
 //! [`AllocEscape::Unproven`]. Exit invariant: none does — each carries
-//! `Escapes` or `Confined`, and every consumer reads the same answer whatever
-//! else the schedule ran.
+//! `Escapes`, `OutlivesItsSlot` or `Confined`, and every consumer reads the
+//! same answer whatever else the schedule ran.
 //!
 //! # Why this is not the promotion
 //!
@@ -20,29 +20,31 @@
 //! outlive the scope or do not, and `drop_insertion` needs that answer there
 //! most of all.
 
-use std::collections::HashSet;
-
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirNodeId, HirVisitMut};
 
-/// Stamp every allocation and closure in one body from the escape set the
+use super::collector::EscapeSets;
+
+/// Stamp every allocation and closure in one body from the escape sets the
 /// collector produced for it.
 pub(super) struct EscapeStamper {
-    escaped: HashSet<HirNodeId>,
+    sets: EscapeSets,
 }
 
 impl EscapeStamper {
-    pub(super) fn new(escaped: HashSet<HirNodeId>) -> Self {
-        Self { escaped }
+    pub(super) fn new(sets: EscapeSets) -> Self {
+        Self { sets }
     }
 
-    /// The verdict for one node — the single place the set is read, so the
-    /// allocation and the closure cannot come out of it differently.
+    /// The verdict for one node — the single place the sets are read, so the
+    /// allocation and the closure cannot come out of them differently.
     fn verdict(&self, id: HirNodeId) -> AllocEscape {
-        if self.escaped.contains(&id) {
-            AllocEscape::Escapes
-        } else {
-            AllocEscape::Confined
+        let escapes = self.sets.escapes.contains(&id);
+        let off_the_stack = self.sets.off_the_stack.contains(&id);
+        match (escapes, off_the_stack) {
+            (true, _) => AllocEscape::Escapes,
+            (false, true) => AllocEscape::OutlivesItsSlot,
+            (false, false) => AllocEscape::Confined,
         }
     }
 }

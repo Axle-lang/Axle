@@ -12,11 +12,11 @@ use axle_hir::{
 
 use super::{promote_stack_allocations, stamp_escapes};
 
-fn sp() -> Span {
+pub(super) fn sp() -> Span {
     Span::dummy()
 }
 
-fn heap_node(id: u32, ty: TypeId) -> HirExpr {
+pub(super) fn heap_node(id: u32, ty: TypeId) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(id),
         sp(),
@@ -33,7 +33,7 @@ fn heap_node(id: u32, ty: TypeId) -> HirExpr {
     )
 }
 
-fn make_program_with_body(body: HirBlock) -> HirProgram {
+pub(super) fn make_program_with_body(body: HirBlock) -> HirProgram {
     let mut prog = HirProgram::new();
     prog.push_function(HirFunction {
         kind: HirFunctionKind::Free,
@@ -52,7 +52,7 @@ fn make_program_with_body(body: HirBlock) -> HirProgram {
 /// configuration the schedule refuses (`escape_promote` requires
 /// `escape_analyse`), and a test that did so would be measuring the default
 /// verdict rather than the pass.
-fn analyse_then_promote(prog: &mut axle_hir::HirProgram) {
+pub(super) fn analyse_then_promote(prog: &mut axle_hir::HirProgram) {
     stamp_escapes(prog);
     promote_stack_allocations(prog);
 }
@@ -791,7 +791,7 @@ fn container_init_kind(prog: &HirProgram) -> &HirExprKind {
 
 /// Reassignment from a projection: `let c = new T(); q = c.child; return q;`.
 /// The three classifiers that decide whether a read carries a dangling
-/// pointer — `mark_if_heap`, `OriginMap::resolve` and `reassign_source` —
+/// pointer — `mark_if_heap`, `OriginMap` and `reassign_sources` —
 /// must all peel a `Field` / `Index` read to its receiver. When the
 /// reassignment one does not, the escape of `q` never reaches `c`, the
 /// container is stack-promoted, and the returned pointer reads a popped
@@ -1392,5 +1392,592 @@ fn test_escape_carried_body_is_not_promoted() {
         matches!(e.kind, HirExprKind::HeapAlloc(_)),
         "a carried body's alloc must not be promoted; got {:?}",
         e.kind
+    );
+}
+
+/// A `Mutable` parameter, like a `borrow` one, does not outlive the call, so a
+/// fresh object lent to it may stay in the caller's frame.
+#[test]
+fn test_escape_mutable_param_lend_promotes_to_stack() {
+    use axle_common::OwnershipKind;
+    use axle_hir::{HirParameter, ParamId};
+
+    let ty = TypeId::new(0);
+    let call = HirExpr::new(
+        HirNodeId::new(121),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Call(axle_hir::HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(1)),
+            args: vec![heap_node(120, ty)],
+            callee_span: sp(),
+            effect: Default::default(),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    prog.push_function(HirFunction {
+        kind: HirFunctionKind::Free,
+        id: FunctionId::new(1),
+        name: "bump".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "p".into(),
+            ty: HirType::User(ty),
+            ownership: OwnershipKind::Mutable,
+            span: sp(),
+            ..Default::default()
+        }],
+        body: HirBlock::new(vec![], sp()),
+        span: sp(),
+        ..Default::default()
+    });
+    analyse_then_promote(&mut prog);
+    let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Expression stmt");
+    };
+    let HirExprKind::Call(c) = &e.kind else {
+        panic!("expected Call");
+    };
+    assert!(
+        matches!(c.args[0].kind, HirExprKind::StackAlloc(_)),
+        "a Mutable-param arg does not outlive the call; got {:?}",
+        c.args[0].kind
+    );
+}
+
+/// `obj.field op= new T()` stores the operand into a field that outlives the
+/// frame, exactly as a plain field assignment does.
+#[test]
+fn test_escape_compound_store_into_a_field_keeps_alloc_heap() {
+    use axle_hir::{ArithOp, CompoundOp, HirCompoundExpr, HirLValue};
+
+    let ty = TypeId::new(0);
+    let target = HirLValue::Field {
+        receiver: Box::new(HirExpr::new(
+            HirNodeId::new(100),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::User(ty))),
+            HirExprKind::Local(axle_hir::LocalId::new(0)),
+        )),
+        index: 0,
+        origin: ty,
+        bytes: AccessBytes::default(),
+    };
+    let compound = HirExpr::new(
+        HirNodeId::new(101),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Compound(HirCompoundExpr {
+            op: CompoundOp::Arith(ArithOp::Add),
+            target,
+            value: Box::new(heap_node(102, ty)),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(compound), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    analyse_then_promote(&mut prog);
+    let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Expression stmt");
+    };
+    let HirExprKind::Compound(c) = &e.kind else {
+        panic!("expected Compound");
+    };
+    assert!(
+        matches!(c.value.kind, HirExprKind::HeapAlloc(_)),
+        "a compound store into a field must keep its operand on the heap; got {:?}",
+        c.value.kind
+    );
+}
+
+/// `free(new T())` hands the allocator an address it must own, so the operand
+/// stays a heap allocation.
+#[test]
+fn test_escape_hand_freed_alloc_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let free = HirStmt::new(HirStmtKind::Free(heap_node(130, ty)), sp());
+    let mut prog = make_program_with_body(HirBlock::new(vec![free], sp()));
+    analyse_then_promote(&mut prog);
+    let HirStmtKind::Free(operand) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Free stmt");
+    };
+    assert!(
+        matches!(operand.kind, HirExprKind::HeapAlloc(_)),
+        "a hand-freed operand must remain HeapAlloc; got {:?}",
+        operand.kind
+    );
+}
+
+/// `share new T()` memcpy's its operand into a refcounted slot and frees the
+/// original buffer, so the operand must stay heap-resident.
+#[test]
+fn test_escape_shared_operand_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let share = HirExpr::new(
+        HirNodeId::new(90),
+        sp(),
+        HirType::Unit,
+        HirExprKind::ShareOwned(Box::new(heap_node(91, ty))),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(share), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    analyse_then_promote(&mut prog);
+    let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Expression stmt");
+    };
+    let HirExprKind::ShareOwned(inner) = &e.kind else {
+        panic!("expected ShareOwned");
+    };
+    assert!(
+        matches!(inner.kind, HirExprKind::HeapAlloc(_)),
+        "a shared operand must remain HeapAlloc; got {:?}",
+        inner.kind
+    );
+}
+
+/// A tuple literal carries its elements out of the frame with the value, so an
+/// allocation placed in one stays on the heap.
+#[test]
+fn test_escape_tuple_element_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let tuple = HirExpr::new(
+        HirNodeId::new(96),
+        sp(),
+        HirType::Unit,
+        HirExprKind::TupleInit(vec![heap_node(97, ty)]),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(tuple), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    analyse_then_promote(&mut prog);
+    let HirStmtKind::Expression(e) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Expression stmt");
+    };
+    let HirExprKind::TupleInit(elements) = &e.kind else {
+        panic!("expected TupleInit");
+    };
+    assert!(
+        matches!(elements[0].kind, HirExprKind::HeapAlloc(_)),
+        "a tuple element must remain HeapAlloc; got {:?}",
+        elements[0].kind
+    );
+}
+
+/// A block whose tail is an allocation, returned as a whole, returns that
+/// allocation: the tail is the block's value.
+#[test]
+fn test_escape_returned_block_tail_stays_heap_alloc() {
+    let ty = TypeId::new(0);
+    let mut block = HirBlock::new(vec![], sp());
+    block.result = Some(Box::new(heap_node(80, ty)));
+    let value = HirExpr::new(
+        HirNodeId::new(81),
+        sp(),
+        HirType::HeapOwned(Box::new(HirType::User(ty))),
+        HirExprKind::Block(Box::new(block)),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Return(Some(value)), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    analyse_then_promote(&mut prog);
+    let HirStmtKind::Return(Some(e)) = &prog.functions[0].body.stmts[0].kind else {
+        panic!("expected Return stmt");
+    };
+    let HirExprKind::Block(b) = &e.kind else {
+        panic!("expected Block");
+    };
+    let tail = b.result.as_deref().expect("the fixture sets a tail");
+    assert!(
+        matches!(tail.kind, HirExprKind::HeapAlloc(_)),
+        "a returned block's tail must remain HeapAlloc; got {:?}",
+        tail.kind
+    );
+}
+
+/// `let c = new T(); return <projection of c>;` — `c` is local 0, its allocation
+/// node 40. The caller builds the projection over [`container_read`].
+fn program_returning(projection: HirExpr) -> HirProgram {
+    use axle_common::Mutability;
+    use axle_hir::{HirVariableDecl, LocalId};
+
+    let ty = TypeId::new(0);
+    let decl_c = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(0),
+            name: "c".into(),
+            ty: HirType::HeapOwned(Box::new(HirType::User(ty))),
+            mutability: Mutability::Mutable,
+            init: Some(heap_node(40, ty)),
+        }),
+        sp(),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(projection)), sp());
+    let mut prog = make_program_with_body(HirBlock::new(vec![decl_c, ret], sp()));
+    analyse_then_promote(&mut prog);
+    prog
+}
+
+/// A read of the container `c` (local 0), the receiver of a projection.
+fn container_read(id: u32) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(id),
+        sp(),
+        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0)))),
+        HirExprKind::Local(axle_hir::LocalId::new(0)),
+    )
+}
+
+/// `c[0]` over the container, typed `ty`.
+fn element_read(id: u32, ty: HirType) -> HirExpr {
+    use axle_hir::HirIndexExpr;
+    HirExpr::new(
+        HirNodeId::new(id),
+        sp(),
+        ty,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(container_read(id + 1)),
+            idx: Box::new(HirExpr::new(
+                HirNodeId::new(id + 2),
+                sp(),
+                HirType::I64,
+                HirExprKind::IntLiteral(0),
+            )),
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::default(),
+            len_source: HirLenSource::default(),
+            bytes: AccessBytes::default(),
+        }),
+    )
+}
+
+/// A null-safe read of a pointer-bearing field, returned, hands out a pointer
+/// the container owns, so the container stays heap-resident.
+#[test]
+fn test_escape_returned_safe_field_keeps_its_container_heap() {
+    use axle_hir::HirFieldExpr;
+    let ty = TypeId::new(0);
+    let projection = HirExpr::new(
+        HirNodeId::new(41),
+        sp(),
+        HirType::HeapOwned(Box::new(HirType::User(ty))),
+        HirExprKind::SafeField(HirFieldExpr {
+            receiver: Box::new(container_read(42)),
+            index: 0,
+            origin: ty,
+            load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
+        }),
+    );
+    let prog = program_returning(projection);
+    assert!(
+        matches!(container_init_kind(&prog), HirExprKind::HeapAlloc(_)),
+        "a null-safe projection returned out must pin its container; got {:?}",
+        container_init_kind(&prog)
+    );
+}
+
+/// An element of a pointer-bearing type, returned, pins its container exactly as
+/// a field projection does.
+#[test]
+fn test_escape_returned_index_projection_keeps_its_container_heap() {
+    let owned = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))));
+    let prog = program_returning(element_read(41, owned));
+    assert!(
+        matches!(container_init_kind(&prog), HirExprKind::HeapAlloc(_)),
+        "an indexed element returned out must pin its container; got {:?}",
+        container_init_kind(&prog)
+    );
+}
+
+/// The by-value guard on the index peel: a scalar element is a copy that cannot
+/// alias the container, so the container stays promotable.
+#[test]
+fn test_escape_returned_scalar_index_leaves_container_promotable() {
+    let prog = program_returning(element_read(41, HirType::I64));
+    assert!(
+        matches!(container_init_kind(&prog), HirExprKind::StackAlloc(_)),
+        "a scalar element returned out must not pin its container; got {:?}",
+        container_init_kind(&prog)
+    );
+}
+
+/// `let p = new T(); let q = p; let r = q; return r;` — the origin of `r` is
+/// reached through two `let` aliases, so `p`'s allocation escapes.
+#[test]
+fn test_escape_let_alias_chain_returned_keeps_the_origin_heap() {
+    use axle_common::Mutability;
+    use axle_hir::{HirVariableDecl, LocalId};
+
+    let ty = TypeId::new(0);
+    let owned_ty = HirType::HeapOwned(Box::new(HirType::User(ty)));
+    let alias_decl = |local: u32, init: HirExpr| {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local),
+                name: format!("v{local}"),
+                ty: owned_ty.clone(),
+                mutability: Mutability::Mutable,
+                init: Some(init),
+            }),
+            sp(),
+        )
+    };
+    let read_of = |id: u32, local: u32| {
+        HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            owned_ty.clone(),
+            HirExprKind::Local(LocalId::new(local)),
+        )
+    };
+    let stmts = vec![
+        alias_decl(0, heap_node(110, ty)),
+        alias_decl(1, read_of(111, 0)),
+        alias_decl(2, read_of(112, 1)),
+        HirStmt::new(HirStmtKind::Return(Some(read_of(113, 2))), sp()),
+    ];
+    let mut prog = make_program_with_body(HirBlock::new(stmts, sp()));
+    analyse_then_promote(&mut prog);
+    assert!(
+        matches!(container_init_kind(&prog), HirExprKind::HeapAlloc(_)),
+        "an allocation reached through a let-alias chain and returned must stay heap; got {:?}",
+        container_init_kind(&prog)
+    );
+}
+
+/// The tier of every allocation the body of `function` holds, in body order.
+pub(super) fn tiers(function: &HirFunction) -> Vec<&'static str> {
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+
+    struct Tiers(Vec<&'static str>);
+    impl HirVisit for Tiers {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            match &expr.kind {
+                HirExprKind::HeapAlloc(_) => self.0.push("heap"),
+                HirExprKind::StackAlloc(_) => self.0.push("stack"),
+                HirExprKind::ArenaAlloc(_) => self.0.push("arena"),
+                _ => {}
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut found = Tiers(Vec::new());
+    walk_hir_block(&mut found, &function.body);
+    found.0
+}
+
+/// The method whose name ends in `last`: a class method's name carries its class
+/// in front of it.
+fn method_named<'a>(program: &'a HirProgram, last: &str) -> &'a HirFunction {
+    program
+        .iter_user_functions()
+        .find(|f| f.name.rsplit(['.', ':']).next() == Some(last))
+        .unwrap_or_else(|| panic!("no user function ending in `{last}`"))
+}
+
+/// A store through `mut self` into a field of the receiver outlives the call that
+/// makes it, so the allocation it stores stays heap-resident.
+#[test]
+fn test_escape_field_store_through_a_mut_receiver_keeps_alloc_heap() {
+    let src = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+class Holder {
+    pub(file) n : Node | null;
+    pub fn put(mut self, v : i32) : void { self.n = new Node(v); }
+}
+";
+    let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+    assert_eq!(
+        tiers(method_named(&program, "put")),
+        vec!["heap"],
+        "a field of the receiver outlives the frame"
+    );
+}
+
+/// An object created and read only inside one iteration of a loop dies with it,
+/// so it stays promotable.
+#[test]
+fn test_escape_loop_local_never_leaving_its_iteration_promotes() {
+    let src = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+fn sumOf(n : i32) : i32 {
+    let mut sum : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < n) {
+        let c = new Node(i);
+        sum = sum + c.v;
+        i = i + 1;
+    }
+    return sum;
+}
+";
+    let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+    assert_eq!(
+        tiers(crate::tests::user_fn(&program, "sumOf")),
+        vec!["stack"],
+        "a loop-local object confined to its iteration must stay stack-promoted"
+    );
+}
+
+/// The classes the two tests below share: an `Owner` holding a `Shared<Table>`
+/// and a `Keeper` whose constructor keeps the handle it is given.
+const SHARED_FIELD_CLASSES: &str = "class Child { pub(file) v : i32 = 1; }
+class Table { pub(file) child : Child; constructor() { self.child = new Child(); } }
+class Owner {
+    pub(file) table : Shared<Table>;
+    constructor(t : Shared<Table>) { self.table = t; }
+}
+class Keeper {
+    pub(file) table : Shared<Table>;
+    constructor(t : Shared<Table>) { self.table = t; }
+}
+";
+
+/// A `Shared<T>` handle read out of a field and kept by a constructor takes a
+/// count of its own, so the object it was read out of does not escape with it
+/// and stays promotable — and so released.
+#[test]
+fn test_escape_kept_shared_field_handle_leaves_its_owner_promotable() {
+    let src = format!(
+        "{SHARED_FIELD_CLASSES}
+fn keep(t : Shared<Table>) : void {{
+    let o : Owner = new Owner(t);
+    let k : Keeper = new Keeper(o.table);
+}}
+"
+    );
+    let program = crate::tests::analyze_code(&src).expect("the fixture compiles");
+    assert!(
+        !tiers(crate::tests::user_fn(&program, "keep")).contains(&"heap"),
+        "the owner must not escape through a handle that pays its own count"
+    );
+}
+
+/// A pointer the shared object owns takes no count, so when it escapes through
+/// the handle the owner's count is what keeps the object alive: the owner
+/// escapes.
+#[test]
+fn test_escape_pointer_read_through_a_shared_field_keeps_its_owner_heap() {
+    let src = format!(
+        "{SHARED_FIELD_CLASSES}
+fn childOf(t : Shared<Table>) : Child {{
+    let o : Owner = new Owner(t);
+    return o.table.child;
+}}
+"
+    );
+    let program = crate::tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(
+        tiers(crate::tests::user_fn(&program, "childOf")),
+        vec!["heap"],
+        "the owner's count keeps the object the escaping pointer lives in"
+    );
+}
+
+/// A class whose objects run a destructor, so a slot holding them is torn down
+/// object by object rather than once over its last value.
+const TORN_DOWN_CLASSES: &str = "class Log { pub n : i32 = 0; }
+class Tag {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n * 10 + self.v; }
+}
+";
+
+/// Every allocation of `function` is in one tier, and that tier is not the frame.
+fn assert_one_tier_off_the_frame(function: &HirFunction, sites: usize) {
+    let found = tiers(function);
+    assert_eq!(found.len(), sites, "{found:?}");
+    assert!(
+        found.iter().all(|tier| *tier == found[0]) && found[0] != "stack",
+        "the slot's values must share one tier, off the frame: {found:?}"
+    );
+}
+
+/// `prev = cur` hands the slot the object `cur` was declared with, so the
+/// declaration `prev` started with joins it: a slot torn down once over its last
+/// value would otherwise skip the displaced destructor.
+#[test]
+fn test_escape_slot_reassigned_from_an_alias_keeps_one_tier() {
+    let src = format!(
+        "{TORN_DOWN_CLASSES}
+fn scenario(log : Shared<Log>) : void {{
+    let mut prev : Tag = new Tag(1, log);
+    let cur : Tag = new Tag(2, log);
+    prev = cur;
+}}
+"
+    );
+    let program = crate::tests::analyze_code(&src).expect("the fixture compiles");
+    assert_one_tier_off_the_frame(crate::tests::user_fn(&program, "scenario"), 2);
+}
+
+/// The same hand-over from inside a loop the slot outlives, with a class that
+/// has no destructor: the loop write alone keeps the declaration off the frame
+/// beside the value it hands over.
+#[test]
+fn test_escape_loop_slot_reassigned_from_an_alias_keeps_one_tier() {
+    let program = crate::tests::analyze_code(
+        "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+fn scenario() : i32 {
+    let mut prev : Node = new Node(0);
+    let mut acc : i32 = 0;
+    for (i of 0..5) {
+        let cur : Node = new Node(i);
+        acc = acc + prev.v;
+        prev = cur;
+    }
+    return acc;
+}
+",
+    )
+    .expect("the fixture compiles");
+    let found = tiers(crate::tests::user_fn(&program, "scenario"));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        !found.contains(&"stack"),
+        "the declaration shares a slot with the object handed on: {found:?}"
+    );
+}
+
+/// An alias of a value no allocation of this body leads to carries nothing for
+/// the declaration to share a tier with: it stays promotable.
+#[test]
+fn test_escape_loop_slot_reassigned_from_a_call_result_leaves_the_declaration_promotable() {
+    let program = crate::tests::analyze_code(
+        "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+fn make(v : i32) : Node {
+    if (v > 2) { return new Node(v); }
+    return new Node(0);
+}
+fn scenario() : i32 {
+    let mut prev : Node = new Node(0);
+    let mut acc : i32 = 0;
+    for (i of 0..5) {
+        let cur : Node = make(i);
+        acc = acc + prev.v;
+        prev = cur;
+    }
+    return acc;
+}
+",
+    )
+    .expect("the fixture compiles");
+    assert_eq!(
+        tiers(crate::tests::user_fn(&program, "scenario")),
+        vec!["stack"],
+        "an alias of a call result is no allocation to follow"
     );
 }

@@ -2,7 +2,6 @@
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
-use super::classify::is_heap_owned_object;
 use super::walker::FrameWalker;
 
 impl FrameWalker<'_> {
@@ -28,10 +27,13 @@ impl FrameWalker<'_> {
     ///
     /// A receiver local with a known origin ties the write to that alloc's
     /// escape status, except for a `HeapOwned<class>` value: the container's
-    /// destructor `libc::free`s it, so it frame-escapes. Any other receiver — a
-    /// parameter alias, an untracked re-bind, a `Deref` — cannot prove itself
-    /// frame-local, so the value frame-escapes: an `arr[i] = new T()` must never
-    /// silently promote a still-reachable allocation.
+    /// destructor `libc::free`s it, so it frame-escapes. A container the arena
+    /// plan admitted is the exception to the exception — it registers no
+    /// destructor, so the child is held by it and goes with it. Any other
+    /// receiver — a parameter alias, an untracked re-bind, a `Deref` — cannot
+    /// prove itself frame-local, so the value frame-escapes: an
+    /// `arr[i] = new T()` must never silently promote a still-reachable
+    /// allocation.
     ///
     /// An indexed store owes no owned-field guard lift beyond this: an element is
     /// reclaimed by the container's element teardown, not the single-assignment
@@ -40,7 +42,10 @@ impl FrameWalker<'_> {
         let HirExprKind::Local(id) = &receiver.kind else {
             return self.mark_frame(value);
         };
-        if !self.local_origins.contains_local(*id) || is_heap_owned_object(&value.ty) {
+        if !self.local_origins.contains_local(*id) {
+            return self.mark_frame(value);
+        }
+        if value.ty.is_heap_owned_object() && !self.child_hosts.contains(id) {
             return self.mark_frame(value);
         }
         self.add_local_dep(*id, value);

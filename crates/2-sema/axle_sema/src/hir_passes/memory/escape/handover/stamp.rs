@@ -19,15 +19,19 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut};
 use axle_hir::{ArgHandover, HirBlock, HirExpr, HirExprKind, HirSpawn, HirVisitMut, SpawnRuntime};
 
-use super::last_use::{handed_positions, top_launch_mut, FunctionFacts};
+use super::last_use::{handed_positions, top_launch_mut, BlockScope, FunctionFacts};
 
-/// Stamp every launch in `block`, nested blocks included.
-pub(super) fn stamp_block(block: &mut HirBlock, cx: &FunctionFacts<'_>) {
+/// Stamp every launch in `block`, nested blocks included. `scope` says whether
+/// `block` may run more than once per call.
+pub(super) fn stamp_block(block: &mut HirBlock, scope: BlockScope, cx: &FunctionFacts<'_>) {
     let handed: Vec<Vec<usize>> = (0..block.stmts.len())
-        .map(|k| handed_positions(block, k, cx))
+        .map(|k| handed_positions(block, k, scope, cx))
         .collect();
-    let mut baseline = Baseline { cx };
     for (stmt, handed) in block.stmts.iter_mut().zip(handed) {
+        let mut baseline = Baseline {
+            cx,
+            scope: scope.within(stmt),
+        };
         walk_hir_stmt_mut(&mut baseline, stmt);
         if handed.is_empty() {
             continue;
@@ -37,7 +41,7 @@ pub(super) fn stamp_block(block: &mut HirBlock, cx: &FunctionFacts<'_>) {
         }
     }
     if let Some(tail) = block.result.as_deref_mut() {
-        baseline.visit_expr(tail);
+        Baseline { cx, scope }.visit_expr(tail);
     }
 }
 
@@ -68,11 +72,13 @@ fn hand_over(spawn: &mut HirSpawn, positions: &[usize], cx: &FunctionFacts<'_>) 
 /// which answers its own block question.
 struct Baseline<'a, 'b> {
     cx: &'a FunctionFacts<'b>,
+    /// Whether the blocks under the statement being walked may run again.
+    scope: BlockScope,
 }
 
 impl HirVisitMut for Baseline<'_, '_> {
     fn visit_block(&mut self, block: &mut HirBlock) {
-        stamp_block(block, self.cx);
+        stamp_block(block, self.scope, self.cx);
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {

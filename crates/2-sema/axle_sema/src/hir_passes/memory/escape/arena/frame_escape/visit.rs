@@ -21,8 +21,7 @@ impl FrameWalker<'_> {
     /// over-marking costs a tier. Shared with the stack-escape pass.
     fn mark_retained_call_args(&mut self, call: &HirCallExpr) {
         for (i, arg) in call.args.iter().enumerate() {
-            if self.facts.retains_arg_async(&call.target, i)
-                || self.facts.moves_into_container(&call.target, i)
+            if self.facts.holders_of(&call.target, i).any()
                 || matches!(arg.ty, HirType::Function(_))
             {
                 self.mark_frame(arg);
@@ -216,9 +215,10 @@ impl HirVisit for FrameWalker<'_> {
             | HirExprKind::JoinCreate(_)
             | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
-            // A closure's captured scalars carry no arena pointer, and its
-            // environment is stack/heap-managed (never arena); `EnvCapture`
-            // only appears in a hoisted body.
+            // A capture is a by-value scalar or a `Shared<T>` handle — sema
+            // refuses any other (E0731) — so it names no arena storage; the
+            // environment itself is stack/heap-managed, never arena.
+            // `EnvCapture` only appears in a hoisted body.
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}

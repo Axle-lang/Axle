@@ -20,7 +20,6 @@ use axle_hir::{
 use axle_hir_facts::ownership::rc::{classify_init, RcInitSource};
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias::peel_transparent;
 
 use crate::hir_analyses::memory::launch_result::{
     self, result_may_borrow_arguments, AwaitedValues, ReleaseShapes, ResultProofs,
@@ -39,6 +38,8 @@ pub(super) struct FateTables<'a> {
     pub(super) classes: &'a HashSet<TypeId>,
     /// Every `TypeId` that names a struct.
     pub(super) structs: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a trait.
+    pub(super) traits: &'a HashSet<TypeId>,
     /// The stdlib handle classes — a registry index, not storage.
     pub(super) handles: &'a HashSet<TypeId>,
     /// Per handle class, its native `__release` teardown
@@ -61,6 +62,7 @@ impl FateTables<'_> {
                 destructors: self.destructors,
                 classes: self.classes,
                 structs: self.structs,
+                traits: self.traits,
                 handles: self.handles,
             },
         )
@@ -69,10 +71,12 @@ impl FateTables<'_> {
     /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer,
     /// its struct's destructor, its stdlib handle's `__release` — none of which
     /// an `AsyncDropKind` names — or an owned object the entry got from its
-    /// caller through an `own` parameter and handed back. Kept only when the
-    /// entry is proven to hand its caller ownership of the value — the proof
-    /// every release of a launch's value reads — so an entry that may return
-    /// storage its caller still holds leaks it rather than releasing it twice.
+    /// caller through an `own` parameter and handed back.
+    ///
+    /// Kept only when the entry is proven to hand its caller ownership of the
+    /// value — the proof every release of a launch's value reads — so an entry
+    /// that may return storage its caller still holds leaks it rather than
+    /// releasing it twice.
     ///
     /// A `string` result is not here: `AsyncDropKind` names it, and the
     /// analyses pass stamps its release.
@@ -82,14 +86,16 @@ impl FateTables<'_> {
     /// tables: the `returns_fresh_alloc` stamp the analyses phase reads covers
     /// a freshly allocated owned object, and nothing else.
     ///
-    /// A handle is not a `release_of` shape — its value is an `i64` index, and
-    /// `release_of` refuses the class so a handle **argument** stays
-    /// [`ArgHandover::Abandoned`] rather than transferring a slot the frame may
-    /// still name. A `Thread` entry's result is different: the worker built it
-    /// and is its last holder, so the class's `__release` is the release it is
-    /// owed. Read off [`Self::handle_teardowns`]; a class without one (no
-    /// declared `HANDLE_RELEASE_METHOD`) is left un-released, a leak rather than
-    /// a second `handles::release` of a live index.
+    /// A handle is not a [`Self::release_of`] shape — its value is an `i64`
+    /// index, and [`Self::release_of`] refuses the class so a handle
+    /// **argument** stays [`ArgHandover::Abandoned`] rather than transferring a
+    /// slot the frame may still name.
+    ///
+    /// A `Thread` entry's result is different: the worker built it and is its
+    /// last holder, so the class's `__release` is the release it is owed. Read
+    /// off [`Self::handle_teardowns`]; a class without one (no declared
+    /// `HANDLE_RELEASE_METHOD`) is left un-released, a leak rather than a
+    /// second `handles::release` of a live index.
     pub(super) fn thread_result_walk(&self, launched: &HirExpr) -> Option<HandedRelease> {
         if !self.results.launched_hands_over(launched) {
             return None;
@@ -101,7 +107,7 @@ impl FateTables<'_> {
         }
         match self.release_of(&launched.ty)? {
             release @ (HandedRelease::Array(_) | HandedRelease::Struct(_)) => Some(release),
-            release @ HandedRelease::Object(_) => self
+            release @ (HandedRelease::Object(_) | HandedRelease::Trait(_)) => self
                 .call_verdict(launched)
                 .is_some_and(ReturnedStorage::is_sole_owner_but_not_fresh)
                 .then_some(release),
@@ -137,9 +143,10 @@ impl FateTables<'_> {
     /// The handover `arg` gets whatever statement it sits in.
     ///
     /// A strong reference is co-owned: a name the frame keeps is raised for
-    /// the task, a fresh reference is handed over. A handle is abandoned. A
-    /// fresh value nobody names — `spawn f(new Obj())` — is transferred, since
-    /// no frame release exists for it to replace. A named owned value is
+    /// the task, a fresh reference is handed over. A handle is abandoned.
+    ///
+    /// A fresh value nobody names — `spawn f(new Obj())` — is transferred,
+    /// since no frame release exists for it to replace. A named owned value is
     /// decided by the statement walk ([`super::last_use`]), not here.
     pub(super) fn baseline(
         &self,
@@ -196,7 +203,7 @@ impl FateTables<'_> {
     /// `true` when `value` is storage obtained at this expression: an
     /// allocation, or a call proven to hand its caller sole ownership.
     pub(super) fn is_fresh_value(&self, value: &HirExpr) -> bool {
-        let leaf = peel_transparent(value);
+        let leaf = value.peel_transparent();
         if is_fresh_owned_alloc(leaf) {
             return true;
         }
