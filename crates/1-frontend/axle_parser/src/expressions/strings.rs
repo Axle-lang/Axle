@@ -14,6 +14,7 @@
 use axle_ast::{Expression, ExpressionKind, Span, StringPart};
 
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
 
 impl Parser {
@@ -41,7 +42,7 @@ impl Parser {
 
             let end = remaining
                 .find('}')
-                .ok_or(self.error("Unterminated string interpolation"))?;
+                .ok_or_else(|| self.error(messages::ERR_UNTERMINATED_INTERPOLATION))?;
             let expr_str = &remaining[..end];
             remaining = &remaining[end + 1..];
 
@@ -82,8 +83,20 @@ impl Parser {
             t.span = in_file(t.span, literal, base);
         }
 
-        self.with_sub_parser(tokens, Parser::parse_expression)
+        self.with_sub_parser(tokens, Parser::parse_whole_hole)
             .map_err(|err| relocate(err, literal, base))
+    }
+
+    /// One expression that spans the whole hole. `"${a b}"` is refused at `b`:
+    /// an expression parser stops where the expression ends, and whatever the
+    /// hole holds after it would otherwise vanish from the program unread.
+    fn parse_whole_hole(&mut self) -> Result<Expression, ParseError> {
+        let expr = self.parse_expression()?;
+        if !self.is_at_end() {
+            let leftover = self.peek();
+            return Err(self.error(&messages::trailing_in_interpolation(&leftover)));
+        }
+        Ok(expr)
     }
 }
 

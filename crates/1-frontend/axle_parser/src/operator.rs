@@ -49,11 +49,8 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
 
 /// Get prefix operator binding power.
 ///
-/// Retained for the precedence table used by the unit tests; the
-/// live parser dispatches prefix operators through
-/// [`Parser::parse_prefix_expression`] rather than consulting this
-/// table directly. Keeping it gives future Pratt-style experiments
-/// a single source of truth.
+/// Only the unit tests read this table: the live parser binds prefix
+/// operands at `PREFIX_BINDING_POWER` in `expressions/mod.rs`.
 #[allow(dead_code)]
 pub fn prefix_binding_power(op: &Token) -> Option<u8> {
     match op {

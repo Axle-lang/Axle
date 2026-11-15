@@ -83,6 +83,27 @@ pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class met
 
 // === Declaration messages ===
 pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
+
+// === Type and interpolation messages ===
+pub const ERR_EXPECTED_TYPE: &str = "Expected type";
+pub const ERR_ARRAY_SIZE_NEGATIVE: &str = "Array size must be non-negative";
+pub const ERR_ARRAY_SIZE_NOT_LITERAL: &str =
+    "Array size must be an integer literal, not a computed expression";
+pub const ERR_UNTERMINATED_INTERPOLATION: &str = "Unterminated string interpolation";
+
+/// "unexpected `<token>` after the expression in a `${…}` hole".
+pub fn trailing_in_interpolation(found: &Token) -> String {
+    format!("unexpected {found} after the expression in a `${{…}}` hole")
+}
+
+// === Annotation and use messages ===
+pub const ERR_USE_EMPTY_GROUP: &str = "Empty `{}` group in use declaration";
+pub const ERR_VECTORIZE_NOT_BEFORE_LOOP: &str =
+    "`@vectorize` / `@unroll` must precede a `for`, `while`, or `do` loop";
+pub const ERR_ANNOTATION_NAME_EXPECTED: &str =
+    "expected an annotation name (e.g. `vectorize`) after `@`";
+pub const ERR_VECTORIZE_UNKNOWN_ARGUMENT: &str =
+    "unknown `@vectorize` argument; supported: `disable`, `width: N`";
 // A recognizable statement (a call, `if`, `for`, an assignment, …) sitting
 // at file scope. The tokens are well-formed — only the placement is wrong —
 // so this earns an actionable diagnostic instead of the cryptic

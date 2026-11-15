@@ -32,7 +32,9 @@ fn operand_of(expr: &Expression) -> &Expression {
         ExpressionKind::Share(inner)
         | ExpressionKind::Unshare(inner)
         | ExpressionKind::Downgrade(inner)
-        | ExpressionKind::Upgrade(inner) => inner,
+        | ExpressionKind::Upgrade(inner)
+        | ExpressionKind::Copy(inner)
+        | ExpressionKind::Own(inner) => inner,
         other => panic!("expected an ownership verb, got {other:?}"),
     }
 }
@@ -227,6 +229,67 @@ fn test_an_unclosed_allocation_after_a_verb_reports_the_operand() {
     // call that runs out of input.
     let message = parse_error("share new Cell(");
     assert_eq!(message, "unexpected end of input in expression position");
+}
+
+// ── copy and own: the two gestures over a struct value ───────────────────
+
+#[test]
+fn test_copy_of_a_name_is_a_copy() {
+    let e = parse("copy a");
+    assert!(matches!(e.kind, ExpressionKind::Copy(_)));
+    assert!(is_identifier(operand_of(&e), "a"));
+}
+
+#[test]
+fn test_own_of_a_name_is_a_transfer() {
+    let e = parse("own a");
+    assert!(matches!(e.kind, ExpressionKind::Own(_)));
+    assert!(is_identifier(operand_of(&e), "a"));
+}
+
+#[test]
+fn test_copy_and_own_take_a_postfix_chain_and_stop_at_a_binary_operator() {
+    let e = parse("copy h.inner");
+    assert!(matches!(
+        operand_of(&e).kind,
+        ExpressionKind::FieldAccess { .. }
+    ));
+    let e = parse("own xs[0]");
+    assert!(matches!(
+        operand_of(&e).kind,
+        ExpressionKind::IndexAccess { .. }
+    ));
+    let e = parse("copy a == b");
+    let ExpressionKind::Binary { left, .. } = &e.kind else {
+        panic!("`copy a == b` must compare the copy, got {:?}", e.kind);
+    };
+    assert!(matches!(left.kind, ExpressionKind::Copy(_)));
+}
+
+#[test]
+fn test_copy_and_own_are_arguments_of_a_call() {
+    let e = parse("keep(copy a, own b)");
+    let ExpressionKind::FunctionCall { args, .. } = &e.kind else {
+        panic!("expected a call, got {:?}", e.kind);
+    };
+    assert!(matches!(args[0].kind, ExpressionKind::Copy(_)));
+    assert!(matches!(args[1].kind, ExpressionKind::Own(_)));
+}
+
+#[test]
+fn test_copy_stays_a_name_where_no_operand_follows() {
+    assert!(is_identifier(&parse("copy"), "copy"));
+    let e = parse("copy(x)");
+    assert!(matches!(e.kind, ExpressionKind::FunctionCall { .. }));
+    let e = parse("buf.copy()");
+    assert!(matches!(e.kind, ExpressionKind::MethodCall { .. }));
+}
+
+#[test]
+fn test_own_with_no_operand_is_refused() {
+    // `own` is reserved, so it has no reading as a name to fall back on.
+    assert!(!parse_error("own").is_empty());
+    assert!(!parse_error("own + 1").is_empty());
 }
 
 // ── retired spellings ────────────────────────────────────────────────────

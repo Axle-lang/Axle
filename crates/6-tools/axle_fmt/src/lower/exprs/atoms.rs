@@ -4,9 +4,10 @@
 //! The precedence table mirrors the parser's binding powers so the
 //! dispatcher can reconstruct exactly the parentheses the surface grammar
 //! needs — parentheses are not stored on the AST, so this table is the
-//! correctness anchor for round-tripping. The escaping helpers turn an
-//! AST literal (whose payload is already unescaped) back into a
-//! source-legal token.
+//! correctness anchor for round-tripping.
+//!
+//! The escaping helpers turn an AST literal (whose payload is already
+//! unescaped) back into a source-legal token.
 
 use axle_ast::{BinaryOp, ExpressionKind, UnaryOp};
 
@@ -14,11 +15,20 @@ use axle_ast::{BinaryOp, ExpressionKind, UnaryOp};
 /// operator, so atoms never take parentheses.
 pub(crate) const ATOM_PREC: u8 = 100;
 
+/// Precedence of a prefix operator and of the word-prefixed verbs (`spawn`,
+/// `await`, `share`, …): the operand binds tighter than any binary operator.
+pub(crate) const PREFIX_PREC: u8 = 27;
+
+/// Precedence of a member access, a call and an index: the postfix chain that
+/// binds tighter than any prefix operator.
+pub(crate) const MEMBER_PREC: u8 = 29;
+
 /// Precedence of an expression's outermost operator, mirroring the
-/// parser's binding powers. Exhaustive on purpose: a new `ExpressionKind`
-/// must declare where it binds, so a form added to the grammar cannot
-/// silently read as an atom and lose the parentheses its operand position
-/// demands.
+/// parser's binding powers.
+///
+/// Exhaustive on purpose: a new [`ExpressionKind`] must declare where it binds,
+/// so a form added to the grammar cannot silently read as an atom and lose the
+/// parentheses its operand position demands.
 pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
     match kind {
         ExpressionKind::Lambda { .. } => 1,
@@ -35,11 +45,13 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::Unshare(_)
         | ExpressionKind::Downgrade(_)
         | ExpressionKind::Upgrade(_)
+        | ExpressionKind::Copy(_)
+        | ExpressionKind::Own(_)
         | ExpressionKind::PreIncrement(_)
         | ExpressionKind::PreDecrement(_)
         | ExpressionKind::Spawn(_)
         | ExpressionKind::Await(_)
-        | ExpressionKind::AwaitAll(_) => 27,
+        | ExpressionKind::AwaitAll(_) => PREFIX_PREC,
         ExpressionKind::PostIncrement(_) | ExpressionKind::PostDecrement(_) => 28,
         ExpressionKind::FunctionCall { .. }
         | ExpressionKind::MethodCall { .. }
@@ -48,7 +60,7 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::SafeFieldAccess { .. }
         | ExpressionKind::TupleAccess { .. }
         | ExpressionKind::IndexAccess { .. }
-        | ExpressionKind::ScopedPath { .. } => 29,
+        | ExpressionKind::ScopedPath { .. } => MEMBER_PREC,
         ExpressionKind::IntLiteral(_)
         | ExpressionKind::FloatLiteral(_)
         | ExpressionKind::StringLiteral(_)

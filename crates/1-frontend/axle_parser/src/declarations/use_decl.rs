@@ -95,7 +95,7 @@ impl Parser {
     fn parse_use_group(&mut self) -> Result<Vec<UseItem>, ParseError> {
         self.expect(Token::LBrace)?;
         if self.check(&Token::RBrace) {
-            return Err(self.error("Empty `{}` group in use declaration"));
+            return Err(self.error(messages::ERR_USE_EMPTY_GROUP));
         }
         let mut items = Vec::new();
         loop {
