@@ -10,11 +10,11 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir::HirFunction;
+use axle_hir::{FunctionId, HirFunction};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
-use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
+use axle_sema_kernel::relational::{Dbc, DiffKey, MaxBound, StoreRows};
 
 use super::InvEdge;
 use crate::hir_analyses::relational::container::grow::{node_grow_keys, GrowHelper};
@@ -35,10 +35,11 @@ const WIDENABLE_STRICT_SLACK_MAX: i128 = 1 << 40;
 /// there was none.
 ///
 /// The three are three different problems and send a reader to three different
-/// places, which is the whole reason they are separated: `TermNotNamed` says the
-/// body cannot speak about the edge at all, `NotCarried` says it spoke and the
-/// exit did not carry it, and the caller adds the third
-/// ([`Refusal::Unmodellable`]) when the solver never ran.
+/// places, which is the whole reason they are separated: `TermNotNamed` says
+/// the body cannot speak about the edge at all, `NotCarried` says it spoke and
+/// the exit did not carry it, and the caller adds the third
+/// ([`Refusal::Unmodellable`](super::Refusal::Unmodellable)) when the solver
+/// never ran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExitVerdict {
     /// Every reachable exit carries the edge.
@@ -52,24 +53,105 @@ pub(crate) enum ExitVerdict {
     NotCarried { proven: i128 },
 }
 
-/// What every reachable exit of the solved body says about `edge`.
-pub(crate) fn edge_at_exits(scan: &Cfg, out: &[NodeFacts], edge: InvEdge) -> ExitVerdict {
-    let (hi, lo, c) = edge;
-    let (Some(hk), Some(lk)) = (scan.keys.get(hi), scan.keys.get(lo)) else {
-        return ExitVerdict::TermNotNamed;
-    };
-    let mut worst: Option<i128> = None;
-    for &e in scan.exits() {
-        if let Lifted::Facts(d) = &out[e] {
-            let proven = query_diff(d, hk, lk, limits::REL_MAX_HOPS);
-            if proven > c && worst.is_none_or(|w| proven > w) {
-                worst = Some(proven);
-            }
+/// The helper tables every body solve of the class-invariant tiers reads.
+#[derive(Clone, Copy)]
+pub(crate) struct SolveTables<'a> {
+    /// The capacity-setting helpers a grow call site resolves to.
+    pub(crate) helpers: &'a HashMap<FunctionId, GrowHelper>,
+    pub(crate) table: &'a MethodTable,
+}
+
+/// One body solved under a set of assumed edges, answering for its exits.
+pub(crate) struct SolvedBody {
+    scan: Cfg<'static>,
+    out: Vec<NodeFacts>,
+    exits: ExitStates,
+}
+
+impl SolvedBody {
+    /// Solve `f` seeded with `assumed` at entry and after every barrier.
+    /// `None` when the body is unmodellable or does not converge.
+    pub(crate) fn of(f: &HirFunction, assumed: &[InvEdge], tables: SolveTables) -> Option<Self> {
+        let (scan, out) = solve_body(f, assumed, assumed, tables.helpers, tables.table)?;
+        let exits = ExitStates::of(&scan, &out);
+        Some(SolvedBody { scan, out, exits })
+    }
+
+    /// What every reachable exit says about `edge`.
+    pub(crate) fn verdict(&mut self, edge: InvEdge) -> ExitVerdict {
+        self.exits.verdict(&self.scan.keys, edge)
+    }
+
+    /// The field relations holding at every exit: none when no exit is reached.
+    pub(crate) fn field_relations(&self) -> Vec<InvEdge> {
+        exit_state(&self.scan, &self.out)
+            .map(|exit| field_edges(&self.scan.keys, &exit))
+            .unwrap_or_default()
+    }
+}
+
+/// The constructors of one class, each solved at most once.
+///
+/// A constructor assumes nothing at entry, so no round of the verification
+/// changes what its exits prove: inference and every round read one solve.
+pub(crate) struct ConstructorSolves<'a> {
+    tables: SolveTables<'a>,
+    solved: HashMap<FunctionId, Option<SolvedBody>>,
+}
+
+impl<'a> ConstructorSolves<'a> {
+    pub(crate) fn new(tables: SolveTables<'a>) -> Self {
+        ConstructorSolves {
+            tables,
+            solved: HashMap::new(),
         }
     }
-    match worst {
-        Some(proven) => ExitVerdict::NotCarried { proven },
-        None => ExitVerdict::Held,
+
+    /// The solve of `constructor`, run on the first ask.
+    pub(crate) fn of(&mut self, constructor: &HirFunction) -> Option<&mut SolvedBody> {
+        let tables = self.tables;
+        self.solved
+            .entry(constructor.id)
+            .or_insert_with(|| SolvedBody::of(constructor, &[], tables))
+            .as_mut()
+    }
+}
+
+/// The reachable exit states of one solved body, laid out once for every edge
+/// asked of them.
+struct ExitStates {
+    exits: Vec<StoreRows>,
+}
+
+impl ExitStates {
+    fn of(scan: &Cfg, out: &[NodeFacts]) -> Self {
+        let exits = scan
+            .exits()
+            .iter()
+            .filter_map(|&exit| match &out[exit] {
+                Lifted::Facts(d) => Some(StoreRows::of(d, limits::REL_MAX_HOPS)),
+                Lifted::Unreached => None,
+            })
+            .collect();
+        ExitStates { exits }
+    }
+
+    /// What every reachable exit says about `edge`.
+    fn verdict(&mut self, keys: &KeyMap, edge: InvEdge) -> ExitVerdict {
+        let (hi, lo, c) = edge;
+        let (Some(hk), Some(lk)) = (keys.get(hi), keys.get(lo)) else {
+            return ExitVerdict::TermNotNamed;
+        };
+        let worst = self
+            .exits
+            .iter_mut()
+            .map(|exit| exit.diff(hk, lk))
+            .filter(|&proven| proven > c)
+            .max();
+        match worst {
+            Some(proven) => ExitVerdict::NotCarried { proven },
+            None => ExitVerdict::Held,
+        }
     }
 }
 
@@ -77,11 +159,11 @@ pub(crate) fn edge_at_exits(scan: &Cfg, out: &[NodeFacts], edge: InvEdge) -> Exi
 /// with `entry_edges` and re-injecting `reinject_edges` after each barrier.
 /// Returns the scan (for its keymap) + per-node out-states, or `None` when the
 /// body is unmodellable / non-convergent.
-pub(crate) fn solve_body(
+fn solve_body(
     f: &HirFunction,
     entry_edges: &[InvEdge],
     reinject_edges: &[InvEdge],
-    helpers: &HashMap<axle_hir::FunctionId, GrowHelper>,
+    helpers: &HashMap<FunctionId, GrowHelper>,
     table: &MethodTable,
 ) -> Option<(Cfg<'static>, Vec<NodeFacts>)> {
     let mut body = f.body.clone();
@@ -105,7 +187,7 @@ pub(crate) fn solve_body(
 }
 /// The state holding at every constructor / method exit — the meet of the exit
 /// nodes' out-states. `None` when there are no reachable exits.
-pub(crate) fn exit_state(scan: &Cfg, out: &[NodeFacts]) -> Option<Dbc> {
+fn exit_state(scan: &Cfg, out: &[NodeFacts]) -> Option<Dbc> {
     let states: Vec<NodeFacts> = scan.exits().iter().map(|&e| out[e].clone()).collect();
     if states.is_empty() {
         return None;
@@ -118,10 +200,12 @@ pub(crate) fn exit_state(scan: &Cfg, out: &[NodeFacts]) -> Option<Dbc> {
 /// The candidate class invariant: for every ordered pair of field terms, the
 /// tightest bound the constructor's exit state proves between them. Queried
 /// (not read off stored edges) so a *transitive* field-to-field relation —
-/// `mask == cap - 1` via the constructor argument `n` — is captured too. Only
-/// finite bounds are kept; verification then gates each.
-pub(crate) fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
+/// `mask == cap - 1` via the constructor argument `n` — is captured too.
+///
+/// Only finite bounds are kept; verification then gates each.
+fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
     let terms = keys.field_terms();
+    let mut rows = StoreRows::of(d, limits::REL_MAX_HOPS);
     let mut edges = Vec::new();
     for &hi in &terms {
         for &lo in &terms {
@@ -131,7 +215,7 @@ pub(crate) fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
             let (Some(hk), Some(lk)) = (keys.get(hi), keys.get(lo)) else {
                 continue;
             };
-            let c = query_diff(d, hk, lk, limits::REL_MAX_HOPS);
+            let c = rows.diff(hk, lk);
             if c != interval::POS_INF {
                 edges.push((hi, lo, c));
                 // Widening candidate `hi <= lo` (c = 0): the *tight* `hi <= lo + c`
@@ -148,9 +232,10 @@ pub(crate) fn field_edges(keys: &KeyMap, d: &Dbc) -> Vec<InvEdge> {
     }
     edges
 }
-/// Build a `Dbc` from term-edges, interning terms into `keys`. Two edges over the
-/// same `DiffKey` (a tight bound and its widened `<=` twin) keep the tighter.
-pub(crate) fn build_dbc(keys: &mut KeyMap, edges: &[InvEdge]) -> Dbc {
+/// Build a `Dbc` from term-edges, interning terms into `keys`. Two edges over
+/// the same [`DiffKey`] (a tight bound and its widened `<=` twin) keep the
+/// tighter.
+fn build_dbc(keys: &mut KeyMap, edges: &[InvEdge]) -> Dbc {
     let mut d = Dbc::new();
     for &(hi, lo, c) in edges {
         if let (Some(a), Some(b)) = (keys.intern(hi), keys.intern(lo)) {
@@ -162,7 +247,7 @@ pub(crate) fn build_dbc(keys: &mut KeyMap, edges: &[InvEdge]) -> Dbc {
     d
 }
 /// Resolve term-edges to keyed edges, interning terms into `keys`.
-pub(crate) fn keyed(keys: &mut KeyMap, edges: &[InvEdge]) -> Vec<(DiffKey, MaxBound)> {
+fn keyed(keys: &mut KeyMap, edges: &[InvEdge]) -> Vec<(DiffKey, MaxBound)> {
     edges
         .iter()
         .filter_map(|&(hi, lo, c)| {
@@ -173,3 +258,7 @@ pub(crate) fn keyed(keys: &mut KeyMap, edges: &[InvEdge]) -> Vec<(DiffKey, MaxBo
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "invariant_solve_tests.rs"]
+mod tests;

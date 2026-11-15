@@ -658,4 +658,349 @@ mod tests {
         assert_eq!(ctx.nonneg.borrow().len(), 1);
         assert_eq!(ctx.ret_ranges.borrow().len(), 1);
     }
+
+    /// `for (i of 0..hi) { body }` with the induction variable at local 0 — the
+    /// shape a literal-lower-bound `for-of` lowers to.
+    fn for_of_below(hi: HirExpr, body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable: node(
+                    HirType::Range(Box::new(HirType::I64)),
+                    HirExprKind::RangeBinary(HirRangeBinary {
+                        inclusive: false,
+                        lo: Box::new(int_lit(0)),
+                        hi: Box::new(hi),
+                        signedness: RangeSignedness::MixedSigned,
+                    }),
+                ),
+                body: HirBlock::new(body, Span::dummy()),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        )
+    }
+
+    /// `local = value;` as a statement.
+    fn assign_stmt(l: u32, value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(node(
+                HirType::I64,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(l)),
+                    value: Box::new(value),
+                }),
+            )),
+            Span::dummy(),
+        )
+    }
+
+    /// `local = local + step;`.
+    fn bump(l: u32, step: i128) -> HirStmt {
+        assign_stmt(l, arith(ArithOp::Add, local_read(l), int_lit(step)))
+    }
+
+    /// `local < hi` as a loop guard.
+    fn less_than(l: u32, hi: i128) -> HirExpr {
+        node(
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::Less,
+                lhs: Box::new(local_read(l)),
+                rhs: Box::new(int_lit(hi)),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    /// `local >= lo` as a loop guard.
+    fn at_least(l: u32, lo: i128) -> HirExpr {
+        node(
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::GreaterEq,
+                lhs: Box::new(local_read(l)),
+                rhs: Box::new(int_lit(lo)),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+            }),
+        )
+    }
+
+    /// `while (condition) { body }`.
+    fn while_loop(condition: HirExpr, body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition,
+                body: HirBlock::new(body, Span::dummy()),
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        )
+    }
+
+    #[test]
+    fn test_run_index_at_length_is_checked() {
+        // `arr[8]` into `i32[8]`: the first out-of-range value, one past the last
+        // slot the window admits.
+        let body = vec![var_decl(2, index_read(8, 1, int_lit(8)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_index_at_the_last_slot_is_elided() {
+        // The twin of the one-past case: `arr[7]` into `i32[8]` is in range, so
+        // the judgment is not simply refusing every literal.
+        let body = vec![var_decl(2, index_read(8, 1, int_lit(7)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_run_index_one_past_a_length_one_array_is_checked() {
+        let body = vec![var_decl(2, index_read(1, 1, int_lit(1)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_index_zero_in_a_length_one_array_is_elided() {
+        let body = vec![var_decl(2, index_read(1, 1, int_lit(0)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_run_index_into_a_zero_length_array_is_checked() {
+        // Length zero admits no index at all, so the zero index must keep its guard.
+        let body = vec![var_decl(2, index_read(0, 1, int_lit(0)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_negative_literal_index_is_checked() {
+        let body = vec![var_decl(2, index_read(8, 1, int_lit(-1)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_index_local_whose_address_is_taken_stays_checked() {
+        // `&i` lets a store through an alias move `i` where this value-blind
+        // pass cannot see, so the literal it was given proves nothing.
+        let body = vec![
+            var_decl(0, int_lit(0)),
+            HirStmt::new(
+                HirStmtKind::Expression(node(
+                    HirType::I64,
+                    HirExprKind::AddrOf(Box::new(local_read(0))),
+                )),
+                Span::dummy(),
+            ),
+            var_decl(2, index_read(8, 1, local_read(0))),
+        ];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_index_local_with_no_address_taken_is_elided() {
+        // The twin of the address-taken case: the same local, never aliased,
+        // holds its literal and the read is elided.
+        let body = vec![
+            var_decl(0, int_lit(0)),
+            var_decl(2, index_read(8, 1, local_read(0))),
+        ];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_run_for_of_exclusive_bound_one_past_the_length_is_checked() {
+        // `for (i of 0..9) arr[i]` into `i32[8]` reaches index 8, which the
+        // exclusive bound admits and the array does not.
+        let body = vec![var_decl(2, index_read(8, 1, local_read(0)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(
+                vec![for_of_below(int_lit(9), body)],
+                Span::dummy()
+            ))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_for_of_index_plus_one_past_the_length_is_checked() {
+        // `for (i of 0..8) arr[i + 1]`: `i + 1` reaches 8, one past the end.
+        let index = arith(ArithOp::Add, local_read(0), int_lit(1));
+        let body = vec![var_decl(2, index_read(8, 1, index))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(
+                vec![for_of_below(int_lit(8), body)],
+                Span::dummy()
+            ))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_for_of_index_plus_one_inside_the_length_is_elided() {
+        // The twin: `for (i of 0..7) arr[i + 1]` stays within `[1, 7]`.
+        let index = arith(ArithOp::Add, local_read(0), int_lit(1));
+        let body = vec![var_decl(2, index_read(8, 1, index))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(
+                vec![for_of_below(int_lit(7), body)],
+                Span::dummy()
+            ))),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_run_for_of_index_minus_one_at_zero_is_checked() {
+        // `for (i of 0..8) arr[i - 1]`: at `i = 0` the index is `-1`, so the
+        // lower bound must hold the guard even though the upper bound is fine.
+        let index = arith(ArithOp::Sub, local_read(0), int_lit(1));
+        let body = vec![var_decl(2, index_read(8, 1, index))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(
+                vec![for_of_below(int_lit(8), body)],
+                Span::dummy()
+            ))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_for_of_bound_at_i32_max_stays_checked() {
+        // A bound at the top of the width is a huge window, not a literal the
+        // array could be indexed by.
+        let body = vec![var_decl(2, index_read(8, 1, local_read(0)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(
+                vec![for_of_below(int_lit(2147483647), body)],
+                Span::dummy()
+            ))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_for_of_unknown_bound_parameter_stays_checked() {
+        // `for (i of 0..n) arr[i]` with `n` a parameter: no value for the bound,
+        // so the induction variable has no upper bound to offer the access.
+        let bound = node(HirType::I64, HirExprKind::Param(ParamId::new(0)));
+        let body = vec![var_decl(2, index_read(8, 1, local_read(0)))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(
+                vec![for_of_below(bound, body)],
+                Span::dummy()
+            ))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_while_increment_before_the_read_past_the_guard_is_checked() {
+        // `while (i < 8) { i = i + 1; arr[i]; }` — the read follows the increment,
+        // so the last iteration reads index 8, which the guard never saw.
+        let body = vec![
+            var_decl(0, int_lit(0)),
+            while_loop(
+                less_than(0, 8),
+                vec![bump(0, 1), var_decl(2, index_read(8, 1, local_read(0)))],
+            ),
+        ];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_while_read_before_the_increment_under_the_guard_is_elided() {
+        // The twin: `while (i < 8) { arr[i]; i = i + 1; }` reads each index while
+        // the guard still holds.
+        let body = vec![
+            var_decl(0, int_lit(0)),
+            while_loop(
+                less_than(0, 8),
+                vec![var_decl(2, index_read(8, 1, local_read(0))), bump(0, 1)],
+            ),
+        ];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_run_while_decrement_before_the_read_below_zero_is_checked() {
+        // `while (i >= 0) { i = i - 1; arr[i]; }` — the read sees `i = -1` on the
+        // last pass, after the guard that bounded it from below has run.
+        let body = vec![
+            var_decl(0, int_lit(7)),
+            while_loop(
+                at_least(0, 0),
+                vec![bump(0, -1), var_decl(2, index_read(8, 1, local_read(0)))],
+            ),
+        ];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_run_while_read_before_the_decrement_under_the_guard_is_elided() {
+        // The twin: `while (i >= 0) { arr[i]; i = i - 1; }` from `i = 7` reads
+        // only indices in `[0, 7]`.
+        let body = vec![
+            var_decl(0, int_lit(7)),
+            while_loop(
+                at_least(0, 0),
+                vec![var_decl(2, index_read(8, 1, local_read(0))), bump(0, -1)],
+            ),
+        ];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_run_remainder_of_a_parameter_index_stays_checked() {
+        // `arr[p % 8]` for an unknown `p`: a signed remainder takes negative values
+        // for a negative dividend, so it is not a valid index on its own.
+        let dividend = node(HirType::I64, HirExprKind::Param(ParamId::new(0)));
+        let index = arith(ArithOp::Mod, dividend, int_lit(8));
+        let body = vec![var_decl(2, index_read(8, 1, index))];
+        assert_eq!(
+            run_and_collect(func(HirBlock::new(body, Span::dummy()))),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
 }

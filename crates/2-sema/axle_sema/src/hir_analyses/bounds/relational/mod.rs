@@ -68,10 +68,11 @@ pub(crate) use interproc::accessor_stamp::stamp as stamp_accessor_shapes;
 pub(crate) use run::run;
 
 /// The per-local non-negativity witness — a loop counter's `i = i + 1`
-/// self-induction, which no interval domain can state. Re-exported because the
-/// accessor-coalesce folder beside this one discharges a read's lower bound on
-/// the same witness `fault_lower` does, and a consumer reading a weaker set
-/// would keep a guard its sibling drops.
+/// self-induction, which no interval domain can state.
+///
+/// Re-exported because the accessor-coalesce folder beside this one discharges
+/// a read's lower bound on the same witness `fault_lower` does, and a consumer
+/// reading a weaker set would keep a guard its sibling drops.
 pub(crate) use dataflow::nonneg::nonneg_locals;
 
 /// The conditional-fault elision reached from the accessor-coalesce folder
@@ -86,11 +87,18 @@ pub(crate) use fault::fault_summary;
 #[cfg(test)]
 pub(crate) use interproc::sealed_callees;
 
+/// The vocabulary a suite states an invariant edge and reads its verdict in.
+#[cfg(test)]
+pub(crate) use domain::terms::Term;
+#[cfg(test)]
+pub(crate) use invariant::invariant_solve::ExitVerdict;
+
 /// The fixtures the relational suites drive directly; `test_support` is
 /// private to this module otherwise.
 #[cfg(test)]
 pub(crate) use test_support::{
-    call_in_proves_receiver_non_empty, claims_a_field_nonpositive, entry_fact_proves_size_bound,
-    proves_size_strict_under_precondition, verified_field_le_field, verified_invariant_edges,
+    call_in_proves_receiver_non_empty, claims_a_field_nonpositive, constructor_field_relations,
+    constructor_verdicts, entry_fact_proves_size_bound, proves_size_strict_under_precondition,
+    verified_class_edges, verified_field_le_field, verified_invariant_edges,
     whole_program_verified,
 };

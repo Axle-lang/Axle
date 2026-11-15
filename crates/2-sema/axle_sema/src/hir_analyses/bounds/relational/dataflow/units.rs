@@ -45,62 +45,81 @@ impl Tier {
         }
     }
 }
-/// Prepare one analysis unit per eligible function: its CFG (built from a clone
-/// of the body), its non-negativity witnesses, and the class invariants
-/// instantiated onto `self` and onto every parameter of a verified class.
-pub(crate) fn build_units<'a>(
-    program: &HirProgram,
-    size_ctx: &'a size_ctx::SizeCtx<'a>,
-    invariants: &'a HashMap<axle_hir::TypeId, Vec<invariant::InvEdge>>,
-    helper_preconditions: &invariant::HelperPreconditions,
-    write_facts: WriteFacts<'a>,
-    tier: Tier,
-) -> Vec<whole_program::Unit<'a>> {
-    let mut units = Vec::new();
-    for f in program.iter_source_functions() {
-        // A template body is never emitted — only its monomorphised instances
-        // are — so stamping an elision on it reaches no machine code and the
-        // whole solve is waste.
-        if tier != Tier::of(f) {
-            continue;
-        }
+/// What every unit of one tier is built from: the program-wide tables a CFG
+/// build and an entry seed read.
+#[derive(Clone, Copy)]
+pub(crate) struct UnitSources<'a> {
+    pub(crate) size_ctx: &'a size_ctx::SizeCtx<'a>,
+    /// The verified class invariants, by class.
+    pub(crate) invariants: &'a HashMap<axle_hir::TypeId, Vec<invariant::InvEdge>>,
+    pub(crate) helper_preconditions: &'a invariant::HelperPreconditions,
+    /// The stamped no-write proofs: a call to a callee proven to write and free
+    /// nothing cannot rebind a field, so it does not kill the field relations.
+    pub(crate) write_facts: WriteFacts<'a>,
+}
+
+impl<'a> UnitSources<'a> {
+    /// One analysis unit per function of `tier` whose body is worth solving.
+    ///
+    /// A template body is never emitted, only its monomorphised instances are,
+    /// so an elision stamped on it would reach no machine code:
+    /// `iter_source_functions` leaves it out.
+    pub(crate) fn units(self, program: &HirProgram, tier: Tier) -> Vec<whole_program::Unit<'a>> {
+        program
+            .iter_source_functions()
+            .filter(|f| Tier::of(f) == tier)
+            .filter_map(|f| self.unit_of(f))
+            .collect()
+    }
+
+    /// The unit of `f`: its CFG, built from a clone of the body, its
+    /// non-negativity witnesses, and the invariants it may assume at entry.
+    /// `None` when the CFG builder refuses the body, or when the body holds
+    /// neither a raw `arr[i]` access to elide nor a `recv.get(i)` /
+    /// `recv.set(i, v)` call site to harvest for the fault bridge.
+    ///
+    /// The invariants are threaded into the CFG build only for a body that
+    /// indexes through a place into one of its fields: a `let v = new C()` then
+    /// seeds `C`'s invariant onto `v`'s place-rooted terms, and a later mutation
+    /// drops it through the ordinary write and call-barrier kills, so a broken
+    /// invariant is never trusted (`relational_placefield_local_reassign_traps`).
+    ///
+    /// The lower-bound witness is the literal-seed set `index_signedness`
+    /// stamped plus the richer fixpoint: the stamped proof demotes any written
+    /// local, so alone it misses `let i = 0; i = i + 1` and `h % cap`. Only a
+    /// body kept as a unit pays for it.
+    fn unit_of(self, f: &axle_hir::HirFunction) -> Option<whole_program::Unit<'a>> {
         let reaches_place_fields = indexes_a_place_field(&f.body, f.receiver_param());
-        let mut scan = Cfg::new_build(Some(size_ctx), f.receiver_param());
-        // The stamped no-write proofs — a call to a callee proven to write and free
-        // nothing cannot rebind a field, so it does not kill the field relations.
-        scan.set_write_facts(write_facts);
-        // Thread the verified invariants so a `let v = new C()` seeds `C`'s invariant
-        // onto `v`'s place-rooted terms; a later mutation drops it through the ordinary
-        // write / call-barrier kills, so a broken invariant is never trusted
-        // (locked by `relational_placefield_local_reassign_traps`).
+        let mut scan = Cfg::new_build(Some(self.size_ctx), f.receiver_param());
+        scan.set_write_facts(self.write_facts);
         if reaches_place_fields {
-            scan.set_invariants(invariants);
+            scan.set_invariants(self.invariants);
         }
         let mut body = f.body.clone();
         scan.walk(&mut body);
-        // Proceed when there is a raw `arr[i]` access to elide OR a `recv.get(i)`
-        // / `recv.set(i, v)` call site to harvest for the fault bridge.
-        if scan.bailed() || (scan.accesses().is_empty() && scan.call_sites().is_empty()) {
-            continue;
+        let has_nothing_to_prove = scan.accesses().is_empty() && scan.call_sites().is_empty();
+        if scan.bailed() || has_nothing_to_prove {
+            return None;
         }
-        // The lower-bound witness: the literal-seed non-negatives stamped by
-        // `index_signedness` (read, not recomputed — the stamped proof demotes any
-        // written local, so it misses `let i=0; i=i+1` or `h % cap`) plus the richer
-        // set; only a body kept as a unit needs it.
         let mut nonneg = f.nonneg_locals.clone();
         nonneg.extend(nonneg::nonneg_locals(&f.body));
-        units.push(whole_program::Unit {
+        Some(whole_program::Unit {
             fid: f.id,
             name: f.name.clone(),
-            inv: entry_facts_of(f, invariants, helper_preconditions, reaches_place_fields),
+            inv: entry_facts_of(
+                f,
+                self.invariants,
+                self.helper_preconditions,
+                reaches_place_fields,
+            ),
             param_count: f.params.len(),
             sealed: whole_program::SealState::default(),
             scan,
             nonneg,
-        });
+        })
     }
-    units
 }
+
 /// Everything `f` may assume at entry: the class invariants in force inside it,
 /// plus — when `f` is a grow helper — the precondition its call sites all
 /// establish. Both are already verified; this is where they meet the solve that
@@ -156,6 +175,7 @@ fn instantiated_invariants(
         let Some(edges) = ty_facts::class_of(&p.ty).and_then(|c| invariants.get(&c)) else {
             continue;
         };
+
         // Keyed by `ParamId.0`, the same identity every other producer and
         // consumer of a param-rooted `Place` speaks — the receiver comparison just
         // above already speaks in ids, so a positional key here would spell one

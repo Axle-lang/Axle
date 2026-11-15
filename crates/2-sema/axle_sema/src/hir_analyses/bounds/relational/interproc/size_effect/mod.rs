@@ -18,8 +18,9 @@
 //! own body, no trusted table.
 //!
 //! The live dataflow consumes these summaries through the `ContainerSize`
-//! transfer (`crate::hir_analyses::relational::graph::cfg`'s call-effect scan → the solver's size-effect
-//! re-assertion) and the interprocedural entry-fact query.
+//! transfer (`crate::hir_analyses::relational::graph::cfg`'s call-effect scan →
+//! the solver's size-effect re-assertion) and the interprocedural entry-fact
+//! query.
 
 use std::collections::{HashMap, HashSet};
 
@@ -131,12 +132,14 @@ pub(crate) fn size_effects_with(program: &HirProgram, lengths: &LengthTable) -> 
 /// Every recognised length accessor and the views derived from it, built once
 /// per pass and queried.
 ///
-/// The recognition is one program scan ([`recognise_length_accessors`]); the four
+/// The recognition is one program scan ([`recognise_length_accessors`]); the
 /// answers a consumer needs — the accessors, the accessor ids, the class → size
-/// slot map, the class → size width map — are all *derived* from that one scan
-/// rather than each re-running it. A consumer that re-recognised per question
-/// would scan the program once per question, and — worse — could read a state in
-/// which two of the answers disagree.
+/// slot map, the class → size width map, the memory-backed classes — are all
+/// *derived* from that one scan rather than each re-running it.
+///
+/// A consumer that re-recognised per question would scan the program once per
+/// question, and — worse — could read a state in which two of the answers
+/// disagree.
 pub(crate) struct LengthTable {
     accessors: HashMap<FunctionId, LengthAccessor>,
     fids: HashSet<FunctionId>,
@@ -147,7 +150,7 @@ pub(crate) struct LengthTable {
 }
 
 impl LengthTable {
-    /// Recognise every length accessor once, then derive the four views.
+    /// Recognise every length accessor once, then derive the other views.
     pub(crate) fn build(program: &HirProgram) -> Self {
         let accessors = recognise_length_accessors(program);
         let size_fields = size_fields_of(&accessors);
@@ -182,7 +185,7 @@ impl LengthTable {
         }
     }
 
-    /// Every recognised length accessor, keyed by `FunctionId`.
+    /// Every recognised length accessor, keyed by [`FunctionId`].
     pub(crate) fn accessors(&self) -> &HashMap<FunctionId, LengthAccessor> {
         &self.accessors
     }
@@ -228,9 +231,11 @@ const COLLECTION_SIZE_MEMBER: &str = "size";
 /// its elements in an array field.
 ///
 /// The recognition of a length accessor is structural (`return self.<field>`),
-/// so a stdlib class with any integer getter would pass it. The count is bounded
-/// by memory only for a class that keeps elements in memory, which is what the
-/// array field says; a seed or a clock reading has none.
+/// so a stdlib class with any integer getter would pass it.
+///
+/// The count is bounded by memory only for a class that keeps elements in
+/// memory, which is what the array field says; a seed or a clock reading has
+/// none.
 fn is_stdlib_container(program: &HirProgram, class: TypeId) -> bool {
     (program.is_stdlib_build || program.is_stdlib_synthesized_class(class))
         && program
@@ -251,8 +256,10 @@ pub(crate) struct LengthAccessor {
 /// Recognise a container's size getter, keyed by `FunctionId` — the single,
 /// one-scan recognition every [`LengthTable`] view is derived from. Built from
 /// [`length_return`], the one predicate the accessor stamp is built from, so a
-/// consumer reads the same fact the stamp records rather than a second reading of
-/// the body. A `recv.<accessor>()` reads `recv`'s logical size (the
+/// consumer reads the same fact the stamp records rather than a second reading
+/// of the body.
+///
+/// A `recv.<accessor>()` reads `recv`'s logical size (the
 /// `Term::ContainerSize` the interprocedural chain rides).
 fn recognise_length_accessors(program: &HirProgram) -> HashMap<FunctionId, LengthAccessor> {
     let mut out = HashMap::new();
@@ -343,7 +350,7 @@ class MiniVec {
     fn clear(mut self) : void { self.len = 0; }
     fn pop(mut self) : void { self.len = self.len - 1; }
 }
-fn push2(v : MiniVec) : void { v.add(1); v.add(2); }
+fn push2(mut v : MiniVec) : void { v.add(1); v.add(2); }
 fn readOnly(v : MiniVec) : i64 { return v.size(); }
 "#;
 

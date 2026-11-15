@@ -10,9 +10,10 @@
 //!
 //! # Where the arithmetic comes from
 //!
-//! From [`int_transfers`], the one Axle-operator → kernel-interval-transfer table,
-//! read through [`crate::hir_analyses::nonneg_facts`]. A proven local is deposited
-//! as `[0, type_max]` ([`nonneg_window`]) — the floor it proved, ceilinged by the
+//! From [`transfers`], the one Axle-operator →
+//! kernel-interval-transfer table, read through
+//! [`crate::hir_analyses::nonneg_facts`]. A proven local is deposited as `[0,
+//! type_max]` ([`nonneg_window`]) — the floor it proved, ceilinged by the
 //! machine's window — and every operator's result comes back from the kernel's
 //! transfers.
 //!
@@ -65,11 +66,13 @@ use crate::hir_analyses::nonneg_facts::{
 ///
 /// The ceiling is not a second proof — an `i64` local cannot hold more than
 /// `i64::MAX` whatever the program does — but it is load-bearing all the same:
-/// the wrap frontier in [`int_transfers`] refuses any `+`/`-`/`*`/`<<` whose
-/// result leaves the window, and an operand claimed as `[0, +∞)` would leave
-/// every window, collapsing even the operators that cannot wrap. A type with no
-/// integer window is a value this pass has no business reasoning about; the
-/// floor alone is kept and the wrapping operators over it answer ⊤.
+/// the wrap frontier in [`transfers`] refuses any
+/// `+`/`-`/`*`/`<<` whose result leaves the window, and an operand claimed as
+/// `[0, +∞)` would leave every window, collapsing even the operators that
+/// cannot wrap.
+///
+/// A type with no integer window is a value this pass has no business reasoning
+/// about; the floor alone is kept and the wrapping operators over it answer ⊤.
 fn nonneg_window(ty: &axle_hir::HirType) -> Interval {
     match int_type_range(ty) {
         Some(Interval::Range { hi, .. }) => Interval::range(0, hi),
@@ -87,6 +90,7 @@ pub(crate) fn nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
     for stmt in &body.stmts {
         defs.visit_stmt(stmt);
     }
+
     // The block's tail expression is a definition site too: a demoting write
     // parked in `body.result` (`{ …; i = i - 100; arr[i] }`) must reach the
     // exclusion / def scan, or a wrongly-proven `i ≥ 0` elides the lower-bound
@@ -102,6 +106,7 @@ pub(crate) fn nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
     let candidates: Vec<u32> = defs.defs.keys().map(|l| l.0).collect();
     grow_fixpoint(&candidates, |l, set| {
         let local = LocalId::new(l);
+
         // Every arm that is not "a definition list, none excluded, all proven" answers
         // `false` — *not proven*, never *negative*: a `true` here elides a lower bound
         // and writes out of bounds, while a `false` only keeps an unneeded check. The
@@ -199,8 +204,8 @@ fn is_nonneg(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> bool {
 }
 
 /// The interval of `e` under the proven set and the self-hypothesis. Every
-/// operator arm hands its operands to [`int_transfers`]; nothing here computes
-/// an endpoint.
+/// operator arm hands its operands to [`transfers`]; nothing
+/// here computes an endpoint.
 fn interval_of(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
     match &e.kind {
         HirExprKind::IntLiteral(k) => Interval::constant(*k),
@@ -238,7 +243,10 @@ fn interval_of(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
 mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{BitOp, HirArithBinary, HirLenSource, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::{
+        BitOp, HirArithBinary, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLenSource,
+        HirNodeId, HirType, HirVariableDecl, ParamId, ScalarSignedness,
+    };
 
     use super::*;
 
@@ -634,5 +642,210 @@ mod tests {
         let out = nonneg_locals(&body);
         assert!(out.contains(&LocalId::new(0)));
         assert!(out.contains(&LocalId::new(1)));
+    }
+
+    fn param(id: u32) -> HirExpr {
+        node(HirExprKind::Param(ParamId::new(id)))
+    }
+
+    fn let_decl(id: u32, init: Option<HirExpr>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(id),
+                name: format!("v{id}"),
+                ty: HirType::I64,
+                init,
+                mutability: Mutability::Immutable,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn effect_stmt(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    fn assign_local(id: u32, value: HirExpr) -> HirExpr {
+        node(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(id)),
+            value: Box::new(value),
+        }))
+    }
+
+    fn body_of(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn is_proven_nonneg(body: &HirBlock, id: u32) -> bool {
+        nonneg_locals(body).contains(&LocalId::new(id))
+    }
+
+    #[test]
+    fn test_is_nonneg_division_by_an_unknown_sign_divisor_is_not_proven() {
+        let mut set: HashSet<u32> = HashSet::new();
+        set.insert(1);
+        let slf = LocalId::new(9);
+        assert!(
+            !is_nonneg(&arith(ArithOp::Div, local(1), local(7)), &set, slf),
+            "a divisor of unknown sign can flip the quotient negative"
+        );
+        assert!(
+            is_nonneg(&arith(ArithOp::Div, local(1), lit(2)), &set, slf),
+            "a non-negative dividend over a positive literal stays non-negative"
+        );
+    }
+
+    #[test]
+    fn test_is_nonneg_or_with_an_unknown_operand_is_not_proven() {
+        let mut set: HashSet<u32> = HashSet::new();
+        set.insert(1);
+        assert!(
+            !is_nonneg(&bitop(BitOp::Or, local(1), local(7)), &set, LocalId::new(9)),
+            "an unknown operand can set the sign bit through `|`"
+        );
+    }
+
+    #[test]
+    fn test_is_nonneg_shift_right_of_a_negative_value_is_not_proven() {
+        let set: HashSet<u32> = HashSet::new();
+        assert!(
+            !is_nonneg(&bitop(BitOp::Shr, lit(-8), local(1)), &set, LocalId::new(9)),
+            "an arithmetic shift keeps the sign of a negative operand"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_a_local_assigned_a_negative_literal() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(assign_local(0, lit(-1))),
+        ]);
+        assert!(
+            !is_proven_nonneg(&body, 0),
+            "a later write of a negative value breaks the floor"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_admits_a_local_reassigned_a_nonneg_literal() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(assign_local(0, lit(5))),
+        ]);
+        assert!(is_proven_nonneg(&body, 0));
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_a_local_decremented() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(node(HirExprKind::IncDec(HirIncDecExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                op: IncDecOp::PostDec,
+            }))),
+        ]);
+        assert!(
+            !is_proven_nonneg(&body, 0),
+            "a decrement can cross zero from the floor"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_admits_a_local_incremented() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(node(HirExprKind::IncDec(HirIncDecExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                op: IncDecOp::PostInc,
+            }))),
+        ]);
+        assert!(is_proven_nonneg(&body, 0));
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_a_local_compound_added_a_negative_literal() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(node(HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(lit(-5)),
+            }))),
+        ]);
+        assert!(
+            !is_proven_nonneg(&body, 0),
+            "`+=` of a negative amount is not a preserving step"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_admits_a_local_compound_added_a_nonneg_literal() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(node(HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(lit(3)),
+            }))),
+        ]);
+        assert!(is_proven_nonneg(&body, 0));
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_a_local_whose_address_is_taken() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(node(HirExprKind::AddrOf(Box::new(local(0))))),
+        ]);
+        assert!(
+            !is_proven_nonneg(&body, 0),
+            "a write through an alias is invisible to the definition scan"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_an_uninitialised_local_later_assigned() {
+        let body = body_of(vec![
+            let_decl(0, None),
+            effect_stmt(assign_local(0, lit(0))),
+        ]);
+        assert!(
+            !is_proven_nonneg(&body, 0),
+            "an uninitialised local has an unknown first value"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_admits_a_self_incrementing_counter() {
+        let body = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(assign_local(0, arith(ArithOp::Add, local(0), lit(1)))),
+        ]);
+        assert!(
+            is_proven_nonneg(&body, 0),
+            "a counter stepped by a non-negative literal is kept by the induction rule"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_a_local_initialised_from_a_parameter() {
+        let body = body_of(vec![let_decl(0, Some(param(0)))]);
+        assert!(
+            !is_proven_nonneg(&body, 0),
+            "a parameter has an unknown sign"
+        );
+    }
+
+    #[test]
+    fn test_nonneg_locals_admits_a_local_initialised_from_an_array_length() {
+        let length = node(HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+            receiver: Box::new(local(3)),
+            len_source: HirLenSource::Header,
+        }));
+        let body = body_of(vec![let_decl(0, Some(length))]);
+        assert!(
+            is_proven_nonneg(&body, 0),
+            "a length is a count of elements"
+        );
     }
 }

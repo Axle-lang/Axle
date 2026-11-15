@@ -15,8 +15,8 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    refresh_subtree_ids, ArithOp, BoundsCheckPolicy, FunctionId, HirAccessor, HirArithBinary,
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
+    refresh_subtree_ids, BoundsCheckPolicy, FunctionId, HirAccessor, HirBlock, HirExpr,
+    HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
@@ -44,9 +44,11 @@ pub(super) struct BoundedWrite {
 
 /// Index the program's stamped bounded-write accessors by function, adding the
 /// type facts the retarget gates on — the index parameter's width and whether
-/// the stored element is an ownership-free scalar. Both are read off the
-/// function's own parameters rather than carried on the stamp: a fact the node
-/// already holds, copied elsewhere, is a fact that can drift.
+/// the stored element is an ownership-free scalar.
+///
+/// Both are read off the function's own parameters rather than carried on the
+/// stamp: a fact the node already holds, copied elsewhere, is a fact that can
+/// drift.
 pub(super) fn bounded_writes(program: &HirProgram) -> HashMap<FunctionId, BoundedWrite> {
     let mut out = HashMap::new();
     for f in program.iter_user_functions() {
@@ -111,10 +113,12 @@ pub(super) fn bounded_writes(program: &HirProgram) -> HashMap<FunctionId, Bounde
 /// ```
 ///
 /// Every part of that is still *one store*: `setUnchecked` already lowers to an
-/// `Assign` through an `Elided`-guard index, the bindings are pure reads, and the
-/// returned value is discarded at a statement-context call. Demanding a literally
-/// single statement would match only a hand-written `fn set(…) : void` doing
-/// `self.data[i] = v`, and no stdlib container is written that way.
+/// `Assign` through an `Elided`-guard index, the bindings are pure reads, and
+/// the returned value is discarded at a statement-context call.
+///
+/// Demanding a literally single statement would match only a hand-written `fn
+/// set(…) : void` doing `self.data[i] = v`, and no stdlib container is written
+/// that way.
 ///
 /// # What is accepted, and why each part is safe
 ///
@@ -239,15 +243,19 @@ impl TailScan {
 /// The convergence loop and its budget are the kernel's
 /// ([`iterate_to_fixpoint`]); the state is the running count of substitution
 /// rounds, so a round that changes nothing leaves it equal and *is* the
-/// fixpoint. The cap is one round per binding plus one, which no chain of
+/// fixpoint.
+///
+/// The cap is one round per binding plus one, which no chain of
 /// distinct bindings can outrun — a self-referential definition, impossible
 /// here, would be what exhausts it.
 ///
 /// **A cap exhausted without convergence is not a failure to react to.** The
-/// expression keeps whatever `Local`s remain unsubstituted, and the caller reads
-/// a residual `Local` as a term it cannot resolve — the same reading it gives a
-/// binding that was never recorded. Nothing downstream treats a partially
-/// inlined tree as a proof, so the outcome flag is deliberately not consulted.
+/// expression keeps whatever `Local`s remain unsubstituted, and the caller
+/// reads a residual `Local` as a term it cannot resolve — the same reading it
+/// gives a binding that was never recorded.
+///
+/// Nothing downstream treats a partially inlined tree as a proof, so the
+/// outcome flag is deliberately not consulted.
 fn inline_locals(e: &mut HirExpr, lets: &HashMap<LocalId, HirExpr>) {
     // A `lets` table with more than `u32::MAX` bindings cannot arise from a
     // function body, and the saturation errs generously anyway: too large a cap
@@ -287,10 +295,10 @@ impl HirVisitMut for InlineLocals<'_> {
                 e.id = id;
                 e.ty = ty;
                 self.changed = true;
-                // Descend into what was just spliced in, so a chained binding
-                // resolves within this same pass where possible.
             }
         }
+        // Also descends into a definition just spliced in, so a chained binding
+        // resolves within this same pass where possible.
         walk_hir_expr_mut(self, e);
     }
 }
@@ -299,10 +307,11 @@ impl HirVisitMut for InlineLocals<'_> {
 /// writes, nor calls, nor can trap — dropping one must lose no observable effect.
 ///
 /// Deliberately a whitelist. Dropping a discarded `return` value, or inlining a
-/// binding into the store, is only safe when the expression has no effect of its
-/// own — so an unrecognised node must read as impure, never as pure. A trap is an
-/// effect: a division whose guard is still emitted, and an index read whose
-/// bounds check is still emitted, both read as impure.
+/// binding into the store, is only safe when the expression has no effect of
+/// its own — so an unrecognised node must read as impure, never as pure.
+///
+/// A trap is an effect: a division whose guard is still emitted, and an index
+/// read whose bounds check is still emitted, both read as impure.
 fn is_pure(e: &HirExpr) -> bool {
     match &e.kind {
         HirExprKind::Local(_)
@@ -319,22 +328,11 @@ fn is_pure(e: &HirExpr) -> bool {
                 && is_pure(&i.receiver)
                 && is_pure(&i.idx)
         }
-        HirExprKind::ArithBinary(b) => {
-            !can_trap_on_divisor(b) && is_pure(&b.lhs) && is_pure(&b.rhs)
-        }
+        HirExprKind::ArithBinary(b) => !b.can_trap() && is_pure(&b.lhs) && is_pure(&b.rhs),
         HirExprKind::CmpBinary(b) => is_pure(&b.lhs) && is_pure(&b.rhs),
         HirExprKind::BitBinary(b) => is_pure(&b.lhs) && is_pure(&b.rhs),
         _ => false,
     }
-}
-
-/// `true` for a `/` or `%` whose zero-divisor or overflow guard is still emitted.
-fn can_trap_on_divisor(b: &HirArithBinary) -> bool {
-    if !matches!(b.op, ArithOp::Div | ArithOp::Mod) {
-        return false;
-    }
-    let guard = *b.div_facts().guard;
-    guard.needs_zero_guard() || guard.needs_overflow_guard()
 }
 
 impl Lower<'_> {
@@ -358,6 +356,7 @@ impl Lower<'_> {
         };
         let fid = self.program.table.callee(c)?;
         let write = self.program.writes.get(&fid)?;
+
         // An owned element store must keep the checked path — an unchecked store
         // would drop the overwritten element without reclaiming it.
         if !write.elem_scalar {
@@ -365,6 +364,7 @@ impl Lower<'_> {
         }
         let recv = c.args.first()?;
         let idx = c.args.get(write.bound.index_param)?;
+
         // The arguments are evaluated before the store, so an effect in one must
         // not outlive the guard the proof rests on. The receiver and index are
         // bare bindings the proof already reduces (`binding` / `idx_binding`), so
@@ -378,6 +378,7 @@ impl Lower<'_> {
         if !self.discharged(e.id, recv, idx, &write.bound, &arg_guards) {
             return None;
         }
+
         // Splice `self.<data>[index] = value` with `self ↦ recv`, `Param(p) ↦
         // args[p]`, and elide its index bounds-check.
         let mut store = write.store.clone();
@@ -396,9 +397,19 @@ impl Lower<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, DivFacts, DivGuard, HirIndexExpr, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, ParamId, PassId, Reason, ScalarSignedness, Stamped,
+        AccessBytes, ArithOp, DivFacts, DivGuard, HirArithBinary, HirIndexExpr, HirLenSource,
+        HirNodeId, HirType, IndexSignedness, ParamId, PassId, Reason, ScalarSignedness, Stamped,
     };
+
+    use axle_ast::Mutability;
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_lvalue, HirVisit};
+    use axle_hir::{
+        BitOp, CastKind, CmpOp, HirAssignExpr, HirBitBinary, HirCallExpr, HirCallTarget,
+        HirCastExpr, HirCmpBinary, HirFieldExpr, HirVariableDecl, TypeId,
+    };
+
+    use crate::tests::{analyze_code_without_transforms, user_fn};
+    use crate::Transform;
 
     use super::*;
 
@@ -493,5 +504,579 @@ mod tests {
         assert!(!is_pure(&index_read(BoundsCheckPolicy::Checked)));
         assert!(is_pure(&index_read(BoundsCheckPolicy::Elided)));
         assert!(is_pure(&index_read(BoundsCheckPolicy::Waived)));
+    }
+
+    const RECEIVER_PARAM: u32 = 0;
+    const INDEX_PARAM: u32 = 1;
+    const VALUE_PARAM: u32 = 2;
+    const SLOT: u32 = 5;
+    const STORED_LITERAL: i128 = 7;
+    const BINDING_NODE: u32 = 42;
+
+    fn stmt(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, Span::dummy())
+    }
+
+    fn effect(e: HirExpr) -> HirStmt {
+        stmt(HirStmtKind::Expression(e))
+    }
+
+    fn let_stmt(local_id: u32, init: HirExpr) -> HirStmt {
+        stmt(HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(local_id),
+            name: format!("v{local_id}"),
+            ty: HirType::I64,
+            init: Some(init),
+            mutability: Mutability::Immutable,
+        }))
+    }
+
+    fn widen(inner: HirExpr) -> HirExpr {
+        expr(HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(inner),
+            to: HirType::I64,
+            kind: CastKind::IntWidening,
+            narrowing_fit: Default::default(),
+            signedness: Default::default(),
+        }))
+    }
+
+    /// `self.<data>`, the element array a setter stores into.
+    fn self_data() -> HirExpr {
+        expr(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(expr(HirExprKind::SelfExpr)),
+            0,
+            TypeId::new(1),
+        )))
+    }
+
+    /// `receiver[idx] = value`, a checked element store.
+    fn store_into(receiver: HirExpr, idx: HirExpr, value: HirExpr) -> HirExpr {
+        expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Index {
+                receiver: Box::new(receiver),
+                idx: Box::new(idx),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::Checked,
+                len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
+            },
+            value: Box::new(value),
+        }))
+    }
+
+    fn store(idx: HirExpr, value: HirExpr) -> HirExpr {
+        store_into(self_data(), idx, value)
+    }
+
+    /// The first statement of a setter is its fault guard, which the recogniser
+    /// skips, so each fixture opens with a placeholder standing in for it.
+    fn guard_placeholder() -> HirStmt {
+        stmt(HirStmtKind::Continue)
+    }
+
+    fn setter_body(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HirBlock {
+        let mut block = HirBlock::new(stmts, Span::dummy());
+        block.result = result.map(Box::new);
+        block
+    }
+
+    fn recognised(block: &HirBlock) -> Option<(HirExpr, usize)> {
+        single_index_store(block, Some(ParamId::new(RECEIVER_PARAM)))
+    }
+
+    #[test]
+    fn test_single_index_store_accepts_a_store_after_the_guard_statement() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        let (_, value_param) = recognised(&block).expect("one store after the guard is one effect");
+        assert_eq!(
+            value_param, VALUE_PARAM as usize,
+            "the stored value is the second parameter"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_accepts_a_store_in_tail_position() {
+        let block = setter_body(
+            vec![guard_placeholder()],
+            Some(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+        );
+        assert!(
+            recognised(&block).is_some(),
+            "a store in the block result is the same single effect as a statement store"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_two_stores() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "splicing one of two stores would drop the other"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_trailing_trapping_value() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+            ],
+            Some(division(ArithOp::Div, DivGuard::Checked)),
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "a trailing division keeps its divide-by-zero trap, so the tail is not one effect"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_drops_a_trailing_pure_return() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+                stmt(HirStmtKind::Return(Some(param(VALUE_PARAM)))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_some(),
+            "a discarded pure return value is dead in statement context"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_trailing_impure_return() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+                stmt(HirStmtKind::Return(Some(division(
+                    ArithOp::Div,
+                    DivGuard::Checked,
+                )))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "a returned division that can trap is a second effect"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_store_behind_an_early_return() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                stmt(HirStmtKind::Return(None)),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "a store after a return never runs, so splicing it would invent a write"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_an_unrecognised_statement() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                stmt(HirStmtKind::Break),
+                effect(store(param(INDEX_PARAM), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "a statement kind the scan does not model is refused, not skipped"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_binding_with_a_trapping_initialiser() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                let_stmt(SLOT, division(ArithOp::Div, DivGuard::Checked)),
+                effect(store(local(SLOT), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "a binding whose initialiser can trap cannot be dropped by the splice"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_substitutes_a_pure_binding_into_the_index() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                let_stmt(SLOT, param(INDEX_PARAM)),
+                effect(store(local(SLOT), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        let (store, value_param) = recognised(&block).expect("a pure binding is substituted away");
+        assert_eq!(value_param, VALUE_PARAM as usize);
+        let index_is_the_parameter = matches!(
+            &store.kind,
+            HirExprKind::Assign(a) if matches!(
+                &a.target,
+                HirLValue::Index { idx, .. }
+                    if matches!(&idx.kind, HirExprKind::Param(p) if p.0 == INDEX_PARAM)
+            )
+        );
+        assert!(
+            index_is_the_parameter,
+            "the local slot must be replaced by the index parameter it was bound to"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_store_into_another_objects_field() {
+        let other_field = expr(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(param(INDEX_PARAM)),
+            0,
+            TypeId::new(1),
+        )));
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store_into(
+                    other_field,
+                    param(INDEX_PARAM),
+                    param(VALUE_PARAM),
+                )),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "a store into a field of some other object is not the receiver's element"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_stored_value_that_is_not_a_parameter() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store(
+                    param(INDEX_PARAM),
+                    expr(HirExprKind::IntLiteral(STORED_LITERAL)),
+                )),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "only a bare parameter has an actual the splice can substitute"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_residual_local_in_the_index() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                effect(store(local(SLOT), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "an unbound local in the index would dangle at the call site"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_binding_of_a_checked_read() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                let_stmt(SLOT, index_read(BoundsCheckPolicy::Checked)),
+                effect(store(local(SLOT), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "a checked read bound to a local keeps a trap the splice would drop"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_accepts_a_binding_of_an_unchecked_read() {
+        let block = setter_body(
+            vec![
+                guard_placeholder(),
+                let_stmt(SLOT, index_read(BoundsCheckPolicy::Elided)),
+                effect(store(local(SLOT), param(VALUE_PARAM))),
+            ],
+            None,
+        );
+        assert!(
+            recognised(&block).is_some(),
+            "an unchecked read is a plain load, so binding it drops nothing"
+        );
+    }
+
+    #[test]
+    fn test_single_index_store_refuses_a_body_without_a_guard_statement() {
+        let block = setter_body(
+            vec![effect(store(param(INDEX_PARAM), param(VALUE_PARAM)))],
+            None,
+        );
+        assert!(
+            recognised(&block).is_none(),
+            "the first statement is the guard and is skipped, so a lone store is not recognised"
+        );
+    }
+
+    #[test]
+    fn test_is_pure_refuses_a_call_expression() {
+        let call = expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: vec![],
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }));
+        assert!(
+            !is_pure(&call),
+            "a call may write, so dropping it drops a write"
+        );
+    }
+
+    #[test]
+    fn test_is_pure_accepts_a_comparison_of_pure_operands() {
+        let cmp = expr(HirExprKind::CmpBinary(HirCmpBinary {
+            op: CmpOp::Less,
+            lhs: Box::new(local(1)),
+            rhs: Box::new(param(2)),
+            unified_ty: HirType::I64,
+            signedness: Default::default(),
+        }));
+        assert!(is_pure(&cmp));
+    }
+
+    #[test]
+    fn test_is_pure_refuses_a_comparison_with_a_trapping_operand() {
+        let cmp = expr(HirExprKind::CmpBinary(HirCmpBinary {
+            op: CmpOp::Less,
+            lhs: Box::new(division(ArithOp::Div, DivGuard::Checked)),
+            rhs: Box::new(param(2)),
+            unified_ty: HirType::I64,
+            signedness: Default::default(),
+        }));
+        assert!(
+            !is_pure(&cmp),
+            "an operand that traps makes the whole comparison impure"
+        );
+    }
+
+    #[test]
+    fn test_is_pure_accepts_a_bit_operation_of_pure_operands() {
+        let bits = expr(HirExprKind::BitBinary(HirBitBinary {
+            op: BitOp::And,
+            lhs: Box::new(local(1)),
+            rhs: Box::new(param(2)),
+            signedness: Default::default(),
+        }));
+        assert!(is_pure(&bits));
+    }
+
+    #[test]
+    fn test_is_pure_refuses_a_cast_of_a_checked_read() {
+        assert!(
+            !is_pure(&widen(index_read(BoundsCheckPolicy::Checked))),
+            "a cast does not hide the bounds trap of the read it converts"
+        );
+    }
+
+    #[test]
+    fn test_is_pure_refuses_a_field_of_a_checked_read() {
+        let field = expr(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(index_read(BoundsCheckPolicy::Checked)),
+            0,
+            TypeId::new(1),
+        )));
+        assert!(!is_pure(&field));
+    }
+
+    #[test]
+    fn test_is_pure_accepts_an_addition_whose_divisor_stamp_is_checked() {
+        // Only `/` and `%` can trap; an addition carrying a checked divisor
+        // stamp has no trap to keep.
+        assert!(is_pure(&division(ArithOp::Add, DivGuard::Checked)));
+    }
+
+    #[test]
+    fn test_is_pure_refuses_a_division_that_keeps_its_zero_guard() {
+        assert!(
+            !is_pure(&division(ArithOp::Div, DivGuard::MagicMultiplyInvariant)),
+            "loop invariance does not discharge the zero-divisor guard"
+        );
+    }
+
+    #[test]
+    fn test_is_pure_accepts_a_remainder_by_a_proven_positive_divisor() {
+        assert!(is_pure(&division(
+            ArithOp::Mod,
+            DivGuard::ProvenPositiveDivisor
+        )));
+    }
+
+    #[test]
+    fn test_inline_locals_keeps_the_replaced_nodes_id_and_type() {
+        let mut lets: HashMap<LocalId, HirExpr> = HashMap::new();
+        lets.insert(
+            LocalId::new(SLOT),
+            expr(HirExprKind::IntLiteral(STORED_LITERAL)),
+        );
+        let mut e = HirExpr::new(
+            HirNodeId::new(BINDING_NODE),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(SLOT)),
+        );
+        inline_locals(&mut e, &lets);
+        assert!(matches!(e.kind, HirExprKind::IntLiteral(STORED_LITERAL)));
+        assert!(
+            e.id == HirNodeId::new(BINDING_NODE),
+            "the spliced node keeps the id of the local it replaces"
+        );
+        assert!(
+            matches!(e.ty, HirType::I32),
+            "the spliced node keeps the type of the local it replaces"
+        );
+    }
+
+    /// The shared `Vec` class: `put` is a throw-guarded bounded write, and `size`
+    /// is the length accessor a caller's guard reads.
+    const VEC_CLASS: &str = r#"
+class Vec {
+    data : i64[64];
+    len : i32;
+    constructor() { self.len = 0; }
+    pub fn size(self) : i32 { return self.len; }
+    pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
+        if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
+        self.data[i] = v;
+    }
+}
+"#;
+
+    fn program_with_main(body: &str) -> String {
+        format!(
+            "{VEC_CLASS}\nfn main() : i32 ! IndexOutOfBoundsException {{\n{body}\n    return 0;\n}}\n"
+        )
+    }
+
+    /// The `Elided` index checks in `main` after the pipeline has run. Inlining
+    /// and dead-code removal are switched off, since either could move or delete
+    /// the call under test.
+    fn elided_checks_in_main(body: &str) -> usize {
+        let program = analyze_code_without_transforms(
+            &program_with_main(body),
+            &[Transform::InlineTrivial, Transform::Dce],
+        )
+        .expect("the fixture must analyse");
+        #[derive(Default)]
+        struct Elided(usize);
+        impl HirVisit for Elided {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if let HirExprKind::Index(index) = &expr.kind {
+                    if index.check == BoundsCheckPolicy::Elided {
+                        self.0 += 1;
+                    }
+                }
+                walk_hir_expr(self, expr);
+            }
+            fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+                if let HirLValue::Index { check, .. } = lvalue {
+                    if *check == BoundsCheckPolicy::Elided {
+                        self.0 += 1;
+                    }
+                }
+                walk_hir_lvalue(self, lvalue);
+            }
+        }
+        let mut counter = Elided::default();
+        walk_hir_block(&mut counter, &user_fn(&program, "main").body);
+        counter.0
+    }
+
+    /// The statement-context `put` under a dominating `i < v.size()` on the same
+    /// binding is retargeted to its raw store. This is the positive anchor for the
+    /// refusals below.
+    #[test]
+    fn test_put_under_a_length_guard_on_the_same_binding_is_retargeted() {
+        let body = "    let v : Vec = new Vec();\n    let i : i32 = 0;\n    if (i < v.size()) {\n        v.put(i, 7);\n    }";
+        assert_eq!(
+            elided_checks_in_main(body),
+            1,
+            "the guarded store must be the one elided check in main"
+        );
+    }
+
+    #[test]
+    fn test_put_with_no_guard_is_not_retargeted() {
+        let body = "    let v : Vec = new Vec();\n    v.put(0, 7);";
+        assert_eq!(
+            elided_checks_in_main(body),
+            0,
+            "nothing bounds the index, so the checked call stays"
+        );
+    }
+
+    #[test]
+    fn test_put_under_a_non_length_bound_is_not_retargeted() {
+        let body = "    let v : Vec = new Vec();\n    let i : i32 = 0;\n    if (i < 5) {\n        v.put(i, 7);\n    }";
+        assert_eq!(
+            elided_checks_in_main(body),
+            0,
+            "a comparison against a literal is not a length guard"
+        );
+    }
+
+    #[test]
+    fn test_put_under_an_inclusive_length_bound_is_not_retargeted() {
+        let body = "    let v : Vec = new Vec();\n    let i : i32 = 0;\n    if (i <= v.size()) {\n        v.put(i, 7);\n    }";
+        assert_eq!(
+            elided_checks_in_main(body),
+            0,
+            "`i <= len` admits i == len, one past the last element"
+        );
+    }
+
+    #[test]
+    fn test_put_with_a_negative_index_is_not_retargeted() {
+        let body = "    let v : Vec = new Vec();\n    let i : i32 = -1;\n    if (i < v.size()) {\n        v.put(i, 7);\n    }";
+        assert_eq!(
+            elided_checks_in_main(body),
+            0,
+            "a negative index is not proven non-negative, whatever the upper bound says"
+        );
     }
 }

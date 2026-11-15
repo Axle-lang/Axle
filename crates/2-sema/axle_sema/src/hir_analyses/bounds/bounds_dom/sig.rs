@@ -36,9 +36,8 @@
 //! the predicate and the signature carries it. The two sites read the same word
 //! because the base place is identical and no path between them may rewrite it
 //! (a binding, field or deref write, an `&`, or any call clears the set), and
-//! because a buffer's header length is written once at allocation — the same
-//! premise codegen already asserts to LLVM by marking that load
-//! `!invariant.load`.
+//! because a buffer's header length is written only by the allocation that
+//! produced it, which rebinds the place.
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{

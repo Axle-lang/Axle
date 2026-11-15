@@ -21,8 +21,8 @@ use axle_sema_kernel::dataflow::{
     back_edge_targets, forward_dataflow_widened, meet_all, WidenedSolve,
 };
 use axle_sema_kernel::relational::{
-    close_over, eliminate_key, forget_keys, lower_edges, meet_pinned, shifted_edges,
-    shifted_wrapping_edges, tighten, tighten_all, widen_pinned, Dbc, DiffKey, MaxBound,
+    eliminate_key, forget_keys, lower_edges, meet_pinned, shifted_edges, shifted_wrapping_edges,
+    tighten_all, widen_pinned, Dbc, DiffKey, KeyClosure, MaxBound,
 };
 
 use super::merge::MergePins;
@@ -124,14 +124,16 @@ pub(crate) fn meet_at(
 /// if-join), pinning the index↔bound subgraph before the join. An `idx − bound`
 /// relation held only *transitively* (via κ0, a counter chain, or the container
 /// bridge) is not a stored edge, so the sparse per-edge join drops it; querying
-/// each `idx − bound` pair transitively and storing it as an explicit edge first
-/// materialises it so it survives the merge — the loop-carried `idx < len` / `size
-/// ≤ recv.size()` invariant the sift loop and the `if set else add` join need.
-/// `bound` ranges over every length flavour (`Len` / `FieldLen` / `ContainerSize`
-/// …), so a plain-array counter and a container size are recovered alike. Confined
-/// to `outs.len() > 1` and to the narrow `idx × bound` product, so a
-/// single-predecessor node and a bound-free function pay nothing (it degrades to
-/// [`meet_states`]).
+/// each `idx − bound` pair transitively and storing it as an explicit edge
+/// first materialises it so it survives the merge — the loop-carried `idx <
+/// len` / `size ≤ recv.size()` invariant the sift loop and the `if set else
+/// add` join need. `bound` ranges over every length flavour (`Len` / `FieldLen`
+/// / `ContainerSize` …), so a plain-array counter and a container size are
+/// recovered alike.
+///
+/// Confined to `outs.len() > 1` and to the narrow `idx × bound` product, so a
+/// single-predecessor node and a bound-free function pay nothing (it degrades
+/// to [`meet_states`]).
 pub(crate) fn meet_states_closing(
     outs: &[&NodeFacts],
     idx_keys: &[u32],
@@ -166,9 +168,169 @@ pub(crate) struct SolveEdges<'a> {
     pub(crate) summary_at: &'a [Vec<(DiffKey, MaxBound)>],
 }
 
+/// The edges that hold at every node of one solve, whatever the node does: each
+/// is a truth of a term's type, re-asserted after every transfer because a kill
+/// of the term would otherwise drop it.
+///
+/// | Edge | Why it holds everywhere |
+/// |---|---|
+/// | `κ0 − ContainerSize ≤ 0` | a container's logical size is never negative |
+/// | `ContainerSize − κ0 ≤ cap` | its accessor reports the size at a fixed width |
+/// | `κ0 − Len ≤ 0` | an array's element count is never negative |
+///
+/// The size floor lets `size == 0` at a fresh `new C()` compose with a proven
+/// `recv.size() ≥ k`. The ceiling is what bounds an index by a *constant*,
+/// without which no product escapes overflow. The length floor lets a counter
+/// that starts at zero agree with an array's length on the loop entry path, so
+/// the relation survives the header merge.
+struct StandingFacts {
+    edges: Vec<(DiffKey, MaxBound)>,
+}
+
+impl StandingFacts {
+    fn of(scan: &Cfg) -> Self {
+        let size_keys = scan.keys.container_size_keys();
+        let size_caps = scan.cs_caps();
+        let size_floors = size_keys.iter().map(|&size| at_least_zero(size));
+        let size_ceilings = size_keys.iter().filter_map(|&size| {
+            let cap = *size_caps.get(&size)?;
+            Some((DiffKey { hi: size, lo: 0 }, MaxBound { limit: cap }))
+        });
+        let length_floors = scan.keys.array_length_keys().into_iter().map(at_least_zero);
+        StandingFacts {
+            edges: size_floors
+                .chain(size_ceilings)
+                .chain(length_floors)
+                .collect(),
+        }
+    }
+}
+
+/// `key ≥ 0`, as the edge `κ0 − key ≤ 0`.
+fn at_least_zero(key: u32) -> (DiffKey, MaxBound) {
+    (DiffKey { hi: 0, lo: key }, MaxBound { limit: 0 })
+}
+
+/// The per-node transfer of one solve: the analysis policy, sequencing the
+/// kernel's graph algebra.
+///
+/// # The order, and why
+///
+/// 1. **Read what the node re-asserts**, off the state as it arrives: the
+///    post-grow capacity, a shifted counter's bounds, and what a call keeps of a
+///    `ContainerSize`. The kills of step 2 would drop them.
+/// 2. **Project, then kill.** Each rebound key is eliminated *before* its kill:
+///    a bound held only through its old value (`parent ≤ i ≤ len`) becomes a
+///    direct edge (`parent ≤ len`), where a plain forget would sever the chain.
+/// 3. **Assume.** A barrier node gets the class invariant back (a `mut self`
+///    call is assumed to preserve it), then the node's own guard. A guard that
+///    contradicts the state describes no execution, so the node is unreached:
+///    carried as facts, its too-tight bounds would reach the next merge.
+/// 4. **Standing facts, then the field closure.** The floors come first so a
+///    `size ≤ κ0 ≤ cs` chain is pinned as the explicit `size − cs` edge that
+///    survives the next merge. The proven non-negative locals follow: they hold
+///    at every node, whatever a counter's own increment killed.
+/// 5. **Derived bounds**, each only where the state now proves its premise: a
+///    masked index, a quotient, a product, a selection.
+/// 6. **Re-assert** what step 1 read, and what a callee summary guarantees at
+///    its exits, instantiated onto the actuals.
+struct Transfer<'a> {
+    scan: &'a Cfg<'a>,
+    kills: &'a [Vec<u32>],
+    grow_keys: &'a [Vec<grow::GrowFact>],
+    all_keys: Vec<u32>,
+    edges: SolveEdges<'a>,
+    standing: StandingFacts,
+    /// Closes the field terms (plus κ0, for `cap >= 1`-style bounds), so a
+    /// field-to-field relation held only transitively survives the sparse
+    /// merge. Over no key for a function that names no field.
+    field_closure: KeyClosure<'a>,
+}
+
+impl Transfer<'_> {
+    fn apply(&self, node: usize, incoming: NodeFacts) -> NodeFacts {
+        let Lifted::Facts(mut d) = incoming else {
+            return Lifted::Unreached;
+        };
+        let payload = &self.scan.payloads()[node];
+        let reasserted = self.edges_the_node_reasserts(node, &d);
+
+        for &rebound in &payload.projects {
+            eliminate_key(&mut d, rebound);
+        }
+        forget_keys(&mut d, &self.kills[node]);
+
+        if payload.is_field_barrier {
+            tighten_all(&mut d, self.edges.reinject);
+        }
+        tighten_all(&mut d, &payload.assume);
+        if !payload.assume.is_empty() && d.is_unsatisfiable(limits::REL_MAX_HOPS) {
+            return Lifted::Unreached;
+        }
+
+        tighten_all(&mut d, &self.standing.edges);
+        self.field_closure.close(&mut d);
+        tighten_all(&mut d, self.edges.nonneg);
+
+        consume::close_masks(&mut d, &payload.masks);
+        consume::close_quotients(&mut d, &payload.quotients);
+        consume::close_products(&mut d, &payload.products);
+        consume::close_selections(&mut d, &payload.selections);
+
+        tighten_all(&mut d, &reasserted);
+        if let Some(summary) = self.edges.summary_at.get(node) {
+            tighten_all(&mut d, summary);
+        }
+        Lifted::Facts(d)
+    }
+
+    /// Step 1: the edges `node` re-asserts after its kills, read off `d`.
+    ///
+    /// An append shifts a size term by `+k`. A call that does not shrink the
+    /// container keeps only its lower edges: `x ≤ size` survives, since `size`
+    /// only grew.
+    fn edges_the_node_reasserts(&self, node: usize, d: &Dbc) -> Vec<(DiffKey, MaxBound)> {
+        let payload = &self.scan.payloads()[node];
+        let mut edges = match self.grow_keys[node].is_empty() {
+            true => Vec::new(),
+            false => grow::grow_edges(d, &self.grow_keys[node], &self.all_keys),
+        };
+        for shift in &payload.shifts {
+            edges.extend(shifted_wrapping_edges(
+                d,
+                shift.key,
+                shift.step,
+                shift.kind,
+                limits::REL_MAX_HOPS,
+            ));
+        }
+        for &(size, effect) in &payload.size_effects {
+            edges.extend(match effect {
+                CsEffect::Shift(by) => shifted_edges(d, size, by),
+                CsEffect::KeepLo => lower_edges(d, size),
+            });
+        }
+        edges
+    }
+}
+
 /// The forward must-dataflow to convergence, entry-seeded with `entry` (empty
 /// for elision; a class's candidate invariant for verification). Returns the
 /// per-node out-states, or `None` on non-convergence (nothing is trusted).
+///
+/// The kernel's [`forward_dataflow_widened`] owns the forward walk, the round
+/// iteration and the convergence flag; this supplies the transfer, the merge
+/// and the widening.
+///
+/// **Merge.** The `idx − bound` relations are pinned at every real merge, a
+/// loop header and an if-join alike: both hold `idx < len` only transitively
+/// (see [`meet_states_closing`]).
+///
+/// **Widening.** The first `REL_WIDEN_DELAY_BASE` rounds are the plain join
+/// fixpoint, so a precise loop settles untouched. Past them a still-loosening
+/// bound widens to ⊤ at the headers: loosening only, so the must-analysis stays
+/// sound. The delay is a constant, because convergence tracks loop nesting and
+/// not function length.
 pub(crate) fn run_dataflow(
     scan: &Cfg,
     entry: &Dbc,
@@ -176,146 +338,23 @@ pub(crate) fn run_dataflow(
     grow_keys: &[Vec<grow::GrowFact>],
     edges: SolveEdges,
 ) -> Option<Vec<NodeFacts>> {
-    let SolveEdges {
-        reinject,
-        nonneg,
-        assume_at,
-        summary_at,
-    } = edges;
     let preds = scan.preds();
-    let n = preds.len();
-    let payloads = scan.payloads();
-    let all_keys = scan.keys.all_keys();
-    // The field terms (plus κ0) whose subgraph closes after each transfer, so a
-    // field-to-field relation held only *transitively* (via a constructor argument a
-    // later rebind drops) survives the sparse merge. Empty for a no-self-field function.
     let mut field_keys = scan.keys.field_keys();
     if !field_keys.is_empty() {
-        field_keys.push(0); // κ0, for `cap >= 1`-style bounds
+        field_keys.push(0);
     }
-    // A container's logical size is non-negative: the floor `κ0 − ContainerSize(recv) ≤ 0`,
-    // re-injected at every node so a `size == 0` at a fresh `new C()` and a proven
-    // `recv.size() ≥ k` compose `size ≤ recv.size()` at the query.
-    let cs_keys = scan.keys.container_size_keys();
-    let caps = scan.cs_caps();
-    let cs_floor: Vec<(DiffKey, MaxBound)> = cs_keys
-        .iter()
-        .map(|&csk| (DiffKey { hi: 0, lo: csk }, MaxBound { limit: 0 }))
-        // The matching **ceiling**: a container reports its size through an accessor of
-        // a fixed width, so the size cannot exceed that width's greatest value. Injected
-        // with the floor — a type-level truth holding at every node — and it is what
-        // gives an index a bound by a *constant*, without which no product escapes overflow.
-        .chain(cs_keys.iter().filter_map(|&csk| {
-            Some((
-                DiffKey { hi: csk, lo: 0 },
-                MaxBound {
-                    limit: *caps.get(&csk)?,
-                },
-            ))
-        }))
-        .collect();
-    // An array's element count is never negative. Re-injected at every node like
-    // the size floor, it lets a counter that starts at zero and is bounded by an
-    // array's length after each checked access agree with that length on the loop
-    // entry path too, so the relation survives the header merge.
-    let len_floor: Vec<(DiffKey, MaxBound)> = scan
-        .keys
-        .array_length_keys()
-        .into_iter()
-        .map(|k| (DiffKey { hi: 0, lo: k }, MaxBound { limit: 0 }))
-        .collect();
-    // The length / size upper-bound terms an index is proven `< bound` against, and
-    // the counter-carried index bindings pinned opposite them at each merge (see
-    // [`meet_states_closing`]). Covers every length flavour, not just container sizes,
-    // so a plain-array sift counter recovers too. Empty for a bound-free function.
-    let pins = MergePins::of(scan);
-    // The per-node transfer — the analysis policy. The kernel
-    // [`forward_dataflow_widened`] owns the forward walk, the branch meet
-    // ([`meet_states`]), the round iteration, and the convergence flag; a
-    // must-analysis trusts the result only when it converged.
-    let transfer = |node: usize, incoming: NodeFacts| -> NodeFacts {
-        let Lifted::Facts(mut d) = incoming else {
-            return Lifted::Unreached;
-        };
-        // Grow / shift transfers read the PRE-kill state; their edges are
-        // re-asserted after the kill.
-        let grown = if grow_keys[node].is_empty() {
-            Vec::new()
-        } else {
-            grow::grow_edges(&d, &grow_keys[node], &all_keys)
-        };
-        let shifted: Vec<(DiffKey, MaxBound)> = payloads[node]
-            .shifts
-            .iter()
-            .flat_map(|s| shifted_wrapping_edges(&d, s.key, s.step, s.kind, limits::REL_MAX_HOPS))
-            .collect();
-        // The refined `ContainerSize` edges a call re-asserts after the wholesale
-        // forget: an append shifts the size term by `+k`; a non-shrinking call
-        // keeps only its lower edges (`x ≤ size` survives — `size` only grew).
-        let cs_reassert: Vec<(DiffKey, MaxBound)> = payloads[node]
-            .size_effects
-            .iter()
-            .flat_map(|&(cs_key, eff)| match eff {
-                CsEffect::Shift(k) => shifted_edges(&d, cs_key, k),
-                CsEffect::KeepLo => lower_edges(&d, cs_key),
-            })
-            .collect();
-        // Eliminate (project out) each rebound key *before* its kill, composing a
-        // bound held only transitively through its old value (`parent ≤ i ≤ len`)
-        // into a direct edge (`parent ≤ len`). Plain `forget` would sever the
-        // chain; elimination is exact for one variable and only adds true edges.
-        for &pk in &payloads[node].projects {
-            eliminate_key(&mut d, pk);
-        }
-        forget_keys(&mut d, &kills[node]);
-        if payloads[node].is_field_barrier {
-            tighten_all(&mut d, reinject);
-        }
-        tighten_all(&mut d, &payloads[node].assume);
-        // A guard contradicting the state describes no execution: carrying it as
-        // facts would let the contradiction's too-tight bounds reach the next merge.
-        if !payloads[node].assume.is_empty() && d.is_unsatisfiable(limits::REL_MAX_HOPS) {
-            return Lifted::Unreached;
-        }
-        // The container-size floor `cs ≥ 0`, injected before the close-over so a
-        // `size ≤ κ0 ≤ cs` chain is pinned as the explicit `size − cs` edge that
-        // survives the next merge.
-        tighten_all(&mut d, &cs_floor);
-        tighten_all(&mut d, &len_floor);
-        close_over(&mut d, &field_keys, limits::REL_MAX_HOPS);
-        // Proven-nonneg locals hold at every node (robust to a counter's own
-        // increment kill); inject them so a capacity guard composes to `cap ≥ 1`.
-        tighten_all(&mut d, nonneg);
-        // Bound a masked index `slot = X & self.field` — only where the state
-        // now proves the field non-negative.
-        consume::close_masks(&mut d, &payloads[node].masks);
-        // Bound a quotient `target = (base + off) / k` into `[0, base + off]` —
-        // only where the state now proves the dividend non-negative (a guard
-        // `i >= 1` for `parent = (i - 1) / 2`).
-        consume::close_quotients(&mut d, &payloads[node].quotients);
-        // Bound a product `target = base * k + c` from below (`target >= base + c
-        // >= 0`) — only where the state now proves the base non-negative *and*
-        // small enough that the product cannot wrap (the sift-child `l = 2*i+1`).
-        consume::close_products(&mut d, &payloads[node].products);
-        consume::close_selections(&mut d, &payloads[node].selections);
-        // Re-assert post-grow capacity (`t < cap'`), shifted counter bounds
-        // (`x + c` in place of `x`), and the refined `ContainerSize` edges.
-        for &(dk, mb) in grown.iter().chain(&shifted).chain(&cs_reassert) {
-            tighten(&mut d, dk, mb.limit);
-        }
-        // What the callee guarantees at its exits, instantiated onto the actuals
-        // — after the kills, like every other post-call re-assertion.
-        if let Some(edges) = summary_at.get(node) {
-            tighten_all(&mut d, edges);
-        }
-        Lifted::Facts(d)
+    let transfer = Transfer {
+        scan,
+        kills,
+        grow_keys,
+        all_keys: scan.keys.all_keys(),
+        edges,
+        standing: StandingFacts::of(scan),
+        field_closure: KeyClosure::over(&field_keys, limits::REL_MAX_HOPS),
     };
-    // Delayed widening: the first `REL_WIDEN_DELAY_BASE` rounds are the plain join
-    // fixpoint, so a precise loop settles untouched; past it a still-loosening bound
-    // widens to ⊤ at the headers — loosening only, so the must-analysis stays sound.
-    // The delay is a constant: convergence tracks loop nesting, not function length.
+    let pins = MergePins::of(scan);
+    let assumed_at = |node: usize| edges.assume_at.get(node).map(Vec::as_slice).unwrap_or(&[]);
     let widen_delay = limits::REL_WIDEN_DELAY_BASE;
-    let max_iters = widen_delay + limits::REL_MAX_SOLVE_ROUNDS;
     let widen_at = back_edge_targets(preds);
     let fp = forward_dataflow_widened(WidenedSolve {
         preds,
@@ -323,27 +362,18 @@ pub(crate) fn run_dataflow(
         init: Lifted::Unreached,
         widen_at: &widen_at,
         widen_delay,
-        // Pin the `idx − bound` relations at every real merge (loop header AND
-        // if-join both hold `idx < len` / `size < recv.size()` only transitively):
-        // the targeted materialisation in [`meet_states_closing`] is cheap enough
-        // to run at each.
         meet: |node: usize, incoming: &[(usize, &NodeFacts)]| {
-            let assume_back = assume_at.get(node).map(Vec::as_slice).unwrap_or(&[]);
-            meet_at(node, incoming, assume_back, &pins.index, &pins.bound)
+            meet_at(node, incoming, assumed_at(node), &pins.index, &pins.bound)
         },
         widen: |node: usize, prev: &NodeFacts, cand: &NodeFacts| {
-            widen_states(
-                prev,
-                cand,
-                assume_at.get(node).map(Vec::as_slice).unwrap_or(&[]),
-            )
+            widen_states(prev, cand, assumed_at(node))
         },
-        transfer,
-        max_iters,
+        transfer: |node: usize, incoming: NodeFacts| transfer.apply(node, incoming),
+        max_iters: widen_delay + limits::REL_MAX_SOLVE_ROUNDS,
     });
     trace::solve_shape(
-        n,
-        all_keys.len(),
+        preds.len(),
+        transfer.all_keys.len(),
         fp.iterations,
         trace::SolveOutcome::of(fp.converged),
     );

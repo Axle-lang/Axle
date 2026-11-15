@@ -21,11 +21,12 @@ use axle_common::limits;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{HirNodeId, Reason};
 
-use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores};
+use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores, Verdict};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
 use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph};
 
+use super::flow;
 use super::merge::{in_state, MergePins};
 use crate::hir_analyses::relational;
 use crate::hir_analyses::relational::domain::terms;
@@ -52,169 +53,209 @@ pub(crate) const BRIDGED_INDEX_POSITION: usize = 1;
 /// Read the elisions, fault discharges and interface facts off a unit's
 /// **already solved** state — the whole-program phase produced it under the
 /// converged assumptions, so nothing is re-solved here.
+///
+/// A unit that did not converge yields nothing: no elision, and no interface
+/// fact for its call sites.
 pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitState) -> SolveOutcome {
-    let fname = unit.name.as_str();
     let Some((entry, out)) = solved else {
-        // No convergence ⟹ nothing trusted — no elision, and no interface fact
-        // for this function's call sites (fail closed).
-        trace::no_converge(fname);
+        trace::no_converge(unit.name.as_str());
         return SolveOutcome::default();
     };
-    let scan = &unit.scan;
-    let pins = MergePins::of(scan);
-    // The interval half of the store stays empty: every per-term fact this pass
-    // proves is already a difference edge against κ0 (non-negativity included,
-    // injected at every node by `consume::nonneg_edges`), and `diff_ub` takes the
-    // minimum of what the two stores say, so restating those floors as
-    // `[0, +∞)` intervals would change no answer.
-    let intervals = Intervals::new();
+    let reader = SolvedUnit {
+        unit,
+        entry,
+        out,
+        pins: MergePins::of(&unit.scan),
+        intervals: Intervals::new(),
+    };
+    let mut outcome = SolveOutcome {
+        elide: reader.elided_accesses(),
+        ..SolveOutcome::default()
+    };
+    reader.harvest_call_sites(&mut outcome);
+    outcome
+}
 
-    // At each access, the facts holding are the node's IN-state (the merge of
-    // predecessor out-states), before the node's own write.
-    let mut elide = HashSet::new();
-    for rec in scan.accesses() {
-        let Lifted::Facts(d) = in_state(scan.preds(), out, entry, rec.node, &pins) else {
-            // The decision journal records the access the solver never reached —
-            // not a refused obligation but one never posed. The distinction sends
-            // a reader to two different places (a dataflow gap vs a missing
-            // relation), so it is named here where the two are told apart.
-            record(|| Decision {
-                pass: relational::PASS_NAME,
-                function: None,
-                node: Some(rec.hir_node),
-                subject: Subject::BoundsCheck,
-                outcome: Outcome::Declined(Blocker::ObligationNeverPosed),
-                detail: format!("#{} no lifted state at this access", rec.seq),
-            });
-            trace::bounds_unlifted(fname, rec.seq, rec.node);
-            continue;
-        };
-        let o = Obligation {
-            index: Index {
-                base: rec.idx_key,
-                shift: rec.shift_key,
-                off: rec.off,
-            },
-            bound: Bound::Key(rec.len_key),
-        };
-        // Asked through `verdict` rather than `discharge` so the two halves reach
-        // the trace. `discharge` *is* `verdict(..).proven()`, so this is the same
-        // decision taken on the same evidence — only the reason survives it.
-        let stores = Stores {
-            intervals: &intervals,
-            diffs: &d,
-        };
-        let v = verdict(&o, stores, limits::REL_MAX_HOPS);
-        // The journal gets the verdict the trace line reports — two consumers, one
-        // decision. Naming the *missing half* is what the trace line could only
-        // imply: `upper=false lower=true` is a shape to interpret, `NoUpperRelation`
-        // is an answer.
-        record(|| Decision {
-            pass: relational::PASS_NAME,
-            function: None,
-            node: Some(rec.hir_node),
-            subject: Subject::BoundsCheck,
-            outcome: if v.proven() {
-                Outcome::Applied(Reason::RelationalUpperAndLower)
-            } else if !v.upper {
-                Outcome::Declined(Blocker::NoUpperRelation)
-            } else {
-                Outcome::Declined(Blocker::IndexNotProvenNonNegative)
-            },
-            detail: format!(
-                "#{} idx=k{} shift={:?} off={} bound={:?} upper={} lower={}",
-                rec.seq, o.index.base, o.index.shift, o.index.off, o.bound, v.upper, v.lower
-            ),
-        });
-        trace::bounds_decision(fname, rec.seq, rec.node, &o, v);
-        if v.proven() {
-            elide.insert(rec.seq);
-        }
+/// One unit's converged states, and what a question about them reads.
+struct SolvedUnit<'a> {
+    unit: &'a whole_program::Unit<'a>,
+    entry: &'a Dbc,
+    out: &'a [flow::NodeFacts],
+    pins: MergePins,
+    /// The interval half of the store, left empty: every per-term fact this pass
+    /// proves is already a difference edge against κ0 (non-negativity included,
+    /// injected at every node), and a bound is the minimum of what the two
+    /// stores say, so restating those floors as `[0, +∞)` would change no answer.
+    intervals: Intervals,
+}
+
+impl SolvedUnit<'_> {
+    /// The facts holding as control enters `node`, before its own write: the
+    /// merge of its predecessors' out-states, which is what an access or a call
+    /// at that node is judged under.
+    fn state_entering(&self, node: usize) -> flow::NodeFacts {
+        in_state(
+            self.unit.scan.preds(),
+            self.out,
+            self.entry,
+            node,
+            &self.pins,
+        )
     }
 
-    // The bridge to `fault_lower` (the get/set idiom): where the dataflow proves
-    // `0 <= i < ContainerSize(recv)` at a call node, record its `HirNodeId` so
-    // `fault_lower` can retarget the fault to the raw access, a proof its
-    // dominating-guard walk cannot reach. Only a resolved bounded accessor consumes it.
-    //
-    // The interface facts: the caller's difference relations among the actuals, at
-    // this call node, renamed into the callee's canonical key space; the callee meets
-    // these over all call sites for what *every* caller guarantees. Harvested in the
-    // solve `run` already performs, so the forward dataflow runs once per function.
-    let mut discharged: HashSet<HirNodeId> = HashSet::new();
-    let mut width_fit: HashSet<HirNodeId> = HashSet::new();
-    let mut facts: InterfaceFacts = HashMap::new();
-    for cs in scan.call_sites() {
-        let Lifted::Facts(d) = in_state(scan.preds(), out, entry, cs.node, &pins) else {
-            continue;
+    /// Whether `d` proves `0 ≤ index < bound`, by half.
+    ///
+    /// Asked through `verdict` rather than `discharge`, which is
+    /// `verdict(..).proven()`: the same decision on the same evidence, with the
+    /// two halves kept for the journal and the trace.
+    fn verdict(&self, obligation: &Obligation, d: &Dbc) -> Verdict {
+        let stores = Stores {
+            intervals: &self.intervals,
+            diffs: d,
         };
-        // The get/set bridge: upper `i < ContainerSize(recv)` (`i − cs ≤ −1`) AND
-        // lower `i ≥ 0` (`0 − i ≤ 0`). Both proven ⟹ `fault_lower` retargets to
-        // the raw access. Present only for a get/set-shaped call (recv = the
-        // receiver's `ContainerSize`, index = the bridged argument's term key).
-        if let (Some(recv_cs), Some(k)) = (
-            cs.args.first().and_then(|a| a.container_size),
-            cs.args.get(BRIDGED_INDEX_POSITION).and_then(|a| a.own),
-        ) {
-            // The very obligation an `arr[i]` poses — `0 ≤ i < size`, the container's
-            // logical size for the array length — asked through the same solver so the
-            // two cannot drift: `recv.get(i)` and `arr[i]` are proven by identical means or neither.
-            let o = Obligation {
-                index: Index::plain(k),
-                bound: Bound::Key(recv_cs),
+        verdict(obligation, stores, limits::REL_MAX_HOPS)
+    }
+
+    /// The access sequence numbers whose bounds check the state discharges.
+    ///
+    /// An access the solver never reached is journalled apart from a refused
+    /// one: it is an obligation never posed, and sends a reader to a dataflow
+    /// gap where a refusal sends them to a missing relation.
+    fn elided_accesses(&self) -> HashSet<usize> {
+        let name = self.unit.name.as_str();
+        let mut elide = HashSet::new();
+        for rec in self.unit.scan.accesses() {
+            let Lifted::Facts(d) = self.state_entering(rec.node) else {
+                journal(
+                    rec.hir_node,
+                    Subject::BoundsCheck,
+                    Outcome::Declined(Blocker::ObligationNeverPosed),
+                    || format!("#{} no lifted state at this access", rec.seq),
+                );
+                trace::bounds_unlifted(name, rec.seq, rec.node);
+                continue;
             };
-            let stores = Stores {
-                intervals: &intervals,
-                diffs: &d,
-            };
-            let v = verdict(&o, stores, limits::REL_MAX_HOPS);
-            // The journal keeps the fault-discharge decision, by half — a read keeps
-            // its nullable box unless *both* bounds are proven. `upper=false
-            // lower=true` is a shape to interpret; the named blocker is an answer.
-            record(|| Decision {
-                pass: relational::PASS_NAME,
-                function: None,
-                node: Some(cs.hir_node),
-                subject: Subject::FaultDisposition,
-                outcome: if v.proven() {
-                    Outcome::Applied(Reason::RelationalUpperAndLower)
-                } else if !v.upper {
-                    Outcome::Declined(Blocker::NoUpperRelation)
-                } else {
-                    Outcome::Declined(Blocker::IndexNotProvenNonNegative)
+            let obligation = Obligation {
+                index: Index {
+                    base: rec.idx_key,
+                    shift: rec.shift_key,
+                    off: rec.off,
                 },
-                detail: format!("upper={} lower={}", v.upper, v.lower),
+                bound: Bound::Key(rec.len_key),
+            };
+            let v = self.verdict(&obligation, &d);
+            journal(rec.hir_node, Subject::BoundsCheck, outcome_of(v), || {
+                decision_detail(rec.seq, &obligation, v)
             });
-            trace::fault_discharge(fname, cs.hir_node, v);
+            trace::bounds_decision(name, rec.seq, rec.node, &obligation, v);
             if v.proven() {
-                discharged.insert(cs.hir_node);
-                // The same verdict, read for its width consequence: the index actual
-                // reached its term through `size_ctx`'s width-gated narrowing peel
-                // (`TP >= size width`) and the verdict added `0 <= X < size <= 2^(w-1)-1`,
-                // so the truncation `X as TP` keeps its operand's value — the witness
-                // `width_stamp` writes on the cast. Harvested here, the only point at
-                // which both halves exist.
-                if cs
-                    .args
-                    .get(BRIDGED_INDEX_POSITION)
-                    .is_some_and(|a| a.own_via_narrowing_peel)
-                {
-                    width_fit.insert(cs.hir_node);
-                }
+                elide.insert(rec.seq);
             }
         }
-        let site = interface_facts_at(fname, cs, &d);
-        if !site.is_empty() {
-            facts.insert(cs.hir_node, site);
+        elide
+    }
+
+    /// What each reached call site yields: the get/set bridge's discharge, its
+    /// width witness, and the interface facts the callee meets over its callers.
+    ///
+    /// Harvested in the one read `run` performs, so the forward dataflow runs
+    /// once per function.
+    fn harvest_call_sites(&self, outcome: &mut SolveOutcome) {
+        let name = self.unit.name.as_str();
+        for site in self.unit.scan.call_sites() {
+            let Lifted::Facts(d) = self.state_entering(site.node) else {
+                continue;
+            };
+            if self.bridge_is_discharged(site, &d) {
+                outcome.discharged.insert(site.hir_node);
+                if index_passed_a_width_gated_cast(site) {
+                    outcome.width_fit.insert(site.hir_node);
+                }
+            }
+            let facts = interface_facts_at(name, site, &d);
+            if !facts.is_empty() {
+                outcome.facts.insert(site.hir_node, facts);
+            }
         }
     }
 
-    SolveOutcome {
-        elide,
-        discharged,
-        width_fit,
-        facts,
+    /// Whether `d` proves `0 ≤ i < ContainerSize(recv)` at a get/set-shaped
+    /// call, which lets `fault_lower` retarget the fault to the raw access: a
+    /// proof its dominating-guard walk cannot reach.
+    ///
+    /// It is the very obligation an `arr[i]` poses, with the container's logical
+    /// size for the array length, asked through the same solver: `recv.get(i)`
+    /// and `arr[i]` are proven by identical means or neither. A call of another
+    /// shape poses nothing.
+    fn bridge_is_discharged(&self, site: &cfg_types::CallSiteRec, d: &Dbc) -> bool {
+        let receiver_size = site.args.first().and_then(|arg| arg.container_size);
+        let index = site
+            .args
+            .get(BRIDGED_INDEX_POSITION)
+            .and_then(|arg| arg.own);
+        let (Some(receiver_size), Some(index)) = (receiver_size, index) else {
+            return false;
+        };
+        let obligation = Obligation {
+            index: Index::plain(index),
+            bound: Bound::Key(receiver_size),
+        };
+        let v = self.verdict(&obligation, d);
+        journal(
+            site.hir_node,
+            Subject::FaultDisposition,
+            outcome_of(v),
+            || format!("upper={} lower={}", v.upper, v.lower),
+        );
+        trace::fault_discharge(self.unit.name.as_str(), site.hir_node, v);
+        v.proven()
     }
+}
+
+/// The journal line of one bounds decision: the obligation and its two halves.
+fn decision_detail(seq: usize, obligation: &Obligation, v: Verdict) -> String {
+    let Index { base, shift, off } = obligation.index;
+    let bound = obligation.bound;
+    let (upper, lower) = (v.upper, v.lower);
+    format!(
+        "#{seq} idx=k{base} shift={shift:?} off={off} bound={bound:?} upper={upper} lower={lower}"
+    )
+}
+
+/// The journal's reading of a verdict: the missing half named, where the trace
+/// line can only show `upper=false lower=true` for a reader to interpret.
+fn outcome_of(v: Verdict) -> Outcome {
+    if v.proven() {
+        Outcome::Applied(Reason::RelationalUpperAndLower)
+    } else if !v.upper {
+        Outcome::Declined(Blocker::NoUpperRelation)
+    } else {
+        Outcome::Declined(Blocker::IndexNotProvenNonNegative)
+    }
+}
+
+/// Record one decision of this pass about `node` in the decision journal.
+fn journal(node: HirNodeId, subject: Subject, outcome: Outcome, detail: impl FnOnce() -> String) {
+    record(|| Decision {
+        pass: relational::PASS_NAME,
+        function: None,
+        node: Some(node),
+        subject,
+        outcome,
+        detail: detail(),
+    });
+}
+
+/// Whether the bridged index reached its term through `size_ctx`'s width-gated
+/// narrowing peel (`TP >= size width`).
+///
+/// A discharged bridge then adds `0 <= X < size <= 2^(w-1)-1`, so the truncation
+/// `X as TP` keeps its operand's value: the witness `width_stamp` writes on the
+/// cast. Read where the discharge is decided, the only point both halves exist.
+fn index_passed_a_width_gated_cast(site: &cfg_types::CallSiteRec) -> bool {
+    site.args
+        .get(BRIDGED_INDEX_POSITION)
+        .is_some_and(|arg| arg.own_via_narrowing_peel)
 }
 
 /// What one solved unit yields to the passes downstream of the dataflow.

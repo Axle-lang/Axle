@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, ParamId};
 
 use crate::hir_analyses::relational::graph::extract::{
@@ -50,12 +50,7 @@ pub(crate) fn for_each_self_field_write(
 ) {
     let aliases = self_alias_locals(body, recv);
     let mut walk = SelfFieldWrites::new(&aliases, recv, &mut f);
-    for stmt in &body.stmts {
-        walk_hir_stmt(&mut walk, stmt);
-    }
-    if let Some(result) = &body.result {
-        walk.visit_expr(result);
-    }
+    walk_hir_block(&mut walk, body);
 }
 
 /// The walk behind [`for_each_self_field_write`], over any expression subtree —
@@ -104,5 +99,190 @@ impl<F: FnMut(SelfFieldWrite<'_>)> HirVisit for SelfFieldWrites<'_, F> {
             }
         }
         walk_hir_expr(self, e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_ast::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AccessBytes, ArithOp, BoundsCheckPolicy, CompoundOp, HirAssignExpr, HirBlock,
+        HirCompoundExpr, HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirLValue,
+        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
+        IndexSignedness, LocalId, ParamId, TypeId,
+    };
+
+    use super::for_each_self_field_write;
+
+    fn node(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        node(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    /// `receiver.<index>` as a store target.
+    fn field_target(receiver: HirExpr, index: u32) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(receiver),
+            index,
+            origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    /// `self.<index>`, the store a method makes to its own field.
+    fn self_field_target(index: u32) -> HirLValue {
+        field_target(node(HirExprKind::SelfExpr), index)
+    }
+
+    /// `local[i] = 1` where `local` is a field of `self`: an element store.
+    fn element_target() -> HirLValue {
+        HirLValue::Index {
+            receiver: Box::new(node(HirExprKind::Field(HirFieldExpr::new(
+                Box::new(node(HirExprKind::SelfExpr)),
+                2,
+                TypeId::new(1),
+            )))),
+            idx: Box::new(local(4)),
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Checked,
+            len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    fn assign_statement(target: HirLValue) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(node(HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(node(HirExprKind::IntLiteral(1))),
+            }))),
+            Span::dummy(),
+        )
+    }
+
+    fn body_of(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    /// The `(field, carries a stored value, receiver is self)` triple of each write
+    /// the walk reports, in walk order, for a method whose receiver is parameter 0.
+    fn writes_of(body: &HirBlock) -> Vec<(u32, bool, bool)> {
+        let mut seen = Vec::new();
+        for_each_self_field_write(body, Some(ParamId::new(0)), |write| {
+            seen.push((write.field, write.value.is_some(), write.on_self));
+        });
+        seen
+    }
+
+    /// A plain `self.F = v` is reported with its stored value and as a self write.
+    /// Reddens when the value is dropped or the receiver is not recognised as self.
+    #[test]
+    fn test_for_each_self_field_write_plain_store_through_self_carries_its_value() {
+        let body = body_of(vec![assign_statement(self_field_target(2))]);
+        assert_eq!(writes_of(&body), vec![(2, true, true)]);
+    }
+
+    /// A store through a bare local that is not a proven alias of `self` may still
+    /// be `self`, so it is reported but not as a self write. Reddens when a bare
+    /// binding is dropped from the walk, or mislabelled as self.
+    #[test]
+    fn test_for_each_self_field_write_store_through_bare_local_is_not_on_self() {
+        let body = body_of(vec![assign_statement(field_target(local(7), 2))]);
+        assert_eq!(writes_of(&body), vec![(2, true, false)]);
+    }
+
+    /// `self.F op= v` is a read-modify-write, so the right-hand side is not the new
+    /// field value and no value is carried. Reddens when `op=` reports `v` as stored.
+    #[test]
+    fn test_for_each_self_field_write_compound_store_carries_no_value() {
+        let compound = HirStmt::new(
+            HirStmtKind::Expression(node(HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: self_field_target(2),
+                value: Box::new(node(HirExprKind::IntLiteral(1))),
+            }))),
+            Span::dummy(),
+        );
+        assert_eq!(writes_of(&body_of(vec![compound])), vec![(2, false, true)]);
+    }
+
+    /// `self.F++` rewrites the field without a right-hand side, so it is a write with
+    /// no value. Reddens when `++` is not classified as a store.
+    #[test]
+    fn test_for_each_self_field_write_increment_is_a_write_with_no_value() {
+        let increment = HirStmt::new(
+            HirStmtKind::Expression(node(HirExprKind::IncDec(HirIncDecExpr {
+                target: self_field_target(2),
+                op: IncDecOp::PostInc,
+            }))),
+            Span::dummy(),
+        );
+        assert_eq!(writes_of(&body_of(vec![increment])), vec![(2, false, true)]);
+    }
+
+    /// `let r = self; r.F = v` writes `self`'s field through an alias, so the store
+    /// is a self write. Reddens when the alias set is not passed to the walk.
+    #[test]
+    fn test_for_each_self_field_write_store_through_a_self_alias_is_on_self() {
+        let alias = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(7),
+                name: "r".into(),
+                ty: HirType::I64,
+                init: Some(node(HirExprKind::SelfExpr)),
+                mutability: Mutability::Immutable,
+            }),
+            Span::dummy(),
+        );
+        let body = body_of(vec![alias, assign_statement(field_target(local(7), 3))]);
+        assert_eq!(writes_of(&body), vec![(3, true, true)]);
+    }
+
+    /// A store through a field of `self` writes the field of another object, which
+    /// the per-method scan does not own. Reddens when any field receiver is counted.
+    #[test]
+    fn test_for_each_self_field_write_store_through_a_field_of_self_is_not_a_self_write() {
+        let inner = node(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(node(HirExprKind::SelfExpr)),
+            1,
+            TypeId::new(1),
+        )));
+        let body = body_of(vec![assign_statement(field_target(inner, 2))]);
+        assert!(writes_of(&body).is_empty());
+    }
+
+    /// An element store rewrites contents, not a field, so it is no field write.
+    /// Reddens when the `Index` target is read as a write to its receiver field.
+    #[test]
+    fn test_for_each_self_field_write_element_store_is_not_a_field_write() {
+        let body = body_of(vec![assign_statement(element_target())]);
+        assert!(writes_of(&body).is_empty());
+    }
+
+    /// A write in a body's tail expression is part of the body. Reddens when the
+    /// walk ignores `result`.
+    #[test]
+    fn test_for_each_self_field_write_visits_the_block_result() {
+        let mut body = body_of(vec![]);
+        body.result = Some(Box::new(node(HirExprKind::Assign(HirAssignExpr {
+            target: self_field_target(2),
+            value: Box::new(node(HirExprKind::IntLiteral(1))),
+        }))));
+        assert_eq!(writes_of(&body), vec![(2, true, true)]);
+    }
+
+    /// Two stores come back in the order the body makes them. Reddens when the
+    /// walk reorders or drops one of them.
+    #[test]
+    fn test_for_each_self_field_write_reports_stores_in_walk_order() {
+        let body = body_of(vec![
+            assign_statement(self_field_target(2)),
+            assign_statement(self_field_target(5)),
+        ]);
+        assert_eq!(writes_of(&body), vec![(2, true, true), (5, true, true)]);
     }
 }

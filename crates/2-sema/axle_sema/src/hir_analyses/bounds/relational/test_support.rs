@@ -6,7 +6,9 @@
 
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId, HirProgram, TypeIndices,
+};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
@@ -23,6 +25,8 @@ use super::interproc::size_ctx::SizeCtx;
 use super::interproc::size_effect::size_effects;
 use super::invariant::class_invariants;
 use super::invariant::consume::nonneg_edges;
+use super::invariant::invariant_solve::{ConstructorSolves, ExitVerdict, SolveTables, SolvedBody};
+use super::invariant::InvEdge;
 use super::methods::MethodTable;
 use super::run::{run, RelationalInputs};
 use crate::hir_analyses::index_signedness;
@@ -113,6 +117,73 @@ fn find_function<'a>(program: &'a HirProgram, fn_name: &str) -> Option<&'a axle_
         .find(|f| f.name.rsplit(['.', ':']).next() == Some(fn_name))
 }
 
+fn constructor_of<'a>(
+    program: &'a HirProgram,
+    class_name: &str,
+) -> Option<&'a axle_hir::HirFunction> {
+    let class = *TypeIndices::compute(program)
+        .class_by_name
+        .get(class_name)?;
+    program
+        .functions
+        .iter()
+        .find(|f| matches!(f.kind, HirFunctionKind::Constructor { class: of, .. } if of == class))
+}
+
+/// What one constructor's exits say of each edge asked, read three ways.
+pub(crate) struct ConstructorVerdicts {
+    /// Through a [`ConstructorSolves`], on the ask that solves the body.
+    pub(crate) first_ask: Vec<ExitVerdict>,
+    /// Through the same [`ConstructorSolves`], on the ask that reuses the solve.
+    pub(crate) second_ask: Vec<ExitVerdict>,
+    /// Off a solve of its own, which nothing else reads.
+    pub(crate) solved_alone: Vec<ExitVerdict>,
+}
+
+/// The verdicts the constructor of `class_name` gives `edges`, or `None` when
+/// the class has none or its body cannot be solved.
+pub(crate) fn constructor_verdicts(
+    program: &HirProgram,
+    class_name: &str,
+    edges: &[InvEdge],
+) -> Option<ConstructorVerdicts> {
+    let helpers = grow_helpers(program);
+    let table = MethodTable::build(program);
+    let tables = SolveTables {
+        helpers: &helpers,
+        table: &table,
+    };
+    let constructor = constructor_of(program, class_name)?;
+    let mut constructors = ConstructorSolves::new(tables);
+    let ask = |constructors: &mut ConstructorSolves| -> Option<Vec<ExitVerdict>> {
+        let solved = constructors.of(constructor)?;
+        Some(edges.iter().map(|&edge| solved.verdict(edge)).collect())
+    };
+    let first_ask = ask(&mut constructors)?;
+    let second_ask = ask(&mut constructors)?;
+    let mut alone = SolvedBody::of(constructor, &[], tables)?;
+    Some(ConstructorVerdicts {
+        first_ask,
+        second_ask,
+        solved_alone: edges.iter().map(|&edge| alone.verdict(edge)).collect(),
+    })
+}
+
+/// The field relations the constructor of `class_name` proves at its exits: the
+/// candidates the class-invariant verification starts from.
+pub(crate) fn constructor_field_relations(program: &HirProgram, class_name: &str) -> Vec<InvEdge> {
+    let helpers = grow_helpers(program);
+    let table = MethodTable::build(program);
+    let tables = SolveTables {
+        helpers: &helpers,
+        table: &table,
+    };
+    constructor_of(program, class_name)
+        .and_then(|constructor| SolvedBody::of(constructor, &[], tables))
+        .map(|solved| solved.field_relations())
+        .unwrap_or_default()
+}
+
 /// How many whole-program candidates the fixpoint verifies for `program` — loop
 /// invariants and entry preconditions together.
 ///
@@ -139,6 +210,17 @@ pub(crate) fn verified_invariant_edges(program: &HirProgram) -> usize {
         .values()
         .map(|edges| edges.len())
         .sum()
+}
+
+/// Every verified class-invariant edge of the program, classes flattened.
+pub(crate) fn verified_class_edges(program: &HirProgram) -> Vec<InvEdge> {
+    let helpers = grow_helpers(program);
+    let table = MethodTable::build(program);
+    class_invariants(program, &helpers, &table)
+        .0
+        .into_values()
+        .flatten()
+        .collect()
 }
 
 /// `true` when some class has a verified invariant `Field(hi) <= Field(lo)` (a

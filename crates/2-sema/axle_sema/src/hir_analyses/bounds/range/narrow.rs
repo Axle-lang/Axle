@@ -145,7 +145,11 @@ fn inc(x: i128) -> i128 {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirLogicBinary, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{BoundsCheckPolicy, HirLogicBinary, HirNodeId, HirType, ScalarSignedness};
+
+    use crate::tests::analyze_code_without_transforms;
+    use crate::Transform;
 
     use super::*;
 
@@ -291,5 +295,306 @@ mod tests {
         );
         let writing = compare(CmpOp::Less, HirType::I32, store, lit(4));
         assert!(!condition_is_write_free(&writing));
+    }
+
+    /// An environment holding local 0 at `x` and local 1 at `n`.
+    fn two_locals(ctx: &RangeCtx, x: Interval, n: Interval) -> Env {
+        let mut env = Env::new();
+        env_set(&mut env, ctx, LocalId::new(0), x);
+        env_set(&mut env, ctx, LocalId::new(1), n);
+        env
+    }
+
+    fn value_of(env: &Env, ctx: &RangeCtx, id: u32) -> Interval {
+        env_get(env, ctx, LocalId::new(id))
+    }
+
+    /// `x <= n` with `n` in `[3, 9]`: the true edge caps `x` at the bound's
+    /// largest value, not its smallest.
+    #[test]
+    fn test_narrow_true_less_equal_against_a_range_bounds_by_its_upper_end() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(3, 9));
+        let cond = compare(CmpOp::LessEq, HirType::I32, local(0), local(1));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(0, 9));
+    }
+
+    /// `x > n` with `n` in `[3, 9]`: the strict edge starts one above the bound's
+    /// smallest value.
+    #[test]
+    fn test_narrow_true_greater_than_a_range_bounds_from_its_lower_end_exclusively() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(3, 9));
+        let cond = compare(CmpOp::Greater, HirType::I32, local(0), local(1));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(4, 100));
+    }
+
+    /// `x >= n` with `n` in `[3, 9]`: the non-strict edge starts at the bound's
+    /// smallest value, so the `+1` of the strict form must not apply.
+    #[test]
+    fn test_narrow_true_greater_equal_against_a_range_bounds_from_its_lower_end() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(3, 9));
+        let cond = compare(CmpOp::GreaterEq, HirType::I32, local(0), local(1));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(3, 100));
+    }
+
+    /// `x < n` with `n` in `[3, 9]`: the strict edge stops one below the bound's
+    /// largest value.
+    #[test]
+    fn test_narrow_true_less_than_a_range_bounds_below_its_upper_end_exclusively() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(3, 9));
+        let cond = compare(CmpOp::Less, HirType::I32, local(0), local(1));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(0, 8));
+    }
+
+    /// `5 < x` names the local on the right: the comparison is read as `x > 5`,
+    /// so `x` starts at six. Read unflipped it would cap `x` at four.
+    #[test]
+    fn test_narrow_true_literal_on_the_left_flips_a_strict_comparison() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(0, 0));
+        let cond = compare(CmpOp::Less, HirType::I32, lit(5), local(0));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(6, 100));
+    }
+
+    /// `5 >= x` is `x <= 5`: the non-strict flip caps `x` at five itself.
+    #[test]
+    fn test_narrow_true_literal_on_the_left_flips_a_non_strict_comparison() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(0, 0));
+        let cond = compare(CmpOp::GreaterEq, HirType::I32, lit(5), local(0));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(0, 5));
+    }
+
+    /// `!=` cannot tighten a contiguous interval, so the local keeps its range
+    /// whatever the bound is.
+    #[test]
+    fn test_narrow_true_not_equal_narrows_nothing() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(3, 9));
+        let cond = compare(CmpOp::NotEq, HirType::I32, local(0), local(1));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(0, 100));
+    }
+
+    /// `x == n` pins `x` to the bound it is compared with.
+    #[test]
+    fn test_narrow_true_equal_pins_the_local_to_the_bound() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(2, 5));
+        let cond = compare(CmpOp::Eq, HirType::I32, local(0), local(1));
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(2, 5));
+    }
+
+    /// Both conjuncts of a true `&&` narrow: a left conjunct that names only `x`
+    /// must not stop the right one from narrowing `n`.
+    #[test]
+    fn test_narrow_true_conjunction_narrows_both_conjuncts() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(0, 100));
+        let cond = either(
+            LogicOp::And,
+            compare(CmpOp::Less, HirType::I32, local(0), lit(8)),
+            compare(CmpOp::GreaterEq, HirType::I32, local(1), lit(2)),
+        );
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(0, 7));
+        assert_eq!(value_of(&env, &ctx, 1), Interval::range(2, 100));
+    }
+
+    /// A true `||` says only that one disjunct holds, which no single local
+    /// carries: the true edge narrows nothing. Narrowing by both would empty `x`.
+    #[test]
+    fn test_narrow_true_disjunction_narrows_nothing() {
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        let cond = either(
+            LogicOp::Or,
+            compare(CmpOp::Less, HirType::I32, local(0), lit(2)),
+            compare(CmpOp::Greater, HirType::I32, local(0), lit(9)),
+        );
+        narrow_true(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(-16, 16));
+    }
+
+    /// The false edge of `x >= 0` is `x < 0`: the negation must flip the operator,
+    /// not keep it.
+    #[test]
+    fn test_narrow_false_greater_equal_keeps_the_negative_half() {
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        let cond = compare(CmpOp::GreaterEq, HirType::I32, local(0), lit(0));
+        narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(-16, -1));
+    }
+
+    /// The false edge of `x == 3` is not a single value: nothing is narrowed.
+    #[test]
+    fn test_narrow_false_equal_narrows_nothing() {
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        let cond = compare(CmpOp::Eq, HirType::I32, local(0), lit(3));
+        narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(-16, 16));
+    }
+
+    /// The false edge of `x != 3` is `x == 3`, which pins the local.
+    #[test]
+    fn test_narrow_false_not_equal_pins_the_local_to_the_literal() {
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        let cond = compare(CmpOp::NotEq, HirType::I32, local(0), lit(3));
+        narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::constant(3));
+    }
+
+    /// The false edge of `x > 3` is `x <= 3`, which keeps everything at or below
+    /// three.
+    #[test]
+    fn test_narrow_false_greater_than_keeps_the_non_positive_part() {
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        let cond = compare(CmpOp::Greater, HirType::I32, local(0), lit(3));
+        narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(-16, 3));
+    }
+
+    /// The false edge of `x <= 3` is `x > 3`: the part above the bound starts at
+    /// four.
+    #[test]
+    fn test_narrow_false_less_equal_keeps_the_part_above_the_bound() {
+        let ctx = ctx();
+        let mut env = remainder_env(&ctx);
+        let cond = compare(CmpOp::LessEq, HirType::I32, local(0), lit(3));
+        narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value(&env, &ctx), Interval::range(4, 16));
+    }
+
+    /// The false edge of `x < n` with `n` in `[3, 9]` is `x >= n`, which keeps
+    /// the part at or above the bound's smallest value.
+    #[test]
+    fn test_narrow_false_less_than_a_local_bound_keeps_the_part_at_or_above_it() {
+        let ctx = ctx();
+        let mut env = two_locals(&ctx, Interval::range(0, 100), Interval::range(3, 9));
+        let cond = compare(CmpOp::Less, HirType::I32, local(0), local(1));
+        narrow_false(&ctx, &mut env, &cond);
+        assert_eq!(value_of(&env, &ctx, 0), Interval::range(3, 100));
+    }
+
+    /// A disjunction holding a store is not write-free, whichever side stores.
+    #[test]
+    fn test_condition_is_write_free_disjunction_with_a_store_is_not_write_free() {
+        use axle_hir::{HirAssignExpr, HirLValue};
+        let store = node(
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(lit(3)),
+            }),
+        );
+        let cond = either(
+            LogicOp::Or,
+            compare(CmpOp::Less, HirType::I32, local(0), lit(0)),
+            compare(CmpOp::Less, HirType::I32, store, lit(4)),
+        );
+        assert!(!condition_is_write_free(&cond));
+    }
+
+    /// The twin: a disjunction of two pure comparisons writes nothing, so the
+    /// `if` that holds it may narrow.
+    #[test]
+    fn test_condition_is_write_free_disjunction_of_pure_compares_is_write_free() {
+        let cond = either(
+            LogicOp::Or,
+            compare(CmpOp::Less, HirType::I32, local(0), lit(0)),
+            compare(CmpOp::Greater, HirType::I32, local(0), lit(9)),
+        );
+        assert!(condition_is_write_free(&cond));
+    }
+
+    /// The bounds policy of every `arr[i]` read in `function` of `source`,
+    /// lowered through the front end with inlining and vectorisation held off.
+    struct IndexReads(Vec<BoundsCheckPolicy>);
+
+    impl HirVisit for IndexReads {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Index(i) = &expr.kind {
+                self.0.push(i.check);
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    fn index_read_checks(source: &str, function: &str) -> Vec<BoundsCheckPolicy> {
+        let program = analyze_code_without_transforms(
+            source,
+            &[Transform::AutoVectorize, Transform::InlineTrivial],
+        )
+        .expect("the fixture compiles");
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .unwrap_or_else(|| panic!("no function named {function}"));
+        let mut reads = IndexReads(Vec::new());
+        reads.visit_block(&f.body);
+        reads.0
+    }
+
+    /// `i` enters the loop at 50 on one path, and the guard both tests `i` against
+    /// `n` and writes `n` to 2. The comparison reads the old `n` (100), so `i = 50`
+    /// runs the body, where `arr[50]` is out of bounds. The body's read is refined
+    /// only by the post-write `n`, which is why the guard must not narrow.
+    #[test]
+    fn test_narrow_while_guard_writing_its_bound_keeps_the_index_checked() {
+        let checks = index_read_checks(
+            r#"fn f(flag : bool) : i32 {
+                   let arr : i32[8] = i32[8](0);
+                   let mut i : i32 = 0;
+                   let mut n : i32 = 100;
+                   let mut out : i32 = 0;
+                   if (flag) { i = 50; }
+                   while (i < n && (n = 2) > 0) {
+                       out = out + arr[i];
+                       i = i + 1;
+                   }
+                   return out;
+               }"#,
+            "f",
+        );
+        assert_eq!(checks, vec![BoundsCheckPolicy::Checked]);
+    }
+
+    /// The twin: the same narrowing with no write in the guard. The bound is a
+    /// constant, the guard is write-free, and the body's read is inside `[0, 2)`
+    /// on every iteration. The extra conditional write keeps the counted-loop
+    /// shape from proving the same thing, so the elision is the narrowing's.
+    #[test]
+    fn test_narrow_while_guard_without_a_write_bounds_the_body_index() {
+        let checks = index_read_checks(
+            r#"fn f(flag : bool) : i32 {
+                   let arr : i32[8] = i32[8](0);
+                   let mut i : i32 = 0;
+                   let n : i32 = 2;
+                   let mut out : i32 = 0;
+                   while (i < n) {
+                       out = out + arr[i];
+                       if (flag) { i = i + 0; }
+                       i = i + 1;
+                   }
+                   return out;
+               }"#,
+            "f",
+        );
+        assert_eq!(checks, vec![BoundsCheckPolicy::Elided]);
     }
 }
