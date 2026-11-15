@@ -84,8 +84,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Drop the whole-slot load cached for `id`, after a write reached bytes
     /// inside its slot without redefining the slot as a whole — an element or
-    /// nested-field store. The binding no longer holds the one value that entry
-    /// named.
+    /// nested-field store. The entry names one whole-slot value, which the partial
+    /// write makes stale.
     pub(in crate::hir_codegen) fn invalidate_local_load(&mut self, id: u32) {
         self.rotate_caches_for_current_block();
         self.state.caches.local_load_cache.remove(&id);

@@ -47,29 +47,30 @@ impl InductionNsw {
     }
 }
 
-impl InductionNuw {
-    /// The answer for a range's `RangeSignedness` stamp: a range that can start
-    /// negative steps through `-1 → 0`, where a `nuw` add poisons the φ the
-    /// header branches on.
-    pub(super) fn of(stamp: RangeSignedness) -> Self {
-        match stamp {
-            RangeSignedness::BothNonNeg => Self::Allowed,
-            RangeSignedness::MixedSigned => Self::Forbidden,
-        }
-    }
-}
-
-/// Whether the induction step may carry `nuw` (no-unsigned-wrap). Sound only
-/// when sema proved both range bounds ≥ 0 (`RangeSignedness::BothNonNeg`): a
-/// range that can start negative (`for i of -5..5`) steps through `-1 → 0`, an
-/// unsigned wrap that `nuw` would turn into poison, which the header then
-/// branches on (immediate UB).
+/// Whether the induction step may carry `nuw` (no-unsigned-wrap).
+///
+/// Sound only when sema proved both range bounds ≥ 0
+/// ([`RangeSignedness::BothNonNeg`]): a range that can start negative (`for i
+/// of -5..5`) steps through `-1 → 0`, an unsigned wrap that `nuw` would turn
+/// into poison, which the header then branches on (immediate UB).
 #[derive(Clone, Copy)]
 pub(super) enum InductionNuw {
     /// Both bounds proven non-negative → `nuw` is sound.
     Allowed,
     /// Bounds may be negative → no `nuw`.
     Forbidden,
+}
+
+impl InductionNuw {
+    /// The answer for a range's [`RangeSignedness`] stamp: a range that can
+    /// start negative steps through `-1 → 0`, where a `nuw` add poisons the φ
+    /// the header branches on.
+    pub(super) fn of(stamp: RangeSignedness) -> Self {
+        match stamp {
+            RangeSignedness::BothNonNeg => Self::Allowed,
+            RangeSignedness::MixedSigned => Self::Forbidden,
+        }
+    }
 }
 
 /// The wrap flags an exclusive range's latch step may carry.
@@ -258,16 +259,22 @@ pub(super) fn emit_range_increment_in_body_tail<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirNodeId,
-        HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
-        RangeSignedness,
+        HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, LocalId,
+        LoopUnrollDirective, ParamId, RangeSignedness, ScalarSignedness,
     };
 
+    use axle_codegen_kernel::compare::Signedness;
     use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::widths::IntWrapFlags;
 
+    use super::{InductionNsw, InductionNuw, LatchOverflow, StepFlags};
     use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::expr::range_value::UpperBound;
 
     fn sp() -> Span {
         Span::dummy()
@@ -294,6 +301,26 @@ mod tests {
         inclusive: bool,
         signedness: RangeSignedness,
     ) -> String {
+        range_loop_with_ir(
+            lo,
+            hi,
+            inclusive,
+            signedness,
+            Vec::new(),
+            LoopUnrollDirective::Inherit,
+        )
+    }
+
+    /// `fn f(n : T) { for i of lo..hi { body } }` as IR text, the loop carrying
+    /// `directive` on its metadata.
+    fn range_loop_with_ir(
+        lo: HirExpr,
+        hi: HirExpr,
+        inclusive: bool,
+        signedness: RangeSignedness,
+        body: Vec<HirStmt>,
+        directive: LoopUnrollDirective,
+    ) -> String {
         let elem = lo.ty.clone();
         let iterable = HirExpr::new(
             HirNodeId::new(0),
@@ -306,6 +333,15 @@ mod tests {
                 signedness,
             }),
         );
+        let mut for_of = HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(0)),
+            iterable,
+            body: HirBlock::new(body, sp()),
+            bounds_prechecks: Vec::new(),
+            has_outer_continue: false,
+            meta: Default::default(),
+        };
+        for_of.meta.unroll_directive = directive;
         let f = HirFunction {
             name: "f".into(),
             params: vec![HirParameter {
@@ -315,20 +351,7 @@ mod tests {
                 ..Default::default()
             }],
             return_type: HirType::Unit,
-            body: HirBlock::new(
-                vec![HirStmt::new(
-                    HirStmtKind::ForOf(HirForOfStmt {
-                        pattern: HirForPattern::Identifier(LocalId::new(0)),
-                        iterable,
-                        body: HirBlock::new(vec![], sp()),
-                        bounds_prechecks: Vec::new(),
-                        has_outer_continue: false,
-                        meta: Default::default(),
-                    }),
-                    sp(),
-                )],
-                sp(),
-            ),
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::ForOf(for_of), sp())], sp()),
             span: sp(),
             ..Default::default()
         };
@@ -338,6 +361,17 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("range loop must compile");
         module.verify().expect("valid IR");
         module.ir_text()
+    }
+
+    /// The range bound form the verdict tests read: `0..n` with the given
+    /// inclusiveness and stamp.
+    fn range_binary(inclusive: bool, signedness: RangeSignedness) -> HirRangeBinary {
+        HirRangeBinary {
+            inclusive,
+            lo: Box::new(int_lit(0, HirType::I32)),
+            hi: Box::new(param(HirType::I32)),
+            signedness,
+        }
     }
 
     /// The latch's induction step, so an assertion cannot pass over an
@@ -439,5 +473,230 @@ mod tests {
             !step.contains("nsw"),
             "an unsigned counter's step is not a signed-addition claim: {step}"
         );
+    }
+
+    /// A signed counter may carry `nsw` whatever the range's stamp.
+    #[test]
+    fn test_induction_nsw_of_signed_counter_allows_nsw() {
+        assert!(matches!(
+            InductionNsw::of(ScalarSignedness::Signed),
+            InductionNsw::Allowed
+        ));
+    }
+
+    /// An unsigned counter's values above the signed ceiling read as negative, so
+    /// `nsw` is not a claim its step can make.
+    #[test]
+    fn test_induction_nsw_of_unsigned_counter_forbids_nsw() {
+        assert!(matches!(
+            InductionNsw::of(ScalarSignedness::Unsigned),
+            InductionNsw::Forbidden
+        ));
+    }
+
+    /// Both bounds proven non-negative: the step never crosses `-1 → 0`.
+    #[test]
+    fn test_induction_nuw_of_non_negative_range_allows_nuw() {
+        assert!(matches!(
+            InductionNuw::of(RangeSignedness::BothNonNeg),
+            InductionNuw::Allowed
+        ));
+    }
+
+    /// A range that may start negative steps through `-1 → 0`, an unsigned wrap.
+    #[test]
+    fn test_induction_nuw_of_mixed_sign_range_forbids_nuw() {
+        assert!(matches!(
+            InductionNuw::of(RangeSignedness::MixedSigned),
+            InductionNuw::Forbidden
+        ));
+    }
+
+    /// Each pair of claims stands for exactly one flag set; a swapped arm would
+    /// put `nuw` where the proof only gives `nsw`.
+    #[test]
+    fn test_step_flags_llvm_maps_each_claim_pair_to_its_flag_set() {
+        assert_eq!(
+            StepFlags {
+                nsw: InductionNsw::Allowed,
+                nuw: InductionNuw::Allowed,
+            }
+            .llvm(),
+            IntWrapFlags::NSW_NUW
+        );
+        assert_eq!(
+            StepFlags {
+                nsw: InductionNsw::Allowed,
+                nuw: InductionNuw::Forbidden,
+            }
+            .llvm(),
+            IntWrapFlags::NSW
+        );
+        assert_eq!(
+            StepFlags {
+                nsw: InductionNsw::Forbidden,
+                nuw: InductionNuw::Allowed,
+            }
+            .llvm(),
+            IntWrapFlags::NUW
+        );
+        assert_eq!(
+            StepFlags {
+                nsw: InductionNsw::Forbidden,
+                nuw: InductionNuw::Forbidden,
+            }
+            .llvm(),
+            IntWrapFlags::WRAPPING
+        );
+    }
+
+    /// `lo..hi` keeps `i < hi`, so an exclusive bound proves the step fits: the
+    /// verdict is `Fits` and carries the range's flags.
+    #[test]
+    fn test_latch_overflow_exclusive_bound_fits_with_the_range_flags() {
+        let range = range_binary(false, RangeSignedness::BothNonNeg);
+        match LatchOverflow::of(&range, UpperBound::Exclusive, ScalarSignedness::Signed) {
+            LatchOverflow::Fits { flags } => assert_eq!(flags.llvm(), IntWrapFlags::NSW_NUW),
+            LatchOverflow::MayOverflow { .. } => {
+                panic!("an exclusive bound must not guard its step")
+            }
+        }
+    }
+
+    /// A mixed-sign exclusive range keeps the signed claim and loses the unsigned
+    /// one, the verdict the IR test below observes.
+    #[test]
+    fn test_latch_overflow_exclusive_mixed_sign_range_keeps_only_nsw() {
+        let range = range_binary(false, RangeSignedness::MixedSigned);
+        match LatchOverflow::of(&range, UpperBound::Exclusive, ScalarSignedness::Signed) {
+            LatchOverflow::Fits { flags } => assert_eq!(flags.llvm(), IntWrapFlags::NSW),
+            LatchOverflow::MayOverflow { .. } => {
+                panic!("an exclusive bound must not guard its step")
+            }
+        }
+    }
+
+    /// An inclusive bound's wrap test reads in the range's own order: unsigned
+    /// for a non-negative range, signed for a mixed-sign one.
+    #[test]
+    fn test_latch_overflow_inclusive_bound_reads_in_the_range_order() {
+        let non_negative = range_binary(true, RangeSignedness::BothNonNeg);
+        let mixed = range_binary(true, RangeSignedness::MixedSigned);
+        match LatchOverflow::of(
+            &non_negative,
+            UpperBound::Inclusive,
+            ScalarSignedness::Signed,
+        ) {
+            LatchOverflow::MayOverflow { reading } => assert_eq!(reading, Signedness::Unsigned),
+            LatchOverflow::Fits { .. } => panic!("an inclusive bound may overflow its step"),
+        }
+        match LatchOverflow::of(&mixed, UpperBound::Inclusive, ScalarSignedness::Signed) {
+            LatchOverflow::MayOverflow { reading } => assert_eq!(reading, Signedness::Signed),
+            LatchOverflow::Fits { .. } => panic!("an inclusive bound may overflow its step"),
+        }
+    }
+
+    /// A signed counter over a range that may start negative keeps `nsw` but
+    /// drops `nuw`, since the step can cross `-1 → 0`.
+    #[test]
+    fn test_exclusive_mixed_sign_latch_keeps_nsw_and_drops_nuw() {
+        let ir = range_loop_ir(
+            int_lit(-4, HirType::I32),
+            param(HirType::I32),
+            false,
+            RangeSignedness::MixedSigned,
+        );
+        let step = increment_line(&ir);
+        assert!(step.contains(" = add nsw i32 "), "{step}");
+        assert!(!step.contains("nuw"), "{step}");
+    }
+
+    /// An unsigned counter over a mixed-sign range proves neither flag, so the
+    /// step is a plain wrapping add.
+    #[test]
+    fn test_unsigned_counter_mixed_sign_latch_carries_no_wrap_flag() {
+        let ir = range_loop_ir(
+            int_lit(0, HirType::U32),
+            param(HirType::U32),
+            false,
+            RangeSignedness::MixedSigned,
+        );
+        let step = increment_line(&ir);
+        assert!(step.contains(" = add i32 "), "{step}");
+        assert!(!step.contains("nsw") && !step.contains("nuw"), "{step}");
+    }
+
+    /// The wrap test follows the range's reading, not the counter's type: a
+    /// mixed-sign inclusive range detects the departure with `slt`, even on a
+    /// `u32` counter, so it agrees with the header's own compare.
+    #[test]
+    fn test_inclusive_unsigned_counter_mixed_sign_detects_the_wrap_signed() {
+        let ir = range_loop_ir(
+            int_lit(0, HirType::U32),
+            param(HirType::U32),
+            true,
+            RangeSignedness::MixedSigned,
+        );
+        assert!(ir.contains("loop.i.wrap = icmp slt i32"), "{ir}");
+    }
+
+    /// The induction steps by exactly one; another stride would need a new HIR
+    /// shape.
+    #[test]
+    fn test_range_induction_step_adds_the_constant_one() {
+        let ir = range_loop_ir(
+            int_lit(0, HirType::I32),
+            param(HirType::I32),
+            false,
+            RangeSignedness::BothNonNeg,
+        );
+        assert!(increment_line(&ir).trim_end().ends_with(", 1"), "{ir}");
+    }
+
+    /// A body that always returns leaves no fall-through to attach the step to,
+    /// so the step and its back-edge sit in the dead block.
+    #[test]
+    fn test_range_body_that_always_returns_places_the_step_in_a_dead_block() {
+        let ir = range_loop_with_ir(
+            int_lit(0, HirType::I32),
+            param(HirType::I32),
+            false,
+            RangeSignedness::BothNonNeg,
+            vec![HirStmt::new(HirStmtKind::Return(None), sp())],
+            LoopUnrollDirective::Inherit,
+        );
+        let dead = ir.split("for.update.dead:").nth(1).unwrap_or("");
+        assert!(dead.contains("loop.i.inc = add"), "{ir}");
+        assert!(dead.contains("br label %for.header"), "{ir}");
+    }
+
+    /// An `@unroll` directive on a range loop reaches its back-edge as the unroll
+    /// count LLVM reads.
+    #[test]
+    fn test_range_loop_boost_directive_attaches_the_unroll_count_to_the_latch() {
+        let factor = NonZeroU32::new(4).expect("literal is non-zero");
+        let ir = range_loop_with_ir(
+            int_lit(0, HirType::I32),
+            param(HirType::I32),
+            false,
+            RangeSignedness::BothNonNeg,
+            Vec::new(),
+            LoopUnrollDirective::Boost(factor),
+        );
+        assert!(ir.contains("\"llvm.loop.unroll.count\", i32 4"), "{ir}");
+    }
+
+    /// Without a directive the range loop's back-edge carries no loop metadata.
+    #[test]
+    fn test_range_loop_inherited_directive_attaches_no_loop_metadata() {
+        let ir = range_loop_with_ir(
+            int_lit(0, HirType::I32),
+            param(HirType::I32),
+            false,
+            RangeSignedness::BothNonNeg,
+            Vec::new(),
+            LoopUnrollDirective::Inherit,
+        );
+        assert!(!ir.contains("!llvm.loop !"), "{ir}");
     }
 }

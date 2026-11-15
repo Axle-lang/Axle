@@ -27,6 +27,7 @@ use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::alloc::refcount::{
     emit_refcount_dec_with_drop, emit_refcount_inc_ptr, PointerNullability,
 };
+use crate::hir_codegen::alloc::trait_drop;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -125,6 +126,12 @@ pub(super) fn release_one<'ctx, 'hir>(
             cg.ir().store_at(slot, arg.value)?;
             dtor::emit_required(cg, *id, slot.ptr())
         }
+        HandedRelease::Trait(trait_id) => trait_drop::release(
+            cg,
+            *trait_id,
+            arg.value.expect_pointer(msg::SPAWN_HANDED_OBJECT_ARG)?,
+            PointerNullability::NonNull,
+        ),
         HandedRelease::Handle(teardown) => {
             // A handle is an `i64` registry index: its release is the class's
             // native `__release` call, not a free of the value. Emitted directly,

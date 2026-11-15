@@ -106,10 +106,11 @@ fn open_resume_fn<'ctx>(
 
 /// One non-driving collection pass, then the two-way branch on how it settled.
 ///
-/// `JOIN_STEP_PENDING` returns straight from here with the frame state left at
-/// `ASYNC_STATE_START`: the step already recorded which child the join parked
-/// on, the scheduler suspends a non-`DONE` machine, and settling that child
-/// re-queues it for the next step. Answers the thrown and all-values blocks.
+/// [`JOIN_STEP_PENDING`] returns straight from here with the frame state left
+/// at `ASYNC_STATE_START`: the step already recorded which child the join
+/// parked on, the scheduler suspends a non-`DONE` machine, and settling that
+/// child re-queues it for the next step. Answers the thrown and all-values
+/// blocks.
 fn step_and_park_if_pending<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     frame: &ResumeFrame<'ctx>,
@@ -304,7 +305,7 @@ fn join_finish<'ctx>(
     Ok(())
 }
 
-/// Store `ASYNC_STATE_DONE` into the frame's state word — the terminal marker
+/// Store [`ASYNC_STATE_DONE`] into the frame's state word — the terminal marker
 /// the scheduler reads to complete this handle.
 fn store_done<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
@@ -317,4 +318,182 @@ fn store_done<'ctx>(
         cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_DONE))?,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::IntBits;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{HirExpr, HirExprKind, HirJoinCreate, HirNodeId, HirProgram, HirType};
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::concurrency::join_create::join_create;
+    use crate::hir_codegen::CodegenOptions;
+
+    /// A `ProgramCodegen` over an empty program, positioned in a `void` probe entry
+    /// that stands for the frame awaiting the join.
+    fn probe_cg<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "join_resume_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
+        let probe = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let entry = cg.ir().append_in(probe, "entry");
+        cg.ir().position(entry);
+        cg
+    }
+
+    /// The printed definition of the first function whose header contains `needle`,
+    /// through its closing brace.
+    fn definition_of(ir: &str, needle: &str) -> String {
+        let mut body = String::new();
+        let mut inside = false;
+        for line in ir.lines() {
+            if !inside && line.starts_with("define") && line.contains(needle) {
+                inside = true;
+            }
+            if inside {
+                body.push_str(line);
+                body.push('\n');
+                if line == "}" {
+                    break;
+                }
+            }
+        }
+        body
+    }
+
+    /// The call sites of the runtime entry `runtime_symbol` in a function body. A
+    /// declaration is not a call site, so the body alone is counted.
+    fn calls_to(body: &str, runtime_symbol: &str) -> usize {
+        body.matches(&format!("@{runtime_symbol}(")).count()
+    }
+
+    /// Lowers an `await all` over `elem` results inside a probe frame, and returns the
+    /// printed module once the probe has returned and the module verified.
+    fn join_ir(context: &Context, elem: HirType) -> String {
+        let hir = HirProgram::default();
+        let mut cg = probe_cg(context, &hir);
+        let slot = cg
+            .ir()
+            .slot_in_entry(
+                context.types().int(IntBits::B64),
+                labels::LL_ARENA_CURSOR_SLOT,
+            )
+            .expect("the probe frame takes an arena cursor slot");
+        cg.state.bindings.arena_cursor_slot = Some(slot);
+        let futures = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Ptr(None),
+            HirExprKind::NullLiteral,
+        );
+        join_create(&mut cg, &HirJoinCreate::new(Box::new(futures), elem))
+            .expect("a join must lower");
+        cg.ir().ret(None).expect("terminate the probe");
+        cg.mcg
+            .module
+            .verify()
+            .expect("the join's resume function must verify");
+        cg.mcg.module.ir_text()
+    }
+
+    /// One join is one resume function: the scheduler steps the machine through a
+    /// single function, so a second definition would be a second machine.
+    #[test]
+    fn test_join_create_defines_one_resume_function_per_join() {
+        let context = Context::new();
+        let ir = join_ir(&context, HirType::I32);
+
+        let defines = ir
+            .lines()
+            .filter(|line| line.starts_with("define") && line.contains(symbol::JOIN_RESUME_PREFIX))
+            .count();
+
+        assert_eq!(
+            defines, 1,
+            "one join must define exactly one resume function"
+        );
+    }
+
+    /// The step runs inside the resume function, and the frame that awaits the join
+    /// keeps no step call of its own.
+    #[test]
+    fn test_join_resume_steps_the_join_in_its_own_function_not_in_the_awaiting_frame() {
+        let context = Context::new();
+        let ir = join_ir(&context, HirType::I32);
+        let resume = definition_of(&ir, symbol::JOIN_RESUME_PREFIX);
+        let probe = definition_of(&ir, "@probe(");
+
+        assert_eq!(
+            calls_to(&resume, symbol::JOIN_STEP),
+            1,
+            "each resume takes exactly one step of the join"
+        );
+        assert_eq!(
+            calls_to(&probe, symbol::JOIN_STEP),
+            0,
+            "the awaiting frame must not step the join itself"
+        );
+    }
+
+    /// The threw path and the done path both reclaim the collector: the scheduler
+    /// tears the frame down right after either, so a missed reclaim leaks the join.
+    #[test]
+    fn test_join_resume_finishes_the_collector_on_both_terminal_paths() {
+        let context = Context::new();
+        let ir = join_ir(&context, HirType::I32);
+        let resume = definition_of(&ir, symbol::JOIN_RESUME_PREFIX);
+
+        assert_eq!(
+            calls_to(&resume, symbol::JOIN_FINISH),
+            2,
+            "the threw path and the done path must each reclaim the collector"
+        );
+    }
+
+    /// Only the done path reads the children, so the count and the results are each
+    /// read once there — for a scalar element and for a boxed one alike.
+    #[test]
+    fn test_join_resume_counts_and_collects_the_children_once_for_each_element_shape() {
+        let context = Context::new();
+        let elements = [
+            HirType::I32,
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Static(4),
+            },
+        ];
+
+        for elem in elements {
+            let ir = join_ir(&context, elem.clone());
+            let resume = definition_of(&ir, symbol::JOIN_RESUME_PREFIX);
+
+            assert_eq!(
+                calls_to(&resume, symbol::JOIN_COUNT),
+                1,
+                "the done path sizes the result array from one count of {elem:?}"
+            );
+            assert_eq!(
+                calls_to(&resume, symbol::JOIN_RESULTS),
+                1,
+                "the done path reads the child results once for {elem:?}"
+            );
+        }
+    }
 }

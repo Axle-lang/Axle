@@ -2,10 +2,9 @@
 //!
 //! Every clean function-exit path (explicit `return`, implicit tail expression,
 //! and the fallback terminator when a body falls off the end) reaches the one
-//! door [`ProgramCodegen::emit_function_exit`]: the `finally` bodies being left,
-//! then the ordered chain in
-//! [`cleanup::steps`](crate::hir_codegen::ctx::cleanup::steps), the same list
-//! the throw path runs, then the terminator.
+//! door [`ProgramCodegen::emit_function_exit`]: the `finally` bodies being
+//! left, then the ordered chain in [`cleanup::steps`], the same list the throw
+//! path runs, then the terminator.
 //!
 //! ### Why one funnel
 //!
@@ -34,7 +33,7 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::ctx::cleanup;
 use crate::hir_codegen::exit::FailureTag;
-use crate::hir_codegen::functions::prof_hooks;
+use crate::hir_codegen::functions::{prof_hooks, signature_return_type};
 use crate::hir_codegen::nullable;
 use crate::hir_codegen::optimization::lifetime;
 use crate::hir_codegen::read;
@@ -65,12 +64,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.current_block_is_terminated() {
             return Ok(());
         }
+
         // A `return` inside `try { … } finally { … }` runs the finally on its way
         // out; a finally that itself returns / throws supersedes this return.
         self.emit_finallies_above_depth(0)?;
         if self.current_block_is_terminated() {
             return Ok(());
         }
+
         // The throw path runs the same list, so the two cannot disagree on order.
         cleanup::steps::emit(self)?;
 
@@ -201,13 +202,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let Some(f) = self.current_fn() else {
             return Ok(None);
         };
-        if matches!(read::function::effective_return_type(f), HirType::Unit) {
+        let signature_return = signature_return_type(f).into_owned();
+        if matches!(signature_return, HirType::Unit) {
             return Ok(None);
         }
-        let ty = self
-            .mcg
-            .type_mapper
-            .map(read::function::effective_return_type(f))?;
+        let ty = self.mcg.type_mapper.map(&signature_return)?;
         Ok(Some(self.zero_of(ty)))
     }
 }

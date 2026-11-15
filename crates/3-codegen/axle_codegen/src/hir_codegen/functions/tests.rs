@@ -83,6 +83,7 @@ fn test_emit_body_arena_using_function_marks_then_rewinds() {
             unwind: Default::default(),
             finalizer: None,
             ctor_fid: None,
+            ctor: Default::default(),
         }),
     );
     let body = HirBlock::new(
@@ -434,4 +435,302 @@ fn param_passthrough_compiles() {
     hir.push_function(f);
     let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
     module.verify().expect("valid IR");
+}
+
+use axle_common::abi::symbol;
+
+use crate::error::CodegenError;
+use crate::hir_codegen::{compile_hir_to_module_with_meta_and_opts, CodegenOptions};
+use axle_hir::stdlib_metadata::StdlibMetadata;
+
+/// Lowers `hir` under `opts`, verifies the module and returns its IR text.
+fn ir_under(hir: &HirProgram, opts: CodegenOptions) -> String {
+    let ctx = Context::new();
+    let meta = StdlibMetadata::with_defaults();
+    let module = compile_hir_to_module_with_meta_and_opts(hir, &ctx, "t", &meta, opts)
+        .expect("must compile");
+    module.verify().expect("valid IR");
+    module.ir_text()
+}
+
+/// The `define` line of `name`, when the module defines it.
+fn define_line<'a>(ir: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("@{name}(");
+    ir.lines()
+        .find(|line| line.starts_with("define") && line.contains(&needle))
+}
+
+/// Whether the module contains a `call` to `symbol`.
+fn calls(ir: &str, symbol: &str) -> bool {
+    let needle = format!("@{symbol}(");
+    ir.lines()
+        .any(|line| line.contains("call") && line.contains(&needle))
+}
+
+/// `exception name : RuntimeException {}`, registered in the type table.
+fn exception_def(name: &str) -> HirTypeDef {
+    HirTypeDef::Exception {
+        name: name.into(),
+        base: None,
+        traits: Vec::new(),
+        fields: Vec::new(),
+        methods: Vec::new(),
+        span: Span::dummy(),
+    }
+}
+
+/// `fn f(x) : i32 { return x; }` with the parameter `p` in place of `x`.
+fn returns_param_fn(name: &str, p: axle_hir::HirParameter) -> axle_hir::HirFunction {
+    let read_param = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(
+            HirStmtKind::Return(Some(read_param)),
+            Span::dummy(),
+        )],
+        Span::dummy(),
+    );
+    let mut f = fn_with_body(name, HirType::I32, body);
+    f.params = vec![p];
+    f
+}
+
+/// A hand-built `main` whose effective return type stays at its `Unit` default
+/// gets the promoted `i32` signature, so its fall-through must exit with the zero
+/// that promotion implies. The fall-through reads the signature's type, not the
+/// stamp that still says `Unit`, so it does not emit a bare `unreachable`.
+#[test]
+fn test_void_main_fixture_falling_off_the_end_returns_zero() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("main", HirType::Unit));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(
+        ir.contains("call void @__axle_exit(i32 0)"),
+        "IR was:\n{ir}"
+    );
+}
+
+/// A void non-entry function that falls off its end returns through the exit
+/// chain, not through the `unreachable` fallback reserved for non-void bodies.
+#[test]
+fn test_unit_function_falling_off_the_end_returns_void() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("probe_void", HirType::Unit));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(ir.contains("ret void"), "IR was:\n{ir}");
+    assert!(!ir.contains("unreachable"), "IR was:\n{ir}");
+}
+
+/// The statement after a `return` in a void function is never lowered, so the
+/// block carries exactly one terminator.
+#[test]
+fn test_early_return_in_void_function_emits_one_terminator() {
+    let body = HirBlock::new(
+        vec![
+            HirStmt::new(HirStmtKind::Return(None), Span::dummy()),
+            HirStmt::new(HirStmtKind::Return(None), Span::dummy()),
+        ],
+        Span::dummy(),
+    );
+    let mut hir = HirProgram::new();
+    hir.push_function(fn_with_body("probe_early", HirType::Unit, body));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert_eq!(ir.matches("ret void").count(), 1, "IR was:\n{ir}");
+}
+
+/// A native binding has no body, so its symbol is declared and never defined.
+#[test]
+fn test_native_function_is_declared_not_defined() {
+    let mut hir = HirProgram::new();
+    let mut f = bare_fn("axle_probe_native", HirType::I32);
+    f.is_native = true;
+    hir.push_function(f);
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(
+        ir.lines()
+            .any(|line| line.starts_with("declare") && line.contains("@axle_probe_native(")),
+        "IR was:\n{ir}"
+    );
+    assert!(
+        define_line(&ir, "axle_probe_native").is_none(),
+        "IR was:\n{ir}"
+    );
+}
+
+/// Every declaration is `nounwind`: an Axle throw is a polled return, so no
+/// call site may assume its callee unwinds.
+#[test]
+fn test_user_function_is_declared_nounwind() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("probe_unwind", HirType::I32));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    let define = define_line(&ir, "probe_unwind").expect("probe defined");
+    let group = define
+        .split_whitespace()
+        .find(|token| token.starts_with('#'))
+        .expect("the definition names an attribute group");
+    let header = format!("attributes {group} =");
+    let attrs = ir
+        .lines()
+        .find(|line| line.starts_with(&header))
+        .expect("the attribute group is emitted");
+    assert!(attrs.contains("nounwind"), "IR was:\n{ir}");
+}
+
+/// Under the internal-linkage default a user function is private to its unit.
+#[test]
+fn test_user_function_gets_internal_linkage_under_the_internal_default() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("probe_internal", HirType::Unit));
+    let opts = CodegenOptions {
+        internal_linkage_default: true,
+        ..Default::default()
+    };
+    let ir = ir_under(&hir, opts);
+    let define = define_line(&ir, "probe_internal").expect("probe defined");
+    assert!(define.contains("internal"), "IR was:\n{ir}");
+}
+
+/// `main` stays visible to the linker even under the internal-linkage default.
+#[test]
+fn test_main_keeps_external_linkage_under_the_internal_default() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("main", HirType::Unit));
+    let opts = CodegenOptions {
+        internal_linkage_default: true,
+        ..Default::default()
+    };
+    let ir = ir_under(&hir, opts);
+    let define = define_line(&ir, "main").expect("main defined");
+    assert!(!define.contains("internal"), "IR was:\n{ir}");
+}
+
+/// A program that uses SIMD initialises the dispatch table before user code.
+#[test]
+fn test_main_calls_simd_init_when_the_program_uses_simd() {
+    let mut hir = HirProgram::new();
+    hir.uses_simd = true;
+    hir.push_function(bare_fn("main", HirType::Unit));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(calls(&ir, symbol::SIMD_INIT), "IR was:\n{ir}");
+}
+
+/// Without a SIMD use the table is never read, so `main` skips the call.
+#[test]
+fn test_main_skips_simd_init_when_the_program_uses_no_simd() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("main", HirType::Unit));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(!calls(&ir, symbol::SIMD_INIT), "IR was:\n{ir}");
+}
+
+/// `main` hands the runtime every exception class in one table call, and the
+/// count argument is the number of classes.
+#[test]
+fn test_main_registers_the_exception_classes_with_their_count() {
+    let mut hir = HirProgram::new();
+    hir.uses_exceptions = true;
+    hir.push_type(exception_def("Boom"));
+    hir.push_function(bare_fn("main", HirType::Unit));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    let call = ir
+        .lines()
+        .find(|line| {
+            line.contains("call")
+                && line.contains(&format!("@{}(", symbol::REGISTER_EXCEPTION_CLASSES))
+        })
+        .expect("the registry call is emitted");
+    assert!(call.contains("i64 1"), "IR was:\n{ir}");
+}
+
+/// A program that never uses `try`, `catch` or `throw` skips the registry even
+/// when a class is declared, because the runtime never reads the table.
+#[test]
+fn test_main_skips_the_class_registry_when_no_exceptions_are_used() {
+    let mut hir = HirProgram::new();
+    hir.uses_exceptions = false;
+    hir.push_type(exception_def("Boom"));
+    hir.push_function(bare_fn("main", HirType::Unit));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(
+        !calls(&ir, symbol::REGISTER_EXCEPTION_CLASSES),
+        "IR was:\n{ir}"
+    );
+}
+
+/// A by-address parameter is the caller's storage itself, which only an alloca
+/// slot can name. A `Direct` slot for it is drift, refused as an internal error.
+#[test]
+fn test_by_address_param_with_direct_slot_is_internal_err() {
+    let mut p = param(0, "x", HirType::I32);
+    p.passing = axle_hir::ParamPassing::ByAddress;
+    p.slot_class = SlotClass::Direct;
+    let mut f = fn_with_body(
+        "probe_by_address",
+        HirType::Unit,
+        HirBlock::empty(Span::dummy()),
+    );
+    f.params = vec![p];
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::new();
+    let errs = compile_hir_to_module(&hir, &ctx, "t")
+        .expect_err("a by-address parameter in a direct slot must fail");
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, CodegenError::Internal { .. })),
+        "got {errs:?}"
+    );
+}
+
+/// A read-only by-value parameter is used as the incoming value, so the body
+/// allocates no slot for it.
+#[test]
+fn test_direct_by_value_param_gets_no_entry_alloca() {
+    let mut p = param(0, "x", HirType::I32);
+    p.slot_class = SlotClass::Direct;
+    let mut hir = HirProgram::new();
+    hir.push_function(returns_param_fn("probe_direct", p));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(!ir.contains("alloca i32"), "IR was:\n{ir}");
+}
+
+/// A mutable by-value parameter gets an entry alloca that the incoming value is
+/// stored into, so later writes and reads go through that slot.
+#[test]
+fn test_alloca_by_value_param_is_stored_into_an_entry_alloca() {
+    let p = param(0, "x", HirType::I32);
+    let mut hir = HirProgram::new();
+    hir.push_function(returns_param_fn("probe_alloca", p));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(ir.contains("alloca i32"), "IR was:\n{ir}");
+    assert!(ir.contains("store i32"), "IR was:\n{ir}");
+}
+
+/// The profile build brackets a clean exit with the enter and exit hooks.
+#[test]
+fn test_profile_build_brackets_a_clean_exit_with_enter_and_exit_hooks() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("probe_prof", HirType::Unit));
+    let opts = CodegenOptions {
+        profile: true,
+        ..Default::default()
+    };
+    let ir = ir_under(&hir, opts);
+    assert!(calls(&ir, symbol::PROF_ENTER), "IR was:\n{ir}");
+    assert!(calls(&ir, symbol::PROF_EXIT), "IR was:\n{ir}");
+}
+
+/// An ordinary build carries no profiler call, so its cost is nil.
+#[test]
+fn test_default_build_emits_no_profile_hooks() {
+    let mut hir = HirProgram::new();
+    hir.push_function(bare_fn("probe_plain", HirType::Unit));
+    let ir = ir_under(&hir, CodegenOptions::default());
+    assert!(!calls(&ir, symbol::PROF_ENTER), "IR was:\n{ir}");
+    assert!(!calls(&ir, symbol::PROF_EXIT), "IR was:\n{ir}");
 }

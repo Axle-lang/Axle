@@ -21,7 +21,7 @@ use crate::hir_codegen::optimization::metadata::{align_md, noundef_md, range_md}
 /// A value read as a pointer, refused with a diagnostic naming the `site` and
 /// the representation actually found.
 ///
-/// Beside `downcast::expect_ptr`, whose refusal carries only the invariant
+/// Beside [`downcast::expect_ptr`], whose refusal carries only the invariant
 /// string: a refcount / free / FFI-string site handed a non-pointer wants the
 /// type it got, which is what tells a sema↔codegen drift from a lowering bug.
 pub(in crate::hir_codegen) trait ExpectPointer<'ctx> {
@@ -36,12 +36,12 @@ impl<'ctx> ExpectPointer<'ctx> for Value<'ctx> {
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
-    /// An [`FnBuilder`] over this codegen's context
-    /// and builder — the L0 IR-assembly carrier. Lowerers acquire one
-    /// for a burst of block / branch / φ plumbing (`cg.ir().append(…)`)
-    /// and re-acquire it after any `&mut self` step (e.g. lowering a
-    /// sub-expression). The kernel never reads the HIR — deciding *what*
-    /// to emit stays here.
+    /// An [`FnBuilder`] over this codegen's context and builder — the L0
+    /// IR-assembly carrier. Lowerers acquire one for a burst of block / branch
+    /// / φ plumbing (`cg.ir().append(…)`) and re-acquire it after any `&mut
+    /// self` step (e.g. lowering a sub-expression).
+    ///
+    /// The kernel never reads the HIR — deciding *what* to emit stays here.
     pub(in crate::hir_codegen) fn ir(&self) -> FnBuilder<'ctx, '_> {
         self.mcg.builder.ir()
     }
@@ -145,9 +145,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// `memset` through a buffer, with the value caches it invalidates. The
     /// invalidation is a property of the operation (a bulk write moves the
-    /// contents behind every cached load), so it lives here, where no new writer
-    /// can forget it. Only `invalidate_loads_through_buffer`, not the full
-    /// clear: the buffer's identity is unchanged, so the pointer caches stay.
+    /// contents behind every cached load), so it lives here, where no new
+    /// writer can forget it. Only [`Self::invalidate_loads_through_buffer`],
+    /// not the full clear: the buffer's identity is unchanged, so the pointer
+    /// caches stay.
     pub(in crate::hir_codegen) fn memset_buffer(
         &mut self,
         ptr: Pointer<'ctx>,
@@ -190,10 +191,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
     /// A load plus every piece of metadata the **HIR type alone** implies:
-    /// `!tbaa`, `!noundef`, `!align` and the `!range` of a type whose storage is
-    /// narrower than its representation (`range_md::attach_for_hir_load`).
-    /// Callers holding a *stamped* per-node fact (`nonnull_md::attach_from_stamp`,
-    /// `invariant_md`) chain it after the returned value.
+    /// `!tbaa`, `!noundef`, `!align` and the `!range` of a type whose storage
+    /// is narrower than its representation ([`range_md::attach_for_hir_load`]).
+    /// Callers holding a *stamped* per-node fact
+    /// (`nonnull_md::attach_from_stamp`, `invariant_md`) chain it after the
+    /// returned value.
     ///
     /// The range lives here so a `Char` field, array element and trait-object
     /// read state one bound: it is a property of how the language stores the
@@ -312,4 +314,183 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 /// defined would be UB.
 fn is_scalar_load(loaded: Value<'_>) -> bool {
     loaded.as_int().is_some() || loaded.as_float().is_some() || loaded.as_pointer().is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::IntBits;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, HirType};
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::error::{msg, CodegenError};
+    use crate::hir_codegen::CodegenOptions;
+
+    use super::*;
+
+    /// The site name a refused pointer read reports.
+    const SITE: &str = "llvm helpers probe";
+    /// The integer literal the lowering doors read back.
+    const LITERAL: i64 = 7;
+
+    /// A bare `ProgramCodegen` over an empty program: the constant and expression
+    /// doors need no function around them.
+    fn fresh_codegen<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        ProgramCodegen::new_with_opts(
+            context,
+            "llvm_helpers_probe",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("an empty program builds a codegen")
+    }
+
+    fn literal(kind: HirExprKind, ty: HirType) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    /// The placeholder of `Unit` is a zero byte, the one value every unit-typed
+    /// slot holds.
+    #[test]
+    fn test_unit_placeholder_is_an_i8_zero() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = fresh_codegen(&context, &hir);
+        let placeholder = cg.unit_placeholder();
+        assert_eq!(placeholder.repr().to_string(), "i8");
+        assert_eq!(
+            placeholder.as_int().and_then(|value| value.zero_extended()),
+            Some(0),
+        );
+    }
+
+    /// A `true` predicate is an assumed `1`, the value a branch on it tests.
+    #[test]
+    fn test_const_bool_true_is_the_true_predicate() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = fresh_codegen(&context, &hir);
+        let cond = cg.const_bool(true);
+        assert_eq!(cond.as_int().zero_extended(), Some(1));
+    }
+
+    /// The control: a `false` predicate is `0`, so the two are not the same
+    /// constant.
+    #[test]
+    fn test_const_bool_false_is_the_false_predicate() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = fresh_codegen(&context, &hir);
+        let cond = cg.const_bool(false);
+        assert_eq!(cond.as_int().zero_extended(), Some(0));
+    }
+
+    /// A pointer read of an integer is refused, and the refusal names the site
+    /// and the representation it found.
+    #[test]
+    fn test_expect_pointer_refuses_an_integer_and_names_the_site() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = fresh_codegen(&context, &hir);
+        let integer = cg.unit_placeholder();
+        let expected = msg::expected_pointer_at(SITE, integer.repr());
+        let error = integer
+            .expect_pointer(SITE)
+            .expect_err("an integer is no pointer");
+        assert!(
+            matches!(error, CodegenError::Internal { message } if message == expected),
+            "the refusal must name the site and the representation",
+        );
+    }
+
+    /// The control: a null pointer is accepted as the pointer it is.
+    #[test]
+    fn test_expect_pointer_accepts_a_null_pointer() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = fresh_codegen(&context, &hir);
+        let null: Value<'_> = cg.ir().const_null().into();
+        assert!(null.expect_pointer(SITE).is_ok());
+    }
+
+    /// `undef` of a requested type has that type: the unwind path's `return
+    /// undef` must match the function's return representation.
+    #[test]
+    fn test_undef_of_yields_a_value_of_the_requested_repr() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = fresh_codegen(&context, &hir);
+        let undef = cg
+            .undef_of(cg.types().int(IntBits::B32).into())
+            .expect("an i32 has an undef");
+        assert_eq!(undef.repr().to_string(), "i32");
+    }
+
+    /// An integer literal lowers to the constant it spells.
+    #[test]
+    fn test_lower_int_of_an_integer_literal_reads_the_constant() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_codegen(&context, &hir);
+        let expr = literal(HirExprKind::IntLiteral(i128::from(LITERAL)), HirType::I32);
+        let value = cg
+            .lower_int(&expr)
+            .expect("an integer literal is an integer");
+        assert_eq!(value.sign_extended(), Some(LITERAL));
+    }
+
+    /// A float where sema promised an integer is refused with the door's own
+    /// message.
+    #[test]
+    fn test_lower_int_of_a_float_literal_is_refused() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_codegen(&context, &hir);
+        let expr = literal(HirExprKind::FloatLiteral(1.0), HirType::F64);
+        let error = cg.lower_int(&expr).expect_err("a float is no integer");
+        assert!(
+            matches!(
+                error,
+                CodegenError::Internal { message }
+                    if message.contains(msg::LOWER_INT_OPERAND_IS_STATICALLY_AN_INTEGER)
+            ),
+            "the refusal must be the integer door's",
+        );
+    }
+
+    /// An integer where sema promised a pointer is refused with the pointer
+    /// door's own message.
+    #[test]
+    fn test_lower_ptr_of_an_integer_literal_is_refused() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_codegen(&context, &hir);
+        let expr = literal(HirExprKind::IntLiteral(i128::from(LITERAL)), HirType::I32);
+        let error = cg.lower_ptr(&expr).expect_err("an integer is no pointer");
+        assert!(
+            matches!(
+                error,
+                CodegenError::Internal { message }
+                    if message.contains(msg::LOWER_PTR_OPERAND_IS_STATICALLY_A_POINTER)
+            ),
+            "the refusal must be the pointer door's",
+        );
+    }
+
+    /// A `bool` literal lowers to the predicate it is: a `true` branch tests `1`.
+    #[test]
+    fn test_lower_cond_of_a_true_literal_is_the_true_predicate() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_codegen(&context, &hir);
+        let expr = literal(HirExprKind::BoolLiteral(true), HirType::Bool);
+        let cond = cg.lower_cond(&expr).expect("a bool literal is a predicate");
+        assert_eq!(cond.as_int().zero_extended(), Some(1));
+    }
 }

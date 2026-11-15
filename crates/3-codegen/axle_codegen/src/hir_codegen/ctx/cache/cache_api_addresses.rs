@@ -75,7 +75,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.caches.field_load_cache.clear();
     }
 
-    /// Look up a previously-loaded **field** value at the same SSA field
+    /// Look up a **field** value loaded earlier at the same SSA field
     /// GEP for the current basic block. Returns `Some(V)` — already at
     /// the field's HIR type — when `obj.field` was read earlier in this
     /// block through the same GEP and no store/call has invalidated it.

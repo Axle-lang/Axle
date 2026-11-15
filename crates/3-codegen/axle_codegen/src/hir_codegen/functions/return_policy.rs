@@ -2,7 +2,7 @@
 //! emission.
 //!
 //! [`signature_return_type`] reads sema's pre-stamped
-//! [`HirFunction::effective_return_type`]; `emit_default_return`
+//! [`HirFunction::effective_return_type`]; [`emit_default_return`]
 //! wraps a body that fell off the end with a sema-correct terminator.
 
 use std::borrow::Cow;
@@ -15,11 +15,11 @@ use crate::hir_codegen::{read, ProgramCodegen};
 
 /// The return type the LLVM signature declares for `f` — the field sema's
 /// `hir_analyses::main_signature::run` stamps, recomputed from the signature
-/// fields alone when a test fixture built the `HirFunction` by hand and left the
-/// stamp at its `Unit` default.
+/// fields alone when a test fixture built the [`HirFunction`] by hand and left
+/// the stamp at its `Unit` default.
 ///
 /// "Codegen reads, sema decides" holds: the fallback **calls** the canonical
-/// promoter on `HirFunction` rather than restating the rule.
+/// promoter on [`HirFunction`] rather than restating the rule.
 pub(in crate::hir_codegen) fn signature_return_type(f: &HirFunction) -> Cow<'_, HirType> {
     let effective = read::function::effective_return_type(f);
     let declared = read::function::return_type(f);
@@ -59,9 +59,8 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
     // `main_signature` raised the entry point's effective type to `i32` so the C
     // runtime reads a well-formed exit code. `is_program_entry` is the sole
     // authority on which function is that entry point.
-    let main_promoted = matches!(read::function::return_type(f), HirType::Unit)
-        && f.is_program_entry()
-        && read::function::effective_return_type(f) != read::function::return_type(f);
+    let main_promoted =
+        matches!(read::function::return_type(f), HirType::Unit) && f.is_program_entry();
     if matches!(effective_ret, HirType::Unit) || main_promoted {
         return cg.emit_function_exit(ExitReason::Return { value: None });
     }

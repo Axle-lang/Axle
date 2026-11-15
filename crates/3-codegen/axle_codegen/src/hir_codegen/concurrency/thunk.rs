@@ -211,6 +211,7 @@ fn emit_thunk<'ctx, 'hir>(
             ThunkValue::Native(value) => widen_call_result(cg, value, result_ty)?,
             ThunkValue::Widened(slot) => slot,
         },
+
         // Nothing narrows a discarded result, so the slot carries the
         // conventional zero a `void` target leaves there.
         ThunkResult::Discarded { release, walked } => {
@@ -228,12 +229,14 @@ fn emit_thunk<'ctx, 'hir>(
 }
 
 /// Coerce a plain-call / ctor result into the `i64` handle value. A result
-/// whose [`Abi64Encoding`] is `Boxed` (a `Tuple`, an `Array`, a non-handle
-/// `User`) is boxed via `axle_spawn_args_alloc`, behind an exception poll: with
-/// a throw pending the runtime discards the return value before the consumer
-/// can unbox it (`axle_thread_await` and `try_consume` restash the exception
-/// and answer `0`), so a box would be orphaned and the guard returns `0`
-/// instead. Every other encoding goes straight through [`widen_value_to_i64`].
+/// whose [`Abi64Encoding`](axle_codegen_kernel::widths::Abi64Encoding) is
+/// `Boxed` (a `Tuple`, an `Array`, a non-handle `User`) is boxed via
+/// `axle_spawn_args_alloc`, behind an exception poll: with a throw pending the
+/// runtime discards the return value before the consumer can unbox it
+/// (`axle_thread_await` and `try_consume` restash the exception and answer
+/// `0`), so a box would be orphaned and the guard returns `0` instead. Every
+/// other encoding goes straight through [`widen_value_to_i64`].
+///
 /// The projection decides, never the type's shape: a stdlib handle class is a
 /// `User` whose value already *is* the `i64` handle, and boxing it would put an
 /// address where the consumer reads the handle.
@@ -370,11 +373,12 @@ fn free_if_raised<'ctx, 'hir>(
 /// `result_ty` is `T`, already peeled from `Future<T>`; `value == None` is a
 /// `void` target.
 ///
-/// `abi64_map` decides the encoding and [`FnBuilder::widen_to_abi64`] performs
-/// it, so this side and `await_op::narrow_i64_to_hir_type` read the same value.
-/// What stays here is the half the kernel does not own: a composite too large
-/// for the slot is boxed through `axle_spawn_args_alloc`, and the await side
-/// unboxes and frees it.
+/// `abi64_map` decides the encoding and
+/// [`FnBuilder::widen_to_abi64`](axle_codegen_kernel::ir::FnBuilder::widen_to_abi64)
+/// performs it, so this side and `await_op::narrow_i64_to_hir_type` read the
+/// same value. What stays here is the half the kernel does not own: a composite
+/// too large for the slot is boxed through `axle_spawn_args_alloc`, and the
+/// await side unboxes and frees it.
 pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<Value<'ctx>>,
@@ -414,4 +418,179 @@ fn box_composite_result<'ctx, 'hir>(
     Ok(cg
         .ir()
         .ptr_to_int(box_ptr, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::Packing;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{
+        ArraySize, FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirType, TypeId,
+    };
+
+    use super::*;
+    use crate::hir_codegen::CodegenOptions;
+
+    /// A `ProgramCodegen` over an empty program, positioned in a `void` probe entry.
+    fn probe_cg<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "spawn_thunk_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
+        let probe = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let entry = cg.ir().append_in(probe, "entry");
+        cg.ir().position(entry);
+        cg
+    }
+
+    /// The message of an internal refusal; any other outcome fails the test.
+    fn internal_message(err: Option<CodegenError>) -> String {
+        match err {
+            Some(CodegenError::Internal { message }) => message,
+            other => panic!("expected an internal refusal, got {other:?}"),
+        }
+    }
+
+    /// A void target leaves nothing to encode, so the slot takes zero whatever the
+    /// declared result type would box: the check happens before the encoding.
+    #[test]
+    fn test_widen_value_to_i64_void_target_widens_a_composite_type_to_zero() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = probe_cg(&context, &hir);
+        let tuple = HirType::Tuple(vec![HirType::I32, HirType::I64].into());
+
+        let slot = widen_value_to_i64(&mut cg, None, &tuple)
+            .expect("a void target must widen to the zero slot");
+
+        assert_eq!(
+            slot.zero_extended(),
+            Some(0),
+            "a void target's slot carries zero, not a box"
+        );
+    }
+
+    /// A range value has no slot encoding, so the widen side refuses it rather than
+    /// writing an address or a truncated value into the handle.
+    #[test]
+    fn test_widen_value_to_i64_refuses_a_type_with_no_slot_encoding() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = probe_cg(&context, &hir);
+        let range = HirType::Range(Box::new(HirType::I32));
+        let value: Value = cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B32), 1)
+            .expect("an i32 constant must build")
+            .into();
+
+        let err = widen_value_to_i64(&mut cg, Some(value), &range).err();
+
+        assert_eq!(
+            internal_message(err),
+            msg::spawn_widen_value_unmatched(&range),
+            "a refused result type must name the type the slot cannot carry"
+        );
+    }
+
+    /// A static array is an aggregate in the args block but a pointer at a call, so
+    /// the target gets the address of a spill; a scalar passes through unchanged.
+    #[test]
+    fn test_target_abi_args_spills_a_static_array_and_passes_a_scalar_through() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = probe_cg(&context, &hir);
+        let exprs = [
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                HirExprKind::IntLiteral(7),
+            ),
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Array {
+                    elem: Box::new(HirType::I32),
+                    size: ArraySize::Static(4),
+                },
+                HirExprKind::NullLiteral,
+            ),
+        ];
+        let plan = SpawnArgsPlan {
+            arg_exprs: &exprs,
+            arg_llvm_tys: Vec::new(),
+            handover: Vec::new(),
+        };
+        let scalar: Value = cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), 7)
+            .expect("an i64 constant must build")
+            .into();
+        let aggregate: Value = cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), 9)
+            .expect("an i64 constant must build")
+            .into();
+
+        let args = target_abi_args(&cg, &plan, &[scalar, aggregate])
+            .expect("the arguments must map to the target's ABI");
+
+        assert_eq!(args.len(), 2, "one target argument per spawn argument");
+        assert_eq!(
+            args[0].as_int().and_then(|value| value.zero_extended()),
+            Some(7),
+            "a scalar reaches the target as the value the thunk loaded"
+        );
+        assert!(
+            args[1].as_pointer().is_some(),
+            "a static array reaches the target as the address of its spill"
+        );
+    }
+
+    /// A `new` launched on a class the program does not declare is sema drift, and
+    /// the constructor sequence refuses it before tagging an object of unknown class.
+    #[test]
+    fn test_constructor_launch_refuses_a_class_the_program_does_not_declare() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = probe_cg(&context, &hir);
+        let class = cg.types().named_struct("Orphan");
+        class.set_body(&[cg.types().int(IntBits::B32).into()], Packing::Padded);
+        let ctor = cg.mcg.module.declare_function(
+            "orphan_ctor",
+            FnParams::new()
+                .and(cg.pointer_type())
+                .fn_type_void(context.types()),
+            None,
+        );
+        let launch = ConstructorLaunch {
+            ctor,
+            ctor_fid: FunctionId::new(0),
+            struct_ty: class,
+            class_id: TypeId::new(9),
+        };
+
+        let err = launch.emit(&mut cg, &[]).err();
+
+        assert_eq!(
+            internal_message(err),
+            msg::SPAWN_CTOR_CLASS_LOOKUP_MISS,
+            "a constructor launch over an undeclared class must name the drift"
+        );
+    }
 }

@@ -70,12 +70,15 @@ pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
 }
 
 /// Lowers `HirStmtKind::ArrayCopy` to a memcpy. Sema guarantees both receivers
-/// are indexable buffers of the same element type. The same-SSA-pointer test in
-/// `emit_memcpy_for_range` stays because sema can only filter on textual
-/// identity, not LLVM SSA identity; it runs **after** the bounds trap, so a copy
-/// onto its own buffer still stops the program on an out-of-range span even
-/// though it moves no bytes. A [`BulkBounds::Checked`] copy traps before
-/// copying when its range passes either buffer ([`bulk_bounds::trap_outside`]).
+/// are indexable buffers of the same element type.
+///
+/// The same-SSA-pointer test in [`emit_memcpy_for_range`] stays because sema
+/// can only filter on textual identity, not LLVM SSA identity; it runs
+/// **after** the bounds trap, so a copy onto its own buffer still stops the
+/// program on an out-of-range span even though it moves no bytes.
+///
+/// A [`BulkBounds::Checked`] copy traps before copying when its range passes
+/// either buffer ([`bulk_bounds::trap_outside`]).
 pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     copy: &HirArrayCopyStmt,
@@ -86,13 +89,14 @@ pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     emit_memcpy_for_range(cg, copy)
 }
 
-/// Lowers `HirStmtKind::ArrayMove` to a memmove. Sema recognises this shape only
-/// for a same-array affine index shift (`a[i + dst_offset] = a[i + src_offset]`,
-/// `dst_offset < src_offset`), the direction in which the loop's sequential
-/// semantics equals `@llvm.memmove`. `dst` and `src` denote the identical
-/// buffer, so the pointer is resolved from each receiver independently and
-/// offset twice; both read the same underlying local and yield the same runtime
-/// address even when their SSA values differ.
+/// Lowers `HirStmtKind::ArrayMove` to a memmove. Sema recognises this shape
+/// only for a same-array affine index shift (`a[i + dst_offset] = a[i +
+/// src_offset]`, `dst_offset < src_offset`), the direction in which the loop's
+/// sequential semantics equals `@llvm.memmove`.
+///
+/// `dst` and `src` denote the identical buffer, so the pointer is resolved from
+/// each receiver independently and offset twice; both read the same underlying
+/// local and yield the same runtime address even when their SSA values differ.
 pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shift: &HirArrayMoveStmt,
@@ -207,13 +211,23 @@ fn shifted_start_bytes<'ctx, 'hir>(
         .zip(shifted_lo.sign_extended())
         .filter(|(_, lo_const)| *lo_const >= 0);
     if let Some((size, lo_const)) = folded {
-        return Ok(cg
-            .ir()
-            .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(size)))?);
+        return const_bytes(cg, lo_const, size);
     }
     Ok(cg
         .ir()
         .int_mul(shifted_lo, element.size, labels::LL_ARR_FILL_BYTES)?)
+}
+
+/// `elements * element_size` as an `i64` constant, saturating. Callers pass only
+/// non-negative `elements`: read as `u64`, a negative one would be a huge span.
+fn const_bytes<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    elements: i64,
+    element_size: u64,
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let bytes = (elements as u64).saturating_mul(element_size);
+    Ok(cg.ir().const_exact(i64_ty, i128::from(bytes))?)
 }
 
 /// Emits the memset over the clamped range, from the element's alignment.
@@ -241,6 +255,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     copy: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {
     let element = bulk_element(cg, &copy.elem_ty, msg::MEMCPY_IDIOM_UNSIZED)?;
+
     // Both buffers carry the same element type, so one alignment proof covers
     // `dst` and `src`.
     let align = array::elem_alignment(cg, &copy.elem_ty)?;
@@ -258,6 +273,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
         };
         bulk_bounds::trap_outside(cg, range, dst, src)?;
     }
+
     // `arr[i] = arr[i]` copies nothing, and `llvm.memcpy` over an overlapping
     // range is UB; the bounds trap above still fires for an out-of-range span.
     if dst_buffer.ssa_id() == src_buffer.ssa_id() {
@@ -266,6 +282,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     let (start_offset_bytes, total_bytes) = scale_extent(cg, range, element)?;
     let dst_ptr = offset_buffer(cg, dst_buffer, start_offset_bytes)?;
     let src_ptr = offset_buffer(cg, src_buffer, start_offset_bytes)?;
+
     // `Inline` is a fixed load+store sequence (`@llvm.memcpy.inline`);
     // `RuntimeIntrinsic` leaves the form to `@llvm.memcpy`'s own heuristics.
     match copy.lower_mode {
@@ -327,7 +344,6 @@ fn scale_extent<'ctx, 'hir>(
     range: BulkRange<'ctx>,
     element: BulkElement<'_, 'ctx>,
 ) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
-    let i64_ty = cg.types().int(IntBits::B64);
     // Fold only a non-negative offset and strictly-positive count: a reversed
     // literal range yields a negative count that as `u64` would const-fold a
     // multi-exabyte memset, so it takes the dynamic path.
@@ -335,13 +351,8 @@ fn scale_extent<'ctx, 'hir>(
         .zip(range.lo.sign_extended().zip(range.count.sign_extended()))
         .filter(|(_, (lo_const, count_const))| *lo_const >= 0 && *count_const > 0);
     if let Some((size, (lo_const, count_const))) = folded {
-        let start = cg
-            .ir()
-            .const_exact(i64_ty, i128::from((lo_const as u64).saturating_mul(size)))?;
-        let total = cg.ir().const_exact(
-            i64_ty,
-            i128::from((count_const as u64).saturating_mul(size)),
-        )?;
+        let start = const_bytes(cg, lo_const, size)?;
+        let total = const_bytes(cg, count_const, size)?;
         return Ok((start, total));
     }
     let start_offset_bytes = cg
@@ -381,15 +392,131 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        array_fill, HirBlock, HirExpr, HirExprKind, HirNodeId, HirType, LocalId, RangeSignedness,
+        array_fill, ArrayBulkMode, BulkBounds, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
+        HirArrayMoveStmt, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+        HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+        RangeSignedness,
     };
 
     use axle_codegen_kernel::ir::Context;
 
+    use crate::error::{msg, CodegenError};
     use crate::hir_codegen::compile_hir_to_module;
+
+    /// The byte written by the fill fixtures; any value that is not a
+    /// replicated pattern would also do.
+    const FILL_BYTE: u8 = 0;
+    /// Element count of the constant-range fixtures.
+    const RANGE_ELEMENTS: i128 = 8;
+    /// Width of the `i32` elements the fixtures copy.
+    const I32_BYTES: i128 = 4;
 
     fn lit(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    /// An `i64` bound literal, the type the range fixtures are written in.
+    fn bound(value: i128) -> HirExpr {
+        lit(HirExprKind::IntLiteral(value), HirType::I64)
+    }
+
+    fn range(lo: i128, hi: i128, inclusive: bool) -> HirRangeBinary {
+        HirRangeBinary {
+            inclusive,
+            lo: Box::new(bound(lo)),
+            hi: Box::new(bound(hi)),
+            signedness: RangeSignedness::default(),
+        }
+    }
+
+    /// A borrowed `own<elem>` parameter `id`, with the expression that reads it.
+    fn buffer(id: u32, name: &str, elem: HirType) -> (HirParameter, HirExpr) {
+        let ty = HirType::HeapOwned(Box::new(elem));
+        let param = HirParameter {
+            id: ParamId::new(id),
+            name: name.into(),
+            ty: ty.clone(),
+            ownership: OwnershipKind::Borrowed,
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        (param, lit(HirExprKind::Param(ParamId::new(id)), ty))
+    }
+
+    /// `fn f(params) { <kind> }` as a program.
+    fn one_statement_program(params: Vec<HirParameter>, kind: HirStmtKind) -> HirProgram {
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            params,
+            body: HirBlock::new(vec![HirStmt::new(kind, Span::dummy())], Span::dummy()),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        hir
+    }
+
+    fn lower_to_ir(hir: &HirProgram) -> String {
+        let ctx = Context::new();
+        let module = compile_hir_to_module(hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        module.ir_text()
+    }
+
+    fn lowering_errors(hir: &HirProgram) -> Vec<CodegenError> {
+        let ctx = Context::new();
+        compile_hir_to_module(hir, &ctx, "t").expect_err("the program must be refused")
+    }
+
+    /// The call instructions of `ir` that name `callee`.
+    fn calls_to<'a>(ir: &'a str, callee: &str) -> Vec<&'a str> {
+        ir.lines()
+            .filter(|line| line.contains(" call ") && line.contains(callee))
+            .collect()
+    }
+
+    fn fill_of(dst: HirExpr, range: HirRangeBinary) -> HirArrayFillStmt {
+        HirArrayFillStmt {
+            dst,
+            elem_ty: HirType::I32,
+            range,
+            value: lit(HirExprKind::IntLiteral(i128::from(FILL_BYTE)), HirType::I32),
+            fill_byte: FillByte::Const(FILL_BYTE),
+        }
+    }
+
+    fn copy_of(
+        dst: HirExpr,
+        src: HirExpr,
+        range: HirRangeBinary,
+        lower_mode: ArrayBulkMode,
+    ) -> HirArrayCopyStmt {
+        HirArrayCopyStmt {
+            dst,
+            src,
+            elem_ty: HirType::I32,
+            range,
+            lower_mode,
+            bounds: BulkBounds::Proven,
+        }
+    }
+
+    fn move_of(
+        dst: HirExpr,
+        src: HirExpr,
+        range: HirRangeBinary,
+        dst_offset: i64,
+        src_offset: i64,
+    ) -> HirArrayMoveStmt {
+        HirArrayMoveStmt {
+            dst,
+            src,
+            elem_ty: HirType::I32,
+            range,
+            dst_offset,
+            src_offset,
+        }
     }
 
     #[test]
@@ -439,13 +566,6 @@ mod tests {
     /// OOB write) is caught at the IR level.
     #[test]
     fn array_fill_dynamic_range_clamps_count_to_nonneg() {
-        use axle_hir::{
-            FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
-            HirStmt, HirStmtKind, ParamId,
-        };
-
-        use axle_codegen_kernel::ir::Context;
-
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
 
@@ -506,11 +626,6 @@ mod tests {
     /// constant — the single-byte fast path for a non-literal fill.
     #[test]
     fn array_fill_runtime_byte_lowers_to_memset() {
-        use axle_hir::{
-            FillByte, HirArrayFillStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary,
-            HirStmt, HirStmtKind, ParamId,
-        };
-
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
 
@@ -567,11 +682,6 @@ mod tests {
     /// idiom is that codegen never emits a conditional branch for it.
     #[test]
     fn array_move_shift_left_lowers_to_memmove_no_loop() {
-        use axle_hir::{
-            HirArrayMoveStmt, HirFunction, HirParameter, HirProgram, HirRangeBinary, HirStmt,
-            HirStmtKind, ParamId,
-        };
-
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
 
@@ -634,13 +744,6 @@ mod tests {
     /// then report its own vaguer message over the precise one.
     #[test]
     fn array_fill_refuses_a_non_buffer_receiver_by_naming_the_type() {
-        use axle_hir::{
-            FillByte, HirArrayFillStmt, HirFunction, HirProgram, HirRangeBinary, HirStmt,
-            HirStmtKind,
-        };
-
-        use crate::error::{msg, CodegenError};
-
         let span = Span::dummy();
         let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
 
@@ -677,6 +780,193 @@ mod tests {
                 CodegenError::Internal { message } if *message == expected
             )),
             "the refusal must be the resolver's, which names the type — got {errors:?}"
+        );
+    }
+
+    /// A constant `0..8` fill of `i32` sizes its memset by the element width:
+    /// eight elements of four bytes.
+    #[test]
+    fn test_array_fill_constant_range_sizes_the_memset_by_the_element_width() {
+        let (arr, arr_expr) = buffer(0, "arr", HirType::I32);
+        let fill = fill_of(arr_expr, range(0, RANGE_ELEMENTS, false));
+        let ir = lower_to_ir(&one_statement_program(
+            vec![arr],
+            HirStmtKind::ArrayFill(fill),
+        ));
+        let memsets = calls_to(&ir, "llvm.memset");
+        assert_eq!(memsets.len(), 1, "IR was:\n{ir}");
+        let total = RANGE_ELEMENTS * I32_BYTES;
+        assert!(
+            memsets[0].contains(&format!("i64 {total},")),
+            "the memset must cover the whole range in bytes — IR was:\n{ir}",
+        );
+    }
+
+    /// An inclusive `0..=3` fill covers four elements, the upper bound included.
+    #[test]
+    fn test_array_fill_inclusive_range_counts_the_upper_bound() {
+        const LAST_INDEX: i128 = 3;
+        let (arr, arr_expr) = buffer(0, "arr", HirType::I32);
+        let fill = fill_of(arr_expr, range(0, LAST_INDEX, true));
+        let ir = lower_to_ir(&one_statement_program(
+            vec![arr],
+            HirStmtKind::ArrayFill(fill),
+        ));
+        let memsets = calls_to(&ir, "llvm.memset");
+        assert_eq!(memsets.len(), 1, "IR was:\n{ir}");
+        let total = (LAST_INDEX + 1) * I32_BYTES;
+        assert!(
+            memsets[0].contains(&format!("i64 {total},")),
+            "the inclusive bound adds one element — IR was:\n{ir}",
+        );
+    }
+
+    /// A literal reversed range `8..0` runs the original loop zero times, so its
+    /// memset is zero bytes long, never a negative length read as a huge span.
+    #[test]
+    fn test_array_fill_reversed_literal_range_clamps_the_memset_to_zero_bytes() {
+        let (arr, arr_expr) = buffer(0, "arr", HirType::I32);
+        let fill = fill_of(arr_expr, range(RANGE_ELEMENTS, 0, false));
+        let ir = lower_to_ir(&one_statement_program(
+            vec![arr],
+            HirStmtKind::ArrayFill(fill),
+        ));
+        let memsets = calls_to(&ir, "llvm.memset");
+        assert_eq!(memsets.len(), 1, "IR was:\n{ir}");
+        assert!(
+            !memsets[0].contains("i64 -"),
+            "a reversed range must not yield a negative length — IR was:\n{ir}",
+        );
+        assert!(
+            memsets[0].contains("i64 0,"),
+            "a reversed range must clamp to a zero length — IR was:\n{ir}",
+        );
+    }
+
+    /// Two distinct buffers copied over a constant range become exactly one
+    /// `llvm.memcpy` call.
+    #[test]
+    fn test_array_copy_between_distinct_buffers_emits_one_memcpy() {
+        let (dst, dst_expr) = buffer(0, "dst", HirType::I32);
+        let (src, src_expr) = buffer(1, "src", HirType::I32);
+        let copy = copy_of(
+            dst_expr,
+            src_expr,
+            range(0, RANGE_ELEMENTS, false),
+            ArrayBulkMode::RuntimeIntrinsic,
+        );
+        let ir = lower_to_ir(&one_statement_program(
+            vec![dst, src],
+            HirStmtKind::ArrayCopy(copy),
+        ));
+        assert_eq!(calls_to(&ir, "llvm.memcpy.p0").len(), 1, "IR was:\n{ir}");
+    }
+
+    /// `arr[i] = arr[i]` moves no bytes: the copy onto its own buffer emits no
+    /// memcpy, since an overlapping `llvm.memcpy` would be undefined.
+    #[test]
+    fn test_array_copy_onto_its_own_buffer_emits_no_memcpy() {
+        let (arr, arr_expr) = buffer(0, "arr", HirType::I32);
+        let copy = copy_of(
+            arr_expr.clone(),
+            arr_expr,
+            range(0, RANGE_ELEMENTS, false),
+            ArrayBulkMode::RuntimeIntrinsic,
+        );
+        let ir = lower_to_ir(&one_statement_program(
+            vec![arr],
+            HirStmtKind::ArrayCopy(copy),
+        ));
+        assert!(calls_to(&ir, "llvm.memcpy").is_empty(), "IR was:\n{ir}");
+    }
+
+    /// A copy sema marked `Inline` takes the fixed load-store sequence, so no
+    /// runtime `llvm.memcpy` call is left in the body.
+    #[test]
+    fn test_array_copy_inline_mode_avoids_the_runtime_memcpy_intrinsic() {
+        const INLINE_BYTES: u32 = 8;
+        let (dst, dst_expr) = buffer(0, "dst", HirType::I32);
+        let (src, src_expr) = buffer(1, "src", HirType::I32);
+        let copy = copy_of(
+            dst_expr,
+            src_expr,
+            range(0, 2, false),
+            ArrayBulkMode::Inline {
+                bytes: INLINE_BYTES,
+            },
+        );
+        let ir = lower_to_ir(&one_statement_program(
+            vec![dst, src],
+            HirStmtKind::ArrayCopy(copy),
+        ));
+        assert!(calls_to(&ir, "llvm.memcpy.p0").is_empty(), "IR was:\n{ir}");
+    }
+
+    /// A copy whose receiver is an `i32` has no buffer to copy from, and is
+    /// refused with the idiom's own message.
+    #[test]
+    fn test_array_copy_non_indexable_receiver_is_refused() {
+        let (src, src_expr) = buffer(0, "src", HirType::I32);
+        let scalar_dst = lit(HirExprKind::IntLiteral(7), HirType::I32);
+        let copy = copy_of(
+            scalar_dst,
+            src_expr,
+            range(0, RANGE_ELEMENTS, false),
+            ArrayBulkMode::RuntimeIntrinsic,
+        );
+        let errors = lowering_errors(&one_statement_program(
+            vec![src],
+            HirStmtKind::ArrayCopy(copy),
+        ));
+        let expected = msg::ARRAY_COPY_NON_INDEXABLE_RECEIVER;
+        assert!(
+            errors.iter().any(|e| matches!(
+                e,
+                CodegenError::Internal { message } if *message == expected
+            )),
+            "got {errors:?}",
+        );
+    }
+
+    /// A move whose receivers are scalars is refused, since a shift needs a
+    /// buffer to offset.
+    #[test]
+    fn test_array_move_non_pointer_receiver_is_refused() {
+        let scalar = || lit(HirExprKind::IntLiteral(7), HirType::I32);
+        let mv = move_of(scalar(), scalar(), range(0, RANGE_ELEMENTS, false), 0, 1);
+        let errors = lowering_errors(&one_statement_program(vec![], HirStmtKind::ArrayMove(mv)));
+        let expected = msg::ARRAY_MOVE_NON_POINTER_RECEIVER;
+        assert!(
+            errors.iter().any(|e| matches!(
+                e,
+                CodegenError::Internal { message } if *message == expected
+            )),
+            "got {errors:?}",
+        );
+    }
+
+    /// The memmove of `a[i] = a[i + 1]` over `0..7` moves seven `i32` elements:
+    /// its length is the range's count times the element width.
+    #[test]
+    fn test_array_move_shift_sizes_the_memmove_by_the_range_in_bytes() {
+        const SHIFTED_ELEMENTS: i128 = 7;
+        let (arr, arr_expr) = buffer(0, "arr", HirType::I32);
+        let mv = move_of(
+            arr_expr.clone(),
+            arr_expr,
+            range(0, SHIFTED_ELEMENTS, false),
+            0,
+            1,
+        );
+        let ir = lower_to_ir(&one_statement_program(
+            vec![arr],
+            HirStmtKind::ArrayMove(mv),
+        ));
+        let moves = calls_to(&ir, "llvm.memmove");
+        assert_eq!(moves.len(), 1, "IR was:\n{ir}");
+        assert!(
+            ir.contains(&format!("mul i64 {SHIFTED_ELEMENTS}, ")),
+            "the memmove must span the range in bytes — IR was:\n{ir}",
         );
     }
 }

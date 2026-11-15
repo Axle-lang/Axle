@@ -1,7 +1,7 @@
 //! Handle-consumption lowering: `await` on a `Future<T>` calls the one door
-//! `axle_await`, which parks or drives by what the *caller* is whatever backs
-//! the handle, and narrows the `i64` back to the expression's HIR type. (A
-//! `Thread` is consumed by `.join()` through `axle_thread_await`; `.join()` on
+//! `axle_await`, which parks or drives according to what the *caller* is,
+//! whatever backs the handle, and narrows the `i64` back to the expression's
+//! HIR type. (A `Thread` is consumed by `.join()` through `axle_thread_await`; `.join()` on
 //! a `Future<T>` is E0719, so no such node arrives here.) Also hosts the two
 //! non-consuming peeks: the machine's readiness guard and `t.isAlive()`.
 //!
@@ -115,10 +115,12 @@ fn peek<'ctx, 'hir>(
 /// value) or the deadline hits, in which case the handle is cancelled and
 /// `TimeoutException` is raised. Cancelling a spawned task stops waiting on it
 /// while it runs on; only an OS thread handle is refused, by a raise from
-/// `axle_coro_wait_for`. The consume path is polled *before* narrowing — a
-/// composite result must not dereference the thunk's null-on-throw box — and
-/// the expiry path's raise surfaces through the post-merge poll, so an
-/// enclosing `try`/`catch` catches either with no second control channel.
+/// `axle_coro_wait_for`.
+///
+/// The consume path is polled *before* narrowing — a composite result must not
+/// dereference the thunk's null-on-throw box — and the expiry path's raise
+/// surfaces through the post-merge poll, so an enclosing `try`/`catch` catches
+/// either with no second control channel.
 pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
@@ -139,8 +141,10 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         .arg(handle)
         .arg(ms)
         .build_basic(labels::LL_CORO_WAIT_FOR)?;
+
     // The callee's ABI declares an `i1`, which is what the assumption rests on.
     let done = Cond::assume(returned::narrow::<Int>(waited, symbol::CORO_WAIT_FOR)?);
+
     // A refused OS thread handle answers `true` with a raise in flight: poll
     // before the consume edge calls `axle_await` on it.
     emit_polled_unwind_check(cg, unwind)?;
@@ -165,6 +169,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::CORO_CANCEL)
         .arg(handle)
         .build(labels::LL_CORO_CANCEL)?;
+
     // The expiry edge arms `TimeoutException`; the single post-merge poll
     // routes it, so this edge's φ `undef` is never read.
     RuntimeCall::new(cg, symbol::RAISE_TIMEOUT).build(labels::LL_RAISE_TIMEOUT)?;
@@ -316,6 +321,104 @@ mod tests {
         assert!(
             cg.cached_local_load(7).is_none(),
             "a call that can park must drop the cached loads"
+        );
+    }
+
+    /// A handle is an integer by ABI contract, so a pointer reaching the consuming
+    /// door is drift and is refused rather than widened into a handle.
+    #[test]
+    fn test_require_int_handle_refuses_a_pointer_value() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = cg_with_cached_load(&context, &hir);
+        let pointer: Value = cg.pointer_type().const_null().into();
+
+        assert!(
+            require_int_handle(pointer).is_err(),
+            "a pointer value is not a handle and must be refused"
+        );
+    }
+
+    #[test]
+    fn test_require_int_handle_accepts_an_integer_handle() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = cg_with_cached_load(&context, &hir);
+        let handle: Value = cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), 1)
+            .expect("an i64 constant must build")
+            .into();
+
+        assert!(
+            require_int_handle(handle).is_ok(),
+            "an i64 handle must pass the handle gate"
+        );
+    }
+
+    /// The refusal happens before the peek's entry is declared, so a refused peek
+    /// leaves no call to the task table in the module.
+    #[test]
+    fn test_peek_refuses_a_pointer_handle_before_declaring_its_entry() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_cached_load(&context, &hir);
+        let pointer_handle = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Ptr(None),
+            HirExprKind::NullLiteral,
+        );
+
+        assert!(
+            handle_is_done(&mut cg, &pointer_handle).is_err(),
+            "the readiness peek must refuse a pointer handle"
+        );
+        assert!(
+            !cg.mcg
+                .module
+                .ir_text()
+                .contains(&format!("@{}(", symbol::CORO_IS_DONE)),
+            "a refused peek must not declare or call its entry"
+        );
+    }
+
+    #[test]
+    fn test_peek_declares_the_liveness_entry_it_calls() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_cached_load(&context, &hir);
+
+        handle_is_alive(&mut cg, &handle_expr()).expect("the liveness peek must lower");
+
+        assert!(
+            cg.mcg
+                .module
+                .ir_text()
+                .contains(&format!("@{}(", symbol::TASK_IS_ALIVE)),
+            "the liveness peek must call the task table's liveness entry"
+        );
+    }
+
+    #[test]
+    fn test_consume_declares_the_await_entry_it_calls() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = cg_with_cached_load(&context, &hir);
+        let handle = cg
+            .lower_expr(&handle_expr())
+            .expect("the handle literal must lower")
+            .as_int()
+            .expect("a handle is an integer");
+
+        consume(&mut cg, handle).expect("the consuming await must lower");
+
+        assert!(
+            cg.mcg
+                .module
+                .ir_text()
+                .contains(&format!("@{}(", symbol::AWAIT)),
+            "the consuming await must call the runtime's await entry"
         );
     }
 }

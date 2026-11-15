@@ -14,6 +14,7 @@
 use axle_common::abi::symbol;
 
 use axle_codegen_kernel::ir::{Addr, Block, Int};
+use axle_codegen_kernel::unwinding::{Floor, Pending, Termination};
 
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
@@ -51,25 +52,17 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         target_depth: usize,
     ) -> Result<(), CodegenError> {
-        let mut to_emit = self.current_cleanup_depth().saturating_sub(target_depth);
-        if to_emit == 0 {
-            return Ok(());
-        }
-        // `Cleanup` is `Copy`: reading by index avoids cloning the stack to
-        // dodge the borrow `emit_cleanup(self, …)` would hold.
-        let frame_count = self.state.scopes.cleanup_stack.len();
-        for fi in (0..frame_count).rev() {
-            let frame_len = self.state.scopes.cleanup_stack[fi].len();
-            for ci in (0..frame_len).rev() {
-                if to_emit == 0 {
-                    return Ok(());
-                }
-                let cleanup = self.state.scopes.cleanup_stack[fi][ci];
-                cleanup::emit_cleanup(self, cleanup)?;
-                to_emit -= 1;
-            }
-        }
-        Ok(())
+        // `Cleanup` is `Copy`: lifting copies out avoids the borrow
+        // `emit_cleanup(self, …)` would otherwise hold on the stack.
+        let pending = Pending::above(
+            self.state.scopes.cleanup_stack.iter().flatten().copied(),
+            Floor {
+                depth: target_depth,
+            },
+        );
+        pending.run_top_down(self, Termination::Ignore, |cg, cleanup| {
+            cleanup::emit_cleanup(cg, *cleanup)
+        })
     }
 
     /// Free one owned-`AxleString` slot: load the buffer, hand it to the
@@ -107,15 +100,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         floor: usize,
     ) -> Result<(), CodegenError> {
-        let len = self.state.scopes.owned_ffi_strings.len();
-        if len <= floor {
-            return Ok(());
-        }
-        for i in (floor..len).rev() {
-            let alloca = self.state.scopes.owned_ffi_strings[i];
-            self.free_owned_ffi_slot(alloca)?;
-        }
-        Ok(())
+        let pending = Pending::above(
+            self.state.scopes.owned_ffi_strings.iter().copied(),
+            Floor { depth: floor },
+        );
+        pending.run_top_down(self, Termination::Ignore, |cg, alloca| {
+            cg.free_owned_ffi_slot(*alloca)
+        })
     }
 
     /// The active `finally` frames, snapshotted at loop / try-scope entry so an
@@ -173,21 +164,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         floor: usize,
     ) -> Result<(), CodegenError> {
-        if self.state.scopes.finally_stack.len() <= floor {
-            return Ok(());
-        }
-        let detached = self.state.scopes.finally_stack.split_off(floor);
-        let mut result = Ok(());
-        for body in detached.iter().rev() {
-            if self.current_block_is_terminated() {
-                break;
-            }
-            if let Err(e) = dispatch_stmt::lower_block(self, body) {
-                result = Err(e);
-                break;
-            }
-        }
-        self.state.scopes.finally_stack.extend(detached);
+        let detached =
+            Pending::detach_above(&mut self.state.scopes.finally_stack, Floor { depth: floor });
+        let result = detached.run_top_down(
+            self,
+            Termination::StopWhen(ProgramCodegen::current_block_is_terminated),
+            |cg, body| dispatch_stmt::lower_block(cg, body),
+        );
+        detached.reattach(&mut self.state.scopes.finally_stack);
         result
     }
 }

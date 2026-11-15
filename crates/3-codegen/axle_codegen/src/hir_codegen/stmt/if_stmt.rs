@@ -3,6 +3,7 @@
 //! The `else` arm's presence picks the shape. A bare `if` is a one-armed
 //! [`CondGuard`]: the false edge branches straight to the merge, so no empty
 //! `if.else` block is appended. An `if` with an arm is a two-way [`CondBranch`].
+//!
 //! Neither is assembled here; what stays is the branch's metadata (weights,
 //! `!unpredictable`) and the merge's terminator, facts about the *program* the
 //! kernel has no view on.
@@ -149,10 +150,10 @@ fn attach_cold_arm(
 
 /// Terminates the merge when nothing reaches it.
 ///
-/// Both regions (`CondGuard`, `CondBranch`) leave the builder there. An `if`
-/// whose arms all returned leaves it with no predecessors and no terminator,
-/// which `verify()` rejects; the block is this site's own, so an `unreachable`
-/// cannot cut a live edge.
+/// Both regions ([`CondGuard`], [`CondBranch`]) leave the builder there. An
+/// `if` whose arms all returned leaves it with no predecessors and no
+/// terminator, which `verify()` rejects; the block is this site's own, so an
+/// `unreachable` cannot cut a live edge.
 fn seal_merge(cg: &mut ProgramCodegen<'_, '_>) -> Result<(), CodegenError> {
     let ir = cg.ir();
     let merge = ir
@@ -183,25 +184,34 @@ mod tests {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)
     }
 
-    /// `fn f(p : bool) : i32 { if p { return 1; } else { return 2; } }`.
-    /// The condition is a runtime parameter (not a constant) so the branch
-    /// survives to carry metadata, and its node id is fixed at [`COND_ID`]
-    /// so a test can stamp its arm.
-    fn if_function() -> HirFunction {
-        let ret = |v: i128| {
-            HirStmt::new(
-                HirStmtKind::Return(Some(expr(0, HirType::I32, HirExprKind::IntLiteral(v)))),
-                Span::dummy(),
-            )
-        };
-        let if_stmt = HirStmt::new(
+    /// `return <value>;` as a statement.
+    fn return_const(value: i128) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Return(Some(expr(0, HirType::I32, HirExprKind::IntLiteral(value)))),
+            Span::dummy(),
+        )
+    }
+
+    /// `if p { return 1; }` followed by `else_arm`, the condition a runtime
+    /// parameter (not a constant) so the branch survives to carry metadata. Its
+    /// node id is `condition_id`, so a test can stamp its arm.
+    fn if_stmt(condition_id: u32, else_arm: Option<HirElse>) -> HirStmt {
+        HirStmt::new(
             HirStmtKind::If(HirIfStmt {
-                condition: expr(COND_ID, HirType::Bool, HirExprKind::Param(ParamId::new(0))),
-                then_block: HirBlock::new(vec![ret(1)], Span::dummy()),
-                else_arm: Some(HirElse::Block(HirBlock::new(vec![ret(2)], Span::dummy()))),
+                condition: expr(
+                    condition_id,
+                    HirType::Bool,
+                    HirExprKind::Param(ParamId::new(0)),
+                ),
+                then_block: HirBlock::new(vec![return_const(1)], Span::dummy()),
+                else_arm,
             }),
             Span::dummy(),
-        );
+        )
+    }
+
+    /// `fn f(p : bool) : i32 { body }` with the condition parameter `p`.
+    fn function_with_body(body: Vec<HirStmt>) -> HirFunction {
         HirFunction {
             name: "f".into(),
             params: vec![HirParameter {
@@ -219,10 +229,21 @@ mod tests {
                 passing: Default::default(),
             }],
             return_type: HirType::I32,
-            body: HirBlock::new(vec![if_stmt], Span::dummy()),
+            body: HirBlock::new(body, Span::dummy()),
             effective_return_type: HirType::I32,
             ..Default::default()
         }
+    }
+
+    /// `fn f(p : bool) : i32 { if p { return 1; } else { return 2; } }`.
+    fn if_function() -> HirFunction {
+        function_with_body(vec![if_stmt(
+            COND_ID,
+            Some(HirElse::Block(HirBlock::new(
+                vec![return_const(2)],
+                Span::dummy(),
+            ))),
+        )])
     }
 
     /// An `if` stamped `ColdArm::Else` (the else edge is cold) must carry a
@@ -304,5 +325,108 @@ mod tests {
             "an unstamped if must not claim unpredictability; IR:
 {ir}"
         );
+    }
+
+    /// `ColdArm::Then` weights the true edge as the cold one, the unflipped order
+    /// that the else-arm test inverts.
+    #[test]
+    fn test_lower_if_cold_then_arm_emits_unflipped_branch_weights() {
+        let mut hir = HirProgram::new();
+        hir.push_function(if_function());
+        hir.cold_if_arms
+            .insert(HirNodeId::new(COND_ID), ColdArm::Then);
+
+        let ir = Compiler::new("cold_then_if")
+            .compile_hir_to_ir_str(&hir)
+            .expect("must compile");
+
+        assert!(
+            ir.contains("!\"branch_weights\", i32 1, i32 1000"),
+            "expected cold-then branch weights `i32 1, i32 1000`; IR:\n{ir}"
+        );
+    }
+
+    /// A bare `if` has no else block: its false edge is the merge itself, and the
+    /// true edge enters the `then` block.
+    #[test]
+    fn test_lower_if_without_else_branches_the_false_edge_to_the_merge() {
+        let mut hir = HirProgram::new();
+        hir.push_function(function_with_body(vec![
+            if_stmt(COND_ID, None),
+            return_const(0),
+        ]));
+
+        let ir = Compiler::new("then_only_if")
+            .compile_hir_to_ir_str_raw(&hir)
+            .expect("must compile");
+
+        assert!(
+            ir.contains("label %if.then, label %if.merge"),
+            "the false edge must reach the merge directly; IR:\n{ir}"
+        );
+        assert!(
+            !ir.contains("if.else"),
+            "a bare if has no else block; IR:\n{ir}"
+        );
+    }
+
+    /// An `if` with an else arm branches to both arms, the true edge to `then` and
+    /// the false edge to `else`.
+    #[test]
+    fn test_lower_if_with_else_branches_to_the_then_and_else_arms() {
+        let mut hir = HirProgram::new();
+        hir.push_function(if_function());
+
+        let ir = Compiler::new("two_arm_if")
+            .compile_hir_to_ir_str_raw(&hir)
+            .expect("must compile");
+
+        assert!(
+            ir.contains("label %if.then, label %if.else"),
+            "the condition must choose between the two arms; IR:\n{ir}"
+        );
+        assert!(ir.contains("if.else:"), "IR:\n{ir}");
+    }
+
+    /// Both arms return, so nothing reaches the merge: it is sealed `unreachable`
+    /// instead of being left without a terminator.
+    #[test]
+    fn test_lower_if_with_both_arms_returning_seals_the_merge_unreachable() {
+        let mut hir = HirProgram::new();
+        hir.push_function(if_function());
+
+        let ir = Compiler::new("returning_if")
+            .compile_hir_to_ir_str_raw(&hir)
+            .expect("must compile");
+
+        assert!(ir.contains("if.merge:"), "IR:\n{ir}");
+        assert!(
+            ir.contains("unreachable"),
+            "a merge no edge reaches must be sealed; IR:\n{ir}"
+        );
+    }
+
+    /// An `else if` is a nested `if` in the else arm, so a chain of two conditions
+    /// emits one conditional branch per condition.
+    #[test]
+    fn test_lower_else_if_chain_emits_one_conditional_branch_per_condition() {
+        let inner = if_stmt(
+            COND_ID + 1,
+            Some(HirElse::Block(HirBlock::new(
+                vec![return_const(4)],
+                Span::dummy(),
+            ))),
+        );
+        let mut hir = HirProgram::new();
+        hir.push_function(function_with_body(vec![if_stmt(
+            COND_ID,
+            Some(HirElse::ElseIf(Box::new(inner))),
+        )]));
+
+        let ir = Compiler::new("else_if_chain")
+            .compile_hir_to_ir_str_raw(&hir)
+            .expect("must compile");
+
+        assert_eq!(ir.matches("br i1 ").count(), 2, "IR:\n{ir}");
     }
 }

@@ -1,5 +1,5 @@
-//! Pass 2: registers the LLVM function signature of each `HirFunction`;
-//! bodies are emitted in pass 3 by [`super::emit_body`]. Pass 1 declares the
+//! Pass 2: registers the LLVM function signature of each [`HirFunction`];
+//! bodies are emitted in pass 3 by [`super::emit_body()`]. Pass 1 declares the
 //! user struct types ([`crate::hir_codegen::decl_types`]).
 
 use axle_common::abi::runtime_fn::def_for_symbol;
@@ -26,11 +26,13 @@ use crate::units::BodyRole;
 /// Every native binding of one external symbol shares one declaration:
 /// `add_function` under a used name renames it (`malloc.1`, an unresolvable
 /// twin), and `declare_named` dedups by name, so whichever site came first
-/// would hand its undecorated declaration to the rest. A catalogued native is
-/// declared through its `abi::runtime_fn` row; an uncatalogued one through
-/// [`native_declaration`], which shares a declaration at one signature and lets
-/// a second signature (a stdlib overload) take the suffixed name its definition
-/// carries. A native has no body, so it is never replicated and never `internal`.
+/// would hand its undecorated declaration to the rest.
+///
+/// A catalogued native is declared through its `abi::runtime_fn` row; an
+/// uncatalogued one through [`native_declaration`], which shares a declaration
+/// at one signature and lets a second signature (a stdlib overload) take the
+/// suffixed name its definition carries. A native has no body, so it is never
+/// replicated and never `internal`.
 ///
 /// Which parameter claims a shared symbol's declaration may carry is sema's
 /// decision (`hir_analyses::param_abi_attrs`): a native that does not speak for
@@ -42,11 +44,13 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     f: &'hir HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = signature_return_type(f);
+
     // The receiver's ABI contract, stamped by the sema pass that gave the
     // function its receiver, decides the parameters; `abi_params` is the one
     // answer, shared with the body's parameter binding.
     let effective_params = read::function::abi_params(f);
     let param_types: Vec<AbiParam<'_>> = effective_params.iter().map(AbiParam::declared).collect();
+
     // A function-value target takes the closure convention `ret (params…, ptr
     // env)`; the trailing env leaves the param-position stamps without an offset.
     let fn_ty = if read::function::closure_env(f).is_some() {
@@ -61,6 +65,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             read::function::fail_shape(cg, f),
         )?
     };
+
     // An `extern "C"` export and `main` must stay visible to the linker. A
     // replicated body is defined in every codegen unit, so `internal` keeps the
     // copies from being duplicate definitions of one symbol.
@@ -75,9 +80,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     } else {
         None
     };
+
     // `@link(symbol = "X")` names the external (libc / libm) export the system
     // linker resolves, not the `__axle_stdlib_*` mangling.
     let llvm_name = f.linked_symbol();
+
     // The row keeps a catalogued native's `noalias` / `allocsize` / `alloc-family`.
     let is_catalogued_native = read::function::is_native(f) && def_for_symbol(llvm_name).is_some();
     let llvm_fn = if is_catalogued_native {
@@ -102,6 +109,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     } else {
         cg.mcg.module.declare_function(llvm_name, fn_ty, linkage)
     };
+
     // One plan, screened whole before its first attribute lands (all-or-nothing),
     // so a test compares the positions as values.
     let plan = FnAttrPlan::default()
@@ -129,9 +137,11 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
 ///
 /// Two bindings of one symbol at one signature (two names for the same C
 /// function) share a declaration, so the attributes each earns land on the
-/// function both calls reach. Two at *different* signatures are overloads of a
-/// stdlib method sharing a mangled stem, told apart by declaration order: the
-/// module suffixes the second (`.1`), as the stdlib's own build did.
+/// function both calls reach.
+///
+/// Two at *different* signatures are overloads of a stdlib method sharing a
+/// mangled stem, told apart by declaration order: the module suffixes the
+/// second (`.1`), as the stdlib's own build did.
 fn native_declaration<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     binding: NativeBinding<'_, 'ctx>,
@@ -346,4 +356,197 @@ fn apply_native_readonly_query<'ctx, 'hir>(
     // `willreturn` here, its bodyless declaration being silent to sema's purity
     // pass.
     runtime_attrs::apply_if_native_producer(cg.types(), llvm_name, llvm_fn)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::abi::symbol;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{HirBlock, HirProgram, HirType};
+
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::{compile_hir_to_module_with_meta_and_opts, CodegenOptions};
+
+    /// A symbol two native bindings share in the first probe, so the declaration
+    /// dedup is what the test observes.
+    const SHARED_SYMBOL: &str = "axle_shared_probe";
+    /// A CPU name no host default would produce, so the attribute is the probe's.
+    const PROBE_TARGET_CPU: &str = "x86-64-v3";
+
+    fn native_fn(name: &str, linked: &str, ret: HirType) -> HirFunction {
+        HirFunction {
+            name: name.into(),
+            return_type: ret.clone(),
+            effective_return_type: ret,
+            body: HirBlock::empty(Span::dummy()),
+            is_native: true,
+            link_symbol: Some(linked.into()),
+            ..Default::default()
+        }
+    }
+
+    fn user_fn(name: &str, ret: HirType) -> HirFunction {
+        HirFunction {
+            name: name.into(),
+            return_type: ret.clone(),
+            effective_return_type: ret,
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        }
+    }
+
+    fn lower_under(hir: &HirProgram, opts: CodegenOptions) -> Result<String, Vec<CodegenError>> {
+        let ctx = Context::new();
+        let meta = StdlibMetadata::with_defaults();
+        let module = compile_hir_to_module_with_meta_and_opts(hir, &ctx, "t", &meta, opts)?;
+        module.verify().expect("valid IR");
+        Ok(module.ir_text())
+    }
+
+    /// The `declare` lines of `ir` that name `symbol` at its own spelling, so a
+    /// suffixed twin (`symbol.1`) is not counted.
+    fn declare_lines_of<'a>(ir: &'a str, name: &str) -> Vec<&'a str> {
+        let needle = format!("@{name}(");
+        ir.lines()
+            .filter(|line| line.starts_with("declare") && line.contains(&needle))
+            .collect()
+    }
+
+    /// The `define` line of `name`, when the module defines it.
+    fn define_line_of<'a>(ir: &'a str, name: &str) -> Option<&'a str> {
+        let needle = format!("@{name}(");
+        ir.lines()
+            .find(|line| line.starts_with("define") && line.contains(&needle))
+    }
+
+    /// Two bindings of one symbol at one signature share one declaration; a
+    /// second `declare` would be renamed and never resolve against the first.
+    #[test]
+    fn test_native_bindings_of_one_symbol_at_one_signature_share_one_declaration() {
+        let mut hir = HirProgram::new();
+        hir.push_function(native_fn("probe_a", SHARED_SYMBOL, HirType::I32));
+        hir.push_function(native_fn("probe_b", SHARED_SYMBOL, HirType::I32));
+        let ir = lower_under(&hir, CodegenOptions::default()).expect("must compile");
+        assert_eq!(
+            declare_lines_of(&ir, SHARED_SYMBOL).len(),
+            1,
+            "IR was:\n{ir}"
+        );
+        assert!(
+            !ir.contains(&format!("@{SHARED_SYMBOL}.1")),
+            "no twin declaration may be renamed — IR was:\n{ir}",
+        );
+    }
+
+    /// Overloads of a stdlib method sharing one mangled stem differ in signature,
+    /// so the second takes the suffixed name its definition carries.
+    #[test]
+    fn test_native_bindings_of_one_symbol_at_two_signatures_suffix_the_second() {
+        let mut hir = HirProgram::new();
+        hir.push_function(native_fn("probe_a", SHARED_SYMBOL, HirType::I32));
+        hir.push_function(native_fn("probe_b", SHARED_SYMBOL, HirType::I64));
+        let ir = lower_under(&hir, CodegenOptions::default()).expect("must compile");
+        assert_eq!(
+            declare_lines_of(&ir, SHARED_SYMBOL).len(),
+            1,
+            "IR was:\n{ir}"
+        );
+        assert!(
+            ir.contains(&format!("@{SHARED_SYMBOL}.1(")),
+            "the second overload must take the suffixed name — IR was:\n{ir}",
+        );
+    }
+
+    /// A catalogued runtime symbol keeps the one signature the catalogue states;
+    /// a native binding that disagrees is a codegen↔runtime drift, refused.
+    #[test]
+    fn test_catalogued_native_declared_at_a_conflicting_signature_is_refused() {
+        let mut hir = HirProgram::new();
+        hir.push_function(native_fn("probe_malloc", symbol::MALLOC, HirType::I32));
+        let errors = lower_under(&hir, CodegenOptions::default())
+            .expect_err("a catalogued symbol at a second signature must be refused");
+        assert!(
+            errors.iter().any(|e| matches!(
+                e,
+                CodegenError::Internal { message }
+                    if message.contains(symbol::MALLOC) && message.contains("already declared")
+            )),
+            "got {errors:?}",
+        );
+    }
+
+    /// The build's target CPU is stamped on the declarations it compiles.
+    #[test]
+    fn test_target_cpu_option_is_stamped_on_the_declarations() {
+        let mut hir = HirProgram::new();
+        hir.push_function(user_fn("probe", HirType::I32));
+        let opts = CodegenOptions {
+            target_cpu: Some(PROBE_TARGET_CPU.into()),
+            ..Default::default()
+        };
+        let ir = lower_under(&hir, opts).expect("must compile");
+        assert!(
+            ir.contains(&format!(
+                "\"{}\"=\"{PROBE_TARGET_CPU}\"",
+                module::LL_ATTR_TARGET_CPU
+            )),
+            "IR was:\n{ir}",
+        );
+    }
+
+    /// The control: with no target CPU configured, no such attribute is written.
+    #[test]
+    fn test_target_cpu_is_absent_when_the_build_names_none() {
+        let mut hir = HirProgram::new();
+        hir.push_function(user_fn("probe", HirType::I32));
+        let ir = lower_under(&hir, CodegenOptions::default()).expect("must compile");
+        assert!(
+            !ir.contains(&format!("\"{}\"", module::LL_ATTR_TARGET_CPU)),
+            "IR was:\n{ir}",
+        );
+    }
+
+    /// Under the internal-linkage default a free function nobody takes the
+    /// address of is `fastcc`, and its direct calls agree.
+    #[test]
+    fn test_internal_free_function_is_declared_fastcc() {
+        let mut hir = HirProgram::new();
+        hir.push_function(user_fn("probe_fast", HirType::I32));
+        let opts = CodegenOptions {
+            internal_linkage_default: true,
+            ..Default::default()
+        };
+        let ir = lower_under(&hir, opts).expect("must compile");
+        let define = define_line_of(&ir, "probe_fast").expect("probe defined");
+        assert!(define.contains("fastcc"), "IR was:\n{ir}");
+    }
+
+    /// The control: an external function keeps the C calling convention, since
+    /// another object file may call it.
+    #[test]
+    fn test_external_free_function_keeps_the_default_calling_convention() {
+        let mut hir = HirProgram::new();
+        hir.push_function(user_fn("probe_external", HirType::I32));
+        let ir = lower_under(&hir, CodegenOptions::default()).expect("must compile");
+        let define = define_line_of(&ir, "probe_external").expect("probe defined");
+        assert!(!define.contains("fastcc"), "IR was:\n{ir}");
+    }
+
+    /// `main` is the program's entry, called by the C runtime, so it is never
+    /// `fastcc` even when the internal-linkage default applies.
+    #[test]
+    fn test_main_is_never_declared_fastcc() {
+        let mut hir = HirProgram::new();
+        hir.push_function(user_fn("main", HirType::Unit));
+        let opts = CodegenOptions {
+            internal_linkage_default: true,
+            ..Default::default()
+        };
+        let ir = lower_under(&hir, opts).expect("must compile");
+        let define = define_line_of(&ir, "main").expect("main defined");
+        assert!(!define.contains("fastcc"), "IR was:\n{ir}");
+    }
 }
