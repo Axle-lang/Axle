@@ -33,15 +33,13 @@
 use std::collections::HashSet;
 
 use axle_hir::{HirCallTarget, HirExprKind, HirFunction, HirProgram, HirTypeDef, TypeId};
+use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias::peel_transparent;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{
-    allocates_fresh_buffer, AskedOf, ElementFacts,
-};
+use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
@@ -142,6 +140,7 @@ fn hands_back_owned_array(
         return false;
     }
     let awaited = AwaitedValues::of(f, inputs.results);
+    let clean_temps = clean_move_in_locals(f, inputs.facts);
     let element_facts = ElementFacts {
         facts: inputs.facts,
         returns_fresh: inputs.returns_fresh,
@@ -152,6 +151,7 @@ fn hands_back_owned_array(
         owned_arrays: verdicts,
         types: inputs.types,
         handle_classes: inputs.handle_classes,
+        clean_temps: &clean_temps,
         asked_of: AskedOf::ObjectArrays,
     };
     if !element_facts.asked_about(&f.return_type) {
@@ -159,8 +159,8 @@ fn hands_back_owned_array(
     }
     let sole = element_facts.sole_object_owners_handed_over(f);
     f.returns_every(|value| {
-        let value = peel_transparent(value);
-        allocates_fresh_buffer(value, &awaited)
+        let value = value.peel_transparent();
+        element_facts.allocates_fresh_buffer(value)
             || match &value.kind {
                 HirExprKind::Local(id) => sole.contains(id),
                 HirExprKind::Call(call) => call_returns(verdicts, &call.target, inputs.facts),

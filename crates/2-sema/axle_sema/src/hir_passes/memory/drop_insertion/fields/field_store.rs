@@ -8,29 +8,35 @@
 //! 1. **A local still reads it** (`let old = self.buf` before the store) — the
 //!    release is offered to that local, owed at its own block's exit.
 //! 2. **Nothing reads it and the field is proven single-owner**
-//!    ([`FieldPlan`](fields::field_plan::FieldPlan)) — it is released right
-//!    before the store, with the cleanup the destructor uses for that field.
+//!    ([`FieldPlan`](super::field_plan::FieldPlan)) — it is snapshotted before
+//!    the store and released from the snapshot right after it, with the cleanup
+//!    the destructor uses for that field.
 //! 3. **Neither** — it is left alone, for the reason [`Decline`] names. Every
 //!    such reason leaks rather than frees on a fact nobody proved.
+//!
+//! The release follows the store, as a `Shared<T>` field's does, so the stored
+//! value is computed against a field that still holds a live buffer: a callee
+//! reading the field through its receiver reads that buffer, and a value that
+//! raises leaves the field holding what it held.
 //!
 //! Both releases are filed on the function's one registry, against the field's
 //! backing before the store rebinds it, so a reader's release and a reclaim of
 //! the same generation cannot both be granted.
 //!
 //! Entry: the walker at an `Assign` whose target is a field. Exit: at most one
-//! release pushed ahead of the store, and the place rebound to what the store
-//! places.
+//! snapshot pushed ahead of the store, its release handed back for the caller
+//! to splice after the store, and the place rebound to what the store places.
 
 use std::collections::HashSet;
 
-use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{
-    refresh_subtree_ids, CtorDisposition, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirFunctionKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId,
+    CtorDisposition, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
+    HirStmt, HirStmtKind, LocalId, TypeId,
 };
 
-use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
+use super::snapshot::FieldPlace;
+use crate::hir_builder::synth_dtor::field_cleanup::OwnedField;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
 };
@@ -72,6 +78,85 @@ impl FieldStoreRule {
             initialized: HashSet::new(),
         }
     }
+
+    /// Whether a store into field `index` of `origin` through `receiver`
+    /// displaces a value the slot holds, or why not. Asks; records nothing, so
+    /// a caller deciding before the store runs sees the slot as it is.
+    ///
+    /// `straight_line` says the store sits in the body's own statement list.
+    pub(in super::super) fn displaced_by(
+        &self,
+        receiver: &HirExpr,
+        origin: TypeId,
+        index: u32,
+        straight_line: bool,
+    ) -> Result<(), Decline> {
+        match self {
+            FieldStoreRule::General {
+                inlined_containers,
+                initialized,
+            } => match spliced_container(receiver) {
+                Some(container)
+                    if inlined_containers.contains(&container)
+                        && !initialized.contains(&(container, index)) =>
+                {
+                    Err(Decline::FirstStore)
+                }
+                Some(_) | None => Ok(()),
+            },
+            FieldStoreRule::Constructor { stored } => {
+                if !straight_line {
+                    Err(Decline::NotStraightLine)
+                } else if !matches!(receiver.kind, HirExprKind::SelfExpr) {
+                    // `stored` tracks this object's `zero_init` fields; another
+                    // object's store must not count (see `NotSelfReceiver`).
+                    Err(Decline::NotSelfReceiver)
+                } else if !stored.contains(&(origin, index)) {
+                    Err(Decline::FirstStore)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    /// Record that the store into field `index` through `receiver` ran: from
+    /// here on the slot holds the value it placed.
+    pub(in super::super) fn record_store(
+        &mut self,
+        receiver: &HirExpr,
+        origin: TypeId,
+        index: u32,
+        straight_line: bool,
+    ) {
+        match self {
+            FieldStoreRule::General {
+                inlined_containers,
+                initialized,
+            } => {
+                if let Some(container) = spliced_container(receiver) {
+                    if inlined_containers.contains(&container) {
+                        initialized.insert((container, index));
+                    }
+                }
+            }
+            FieldStoreRule::Constructor { stored } => {
+                if straight_line && matches!(receiver.kind, HirExprKind::SelfExpr) {
+                    stored.insert((origin, index));
+                }
+            }
+        }
+    }
+}
+
+/// The local a store's receiver names, seen through a `Shared<T>` payload view:
+/// the container a spliced constructor may still be filling.
+fn spliced_container(receiver: &HirExpr) -> Option<LocalId> {
+    match &receiver.kind {
+        HirExprKind::Local(container) => Some(*container),
+        HirExprKind::Cast(cast) => spliced_container(&cast.expr),
+        _ => None,
+    }
 }
 
 /// Why the value a store displaces is left alone. Every arm leaks it on
@@ -85,10 +170,9 @@ pub(in super::super) enum Decline {
     /// Re-reading the receiver is not free of effect, so the release cannot
     /// address the object the store does without evaluating it twice.
     ImpureReceiver,
-    /// The stored value reads the field, and the release runs first — freeing
-    /// it would hand that read a dead block. Refused rather than reordered: the
-    /// store's own evaluation order is the front end's.
-    ValueReadsField,
+    /// The store is the value of a block, so nothing can be placed after it:
+    /// the release that follows a store has no position to run at.
+    BlockValue,
     /// Nothing is displaced: the slot holds what `zero_init` left.
     FirstStore,
     /// A constructor store inside a branch or a nested block, where whether an
@@ -105,28 +189,48 @@ pub(in super::super) enum Decline {
 /// alone for a reason. A named verdict rather than an `Option`, so a clause
 /// that reaches no conclusion does not compile.
 enum Verdict {
-    /// Boxed because a `HirStmt` is large and the far commoner verdict is the
-    /// other one.
-    Release(Box<HirStmt>),
+    /// Boxed because the far commoner verdict is the other one.
+    Release(Box<OwnedField>),
     Leave(Decline),
 }
 
-/// One store into field `index` of class `origin`: the pieces the verdict on the
-/// value it displaces is decided from.
-struct FieldStoreSite<'a> {
-    receiver: &'a HirExpr,
-    value: &'a HirExpr,
-    index: u32,
-    origin: TypeId,
-    span: Span,
+/// Where the store sits, which decides whether a release can follow it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StorePlacement {
+    /// A statement of its own: the release is spliced right after it.
+    Statement,
+    /// The value of a block: the store is the last thing the block evaluates.
+    BlockValue,
 }
 
 impl Walker<'_> {
     /// Decide the fate of the value `store` displaces, when `store` writes a
-    /// field — see the module.
-    pub(in super::super) fn handle_field_store(&mut self, store: &HirExpr, out: &mut Vec<HirStmt>) {
-        let HirExprKind::Assign(assign) = &store.kind else {
-            return;
+    /// field — see the module. Returns the release of the snapshot pushed to
+    /// `out`, for the caller to splice immediately after the store.
+    pub(in super::super) fn handle_field_store(
+        &mut self,
+        store: &HirExpr,
+        out: &mut Vec<HirStmt>,
+    ) -> Option<HirStmt> {
+        self.settle_field_store(store, out, StorePlacement::Statement)
+    }
+
+    /// [`Self::handle_field_store`] for a store parked as the value of a block,
+    /// where no release can follow it: the displaced value is left alone.
+    pub(in super::super) fn handle_block_value_field_store(
+        &mut self,
+        store: &HirExpr,
+        out: &mut Vec<HirStmt>,
+    ) {
+        self.settle_field_store(store, out, StorePlacement::BlockValue);
+    }
+
+    /// `true` when `expr` is a store whose displaced value this walk would
+    /// release from a snapshot. Asks the ledger nothing and records nothing, so
+    /// it can be asked before the walk reaches the store.
+    pub(in super::super) fn displaces_owned_field_value(&self, expr: &HirExpr) -> bool {
+        let HirExprKind::Assign(assign) = &expr.kind else {
+            return false;
         };
         let HirLValue::Field {
             receiver,
@@ -135,32 +239,61 @@ impl Walker<'_> {
             ..
         } = &assign.target
         else {
-            return;
+            return false;
         };
-        let verdict = self.displaced_value_verdict(FieldStoreSite {
+        let place = FieldPlace {
             receiver,
-            value: &assign.value,
             index: *index,
             origin: *origin,
-            span: store.span,
-        });
+        };
+        self.releasable_field(place).is_ok()
+    }
+
+    fn settle_field_store(
+        &mut self,
+        store: &HirExpr,
+        out: &mut Vec<HirStmt>,
+        placement: StorePlacement,
+    ) -> Option<HirStmt> {
+        let HirExprKind::Assign(assign) = &store.kind else {
+            return None;
+        };
+        let HirLValue::Field {
+            receiver,
+            index,
+            origin,
+            ..
+        } = &assign.target
+        else {
+            return None;
+        };
+        let place = FieldPlace {
+            receiver,
+            index: *index,
+            origin: *origin,
+        };
+        let span = store.span;
+        let verdict = self.displaced_value_verdict(place, placement);
         let Some(key) = lvalue_field_key(&assign.target) else {
             // A receiver with no shallow root (`a.b.f`) names storage no other
             // spelling resolves to: there is no backing to file against, and
             // nothing a filing could collide with.
-            if let Verdict::Release(release) = verdict {
-                out.push(*release);
-            }
-            return;
+            return match verdict {
+                Verdict::Release(owned) => {
+                    Some(self.snapshot_displaced_field(place, span, &owned, out))
+                }
+                Verdict::Leave(_) => None,
+            };
         };
         let field = Backed::Field(key.0, key.1);
         let readers = self.field_aliases.remove(&key).unwrap_or_default();
         self.releases.withdraw(&field);
+        let mut release = None;
         if readers.locals.is_empty() {
             match verdict {
-                Verdict::Release(release) => {
+                Verdict::Release(owned) => {
                     if self.file_displaced_field_value(field) {
-                        out.push(*release);
+                        release = Some(self.snapshot_displaced_field(place, span, &owned, out));
                     }
                 }
                 Verdict::Leave(why) => {
@@ -173,6 +306,7 @@ impl Walker<'_> {
         }
         self.releases.rebind(field);
         self.offer_to_readers(readers.locals);
+        release
     }
 
     /// Offer the value a store abandoned to the locals that still read it.
@@ -203,110 +337,68 @@ impl Walker<'_> {
         }
     }
 
-    /// The fate of the value a store into `origin`'s field `index` displaces,
-    /// under this function's [`FieldStoreRule`].
-    fn displaced_value_verdict(&mut self, site: FieldStoreSite<'_>) -> Verdict {
-        let FieldStoreSite {
-            receiver,
-            value,
-            index,
-            origin,
-            span,
-        } = site;
-        if !is_pure_place(receiver) {
-            return Verdict::Leave(Decline::ImpureReceiver);
+    /// The fate of the value a store into `place` displaces, under this
+    /// function's [`FieldStoreRule`].
+    fn displaced_value_verdict(
+        &mut self,
+        place: FieldPlace<'_>,
+        placement: StorePlacement,
+    ) -> Verdict {
+        let straight_line = self.is_straight_line();
+        let releasable = self.releasable_field(place);
+        self.field_stores
+            .record_store(place.receiver, place.origin, place.index, straight_line);
+        match (releasable, placement) {
+            (Ok(_), StorePlacement::BlockValue) => Verdict::Leave(Decline::BlockValue),
+            (Ok(field), StorePlacement::Statement) => Verdict::Release(Box::new(field)),
+            (Err(why), _) => Verdict::Leave(why),
         }
-        let straight_line = self.exits.depth() == 1;
-        match &mut self.field_stores {
-            FieldStoreRule::General {
-                inlined_containers,
-                initialized,
-            } => {
-                if reads_field(value, origin, index) {
-                    return Verdict::Leave(Decline::ValueReadsField);
-                }
-                if let HirExprKind::Local(container) = receiver.kind {
-                    if inlined_containers.contains(&container)
-                        && initialized.insert((container, index))
-                    {
-                        return Verdict::Leave(Decline::FirstStore);
-                    }
-                }
-            }
-            FieldStoreRule::Constructor { stored } => {
-                if !straight_line {
-                    return Verdict::Leave(Decline::NotStraightLine);
-                }
-                // `stored` tracks this object's `zero_init` fields; another
-                // object's store must not insert its pair (see `NotSelfReceiver`).
-                if !matches!(&receiver.kind, HirExprKind::SelfExpr) {
-                    return Verdict::Leave(Decline::NotSelfReceiver);
-                }
-                if stored.insert((origin, index)) {
-                    return Verdict::Leave(Decline::FirstStore);
-                }
-                if reads_field(value, origin, index) {
-                    return Verdict::Leave(Decline::ValueReadsField);
-                }
-            }
+    }
+
+    /// What releasing the value a store into `place` displaces would free, or
+    /// the reason it is left alone. Asks; records nothing.
+    fn releasable_field(&self, place: FieldPlace<'_>) -> Result<OwnedField, Decline> {
+        if !is_pure_place(place.receiver) {
+            return Err(Decline::ImpureReceiver);
         }
-        let Some(plan) = self.field_plan.lookup(origin, index) else {
-            return Verdict::Leave(Decline::NotEligible);
-        };
-        let field = OwnedField {
-            index,
+        self.field_stores.displaced_by(
+            place.receiver,
+            place.origin,
+            place.index,
+            self.is_straight_line(),
+        )?;
+        let plan = self
+            .field_plan
+            .lookup(place.origin, place.index)
+            .ok_or(Decline::NotEligible)?;
+        Ok(OwnedField {
+            index: place.index,
             ty: plan.ty.clone(),
             cleanup: plan.cleanup.clone(),
-        };
-        let mut recv = receiver.clone();
-        refresh_subtree_ids(&mut recv, self.ids);
-        Verdict::Release(Box::new(field_cleanup_stmt_with_receiver(
-            self.ids, recv, origin, span, &field,
-        )))
+        })
     }
-}
 
-/// Whether `expr` reads field `index` of `origin` anywhere inside it.
-///
-/// Keyed on the `(class, field)` pair rather than on the receiver, so
-/// `a.buf = new Buf(b.buf.len)` is refused too. That over-refuses — `b` may be
-/// another object — and it is the side to be wrong on: one leaked buffer on a
-/// shape nobody writes, against a use-after-free on a shape everybody does.
-fn reads_field(expr: &HirExpr, origin: TypeId, index: u32) -> bool {
-    struct Scan {
-        origin: TypeId,
-        index: u32,
-        found: bool,
+    /// `true` when the walk is in the body's own statement list.
+    fn is_straight_line(&self) -> bool {
+        self.exits.depth() == 1
     }
-    impl HirVisit for Scan {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &e.kind {
-                if f.origin == self.origin && f.index == self.index {
-                    self.found = true;
-                }
-            }
-            visitor::walk_hir_expr(self, e);
-        }
-    }
-    let mut scan = Scan {
-        origin,
-        index,
-        found: false,
-    };
-    scan.visit_expr(expr);
-    scan.found
 }
 
 /// `true` when re-reading `expr` has no observable effect — a bare receiver
-/// (`self`, a parameter, a local) or a field projection chain of one. A call,
-/// an index or a deref is excluded, so the release never evaluates a receiver
-/// a second time.
+/// (`self`, a parameter, a local), a field projection chain of one, or one of
+/// its slots at a position that is arithmetic over names. A call or a deref is
+/// excluded, so the release never evaluates a receiver a second time.
 fn is_pure_place(expr: &HirExpr) -> bool {
     if let HirExprKind::Field(fe) | HirExprKind::SafeField(fe) = &expr.kind {
         return is_pure_place(&fe.receiver);
     }
     if let HirExprKind::Cast(c) = &expr.kind {
         return is_pure_place(&c.expr);
+    }
+    // One slot of a pure place, at a position that reads the same twice: the
+    // element of an array whose field a store writes through.
+    if let HirExprKind::Index(slot) = &expr.kind {
+        return is_pure_place(&slot.receiver) && slot.idx.is_pure_arith_leaf();
     }
     matches!(
         expr.kind,
@@ -324,15 +416,11 @@ fn inlined_container_locals(block: &HirBlock) -> HashSet<LocalId> {
     impl HirVisit for Collect {
         fn visit_stmt(&mut self, s: &HirStmt) {
             if let HirStmtKind::VariableDecl(d) = &s.kind {
-                // The two variants that carry a `HirAllocation`, which are the
-                // two `ctor_inline` splices at: an arena or shared allocation
-                // has its own payload, with no constructor disposition on it.
+                // A spliced container is one on whichever tier it landed: the
+                // promotion to the arena keeps the disposition, and the first
+                // store per field is still its initialisation.
                 if d.init.as_ref().is_some_and(|init| {
-                    matches!(
-                        &init.kind,
-                        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a)
-                            if a.ctor == CtorDisposition::InlinedAtSite
-                    )
+                    init.alloc_ctor_disposition() == Some(CtorDisposition::InlinedAtSite)
                 }) {
                     self.out.insert(d.local);
                 }
@@ -349,13 +437,18 @@ fn inlined_container_locals(block: &HirBlock) -> HashSet<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{AccessBytes, HirAssignExpr, HirFieldExpr, HirNodeId, HirType, ParamId};
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AccessBytes, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
+        HirNodeId, HirType, ParamId,
+    };
+    use axle_sema_kernel::ownership::Origin;
 
     use super::*;
     use crate::hir_builder::synth_dtor::field_cleanup::FieldCleanup;
     use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldRelease};
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
     use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
     use crate::hir_passes::memory::drop_insertion::test_support::with_field_plan;
 
@@ -415,20 +508,31 @@ mod tests {
         w.exits.open().expect("a serial is available")
     }
 
-    /// How many statements the store splices ahead of itself.
-    fn released_before(w: &mut Walker<'_>, store: &HirExpr) -> usize {
+    /// The release the store hands back for after itself. A snapshot sits
+    /// ahead of the store exactly when a release follows it.
+    fn release_after(w: &mut Walker<'_>, store: &HirExpr) -> Option<HirStmt> {
         let mut out = Vec::new();
-        w.handle_field_store(store, &mut out);
-        out.len()
+        let release = w.handle_field_store(store, &mut out);
+        assert_eq!(
+            out.len(),
+            usize::from(release.is_some()),
+            "a snapshot is spliced ahead of the store when, and only when, a release follows it"
+        );
+        release
+    }
+
+    /// How many releases the store schedules after itself.
+    fn released_after(w: &mut Walker<'_>, store: &HirExpr) -> usize {
+        usize::from(release_after(w, store).is_some())
     }
 
     #[test]
     fn test_field_store_each_store_through_one_place_releases_what_it_displaces() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
-            assert_eq!(released_before(w, &store(self_recv(), other_value())), 1);
+            assert_eq!(released_after(w, &store(self_recv(), other_value())), 1);
             assert_eq!(
-                released_before(w, &store(self_recv(), other_value())),
+                released_after(w, &store(self_recv(), other_value())),
                 1,
                 "a second store ends another generation of the place, so its \
                  release is not a repeat of the first"
@@ -440,23 +544,97 @@ mod tests {
     fn test_field_store_ineligible_field_releases_nothing() {
         with_field_plan(FieldPlan::default(), |w| {
             open_scope(w);
-            assert_eq!(released_before(w, &store(self_recv(), other_value())), 0);
+            assert_eq!(released_after(w, &store(self_recv(), other_value())), 0);
         });
     }
 
+    /// A callee that reads the field through its receiver reads the old buffer,
+    /// which is still live while the value is computed: the release follows the
+    /// store.
     #[test]
-    fn test_field_store_value_reading_the_field_releases_nothing() {
+    fn test_field_store_value_reading_the_field_still_releases_after_the_store() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
             let reads_old = expr(
                 HirType::String,
                 HirExprKind::Field(HirFieldExpr::new(Box::new(self_recv()), 0, holder())),
             );
-            assert_eq!(
-                released_before(w, &store(self_recv(), reads_old)),
-                0,
-                "the release runs before the store, so it would free what the value reads"
+            assert_eq!(released_after(w, &store(self_recv(), reads_old)), 1);
+        });
+    }
+
+    /// The snapshot is a read of the field and the release frees that snapshot,
+    /// not the field: by then the field names the stored value.
+    #[test]
+    fn test_field_store_releases_the_snapshot_not_the_field() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            let mut out = Vec::new();
+            let release = w
+                .handle_field_store(&store(self_recv(), other_value()), &mut out)
+                .expect("an eligible displaced value is released");
+            let HirStmtKind::VariableDecl(snapshot) = &out[0].kind else {
+                panic!("the snapshot is the declaration pushed ahead of the store");
+            };
+            assert!(
+                matches!(
+                    snapshot.init.as_ref().map(|init| &init.kind),
+                    Some(HirExprKind::Field(_))
+                ),
+                "the snapshot reads the field before the store runs"
             );
+            let HirStmtKind::StringFree(freed) = &release.kind else {
+                panic!("a string field is released with its string free");
+            };
+            assert!(
+                matches!(&freed.kind, HirExprKind::Local(local) if *local == snapshot.local),
+                "the release frees the snapshot, so it cannot free the stored value"
+            );
+        });
+    }
+
+    /// A store that is the value of a block has nothing after it to run the
+    /// release at: it is left alone and the ledger says so.
+    #[test]
+    fn test_field_store_as_a_block_value_snapshots_and_releases_nothing() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            let mut out = Vec::new();
+            w.handle_block_value_field_store(&store(self_recv(), other_value()), &mut out);
+            assert!(out.is_empty(), "no snapshot without a release to follow it");
+        });
+    }
+
+    #[test]
+    fn test_field_store_displaces_owned_value_is_asked_without_filing() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            let assignment = store(self_recv(), other_value());
+            assert!(w.displaces_owned_field_value(&assignment));
+            assert!(
+                w.displaces_owned_field_value(&assignment),
+                "asking records nothing, so a second ask answers the same"
+            );
+            assert_eq!(released_after(w, &assignment), 1);
+        });
+    }
+
+    #[test]
+    fn test_field_store_displaces_owned_value_refuses_what_the_walk_would_leave() {
+        with_field_plan(FieldPlan::default(), |w| {
+            open_scope(w);
+            assert!(!w.displaces_owned_field_value(&store(self_recv(), other_value())));
+        });
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = FieldStoreRule::Constructor {
+                stored: HashSet::new(),
+            };
+            assert!(
+                !w.displaces_owned_field_value(&store(self_recv(), other_value())),
+                "a constructor's first store fills the slot, there is nothing to snapshot"
+            );
+            assert!(!w.displaces_owned_field_value(&other_value()));
         });
     }
 
@@ -471,7 +649,7 @@ mod tests {
             });
             w.field_aliases.insert((PlaceRoot::SelfRecv, 0), readers);
             assert_eq!(
-                released_before(w, &store(self_recv(), other_value())),
+                released_after(w, &store(self_recv(), other_value())),
                 0,
                 "the old value still has a name: releasing it at the store frees it under that name"
             );
@@ -487,8 +665,8 @@ mod tests {
                 inlined_containers: HashSet::from([LocalId::new(2)]),
                 initialized: HashSet::new(),
             };
-            assert_eq!(released_before(w, &store(local_recv(2), other_value())), 0);
-            assert_eq!(released_before(w, &store(local_recv(2), other_value())), 1);
+            assert_eq!(released_after(w, &store(local_recv(2), other_value())), 0);
+            assert_eq!(released_after(w, &store(local_recv(2), other_value())), 1);
         });
     }
 
@@ -500,12 +678,12 @@ mod tests {
                 stored: HashSet::new(),
             };
             assert_eq!(
-                released_before(w, &store(self_recv(), other_value())),
+                released_after(w, &store(self_recv(), other_value())),
                 0,
                 "a constructor's first store displaces whatever zero_init left"
             );
             assert_eq!(
-                released_before(w, &store(self_recv(), other_value())),
+                released_after(w, &store(self_recv(), other_value())),
                 1,
                 "the decline closed the generation the first store ended, not the \
                  one it began — without the rebind the second store's release is refused"
@@ -520,10 +698,10 @@ mod tests {
             w.field_stores = FieldStoreRule::Constructor {
                 stored: HashSet::new(),
             };
-            released_before(w, &store(self_recv(), other_value()));
+            released_after(w, &store(self_recv(), other_value()));
             open_scope(w);
             assert_eq!(
-                released_before(w, &store(self_recv(), other_value())),
+                released_after(w, &store(self_recv(), other_value())),
                 0,
                 "whether the earlier store ran is not known inside a branch"
             );
@@ -546,19 +724,150 @@ mod tests {
                 HirExprKind::Param(ParamId::new(1)),
             );
             assert_eq!(
-                released_before(w, &store(parent, other_value())),
+                released_after(w, &store(parent, other_value())),
                 0,
                 "another object's old field value is not this constructor's to release"
             );
             assert_eq!(
-                released_before(w, &store(self_recv(), other_value())),
+                released_after(w, &store(self_recv(), other_value())),
                 0,
                 "the self store is the field's first initialisation, not a move"
             );
             assert_eq!(
-                released_before(w, &store(self_recv(), other_value())),
+                released_after(w, &store(self_recv(), other_value())),
                 1,
                 "only the second self store ends a generation the constructor placed"
+            );
+        });
+    }
+
+    /// A store whose value reads a *sibling* field of the same object releases
+    /// the displaced value as usual.
+    #[test]
+    fn test_field_store_value_reading_a_sibling_field_still_releases_the_displaced_value() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            let reads_sibling = expr(
+                HirType::String,
+                HirExprKind::Field(HirFieldExpr::new(Box::new(self_recv()), 1, holder())),
+            );
+            assert_eq!(
+                released_after(w, &store(self_recv(), reads_sibling)),
+                1,
+                "the value reads field 1 and the store overwrites field 0"
+            );
+        });
+    }
+
+    fn call_value() -> HirExpr {
+        expr(
+            HirType::String,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![],
+                callee_span: Span::new(0, 1),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A call in the stored value reads the field through an accessor while the
+    /// old buffer is still live, so a viewed field releases like any other.
+    #[test]
+    fn test_field_store_call_value_over_a_viewed_field_releases_after_the_store() {
+        with_field_plan(eligible().with_accessor_of(holder(), 0), |w| {
+            open_scope(w);
+            assert_eq!(released_after(w, &store(self_recv(), call_value())), 1);
+        });
+    }
+
+    #[test]
+    fn test_field_store_call_value_over_an_unviewed_field_still_releases() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            assert_eq!(released_after(w, &store(self_recv(), call_value())), 1);
+        });
+    }
+
+    #[test]
+    fn test_field_store_plain_value_over_a_viewed_field_still_releases() {
+        with_field_plan(eligible().with_accessor_of(holder(), 0), |w| {
+            open_scope(w);
+            assert_eq!(released_after(w, &store(self_recv(), other_value())), 1);
+        });
+    }
+
+    /// A receiver that is a call is evaluated once by the store and would be
+    /// evaluated again by the release, so the displaced value is left alone.
+    #[test]
+    fn test_field_store_through_a_call_receiver_releases_nothing() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            let call_receiver = expr(
+                HirType::heap_owned_class(holder()),
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(FunctionId::new(0)),
+                    args: vec![],
+                    callee_span: Span::new(0, 1),
+                    effect: Default::default(),
+                }),
+            );
+            assert_eq!(
+                released_after(w, &store(call_receiver, other_value())),
+                0,
+                "re-reading a call-produced receiver would call it a second time"
+            );
+        });
+    }
+
+    /// A live reader of the displaced value is offered its release, and the
+    /// store itself releases nothing: the one name that still reads the old
+    /// buffer owns its free, exactly once.
+    #[test]
+    fn test_field_store_hands_the_displaced_value_to_a_live_reader_exactly_once() {
+        with_field_plan(eligible(), |w| {
+            let serial = open_scope(w);
+            w.releases
+                .originate(Backed::Local(LocalId::new(3)), Origin::Held);
+            let mut readers = FieldReaders::default();
+            readers.locals.push(FieldReader {
+                local: LocalId::new(3),
+                scope: serial,
+            });
+            w.field_aliases.insert((PlaceRoot::SelfRecv, 0), readers);
+            assert_eq!(
+                released_after(w, &store(self_recv(), other_value())),
+                0,
+                "the store leaves the displaced value to the reader that still names it"
+            );
+            let released: Vec<LocalId> = w
+                .exits
+                .entries()
+                .filter_map(CleanupEntry::released_local)
+                .collect();
+            assert_eq!(
+                released,
+                vec![LocalId::new(3)],
+                "the reader's block owes the one release, and nothing else is filed"
+            );
+        });
+    }
+
+    /// The first-store exemption belongs to the container `ctor_inline` spliced
+    /// into this body. Another object's first store into the same field holds a
+    /// value this body placed, and releases what it displaces.
+    #[test]
+    fn test_field_store_into_a_container_not_spliced_here_releases_on_its_first_store() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = FieldStoreRule::General {
+                inlined_containers: HashSet::from([LocalId::new(2)]),
+                initialized: HashSet::new(),
+            };
+            assert_eq!(
+                released_after(w, &store(local_recv(3), other_value())),
+                1,
+                "local 3 is not an inlined container, so its first store is not an initialisation"
             );
         });
     }

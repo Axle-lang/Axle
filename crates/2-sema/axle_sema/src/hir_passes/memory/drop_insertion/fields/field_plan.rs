@@ -9,10 +9,13 @@
 //! standalone class (no base, no subclass), so the key names one physical field
 //! no base/derived view an upcast could alias through; (3) the value is never
 //! aliased out anywhere in the program — into a binding, a return, another
-//! aggregate / lvalue, or a move call argument; (4) every store into it moves in
+//! aggregate / lvalue, or a move call argument; a function that returns the
+//! field is an accessor, and the field is aliased out only where a call to it
+//! has its result bound ([`AccessorViews`]); (4) every store into it moves in
 //! a **unique owner** — a fresh allocation, a clean single-owner temp local, or a
 //! hand-over call result ([`ReturnedStorage::caller_solely_owns`]) — never a bare
 //! alias, a self-reference, or a call whose result the callee may still own.
+//!
 //! Under 1–4 the field is the sole reference to every value it holds, so
 //! `field_store` releases each displaced value and the container's destructor the
 //! final one: disjoint, uniquely-owned allocations.
@@ -23,40 +26,50 @@
 //! that move. So the reclaim of an array whose element cleanup would release a
 //! moved element keeps its walk only when no slot of the field is read anywhere
 //! in the program; otherwise it frees the buffer bare and abandons the elements.
+//!
 //! That is a leak, and the alternative — releasing an element the new buffer
 //! owns — is the double free this gate exists to prevent.
 //!
-//! `field_store` splices the release *before* the store it guards, so everything
-//! `V` reads is read after the displaced value is gone. Condition 3 is what makes
-//! that safe: a value never aliased out cannot be reached by `V`, so `V` cannot
-//! read the storage just freed. Widening 3 turns a leak into a use-after-free —
-//! the same edge `element_reclaim::movable_source` holds for a slot store, by
-//! admitting a bare parameter and nothing else.
+//! `field_store` releases a snapshot of the displaced value *after* the store it
+//! guards, so `V` is computed against a live buffer and a `V` that raises leaves
+//! the field as it was. Condition 3 is what makes the release safe: a value never
+//! aliased out is named by nothing else, so freeing it after the store frees no
+//! storage a binding still reads. A viewed field ([`FieldPlan::is_viewed`]) is
+//! disqualified wherever a call to its accessor is bound, and is otherwise read
+//! only inside one expression.
+//!
+//! Widening 3 turns a leak into a use-after-free — the same edge
+//! `element_reclaim::movable_source` holds for a slot store, by admitting a
+//! bare parameter and nothing else.
 //!
 //! Built once per program, before any body is rewritten: whether a field is
 //! single-owner is asked of the stores the author wrote.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{
-    walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
-};
+use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, SlotOwnership, TypeId,
+    ArrayElementCleanup, ElementOwnership, HirProgram, HirType, HirTypeDef, SlotOwnership, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, ctor_alloc_args, is_safe_move_in};
+use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_kernel::ownership::Arity;
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
-use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
 use crate::hir_builder::synth_dtor::shared_slots::fields_with_shared_slots;
-use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
+    ElementProofInputs, FieldElementOwners,
+};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+
+use super::accessor_views::{AccessorViews, FieldKey};
+use super::disqualifier::FieldDisqualifier;
+use super::own_param_moves::OwnParamMoves;
+use super::whole_values::{StructHolders, WholeValues};
 
 /// The release a displaced value of an eligible field gets — the cleanup the
 /// destructor emits for the same field, addressed at the store's own receiver.
@@ -65,29 +78,67 @@ pub(super) struct FieldRelease {
     pub(super) cleanup: FieldCleanup,
 }
 
+/// What [`FieldPlan::build`] reads about the program, every table derived by
+/// its caller and none of them here.
+#[derive(Clone, Copy)]
+pub(in super::super) struct FieldPlanInputs<'a> {
+    pub(in super::super) program: &'a HirProgram,
+    pub(in super::super) ownership: &'a OwnershipFacts,
+    /// What each callee leaves its caller holding.
+    pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
+    pub(in super::super) dispatch: &'a TraitDispatch,
+    pub(in super::super) clean_move_ins: &'a CleanMoveIns,
+    /// The `string` fields that own their buffer.
+    pub(in super::super) owned_strings: &'a HashSet<(TypeId, u32)>,
+}
+
+impl<'a> FieldPlanInputs<'a> {
+    /// The share of these inputs the element proof reads.
+    fn element_proof(self) -> ElementProofInputs<'a> {
+        ElementProofInputs {
+            program: self.program,
+            ownership: self.ownership,
+            returns_fresh: self.returns_owned_fresh,
+            dispatch: self.dispatch,
+            clean_move_ins: self.clean_move_ins,
+        }
+    }
+}
+
 /// The eligible fields, keyed by `(origin class, flattened field index)` — the
-/// `HirLValue::Field` / `HirFieldExpr` coordinates.
+/// [`HirLValue::Field`] / `HirFieldExpr` coordinates.
 #[derive(Default)]
 pub(in super::super) struct FieldPlan {
     eligible: HashMap<(TypeId, u32), FieldRelease>,
+    /// The fields some function returns bare, eligible or not.
+    viewed: HashSet<FieldKey>,
 }
 
 impl FieldPlan {
+    /// `true` when some function returns the field, so a call may hand a view
+    /// of its buffer.
+    pub(super) fn is_viewed(&self, origin: TypeId, index: u32) -> bool {
+        self.viewed.contains(&(origin, index))
+    }
+
     /// The release for a store into `(origin, index)`, or `None` when the field
     /// is not eligible.
     pub(super) fn lookup(&self, origin: TypeId, index: u32) -> Option<&FieldRelease> {
         self.eligible.get(&(origin, index))
     }
 
-    /// Solve eligibility across the whole program, given what each callee
-    /// leaves its caller holding.
-    pub(in super::super) fn build(
-        program: &HirProgram,
-        ownership: &OwnershipFacts,
-        returns_owned_fresh: &[ReturnedStorage],
-        dispatch: &TraitDispatch,
-    ) -> Self {
+    /// Solve eligibility across the whole program.
+    pub(in super::super) fn build(inputs: FieldPlanInputs) -> Self {
+        let FieldPlanInputs {
+            program,
+            ownership,
+            returns_owned_fresh,
+            dispatch,
+            clean_move_ins,
+            owned_strings,
+        } = inputs;
         let dtor_classes = program.destructor_classes();
+
         // A `dyn Trait[]` field's slots are released by the same run-time
         // dispatch the synthesised destructor emits, so the element type must
         // be read with the program's trait set in hand.
@@ -97,11 +148,7 @@ impl FieldPlan {
             .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
             .map(|(id, _)| *id)
             .collect();
-        // A `string` field's type does not say whether the slot holds an
-        // allocation or a literal, so the same whole-program fact the
-        // destructor reads answers it here — nothing else can.
-        let owned_strings = owned_string_fields(program);
-        let shared_slots = fields_with_shared_slots(program, ownership);
+        let shared_slots = fields_with_shared_slots(program, clean_move_ins);
         let base_of: HashMap<TypeId, Option<TypeId>> = program
             .types
             .iter()
@@ -113,28 +160,44 @@ impl FieldPlan {
         // stays disqualified; a field stored in ANY function is a candidate.
         let mut disqualified: HashSet<(TypeId, u32)> = HashSet::new();
         let mut stored: HashSet<(TypeId, u32)> = HashSet::new();
+
+        // One family per struct type: a struct some value of which has a second
+        // holder carries its fields' handles to that holder.
+        let mut holders = StructHolders::new();
+        let mut views = AccessorViews::default();
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: returns_owned_fresh,
+            dispatch,
+        };
         for f in program.iter_user_functions() {
-            let clean = clean_move_in_locals(f, ownership);
+            let own_params = OwnParamMoves::of(f);
             let mut d = FieldDisqualifier {
-                callees: CalleeReturns {
-                    facts: ownership,
-                    proven: returns_owned_fresh,
-                    dispatch,
-                },
-                clean: &clean,
+                values: WholeValues::new(program, callees, f, &mut holders),
+                callees,
+                clean: clean_move_ins.in_body(f),
+                own_params: &own_params,
+                function: f.id,
+                body: &f.body,
                 disqualified: &mut disqualified,
                 stored: &mut stored,
+                views: &mut views,
             };
+            d.values.enter_body(&f.body);
             walk_hir_function(&mut d, f);
         }
+        disqualified.extend(views.bound_keys());
+        let viewed = views.viewed();
 
         // Finalise: a stored, non-disqualified field of a standalone class
         // whose type classifies to a single-owner free.
         let mut eligible = HashMap::new();
+
         // The eligible fields whose release would walk their element slots.
         let mut owned_element_fields: HashSet<(TypeId, u32)> = HashSet::new();
+        let holders = holders.close();
         for key @ (origin, index) in stored {
-            if disqualified.contains(&key) {
+            if disqualified.contains(&key) || holders.arity(&origin) != Arity::Sole {
                 continue;
             }
             let standalone =
@@ -179,14 +242,8 @@ impl FieldPlan {
             }
             eligible.insert(key, FieldRelease { ty, cleanup });
         }
-        let mut plan = FieldPlan { eligible };
-        plan.free_bare_where_elements_moved(
-            program,
-            ownership,
-            returns_owned_fresh,
-            dispatch,
-            &owned_element_fields,
-        );
+        let mut plan = FieldPlan { eligible, viewed };
+        plan.free_bare_where_elements_moved(inputs, &owned_element_fields);
         plan
     }
 
@@ -197,20 +254,19 @@ impl FieldPlan {
     /// `bigger[i] = old[i]` may have moved every slot into the replacement. No
     /// pass tracks a move at element granularity, so walking those slots would
     /// free what the new buffer owns; only a field whose slots nothing reads
-    /// proves no move happened. Every other field abandons its elements — a
-    /// leak, never a second release.
+    /// proves no move happened.
+    ///
+    /// Every other field abandons its elements — a leak, never a second
+    /// release. A viewed field is one of them: a slot read through the
+    /// accessor's result is a read the proof does not see.
     fn free_bare_where_elements_moved(
         &mut self,
-        program: &HirProgram,
-        ownership: &OwnershipFacts,
-        returns_fresh: &[ReturnedStorage],
-        dispatch: &TraitDispatch,
+        inputs: FieldPlanInputs,
         fields: &HashSet<(TypeId, u32)>,
     ) {
-        let never_read =
-            FieldElementOwners::never_read(program, ownership, returns_fresh, dispatch, fields);
+        let never_read = FieldElementOwners::never_read(inputs.element_proof(), fields);
         for (origin, index) in fields {
-            if never_read.owns_field(*origin, *index) {
+            if !self.is_viewed(*origin, *index) && never_read.owns_field(*origin, *index) {
                 continue;
             }
             if let Some(release) = self.eligible.get_mut(&(*origin, *index)) {
@@ -219,12 +275,20 @@ impl FieldPlan {
         }
     }
 
+    /// `self` with `(origin, index)` also returned bare by some function.
+    #[cfg(test)]
+    pub(super) fn with_accessor_of(mut self, origin: TypeId, index: u32) -> Self {
+        self.viewed.insert((origin, index));
+        self
+    }
+
     /// A plan admitting exactly `(origin, index)`, for a walker test that
     /// needs a field the whole-program solve would have proven.
     #[cfg(test)]
     pub(super) fn admitting(origin: TypeId, index: u32, release: FieldRelease) -> Self {
         FieldPlan {
             eligible: HashMap::from([((origin, index), release)]),
+            ..Default::default()
         }
     }
 }
@@ -258,143 +322,22 @@ fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> Sl
     }
 }
 
-/// Peel `Cast` wrappers to a bare field access, yielding its `(origin, index)`
-/// key when the expression is a whole-field read.
-fn field_key(expr: &HirExpr) -> Option<(TypeId, u32)> {
-    if let HirExprKind::Cast(c) = &expr.kind {
-        return field_key(&c.expr);
-    }
-    if let HirExprKind::Field(fe) | HirExprKind::SafeField(fe) = &expr.kind {
-        return Some((fe.origin, fe.index));
-    }
-    None
-}
-
-/// The whole-program disqualifier: records every field that is stored into,
-/// and disqualifies a field whose value is aliased-out or whose store moves
-/// in a non-unique value.
-struct FieldDisqualifier<'a> {
-    /// What a call hands the caller, and the callee conventions behind it.
-    callees: CalleeReturns<'a>,
-    clean: &'a HashSet<u32>,
-    disqualified: &'a mut HashSet<(TypeId, u32)>,
-    stored: &'a mut HashSet<(TypeId, u32)>,
-}
-
-impl FieldDisqualifier<'_> {
-    /// `true` when storing `value` into the field moves in a value nothing
-    /// else owns: what `is_safe_move_in` accepts, plus a call whose callee
-    /// hands its result over — the shape a helper that *builds* a field's
-    /// value takes.
-    fn moves_in_unique_owner(&self, value: &HirExpr) -> bool {
-        if is_safe_move_in(value, self.clean) {
-            return true;
-        }
-        let HirExprKind::Call(call) = &value.kind else {
-            return false;
-        };
-        self.callees.hands_over(&call.target)
-    }
-
-    /// A field whose whole value escapes to `expr` (peeling casts) — an
-    /// alias the release must not free out from under.
-    fn disqualify_escaping(&mut self, expr: &HirExpr) {
-        if let Some(key) = field_key(expr) {
-            self.disqualified.insert(key);
-        }
-    }
-}
-
-impl HirVisit for FieldDisqualifier<'_> {
-    fn visit_block(&mut self, block: &HirBlock) {
-        if let Some(tail) = block.result.as_ref() {
-            self.disqualify_escaping(tail);
-        }
-        walk_hir_block(self, block);
-    }
-
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            self.disqualify_escaping(e);
-        }
-        // `let b = x.f` — b aliases the field's buffer.
-        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if let Some(init) = decl.init.as_ref() {
-                self.disqualify_escaping(init);
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Assign(a) = &expr.kind {
-            if let HirLValue::Field { origin, index, .. } = &a.target {
-                let key = (*origin, *index);
-                self.stored.insert(key);
-                // A store whose value is not a unique fresh owner, or that
-                // reads the field itself, disqualifies it. The tier is not a
-                // concern: the field's `FreeArray` cleanup reads the buffer
-                // header at runtime and dispatches libc / `munmap` per value.
-                if !self.moves_in_unique_owner(&a.value) {
-                    self.disqualified.insert(key);
-                }
-            }
-            // A field value moved into ANY target — a longer-lived place or a
-            // plain local — is aliased into that location, so the field can no
-            // longer be released without dangling the alias.
-            self.disqualify_escaping(&a.value);
-        }
-        if let HirExprKind::Compound(c) = &expr.kind {
-            self.disqualify_escaping(&c.value);
-        }
-        if let HirExprKind::Call(call) = &expr.kind {
-            for (i, arg) in call.args.iter().enumerate() {
-                if self.callees.retains_arg(&call.target, i) {
-                    self.disqualify_escaping(arg);
-                }
-            }
-        }
-        if let HirExprKind::StructInit(init) = &expr.kind {
-            for fld in &init.fields {
-                self.disqualify_escaping(&fld.value);
-            }
-        }
-        if let HirExprKind::ArrayInit(elems) = &expr.kind {
-            for el in elems {
-                self.disqualify_escaping(el);
-            }
-        }
-        if let HirExprKind::ArrayRepeat { value, .. } = &expr.kind {
-            self.disqualify_escaping(value);
-        }
-        if let HirExprKind::EnumCtor { payload, .. } = &expr.kind {
-            for p in payload {
-                self.disqualify_escaping(p);
-            }
-        }
-        // A field value moved into a constructor (`h.f = new C(h.f)`) is
-        // retained by the new object — an aliasing position that disqualifies
-        // the field, exactly like an aggregate operand.
-        if let Some(args) = ctor_alloc_args(expr) {
-            for a in args {
-                self.disqualify_escaping(a);
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_ast::Mutability;
+    use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
-        HirCallExpr, HirCallTarget, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirNodeId,
-        HirParameter, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, Visibility,
+        AccessBytes, ArraySize, CastKind, FunctionId, HirAllocStrategy, HirAllocation,
+        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirConditional, HirExpr,
+        HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirLValue, HirMatch,
+        HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter, HirPattern, HirStmt, HirStmtKind,
+        HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, ScalarSignedness, Visibility,
     };
 
     use super::*;
+    use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
+    use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
     use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 
     fn sp() -> Span {
@@ -490,10 +433,18 @@ mod tests {
     }
 
     fn solve(p: &HirProgram) -> FieldPlan {
-        let ownership = OwnershipFacts::build(p);
+        let string_facts = OwnedStringFacts::build(p);
+        let ownership = string_facts.ownership();
         let dispatch = TraitDispatch::of(p);
-        let fresh = returns_fresh::compute(p, &ownership, &dispatch);
-        FieldPlan::build(p, &ownership, &fresh, &dispatch)
+        let fresh = returns_fresh::compute(p, ownership, &dispatch);
+        FieldPlan::build(FieldPlanInputs {
+            program: p,
+            ownership,
+            returns_owned_fresh: &fresh,
+            dispatch: &dispatch,
+            clean_move_ins: &CleanMoveIns::of(p, ownership),
+            owned_strings: &owned_string_fields(p, &string_facts),
+        })
     }
 
     // ── The eligible baseline ───────────────────────────────────────
@@ -536,6 +487,70 @@ mod tests {
         );
     }
 
+    /// `fn swapIn(self, <ownership> r: i32[]) { self.data = r; }`
+    fn store_of_a_parameter(p: &mut HirProgram, class: TypeId, ownership: OwnershipKind) {
+        let mut f = fn_with_body(
+            "swapIn",
+            vec![store_stmt(
+                class,
+                expr(dyn_array_ty(), HirExprKind::Param(ParamId::new(1))),
+            )],
+        );
+        f.params.push(HirParameter {
+            id: ParamId::new(1),
+            name: "r".to_string(),
+            ty: dyn_array_ty(),
+            ownership,
+            ..HirParameter::default()
+        });
+        p.push_function(f);
+    }
+
+    #[test]
+    fn test_field_plan_own_parameter_move_in_is_eligible() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        store_of_a_parameter(&mut p, class, OwnershipKind::Owned);
+        assert!(
+            solve(&p).lookup(class, 0).is_some(),
+            "the caller hands an `own` parameter over, so storing it moves in a unique owner"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_own_parameter_stored_twice_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let param = || expr(dyn_array_ty(), HirExprKind::Param(ParamId::new(1)));
+        let mut f = fn_with_body(
+            "twice",
+            vec![store_stmt(class, param()), store_stmt(class, param())],
+        );
+        f.params.push(HirParameter {
+            id: ParamId::new(1),
+            name: "r".to_string(),
+            ty: dyn_array_ty(),
+            ownership: OwnershipKind::Owned,
+            ..HirParameter::default()
+        });
+        p.push_function(f);
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "one buffer stored into two places has two holders"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_borrowed_parameter_move_in_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        store_of_a_parameter(&mut p, class, OwnershipKind::Borrowed);
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "a borrowed parameter's storage stays the caller's: releasing the displaced value is unproven"
+        );
+    }
+
     // ── The conservative-to-leak boundary (every doubt ⇒ NOT eligible) ─
 
     #[test]
@@ -562,16 +577,277 @@ mod tests {
         );
     }
 
+    /// A struct `Holder { data : i32[] }`, a value type: its field is keyed
+    /// `(Holder, 0)`.
+    fn array_field_struct(p: &mut HirProgram) -> TypeId {
+        p.push_type(HirTypeDef::Struct {
+            name: "Holder".to_string(),
+            fields: vec![HirField {
+                name: "data".to_string(),
+                ty: dyn_array_ty(),
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        })
+    }
+
     #[test]
-    fn test_field_plan_return_of_field_disqualifies() {
+    fn test_field_plan_whole_struct_copy_disqualifies_its_owned_fields() {
+        // `let mut b = a;` copies the handle `a.data` holds, so the store
+        // `b.data = <fresh>` would free a buffer `a` still names. The copy reads
+        // the struct, not a `Field`, so the field-read test alone misses it.
         let mut p = HirProgram::new();
-        let class = array_field_class(&mut p, "Buffer", None);
+        let holder = array_field_struct(&mut p);
+        p.push_function(fn_with_body(
+            "grow",
+            vec![store_stmt(holder, fresh_array())],
+        ));
+        let copy = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(1),
+                name: "b".to_string(),
+                ty: HirType::User(holder),
+                init: Some(expr(
+                    HirType::User(holder),
+                    HirExprKind::Local(LocalId::new(0)),
+                )),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        p.push_function(fn_with_body("duplicate", vec![copy]));
+        assert!(
+            solve(&p).lookup(holder, 0).is_none(),
+            "a field of a struct copied whole is aliased: freeing its displaced value dangles the source"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_struct_never_copied_stays_eligible() {
+        let mut p = HirProgram::new();
+        let holder = array_field_struct(&mut p);
+        p.push_function(fn_with_body(
+            "grow",
+            vec![store_stmt(holder, fresh_array())],
+        ));
+        assert!(
+            solve(&p).lookup(holder, 0).is_some(),
+            "no whole-struct copy anywhere: the field keeps its release"
+        );
+    }
+
+    /// The function id `expose` receives: `grow` is pushed first.
+    const EXPOSE: u32 = 1;
+
+    /// A call to the accessor `expose`, typed as the field it returns.
+    fn accessor_call() -> HirExpr {
+        expr(
+            dyn_array_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(EXPOSE)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// `fn expose() { return self.data; }` pushed after `grow`.
+    fn push_accessor(p: &mut HirProgram, class: TypeId) {
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
         let ret = HirStmt::new(HirStmtKind::Return(Some(field_read(class))), sp());
         p.push_function(fn_with_body("expose", vec![ret]));
+    }
+
+    fn statement(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), sp())
+    }
+
+    fn bind_stmt(init: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "v".to_string(),
+                ty: dyn_array_ty(),
+                init: Some(init),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `expose()[0]` — a slot read, the view dies inside the expression.
+    fn accessor_slot_read() -> HirExpr {
+        expr(
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(accessor_call()),
+                idx: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(0))),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    fn assert_bound_view_disqualifies(user: Vec<HirStmt>, why: &str) {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        push_accessor(&mut p, class);
+        p.push_function(fn_with_body("user", user));
+        assert!(solve(&p).lookup(class, 0).is_none(), "{why}");
+    }
+
+    #[test]
+    fn test_field_plan_accessor_used_in_expression_stays_eligible() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        push_accessor(&mut p, class);
+        p.push_function(fn_with_body("user", vec![statement(accessor_slot_read())]));
+        let plan = solve(&p);
+        assert!(
+            plan.lookup(class, 0).is_some(),
+            "a view that dies inside its expression does not alias the field"
+        );
+        assert!(plan.is_viewed(class, 0), "the accessor is recorded");
+    }
+
+    #[test]
+    fn test_field_plan_accessor_body_tail_alone_stays_eligible() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let mut tail = fn_with_body("expose", Vec::new());
+        tail.body.result = Some(Box::new(field_read(class)));
+        p.push_function(tail);
+        assert!(
+            solve(&p).lookup(class, 0).is_some(),
+            "the function body's own tail is an accessor return, not an escape"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_field_tail_of_nested_block_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let mut inner = HirBlock::new(Vec::new(), sp());
+        inner.result = Some(Box::new(field_read(class)));
+        let mut user = fn_with_body("user", Vec::new());
+        user.body.result = Some(Box::new(expr(
+            dyn_array_ty(),
+            HirExprKind::Block(Box::new(inner)),
+        )));
+        p.push_function(user);
         assert!(
             solve(&p).lookup(class, 0).is_none(),
-            "returning the field aliases it out to the caller — not eligible"
+            "a block result other than the body's own flows somewhere unknown"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_bound_accessor_view_still_disqualifies() {
+        assert_bound_view_disqualifies(
+            vec![bind_stmt(accessor_call())],
+            "`let v = h.raw()` holds the buffer past a reassignment",
+        );
+    }
+
+    #[test]
+    fn test_field_plan_accessor_view_assigned_to_a_field_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let sink = array_field_class(&mut p, "Sink", None);
+        push_accessor(&mut p, class);
+        p.push_function(fn_with_body(
+            "user",
+            vec![store_stmt(sink, accessor_call())],
+        ));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "a view stored into another place outlives the expression"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_returned_accessor_view_disqualifies() {
+        assert_bound_view_disqualifies(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(accessor_call())),
+                sp(),
+            )],
+            "a view returned onward reaches a caller this analysis cannot bound",
+        );
+    }
+
+    #[test]
+    fn test_field_plan_accessor_view_passed_to_retaining_callee_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let sink = array_field_class(&mut p, "Sink", None);
+        push_accessor(&mut p, class);
+        let keep = expr(
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Method {
+                    class: sink,
+                    method: MethodId::new(0),
+                },
+                args: vec![accessor_call()],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        p.push_function(fn_with_body("user", vec![statement(keep)]));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "a callee that may keep its argument keeps the view"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_accessor_view_carried_by_a_callee_result_disqualifies() {
+        // `pass(expose());` — the callee may hand its argument back.
+        let pass = expr(
+            dyn_array_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(7)),
+                args: vec![accessor_call()],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        assert_bound_view_disqualifies(
+            vec![statement(pass)],
+            "a call result that names storage may be the view it was passed",
+        );
+    }
+
+    #[test]
+    fn test_field_plan_unnamed_bound_callee_disqualifies_every_viewed_field() {
+        // `let v = <trait call>` — dispatch may reach any accessor.
+        let unnamed = expr(
+            dyn_array_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::TraitMethod {
+                    trait_id: TypeId::new(5),
+                    method_index: 0,
+                },
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        assert_bound_view_disqualifies(
+            vec![bind_stmt(unnamed)],
+            "a bound call no body can be named for may return any viewed field",
         );
     }
 
@@ -844,5 +1120,229 @@ mod tests {
             FieldCleanup::FreeArray(ArrayElementCleanup::FreeString) => {}
             other => panic!("no slot is read, so the walk stays; got {other:?}"),
         }
+    }
+
+    // ── Value flow through branches and casts ───────────────────────
+
+    /// `<flag> ? then_expr : else_expr`
+    fn choose(then_expr: HirExpr, else_expr: HirExpr) -> HirExpr {
+        let ty = then_expr.ty.clone();
+        expr(
+            ty,
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(expr(HirType::Bool, HirExprKind::BoolLiteral(true))),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+            }),
+        )
+    }
+
+    /// `<inner> as <the same type, nullable>`: the widening a nullable slot's
+    /// initialiser carries.
+    fn widened(inner: HirExpr) -> HirExpr {
+        let to = HirType::Nullable(Box::new(inner.ty.clone()));
+        expr(
+            to.clone(),
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(inner),
+                to,
+                kind: CastKind::NullableWrap,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    /// `let v = <value>;` over a program whose only other function stores a
+    /// fresh array into `Buffer.data`: whether that field keeps its release.
+    fn field_survives_binding(value: impl FnOnce(TypeId) -> HirExpr) -> bool {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        p.push_function(fn_with_body("user", vec![bind_stmt(value(class))]));
+        solve(&p).lookup(class, 0).is_some()
+    }
+
+    #[test]
+    fn test_field_plan_alias_out_through_a_ternary_branch_disqualifies() {
+        assert!(
+            !field_survives_binding(|class| choose(field_read(class), fresh_array())),
+            "`let b = c ? self.data : x` names the buffer under another binding"
+        );
+        assert!(
+            !field_survives_binding(|class| choose(fresh_array(), field_read(class))),
+            "the else branch carries the field as surely as the then branch"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_alias_out_through_a_cast_around_a_branch_disqualifies() {
+        assert!(!field_survives_binding(|class| widened(choose(
+            widened(field_read(class)),
+            fresh_array()
+        ))));
+    }
+
+    #[test]
+    fn test_field_plan_alias_out_through_a_null_coalesce_disqualifies() {
+        assert!(!field_survives_binding(|class| {
+            expr(
+                dyn_array_ty(),
+                HirExprKind::NullCoalesce(HirNullCoalesce {
+                    lhs: Box::new(fresh_array()),
+                    rhs: Box::new(field_read(class)),
+                    branchless: false,
+                }),
+            )
+        }));
+    }
+
+    #[test]
+    fn test_field_plan_alias_out_through_a_match_arm_disqualifies() {
+        assert!(!field_survives_binding(|class| {
+            let arm = |body: HirExpr| HirMatchArm {
+                pattern: HirPattern::Wildcard,
+                guard: None,
+                body,
+                span: sp(),
+            };
+            expr(
+                dyn_array_ty(),
+                HirExprKind::Match(HirMatch {
+                    scrutinee: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(0))),
+                    arms: vec![arm(fresh_array()), arm(field_read(class))],
+                }),
+            )
+        }));
+    }
+
+    #[test]
+    fn test_field_plan_a_branch_without_the_field_keeps_the_release() {
+        assert!(
+            field_survives_binding(|_| choose(fresh_array(), fresh_array())),
+            "no leaf reads the field: nothing is aliased"
+        );
+    }
+
+    /// `fn pick() { return c ? self.data : <fresh>; }` pushed after `grow`.
+    fn push_branching_accessor(p: &mut HirProgram, class: TypeId) {
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let pick = choose(field_read(class), fresh_array());
+        let ret = HirStmt::new(HirStmtKind::Return(Some(pick)), sp());
+        p.push_function(fn_with_body("pick", vec![ret]));
+    }
+
+    #[test]
+    fn test_field_plan_accessor_returning_a_field_through_a_branch_is_recorded() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        push_branching_accessor(&mut p, class);
+        let plan = solve(&p);
+        assert!(
+            plan.is_viewed(class, 0),
+            "`return c ? self.data : x` hands the caller a view of the field"
+        );
+        assert!(
+            plan.lookup(class, 0).is_some(),
+            "an accessor alone, never bound, disqualifies nothing"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_bound_branching_accessor_view_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        push_branching_accessor(&mut p, class);
+        p.push_function(fn_with_body("user", vec![bind_stmt(accessor_call())]));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "binding a call to a function that returns the field on one branch keeps the view"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_accessor_call_bound_through_a_branch_disqualifies() {
+        assert_bound_view_disqualifies(
+            vec![bind_stmt(choose(accessor_call(), fresh_array()))],
+            "`let v = c ? h.raw() : x` binds the accessor's view on one branch",
+        );
+    }
+
+    #[test]
+    fn test_field_plan_accessor_call_bound_through_a_cast_and_a_branch_disqualifies() {
+        assert_bound_view_disqualifies(
+            vec![bind_stmt(widened(choose(
+                widened(accessor_call()),
+                fresh_array(),
+            )))],
+            "a cast around the branch and around the call hides neither",
+        );
+    }
+
+    // ── A nullable slot's stores ────────────────────────────────────
+
+    /// A program whose `make` returns a fresh array, and whose `grow` stores
+    /// `value(make())` into `Buffer.data`.
+    fn stores_make_result(value: impl FnOnce(HirExpr) -> HirExpr) -> bool {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let make_call = expr(
+            dyn_array_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        p.push_function(fn_with_body(
+            "grow",
+            vec![store_stmt(class, value(make_call))],
+        ));
+        let mut make = fn_with_body(
+            "make",
+            vec![HirStmt::new(HirStmtKind::Return(Some(fresh_array())), sp())],
+        );
+        make.return_type = dyn_array_ty();
+        p.push_function(make);
+        solve(&p).lookup(class, 0).is_some()
+    }
+
+    #[test]
+    fn test_field_plan_store_of_an_owner_handing_call_is_eligible() {
+        assert!(
+            stores_make_result(|call| call),
+            "the call hands its fresh result over: a unique move-in"
+        );
+    }
+
+    /// The store of a nullable slot widens the call's result; the widening does
+    /// not change who owns it.
+    #[test]
+    fn test_field_plan_store_of_a_widened_owner_handing_call_is_eligible() {
+        assert!(
+            stores_make_result(widened),
+            "`m.cur = make(1)` stores `make(1) as T | null`"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_store_of_a_widened_opaque_call_still_disqualifies() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let opaque = expr(
+            dyn_array_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(9)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        p.push_function(fn_with_body(
+            "grow",
+            vec![store_stmt(class, widened(opaque))],
+        ));
+        assert!(solve(&p).lookup(class, 0).is_none());
     }
 }

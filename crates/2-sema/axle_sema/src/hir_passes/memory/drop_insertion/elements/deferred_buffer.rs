@@ -19,8 +19,6 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, LocalId};
 
-use axle_hir_facts::place::alias::peel_transparent;
-
 /// The bindings of `f` declared `null` whose every store hands this scope a
 /// buffer it owns. `acquires` answers one store's value.
 pub(super) fn deferred_acquired(
@@ -64,10 +62,9 @@ impl HirVisit for Stores<'_> {
             // A value-less owning buffer: `let mut all : ProcInfo[];` — the
             // rewrite gives it a `null` initialiser, but the analysis runs on
             // the source shape, where there is none.
-            let unset = decl
-                .init
-                .as_ref()
-                .is_none_or(|init| matches!(peel_transparent(init).kind, HirExprKind::NullLiteral));
+            let unset = decl.init.as_ref().is_none_or(|init| {
+                matches!(init.peel_transparent().kind, HirExprKind::NullLiteral)
+            });
             if unset {
                 self.null_declared.insert(decl.local);
             }

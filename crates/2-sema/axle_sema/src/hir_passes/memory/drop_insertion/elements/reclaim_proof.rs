@@ -1,10 +1,11 @@
 //! The deny-by-default walk an element reclaim asks: which array places are
 //! written, never read.
 //!
-//! Entry: the candidate places, the callee facts, and the body's clean-temp set.
-//! Exit: the same candidates, minus every place an appearance refused. The two
-//! callers (`element_reclaim.rs`) seed it with a body's locals or the program's
-//! `T[]` fields; nothing here decides which places are candidates.
+//! Entry: the candidate places, the callee facts, and the body's clean-temp
+//! set. Exit: the same candidates, minus every place an appearance refused.
+//!
+//! The two callers (`element_reclaim.rs`) seed it with a body's locals or the
+//! program's `T[]` fields; nothing here decides which places are candidates.
 //!
 //! # The rows it clears
 //!
@@ -15,19 +16,20 @@
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - for a field, a whole-field store of a fresh, slot-owning buffer.
 //!
-//! Everything else refuses the place. The asymmetry with the teardown proof is
-//! the release's timing: this one runs mid-scope, so a second name for the
-//! displaced object — a `let k = arr[i]`, a storage-naming projection — would
-//! dangle from the store on.
+//! Everything else refuses the place.
+//!
+//! The asymmetry with the teardown proof is the release's timing: this one runs
+//! mid-scope, so a second name for the displaced object — a `let k = arr[i]`, a
+//! storage-naming projection — would dangle from the store on.
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId,
 };
 
-use axle_hir_facts::place::alias::peel_transparent;
+use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::place::escape::FrameEscapes;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -91,8 +93,8 @@ pub(super) struct OwnershipScan<'a> {
 
 impl OwnershipScan<'_> {
     /// The candidate place an expression names outright, if any.
-    fn place(&self, expr: &HirExpr) -> Option<Place> {
-        match &peel_transparent(expr).kind {
+    pub(super) fn place(&self, expr: &HirExpr) -> Option<Place> {
+        match &expr.peel_transparent().kind {
             HirExprKind::Local(id) => self
                 .candidates
                 .contains(&Place::Local(*id))
@@ -161,15 +163,18 @@ impl OwnershipScan<'_> {
     /// candidate's slot object. A scalar field is a copied value re-read from
     /// the slot at every use; a field that names storage hands out a pointer the
     /// release would dangle, so the caller refuses it.
-    fn projected_element<'e>(&self, expr: &'e HirExpr) -> Option<(Place, &'e HirExpr, bool)> {
+    pub(super) fn projected_element<'e>(
+        &self,
+        expr: &'e HirExpr,
+    ) -> Option<(Place, &'e HirExpr, bool)> {
         let (HirExprKind::Field(field) | HirExprKind::SafeField(field)) = &expr.kind else {
             return None;
         };
         let (place, idx) = self.element_read(&field.receiver)?;
-        // A struct value can carry the pointers its own fields hold, so it is a
-        // view too — `HirType::can_carry_storage` is the same reading a fresh struct
-        // literal is judged by.
-        let view = expr.ty.names_heap_storage() || expr.ty.can_carry_storage();
+        // `can_carry_storage` already includes `names_heap_storage`, and adds a
+        // struct value, which can carry the pointers its own fields hold: the
+        // same reading a fresh struct literal is judged by.
+        let view = expr.ty.can_carry_storage();
         Some((place, idx, view))
     }
 
@@ -180,10 +185,11 @@ impl OwnershipScan<'_> {
     }
 
     /// `true` when `value` moves in an object nothing else owns: an allocation
-    /// made here, a null, a clean single-owner temp, or a call whose every
-    /// return path leaves the caller the sole owner.
+    /// made here, a null, a clean single-owner temp, a struct literal over
+    /// fresh storage, or a call whose every return path leaves the caller the
+    /// sole owner.
     fn moves_in_unique_object(&self, value: &HirExpr) -> bool {
-        let value = peel_transparent(value);
+        let value = value.peel_transparent();
         match &value.kind {
             HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_)
@@ -193,6 +199,9 @@ impl OwnershipScan<'_> {
             HirExprKind::Local(id) => self.clean.contains(&id.0),
             HirExprKind::Param(id) => self.own_params.contains(&id.0),
             HirExprKind::Call(call) => self.callees.hands_over(&call.target),
+            // A struct value is unique when every pointer inside it was
+            // obtained at the literal.
+            HirExprKind::StructInit(_) => is_fresh_owned_alloc(value),
             _ => false,
         }
     }
@@ -204,7 +213,7 @@ impl OwnershipScan<'_> {
     /// writes one object into every slot, the second copies element pointers out
     /// of two arrays, so both make the slots aliases.
     fn is_fresh_buffer(&self, value: &HirExpr) -> bool {
-        match &peel_transparent(value).kind {
+        match &value.peel_transparent().kind {
             HirExprKind::NewArray(_) => true,
             HirExprKind::ArrayInit(elements) => {
                 elements.iter().all(|e| self.moves_in_unique_object(e))
@@ -343,6 +352,14 @@ impl HirVisit for OwnershipScan<'_> {
         if let HirExprKind::Local(id) = &expr.kind {
             self.bindings.pass(*id);
         }
+        if let Some((_, idx, inner_idx)) = self.scalar_through_element_buffer(expr) {
+            self.visit_expr(idx);
+            if let Some(inner_idx) = inner_idx {
+                self.visit_expr(inner_idx);
+            }
+            return;
+        }
+
         // A scalar field of a slot's object is re-read from the slot at every
         // use; a field that names storage is a borrowed view the release would
         // dangle.
@@ -351,6 +368,7 @@ impl HirVisit for OwnershipScan<'_> {
             self.visit_expr(idx);
             return;
         }
+
         // Any other element read — as an argument, an operand, a return value —
         // hands the object somewhere this walk cannot follow, and may outlive
         // the store that would release it.
@@ -359,6 +377,7 @@ impl HirVisit for OwnershipScan<'_> {
             self.visit_expr(idx);
             return;
         }
+
         // `arr.length` reads the header, never a slot.
         let reads_length = matches!(
             &expr.kind,
@@ -367,12 +386,15 @@ impl HirVisit for OwnershipScan<'_> {
         if reads_length {
             return;
         }
-        // The whole array by any bare appearance — an argument, a cast, an
-        // aggregate operand, a returned value.
+
+        // The whole array by any bare appearance — a kept argument, a cast,
+        // an aggregate operand, a returned value. A lend is stepped over by
+        // the call that makes it.
         if let Some(place) = self.place(expr) {
             self.reject(place);
             return;
         }
+
         // Reached here, a store sits in value position (a block tail, an
         // operand): its value is a second consumer of the pointer. A whole-field
         // buffer store is judged by the buffer it places.
@@ -398,7 +420,8 @@ impl HirVisit for OwnershipScan<'_> {
                 | HirLValue::Error => {}
             }
         }
-        walk_hir_expr(self, expr);
+        self.walk_operands(expr);
+
         // Code that runs while a binding still names a slot's object may store
         // into that slot and release the object.
         for place in self.bindings.named_after(expr) {
