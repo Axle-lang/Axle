@@ -162,7 +162,7 @@ pub struct HirFunction {
     /// and frees it; on `false` the result may be borrowed and must NOT be freed.
     ///
     /// A monotone call-graph fixpoint from
-    /// [`axle_sema::hir_analyses::returns_owned_string::compute`], read by
+    /// `axle_sema::hir_analyses::returns_owned_string::compute`, read by
     /// `ffi_string_ownership` and `materialize_temps`. Defaults to `false`:
     /// before the analysis, no caller frees a value not proven owned.
     #[serde(default)]
@@ -183,9 +183,9 @@ pub struct HirFunction {
     #[serde(default)]
     pub returns_fresh_alloc: crate::Stamped<bool>,
     /// `true` when the body contains a reachable `HirExprKind::ArenaAlloc`, so
-    /// codegen emits `axle_arena_reset_to_mark` at every return, throw and unwind
-    /// instead of re-walking the body per exit. Computed by
-    /// [`axle_sema::hir_analyses::arena_usage::compute`]; defaults to `false`.
+    /// codegen emits `axle_arena_reset_to_mark` at every return, throw and
+    /// unwind instead of re-walking the body per exit. Computed by
+    /// `axle_sema::hir_analyses::arena_usage::compute`; defaults to `false`.
     pub uses_arena: bool,
 
     /// Whether this body arena-allocates an object whose teardown the rewind
@@ -200,9 +200,9 @@ pub struct HirFunction {
     /// registered teardown never runs.
     pub uses_arena_finalizers: bool,
     /// `true` when every field of the owning class is unconditionally
-    /// initialised at the top level of this constructor body (only meaningful for
-    /// `HirFunctionKind::Constructor`). Computed by
-    /// [`axle_sema::hir_analyses::ctor_init::run`].
+    /// initialised at the top level of this constructor body (only meaningful
+    /// for `HirFunctionKind::Constructor`). Computed by
+    /// `axle_sema::hir_analyses::ctor_init::run`.
     ///
     /// Codegen reads it at each `new T(args)` to skip the pre-ctor `memset`.
     /// Conservative: only top-level `self.field = value` statements count, and
@@ -213,7 +213,7 @@ pub struct HirFunction {
     /// point. One sema field rather than a rule threaded through codegen call
     /// sites.
     ///
-    /// Computed by [`axle_sema::hir_analyses::main_signature::run`]; defaults to
+    /// Computed by `axle_sema::hir_analyses::main_signature::run`; defaults to
     /// a clone of `return_type`, which means no promotion.
     pub effective_return_type: HirType,
     /// `true` when the body ends in an implicit tail expression (`body.result`)
@@ -221,7 +221,7 @@ pub struct HirFunction {
     /// `effective_return_type` are non-Unit. Codegen's `lower_body` chooses
     /// between the tail-return and fall-through paths on it.
     ///
-    /// Computed by [`axle_sema::hir_analyses::tail_expr::run`], which must run
+    /// Computed by `axle_sema::hir_analyses::tail_expr::run`, which must run
     /// **after** `main_signature`. Defaults to `false`: the fall-through path.
     pub tail_expr_returns: bool,
     /// LLVM inline hint stamped by `hir_analyses::inline_decision::run`;
@@ -246,7 +246,7 @@ pub struct HirFunction {
     /// call lowerer emits the intrinsic instead of a `call` into libm, so it
     /// never re-derives the choice from the symbol name (CONV-001).
     ///
-    /// Stamped by [`axle_sema::hir_analyses::intrinsic_lowering::run`] from
+    /// Stamped by `axle_sema::hir_analyses::intrinsic_lowering::run` from
     /// [`IntrinsicLowering::for_symbol`]; `None` keeps the normal call path.
     pub intrinsic: Option<IntrinsicLowering>,
     /// `Some(kind)` for the `extern "C"` stub of a stdlib atomic-cell method
@@ -293,8 +293,8 @@ pub struct HirFunction {
     /// holds unsubstituted `TypeParam(i)` annotations with no LLVM mapping, and
     /// only the instantiated clones are reachable, so codegen skips the body.
     ///
-    /// Computed by [`axle_sema::hir_analyses::template_body::run`] so codegen does
-    /// not re-derive it from the class shape (CONV-001).
+    /// Computed by `axle_sema::hir_analyses::template_body::run` so codegen
+    /// does not re-derive it from the class shape (CONV-001).
     pub is_template_body: bool,
     /// `true` when this body was reconstructed from a precompiled generic stdlib
     /// class's carried `generic_body`. It already holds the drop-insertion,
@@ -372,4 +372,102 @@ pub struct HirFunction {
     /// it, which is what makes an `async fn` reaching one E0767.
     #[serde(default)]
     pub wait: Wait,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Encodes and decodes through the metadata blob's codec, the path a carried
+    /// stdlib body takes into a user compilation.
+    fn metadata_round_trip(f: &HirFunction) -> HirFunction {
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(f, cfg).expect("encode");
+        let (back, _): (HirFunction, usize) =
+            bincode::serde::decode_from_slice(&bytes, cfg).expect("decode");
+        back
+    }
+
+    /// Any statement count the analysis could stamp; it only has to differ from
+    /// the default for the round trip to prove something.
+    const EXPANDED_SIZE_FIXTURE: u32 = 7;
+
+    #[test]
+    fn test_default_function_is_a_unit_free_function_with_no_receiver() {
+        let f = HirFunction::default();
+        assert!(matches!(f.kind, HirFunctionKind::Free));
+        assert_eq!(f.return_type, HirType::Unit);
+        assert_eq!(f.effective_return_type, HirType::Unit);
+        assert_eq!(f.self_abi, SelfAbiKind::None);
+        assert!(f.params.is_empty());
+        assert_eq!(f.fp_mode, FpMode::Contract);
+    }
+
+    /// An un-run analysis asserts no return-value property. A `noalias` on a result
+    /// the caller does not solely own is a miscompile, so every such stamp starts
+    /// false.
+    #[test]
+    fn test_default_function_asserts_no_fresh_allocation_and_no_string_ownership() {
+        let f = HirFunction::default();
+        assert!(!f.returns_fresh_alloc.value);
+        assert!(!f.returns_owned_string);
+        assert!(!f.ctor_inits_all);
+    }
+
+    /// The nonnegative-local set is body-scoped and has no stable iteration order,
+    /// so the blob must not carry it. A decoded body starts with nothing proven.
+    #[test]
+    fn test_nonneg_locals_are_not_carried_by_the_metadata_blob() {
+        let mut f = HirFunction::default();
+        f.nonneg_locals.insert(LocalId::new(3));
+        assert!(metadata_round_trip(&f).nonneg_locals.is_empty());
+    }
+
+    /// The statement count is a size the consumer re-derives by running the pass
+    /// itself, so the blob drops it and a decoded function reads zero.
+    #[test]
+    fn test_expanded_size_is_not_carried_by_the_metadata_blob() {
+        let f = HirFunction {
+            expanded_size: EXPANDED_SIZE_FIXTURE,
+            ..Default::default()
+        };
+        assert_eq!(metadata_round_trip(&f).expanded_size, 0);
+    }
+
+    /// A split origin names a function of the compilation that made it. Carried into
+    /// another compilation it would name an id that means something else there.
+    #[test]
+    fn test_split_from_is_not_carried_by_the_metadata_blob() {
+        let f = HirFunction {
+            split_from: Some(FunctionId::new(4)),
+            ..Default::default()
+        };
+        assert_eq!(metadata_round_trip(&f).split_from, None);
+    }
+
+    /// The source's heat and wait declarations are serialised. A carried body that
+    /// lost them would be inlined into a hot path or lose its parking verdict.
+    #[test]
+    fn test_heat_and_wait_survive_the_metadata_blob() {
+        let f = HirFunction {
+            heat: Heat::Cold,
+            wait: Wait::Parks,
+            ..Default::default()
+        };
+        let back = metadata_round_trip(&f);
+        assert_eq!(back.heat, Heat::Cold);
+        assert_eq!(back.wait, Wait::Parks);
+    }
+
+    #[test]
+    fn test_link_symbol_survives_the_metadata_blob() {
+        let f = HirFunction {
+            link_symbol: Some("axle_panic_msg".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            metadata_round_trip(&f).link_symbol.as_deref(),
+            Some("axle_panic_msg")
+        );
+    }
 }

@@ -1,12 +1,15 @@
 //! Questions a check asks of the type table: who declares a field, what a base
 //! chain reaches, which traits a type satisfies.
 //!
-//! Read-only derivations over `HirProgram::types` and the trait rows stamped
+//! Read-only derivations over [`HirProgram::types`] and the trait rows stamped
 //! on it; each answers from stamped variants and rows, never from a name.
 
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 
-use crate::{FunctionId, HirProgram, HirTraitMethod, HirType, HirTypeDef, ImplMethod, TypeId};
+use crate::{
+    naming, FunctionId, HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, ImplMethod,
+    TypeId,
+};
 
 impl HirProgram {
     /// The name `owner` declares for the field at `index` — a field expression
@@ -96,6 +99,24 @@ impl HirProgram {
             return HirType::heap_owned_class(*id);
         }
         receiver.clone()
+    }
+
+    /// The trait contracts the method `f` honours: every contract of its name
+    /// in the closure of traits its class implements. Empty for a function
+    /// that is no class method.
+    ///
+    /// A contract fixes the convention of each parameter for every
+    /// implementer, so a rule about what a signature *chose* to declare has to
+    /// leave out what a contract imposed.
+    pub fn contracts_honoured_by<'a>(&'a self, f: &'a HirFunction) -> Vec<&'a HirTraitMethod> {
+        let Some(class) = f.kind.class() else {
+            return Vec::new();
+        };
+        let name = naming::short_method_name(&f.name);
+        self.implemented_trait_closure(class)
+            .into_iter()
+            .filter_map(|trait_id| self.trait_method(trait_id, name))
+            .collect()
     }
 
     /// The contract method `trait_id` declares under `name`.

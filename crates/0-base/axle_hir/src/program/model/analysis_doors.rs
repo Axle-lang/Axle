@@ -45,6 +45,12 @@ impl HirFunction {
     pub fn set_is_template_body(&mut self, is_template_body: bool) {
         self.is_template_body = is_template_body;
     }
+
+    /// Stamp [`Self::returns_owned_string`]; `hir_analyses::returns_owned_string`
+    /// alone concludes it, from the fixpoint over the whole program.
+    pub fn set_returns_owned_string(&mut self, returns_owned_string: bool) {
+        self.returns_owned_string = returns_owned_string;
+    }
 }
 
 impl HirLocal {
@@ -149,6 +155,16 @@ impl HirLValue {
     pub fn set_index_len_source(&mut self, found: HirLenSource) {
         if let Self::Index { len_source, .. } = self {
             *len_source = found;
+        }
+    }
+
+    /// Stamp the `idx_signedness` of an index target; a no-op for any other
+    /// target, which carries none. The lvalue twin of
+    /// [`HirIndexExpr::set_idx_signedness`], so one fact has one door on both
+    /// shapes; `hir_analyses::index_signedness` alone concludes it.
+    pub fn set_index_idx_signedness(&mut self, found: IndexSignedness) {
+        if let Self::Index { idx_signedness, .. } = self {
+            *idx_signedness = found;
         }
     }
 }

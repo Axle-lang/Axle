@@ -19,6 +19,7 @@ pub mod function_hints;
 pub mod function_kind;
 mod function_methods;
 pub mod lambda;
+pub mod owned_children;
 pub mod param_passing;
 mod param_rc_convention;
 pub mod reach;

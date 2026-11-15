@@ -9,7 +9,10 @@ use crate::expr::{
 };
 use crate::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use crate::pattern::HirPattern;
-use crate::stmt::{HirCatchClause, HirTryCatchStmt, HirWhileStmt};
+use crate::stmt::{
+    HirCatchClause, HirDoWhileStmt, HirElse, HirForLoopStmt, HirIfStmt, HirSynchronizedStmt,
+    HirThrowStmt, HirTryCatchStmt, HirWhileStmt,
+};
 use crate::ty::HirType;
 
 fn lit(v: i128) -> HirExpr {
@@ -499,4 +502,229 @@ fn test_block_terminates_returning_calls_only_is_false() {
         call_stmt(CallReturn::Returns),
     ]);
     assert!(!block.terminates(TailExpression::FallsThrough));
+}
+
+fn if_stmt(then_block: HirBlock, else_arm: Option<HirElse>) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::If(HirIfStmt {
+            condition: lit(1),
+            then_block,
+            else_arm,
+        }),
+        Span::dummy(),
+    )
+}
+
+fn while_stmt(condition: HirExpr, body: HirBlock) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::While(HirWhileStmt {
+            condition,
+            body,
+            bounds_prechecks: Vec::new(),
+            meta: Default::default(),
+        }),
+        Span::dummy(),
+    )
+}
+
+fn do_while_stmt(condition: HirExpr, body: HirBlock) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::DoWhile(HirDoWhileStmt {
+            body,
+            condition,
+            meta: Default::default(),
+        }),
+        Span::dummy(),
+    )
+}
+
+fn for_stmt(condition: Option<HirExpr>, body: HirBlock) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::ForLoop(HirForLoopStmt {
+            init: None,
+            condition,
+            update: None,
+            body,
+            bounds_prechecks: Vec::new(),
+            meta: Default::default(),
+        }),
+        Span::dummy(),
+    )
+}
+
+fn true_expr() -> HirExpr {
+    wrap(HirExprKind::BoolLiteral(true))
+}
+
+/// An `if` whose arms both return terminates, so nothing after it is reachable.
+#[test]
+fn test_stmt_terminates_if_with_both_arms_returning_is_true() {
+    let branch = if_stmt(
+        block_of(vec![return_stmt()]),
+        Some(HirElse::Block(block_of(vec![return_stmt()]))),
+    );
+    assert!(branch.terminates(TailExpression::FallsThrough));
+}
+
+/// Without an `else` the false edge falls through, however the `then` arm ends.
+#[test]
+fn test_stmt_terminates_if_without_else_is_false_even_when_then_returns() {
+    let branch = if_stmt(block_of(vec![return_stmt()]), None);
+    assert!(!branch.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_stmt_terminates_else_if_chain_whose_every_arm_returns_is_true() {
+    let inner = if_stmt(
+        block_of(vec![return_stmt()]),
+        Some(HirElse::Block(block_of(vec![return_stmt()]))),
+    );
+    let chain = if_stmt(
+        block_of(vec![return_stmt()]),
+        Some(HirElse::ElseIf(Box::new(inner))),
+    );
+    assert!(chain.terminates(TailExpression::FallsThrough));
+}
+
+/// The chain's last `if` has no `else`, so its false edge falls through.
+#[test]
+fn test_stmt_terminates_else_if_chain_without_final_else_is_false() {
+    let inner = if_stmt(block_of(vec![return_stmt()]), None);
+    let chain = if_stmt(
+        block_of(vec![return_stmt()]),
+        Some(HirElse::ElseIf(Box::new(inner))),
+    );
+    assert!(!chain.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_stmt_terminates_throw_is_true() {
+    let throw = HirStmt::new(
+        HirStmtKind::Throw(HirThrowStmt {
+            value: lit(0),
+            thrown_class: None,
+            value_owned: false,
+            withheld: Vec::new(),
+        }),
+        Span::dummy(),
+    );
+    assert!(throw.terminates(TailExpression::FallsThrough));
+}
+
+/// `break` leaves the loop, not the function, so it does not end the block.
+#[test]
+fn test_stmt_terminates_break_is_false() {
+    assert!(!break_stmt().terminates(TailExpression::FallsThrough));
+}
+
+/// A deferred statement runs at scope exit, so the statement that registers it
+/// falls through even when the deferred one returns.
+#[test]
+fn test_stmt_terminates_defer_of_a_return_is_false() {
+    let deferred = HirStmt::new(HirStmtKind::Defer(Box::new(return_stmt())), Span::dummy());
+    assert!(!deferred.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_stmt_terminates_synchronized_body_that_returns_is_true() {
+    let locked = HirStmt::new(
+        HirStmtKind::Synchronized(HirSynchronizedStmt {
+            lock: lit(0),
+            body: block_of(vec![return_stmt()]),
+            exclusion: Default::default(),
+        }),
+        Span::dummy(),
+    );
+    assert!(locked.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_stmt_terminates_do_while_true_without_break_is_true() {
+    let looping = do_while_stmt(true_expr(), block_of(vec![]));
+    assert!(looping.terminates(TailExpression::FallsThrough));
+}
+
+/// Only a literal `true` condition diverges; any other condition can exit.
+#[test]
+fn test_stmt_terminates_do_while_with_a_non_literal_condition_is_false() {
+    let looping = do_while_stmt(lit(1), block_of(vec![]));
+    assert!(!looping.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_stmt_terminates_for_loop_without_condition_or_break_is_true() {
+    let looping = for_stmt(None, block_of(vec![]));
+    assert!(looping.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_stmt_terminates_for_loop_without_condition_with_break_is_false() {
+    let looping = for_stmt(None, block_of(vec![break_stmt()]));
+    assert!(!looping.terminates(TailExpression::FallsThrough));
+}
+
+/// A C-style loop with a condition can exit through it, whatever its body does.
+#[test]
+fn test_stmt_terminates_for_loop_with_a_condition_is_false() {
+    let looping = for_stmt(Some(true_expr()), block_of(vec![]));
+    assert!(!looping.terminates(TailExpression::FallsThrough));
+}
+
+/// `continue` returns to the loop head, so a `while (true)` that only continues
+/// never leaves and still diverges.
+#[test]
+fn test_stmt_terminates_while_true_with_only_a_continue_is_true() {
+    let looping = while_stmt(true_expr(), block_of(vec![continue_stmt()]));
+    assert!(looping.terminates(TailExpression::FallsThrough));
+}
+
+/// The inner loop swallows its own `break`, so the outer `while (true)` still
+/// never falls through.
+#[test]
+fn test_stmt_terminates_while_true_whose_inner_loop_breaks_is_true() {
+    let inner = while_stmt(lit(1), block_of(vec![break_stmt()]));
+    let outer = while_stmt(true_expr(), block_of(vec![inner]));
+    assert!(outer.terminates(TailExpression::FallsThrough));
+}
+
+#[test]
+fn test_stmt_terminates_while_with_a_non_literal_condition_is_false() {
+    let looping = while_stmt(lit(1), block_of(vec![]));
+    assert!(!looping.terminates(TailExpression::FallsThrough));
+}
+
+/// A `break` in the tail slot of a block leaves the loop, so the block does not
+/// terminate the function.
+#[test]
+fn test_block_terminates_trailing_break_is_false() {
+    assert!(!block_of(vec![break_stmt()]).terminates(TailExpression::FallsThrough));
+}
+
+/// A `finally` that falls through does not stop the try and catch verdict from
+/// deciding the statement.
+#[test]
+fn test_stmt_terminates_try_and_catch_return_with_falling_finally_is_true() {
+    let tc = try_catch(
+        block_of(vec![return_stmt()]),
+        vec![catch_clause(block_of(vec![return_stmt()]))],
+        Some(block_of(vec![])),
+    );
+    assert!(tc.terminates(TailExpression::FallsThrough));
+}
+
+/// A `match` with no arms yields nothing; `all` over no arms would say it
+/// diverges, so the empty case must be refused explicitly.
+#[test]
+fn test_expr_diverges_match_without_arms_is_false() {
+    let empty = wrap(HirExprKind::Match(HirMatch {
+        scrutinee: Box::new(lit(0)),
+        arms: vec![],
+    }));
+    assert!(!empty.diverges());
+}
+
+#[test]
+fn test_expr_diverges_block_that_returns_is_true() {
+    let body = wrap(HirExprKind::Block(Box::new(block_of(vec![return_stmt()]))));
+    assert!(body.diverges());
 }

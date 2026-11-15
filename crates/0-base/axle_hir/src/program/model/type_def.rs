@@ -1,8 +1,8 @@
-//! User-type definitions: `HirTypeDef` (struct / class / trait
-//! / enum / alias) plus the sub-shapes (`HirField`,
-//! `HirTraitMethod`, `HirEnumVariant`) and the top-level
-//! `HirGlobal` binding type.
+//! User-type definitions: [`HirTypeDef`] (struct / class / trait / enum /
+//! alias) plus the sub-shapes ([`HirField`], [`HirTraitMethod`],
+//! [`HirEnumVariant`]) and the top-level [`HirGlobal`] binding type.
 
+use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
 use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
@@ -218,6 +218,12 @@ pub enum HirTypeDef {
 #[derive(Debug, Clone)]
 pub struct HirTraitMethod {
     pub name: String,
+    /// The convention the contract declares for its receiver (`self`,
+    /// `mut self`, `own self`), or `None` for a contract with no receiver.
+    /// `params` lists the value parameters only, so this is where a call
+    /// through the trait learns whether the callee may write the receiver.
+    pub receiver: Option<OwnershipKind>,
+    /// The value parameters, receiver left out.
     pub params: Vec<HirParameter>,
     pub return_type: HirType,
     pub throws: Vec<HirType>,
@@ -280,8 +286,8 @@ pub enum HirConstValue {
 /// A top-level `let` / `const` global constant.
 ///
 /// Addressed by [`GlobalId`], whose numeric value is the index into
-/// [`super::HirProgram::globals`]. Stored separately from locals (which live
-/// on each [`super::HirFunction`]). `init` is the constant value sema
+/// [`crate::HirProgram::globals`]. Stored separately from locals (which live
+/// on each [`crate::HirFunction`]). `init` is the constant value sema
 /// evaluated from the initializer; a [`HirExprKind::Global`] read
 /// materialises it inline at the use site.
 ///
@@ -293,4 +299,100 @@ pub struct HirGlobal {
     pub ty: HirType,
     pub init: HirConstValue,
     pub span: Span,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::ParamId;
+
+    fn param(index: u32, ty: HirType) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(index),
+            name: format!("p{index}"),
+            ty,
+            ..Default::default()
+        }
+    }
+
+    fn pull_contract(params: Vec<HirParameter>, return_type: HirType) -> HirTraitMethod {
+        HirTraitMethod {
+            name: "pull".to_string(),
+            receiver: Some(OwnershipKind::Mutable),
+            params,
+            return_type,
+            throws: Vec::new(),
+            span: Span::dummy(),
+            has_default: true,
+        }
+    }
+
+    /// A contract `pull(p0 : T) : T` read over `[i64]` is `pull(p0 : i64) : i64`:
+    /// the parameter and the return both bind to the argument.
+    #[test]
+    fn test_with_type_params_bound_binds_a_parameter_and_the_return() {
+        let contract = pull_contract(vec![param(0, HirType::TypeParam(0))], HirType::TypeParam(0));
+        let bound = contract.with_type_params_bound(&[HirType::I64]);
+        assert_eq!(bound.params[0].ty, HirType::I64);
+        assert_eq!(bound.return_type, HirType::I64);
+    }
+
+    /// A type parameter inside a tuple is a leaf of the slot's type, so it binds
+    /// with the rest of the shape and the other element is left as written.
+    #[test]
+    fn test_with_type_params_bound_binds_a_parameter_inside_a_tuple() {
+        let shape = HirType::Tuple(crate::TupleShape::unlabelled(vec![
+            HirType::TypeParam(0),
+            HirType::I32,
+        ]));
+        let contract = pull_contract(Vec::new(), shape);
+        let bound = contract.with_type_params_bound(&[HirType::String]);
+        assert_eq!(
+            bound.return_type,
+            HirType::Tuple(crate::TupleShape::unlabelled(vec![
+                HirType::String,
+                HirType::I32,
+            ]))
+        );
+    }
+
+    /// The fields the rewrite does not bind come from the contract itself: the name,
+    /// the receiver convention, the default flag and the parameter names.
+    #[test]
+    fn test_with_type_params_bound_keeps_the_name_receiver_and_default_flag() {
+        let contract = pull_contract(vec![param(0, HirType::TypeParam(0))], HirType::Unit);
+        let bound = contract.with_type_params_bound(&[HirType::I32]);
+        assert_eq!(bound.name, "pull");
+        assert_eq!(bound.receiver, Some(OwnershipKind::Mutable));
+        assert!(bound.has_default);
+        assert_eq!(bound.params[0].name, "p0");
+    }
+
+    /// An index past the argument list names no argument, so the slot keeps the
+    /// type the contract wrote rather than being rebound to a neighbouring argument.
+    #[test]
+    fn test_with_type_params_bound_leaves_an_unbound_index_as_written() {
+        let contract = pull_contract(Vec::new(), HirType::TypeParam(1));
+        let bound = contract.with_type_params_bound(&[HirType::I64]);
+        assert_eq!(bound.return_type, HirType::TypeParam(1));
+    }
+
+    /// No arguments is the identity: a contract outside a generic instance is read
+    /// exactly as it was declared.
+    #[test]
+    fn test_with_type_params_bound_without_arguments_is_the_identity() {
+        let contract = pull_contract(vec![param(0, HirType::TypeParam(0))], HirType::TypeParam(0));
+        let bound = contract.with_type_params_bound(&[]);
+        assert_eq!(bound.params[0].ty, HirType::TypeParam(0));
+        assert_eq!(bound.return_type, HirType::TypeParam(0));
+    }
+
+    /// A parameter whose type names no type parameter is left alone, whatever the
+    /// arguments are.
+    #[test]
+    fn test_with_type_params_bound_does_not_rewrite_a_concrete_parameter() {
+        let contract = pull_contract(vec![param(0, HirType::Bool)], HirType::Unit);
+        let bound = contract.with_type_params_bound(&[HirType::I64]);
+        assert_eq!(bound.params[0].ty, HirType::Bool);
+    }
 }

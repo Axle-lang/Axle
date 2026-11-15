@@ -137,6 +137,12 @@ impl HirFunction {
         matches!(self.visibility, Visibility::Private)
     }
 
+    /// `true` when this build holds a body for the function: it is not a
+    /// native, and no reachability verdict dropped it.
+    pub fn holds_a_body(&self) -> bool {
+        !self.is_native && self.reach == Reach::Reached
+    }
+
     /// `true` when the body is still the synchronous one the author wrote — what
     /// a whole-program pass that rewrites bodies or stamps facts about them may
     /// touch.

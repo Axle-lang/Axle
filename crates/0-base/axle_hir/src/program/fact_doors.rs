@@ -16,6 +16,7 @@ use super::facts::loop_guard::HirLoopGuardRanges;
 use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
 use super::HirProgram;
 use crate::ids::{FunctionId, HirNodeId, TypeId};
+use crate::stmt::ColdArm;
 
 impl HirProgram {
     /// Replace the sites behind every class's sharing verdict — the one write
@@ -168,6 +169,35 @@ impl HirProgram {
     /// concludes it from what each caller proves about its actuals.
     pub fn set_call_interface_facts(&mut self, call_interface_facts: HashMap<HirNodeId, Dbc>) {
         self.call_interface_facts = call_interface_facts;
+    }
+
+    /// Publish [`Self::requires_zero_init`]; `hir_analyses::zero_init` alone
+    /// concludes it, one verdict per class.
+    pub fn set_requires_zero_init(&mut self, requires_zero_init: HashMap<TypeId, bool>) {
+        self.requires_zero_init = requires_zero_init;
+    }
+
+    /// Publish [`Self::thread_local_shared_classes`]; `hir_analyses::thread_locality`
+    /// alone concludes it.
+    pub fn set_thread_local_shared_classes(&mut self, classes: HashSet<TypeId>) {
+        self.thread_local_shared_classes = classes;
+    }
+
+    /// Stamp [`Self::program_weak_free`]; `hir_analyses::shared_weak_usage` alone
+    /// concludes it.
+    pub fn set_program_weak_free(&mut self, program_weak_free: bool) {
+        self.program_weak_free = program_weak_free;
+    }
+
+    /// Publish [`Self::address_taken`]; `hir_analyses::address_taken` alone
+    /// concludes it.
+    pub fn set_address_taken(&mut self, address_taken: HashSet<FunctionId>) {
+        self.address_taken = address_taken;
+    }
+
+    /// Publish [`Self::cold_if_arms`]; `hir_analyses::cold_fn` alone concludes it.
+    pub fn set_cold_if_arms(&mut self, cold_if_arms: HashMap<HirNodeId, ColdArm>) {
+        self.cold_if_arms = cold_if_arms;
     }
 
     /// Replace [`Self::impl_methods`] with the methods the primitive-bound
