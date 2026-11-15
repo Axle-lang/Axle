@@ -20,6 +20,7 @@
 # Memory and ownership
 
 - [Memory model](./memory/memory.md)
+- [Structs: `copy` and `own`](./memory/structs-copy-and-own.md)
 - [`Shared<T>` reference counting](./memory/shared.md)
 - [Escape analysis and promotion](./memory/escape-and-promotion.md)
 - [Refcount and transitions](./memory/refcount-and-transitions.md)

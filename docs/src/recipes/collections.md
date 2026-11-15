@@ -595,6 +595,21 @@ and the list's destructor decrements every live slot.
 An entry stays alive while the list holds it. It is freed at the last release,
 whether that is the list or a handle you kept.
 
+## Collections of structs
+
+A struct is not a collection element today, for one of two reasons:
+
+| The struct | `ArrayList<S>` | Why |
+|---|---|---|
+| holds only plain data | **E0761** | the collection compares its elements, and a struct has no equality |
+| holds an array, an object or a `Shared<T>` | **E0604** | such a struct has one owner, and moving it asks you to write `copy` or `own`; a collection is written once for every `T` and cannot ask |
+
+Two shapes work instead:
+
+- a plain array, `Buf[]` or `Buf[N]`, which releases each element with the
+  array ([Structs: `copy` and `own` → Arrays of structs](../memory/structs-copy-and-own.md#arrays-of-structs));
+- a class holding the data, stored as `Shared<T>` handles, as above.
+
 ## Building a small index
 
 ```axle

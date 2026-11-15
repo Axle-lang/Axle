@@ -98,11 +98,11 @@ The catalogue is organised by concern, not by phase:
 | `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
 | `E0040`–`E0041` | `super(...)` in a class that declares no base class (`E0040`), or where no class up the base chain declares a constructor (`E0041`) — only a constructor written on a class is reachable |
 | `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is retired — its variant was removed, and no diagnostic emits it.) |
-| `E0283`         | A read-only `self` receiver or struct parameter is mutated — a field write, a call to a `mut self` / `own self` method, or the parameter passed to a `mut` struct parameter, through one declared without `mut` |
+| `E0283`         | A read-only `self` receiver or parameter is mutated — a field or element write, a call to a `mut self` / `own self` method, or the parameter passed to a `mut` parameter, through one declared without `mut`. It holds for every type: a struct, a class, an array, a `Shared<T>` |
 | `E0292`         | `@vectorize(width: N)` requests a lane width the compiling machine cannot execute (`N` exceeds the host CPU's maximum lane count, whichever `--target` is given) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
 | `E0501`–`E0506` | Ownership flow lattice: `E0501` (a value consumed on one path and read after, or consumed twice, or the variable of a `for … of` over a collection read after a call that modifies that collection — including an enum value whose payload a `match` binder moved out), `E0504` (an `own` argument transferred out of a binding the caller only borrowed), `E0505` (a conditional consume, then a read), `E0506` (a read after `drop`: of a binding, of a field or constant-index slot, or of an alias of one; or a `drop` that covers only some paths, which would leave the other path leaking). `E0503`, `E0507` and `E0508` are reserved. `E0502` flags a field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice; it points at the transfer, and a read of the vacated field afterwards is `E0501` |
-| `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow; a handle consumed twice, by `await`, `.timeout(ms)` or `await all` — through a copy, an array element, or a function that awaits its parameter) |
+| `E0509`–`E0510` | Concurrency (a launch handed a borrowed object or the address of a local; a handle consumed twice, by `await`, `.timeout(ms)` or `await all` — through a copy, an array element, or a function that awaits its parameter) |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
 | `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
 | `E0514`         | `drop p`, `drop p.field` or `drop p[0]` where `p` is a parameter the callee only borrowed — the caller still owns the buffer and releases it too, so the callee's call is a double free |
@@ -161,11 +161,14 @@ The catalogue is organised by concern, not by phase:
 | `E0786`         | One method answered twice in one impl block |
 | `E0787`         | `new unzeroed T[n]` outside an `unsafe { … }` block — the slots are left unwritten, so the block is where that is signed for |
 | `E0788`         | A method taking `own self` returns a field of the object while its class runs a `drop()` — the move would skip that `drop()` |
+| `E0789`         | `share` of a `struct` or an `enum` value — a value has a single owner and cannot be shared |
+| `E0790`         | A float as the key of a `HashMap` / `HashSet` — `NaN != NaN`, so a stored key could never be found again. Key by an integer or a `string` |
+| `E0791`         | A `HashMap` / `ArrayList` / `HashSet` holding a `T \| null` over a `struct` or `enum` — a stored null and an absent entry would be one answer |
 | `E0792`         | A function with a `mut` struct parameter used as a function value — the parameter is the caller's own struct, and a call through a value passes every argument by value |
 | `E0793`         | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` of a function that declares one — such a function works on a copy of its arguments, so the write would never reach the caller |
-| `E0791`         | A `HashMap` / `ArrayList` / `HashSet` holding a `T \| null` over a `struct` or `enum` — a stored null and an absent entry would be one answer |
-| `E0790`         | A float as the key of a `HashMap` / `HashSet` — `NaN != NaN`, so a stored key could never be found again. Key by an integer or a `string` |
-| `E0789`         | `share` of a `struct` or an `enum` value — a value has a single owner and cannot be shared |
+| `E0794`         | A struct that holds an array, an object or a `Shared<T>` assigned, stored, returned out of a field or passed to an `own` parameter without `copy` or `own` — the line must say whether the value is duplicated or handed over |
+| `E0795`         | `copy` or `own` where it means nothing: on a value that is not a struct, `own` on a field or an element, or either one written for a parameter that only reads the struct |
+| `E0796`         | `copy` of a struct holding a field that has no duplicate (an object whose class declares no `clone()`, a function value, a `Weak<T>`). Declare `clone()` on the class, hand the value over with `own`, or hold the field as a `Shared<T>` |
 | `E0772`         | `===` where the two operands are not the same type. `===` is equality with nothing converted to bring the sides together, so `i32 === i64` is refused where `==` widens. A literal is not a conversion: `n === 0` on an `i64` is the same pair |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
 | `E0774`         | A constructor call the compiler cannot pick between: an argument it would widen reaches several candidates (`new C(n)` with `n : i32` against an `(i32)` and an `(i64)`). Refused rather than run by declaration order, which would call a constructor the source never named |
@@ -716,6 +719,85 @@ fn main() : i32 {
 
 **Fix:** declare the type as a `class`. Sharing a scalar, a `string`, a class or a freshly allocated array is
 unchanged.
+
+### E0794 — a struct that holds an array, copied without saying so
+
+A struct that holds an array, an object or a `Shared<T>` is never copied in silence: two values would name one
+array, and a write through either would show through the other. The line has to say which it means.
+
+```axle
+struct Buf { pub data : i32[]; pub len : i32; }
+
+fn main() : i32 {
+    let a = Buf { data: [1, 2], len: 2 };
+    let b = a;      // ✗ E0794
+    return b.len;
+}
+```
+
+```
+✗ E0794 — `Buf` holds an array, an object or a `Shared<T>`, so this line must say what happens to it
+  Help: Write `copy <value>` to duplicate it and keep the original readable, or `own <value>` to hand it over and stop using the original.
+```
+
+**Fix:** `let b = copy a;` for a second, independent value, or `let b = own a;` to move it. The same error is
+raised by a store (`h.buf = a;`), a returned field, a member of a literal and an argument to an `own` parameter.
+A struct of plain data is not concerned: `let b = a;` copies it.
+
+### E0795 — `copy` or `own` where it has nothing to say
+
+The two words are for a struct that changes hands. They are refused where nothing does.
+
+```axle
+struct Buf { pub data : i32[]; pub len : i32; }
+
+fn total(b : Buf) : i32 { return b.len; }
+
+fn main() : i32 {
+    let a = Buf { data: [1, 2], len: 2 };
+    return total(copy a);      // ✗ E0795
+}
+```
+
+```
+✗ E0795 — `copy` is written for the parameter `b`, which only reads the struct
+  Help: Remove `copy`: the function does not keep the value. Declare the parameter `own` if it should.
+```
+
+**Fix:** pass `a` as it is. The same code is raised by `copy` or `own` on a value that is not a struct, and by
+`own` on a field or an array element — only a variable can be dead afterwards:
+
+```
+✗ E0795 — `own` takes a variable or an `own` parameter, not a field or an element
+  Help: A field handed on would stay inside a value that still releases it. Write `copy` to duplicate it, or hand over the whole value.
+```
+
+### E0796 — a `copy` of a struct with a field that has no copy
+
+`copy` duplicates a struct field by field. A field with no duplicate stops it.
+
+```axle
+class Cell {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+struct Holder { pub cell : Cell; pub n : i32; }
+
+fn main() : i32 {
+    let h = Holder { cell: new Cell(11), n: 1 };
+    let g = copy h;      // ✗ E0796
+    return g.n - h.n;
+}
+```
+
+```
+✗ E0796 — this struct cannot be copied: its field `cell` is a `Cell*`, which has no duplicate
+  Help: A class says how its objects are duplicated by declaring `clone()`. Otherwise build the new value field by field, hand the original over with `own`, or hold the field as a `Shared<T>` so both values can name it.
+```
+
+**Fix:** give the class a `pub fn clone(self) : Cell` (or `@derive(Clone)`), and `copy` calls it. A function
+value, a `Weak<T>` and a nullable struct have no copy; hand such a struct over with `own`. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md).
 
 ### A construct from another language
 

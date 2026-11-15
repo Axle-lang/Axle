@@ -204,7 +204,7 @@ class Counter {
     }
 }
 
-fn bump(c : Shared<Counter>, times : i32) : void {
+fn bump(mut c : Shared<Counter>, times : i32) : void {
     for (i of 0..times) {
         synchronized (c) {
             c.n = c.n + 1;

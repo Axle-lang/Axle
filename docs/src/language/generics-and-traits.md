@@ -507,6 +507,11 @@ Derivable traits:
 | `ToString` | `toString() : string` | Field-by-field string concatenation |
 | `Clone` | `clone() : Class` | Field-by-field copy through the constructor |
 
+`clone()` has a reader besides you. `copy` of a struct that holds an object
+duplicates that object by calling its class's `clone()` — the derived one or
+one you wrote — so a class with `@derive(Clone)` can sit in a struct that is
+copied. See [Structs: `copy` and `own`](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied).
+
 `@derive` applies to a **concrete `class`** only. The parser refuses it
 on an `exception` — an exception implements no trait — and on a generic
 class, whose synthesised members would have to carry the class's own type

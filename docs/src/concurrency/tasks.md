@@ -202,16 +202,38 @@ travel in explicitly, as the call's parameters. The compiler checks each one.
 |---|---|
 | a `Shared<T>` | its own reference. The count goes up at the launch and down when the task's call returns |
 | an object, array, struct or `string` you made in this function and do not use after the launch | the value itself. The task frees it when its call returns, so your function does not |
+| an `own` parameter of your function whose only use is the launch | the value itself. The task frees it when its call returns |
 | a stdlib handle (`AtomicI32`, `CountDownLatch`, a channel, a lock) | the handle stays open, because any number of tasks may still use it |
 | a value passed to an `own` parameter | the called function owns it, as with any call |
 
 A value your function keeps using after the launch stays yours, and is released
 at the end of your function. Await the task before then.
 
+An object your function only **borrows** cannot be launched (**E0509**): a
+parameter that is not `own`, a field of `self` or of such a parameter, or a local
+bound to one. The caller releases it whatever the task is doing. Two fixes, and
+the error names both:
+
+```axle
+// Held by count: the task keeps its own reference.
+fn start(h : Shared<Holder>) : Future<i64> { return spawn read(h); }
+
+// Handed over: the task is the only owner and frees it when its call returns.
+fn start(own h : Holder) : Future<i64> { return spawn read(h); }
+```
+
+An `own` parameter is handed over when the launch is its only appearance in the
+function and is not inside a loop. Used again, it stays with your function, which
+then never frees it: a leak, never a second release.
+
+The rule is the same for `Thread::run` and `Thread::create`. A scalar, a
+`string`, a struct value and a stdlib handle are copied or counted, and are not
+refused.
+
 `spawn` takes a **function call**, such as `spawn encode(data)`. It does not
 take a block. A capturing closure is rejected (**E0734**). An argument that
-borrows a local of the launching frame, and would dangle once that frame ends,
-is refused (**E0509**).
+takes the address of a local of the launching frame (`&local`) is refused as
+well (**E0509**).
 
 ## Limits / Uncabled
 
@@ -220,7 +242,7 @@ is refused (**E0509**).
 | Cancelling a task from outside | Not provided | A task owns a stack and may hold a lock, so it cannot be stopped. `.timeout(ms)` gives up the handle, and the task runs on to its end |
 | Task recursion deeper than the reserve | Aborts the process | The 1 MiB reserve is the ceiling. Bound the recursion, or move the deep work to a `Thread::run` body |
 | `while (t.isAlive())` with no wait in the body | Starves the carrier | Put a wait in the loop, or `await` the handle |
-| Argument of a `spawn` that borrows a local | Refused (**E0509**) | Pass an owned value, or a `Shared<T>` |
+| A borrowed object (a non-`own` parameter, a field of `self`) handed to a `spawn`, `Thread::run` or `Thread::create` | Refused (**E0509**) | Take the parameter `own`, or hold it as a `Shared<T>` |
 | Capturing closure as the task body | Refused (**E0734**) | Pass the captured values as parameters |
 
 ## See also
