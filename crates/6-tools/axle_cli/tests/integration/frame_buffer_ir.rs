@@ -9,7 +9,7 @@
 //! optimised module for the call surviving the pipeline.
 //!
 //! The escaping twins are the non-vacuity half: a frame-resident buffer that was
-//! handed on, handed back, freed by hand or re-bound would be a dangling pointer
+//! handed to an `own` parameter, handed back, freed by hand or re-bound would be a dangling pointer
 //! or a `free` of a stack address, so each must still reach the allocator. A
 //! guard that only looked at the confined functions would pass on a compiler
 //! that stopped calling `malloc` everywhere.
@@ -23,7 +23,8 @@ const SAMPLE: &str = "tests/samples/compile_pass/memory/\
      new_array_buffer_confined_to_its_frame_lives_in_the_frame.axle";
 
 /// The functions whose buffer only the frame reaches.
-const CONFINED: [&str; 2] = ["indexed_sum", "indexed_per_round"];
+/// `lent_to_a_reader` passes its buffer to a callee that only reads it.
+const CONFINED: [&str; 3] = ["indexed_sum", "indexed_per_round", "lent_to_a_reader"];
 
 /// The functions that keep the buffer on the heap, one reason each.
 const ESCAPING: [&str; 4] = ["handed_on", "handed_back", "freed_by_hand", "rebound"];

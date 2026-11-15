@@ -226,3 +226,134 @@ fn main() : i32 {
          shift:\n{asm}"
     );
 }
+
+/// A transcendental of an `f32` is computed in single precision: the loop
+/// calls `sinf`, and neither widens its operand to `f64` nor calls the double
+/// routine. Bound to the `f64` method, each sine paid two conversions and the
+/// slower of the two routines, to discard half the bits it computed.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_f32_sine_calls_the_single_precision_routine() {
+    const SOURCE: &str = r#"
+fn main() : i32 {
+    let mut a : f32[] = new f32[4096];
+    let mut b : f32[] = new f32[4096];
+    for (i of 0..4096) { a[i] = (i as f32) * (0.37 as f32); }
+    for (i of 0..4096) { b[i] = a[i].sin(); }
+    return (b[argc() as i64] as i32) & 127;
+}
+"#;
+    let asm = emit(SOURCE, "f32_sine_probe.axle", EmitKind::Asm, OptLevel::O3);
+    let calls: Vec<&str> = asm
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            (words.next()? == "callq" || line.trim_start().starts_with("call"))
+                .then(|| line.split_whitespace().last())
+                .flatten()
+        })
+        .collect();
+    assert!(
+        calls.contains(&"sinf"),
+        "the loop must call the single-precision routine:
+{calls:?}"
+    );
+    assert!(
+        !calls.contains(&"sin"),
+        "the double-precision routine must not be called for an `f32`:
+{calls:?}"
+    );
+    let widens = asm
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .any(|m| m.starts_with("cvtps2pd") || m.starts_with("cvtss2sd"));
+    assert!(
+        !widens,
+        "an `f32` sine must not widen its operand:
+{asm}"
+    );
+}
+
+/// Source of a sine and cosine loop over `f32` arrays, in a function whose
+/// floating-point mode is `mode`.
+#[cfg(target_arch = "x86_64")]
+fn wave_source(mode: &str) -> String {
+    format!(
+        r#"
+@float({mode})
+fn waves(mut b : f32[], a : f32[]) : void {{
+    for (i of 0..4096) {{ b[i] = a[i].sin() + a[i].cos(); }}
+}}
+
+fn main() : i32 {{
+    let mut a : f32[] = new f32[4096];
+    let mut b : f32[] = new f32[4096];
+    for (i of 0..4096) {{ a[i] = (i as f32) * (0.37 as f32); }}
+    waves(b, a);
+    return (b[argc() as i64] as i32) & 127;
+}}
+"#
+    )
+}
+
+/// The lines of the optimised IR that call `callee`.
+#[cfg(target_arch = "x86_64")]
+fn calls_of<'a>(ir: &'a str, callee: &str) -> Vec<&'a str> {
+    let needle = format!("@{callee}(");
+    ir.lines()
+        .filter(|line| line.contains(" call ") && line.contains(&needle))
+        .collect()
+}
+
+/// A sine in a `@float(fast)` loop is computed four lanes at a time, in the
+/// loop itself: the vectoriser calls the runtime's kernel instead of the scalar
+/// routine once per lane, and the kernel is then inlined. A kernel call left in
+/// the IR is the inlining step missing; no vector multiply is the kernel never
+/// offered.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_fast_f32_sine_loop_holds_the_vector_kernel_inline() {
+    let ir = emit(
+        &wave_source("fast"),
+        "fast_sine_kernel_probe.axle",
+        EmitKind::Llvm,
+        OptLevel::O3,
+    );
+    for kernel in ["__axle_simd_sin_f32x4", "__axle_simd_cos_f32x4"] {
+        assert!(
+            calls_of(&ir, kernel).is_empty(),
+            "the kernel must be inlined into the loop, not called:\n{ir}"
+        );
+        assert!(
+            !ir.contains(&format!("define <4 x float> @{kernel}")),
+            "an inlined kernel must leave no body behind:\n{ir}"
+        );
+    }
+    assert!(
+        ir.contains("llvm.x86.sse2.cvttps2dq"),
+        "the loop must hold the kernel's octant fold on four lanes:\n{ir}"
+    );
+}
+
+/// The control: without `@float(fast)` the kernels are not offered, since they
+/// round differently from the scalar routine. The loop is still widened, into
+/// the intrinsic that code generation undoes into the scalar routine per lane.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_default_mode_f32_sine_loop_keeps_the_scalar_routine() {
+    let ir = emit(
+        &wave_source("contract"),
+        "contract_sine_kernel_probe.axle",
+        EmitKind::Llvm,
+        OptLevel::O3,
+    );
+    assert!(
+        !ir.contains("llvm.x86.sse2.cvttps2dq") && !ir.contains("__axle_simd_"),
+        "no kernel may reach a function that did not relax its floating point:\n{ir}"
+    );
+    assert!(
+        ir.contains("@llvm.sin.v4f32(") || !calls_of(&ir, "sinf").is_empty(),
+        "the scalar routine computes the sine, widened or not:
+{ir}"
+    );
+}

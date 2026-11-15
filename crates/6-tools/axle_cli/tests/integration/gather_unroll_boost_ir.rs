@@ -20,6 +20,8 @@ use super::support::{loop_properties_in, raw_ir_at};
 const SMALL: &str = "tests/samples/compile_pass/optimize/gather_small_loop_keeps_unroll_boost.axle";
 const LARGE: &str =
     "tests/samples/compile_pass/optimize/gather_large_body_loop_skips_unroll_boost.axle";
+const NEST: &str =
+    "tests/samples/compile_pass/optimize/gather_nest_boosts_only_the_innermost_loop.axle";
 
 /// The property node a boosted loop carries.
 fn boosted_count() -> String {
@@ -48,6 +50,27 @@ fn test_gather_unroll_boost_is_withheld_from_a_large_body_loop() {
     assert!(
         !properties.contains(&boosted_count()),
         "a large-body loop must not carry {}; the loops of main carry {properties:?}:\n{ir}",
+        boosted_count()
+    );
+}
+
+/// In a nest, the raised factor stays on the loop that holds the read directly.
+/// A second boosted loop would be the outer one, whose copies each carry a whole
+/// inner loop.
+#[test]
+fn test_gather_unroll_boost_stays_on_the_innermost_loop_of_a_nest() {
+    let ir = raw_ir_at(NEST, OptLevel::O1);
+    let properties = loop_properties_in(&ir, "@main");
+    let boosted = properties
+        .iter()
+        .filter(|property| **property == boosted_count())
+        .count();
+
+    assert_eq!(
+        boosted,
+        1,
+        "exactly the inner loop of the nest must carry {}; the loops of main carry {properties:?}:
+{ir}",
         boosted_count()
     );
 }

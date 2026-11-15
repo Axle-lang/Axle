@@ -498,6 +498,27 @@ mod root_extern_lib;
 #[path = "integration/workspace_trait_default.rs"]
 mod workspace_trait_default;
 
+#[path = "integration/workspace_generic_path_call.rs"]
+mod workspace_generic_path_call;
+
+#[path = "integration/drop_support.rs"]
+mod drop_support;
+
+#[path = "integration/drop_order.rs"]
+mod drop_order;
+
+#[path = "integration/drop_destructors.rs"]
+mod drop_destructors;
+
+#[path = "integration/drop_releases.rs"]
+mod drop_releases;
+
+#[path = "integration/drop_shared.rs"]
+mod drop_shared;
+
+#[path = "integration/shared_field_handle_release.rs"]
+mod shared_field_handle_release;
+
 #[path = "integration/rtti_descendant_set_ir.rs"]
 mod rtti_descendant_set_ir;
 
@@ -507,8 +528,8 @@ mod arena_slow_cursor_seed_ir;
 #[path = "integration/arena_slow_refusal_ir.rs"]
 mod arena_slow_refusal_ir;
 
-#[path = "integration/array_length_invariance_ir.rs"]
-mod array_length_invariance_ir;
+#[path = "integration/array_header_invariance_ir.rs"]
+mod array_header_invariance_ir;
 
 #[path = "integration/hash_seed_invariance_ir.rs"]
 mod hash_seed_invariance_ir;
@@ -568,6 +589,12 @@ mod exception_family_ir;
 
 #[path = "integration/arena_bounds_family_ir.rs"]
 mod arena_bounds_family_ir;
+
+#[path = "integration/arena_array_ir.rs"]
+mod arena_array_ir;
+
+#[path = "integration/arena_spliced_children_ir.rs"]
+mod arena_spliced_children_ir;
 
 #[path = "integration/runtime_attrs_ir.rs"]
 mod runtime_attrs_ir;
@@ -646,3 +673,108 @@ mod payload_binder_move_ir;
 
 #[path = "integration/never_returning_call_ir.rs"]
 mod never_returning_call_ir;
+
+#[path = "integration/arena_matrix_support.rs"]
+mod arena_matrix_support;
+
+#[path = "integration/arena_matrix.rs"]
+mod arena_matrix;
+
+#[path = "integration/arena_matrix_array_scopes.rs"]
+mod arena_matrix_array_scopes;
+
+#[path = "integration/arena_matrix_array_faults.rs"]
+mod arena_matrix_array_faults;
+
+#[path = "integration/arena_matrix_array_controls.rs"]
+mod arena_matrix_array_controls;
+
+#[path = "integration/arena_matrix_array_frames.rs"]
+mod arena_matrix_array_frames;
+
+#[path = "integration/arena_matrix_finalizers.rs"]
+mod arena_matrix_finalizers;
+
+#[path = "integration/arena_matrix_objects.rs"]
+mod arena_matrix_objects;
+
+#[path = "integration/arena_matrix_object_chains.rs"]
+mod arena_matrix_object_chains;
+
+#[path = "integration/tier_matrix_support.rs"]
+mod tier_matrix_support;
+
+#[path = "integration/tier_matrix_stack.rs"]
+mod tier_matrix_stack;
+
+#[path = "integration/tier_matrix_heap.rs"]
+mod tier_matrix_heap;
+
+#[path = "integration/tier_matrix_huge.rs"]
+mod tier_matrix_huge;
+
+#[path = "integration/tier_matrix_shared.rs"]
+mod tier_matrix_shared;
+
+#[path = "integration/tier_matrix_arrays.rs"]
+mod tier_matrix_arrays;
+
+#[path = "integration/tier_matrix_unwind.rs"]
+mod tier_matrix_unwind;
+
+#[path = "integration/exit_value_ir.rs"]
+mod exit_value_ir;
+
+#[path = "integration/owned_graph_matrix.rs"]
+mod owned_graph_matrix;
+
+#[path = "integration/field_reclaim_matrix.rs"]
+mod field_reclaim_matrix;
+
+#[path = "integration/launch_ownership_matrix.rs"]
+mod launch_ownership_matrix;
+
+#[path = "integration/local_generation_matrix.rs"]
+mod local_generation_matrix;
+
+#[path = "integration/branch_owner_matrix.rs"]
+mod branch_owner_matrix;
+
+#[path = "integration/soundness_matrix_support.rs"]
+mod soundness_matrix_support;
+
+#[path = "integration/soundness_matrix_objects.rs"]
+mod soundness_matrix_objects;
+
+#[path = "integration/soundness_matrix_arrays.rs"]
+mod soundness_matrix_arrays;
+
+#[path = "integration/soundness_matrix_exceptions.rs"]
+mod soundness_matrix_exceptions;
+
+#[path = "integration/soundness_matrix_loops.rs"]
+mod soundness_matrix_loops;
+
+#[path = "integration/soundness_matrix_shared.rs"]
+mod soundness_matrix_shared;
+
+#[path = "integration/soundness_matrix_concurrency.rs"]
+mod soundness_matrix_concurrency;
+
+#[path = "integration/soundness_matrix_shapes.rs"]
+mod soundness_matrix_shapes;
+
+#[path = "integration/arena_coverage_ir.rs"]
+mod arena_coverage_ir;
+
+#[path = "integration/arena_coverage_controls_ir.rs"]
+mod arena_coverage_controls_ir;
+
+#[path = "integration/soundness_matrix_buffers.rs"]
+mod soundness_matrix_buffers;
+
+#[path = "integration/loop_arena_array_ir.rs"]
+mod loop_arena_array_ir;
+
+#[path = "integration/enum_payload_matrix.rs"]
+mod enum_payload_matrix;

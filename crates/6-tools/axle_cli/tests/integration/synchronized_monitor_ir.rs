@@ -27,10 +27,10 @@ const CONFINED: &str =
 const SHARED: &str =
     "tests/samples/compile_pass/concurrency/synchronized_shared_counter_threads.axle";
 
-/// A counter `main` locks and also hands, through a borrowing parameter, to a
-/// task that locks it — the exclusion is observable.
+/// A counter `main` locks and also hands to a task that locks it — the
+/// exclusion is observable.
 const LAUNCHED: &str =
-    "tests/samples/compile_pass/concurrency/synchronized_on_an_object_launched_through_a_parameter.axle";
+    "tests/samples/compile_pass/concurrency/synchronized_on_an_object_launched_to_a_task.axle";
 
 /// The body of `main`, so a shim `declare` elsewhere in the module is not read
 /// as a call.
@@ -87,11 +87,11 @@ fn test_the_confined_sample_still_does_its_work() {
     );
 }
 
-/// A task launched through a parameter the launching function borrows still
-/// contends for the object: the monitor in `main` is taken, not elided as if
-/// the allocation were confined to the frame.
+/// A task launched on an object `main` keeps locking contends for it: the
+/// monitor in `main` is taken, not elided as if the allocation were confined to
+/// the frame.
 #[test]
-fn test_a_monitor_on_an_object_launched_through_a_parameter_keeps_its_lock() {
+fn test_a_monitor_on_an_object_launched_to_a_task_keeps_its_lock() {
     let body = raw_main_of(LAUNCHED);
     assert!(
         body.lines()
