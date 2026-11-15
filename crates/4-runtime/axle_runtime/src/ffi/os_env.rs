@@ -161,19 +161,9 @@ fn with_name<T>(name: &str, query: impl FnOnce(&[u8]) -> T) -> Option<T> {
 
 #[cfg(windows)]
 mod sys {
-    /// `GetEnvironmentVariableW` returns `0` both for an unset variable and
-    /// for one set to the empty string; only the last-error code separates
-    /// them.
-    const ERROR_ENVVAR_NOT_FOUND: u32 = 203;
-
-    // Declared here rather than taken from `windows-sys`, for the reason
-    // `os_time`'s block gives: a two-call surface is not worth a dependency
-    // whose own crate graph the linker must then walk.
-    extern "system" {
-        fn GetEnvironmentVariableW(name: *const u16, out: *mut u16, size: u32) -> u32;
-        fn GetLastError() -> u32;
-        fn SetLastError(code: u32);
-    }
+    use crate::win32::{
+        GetEnvironmentVariableW, GetLastError, SetLastError, ERROR_ENVVAR_NOT_FOUND,
+    };
 
     /// The **W** entry point and not `getenv`: the C runtime keeps its own
     /// copy of the environment, taken at startup and updated only through

@@ -81,6 +81,27 @@ mod finalizers;
 mod legacy;
 mod slot;
 mod state;
+#[cfg(test)]
+#[path = "tests/big.rs"]
+mod tests_big;
+#[cfg(test)]
+#[path = "tests/bump.rs"]
+mod tests_bump;
+#[cfg(test)]
+#[path = "tests/chunks.rs"]
+mod tests_chunks;
+#[cfg(test)]
+#[path = "tests/finalizers.rs"]
+mod tests_finalizers;
+#[cfg(test)]
+#[path = "tests/marks.rs"]
+mod tests_marks;
+#[cfg(test)]
+#[path = "tests/slots.rs"]
+mod tests_slots;
+#[cfg(test)]
+#[path = "tests/support.rs"]
+mod tests_support;
 
 pub use bump::axle_arena_alloc_slow;
 pub use finalizers::{

@@ -3,7 +3,7 @@
 //! native hot leaves compiled to standalone textual IR.
 //!
 //! Entry: `OUT_DIR` holds `runtime.bc`, `runtime_meta.bin` and
-//! `native_ir_registry.rs`. Exit: three public statics, re-exported at the crate
+//! `native_ir_registry.rs`. Exit: the public statics, re-exported at the crate
 //! root so their paths do not depend on this file.
 //!
 //! The registry is textual IR, not bitcode: inkwell's `parseIR` rejects rustc's
@@ -12,6 +12,7 @@
 //! from `NATIVE_IR_LEAVES`, so adding a leaf is a one-line edit there; an entry's
 //! bytes are empty when `build.rs` could not run `rustc` for it, and that leaf's
 //! fold is skipped (a performance difference, never a correctness one).
+//!
 //! `axle_weak_decrement` stays out deliberately; the crate docs state why.
 
 /// Axle-IR bitcode of the runtime's user-facing classes

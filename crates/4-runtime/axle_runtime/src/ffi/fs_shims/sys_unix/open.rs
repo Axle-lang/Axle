@@ -26,6 +26,8 @@ pub(in crate::fs_shims) fn open_file(path: &CPath, mode: OpenMode) -> *mut c_voi
         OpenMode::Read => b"rb\0",
         OpenMode::Write => b"wb\0",
         OpenMode::Append => b"ab\0",
+        OpenMode::Update => b"r+b\0",
+        OpenMode::Recreate => b"w+b\0",
     };
     // SAFETY: both arguments are NUL-terminated and live across the call —
     // `as_c_bytes` includes the terminator, and the mode is a literal in this
@@ -39,11 +41,11 @@ pub(in crate::fs_shims) fn open_file(path: &CPath, mode: OpenMode) -> *mut c_voi
 
     let stream = match mode {
         // The read mode is the one `fopen` answers a directory with a stream
-        // to. A write mode is refused by the open itself — it inherits
+        // to. A mode that writes is refused by the open itself — it inherits
         // `EISDIR` — so a non-null stream there is already a file, and asking
         // would spend a syscall to learn nothing.
         OpenMode::Read => refuse_directory(stream),
-        OpenMode::Write | OpenMode::Append => stream,
+        OpenMode::Write | OpenMode::Append | OpenMode::Update | OpenMode::Recreate => stream,
     };
     stream.cast()
 }

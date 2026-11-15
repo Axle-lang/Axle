@@ -25,6 +25,8 @@ use crate::fs_shims::OpenMode;
 const MODE_READ: [u16; 3] = [b'r' as u16, b'b' as u16, 0];
 const MODE_WRITE: [u16; 3] = [b'w' as u16, b'b' as u16, 0];
 const MODE_APPEND: [u16; 3] = [b'a' as u16, b'b' as u16, 0];
+const MODE_UPDATE: [u16; 4] = [b'r' as u16, b'+' as u16, b'b' as u16, 0];
+const MODE_RECREATE: [u16; 4] = [b'w' as u16, b'+' as u16, b'b' as u16, 0];
 
 extern "C" {
     /// The C standard library's `fopen` over a wide name. Same `FILE*`, same
@@ -43,10 +45,12 @@ pub(in crate::fs_shims) fn open_file(path: &CPath, mode: OpenMode) -> *mut c_voi
     let Some(wide) = WidePath::for_win32(path.as_bytes(), &[]) else {
         return ptr::null_mut();
     };
-    let spelling = match mode {
+    let spelling: &[u16] = match mode {
         OpenMode::Read => &MODE_READ,
         OpenMode::Write => &MODE_WRITE,
         OpenMode::Append => &MODE_APPEND,
+        OpenMode::Update => &MODE_UPDATE,
+        OpenMode::Recreate => &MODE_RECREATE,
     };
     // SAFETY: both arguments are NUL-terminated UTF-16 buffers live across
     // the call — `wide` owns its own, and the mode is a `const` in this
@@ -55,11 +59,11 @@ pub(in crate::fs_shims) fn open_file(path: &CPath, mode: OpenMode) -> *mut c_voi
 
     match mode {
         // The read mode is the one a CRT may answer a directory with a stream
-        // to. A write mode is refused by the open itself — it inherits
+        // to. A mode that writes is refused by the open itself — it inherits
         // `EISDIR` — so a non-null stream there is already a file, and asking
         // would spend a syscall to learn nothing.
         OpenMode::Read => refuse_directory(stream),
-        OpenMode::Write | OpenMode::Append => stream,
+        OpenMode::Write | OpenMode::Append | OpenMode::Update | OpenMode::Recreate => stream,
     }
 }
 

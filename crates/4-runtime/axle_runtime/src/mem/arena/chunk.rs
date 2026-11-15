@@ -17,15 +17,15 @@
 
 use std::alloc::{alloc, dealloc, Layout};
 
-use axle_common::abi::symbol;
+use axle_common::limits;
 
 /// Size of a single arena chunk in bytes (64 KiB).
 pub(super) const CHUNK_SIZE: usize = 64 * 1024;
-/// Alignment of every arena allocation. Taken from the ABI constant because
-/// codegen emits the mask `~(ARENA_ALIGN - 1)` directly in the inlined fast
-/// path: a second spelling here could diverge from it and corrupt every
-/// allocation.
-pub(super) const ALIGN: usize = symbol::ARENA_ALIGN as usize;
+/// Alignment of every arena chunk and standalone block. Taken from the shared
+/// limit because codegen emits the mask `!(ARENA_ALIGN - 1)` directly in the
+/// inlined fast path: a second spelling here could diverge from it and corrupt
+/// every allocation.
+pub(super) const ALIGN: usize = limits::ARENA_ALIGN as usize;
 
 /// Maximum number of chunks one execution context's freelist retains
 /// across whole-pool resets. A pathological

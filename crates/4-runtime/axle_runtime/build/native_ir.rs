@@ -12,10 +12,11 @@ use std::{env, fs};
 
 /// One self-contained leaf the runtime ships as standalone LLVM IR, so the
 /// consumer folds it into the user module instead of crossing the opaque
-/// `libaxle_runtime.a` boundary. Each module is self-contained — its only
-/// external reference is a libc / Rust allocator symbol already resolved from
-/// the staticlib — so its IR is a tiny leaf, built `-C panic=abort` so no
-/// personality / landing pads leak in.
+/// `libaxle_runtime.a` boundary.
+///
+/// Each module is self-contained — its only external reference is a libc / Rust
+/// allocator symbol already resolved from the staticlib — so its IR is a tiny
+/// leaf, built `-C panic=abort` so no personality / landing pads leak in.
 pub(super) struct NativeIrLeaf {
     /// The module to compile, relative to the crate root.
     pub(super) source: &'static str,
@@ -41,12 +42,18 @@ pub(super) enum LeafFolding {
     /// `libaxle_runtime.a` object — which would clash with the folded
     /// `runtime.bc` — is never pulled.
     OutOfLine,
+    /// `linkonce_odr`, folded only into a module that names it, and inlined
+    /// once the optimiser's loop passes have run. For a vector kernel: it has no
+    /// caller until the loop vectoriser makes one, and an inline-only body is
+    /// discarded before that.
+    LateInline,
 }
 
 /// Every native-IR leaf. This is the **single** list declaring one:
 /// [`emit_native_ir_leaves`] compiles each row, and
 /// [`generate_native_ir_registry`] publishes the matching
-/// `RUNTIME_NATIVE_IR` / `RUNTIME_LINKONCE_IR` array `src/embedded.rs`
+/// `RUNTIME_NATIVE_IR` / `RUNTIME_LINKONCE_IR` / `RUNTIME_VECTOR_KERNEL_IR`
+/// array `src/embedded.rs`
 /// `include!`s — so adding a leaf is one row here, with no second list to keep
 /// in sync and no per-leaf `include_bytes!` to hand-write.
 ///
@@ -77,6 +84,12 @@ pub(super) const NATIVE_IR_LEAVES: &[NativeIrLeaf] = &[
         output: "runtime_native_string_byte_at.ll",
         name: "runtime-native-string-byte-at",
         folding: LeafFolding::Inline,
+    },
+    NativeIrLeaf {
+        source: "src/simd_dispatch/vmath.rs",
+        output: "runtime_native_vmath.ll",
+        name: "runtime-native-vmath",
+        folding: LeafFolding::LateInline,
     },
     NativeIrLeaf {
         source: "src/strength_reduce.rs",
@@ -158,14 +171,17 @@ pub(super) fn emit_native_ir_leaves() {
 /// hoist the loop-invariant `axle_sdiv_magic` call, and **every** affected
 /// division would silently become a per-iteration out-of-line call to the
 /// magic recurrence — far slower than the `idiv` it replaced, and invisible to
-/// the `-O2`-emits-the-call IR guard (the call is present either way). So this
-/// matches the `memory(inaccessiblemem:` *prefix* (any access kind) rather
-/// than one exact string, and `cargo:warning`s loudly if a non-empty leaf
-/// yields nothing to purify — the signal to re-check the leaf's real effects.
+/// the `-O2`-emits-the-call IR guard (the call is present either way).
+///
+/// So this matches the `memory(inaccessiblemem:` *prefix* (any access kind)
+/// rather than one exact string, and `cargo:warning`s loudly if a non-empty
+/// leaf yields nothing to purify — the signal to re-check the leaf's real
+/// effects.
 fn purify_pure_leaf_ir(path: &Path) {
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
+
     // `rustc` stamps a conservative `memory(inaccessiblemem: <access>)` on
     // every function in this leaf; all are pure arithmetic, so rewrite each
     // up to its `)` and leave any `memory(none)` group untouched.
@@ -175,6 +191,7 @@ fn purify_pure_leaf_ir(path: &Path) {
     let mut replaced = 0usize;
     while let Some((before, after)) = rest.split_once(IMPURE) {
         out.push_str(before);
+
         // No closing paren (malformed) — keep the remainder verbatim and stop.
         let Some((_, after_group)) = after.split_once(')') else {
             out.push_str(IMPURE);
@@ -195,6 +212,7 @@ fn purify_pure_leaf_ir(path: &Path) {
             path.display()
         );
     }
+
     // A write that silently failed would leave the leaf impure — the same
     // silent pessimisation the warning above exists to catch, so it says so too
     // rather than being dropped.

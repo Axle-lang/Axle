@@ -115,7 +115,7 @@ fn test_string_free_leaf_declares_the_pool_release_by_its_abi_symbol() {
 
 #[test]
 fn test_the_axle_numeric_codes_equal_the_rust_constants() {
-    let mirrored: [(&str, i64); 17] = [
+    let mirrored: [(&str, i64); 19] = [
         ("ENV_UNSET", code::ENV_UNSET),
         ("ENV_DOES_NOT_FIT", code::ENV_DOES_NOT_FIT),
         ("ENV_WRITE_OK", code::ENV_WRITE_OK.into()),
@@ -139,6 +139,8 @@ fn test_the_axle_numeric_codes_equal_the_rust_constants() {
         ("OPEN_READ", code::OPEN_READ.into()),
         ("OPEN_WRITE", code::OPEN_WRITE.into()),
         ("OPEN_APPEND", code::OPEN_APPEND.into()),
+        ("OPEN_UPDATE", code::OPEN_UPDATE.into()),
+        ("OPEN_RECREATE", code::OPEN_RECREATE.into()),
     ];
     for (name, expected) in mirrored {
         assert_eq!(axle_constant(RUNTIME_BINDINGS, name), expected, "{name}");

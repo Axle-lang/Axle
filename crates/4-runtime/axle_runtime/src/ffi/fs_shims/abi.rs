@@ -197,6 +197,8 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, ptr};
 
+    use axle_common::abi::runtime_ffi_symbol::code;
+
     use crate::fs_shims::MAX_REMOVE_DEPTH;
 
     use super::*;
@@ -542,8 +544,52 @@ mod tests {
         assert_eq!(OpenMode::from_code(0), Some(OpenMode::Read));
         assert_eq!(OpenMode::from_code(1), Some(OpenMode::Write));
         assert_eq!(OpenMode::from_code(2), Some(OpenMode::Append));
-        assert_eq!(OpenMode::from_code(3), None);
+        assert_eq!(OpenMode::from_code(3), Some(OpenMode::Update));
+        assert_eq!(OpenMode::from_code(4), Some(OpenMode::Recreate));
+        assert_eq!(OpenMode::from_code(5), None);
         assert_eq!(OpenMode::from_code(-1), None);
+    }
+
+    /// The name the positional modes open is the name `axle_rt_path_kind` then
+    /// finds: a non-ASCII name created by `Recreate` is a file there, and
+    /// `Update` reopens it with its bytes kept and rewrites one in place.
+    #[test]
+    fn test_file_open_update_and_recreate_round_trip_a_non_ascii_name() {
+        let s = Scratch::new("wide-update");
+        let file = s.root.join("rf_§_é.bin");
+        let mut c_path = file.to_string_lossy().into_owned().into_bytes();
+        c_path.push(0);
+        let name = c_path.as_ptr() as *const c_char;
+
+        let missing = axle_rt_file_open(name, code::OPEN_UPDATE);
+        assert!(
+            missing.is_null(),
+            "`Update` refuses a file that is not there"
+        );
+
+        let created = axle_rt_file_open(name, code::OPEN_RECREATE);
+        assert!(!created.is_null(), "`Recreate` creates the non-ASCII name");
+        // SAFETY: `created` is a live `FILE*` from this crate's own CRT, and
+        // the buffer outlives the call.
+        unsafe {
+            let payload = b"axle";
+            libc::fwrite(payload.as_ptr().cast(), 1, payload.len(), created.cast());
+            libc::fclose(created.cast());
+        }
+        assert_eq!(axle_rt_path_kind(name), code::PATH_IS_FILE);
+
+        let updated = axle_rt_file_open(name, code::OPEN_UPDATE);
+        assert!(!updated.is_null(), "`Update` reopens the file it created");
+        // SAFETY: as above; the stream is positioned at the start, so the
+        // write replaces the first byte and leaves the rest.
+        unsafe {
+            libc::fwrite(b"A".as_ptr().cast(), 1, 1, updated.cast());
+            libc::fclose(updated.cast());
+        }
+        assert_eq!(
+            fs::read(&file).expect("the file the wide name created"),
+            b"Axle"
+        );
     }
 
     /// A mode nothing names opens nothing, rather than reading as the first

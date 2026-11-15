@@ -1,4 +1,4 @@
-//! The runtime's exported surface as the `StdlibMetadata` blob.
+//! The runtime's exported surface as the [`StdlibMetadata`] blob.
 //!
 //! Entry: the sema'd [`RuntimeModule`]s of [`super::pipeline`]. Exit: the
 //! serialised blob the compiler reads the runtime's `.axle` API off — its
@@ -74,16 +74,21 @@ fn exported_functions(hir: &HirProgram) -> Vec<HirFunctionExport> {
             link_symbol: f.link_symbol.clone(),
             visibility: Visibility::Public,
             doc: None,
+
             // Runtime exports are native FFI shims — no carried body.
             generic_body: None,
             generic_body_refs: None,
+
             // `lang.axle` is where `Exception::getMessage` lives: an Axle body
             // the consumer receives bodiless. Stamp it here, the only place the
             // body exists.
             returns_borrowed_field: returns_receiver_field(f),
             returns_fresh_alloc: *f.returns_fresh_alloc,
+
             // As above: the body is here and nowhere else.
             kept_params: ownership.exported_keeps(f),
+            param_ownership: f.params.iter().map(|p| p.ownership).collect(),
+
             // `@wait(parks)` or its `Returns` default: as above, the consumer
             // receives the function bodiless.
             wait: f.wait,
@@ -181,13 +186,21 @@ fn trait_export(
             .iter()
             .map(|m| HirTraitMethodExport {
                 name: m.name.clone(),
+                receiver: m.receiver,
                 params: m
                     .params
                     .iter()
                     .filter(|p| p.name != naming::SELF_PARAM_NAME)
                     .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                     .collect(),
+                param_ownership: m
+                    .params
+                    .iter()
+                    .filter(|p| p.name != naming::SELF_PARAM_NAME)
+                    .map(|p| p.ownership)
+                    .collect(),
                 return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
+
                 // The AST map is the authority — `hir_throw_names` cannot
                 // recover the forward-referenced type it holds — and the HIR
                 // covers what the map did not.
@@ -195,6 +208,7 @@ fn trait_export(
                     .get(&format!("{name}.{}", m.name))
                     .cloned()
                     .unwrap_or_else(|| hir_throw_names(hir, &m.throws)),
+
                 // Runtime-level traits (`Closeable`) carry no default bodies;
                 // the stdlib build owns the default-graft path
                 // (`axle_stdlib::build_modules::metadata`).
@@ -202,6 +216,7 @@ fn trait_export(
                 default_body_refs: None,
             })
             .collect(),
+
         // Sema resolves a trait's parents to traits, so a name this cannot read
         // is one whose own declaration already failed.
         extends: extends
@@ -218,8 +233,8 @@ fn trait_export(
 ///
 /// A forward-referenced type — a stdlib exception a runtime trait names, e.g.
 /// `Closeable.close() ! IOException` — is unresolved at the runtime build and
-/// lowers to `HirType::Unit`, so this reads nothing for it. Only the AST still
-/// has the name; see [`collect_trait_throws`].
+/// lowers to [`HirType::Unit`], so this reads nothing for it. Only the AST
+/// still has the name; see [`collect_trait_throws`].
 fn hir_throw_names(hir: &HirProgram, throws: &[HirType]) -> Vec<String> {
     throws
         .iter()

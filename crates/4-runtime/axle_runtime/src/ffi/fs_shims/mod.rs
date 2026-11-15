@@ -78,7 +78,7 @@ impl PathRefusal {
 /// asks for, named rather than spelled at the seam.
 ///
 /// The mode does not cross the ABI as text. A mode string would be a second
-/// buffer to bound and to widen for three values that never vary, and the
+/// buffer to bound and to widen for a handful of values that never vary, and the
 /// spelling matters: `"r"` without the `b` translates line endings on Windows,
 /// which nobody reading the call site would see. The wire carries a code the
 /// Axle side's `FileOpenMode` maps onto (`std/ffi/runtime`).
@@ -92,6 +92,11 @@ pub(crate) enum OpenMode {
     Write,
     /// `"ab"` — create if missing, then write past the end.
     Append,
+    /// `"r+b"` — read and write an existing file at any position; refuse a
+    /// missing one, truncate nothing.
+    Update,
+    /// `"w+b"` — create or truncate, then read and write at any position.
+    Recreate,
 }
 
 impl OpenMode {
@@ -102,6 +107,8 @@ impl OpenMode {
             code::OPEN_READ => Some(OpenMode::Read),
             code::OPEN_WRITE => Some(OpenMode::Write),
             code::OPEN_APPEND => Some(OpenMode::Append),
+            code::OPEN_UPDATE => Some(OpenMode::Update),
+            code::OPEN_RECREATE => Some(OpenMode::Recreate),
             _ => None,
         }
     }

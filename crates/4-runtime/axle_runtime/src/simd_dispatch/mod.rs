@@ -22,7 +22,8 @@
 //! ├── mod.rs            — public init + dispatch-table re-export
 //! ├── cpu_features.rs   — cpuid probe + CpuLevel enum
 //! ├── fma.rs            — fused multiply-add per (elem, lanes)
-//! └── reduce.rs         — horizontal reductions per (elem, lanes, op)
+//! ├── reduce.rs         — horizontal reductions per (elem, lanes, op)
+//! └── vmath.rs          — `sin` / `cos` over four `f32` lanes, named by the vectoriser
 //! ```
 //!
 //! # Cross-platform contract
@@ -60,6 +61,7 @@
 pub mod cpu_features;
 pub mod fma;
 pub mod reduce;
+mod vmath;
 
 /// Initialise the SIMD dispatch tables for the current host. Called
 /// from generated `main` as its first statement — see
