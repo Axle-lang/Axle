@@ -40,7 +40,8 @@ pub(crate) use intrinsics::{
     unchecked_index, vector_builtins, weak_call, word_access,
 };
 pub(crate) use method::{
-    method_call, safe_method_call, safe_nav, shared_receiver, static_call, struct_receiver,
+    declared_call, method_call, safe_method_call, safe_nav, shared_receiver, static_call,
+    struct_receiver,
 };
 pub(crate) use path::function_call;
 pub(crate) use traits::{synth_declared_boxes, trait_dispatch, trait_fallback, try_box_coercion};

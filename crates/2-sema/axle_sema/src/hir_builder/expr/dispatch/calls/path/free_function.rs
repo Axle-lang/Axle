@@ -2,13 +2,13 @@
 
 use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirCallTarget, HirExpr, HirType};
+use axle_hir::{naming, FunctionId, HirCallTarget, HirExpr, HirType};
 
 use super::scoped_call;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{CallableResolution, LowerCtx};
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::return_ty::{fn_return_type, resolve_return_type};
+use crate::hir_builder::expr::dispatch::calls::return_ty::resolve_return_type;
 use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,
 };
@@ -76,6 +76,22 @@ pub(crate) fn function_call(
             return ctx.make_error(span, HirType::Unit);
         }
     };
+    lower_resolved_call(ctx, target, callee, args, generic_args, span)
+}
+
+/// The tail every resolved call shares, whether the callee was a bare name or
+/// a module / crate path: labels, slot-typed arguments, the turbofish, the
+/// monomorphisation of a generic callee, the signature check and the return
+/// type. One door, so a path-qualified call to a generic function reaches its
+/// instance exactly as a bare one does.
+fn lower_resolved_call(
+    ctx: &mut LowerCtx,
+    target: HirCallTarget,
+    callee: &AstExpression,
+    args: &[AstExpression],
+    generic_args: &[AxleType],
+    span: Span,
+) -> HirExpr {
     // Argument labels are checked against the resolved callee's parameters and
     // then removed, so everything below sees a positional list. `args` is
     // rebound rather than the labels being tolerated downstream: a label that
@@ -99,66 +115,77 @@ pub(crate) fn function_call(
         .iter()
         .map(|t| types::resolve_type(ctx, t, span))
         .collect();
-    // Type arguments are only meaningful on a generic function; reject a
-    // turbofish on a non-generic callee (`f<i32>()` where `f` has no type
-    // params) rather than silently dropping the arguments.
-    if !explicit.is_empty() {
-        let is_generic = matches!(&target, HirCallTarget::Function(fid)
-            if ctx.program.functions.get(fid.0 as usize).is_some_and(|f| !f.type_params.is_empty()));
-        if !is_generic {
-            let name = match &callee.kind {
-                ExpressionKind::Identifier(n) => n.as_str(),
-                _ => "",
-            };
-            ctx.err(SemanticError::type_args_on_non_generic(name, span));
-            return ctx.make_error(span, HirType::Unit);
-        }
+    // A turbofish on a non-generic callee (`f<i32>()` where `f` has no type
+    // params) is refused rather than its arguments silently dropped.
+    let targets_a_generic = match &target {
+        HirCallTarget::Function(fid) => is_generic(ctx, *fid),
+        _ => false,
+    };
+    if !explicit.is_empty() && !targets_a_generic {
+        ctx.err(SemanticError::type_args_on_non_generic(
+            &callee_name(callee),
+            span,
+        ));
+        return ctx.make_error(span, HirType::Unit);
     }
     // A generic free function (`fn id<T>(…)`) dispatches to a per-call
     // monomorphised copy: infer the concrete type arguments from the argument
     // types and retarget the call to the specialised function. The abstract
     // template is skipped by codegen, so the call must reach the instance.
-    let target =
-        match target {
-            // A `fid` with no pushed `HirFunction` degrades to "not generic".
-            // The arg count must match the param count: on a mismatch,
-            // `check_call_signature` reports the truer E0006 rather than a
-            // spurious "cannot infer type argument".
-            HirCallTarget::Function(fid)
-                if ctx.program.functions.get(fid.0 as usize).is_some_and(|f| {
-                    !f.type_params.is_empty() && f.params.len() == hir_args.len()
-                }) =>
-            {
-                match stdlib_class::monomorphise_free_fn_call(
-                    ctx,
-                    fid,
-                    &hir_args,
-                    (!explicit.is_empty()).then_some(explicit.as_slice()),
-                    span,
-                ) {
-                    Some(specialised) => HirCallTarget::Function(specialised),
-                    None => return ctx.make_error(span, HirType::Unit),
-                }
-            }
-            other => other,
-        };
+    let Some(target) = monomorphised_target(ctx, target, &hir_args, &explicit, span) else {
+        return ctx.make_error(span, HirType::Unit);
+    };
     // Arity + arg-type checks so callers with the wrong shape surface
     // E0006 / E0001 here rather than blowing up in codegen.
     // `check_call_signature` may also rewrite individual args with an
     // implicit-widening `Cast` so codegen sees the right LLVM type.
     match &target {
-        HirCallTarget::Function(fid) => {
-            // Already padded above (before the monomorphisation gate); a
-            // second pad is a no-op since the arg count is now full.
-            check_call_signature(ctx, *fid, &mut hir_args, span);
-        }
-        HirCallTarget::Builtin(bid) => {
-            check_builtin_signature(ctx, *bid, &hir_args, span);
-        }
+        HirCallTarget::Function(fid) => check_call_signature(ctx, *fid, &mut hir_args, span),
+        HirCallTarget::Builtin(bid) => check_builtin_signature(ctx, *bid, &hir_args, span),
         _ => {}
     }
     let ty = resolve_return_type(ctx, &target);
     ctx.make_call(span, ty, target, hir_args, callee.span)
+}
+
+/// Retarget a generic free-function call to its per-call instance; every other
+/// target passes through. `None` when the instantiation was refused, its
+/// diagnostic already pushed.
+fn monomorphised_target(
+    ctx: &mut LowerCtx,
+    target: HirCallTarget,
+    hir_args: &[HirExpr],
+    explicit: &[HirType],
+    span: Span,
+) -> Option<HirCallTarget> {
+    let HirCallTarget::Function(fid) = target else {
+        return Some(target);
+    };
+    if !is_generic(ctx, fid) || !takes_arity(ctx, fid, hir_args.len()) {
+        return Some(HirCallTarget::Function(fid));
+    }
+    let explicit = (!explicit.is_empty()).then_some(explicit);
+    stdlib_class::monomorphise_free_fn_call(ctx, fid, hir_args, explicit, span)
+        .map(HirCallTarget::Function)
+}
+
+/// Whether `fid` declares type parameters. A `fid` with no pushed function
+/// answers `false`.
+fn is_generic(ctx: &LowerCtx, fid: FunctionId) -> bool {
+    ctx.program
+        .functions
+        .get(fid.0 as usize)
+        .is_some_and(|f| !f.type_params.is_empty())
+}
+
+/// Whether `fid` takes `arity` arguments. A generic call with the wrong count
+/// is left unspecialised for `check_call_signature`, which reports the truer
+/// E0006 rather than a spurious "cannot infer type argument".
+fn takes_arity(ctx: &LowerCtx, fid: FunctionId, arity: usize) -> bool {
+    ctx.program
+        .functions
+        .get(fid.0 as usize)
+        .is_some_and(|f| f.params.len() == arity)
 }
 
 /// Lower `f(args)` where the already-lowered `callee` is a `HirType::Function`
@@ -272,31 +299,27 @@ fn resolve_identifier_target(
     }
 }
 
-/// Lower a resolved-`fid` call: convert args, run arity/widening checks,
-/// build the `Call` node typed by the callee's return type.
+/// Lower a call to the function `fid` a module or crate path resolved, through
+/// the same tail as a bare-name call. The turbofish is the one the path's leaf
+/// carries (`dep::id<i32>(x)`).
 pub(crate) fn build_function_call(
     ctx: &mut LowerCtx,
-    fid: axle_hir::FunctionId,
+    fid: FunctionId,
     callee: &AstExpression,
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let stripped = named_args::strip(
+    let generic_args: &[AxleType] = match &callee.kind {
+        ExpressionKind::ScopedPath { generic_args, .. } => generic_args,
+        _ => &[],
+    };
+    lower_resolved_call(
         ctx,
-        &callee_name(callee),
-        &named_args::param_names_of(ctx, fid),
-        args,
-    );
-    let args = stripped.as_deref().unwrap_or(args);
-    let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    check_call_signature(ctx, fid, &mut hir_args, span);
-    let ty = fn_return_type(ctx, fid);
-    ctx.make_call(
-        span,
-        ty,
         HirCallTarget::Function(fid),
-        hir_args,
-        callee.span,
+        callee,
+        args,
+        generic_args,
+        span,
     )
 }
 
@@ -434,9 +457,8 @@ fn main() : i32 {\n\
 
     /// `print` / `println` are the prelude vocabulary: a bare call resolves
     /// straight to their `BuiltinId` with no `use` and no `Console::`
-    /// qualifier. Before `BuiltinSpec::bare_prelude` this reported E0002
-    /// (`bare_callable_builtin` only matched the raw `__println` spelling,
-    /// which user code can never type).
+    /// qualifier, through `BuiltinSpec::bare_prelude` — the raw `__println`
+    /// spelling is one user code can never type.
     #[test]
     fn test_call_bare_print_and_println_resolve_without_use() {
         let src = "\

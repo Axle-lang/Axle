@@ -1,18 +1,15 @@
 //! `Enum::Variant(args)` call lowering — the enum-constructor path of a
-//! scoped call. Split out of `free_function` so the free-call router and
+//! scoped call. Kept apart from `free_function` so the free-call router and
 //! the variant-arity/assignability check each own one file.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirTypeDef};
 
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce::struct_value;
-use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
+use crate::hir_builder::expr::coerce::into_slot::{self, SlotKind};
 
 /// If `namespace::name` names an enum variant, lower it to an `EnumCtor`.
 /// The variant's (name, index, discriminant, field types) are snapshotted
@@ -83,7 +80,7 @@ struct ResolvedVariant<'a> {
     field_tys: &'a [HirType],
 }
 
-/// Lower `Enum::Variant(args)` to a typed `HirExprKind::EnumCtor`, checking
+/// Lower `Enum::Variant(args)` to a typed [`HirExprKind::EnumCtor`], checking
 /// payload arity and per-field assignability against the variant's declared
 /// field types. A mismatch is a typed error but still yields a ctor node
 /// typed `User(enum)` so downstream stays well-typed.
@@ -93,7 +90,19 @@ fn lower_enum_ctor(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let mut payload: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    // A payload field is a declared slot like a struct's: the value is built
+    // in the shape that slot holds — a literal's width, an array literal's
+    // buffer, the nullable wrap — by the one door every such boundary uses.
+    // With the wrong number of arguments no slot can be paired with a value.
+    let paired = args.len() == v.field_tys.len();
+    let payload: Vec<HirExpr> = args
+        .iter()
+        .enumerate()
+        .map(|(position, arg)| {
+            let slot = v.field_tys.get(position).filter(|_| paired);
+            into_slot::lower_into_slot(ctx, arg, slot, SlotKind::Place)
+        })
+        .collect();
     if payload.len() != v.field_tys.len() {
         ctx.err(SemanticError::enum_ctor_arity(
             v.enum_name,
@@ -104,7 +113,7 @@ fn lower_enum_ctor(
         ));
         return ctx.make_error(span, HirType::User(v.enum_id));
     }
-    for (arg, fty) in payload.iter_mut().zip(v.field_tys.iter()) {
+    for (arg, fty) in payload.iter().zip(v.field_tys.iter()) {
         if matches!(arg.ty, HirType::Error) {
             continue;
         }
@@ -118,14 +127,7 @@ fn lower_enum_ctor(
                 &got,
                 arg.span,
             ));
-            continue;
         }
-        // A payload field is an assignment slot: the operand is widened into it
-        // here, else an `i32` accepted into an `i64` field is a four-byte store
-        // into an eight-byte slot.
-        struct_value::read_through_address(ctx, arg, fty);
-        wrap_implicit_widening(ctx.node_ids(), arg, fty);
-        wrap_nullable_param(ctx.node_ids(), arg, fty);
     }
     ctx.make_expr(
         span,

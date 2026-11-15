@@ -6,7 +6,9 @@
 //! and an error node.
 //!
 //! Split from the bare-identifier path because they answer different
-//! questions. A bare name is resolved in one namespace; a `::` path is a
+//! questions.
+//!
+//! A bare name is resolved in one namespace; a `::` path is a
 //! *sequence* of names that may address four different things — an
 //! instantiation's static, a module alias, a dependency crate, or an enum
 //! variant — and which one it is is decided by walking the segments. That
@@ -53,6 +55,7 @@ fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
         args,
         span,
     } = call;
+
     // `Box<i32>::kindName(…)` — the namespace names an **instantiation**, and
     // an instantiation is the only thing with bodies to call: a template's
     // methods are never emitted, which is what E0759 refuses the argument-less
@@ -78,10 +81,12 @@ fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
                 );
             }
         }
+
         // The head named no generic class. Fall through: the ordinary path
         // resolution below reports what it is instead, rather than this
         // inventing a second diagnostic for the same name.
     }
+
     // Rust-style module imports: when the leftmost identifier of the
     // chain is a registered module alias (`use std::math;` → `math`),
     // flatten to `"a::b::c::name"` and resolve against `functions_by_name`
@@ -100,6 +105,7 @@ fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
     if let Some(call) = enum_ctor::try_path(ctx, namespace, name, args, span) {
         return call;
     }
+
     // Class static method via `::` — `ClassName::staticMethod(args)`,
     // `Console::println(…)`, `share x`, … When the namespace is a
     // bare identifier naming a class / intrinsic / builtin / vector type,
@@ -120,6 +126,7 @@ fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
             return call;
         }
     }
+
     // Not an enum variant or static method — diagnose the args, then the
     // bad callee.
     let _ = convert_expression(ctx, callee);
@@ -208,4 +215,76 @@ fn flatten_scoped_path(ns: &AstExpression, leaf: &str) -> Option<Vec<String>> {
     }
     segments.reverse();
     Some(segments)
+}
+
+/// Source-level `::` call refusals: an unknown namespace, a static method and
+/// an enum variant that the path names but the type does not declare, and the
+/// payload arity of a declared variant.
+#[cfg(test)]
+mod source_path_tests {
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
+
+    /// `Calc::twice` is a declared static method; `Calc::thrice` is not.
+    const CALC_CLASS: &str =
+        "class Calc { pub static fn twice(n : i32) : i32 { return n * 2; } }\n";
+
+    /// `E::K` takes one payload; `E::Z` does not exist.
+    const ENUM_E: &str = "enum E { Q, K(i64) }\n";
+
+    fn assert_refused_with(source: &str, code: ErrorCode) {
+        let errs = analyze_code(source).expect_err("the fixture must be refused");
+        assert!(
+            errs.iter().any(|e| e.code == code),
+            "expected {code:?} among {errs:?}"
+        );
+    }
+
+    fn assert_accepted(source: &str) {
+        if let Err(errs) = analyze_code(source) {
+            panic!("the fixture must be accepted, got {errs:?}");
+        }
+    }
+
+    /// A namespace that names no type, module or crate is not callable. The
+    /// argument-less callee also reports the namespace itself, so the test asks
+    /// for the not-callable code and not an exact count.
+    #[test]
+    fn test_call_through_unknown_namespace_is_not_callable() {
+        assert_refused_with(
+            "fn main() : i32 { return Missing::value(); }",
+            ErrorCode::E0018,
+        );
+    }
+
+    #[test]
+    fn test_static_call_naming_no_declared_method_is_refused() {
+        let source = format!("{CALC_CLASS}fn main() : i32 {{ return Calc::thrice(2); }}");
+        assert_refused_with(&source, ErrorCode::E0015);
+    }
+
+    #[test]
+    fn test_static_call_naming_a_declared_method_is_accepted() {
+        let source =
+            format!("{CALC_CLASS}fn main() : i32 {{ let r : i32 = Calc::twice(2); return r; }}");
+        assert_accepted(&source);
+    }
+
+    #[test]
+    fn test_enum_path_naming_no_variant_is_refused() {
+        let source = format!("{ENUM_E}fn main() : i32 {{ let e : E = E::Z(1); return 0; }}");
+        assert_refused_with(&source, ErrorCode::E0015);
+    }
+
+    #[test]
+    fn test_enum_variant_given_too_many_payloads_is_refused() {
+        let source = format!("{ENUM_E}fn main() : i32 {{ let e : E = E::K(1, 2); return 0; }}");
+        assert_refused_with(&source, ErrorCode::E0001);
+    }
+
+    #[test]
+    fn test_enum_variant_with_its_declared_payload_is_accepted() {
+        let source = format!("{ENUM_E}fn main() : i32 {{ let e : E = E::K(11); return 0; }}");
+        assert_accepted(&source);
+    }
 }

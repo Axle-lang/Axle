@@ -32,8 +32,7 @@ use axle_hir::{
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls;
-use crate::hir_builder::expr::thin_fn::{self, Adoption};
+use crate::hir_builder::expr::coerce::slot_fit;
 use crate::hir_builder::expr::{coerce, convert_expression};
 use crate::hir_builder::tables::FieldLayoutEntry;
 
@@ -372,13 +371,12 @@ fn fill_from_spread(
 
 /// Gate a struct-literal field's value against the slot it is written into.
 ///
-/// The same three-step rule every other declared slot follows, in the same
-/// order: a named function degrades to a thin `extern "C"` pointer, a
-/// primitive is boxed into a trait slot, and whatever is left must be
-/// assignable. Each of the first two *stands in* for the check — a
-/// degradation makes the types agree, and a refusal has already reported the
-/// reason, so running the generic rule after either one reports one cause
-/// twice.
+/// The same rule every other declared slot follows, through the same door
+/// ([`slot_fit::fit_to_declared_slot`]): a primitive is boxed into a trait slot
+/// or a named function degrades to a thin `extern "C"` pointer, and whatever is
+/// left must be assignable. The first step *stands in* for the check — it makes
+/// the types agree, or a refusal has already reported the reason, so running
+/// the generic rule after it reports one cause twice.
 ///
 /// `AssignContext::VariableInit` is the context because a field written in a
 /// literal is initialised, not reassigned: strict integer widening,
@@ -392,13 +390,7 @@ fn check_field_assignable(
     slot: &HirType,
     span: Span,
 ) {
-    if !matches!(
-        thin_fn::adopt_thin_fn_type(ctx, value, slot),
-        Adoption::NotApplicable
-    ) {
-        return;
-    }
-    if calls::try_box_coercion(ctx, value, slot) {
+    if slot_fit::fit_to_declared_slot(ctx, value, slot).settles_assignability() {
         return;
     }
     if !ctx.is_assignable_in(&value.ty, slot, AssignContext::VariableInit) {

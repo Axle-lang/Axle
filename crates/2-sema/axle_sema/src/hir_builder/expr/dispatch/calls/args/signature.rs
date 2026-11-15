@@ -14,9 +14,10 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::classify_cast;
+use crate::hir_builder::expr::coerce::slot_fit;
 use crate::hir_builder::expr::coerce::struct_value;
-use crate::hir_builder::expr::dispatch::calls::traits::trait_box;
-use crate::hir_builder::expr::{literals, thin_fn};
+use crate::hir_builder::expr::literals;
+use crate::hir_builder::expr::mem::value_gestures;
 use crate::hir_builder::stdlib_class;
 
 /// Check a builtin call against the arity its own table entry declares.
@@ -24,9 +25,11 @@ use crate::hir_builder::stdlib_class;
 /// [`axle_hir::builtins::arity_for`] and not the builtin's *name*: `BUILTINS`
 /// is where a builtin's shape is stated, and its header says every lookup —
 /// name, id, return type, arity — derives from that one table so the pieces
-/// cannot drift apart. Reading the arity from the table covers every entry,
-/// including one added after this was written; a match on named builtins covers
-/// the ones it names and nothing else, without saying so.
+/// cannot drift apart.
+///
+/// Reading the arity from the table covers every entry, including one added
+/// after this was written; a match on named builtins covers the ones it names
+/// and nothing else, without saying so.
 pub(crate) fn check_builtin_signature(
     ctx: &mut LowerCtx,
     id: axle_hir::BuiltinId,
@@ -107,6 +110,7 @@ pub(crate) fn check_call_signature_subst(
             .collect()
     };
     coerce_call_args(ctx, &params, args, receiver);
+    value_gestures::check_arguments(ctx, fid, args);
 }
 
 /// Whether a call's first argument is its receiver.
@@ -144,20 +148,23 @@ impl LeadingReceiver {
 /// trait boxing, then assignability (emitting `E0001` on mismatch), then
 /// implicit numeric widening and nullable materialisation. This is the
 /// single per-argument boundary shared by the resolved-call path
-/// ([`check_call_signature_subst`]) and the indirect / function-value path
-/// ([`check_indirect_signature`]), so both apply the coercions uniformly and
-/// neither can drift out of the box-coercion step (a missed
-/// `try_box_coercion` diverges a primitive into a `dyn Trait` slot).
+/// ([`check_call_signature_subst`]), the indirect / function-value path
+/// ([`check_indirect_signature`]), the `new` path and the trait-dispatched
+/// call, so all apply the coercions uniformly and none can drift out of the
+/// box-coercion step (a missed `try_box_coercion` diverges a primitive into a
+/// `dyn Trait` slot).
 ///
 /// The box wrap replaces the argument and stands in for the assignability
-/// check, so the numeric / nullable wraps are skipped for a boxed arg. The
-/// numeric wrap matters because, without an HIR cast node, codegen passes the
-/// source-width LLVM value into the target-width slot — on x86_64 the high
+/// check, so the numeric / nullable wraps are skipped for a boxed arg.
+///
+/// The numeric wrap matters because, without an HIR cast node, codegen passes
+/// the source-width LLVM value into the target-width slot — on x86_64 the high
 /// bits are then left zero-filled, so `getOrDefault("dan", -1)` would surface
-/// as `4294967295` instead of `-1`. The nullable wrap materialises the tagged
-/// `{ i1, T }` representation a value flowing into a `T | null` slot needs;
-/// without it a value-primitive nullable parameter receives a bare scalar (a
-/// silent miscompile).
+/// as `4294967295` instead of `-1`.
+///
+/// The nullable wrap materialises the tagged `{ i1, T }` representation a value
+/// flowing into a `T | null` slot needs; without it a value-primitive nullable
+/// parameter receives a bare scalar (a silent miscompile).
 pub(crate) fn coerce_call_args(
     ctx: &mut LowerCtx,
     params: &[HirType],
@@ -165,20 +172,11 @@ pub(crate) fn coerce_call_args(
     receiver: LeadingReceiver,
 ) {
     for (slot, (arg, pty)) in args.iter_mut().zip(params.iter()).enumerate() {
-        if trait_box::try_box_coercion(ctx, arg, pty) {
+        // Tried before assignability: a box and a thin-function adoption make
+        // the types agree, and a refusal has already named its reason, which the
+        // ordinary rule would bury under "expected `extern \"C\"` fn, found fn".
+        if slot_fit::fit_to_declared_slot(ctx, arg, pty).settles_assignability() {
             continue;
-        }
-        // A named function reaching a thin `extern "C"` parameter takes that
-        // shape. Tried before assignability: the types differ by exactly the
-        // ABI, so the ordinary rule would report a mismatch instead of the
-        // reason the degradation was refused.
-        use crate::hir_builder::expr::thin_fn::Adoption;
-        match thin_fn::adopt_thin_fn_type(ctx, arg, pty) {
-            // Refused as well as adopted: the refusal already named the
-            // reason, and the ordinary rule would add "expected `extern
-            // \"C\"` fn, found fn" on top of it.
-            Adoption::Adopted | Adoption::Refused => continue,
-            Adoption::NotApplicable => {}
         }
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             // A bare literal takes the parameter's type (`xs.add(1)` on an
@@ -205,7 +203,7 @@ pub(crate) fn coerce_call_args(
 /// Validate the arguments of an indirect call against the callee value's
 /// `FunctionSig`. Mirrors [`check_call_signature_subst`]'s per-argument pass
 /// (arity → assignability → implicit-widening / nullable wraps) but keys off
-/// the stamped signature rather than a callee `FunctionId`. A mismatched
+/// the stamped signature rather than a callee [`FunctionId`]. A mismatched
 /// count is a straight E0006.
 pub(crate) fn check_indirect_signature(
     ctx: &mut LowerCtx,
@@ -228,10 +226,12 @@ pub(crate) fn check_indirect_signature(
 /// [`CastKind::NullableWrap`] cast. Mirrors [`wrap_implicit_widening`]
 /// for the nullable boundary: the inner expression keeps its own type
 /// (so a literal still lowers at its natural width) and codegen
-/// materialises the nullable representation. A no-op when the parameter
-/// is not nullable or the argument already carries the parameter's
-/// nullable type (codegen reads that as an identity). Sema's
-/// assignability has already confirmed the payload matches the inner
+/// materialises the nullable representation.
+///
+/// A no-op when the parameter is not nullable or the argument already carries
+/// the parameter's nullable type (codegen reads that as an identity).
+///
+/// Sema's assignability has already confirmed the payload matches the inner
 /// type exactly, so the wrap never hides a width mismatch.
 pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, pty: &HirType) {
     if !matches!(pty, HirType::Nullable(_)) || arg.ty == *pty {

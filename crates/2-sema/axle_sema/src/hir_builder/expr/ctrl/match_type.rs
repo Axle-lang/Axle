@@ -8,10 +8,8 @@
 //!   so no `MatchType` HIR node survives.
 //! * **Abstract scrutinee** (carries a `TypeParam`, i.e. a generic
 //!   template body) — a [`HirExprKind::MatchType`] node is emitted and
-//!   carried to instantiation, where [`BodySubstituter`] substitutes the
+//!   carried to instantiation, where `BodySubstituter` substitutes the
 //!   scrutinee and folds it to the chosen arm.
-//!
-//! [`BodySubstituter`]: crate::hir_builder::stdlib_class::instantiate
 
 use axle_ast::{MatchTypeArm, MatchTypeBody, TypePattern};
 use axle_diagnostics::Span;
@@ -106,7 +104,7 @@ fn fold_concrete(
     }
 }
 
-/// Lower a `TypePattern` to its HIR form. `WildcardWhere` (a bound-guarded
+/// Lower a [`TypePattern`] to its HIR form. `WildcardWhere` (a bound-guarded
 /// blanket) collapses to a plain `Wildcard` here — its bound check is a
 /// deferred milestone; the catch-all behaviour is honoured meanwhile.
 fn lower_pattern(ctx: &mut LowerCtx, pat: &TypePattern, span: Span) -> HirMatchTypePattern {
@@ -250,5 +248,121 @@ mod tests {
         let e = check(&mut ctx, &AxleType::I32, &arms, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.take_errors().len(), 1);
+    }
+}
+
+/// Source-level `match type` cases: selection order, alternation, the
+/// `unsupported` arm, and the refusal of a switch no arm covers. Each folds
+/// through the whole front end, so the value a test reads is the arm sema chose.
+#[cfg(test)]
+mod source_match_type_tests {
+    use axle_hir::{HirExprKind, HirStmtKind};
+
+    use crate::error::ErrorCode;
+    use crate::tests::{analyze_code, user_fn};
+
+    /// The arm selected by a `match type` over `i32` is the one whose literal
+    /// the folded `return` holds.
+    const WILDCARD_ONLY_ARM: i128 = 5;
+    const EXACT_ARM: i128 = 1;
+    const ALTERNATION_ARM: i128 = 2;
+
+    /// The integer literal `main` returns once `match type` has folded.
+    fn returned_literal(source: &str) -> i128 {
+        let hir = analyze_code(source).expect("the fixture must be accepted");
+        let main = user_fn(&hir, "main");
+        main.body
+            .stmts
+            .iter()
+            .find_map(|stmt| match &stmt.kind {
+                HirStmtKind::Return(Some(value)) => match &value.kind {
+                    HirExprKind::IntLiteral(v) => Some(*v),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("main returns an integer literal")
+    }
+
+    fn assert_refused_with(source: &str, code: ErrorCode) {
+        let errs = analyze_code(source).expect_err("the fixture must be refused");
+        assert!(
+            errs.iter().any(|e| e.code == code),
+            "expected {code:?} among {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_match_type_over_a_missing_case_is_refused() {
+        assert_refused_with(
+            "fn main() : i32 { return match type string { i32 => 1, i64 => 2 }; }",
+            ErrorCode::E0001,
+        );
+    }
+
+    #[test]
+    fn test_match_type_wildcard_only_selects_the_wildcard_arm() {
+        assert_eq!(
+            returned_literal("fn main() : i32 { return match type string { _ => 5 }; }"),
+            WILDCARD_ONLY_ARM
+        );
+    }
+
+    /// An exact arm wins over a wildcard written before it. Selection is by
+    /// type, not by position, so the earlier `_` does not shadow `i32`.
+    #[test]
+    fn test_match_type_exact_arm_beats_an_earlier_wildcard() {
+        assert_eq!(
+            returned_literal("fn main() : i32 { return match type i32 { _ => 0, i32 => 1 }; }"),
+            EXACT_ARM
+        );
+    }
+
+    #[test]
+    fn test_match_type_alternation_selects_a_listed_member() {
+        assert_eq!(
+            returned_literal(
+                "fn main() : i32 { return match type i64 { i32 | i64 => 2, _ => 0 }; }"
+            ),
+            ALTERNATION_ARM
+        );
+    }
+
+    /// An `unsupported` arm that is not the selected one is not an error: the
+    /// refusal is raised only when that arm is chosen.
+    #[test]
+    fn test_match_type_unsupported_arm_not_selected_is_accepted() {
+        assert_eq!(
+            returned_literal(
+                r#"fn main() : i32 { return match type i64 { i32 => unsupported "no", i64 => 2, _ => 0 }; }"#
+            ),
+            ALTERNATION_ARM
+        );
+    }
+
+    #[test]
+    fn test_match_type_unsupported_wildcard_arm_selected_is_refused() {
+        assert_refused_with(
+            r#"fn main() : i32 { return match type string { i32 => 1, _ => unsupported "string" }; }"#,
+            ErrorCode::E0602,
+        );
+    }
+
+    /// The arms that are not selected are still resolved, so a name that does
+    /// not exist is refused even in an arm the switch never takes.
+    #[test]
+    fn test_match_type_unselected_arm_still_resolves_its_names() {
+        assert_refused_with(
+            "fn main() : i32 { return match type i32 { i32 => 1, _ => missingName }; }",
+            ErrorCode::E0002,
+        );
+    }
+
+    #[test]
+    fn test_match_type_alternation_without_a_covering_arm_is_refused() {
+        assert_refused_with(
+            "fn main() : i32 { return match type bool { i32 | i64 => 1 }; }",
+            ErrorCode::E0001,
+        );
     }
 }

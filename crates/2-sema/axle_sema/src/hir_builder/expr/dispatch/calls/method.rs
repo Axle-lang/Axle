@@ -5,13 +5,15 @@
 //! `ClassName::method(args)` half) and [`struct_receiver`] (a value receiver
 //! promoted to the pointer `self` the callee takes); [`shared_receiver`] is
 //! the `Shared<T>` handle reached through to its payload, and [`safe_nav`] is
-//! the `?.` guard [`safe_method`] desugars through.
+//! the `?.` guard [`safe_method`] desugars through. [`declared_call`] is the
+//! call the compiler writes itself, on a method a class is expected to declare.
 //!
 //! Once a branch has converted its arguments it must not convert them again:
 //! re-walking the same AST doubles every nested-arg diagnostic and inflates the
 //! node-id counter, so a `Vec<HirExpr>` a branch drops is dropped, not
 //! re-lowered.
 
+pub(crate) mod declared_call;
 mod finish;
 mod safe_method;
 pub(crate) mod safe_nav;
@@ -45,9 +47,19 @@ use crate::hir_builder::expr::mem::array_concat;
 use crate::hir_builder::expr::{access, convert_expression};
 use crate::hir_builder::null_scope;
 
-/// Lower `obj.method(args)` (or static-style `ClassName.method(args)`)
-/// into a `HirExprKind::Call`, resolving the overload and stamping the
-/// `HirCallTarget` codegen dispatches on.
+/// Lower `obj.method(args)` (or static-style `ClassName.method(args)`) into a
+/// [`HirExprKind::Call`], resolving the overload and stamping the
+/// [`HirCallTarget`] codegen dispatches on.
+///
+/// The receiver is tried against each dispatch in turn and the first that
+/// applies returns: a static receiver, a failed or a nullable one, then the
+/// receivers that have no class (an array's `concat`, a `Future`, a SIMD
+/// vector, a primitive, a type parameter, a trait object), and last the class
+/// method table with its fallbacks. Each step says why it sits where it does.
+///
+/// The arguments are converted once: a branch that drops them does not lower
+/// them again (see the module docs). Labels are split on the class path only,
+/// and checked by [`finish_method_call`].
 pub(crate) fn method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,
@@ -59,6 +71,7 @@ pub(crate) fn method_call(
         args,
         span,
     } = call;
+
     // A `.` on a bare-identifier receiver is static access only via a SIMD
     // vector builtin (`f32x8.splat`); every other static receiver needs `::`,
     // while a local / param instance binding falls through to value dispatch.
@@ -73,6 +86,7 @@ pub(crate) fn method_call(
         }
     }
     let receiver = convert_expression(ctx, object);
+
     // A receiver whose own lowering already failed carries the poisoned type.
     // Dispatching on it would report a second fault — "method not found on
     // `<type error>`" — about a type no source wrote, which buries the
@@ -81,6 +95,7 @@ pub(crate) fn method_call(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Error);
     }
+
     // Strict null discipline — the method-call half of what
     // `access::field_access` applies to a field read. Every dispatch below
     // reaches through the receiver, so it is asked once here, above the
@@ -98,6 +113,7 @@ pub(crate) fn method_call(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     }
+
     // `arr.concat(other)` on an array receiver — pure sugar for
     // `[ ...arr, ...other ]` / `arr + other`, routed through the single
     // concat lowering. Sits before the primitive / class paths so an
@@ -116,10 +132,12 @@ pub(crate) fn method_call(
             span,
         );
     }
+
     // Before the primitive and User-class paths: a `Future<T>` has no class.
     if matches!(receiver.ty, HirType::Future(_)) {
         return task_methods::concurrency_method_call(ctx, receiver, method, args, span);
     }
+
     // SIMD instance-method dispatch — `v.sum()`, `v.lane(k)`,
     // `v.withLane(k, x)`, `v.fma(b, c)`, … The receiver is a `Vec`
     // value (the static `f64x4.op(v, …)` form keys off a type *name*
@@ -128,6 +146,7 @@ pub(crate) fn method_call(
     if let Some(shape) = vector_builtins::vec_shape(&receiver.ty) {
         return vector_builtins::dispatch_vec_instance(ctx, receiver, shape, method, args, span);
     }
+
     // Primitive-receiver dispatch — `"abc".equals(x)` routes to `stringEquals`,
     // `42.toString()` to `i32ToString` — before User-class resolution so a
     // primitive receiver never falls through to `method_not_found`.
@@ -139,6 +158,7 @@ pub(crate) fn method_call(
         HirType::Nullable(inner) => (**inner).clone(),
         other => other.clone(),
     };
+
     // Whether a receiver is offered to the primitive surface is the tables'
     // own question, asked one step before "what does it offer", so both this
     // dispatcher and the LSP's completion read the same answer.
@@ -148,6 +168,7 @@ pub(crate) fn method_call(
         let mut prim_recv = receiver;
         prim_recv.ty = peeled_ty;
         let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+
         // An impl-block method on this primitive receiver (the bounds path:
         // `key.hashCode()` with `key : i32`) resolves to a static call to the
         // lowered body. Checked before the built-in primitive table so a
@@ -170,6 +191,7 @@ pub(crate) fn method_call(
         if let Some(call) = result {
             return call;
         }
+
         // Not in the primitive table: emit `method_not_found`. `extra` was
         // already converted and is dropped, not re-converted (see the module
         // docs).
@@ -177,6 +199,7 @@ pub(crate) fn method_call(
         ctx.err(SemanticError::method_not_found(&recv_ty_str, method, span));
         return ctx.make_error(span, HirType::Unit);
     }
+
     // Generic type-parameter receiver: `self.v.mark()` where `v : T` and the
     // enclosing class bounds `T : Marker`. Resolve against the bound trait's
     // contract so the template type-checks (a concrete instantiation later
@@ -196,6 +219,7 @@ pub(crate) fn method_call(
             return call;
         }
     }
+
     // Trait-typed receiver: the method resolves against the trait contract,
     // not a class method table, lowering to a RTTI-backed
     // `HirCallTarget::TraitMethod`. Sits before the class path, whose empty
@@ -221,6 +245,7 @@ pub(crate) fn method_call(
             );
         }
     }
+
     // Peel the receiver to a concrete `User(TypeId)` to look up its method
     // table; a class that didn't declare the method walks its `extends`
     // chain, so `derived.handle()` reaches `Base::handle`.
@@ -235,6 +260,7 @@ pub(crate) fn method_call(
     };
     let user_hir_args =
         arg_slots::convert_method_args(ctx, receiver.ty.peel_class_id(), method, args);
+
     // The concrete receiver's class id — the instantiation that carries
     // the call-site `type_args`. This, not the *defining* class returned
     // by resolution, drives the generic substitution below: a method
@@ -245,6 +271,7 @@ pub(crate) fn method_call(
         resolve_overload(ctx, id, method, id, &user_hir_args)
             .or_else(|| resolve_method(ctx, id, method))
     });
+
     // The shared tail prepends the value receiver as `self` for an instance
     // method, or drops it for a static one (rare on a value receiver — the
     // user wrote `value.staticMethod()`).
@@ -278,6 +305,7 @@ pub(crate) fn method_call(
             ) {
                 return call;
             }
+
             // No class method resolved — an impl block may still supply the
             // body for a value receiver (a box-compatible struct / enum).
             if let Some(call) =
@@ -285,6 +313,7 @@ pub(crate) fn method_call(
             {
                 return call;
             }
+
             // No class method resolved — fall back to a trait default body
             // grafted onto the class (the class omitted a defaulted method).
             // The grafted free function expects `[receiver, ...user args]`.
@@ -301,6 +330,7 @@ pub(crate) fn method_call(
             }
             let recv_ty = ctx.pretty_type(&recv_ty_for_err);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
+
             // `user_hir_args` was already converted and consumed by the
             // trait-default attempt; dropped, not re-converted (see the module
             // docs).

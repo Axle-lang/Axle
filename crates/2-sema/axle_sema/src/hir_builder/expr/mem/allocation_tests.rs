@@ -82,6 +82,110 @@ fn test_new_generic_unknown_type_emits_undefined_type() {
     );
 }
 
+fn boxed_class_count(source: &str) -> usize {
+    let (program, _errors) = crate::tests::analyze_code_recovering(source);
+    program
+        .types
+        .iter()
+        .filter(|(_, def)| {
+            matches!(def, axle_hir::HirTypeDef::Class { name, .. } if name.starts_with("Box"))
+        })
+        .count()
+}
+
+// A struct's layout is its instantiation, so a generic struct cannot be forwarded
+// the type parameters of another generic: the refusal is the proof the helper runs
+// the monomorphisation checks.
+#[test]
+fn test_generic_class_forwarding_its_params_into_a_struct_is_e0001() {
+    let (_program, errors) = crate::tests::analyze_code_recovering(
+        r#"struct Slot<A, B> { k : A; v : B; }
+           class Box<A, B> {
+               e : Slot<A, B>[];
+               constructor() { self.e = new Slot<A, B>[4]; }
+           }
+           fn main() : i32 { let b : Box<i64, f64> = new Box<i64, f64>(); return 0; }"#,
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0001),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_mutually_naming_generic_classes_are_refused_e0001() {
+    let (_program, errors) = crate::tests::analyze_code_recovering(
+        r#"class List<T> {
+               items : T[];
+               constructor(items : T[]) { self.items = items; }
+               pub fn iterator(self) : ListIterator<T> { return new ListIterator<T>(self); }
+           }
+           class ListIterator<T> {
+               list : List<T>;
+               constructor(list : List<T>) { self.list = list; }
+           }
+           fn main() : i32 { return 0; }"#,
+    );
+    assert!(
+        errors.iter().any(|e| e.code == ErrorCode::E0001),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn test_generic_free_function_whose_param_appears_in_no_argument_is_e0603() {
+    let (_program, errors) = crate::tests::analyze_code_recovering(
+        "fn ghost<T>(n : i32) : i32 { return n; } fn main() : i32 { return ghost(5); }",
+    );
+    assert_eq!(
+        errors.iter().filter(|e| e.code == ErrorCode::E0603).count(),
+        1,
+        "{errors:?}"
+    );
+}
+
+// Two `Box<i32>` uses are one instance: the second must reuse the first, so the
+// count of boxed classes equals the count for a single use.
+#[test]
+fn test_generic_class_instantiated_twice_with_one_argument_adds_no_instance() {
+    let once = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+                fn main() : void { let a : Box<i32> = new Box<i32>(1); }";
+    let twice = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+                 fn main() : void { let a : Box<i32> = new Box<i32>(1); \
+                 let b : Box<i32> = new Box<i32>(2); }";
+    assert!(boxed_class_count(once) >= 1);
+    assert_eq!(boxed_class_count(twice), boxed_class_count(once));
+}
+
+#[test]
+fn test_generic_class_instantiated_with_a_second_argument_adds_exactly_one_instance() {
+    let once = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+                fn main() : void { let a : Box<i32> = new Box<i32>(1); }";
+    let two_args = "class Box<T> { value : T; constructor(v : T) { self.value = v; } } \
+                    fn main() : void { let a : Box<i32> = new Box<i32>(1); \
+                    let b : Box<i64> = new Box<i64>(2); }";
+    assert_eq!(boxed_class_count(two_args), boxed_class_count(once) + 1);
+}
+
+// Two constructors accept an `i32` — one exactly, one by widening — so neither is
+// chosen, and the source never named the one that would run.
+#[test]
+fn test_constructor_overloads_both_accepting_an_argument_are_e0774() {
+    let (_program, errors) = crate::tests::analyze_code_recovering(
+        r#"class C {
+               pub v : i64;
+               constructor(a : i32) { self.v = a; }
+               constructor(a : i64) { self.v = a; }
+           }
+           fn main() : i32 { let n : i32 = 1; let c : C = new C(n); return c.v as i32; }"#,
+    );
+    assert_eq!(
+        errors.iter().filter(|e| e.code == ErrorCode::E0774).count(),
+        1,
+        "{errors:?}"
+    );
+}
+
 /// `new T[n]` is typed as the dynamic array it allocates, not as a
 /// pointer to one element: the buffer carries the `[capacity|length]` header
 /// a `T[]` reads, and the spelling is what lets it be indexed, measured,

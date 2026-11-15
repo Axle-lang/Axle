@@ -1,15 +1,14 @@
 //! Collection / compound literals and indexed access: `[a, b, c]`,
 //! `(a, b)`, `T[N](v)`, `a[i]`.
 //!
-//! `array_init` / `tuple_init` propagate their children's types:
-//! an `ArrayInit` takes its first element's type (or `Unit` if empty,
-//! a best-effort the join of all elements could sharpen), a
-//! `TupleInit` builds a `HirType::Tuple` from each child's type.
-//! `array_repeat` routes upstream between stack promotion (literal,
-//! small, side-effect-free fill → `ArrayInit`) and the heap fallback
-//! (`ArrayRepeat`). `index_access` resolves SIMD lane extraction,
-//! requires an integer index (shared with the write path), and stamps
-//! the `BoundsCheckPolicy` codegen reads.
+//! [`array_init`] / [`tuple_init`] propagate their children's types: an
+//! `ArrayInit` takes its first element's type (or `Unit` if empty, a
+//! best-effort the join of all elements could sharpen), a `TupleInit` builds a
+//! [`HirType::Tuple`] from each child's type. [`array_repeat`] routes upstream
+//! between stack promotion (literal, small, side-effect-free fill →
+//! `ArrayInit`) and the heap fallback (`ArrayRepeat`). [`index_access`]
+//! resolves SIMD lane extraction, requires an integer index (shared with the
+//! write path), and stamps the `BoundsCheckPolicy` codegen reads.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
@@ -20,7 +19,7 @@ use axle_hir::{
 use axle_hir_facts::cfg::unwind;
 
 pub(crate) use super::array_repeat::{array_repeat, array_repeat_with_target, ArrayRepeatSlot};
-use super::{array_buf_binding, array_concat, shared_array};
+use super::{array_buf_binding, array_concat, shared_array, value_gestures};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
@@ -118,6 +117,7 @@ pub(crate) fn array_init_with_target(
         .cloned()
         .or_else(|| hir_elems.first().map(|e| e.ty.clone()))
         .unwrap_or(HirType::Unit);
+
     // Array-literal element-type homogeneity: every element must share the
     // element type. Numeric widening is allowed, so int literals can sit
     // alongside typed int slots. A declared type answers for the first
@@ -213,9 +213,9 @@ pub(super) fn is_scalar_elem(elem: &HirType) -> bool {
     elem.is_value_primitive() || elem.is_future_handle()
 }
 
-/// `true` when `ty` is a trait reference — the element type of a
-/// `dyn Trait[]`, bare (`HirType::User` over a [`HirTypeDef::Trait`]) or applied
-/// (`HirType::TraitObject`). Every other shape (a class, a value type, a
+/// `true` when `ty` is a trait reference — the element type of a `dyn Trait[]`,
+/// bare ([`HirType::User`] over a [`HirTypeDef::Trait`]) or applied
+/// ([`HirType::TraitObject`]). Every other shape (a class, a value type, a
 /// primitive) resolves the array through the homogeneous path.
 pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
     match ty {
@@ -253,6 +253,11 @@ pub(crate) fn tuple_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
         .iter()
         .map(|e| convert_expression(ctx, e))
         .collect();
+    // A member is a second place for the value it reads, as a struct
+    // literal's field is.
+    for member in &hir_elems {
+        value_gestures::note_whole_read(ctx, member);
+    }
     // A tuple *literal* names nothing: `(a, b)` has positions, and the
     // labels a value may be read under come from the type it flows into.
     let ty = HirType::Tuple(TupleShape::unlabelled(
@@ -272,6 +277,7 @@ pub(crate) fn index_access(
     if !access::require_non_null_indexable(ctx, &receiver, span) {
         return ctx.make_error(span, HirType::Unit);
     }
+
     // Reading through a raw `ptr<T>` index is unchecked pointer arithmetic —
     // the same operation `index_access_lvalue` gates on the write side, legal
     // only inside `unsafe`. Both directions must gate: `unsafe` is erased
@@ -294,6 +300,7 @@ pub(crate) fn index_access(
     }
 
     let idx = convert_expression(ctx, index);
+
     // The index must be an integer — shared with the write path
     // (`arr[i] = …`) so both stamp the same invariant for codegen.
     access::require_integer_index(ctx, &idx, span);

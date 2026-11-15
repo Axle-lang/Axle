@@ -1,9 +1,10 @@
 //! Member access: `obj.field`, `obj?.field`.
 //!
-//! `FieldAccess` lowers to `HirExprKind::Field` when the field is
+//! `FieldAccess` lowers to [`HirExprKind::Field`] when the field is
 //! found in `ctx.naming.sigs.field_layouts`; unknown fields emit a
 //! diagnostic and return `HirExpr::Error` — no sentinel `TypeId(0)`
 //! that could silently reach codegen.
+//!
 //! `SafeFieldAccess` (the `?.` operator) reuses the same field
 //! lowering; the null guard is materialised by a later desugar
 //! pass rather than at this lowering site.
@@ -37,12 +38,14 @@ pub(crate) fn field_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+
     // A prior error already produced `HirType::Error` on the receiver —
     // stay quiet to avoid a second cascade diagnostic (the same
     // anti-cascade guard `tuple_access` carries). Return the error node.
     if matches!(receiver.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
+
     // Strict null discipline: a `Nullable<T>` receiver is dereferenced only
     // when sema has proven the binding non-null in the current narrowing frame
     // (`if (x != null) { x.field }`). Elsewhere, surface E0001 and steer the
@@ -57,6 +60,7 @@ pub(crate) fn field_access(
         ));
         return ctx.make_error(span, HirType::Unit);
     }
+
     // Built-in property (`arr.length`, `string.length`) — resolved from the
     // declarative `builtin_properties` table (the SSOT shared with LSP member
     // completion), never an inline field-name check. `None` falls through to
@@ -65,6 +69,7 @@ pub(crate) fn field_access(
     if let Some(lowering) = builtin_property(field, &receiver.ty) {
         return lower_builtin_property(ctx, receiver, lowering, span);
     }
+
     // `size.w` on a tuple whose type named that position. Resolved here rather
     // than in the class-field path because a tuple has no fields to look up:
     // the name becomes the index it stands for, built as the same `TupleAccess`
@@ -122,11 +127,12 @@ fn tuple_label_access(ctx: &mut LowerCtx, receiver: HirExpr, field: &str, span: 
 
 /// `tuple.N` — read the `index`-th element of a tuple value.
 ///
-/// Lowers to [`HirExprKind::TupleAccess`] with the element type
-/// pulled from the base's `HirType::Tuple`. The index is bounds-
-/// checked here so codegen can `extractvalue` unconditionally; a
-/// non-tuple receiver or an out-of-range index emits a diagnostic
-/// and returns `HirExpr::Error`.
+/// Lowers to [`HirExprKind::TupleAccess`] with the element type pulled from the
+/// base's [`HirType::Tuple`].
+///
+/// The index is bounds- checked here so codegen can `extractvalue`
+/// unconditionally; a non-tuple receiver or an out-of-range index emits a
+/// diagnostic and returns `HirExpr::Error`.
 pub(crate) fn tuple_access(
     ctx: &mut LowerCtx,
     object: &AstExpression,
@@ -158,11 +164,12 @@ pub(crate) fn tuple_access(
     )
 }
 
-/// `obj?.field` — null-guarded read. Shares the same field-lookup
-/// machinery as [`field_access`], but emits [`HirExprKind::SafeField`]
-/// so codegen can insert the explicit null guard (returning `null`
-/// when the receiver is `null` instead of dereferencing). The result
-/// type is wrapped in `Nullable<T>` so the caller can chain further
+/// `obj?.field` — null-guarded read. Shares the same field-lookup machinery as
+/// [`field_access`], but emits [`HirExprKind::SafeField`] so codegen can insert
+/// the explicit null guard (returning `null` when the receiver is `null`
+/// instead of dereferencing).
+///
+/// The result type is wrapped in `Nullable<T>` so the caller can chain further
 /// `?.` reads.
 pub(crate) fn safe_field_access(
     ctx: &mut LowerCtx,
@@ -171,11 +178,13 @@ pub(crate) fn safe_field_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+
     // A prior error already produced `HirType::Error` — stay quiet to avoid a
     // second cascade diagnostic (the `field_access` anti-cascade guard).
     if matches!(receiver.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
+
     // Built-in property under `?.` (`s?.length`) — null-guarded like
     // `?.method()`: `null` when the receiver is null, otherwise the property,
     // resolved against the *peeled* type since the guard's else-branch proves
@@ -201,6 +210,7 @@ pub(crate) fn safe_field_access(
     else {
         return ctx.make_error(span, HirType::Unit);
     };
+
     // `?.` returns `Nullable<T>` — the receiver may be null, in which
     // case the result is null; otherwise the field load runs normally.
     let ty = match base_ty {
@@ -217,7 +227,7 @@ pub(crate) fn safe_field_access(
 /// Shared lookup for `field_access` and `safe_field_access`:
 ///
 /// 1. Peel any pointer wrappers off the receiver to find the owning
-///    `TypeId` (returns `None` if the receiver isn't an object).
+///    [`TypeId`] (returns `None` if the receiver isn't an object).
 /// 2. Look the field name up in the owning type's layout.
 ///
 /// On failure, emits `field_not_found` (E0016) and returns `None`.
@@ -323,7 +333,9 @@ pub(in crate::hir_builder::expr) struct SelfFieldRef {
 
 /// If `ctx.fn_ctx.current_class` is set and the enclosing class declares a
 /// field named `name`, return everything a caller needs to build an
-/// implicit `self.field` access. Uses `ctx.fn_ctx.current_self_param` — set by
+/// implicit `self.field` access.
+///
+/// Uses `ctx.fn_ctx.current_self_param` — set by
 /// `function::convert_method` — so the `self` receiver is never hardcoded
 /// as `ParamId(0)`.
 pub(in crate::hir_builder::expr) fn self_field_ref(
@@ -347,8 +359,9 @@ pub(in crate::hir_builder::expr) fn self_field_ref(
 /// Emit `array_index_not_integer` (E0001) when `idx` is not an integer
 /// type. Shared by `expr::mem::collections::index_access` (rvalue reads)
 /// and `lvalue::index_access_lvalue` (writes) so both surfaces stamp the
-/// same "a GEP index is an integer" invariant codegen relies on. `Unit`
-/// / `Error` are post-error sentinels and skipped so the diagnostic
+/// same "a GEP index is an integer" invariant codegen relies on.
+///
+/// `Unit` / `Error` are post-error sentinels and skipped so the diagnostic
 /// isn't doubled on an already-failing sub-expression.
 pub(in crate::hir_builder::expr) fn require_integer_index(
     ctx: &mut LowerCtx,
@@ -366,10 +379,11 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
 }
 
 /// `true` when `receiver` may be indexed: it is not a nullable the current
-/// narrowing frame leaves unproven. A `T[] | null` read through `a[i]` would
-/// load through a null the type admits, so it is refused like a field access
-/// or a method call on the same receiver, and for the same reason — codegen
-/// emits no check of its own.
+/// narrowing frame leaves unproven.
+///
+/// A `T[] | null` read through `a[i]` would load through a null the type
+/// admits, so it is refused like a field access or a method call on the same
+/// receiver, and for the same reason — codegen emits no check of its own.
 pub(in crate::hir_builder::expr) fn require_non_null_indexable(
     ctx: &mut LowerCtx,
     receiver: &HirExpr,
@@ -507,5 +521,171 @@ mod tests {
         let e = tuple_access(&mut ctx, &not_a_tuple, 0, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1, "non-tuple receiver must be reported");
+    }
+}
+
+/// Source-level refusals and acceptances for field, nullable, property and
+/// tuple access. Each runs through the whole front end, so the visibility and
+/// null-narrowing decisions that the helpers in this file call are part of the
+/// answer.
+#[cfg(test)]
+mod source_access_tests {
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
+
+    /// `a` is readable from anywhere; `secret` is readable only inside `Wrap`.
+    /// The constructor writes both so neither is left unassigned.
+    const WRAP_CLASS: &str = r#"class Wrap { pub a : i32; secret : i32; constructor() { self.a = 1; self.secret = 2; } }"#;
+
+    /// `size` returns a labelled tuple, the shape the tuple-label cases read.
+    const LABELLED_SIZE: &str = "fn size() : (w: i32, h: i32) { return (1280, 720); }\n";
+
+    fn with_wrap(main_source: &str) -> String {
+        format!("{}{}", WRAP_CLASS, main_source)
+    }
+
+    fn assert_refused_with(source: &str, code: ErrorCode) {
+        let errs = analyze_code(source).expect_err("the fixture must be refused");
+        assert!(
+            errs.iter().any(|e| e.code == code),
+            "expected {code:?} among {errs:?}"
+        );
+    }
+
+    /// The refusal must carry `code` *and* a message containing `fragment`.
+    /// A code two different refusals share cannot tell them apart on its own.
+    fn assert_refused_with_message(source: &str, code: ErrorCode, fragment: &str) {
+        let errs = analyze_code(source).expect_err("the fixture must be refused");
+        assert!(
+            errs.iter()
+                .any(|e| e.code == code && e.message.contains(fragment)),
+            "expected {code:?} with a message containing {fragment:?}, got {errs:?}"
+        );
+    }
+
+    fn assert_accepted(source: &str) {
+        if let Err(errs) = analyze_code(source) {
+            panic!("the fixture must be accepted, got {errs:?}");
+        }
+    }
+
+    #[test]
+    fn test_field_read_on_unproven_nullable_receiver_is_refused() {
+        assert_refused_with(
+            &with_wrap("fn main() : i32 { let w : Wrap | null = null; return w.a; }"),
+            ErrorCode::E0001,
+        );
+    }
+
+    #[test]
+    fn test_field_read_under_null_narrowing_is_accepted() {
+        assert_accepted(&with_wrap(
+            "fn main() : i32 { let w : Wrap | null = new Wrap(); if (w != null) { return w.a; } return 0; }",
+        ));
+    }
+
+    #[test]
+    fn test_safe_field_result_assigned_to_non_nullable_is_refused() {
+        assert_refused_with(
+            &with_wrap(
+                "fn main() : i32 { let w : Wrap | null = null; let v : i32 = w?.a; return v; }",
+            ),
+            ErrorCode::E0001,
+        );
+    }
+
+    #[test]
+    fn test_safe_field_result_assigned_to_nullable_is_accepted() {
+        assert_accepted(&with_wrap(
+            "fn main() : i32 { let w : Wrap | null = null; let v : i32 | null = w?.a; return 0; }",
+        ));
+    }
+
+    #[test]
+    fn test_field_of_nullable_call_result_is_refused() {
+        assert_refused_with(
+            &with_wrap(
+                "fn find() : Wrap | null { return null; }\nfn main() : i32 { return find().a; }",
+            ),
+            ErrorCode::E0001,
+        );
+    }
+
+    #[test]
+    fn test_length_property_on_nullable_class_is_refused() {
+        assert_refused_with(
+            &with_wrap("fn main() : i32 { let w : Wrap | null = null; return w.length as i32; }"),
+            ErrorCode::E0001,
+        );
+    }
+
+    #[test]
+    fn test_field_read_on_scalar_is_refused_as_missing_field() {
+        assert_refused_with(
+            "fn main() : i32 { let n : i32 = 5; return n.a; }",
+            ErrorCode::E0016,
+        );
+    }
+
+    #[test]
+    fn test_length_property_on_scalar_is_refused() {
+        assert_refused_with(
+            "fn main() : i32 { let n : i32 = 5; return n.length as i32; }",
+            ErrorCode::E0016,
+        );
+    }
+
+    /// A two-element tuple has positions 0 and 1; position 2 is the first one past
+    /// the arity, the off-by-one an index guard most often gets wrong.
+    #[test]
+    fn test_tuple_index_equal_to_arity_is_refused() {
+        assert_refused_with(
+            "fn main() : i32 { let t : (i32, i32) = (1, 2); return t.2; }",
+            ErrorCode::E0016,
+        );
+    }
+
+    #[test]
+    fn test_tuple_index_on_class_instance_is_refused() {
+        assert_refused_with(
+            &with_wrap("fn main() : i32 { let w : Wrap = new Wrap(); return w.0; }"),
+            ErrorCode::E0001,
+        );
+    }
+
+    #[test]
+    fn test_tuple_label_differing_only_by_case_is_refused() {
+        let source = format!("{LABELLED_SIZE}fn main() : i32 {{ let s = size(); return s.W; }}");
+        assert_refused_with_message(&source, ErrorCode::E0016, "no element named `W`");
+    }
+
+    #[test]
+    fn test_tuple_name_on_unlabelled_tuple_is_refused() {
+        assert_refused_with_message(
+            "fn main() : i32 { let t : (i32, i32) = (1, 2); return t.w; }",
+            ErrorCode::E0016,
+            "were not named",
+        );
+    }
+
+    #[test]
+    fn test_tuple_declared_label_is_accepted() {
+        let source = format!("{LABELLED_SIZE}fn main() : i32 {{ let s = size(); return s.h; }}");
+        assert_accepted(&source);
+    }
+
+    #[test]
+    fn test_private_field_read_from_outside_its_class_is_refused() {
+        assert_refused_with(
+            &with_wrap("fn main() : i32 { let w : Wrap = new Wrap(); return w.secret; }"),
+            ErrorCode::E0004,
+        );
+    }
+
+    #[test]
+    fn test_public_field_read_from_outside_its_class_is_accepted() {
+        assert_accepted(&with_wrap(
+            "fn main() : i32 { let w : Wrap = new Wrap(); return w.a; }",
+        ));
     }
 }

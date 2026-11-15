@@ -8,9 +8,9 @@
 //! class. When the class declares none of its own, the nearest ancestor's set is
 //! resolved the same way (mirroring codegen's `invoke_ctor` base-chain walk).
 //!
-//! Exit invariant: the HIR args match the resolved ctor's LLVM signature, so the
-//! emitted call passes module verification, and the node carries the resolved
-//! `FunctionId`.
+//! Exit invariant: the HIR args match the resolved ctor's LLVM signature, so
+//! the emitted call passes module verification, and the node carries the
+//! resolved [`FunctionId`].
 
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
@@ -21,6 +21,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::leaves::literals;
+use crate::hir_builder::expr::mem::value_gestures;
 
 /// Which constructor a call resolves to.
 ///
@@ -64,6 +65,7 @@ pub(super) fn check_ctor_signature_on(
         if candidates.is_empty() {
             return None;
         }
+
         // A site one trailing `string` short — `Boom()` on an exception subclass
         // inheriting `Exception::__ctor(self, message)` — gets the class name.
         maybe_append_default_message(ctx, class_name, &candidates, args, span);
@@ -96,6 +98,7 @@ pub(super) fn check_ctor_signature_on(
             ctx.err(SemanticError::ambiguous_constructor(
                 class_name, &rendered, span,
             ));
+
             // No constructor is stamped: the program is rejected, and a site
             // with no answer must not silently run one of the candidates.
             None
@@ -258,6 +261,7 @@ fn validate_against(ctx: &mut LowerCtx, fid: FunctionId, args: &mut [HirExpr], s
         return;
     }
     check_arg_types(ctx, args, &params);
+    value_gestures::check_arguments(ctx, fid, args);
 }
 
 /// Whether every argument is assignable to the corresponding ctor parameter.
