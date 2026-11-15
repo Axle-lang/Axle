@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 42
+// A call through a trait-typed receiver coerces its arguments the way a call
+// to a resolved method does: a struct passed where the contract declares a
+// trait is boxed, so the implementer sees a value that dispatches.
+
+trait Show {
+    fn show(self) : i32;
+}
+
+trait Sink {
+    fn take(self, s : Show) : i32;
+}
+
+struct P : Show {
+    pub v : i32;
+
+    fn show(self) : i32 {
+        return self.v;
+    }
+}
+
+class Doubler : Sink {
+    fn take(self, s : Show) : i32 {
+        return s.show() * 2;
+    }
+}
+
+fn main() : i32 {
+    let sink : Sink = new Doubler();
+    let direct : Doubler = new Doubler();
+    return sink.take(P { v: 20 }) + direct.take(P { v: 1 });
+}

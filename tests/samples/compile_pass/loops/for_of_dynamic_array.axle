@@ -24,7 +24,7 @@ class Log {
     }
 }
 
-fn build(log : Shared<Log>) : i32[] {
+fn build(mut log : Shared<Log>) : i32[] {
     log.calls = log.calls + 1;
     return [5, 6, 7];
 }

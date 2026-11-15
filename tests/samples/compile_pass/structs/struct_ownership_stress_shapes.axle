@@ -117,10 +117,10 @@ fn main() : i32 {
     if (view.a[2] != 26) { return 8; }
     if (mine[0] != 24) { return 8; }
 
-    // Two names, one buffer.
+    // One buffer handed along three names: the last one releases it.
     let first : Buf = Buf { a: [27, 28], n: 29 };
-    let second : Buf = first;
-    let third : Buf = second;
+    let second : Buf = own first;
+    let third : Buf = own second;
     if (third.a[1] != 28) { return 9; }
 
     // The defaulted form must reach the same place as the written one.

@@ -36,7 +36,7 @@ class Trace {
     }
 }
 
-fn continue_edge(t : Trace) : void {
+fn continue_edge(mut t : Trace) : void {
     for (i of 0..2) {
         synchronized (t) {
             defer {
@@ -54,7 +54,7 @@ fn continue_edge(t : Trace) : void {
     }
 }
 
-fn break_edge(t : Trace) : void {
+fn break_edge(mut t : Trace) : void {
     for (i of 0..8) {
         synchronized (t) {
             defer {

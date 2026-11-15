@@ -32,7 +32,7 @@ struct Material {
     shine : f64;
 }
 
-fn made(log : Shared<Log>) : Material {
+fn made(mut log : Shared<Log>) : Material {
     log.calls = log.calls + 1;
     return Material { r: 100.0, g: 200.0, b: 400.0, shine: 800.0 };
 }

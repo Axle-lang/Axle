@@ -4,7 +4,7 @@
 // plus a scalar tail, writes every element exactly as the scalar loop would.
 // `n = 37` is not a multiple of any lane count, so both halves run, and the
 // bound is a parameter, so the vector loop carries its bounds precheck.
-fn shift(dst : i32[], src : i32[], n : i32) : i32 {
+fn shift(mut dst : i32[], src : i32[], n : i32) : i32 {
     for (i of 0..n) {
         dst[i] = src[i] + 7;
     }

@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// An array literal of structs is laid out in the frame, so there is no buffer
+// to free — but each element holds one, and each is released where the array
+// goes out of scope.
+//
+// exit codes:
+//   1 — an element lost the value its literal wrote
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn main() : i32 {
+    let xs = [Buf { buf: [1], n: 1 }, Buf { buf: [2, 3], n: 2 }];
+    if (xs[0].n + xs[1].n != 3) { return 1; }
+    return 0;
+}

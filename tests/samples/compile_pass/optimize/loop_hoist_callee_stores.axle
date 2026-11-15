@@ -28,7 +28,7 @@ class Tally {
     }
 }
 
-fn noteAll(d : i32[], s : i32[], t : Tally, n : i32) : i32 {
+fn noteAll(mut d : i32[], s : i32[], mut t : Tally, n : i32) : i32 {
     for (i of 0..n) {
         d[i] = t.note(s[i]);
     }

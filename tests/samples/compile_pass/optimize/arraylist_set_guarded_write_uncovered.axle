@@ -7,7 +7,7 @@
 // end of the buffer.
 use std::collections::ArrayList;
 
-fn fill(h : ArrayList<i64>, n : i32) : void {
+fn fill(mut h : ArrayList<i64>, n : i32) : void {
     let mut i : i32 = 0;
     while (i < n) {
         h.set(i, 10 + (i as i64));

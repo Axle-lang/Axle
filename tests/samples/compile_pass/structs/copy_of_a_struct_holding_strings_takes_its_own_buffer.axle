@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// An array of strings names its strings without owning them, and so does its
+// copy: the copy gets a buffer of its own, so a slot written through one struct
+// leaves the other as it was.
+//
+// exit codes:
+//   1 — the copy lost a name
+//   2 — the two structs share one buffer
+
+struct Names {
+    pub names : string[];
+    pub n     : i32;
+}
+
+fn main() : i32 {
+    let a = Names { names: ["ada", "bob"], n: 2 };
+    let mut b = copy a;
+    if (b.names[1] != "bob") { return 1; }
+    b.names[0] = "cy";
+    if (a.names[0] != "ada") { return 2; }
+    return 0;
+}

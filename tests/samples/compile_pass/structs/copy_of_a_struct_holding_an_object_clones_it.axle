@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A class says how its objects are duplicated by declaring `clone()`. A struct
+// holding one is then copied through it: the copy has an object of its own, and
+// each struct releases the one it holds.
+//
+// exit codes:
+//   1 — the copy did not carry the source's value
+//   2 — the two structs name one object
+
+class Cell {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    pub fn clone(self) : Cell { return new Cell(self.v); }
+}
+
+struct Holder {
+    pub cell : Cell;
+    pub buf  : i32[];
+}
+
+fn main() : i32 {
+    let h = Holder { cell: new Cell(11), buf: [1, 2] };
+    let mut g = copy h;
+    if (g.cell.v != 11) { return 1; }
+    g.cell.v = 12;
+    if (h.cell.v != 11) { return 2; }
+    return 0;
+}

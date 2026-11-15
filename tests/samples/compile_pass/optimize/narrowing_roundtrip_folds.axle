@@ -13,7 +13,7 @@
 // truncation — a fit nothing proved must not be claimed.
 use std::collections::ArrayList;
 
-fn heap_push(h : ArrayList<i64>, size : i64, value : i64) : void ! IndexOutOfBoundsException {
+fn heap_push(mut h : ArrayList<i64>, size : i64, value : i64) : void ! IndexOutOfBoundsException {
     if (size < (h.size() as i64)) {
         h.set(size as i32, value);
     } else {
@@ -33,7 +33,7 @@ fn heap_push(h : ArrayList<i64>, size : i64, value : i64) : void ! IndexOutOfBou
     }
 }
 
-fn heap_pop(h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
+fn heap_pop(mut h : ArrayList<i64>, size : i64) : i64 ! IndexOutOfBoundsException {
     let top : i64 = h.get(0) ?? 0;
     let n : i64 = size - 1;
     let last : i64 = h.get(n as i32) ?? 0;

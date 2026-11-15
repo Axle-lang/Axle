@@ -53,7 +53,7 @@ class Guarded {
     }
 
     /** Mutates through a parameter — a static owns no receiver to mutate. */
-    pub static fn bumpTwice(c : Counter) : void {
+    pub static fn bumpTwice(mut c : Counter) : void {
         c.bump();
         c.bump();
     }

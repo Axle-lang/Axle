@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 42
+// A plain assignment into an already-declared trait-typed local meets the slot
+// the way its initialiser did: the struct is boxed so it carries the
+// `__type_id` header dispatch reads, and the call then runs the body of the
+// value stored last.
+
+trait Show {
+    fn show(self) : i32;
+}
+
+struct P : Show {
+    pub v : i32;
+
+    fn show(self) : i32 {
+        return self.v;
+    }
+}
+
+fn main() : i32 {
+    let mut a : Show = P { v: 7 };
+    a = P { v: 42 };
+    return a.show();
+}

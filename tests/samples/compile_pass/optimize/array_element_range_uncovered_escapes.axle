@@ -13,7 +13,7 @@ fn lcg(state : i32) : i32 {
     return state * 1664525 + 1013904223;
 }
 
-fn poke(t : i32[], at : i32, v : i32) : void {
+fn poke(mut t : i32[], at : i32, v : i32) : void {
     t[at] = v;
 }
 

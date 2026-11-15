@@ -15,7 +15,7 @@ class Box {
     }
 }
 
-fn step(b : Box, doThrow : bool) : i32 ! Boom {
+fn step(mut b : Box, doThrow : bool) : i32 ! Boom {
     try {
         if (doThrow) { throw Boom("boom"); }
         return 1;

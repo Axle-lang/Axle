@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// A file read and written by position, under a name that is not ASCII, is the
+// file `Path` names. `OPEN_RECREATE` creates it, `OPEN_UPDATE` reopens it with
+// its bytes kept and rewrites one in place, and `Path` finds and removes it.
+//
+// libc's narrow `fopen` reads its argument through the process ANSI code page
+// on Windows: `fopen("rf_§_é.bin", "w+b")` created `rf_Â§_Ã©.bin`, which
+// `Path::isFile` could not see and `Path::delete` could not remove.
+//
+// exit codes: 1 OPEN_UPDATE opened a missing file · 2 OPEN_RECREATE refused
+// 3 Path does not see the file · 4 OPEN_UPDATE refused the file
+// 5 the byte rewritten in place · 6 the byte after it was truncated
+// 7 a leftover file · 8 an IOException escaped
+use std::ffi::libc::fs;
+use std::ffi::runtime::{fileOpen, OPEN_RECREATE, OPEN_UPDATE};
+use std::io::path::Path;
+
+const NAME : string = "axle_sample_rf_§_é.bin";
+
+/// The seek origin `fseek` counts from the start of the file with.
+const SEEK_SET : i32 = 0;
+
+fn opened(stream : ptr) : bool {
+    unsafe {
+        return (stream as i64) != 0;
+    }
+}
+
+fn check() : i32 ! IOException {
+    if (opened(fileOpen(NAME, OPEN_UPDATE))) { return 1; }
+
+    let created : ptr = fileOpen(NAME, OPEN_RECREATE);
+    if (!opened(created)) { return 2; }
+    fs::fputc(97, created);
+    fs::fputc(120, created);
+    fs::fclose(created);
+    if (!Path::from(NAME).isFile()) { return 3; }
+
+    let updated : ptr = fileOpen(NAME, OPEN_UPDATE);
+    if (!opened(updated)) { return 4; }
+    fs::fputc(65, updated);
+    fs::fseek(updated, 0, SEEK_SET);
+    let first : i32 = fs::fgetc(updated);
+    let second : i32 = fs::fgetc(updated);
+    fs::fclose(updated);
+    if (first != 65) { return 5; }
+    if (second != 120) { return 6; }
+
+    Path::from(NAME).delete();
+    if (Path::from(NAME).exists()) { return 7; }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut code : i32 = 8;
+    try {
+        code = check();
+    } catch e : IOException {
+        code = 8;
+    }
+    return code;
+}

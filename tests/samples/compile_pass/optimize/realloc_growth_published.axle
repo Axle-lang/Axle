@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 42
 // The other way to write a grow: allocate the bigger buffer into a temp,
 // carry the live prefix into it, then publish it into the field. The old
-// buffer is released by the reclaim the compiler splices in ahead of that
-// store — no binding of the old buffer exists, so nothing in the source
-// names it.
+// buffer is released by the reclaim the compiler splices in around that
+// store — a snapshot of the field before it, the release after it — so no
+// binding of the old buffer exists in the source.
 //
 // Those statements are one `realloc` exactly as the bind-the-old spelling
 // is (`realloc_growth.axle`), and `hir_passes::idioms::realloc_idiom` folds them

@@ -29,23 +29,23 @@ class Trace {
     }
 }
 
-fn markDefer(t : Shared<Trace>) : void {
+fn markDefer(mut t : Shared<Trace>) : void {
     t.step = t.step + 1;
     t.deferAt = t.step;
 }
 
-fn markFinally(t : Shared<Trace>) : void {
+fn markFinally(mut t : Shared<Trace>) : void {
     t.step = t.step + 1;
     t.finallyAt = t.step;
 }
 
-fn countIter(t : Shared<Trace>) : void {
+fn countIter(mut t : Shared<Trace>) : void {
     t.perIter = t.perIter + 1;
 }
 
 /// A `defer` in the body's own block, and a `return` inside a nested
 /// `try`/`finally`: the return leaves both blocks at once.
-fn leavesBoth(t : Shared<Trace>) : i32 {
+fn leavesBoth(mut t : Shared<Trace>) : i32 {
     defer markDefer(t);
     try {
         return 1;
@@ -55,7 +55,7 @@ fn leavesBoth(t : Shared<Trace>) : i32 {
 }
 
 /// A `defer` inside a loop body registers per iteration.
-fn perIteration(t : Shared<Trace>) : i32 {
+fn perIteration(mut t : Shared<Trace>) : i32 {
     let mut i : i32 = 0;
     while (i < 3) {
         defer countIter(t);

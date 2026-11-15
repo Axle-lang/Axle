@@ -9,7 +9,7 @@
 // The exact exit code is the tripwire: 42 leaves the check, 5 leaks the guard.
 use std::collections::ArrayList;
 
-fn shrink(list : ArrayList<i64>) : bool {
+fn shrink(mut list : ArrayList<i64>) : bool {
     list.clear();
     return true;
 }

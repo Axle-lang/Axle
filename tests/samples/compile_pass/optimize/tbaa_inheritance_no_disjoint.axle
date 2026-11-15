@@ -20,10 +20,10 @@ class Derived : Base {
         self.y = y;
     }
 }
-fn touch(b : Base) : void {
+fn touch(mut b : Base) : void {
     b.x = 99;
 }
-fn run(d : Derived) : i32 {
+fn run(mut d : Derived) : i32 {
     d.x = 5;
     touch(d);
     return d.x;

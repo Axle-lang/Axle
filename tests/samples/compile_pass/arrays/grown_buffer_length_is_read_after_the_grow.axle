@@ -9,13 +9,10 @@
 // they are the arithmetic below. Checked at every optimisation level, since
 // the grow and the reads are only folded together from `-O1` on.
 //
-// **What this does not guard.** Whether the compiler may tell LLVM that header
-// word never changes (`!invariant.load`) is decided in sema, and a wrong claim
-// does not reliably surface here — LLVM acting on it depends on its own pass
-// pipeline, so this program stays green under one. That claim's guard is
-// `array_length_invariance_ir.rs`, which reads the metadata directly and goes
-// red in either wrong direction. This sample is the behavioural floor beneath
-// it: the grown buffer answers for its own length, whatever the level.
+// The length load carries no `!invariant.load`, a property
+// `array_header_invariance_ir.rs` reads from the IR directly; this program is
+// the behavioural floor beneath it: the grown buffer answers for its own
+// length, whatever the level.
 
 class Buffer {
     data : i64[];

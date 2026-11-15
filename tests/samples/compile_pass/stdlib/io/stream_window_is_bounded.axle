@@ -29,7 +29,7 @@ use std::io::{FileInputStream, FileOutputStream, FileOpenMode};
 const SCRATCH : string = "axle_sample_stream_window.bin";
 
 /** Did the stream refuse this window? */
-fn refused(stream : FileInputStream, buf : i8[], offset : i64, len : i64) : bool {
+fn refused(stream : FileInputStream, mut buf : i8[], offset : i64, len : i64) : bool {
     try {
         stream.readBytes(buf, offset, len);
         return false;

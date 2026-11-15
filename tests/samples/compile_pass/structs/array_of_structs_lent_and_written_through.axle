@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// An array of structs stays the only owner of what its elements hold when it
+// is lent to a function that keeps nothing, when a field is written through
+// one of its slots, and when a slot is overwritten at a computed position.
+// Each of those releases what it displaces, and the array releases the rest.
+//
+// exit codes:
+//   1 — the function that was lent the array read it wrong
+//   2 — a write through a slot or a computed store was lost
+
+struct Buf {
+    pub data : i32[];
+    pub len  : i32;
+}
+
+fn make(n : i32) : Buf {
+    return Buf { data: [n, n], len: 2 };
+}
+
+fn total(xs : Buf[]) : i32 {
+    let mut t = 0;
+    let mut i = 0;
+    while (i < xs.length) {
+        t = t + xs[i].len;
+        i = i + 1;
+    }
+    return t;
+}
+
+fn main() : i32 {
+    let mut xs = new Buf[3];
+    xs[0] = make(1);
+    xs[1] = make(2);
+    if (total(xs) != 4) { return 1; }
+
+    xs[0].data = [9, 9, 9];
+    let mut i = 0;
+    while (i < 4) {
+        xs[i % 2] = make(i);
+        i = i + 1;
+    }
+    if (xs[0].data[0] + xs[1].data[0] != 5) { return 2; }
+    return 0;
+}

@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// A struct holding an array of structs is copied element by element: the copy
+// has an array of its own, and each element in it has buffers of its own.
+//
+// exit codes:
+//   1 — a write through the copy showed through the source
+//   2 — the copy lost an element's contents
+
+struct Buf {
+    pub data : i32[];
+    pub len  : i32;
+}
+
+struct Pool {
+    pub bufs : Buf[];
+    pub n    : i32;
+}
+
+fn make(n : i32) : Buf {
+    return Buf { data: [n, n], len: 2 };
+}
+
+fn main() : i32 {
+    let p = Pool { bufs: [make(1), make(2)], n: 2 };
+    let mut q = copy p;
+    q.bufs[0].data[0] = 99;
+    if (p.bufs[0].data[0] != 1) { return 1; }
+    if (q.bufs[1].data[1] != 2) { return 2; }
+    return q.bufs.length - 2;
+}

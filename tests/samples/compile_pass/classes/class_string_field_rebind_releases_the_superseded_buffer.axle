@@ -64,13 +64,15 @@ class Mixed {
 class SelfRead {
     pub t : string;
 
-    constructor() {
-        self.t = "base" + "-0";
+    // Built from a parameter: a concatenation of two literals folds to one,
+    // and a field holding a literal is borrowed, so it would never be released.
+    constructor(seed : i32) {
+        self.t = "base-" + seed.toString();
     }
 
-    // The new value reads the old one. The buffer being freed is the one this
-    // concatenation is still reading, so the reclaim must decline rather than
-    // reorder.
+    // The new value reads the old one. The release frees a snapshot taken
+    // before the store and runs after it, so the concatenation has finished
+    // reading the buffer by the time it is freed.
     pub fn grow(mut self) : void {
         self.t = self.t + "+";
     }
@@ -98,7 +100,7 @@ fn main() : i32 {
     if (m.t.length != 15) { return 3; }
 
     // A value built out of the value it replaces.
-    let g : SelfRead = new SelfRead();
+    let g : SelfRead = new SelfRead(0);
     let mut k : i32 = 0;
     while (k < 50) {
         g.grow();

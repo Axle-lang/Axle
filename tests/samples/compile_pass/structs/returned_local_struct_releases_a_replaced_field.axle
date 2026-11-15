@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A struct built in a local and returned is moved out with the frame: the
+// local is not a second name for it. The caller's value is therefore the only
+// one that holds its array, and replacing the field releases the array it
+// displaces.
+//
+// exit codes:
+//   1 — the value did not arrive whole
+//   2 — the replaced field did not take its new array
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn make(first : i32) : Buf {
+    let b = Buf { buf: [first, first + 1], n: 2 };
+    return b;
+}
+
+fn main() : i32 {
+    let mut a = make(11);
+    if (a.buf[1] != 12) { return 1; }
+    a.buf = [8, 9];
+    if (a.buf[0] != 8) { return 2; }
+    return 0;
+}

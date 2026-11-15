@@ -7,7 +7,7 @@
 // a desugar that re-evaluated would call `bump` twice and the counter
 // would disagree.
 
-fn divmod(a : i32, b : i32, calls : i32[]) : (i32, i32) {
+fn divmod(a : i32, b : i32, mut calls : i32[]) : (i32, i32) {
     calls[0] = calls[0] + 1;
     return (a / b, a % b);
 }

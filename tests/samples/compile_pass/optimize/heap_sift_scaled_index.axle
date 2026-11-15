@@ -14,7 +14,7 @@ use std::collections::ArrayList;
 // The scale is the literal `2`, so the child index is an affine scaling of the
 // counter and the difference domain can bound it. `heap_sift_runtime_scale.axle`
 // is the same program with a runtime multiplier, which it cannot.
-fn sift_down(h : ArrayList<i64>, size : i64, from : i64) : void ! IndexOutOfBoundsException {
+fn sift_down(mut h : ArrayList<i64>, size : i64, from : i64) : void ! IndexOutOfBoundsException {
     let mut i : i64 = from;
     while (true) {
         let l : i64 = 2 * i + 1;
