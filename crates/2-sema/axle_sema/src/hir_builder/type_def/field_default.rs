@@ -1,8 +1,10 @@
 //! A struct field's `= <expr>` — and the one property it must have.
 //!
 //! Pipeline role: called by the struct lowerer at the point the declaration is
-//! read, before the layout entry is recorded. Entry: the field's declared default,
-//! as source. Exit: either nothing, or **E0760** naming the field.
+//! read, before the layout entry is recorded.
+//!
+//! Entry: the field's declared default, as source. Exit: either nothing, or
+//! **E0760** naming the field.
 //!
 //! # Why a default has to be constant
 //!
@@ -23,6 +25,7 @@
 //! the declaring scope resolved, and [`declaring_scope_of`] carries that reading to
 //! the site, where a crate that never imported the type — or declares another under
 //! the same name — would otherwise misread it.
+//!
 //! The same holds for a call: `= mk()` runs once per construction, in the caller's
 //! scope, and resolves to whichever `mk` that scope can see.
 //!
@@ -108,10 +111,10 @@ fn is_constant(expr: &Expression) -> bool {
 /// [`is_constant`], with the type names the expression spells appended to
 /// `spelled` on the way.
 ///
-/// Exhaustive by construction: a new `ExpressionKind` breaks this match rather
-/// than joining the permissive side of it. The direction matters — a shape
-/// wrongly refused is a message the author reads, and a shape wrongly admitted
-/// is a default that means something different at each site.
+/// Exhaustive by construction: a new [`ExpressionKind`] breaks this match
+/// rather than joining the permissive side of it. The direction matters — a
+/// shape wrongly refused is a message the author reads, and a shape wrongly
+/// admitted is a default that means something different at each site.
 fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
     match &expr.kind {
         // Values that are what they are written as.
@@ -199,6 +202,8 @@ fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
         | ExpressionKind::Unshare(_)
         | ExpressionKind::Downgrade(_)
         | ExpressionKind::Upgrade(_)
+        | ExpressionKind::Copy(_)
+        | ExpressionKind::Own(_)
         | ExpressionKind::TypeCheck { .. }
         | ExpressionKind::CatchExpr { .. }
         | ExpressionKind::Lambda { .. }

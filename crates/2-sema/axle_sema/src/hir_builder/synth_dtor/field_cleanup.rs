@@ -1,10 +1,11 @@
 //! Per-field cleanup classification and statement synthesis for the
 //! destructor synthesiser: maps an owned field type to its release
 //! shape (`FreeArray` / `RefcountDec` / `DropObject` / `WeakDec`) and
-//! builds the matching `self.field` cleanup statement. Entry
-//! invariant: the field index is the flattened layout index; exit
+//! builds the matching `self.field` cleanup statement.
+//!
+//! Entry invariant: the field index is the flattened layout index; exit
 //! invariant: the emitted statement releases exactly that field, and
-//! `is_owned_heap_field` stays in lockstep with `owned_field_cleanup`.
+//! [`is_owned_heap_field`] stays in lockstep with [`owned_field_cleanup`].
 
 use std::collections::HashSet;
 
@@ -14,8 +15,10 @@ use axle_hir::{
     HirStmtKind, HirType, HirTypeDef, NodeIdAllocator, ParamId, PointerNullability, TypeId,
 };
 
-/// `true` for a field whose value owns a heap allocation this pass
-/// knows how to release. The element cleanup of an owned `T[]` reuses
+/// The release owed by a field whose value owns a heap allocation this pass
+/// knows how to perform, `None` for a field that owns nothing.
+///
+/// The element cleanup of an owned `T[]` reuses
 /// the shared [`ArrayElementCleanup::classify_with`] so a synthesised dtor
 /// and a local's scope-exit cleanup release the same element shape — including
 /// a `dyn Trait[]` field, whose slots are released by the trait's tag dispatch.
@@ -50,17 +53,24 @@ pub(crate) fn owned_field_cleanup(
                     has_dtor: |c| has_dtor.contains(&c),
                     is_trait: |id| trait_ids.contains(&id),
                     is_heap_class: |id| axle_hir::ty::is_heap_class(types, handle_classes, id),
+                    is_struct_value: |id| axle_hir::ty::is_struct_value(types, id),
                 },
                 elements,
             ),
         )),
-        // `T | null` over an owned buffer or object owns what `T` owns while it
-        // is not null; every release below skips a null, so an emptied field
-        // costs the teardown nothing.
+
+        // `T | null` over an owned buffer, an object or a handle owns what `T`
+        // owns while it is not null; every release below skips a null (the
+        // strong decrement is `MaybeNull`, the weak one returns on null), so an
+        // emptied field costs the teardown nothing. Left out, a nullable handle
+        // was never released: a parent's `child : Shared<Child> | null` kept the
+        // child alive past the parent.
         HirType::Nullable(inner)
             if matches!(
                 inner.as_ref(),
                 HirType::HeapOwned(_)
+                    | HirType::HeapShared(_)
+                    | HirType::HeapWeak(_)
                     | HirType::Array {
                         size: ArraySize::Dynamic,
                         ..
@@ -78,11 +88,13 @@ pub(crate) fn owned_field_cleanup(
             )
         }
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
+
         // A single-object `HeapOwned<T>` field owns one allocation (filled only
         // by `own`/`new`): released at the parent's destruction, the class dtor
         // first. The payload is the pointee's class, `None` only when it is not
         // a class — never "no destructor", which the member registry answers.
         HirType::HeapOwned(inner) => Some(FieldCleanup::DropObject(inner.peel_class_id())),
+
         // A `Weak<T>` field releases one weak reference at the parent's
         // destruction (`axle_weak_decrement`) — NOT a strong dec. Without
         // it the weak slot never reaches zero and the refcount block leaks,
@@ -203,6 +215,7 @@ pub(crate) struct OwnedField {
 
 /// The cleanup statement for one owned field: `FreeArray { self.field }`
 /// for a dynamic array, `RefcountDec(self.field)` for a `Shared<U>`.
+///
 /// The `self.field` receiver is the `self` parameter — the same shape
 /// `access::self_field_ref` builds for implicit field access, so
 /// codegen resolves the field GEP from the layout index.
@@ -223,9 +236,11 @@ pub(crate) fn field_cleanup_stmt(
 
 /// Like [`field_cleanup_stmt`] but for an arbitrary receiver expression
 /// (already node-id-refreshed by the caller) instead of the implicit
-/// `self` parameter. Used by the reassignment-reclaim pass to release the
-/// *old* value of `receiver.field` at a `receiver.field = …` store, where
-/// the receiver is the store's own receiver, not `Param(0)`.
+/// `self` parameter.
+///
+/// Used by the reassignment-reclaim pass to release the *old* value of
+/// `receiver.field` at a `receiver.field = …` store, where the receiver is the
+/// store's own receiver, not `Param(0)`.
 pub(crate) fn field_cleanup_stmt_with_receiver(
     ids: &mut NodeIdAllocator,
     receiver: HirExpr,
@@ -239,6 +254,21 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
         field.ty.clone(),
         HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), field.index, class_id)),
     );
+    field_cleanup_stmt_over(ids, field_expr, span, field)
+}
+
+/// The cleanup statement for one owned field's value, read through `field_expr`: the
+/// field place itself, or a snapshot of what it held.
+///
+/// A snapshot lets the release run after the store that displaced the value,
+/// so the value being stored is computed, and the field rebound, while the old
+/// one is still alive and no longer the field's.
+pub(crate) fn field_cleanup_stmt_over(
+    ids: &mut NodeIdAllocator,
+    field_expr: HirExpr,
+    span: axle_diagnostics::Span,
+    field: &OwnedField,
+) -> HirStmt {
     match &field.cleanup {
         // The nested value's own teardown, over the field's address. A
         // destructor's `self` always crosses as a pointer, and this field is
@@ -285,9 +315,11 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
+
         // POD element → `Free`; element-with-dtor → `DropOwnedObject` (calls `<class>::__dtor`
-        // then frees). `nullable: true` guards the dtor+free, matching the null-safe `Free`
-        // path: an unset `HeapOwned<T>` field is zeroed by `zero_init`, so an unguarded dtor would deref null.
+        // then frees). `nullable: true` guards the dtor+free, matching the null-safe
+        // `Free` path: an unset `HeapOwned<T>` field is zeroed by `zero_init`, so an
+        // unguarded dtor would deref null.
         FieldCleanup::DropObject(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
         FieldCleanup::DropObject(Some(class)) => HirStmt::new(
             HirStmtKind::DropOwnedObject {
@@ -476,6 +508,22 @@ mod tests {
         // skips a null, so the teardown is the buffer's own.
         let ty = HirType::Nullable(Box::new(dyn_array(HirType::I32)));
         assert!(matches!(cleanup(&ty), Some(FieldCleanup::FreeArray(_))));
+    }
+
+    /// A nullable handle is released like the handle: a `Shared<Child> | null`
+    /// left out kept the child alive past every parent.
+    #[test]
+    fn test_a_nullable_shared_field_is_released_like_the_handle() {
+        let shared = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
+        let ty = HirType::Nullable(Box::new(shared));
+        assert!(matches!(cleanup(&ty), Some(FieldCleanup::RefcountDec)));
+    }
+
+    #[test]
+    fn test_a_nullable_weak_field_is_released_like_the_weak_handle() {
+        let weak = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(1))));
+        let ty = HirType::Nullable(Box::new(weak));
+        assert!(matches!(cleanup(&ty), Some(FieldCleanup::WeakDec)));
     }
 
     #[test]

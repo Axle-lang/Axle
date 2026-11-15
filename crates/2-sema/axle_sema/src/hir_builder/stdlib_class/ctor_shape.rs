@@ -25,12 +25,13 @@ use crate::hir_builder::ctx::LowerCtx;
 /// (`i64`-backed, registered in `stdlib_handle_classes`) takes a
 /// by-value `User(class)` self — the native `_new(args) -> i64` shim
 /// receives no receiver, and `read::function::abi_params` strips this
-/// exact `User(class)` slot before emitting the LLVM signature. Every
-/// other class (exception roots, body-bearing regular heap classes)
-/// crosses the receiver as a `HeapOwned<User(class)>` struct pointer —
-/// the shape `invoke_ctor` prepends and the compiled `__ctor` body
-/// expects. A by-value self on a non-handle class would make codegen
-/// decode the passed struct pointer as an inline value and corrupt it.
+/// exact `User(class)` slot before emitting the LLVM signature.
+///
+/// Every other class (exception roots, body-bearing regular heap classes)
+/// crosses the receiver as a `HeapOwned<User(class)>` struct pointer — the
+/// shape `invoke_ctor` prepends and the compiled `__ctor` body expects. A
+/// by-value self on a non-handle class would make codegen decode the passed
+/// struct pointer as an inline value and corrupt it.
 pub(super) fn ctor_self_param(
     ctx: &LowerCtx,
     class_id: TypeId,
@@ -57,6 +58,7 @@ pub(super) fn ctor_self_param(
 /// not take: the native `_new(args) -> i64` shim allocates the handle and
 /// returns it, so sema holds the slot only for the arity rule and codegen
 /// strips it. Every other class passes the receiver as a struct pointer.
+///
 /// Kept beside [`ctor_self_param`] because the two must answer for the same
 /// class alike — a stripped real receiver leaves the callee reading its first
 /// argument as `self`, and an unstripped synthetic one makes the declaration
@@ -76,13 +78,15 @@ pub(super) fn ctor_self_abi(ctx: &LowerCtx, class_id: TypeId) -> SelfAbiKind {
 /// **handle class** (`i64`-backed) has no mangled `__ctor` — only a
 /// native `_new` symbol — so its ctor is keyed under
 /// `stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the second key `ctor_check`
-/// probes when a class's own is absent. Every
-/// other class (exception roots, body-bearing regular heap classes,
+/// probes when a class's own is absent.
+///
+/// Every other class (exception roots, body-bearing regular heap classes,
 /// generic reconstructions) keys under `naming::CTOR_NAME` (`"__ctor"`),
-/// the slot `invoke_ctor` / `check_ctor_signature` consult. Deciding by
-/// handle-class-ness here mirrors [`ctor_self_param`]: a heap ctor
-/// mistakenly keyed under `"new"` (or vice versa) would make
-/// `new Class(args)` unresolvable.
+/// the slot `invoke_ctor` / `check_ctor_signature` consult.
+///
+/// Deciding by handle-class-ness here mirrors [`ctor_self_param`]: a heap ctor
+/// mistakenly keyed under `"new"` (or vice versa) would make `new Class(args)`
+/// unresolvable.
 pub(super) fn ctor_table_key(ctx: &LowerCtx, class_id: TypeId) -> &'static str {
     if ctx.program.stdlib_handle_classes.contains(&class_id) {
         CTOR_METHOD_KEY
@@ -109,12 +113,22 @@ pub(super) fn stamp_ctor_body_keeps(params: &mut [HirParameter], kept: &[BodyKee
     }
 }
 
+/// Restate on a constructor's value parameters the convention each was
+/// declared with, where the export carries one. A parameter the row does not
+/// reach stays borrowed.
+pub(super) fn restate_ctor_conventions(params: &mut [HirParameter], declared: &[OwnershipKind]) {
+    let value_params = params.iter_mut().skip(CTOR_RECEIVER_SLOTS);
+    for (param, ownership) in value_params.zip(declared) {
+        param.ownership = *ownership;
+    }
+}
+
 /// Append one HIR parameter per metadata type to `params`, after the
 /// implicit `self` slot the caller has already pushed.
 ///
 /// One decision point for the user-argument shape shared by every ctor
 /// synthesiser (native `_new` stub, external `__ctor`, defined empty
-/// ctor): each argument fresh-allocates its `ParamId`, takes the
+/// ctor): each argument fresh-allocates its [`ParamId`], takes the
 /// positional `synthetic_arg_name(i)`, resolves its type through
 /// [`lower_type_ref`], and defaults its ownership. Factored so the three
 /// forms cannot drift on arg naming / id allocation / ownership.

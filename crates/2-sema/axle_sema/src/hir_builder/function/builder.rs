@@ -268,7 +268,14 @@ impl<'a> HirFunctionBuilder<'a> {
         // reader — `promote_array_size` — decides a local's slot shape at its
         // declaration, and a slot is emitted, not revisable.
         let prev_rebound = mem::replace(&mut ctx.fn_ctx.rebound_names, rebound_names(body));
-        let hir_body = block::convert(ctx, body);
+        // A `void` body yields nothing: its last statement is one more statement,
+        // not a value the exit must keep alive. Parked as the result, a tail
+        // store (`k.table = o.table;`) read as the body's value and kept `o`
+        // and everything it owns.
+        let hir_body = match return_type {
+            HirType::Unit => block::convert_as_statement(ctx, body),
+            _ => block::convert(ctx, body),
+        };
         ctx.fn_ctx.rebound_names = prev_rebound;
         ctx.fn_ctx.current_return_type = prev_return;
         if let Some(p) = prev_class {

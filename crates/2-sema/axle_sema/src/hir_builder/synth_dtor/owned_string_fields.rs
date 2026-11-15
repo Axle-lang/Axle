@@ -42,13 +42,15 @@
 //! what another name still reads. A leak is measurable and memory-safe; the others
 //! are neither.
 //!
-//! The `own` parameter is the one store a plain borrowed shape would wrongly refuse.
-//! The caller relinquished its reference at the call, so the field the buffer lands
-//! in is its sole holder and owes the release. It still has to be that parameter's
-//! only reader: a second read is a second place the same buffer may be handed, and
-//! the field's release would free it under that place — the same sole-use condition
-//! a temp is held to. A `borrowed` parameter keeps its refusal: the caller still owns
-//! the buffer, and the field is not its to free.
+//! The `own` parameter is the one store a plain borrowed shape would wrongly
+//! refuse. The caller relinquished its reference at the call, so the field the
+//! buffer lands in is its sole holder and owes the release. It still has to be
+//! that parameter's only reader: a second read is a second place the same
+//! buffer may be handed, and the field's release would free it under that place
+//! — the same sole-use condition a temp is held to.
+//!
+//! A `borrowed` parameter keeps its refusal: the caller still owns the buffer,
+//! and the field is not its to free.
 
 use std::collections::{HashMap, HashSet};
 
@@ -82,22 +84,27 @@ enum Wrote {
     Borrowed,
 }
 
-/// The `(type, field index)` pairs whose `string` field owns its buffer.
-pub(crate) fn owned_string_fields(program: &HirProgram) -> HashSet<FieldKey> {
+/// The `(type, field index)` pairs whose `string` field owns its buffer, under
+/// the owned-string `facts` of the same program.
+pub(crate) fn owned_string_fields(
+    program: &HirProgram,
+    facts: &OwnedStringFacts,
+) -> HashSet<FieldKey> {
     let declared = string_typed_fields(program);
     if declared.is_empty() {
         return HashSet::new();
     }
-    let facts = OwnedStringFacts::build(program);
     let mut disqualified: HashSet<FieldKey> = HashSet::new();
+
     // Accumulated across every function: a field is owned only when *all* of
     // them agree, and one that no function writes is never confirmed at all.
     let mut confirmed: HashMap<FieldKey, bool> = HashMap::new();
+
     // Per function, because a local id means nothing outside the one that
     // declared it.
     for f in &program.functions {
         let mut scan = Scan {
-            facts: &facts,
+            facts,
             own_params: f
                 .params
                 .iter()
@@ -115,11 +122,13 @@ pub(crate) fn owned_string_fields(program: &HirProgram) -> HashSet<FieldKey> {
         for (key, wrote) in &scan.stores {
             let ok = match wrote {
                 Wrote::Owned => true,
+
                 // Sole reader: this store. A second read is a second name on
                 // the buffer, and the field's release would free it under one.
                 Wrote::Local(id) => {
                     scan.fresh_locals.contains(id) && scan.local_reads.get(id).copied() == Some(1)
                 }
+
                 // The caller gave the reference up, so the read is an owned
                 // producer — once this store is the parameter's only reader.
                 Wrote::OwnedParam(id) => scan.param_reads.get(id).copied() == Some(1),
@@ -270,6 +279,7 @@ impl HirVisit for Scan<'_> {
                 *self.local_reads.entry(id.0).or_insert(0) += 1;
             }
         }
+
         // Same count for a parameter: an `own` one is followed only while this
         // store is its sole reader.
         if let HirExprKind::Param(id) = &expr.kind {
@@ -284,6 +294,7 @@ impl HirVisit for Scan<'_> {
                         self.note_store((*origin, *index), &a.value);
                     }
                 }
+
                 // A field value written into any other place is a second
                 // holder of the same buffer.
                 HirLValue::Local(_)
@@ -292,6 +303,7 @@ impl HirVisit for Scan<'_> {
                 | HirLValue::Deref(_)
                 | HirLValue::Error => self.note_escape(&a.value),
             },
+
             // A struct literal writes its fields without an assignment: the
             // value never passes through an lvalue, so a scan watching only
             // stores saw a struct's fields as written by nothing — and one
@@ -303,6 +315,7 @@ impl HirVisit for Scan<'_> {
                     }
                 }
             }
+
             // An argument may be taken over by the callee. Asked of the
             // resolved parameter rather than assumed, so an ordinary borrow
             // (`print(self.name)`) does not disqualify a field.
@@ -461,7 +474,8 @@ mod tests {
             .map(|(index, value)| store_field(class, index, value))
             .collect();
         program.push_function(ctor(class, ownership, body));
-        (class, owned_string_fields(&program))
+        let facts = OwnedStringFacts::build(&program);
+        (class, owned_string_fields(&program, &facts))
     }
 
     /// A plain parameter is the caller's buffer; the field is borrowed and no
@@ -538,7 +552,8 @@ fn main() : i32 {
             .map(|(id, _)| id)
             .expect("the analyzed program declares the exception root");
         assert!(
-            owned_string_fields(&program).contains(&(*root, EXCEPTION_MESSAGE_FIELD_INDEX)),
+            owned_string_fields(&program, &OwnedStringFacts::build(&program))
+                .contains(&(*root, EXCEPTION_MESSAGE_FIELD_INDEX)),
             "the message slot is the object's, whatever store wrote it"
         );
     }

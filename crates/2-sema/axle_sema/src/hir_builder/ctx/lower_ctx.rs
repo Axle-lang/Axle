@@ -26,6 +26,7 @@ use super::generics::GenericsCtx;
 use super::options::LoweringOptions;
 use super::synthesis_guards::SynthesisGuards;
 use crate::assignability::{self, AssignContext};
+use crate::hir_builder::expr::mem::value_gestures::ValueGestureFns;
 use crate::hir_builder::module_key::ModuleKey;
 use crate::hir_builder::tables::NamingCache;
 use crate::hir_builder::types::{self, UnknownExceptionPolicy};
@@ -39,18 +40,19 @@ use crate::SemanticError;
 ///
 ///   * What the caller asked for — [`Self::opts`], written once when the
 ///     context is built and read-only for the rest of the phase.
-///   * What the run has built — the `HirProgram`, the error sink, the naming
+///   * What the run has built — the [`HirProgram`], the error sink, the naming
 ///     cache, the stdlib metadata, the `node_ids` allocator. These live
 ///     directly on `LowerCtx` and grow monotonically.
 ///   * The crate being lowered and its dependency-resolution tables —
 ///     `current_crate`, `dep_aliases` and `exports`, grouped in
-///     [`Self::crate_ctx`] and installed per crate by `enter_crate`. The
+///     [`Self::crate_ctx`] and installed per crate by [`LowerCtx::enter_crate`]. The
 ///     per-declaration `current_module` stays here, on the carrier.
 ///   * Per-function state — the lexical scope, the locals buffer, the current
 ///     class / self / bounds / null narrowing, the per-function id counters.
 ///     These live on [`FunctionCtx`] under [`Self::fn_ctx`], and
-///     `save_function_state` / `restore_function_state` snapshot them en bloc
-///     via `mem::replace`, so any new per-fn field is captured automatically.
+///     [`LowerCtx::save_function_state`] / [`LowerCtx::restore_function_state`]
+///     snapshot them en bloc via `mem::replace`, so any new per-fn field is
+///     captured automatically.
 ///   * Scratch state owned by one sub-phase — [`Self::generics`] for
 ///     monomorphisation, [`Self::synthesis_guards`] for stdlib-class re-entry.
 ///     Each is written by its own pass and empty-by-default everywhere else.
@@ -66,33 +68,34 @@ pub(crate) struct LowerCtx {
     pub naming: NamingCache,
     /// Every type name the program declares at top level, collected from the
     /// ASTs before the prelude is materialised — the prelude's exclusion list.
-    /// Written by `set_declared_types`, read by `owns_prelude_type`, both in
-    /// [`super::type_declarations`], which is where the rule lives.
+    /// Written by [`LowerCtx::set_declared_types`] and read by
+    /// [`LowerCtx::owns_prelude_type`], both in [`super::type_declarations`],
+    /// which is where the rule lives.
     pub(super) declared_types: HashSet<String>,
     /// Serialized stdlib shape used for (1) prelude injection
     /// (free fns like `println`, `exit` auto-visible in every
     /// user file) and (2) internal-role lookups
     /// (string concat → `__string_concat` etc.).
     ///
-    /// `LowerCtx::new()` leaves this empty — single source of truth
-    /// is `axle_stdlib/axle/prelude.toml`, serialised into
-    /// `stdlib_meta.bin` at stdlib-build time and injected through
+    /// [`LowerCtx::new()`] leaves this empty — single source of truth is
+    /// `axle_stdlib/axle/prelude.toml`, serialised into `stdlib_meta.bin` at
+    /// stdlib-build time and injected through
     /// [`LowerCtx::with_stdlib_metadata`] (production path:
-    /// `axle_cli::pipeline::stdlib_metadata`). Tests that need
-    /// prelude behaviour inject their own metadata; no hardcoded
-    /// fallback list lives in sema.
+    /// `axle_cli::pipeline::stdlib_metadata`). Tests that need prelude
+    /// behaviour inject their own metadata; no hardcoded fallback list lives in
+    /// sema.
     ///
     /// Shared rather than owned: the table is read-only once lowering starts,
     /// and several steps hold a copy of it across a `&mut` borrow of the
     /// context, which a copy of the whole decoded blob would pay for each time.
     pub stdlib_meta: Arc<StdlibMetadata>,
 
-    /// The HIR node-id minter (the same `NodeIdAllocator` the post-lowering
+    /// The HIR node-id minter (the same [`NodeIdAllocator`] the post-lowering
     /// passes use, so both halves of sema share one fresh-id mechanism).
     pub(super) node_ids: NodeIdAllocator,
 
-    /// Per-function lowering state. Reset by `begin_function`,
-    /// snapshotted en bloc by `save_function_state` for nested-fn
+    /// Per-function lowering state. Reset by [`LowerCtx::begin_function`],
+    /// snapshotted en bloc by [`LowerCtx::save_function_state`] for nested-fn
     /// lowering.
     pub fn_ctx: FunctionCtx,
 
@@ -129,6 +132,10 @@ pub(crate) struct LowerCtx {
     /// in another file, so the span names the trait's file while the
     /// module being lowered is the class's.
     pub current_module: ModuleKey,
+
+    /// The copy and transfer functions synthesised for the structs a `copy`
+    /// or an `own` named, and the copies whose body is still owed.
+    pub(crate) value_gestures: ValueGestureFns,
 }
 
 impl LowerCtx {
@@ -147,6 +154,7 @@ impl LowerCtx {
             synthesis_guards: SynthesisGuards::default(),
             crate_ctx: CrateCtx::default(),
             current_module: Default::default(),
+            value_gestures: ValueGestureFns::default(),
         }
     }
 
@@ -218,9 +226,10 @@ impl LowerCtx {
     /// Run `f` with `params` pushed onto the type-param scope, then
     /// pop. Balanced for the normal (non-panicking) return path: `f`
     /// returns by value, and production code never panics (CONV-023),
-    /// so the `truncate` always runs. This is not a `Drop` guard — a
-    /// panic inside `f` would skip the truncate. Outer entries stay
-    /// visible from inside.
+    /// so the `truncate` always runs.
+    ///
+    /// This is not a `Drop` guard — a panic inside `f` would skip the truncate.
+    /// Outer entries stay visible from inside.
     pub(crate) fn with_type_param_scope<R>(
         &mut self,
         params: &[String],
@@ -240,10 +249,9 @@ impl LowerCtx {
         types::type_param_index(&self.type_param_scope, name)
     }
 
-    /// Construct a `LowerCtx` that uses the supplied
-    /// `StdlibMetadata`. Preferred over [`Self::new`] when the
-    /// caller already owns a real stdlib metadata blob (e.g.
-    /// deserialized from `stdlib_meta.bin`).
+    /// Construct a [`LowerCtx`] that uses the supplied [`StdlibMetadata`].
+    /// Preferred over [`Self::new`] when the caller already owns a real stdlib
+    /// metadata blob (e.g. deserialized from `stdlib_meta.bin`).
     pub(crate) fn with_stdlib_metadata(meta: StdlibMetadata) -> Self {
         let mut ctx = Self::new();
         ctx.stdlib_meta = Arc::new(meta);
@@ -283,13 +291,14 @@ impl LowerCtx {
     ///
     /// `ty` is the *recovery* type the placeholder advertises to the
     /// surrounding lowering, not a claim that the node holds a value. It
-    /// is `HirType::Error` / `HirType::Unit` on most paths, but a recovery
+    /// is [`HirType::Error`] / [`HirType::Unit`] on most paths, but a recovery
     /// site deliberately passes the type the context expects (a cast's
     /// target `to`, an enum/namespace `User(id)`, `String`, `Bool`, …) so
     /// the enclosing expression type-checks against the intended shape
-    /// instead of cascading a second diagnostic off an `Error` type. The
-    /// node itself is `HirExprKind::Error`, so codegen never reads it as a
-    /// real value regardless of the advertised type.
+    /// instead of cascading a second diagnostic off an `Error` type.
+    ///
+    /// The node itself is [`HirExprKind::Error`], so codegen never reads it as
+    /// a real value regardless of the advertised type.
     pub(crate) fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }

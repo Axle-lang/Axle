@@ -156,7 +156,68 @@ pub(super) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::{HirProgram, HirType, HirTypeDef};
+
+    use crate::error::ErrorCode;
     use crate::tests::analyze_code_recovering;
+
+    /// How many classes minted from the generic class `template` carry exactly `args`.
+    fn instances_at(program: &HirProgram, template: &str, args: &[HirType]) -> usize {
+        let Some(template_id) = program.types.iter().find_map(|(id, def)| match def {
+            HirTypeDef::Class {
+                name, type_params, ..
+            } if name == template && !type_params.is_empty() => Some(*id),
+            _ => None,
+        }) else {
+            panic!("no generic class named `{template}` in the program");
+        };
+        program
+            .types
+            .iter()
+            .filter(|(_, def)| {
+                matches!(
+                    def,
+                    HirTypeDef::Class { template_id: Some(t), type_args, .. }
+                        if *t == template_id && type_args.as_slice() == args
+                )
+            })
+            .count()
+    }
+
+    const HOLDER_TWICE: &str = "class Holder<T> {\n    pub(file) v : T;\n    constructor(x : T) { self.v = x; }\n}\n\nfn main() : i32 {\n    let a : Holder<i32> = new Holder<i32>(1);\n    let b : Holder<i32> = new Holder<i32>(2);\n    return a.v + b.v;\n}\n";
+    const HOLDER_TWICE_AND_WIDER: &str = "class Holder<T> {\n    pub(file) v : T;\n    constructor(x : T) { self.v = x; }\n}\n\nfn main() : i32 {\n    let a : Holder<i32> = new Holder<i32>(1);\n    let b : Holder<i32> = new Holder<i32>(2);\n    let c : Holder<i64> = new Holder<i64>(3);\n    return a.v + b.v;\n}\n";
+
+    /// A generic struct cannot be instantiated with another generic's parameters: a
+    /// struct's layout is the instantiation, so forwarding would read the wrong bytes.
+    #[test]
+    fn test_generic_struct_forwarding_a_class_parameter_is_refused_e0001() {
+        let (_, errors) = analyze_code_recovering(
+            "struct Slot<A, B> { k : A; v : B; }\n\nclass Box<A, B> {\n    e : Slot<A, B>[];\n    constructor() { self.e = new Slot<A, B>[4]; }\n}\n\nfn main() : i32 {\n    let b : Box<i64, f64> = new Box<i64, f64>();\n    return 0;\n}\n",
+        );
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0001),
+            "{errors:?}"
+        );
+    }
+
+    /// The same argument written at two applications names one instance: the cache
+    /// answers the second with the class the first minted.
+    #[test]
+    fn test_generic_application_at_the_same_argument_twice_mints_one_instance() {
+        let (program, errors) = analyze_code_recovering(HOLDER_TWICE);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(instances_at(&program, "Holder", &[HirType::I32]), 1);
+    }
+
+    /// A different argument is a different instance, and it does not displace the
+    /// one already minted for the first argument.
+    #[test]
+    fn test_generic_application_at_two_arguments_mints_two_instances() {
+        let (program, errors) = analyze_code_recovering(HOLDER_TWICE_AND_WIDER);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(instances_at(&program, "Holder", &[HirType::I32]), 1);
+        assert_eq!(instances_at(&program, "Holder", &[HirType::I64]), 1);
+    }
 
     /// A container of handles is refused once, naming the handle, and the
     /// array that holds handles is what the hint offers.

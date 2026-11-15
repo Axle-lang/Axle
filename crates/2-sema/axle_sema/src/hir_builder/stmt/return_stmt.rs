@@ -8,17 +8,17 @@ use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind, HirType};
 
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce::into_slot::{self, SlotKind};
-use crate::hir_builder::expr::dispatch::calls;
-use crate::hir_builder::expr::thin_fn::{self, Adoption};
+use crate::hir_builder::expr::coerce::into_slot;
+use crate::hir_builder::expr::coerce::slot_fit::{self, SlotFit};
 
 pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
     let ret_ty = ctx.fn_ctx.current_return_type.clone();
+
     // A returned value meets the declared return type as an initialiser meets
     // its slot, so the same door lowers it — against a **place**, the return
     // slot being storage this function does not own.
-    let mut hir =
-        value.map(|e| into_slot::lower_into_slot(ctx, e, ret_ty.as_ref(), SlotKind::Place));
+    let mut hir = value.map(|e| into_slot::lower_into_return_slot(ctx, e, ret_ty.as_ref()));
+
     // Primitive→trait coercion: a primitive `return` value flowing
     // into a trait-typed return slot is boxed so it carries the `__type_id`
     // RTTI header trait dispatch needs. The declared return type is pinned by
@@ -28,14 +28,11 @@ pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Spa
         // shape, as at a declaration, a call argument and a store. A refusal
         // has pushed its reason already; marking the node `Error` stops the
         // late return check stacking a vaguer second diagnostic.
-        match thin_fn::adopt_thin_fn_type(ctx, ret_expr, &ret_ty) {
-            Adoption::Adopted => {}
-            Adoption::Refused => {
+        match slot_fit::fit_to_declared_slot(ctx, ret_expr, &ret_ty) {
+            SlotFit::ThinRefused => {
                 ret_expr.ty = HirType::Error;
             }
-            Adoption::NotApplicable => {
-                calls::try_box_coercion(ctx, ret_expr, &ret_ty);
-            }
+            SlotFit::Boxed | SlotFit::ThinAdopted | SlotFit::Open => {}
         }
     }
     HirStmt::new(HirStmtKind::Return(hir), span)

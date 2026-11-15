@@ -64,6 +64,7 @@ mod subst;
 mod table_rebuild;
 mod when_materialise;
 
+pub(crate) use bounds::settle_awaited_elements;
 pub(in crate::hir_builder) use free_fn::monomorphise_call as monomorphise_free_fn_call;
 #[cfg(test)]
 pub(crate) use mint::TemplateKind;

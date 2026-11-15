@@ -13,6 +13,7 @@ use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use super::orchestrate::SemaPipeline;
 use crate::hir_builder::ctx::UnreachedBodies;
 use crate::hir_builder::synth_dtor;
+use crate::hir_passes::reach::Roots;
 use crate::pass::watch::run_step;
 use crate::{hir_analyses as analysis, hir_checks as checks, hir_passes as transforms};
 
@@ -29,8 +30,10 @@ struct ProgramStep {
 /// read the registry, and before `crate-symbols`, which rewrites only the
 /// functions present when it runs: a destructor synthesised later would stay
 /// unmangled and fuse two crates' homonymous classes onto one teardown.
+///
 /// `site-constructors` runs first: every later reader of an allocation finds
 /// the constructor it runs on the node, the compiler-built sites included.
+///
 /// `bound-dispatch` retargets the trait calls instantiation left on a receiver
 /// with one body to run — a value's impl-block arm, a class nothing overrides —
 /// ahead of the safety walkers; a value has no header to dispatch through.
@@ -109,6 +112,7 @@ impl SemaPipeline<'_> {
         self.run_pre_check();
         self.run_steps(&AFTER_PRE_CHECK);
         self.ctx.program.is_stdlib_build = self.ctx.opts.is_stdlib_module;
+        self.drop_unjudged_bodies();
         self.run_blocking_checks();
         self.run_ffi_string_ownership();
 
@@ -167,21 +171,46 @@ impl SemaPipeline<'_> {
         });
     }
 
+    /// Drop, before the blocking checks, the bodies they are not asked to
+    /// judge: a dependency's, when neither the entry nor the crate being
+    /// built reaches them. The checks and the transforms interleaved with
+    /// them then walk the program and not its dependencies.
+    ///
+    /// After the last step that mints a call to a body nothing called before
+    /// (`upsert-idiom` names a container's role methods, `array_idioms` a
+    /// bulk helper), so the closure sees every edge those steps add. A build
+    /// of one crate has no dependency body: the built crate is judged whole.
+    fn drop_unjudged_bodies(&mut self) {
+        let roots = match self.ctx.opts.unreached_bodies {
+            UnreachedBodies::Kept => return,
+            UnreachedBodies::Dropped if !self.multi => return,
+            UnreachedBodies::Dropped => Roots::EnteredOrDeclaredIn(self.root_bin),
+            UnreachedBodies::DroppedBeforeChecks => Roots::Entered,
+        };
+        let prof = self.prof;
+        timed(prof, "reach-unjudged", 1, || {
+            transforms::reach::drop_unjudged(&mut self.ctx.program, roots);
+        });
+    }
+
     /// Drop the bodies the entry point cannot reach, so the optional
     /// transforms, the analyses and codegen walk the program and not its
     /// dependencies.
     ///
-    /// After the blocking checks, which must judge every body, and after the
-    /// coroutine rewrite, so the machines it mints are reached through their
-    /// creation sites. Only where the driver asked for it: a binary, which
-    /// would not contain them, and never a dump or a check, which shows a
-    /// function whether or not anything calls it.
+    /// After the blocking checks, which judge every body of the crate being
+    /// built, and after the coroutine rewrite, so the machines it mints are
+    /// reached through their creation sites. Only where the driver asked for
+    /// it: a binary, which would not contain them, and never a dump or a
+    /// check, which shows a function whether or not anything calls it.
     fn drop_unreached_bodies(&mut self) {
-        if self.ctx.opts.unreached_bodies == UnreachedBodies::Dropped {
-            let prof = self.prof;
-            timed(prof, "reach", 1, || {
-                transforms::reach::run(&mut self.ctx.program);
-            });
+        match self.ctx.opts.unreached_bodies {
+            UnreachedBodies::Kept => {}
+            UnreachedBodies::Dropped | UnreachedBodies::DroppedBeforeChecks => {
+                let prof = self.prof;
+                timed(prof, "reach", 1, || {
+                    transforms::reach::run(&mut self.ctx.program, &mut self.errors);
+                });
+            }
         }
     }
 
@@ -191,6 +220,7 @@ impl SemaPipeline<'_> {
     /// After the blocking checks, which must see the natural bodies so drop
     /// insertion's cleanups travel through the frame rewrite; before the
     /// post-check transforms, so `slot_class` annotates the final machine shape.
+    ///
     /// Skipped when no code is emitted: the editor wants source-shaped HIR.
     fn lower_async(&mut self) {
         if self.ctx.opts.emits_code() {
@@ -198,10 +228,11 @@ impl SemaPipeline<'_> {
         }
     }
 
-    /// Stamp `HirLocal::owns_ffi_string`. It must precede `lower_async`: the
-    /// matcher needs the natural `let x = <native call>` shape, and the stamp
-    /// lets the frame rewrite free those strings on completion and cancel. It
-    /// rewrites nothing, so a HIR a blocking check rejected tolerates it.
+    /// Stamp `HirLocal::owns_ffi_string`. It must precede
+    /// [`Self::lower_async`]: the matcher needs the natural `let x = <native
+    /// call>` shape, and the stamp lets the frame rewrite free those strings on
+    /// completion and cancel. It rewrites nothing, so a HIR a blocking check
+    /// rejected tolerates it.
     fn run_ffi_string_ownership(&mut self) {
         analysis::ffi_string_ownership::compute(&mut self.ctx.program);
     }
@@ -211,7 +242,9 @@ impl SemaPipeline<'_> {
     ///
     /// It reads the release statement `drop_insertion` emitted and the
     /// ownership verdict `returns_owned_string` computed, so no earlier point
-    /// works; it precedes `lower_async` for the reason the scalar stamp does.
+    /// works; it precedes [`Self::lower_async`] for the reason the scalar stamp
+    /// does.
+    ///
     /// Behind the empty-errors gate because it rewrites.
     fn run_owned_string_elems(&mut self) {
         analysis::ffi_string_ownership::compute_array_elems(&mut self.ctx.program);
@@ -253,8 +286,10 @@ impl SemaPipeline<'_> {
     /// implementor surface, so they run only on a full user compilation; the
     /// editor and stdlib paths see implementors that live in another unit. Both
     /// read `trait_dispatch_rows` / `trait_box_rows`, hence after
-    /// [`Self::run_analyses`]. E0610 concludes from a presence, not an absence,
-    /// so a partial view cannot make it wrong and it runs always.
+    /// [`Self::run_analyses`].
+    ///
+    /// E0610 concludes from a presence, not an absence, so a partial view
+    /// cannot make it wrong and it runs always.
     fn run_value_trait_check(&mut self) {
         if self.ctx.opts.entry_point.is_required() && !self.ctx.opts.is_stdlib_module {
             checks::value_trait_use::check(&self.ctx.program, &mut self.errors);
@@ -269,6 +304,7 @@ impl SemaPipeline<'_> {
         #[cfg(debug_assertions)]
         {
             self.ctx.program.assert_well_formed();
+            self.ctx.program.assert_bodies_hold_no_placeholder();
             self.ctx.program.assert_analyses_ran();
             self.ctx.program.validate_references();
         }

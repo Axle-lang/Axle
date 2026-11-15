@@ -4,12 +4,13 @@
 //! The body is lowered where the implementer lives, against the implementer, so
 //! a name it writes is read in a namespace its author never saw: a function the
 //! implementing crate did not import fails to resolve, and a function it
-//! declared itself under the same name resolves to the wrong thing. The
-//! signature escapes this by being taken from the trait's resolved contract; the
-//! body cannot, so only a body that names nothing but literals, `self`, its own
-//! parameters and the methods and fields reached through them is carried. A
-//! method call or field access resolves by the receiver's type, which is the
-//! same type in either crate.
+//! declared itself under the same name resolves to the wrong thing.
+//!
+//! The signature escapes this by being taken from the trait's resolved
+//! contract; the body cannot, so only a body that names nothing but literals,
+//! `self`, its own parameters and the methods and fields reached through them
+//! is carried. A method call or field access resolves by the receiver's type,
+//! which is the same type in either crate.
 //!
 //! Entry: the implementer, the trait id and the declared method. Exit: the
 //! lowered function, or a typed error at the implementer saying what the body
@@ -291,9 +292,9 @@ impl BodyShape<'_> {
             ExpressionKind::Share(_)
             | ExpressionKind::Unshare(_)
             | ExpressionKind::Downgrade(_)
-            | ExpressionKind::Upgrade(_) => {
-                Some(CarryRefusal::Construct("an ownership transition"))
-            }
+            | ExpressionKind::Upgrade(_)
+            | ExpressionKind::Copy(_)
+            | ExpressionKind::Own(_) => Some(CarryRefusal::Construct("an ownership transition")),
             ExpressionKind::Cast { .. } | ExpressionKind::TypeCheck { .. } => {
                 Some(CarryRefusal::Construct("a type written by name"))
             }
@@ -367,6 +368,94 @@ mod tests {
     #[test]
     fn test_body_shape_unknown_identifier_is_refused() {
         let source = "trait T { fn f(self, x : i32) : i32 { return LIMIT; } }";
+        assert!(matches!(
+            refusal_of(source),
+            Some(CarryRefusal::Construct(_))
+        ));
+    }
+
+    /// A `defer` runs at the scope exit of the implementing crate, which the graft
+    /// cannot reproduce, so it is refused rather than carried.
+    #[test]
+    fn test_body_shape_defer_statement_is_refused() {
+        let source = "trait T { fn f(self, x : i32) : i32 { defer { x; } return x; } }";
+        assert!(matches!(
+            refusal_of(source),
+            Some(CarryRefusal::Construct(_))
+        ));
+    }
+
+    #[test]
+    fn test_body_shape_try_statement_is_refused() {
+        let source = "trait T { fn f(self, x : i32) : i32 { try { return x; } catch e : Error { return x; } } }";
+        assert!(matches!(
+            refusal_of(source),
+            Some(CarryRefusal::Construct(_))
+        ));
+    }
+
+    #[test]
+    fn test_body_shape_unsafe_block_is_refused() {
+        let source = "trait T { fn f(self, x : i32) : i32 { unsafe { return x; } } }";
+        assert!(matches!(
+            refusal_of(source),
+            Some(CarryRefusal::Construct(_))
+        ));
+    }
+
+    /// An allocation names a class the implementing crate resolves, so it is refused.
+    #[test]
+    fn test_body_shape_object_allocation_is_refused() {
+        let source = "trait T { fn f(self, x : i32) : i32 { return new Holder(x); } }";
+        assert!(matches!(
+            refusal_of(source),
+            Some(CarryRefusal::Construct(_))
+        ));
+    }
+
+    #[test]
+    fn test_body_shape_cast_is_refused() {
+        let source = "trait T { fn f(self, x : i32) : i64 { return x as i64; } }";
+        assert!(matches!(
+            refusal_of(source),
+            Some(CarryRefusal::Construct(_))
+        ));
+    }
+
+    /// Control flow over the parameters and `self` carries: its names are the
+    /// method's own, so the implementing crate reads them the same way.
+    #[test]
+    fn test_body_shape_conditional_over_parameters_is_carried() {
+        let source = "trait T { fn f(self, x : i32) : i32 { if (x > 0) { return x; } return 0; } }";
+        assert!(refusal_of(source).is_none());
+    }
+
+    #[test]
+    fn test_body_shape_loop_with_break_over_parameters_is_carried() {
+        let source = "trait T { fn f(self, x : i32) : i32 { while (x > 0) { break; } return x; } }";
+        assert!(refusal_of(source).is_none());
+    }
+
+    #[test]
+    fn test_body_shape_field_read_through_self_is_carried() {
+        let source = "trait T { fn f(self, x : i32) : i32 { return self.count + x; } }";
+        assert!(refusal_of(source).is_none());
+    }
+
+    /// A compound assignment writes a name the trait does not declare, so the target
+    /// is refused even though the value is a literal.
+    #[test]
+    fn test_body_shape_compound_assignment_to_a_free_name_is_refused() {
+        let source = "trait T { fn f(self, x : i32) : i32 { y += 1; return x; } }";
+        assert!(matches!(
+            refusal_of(source),
+            Some(CarryRefusal::Construct(_))
+        ));
+    }
+
+    #[test]
+    fn test_body_shape_throw_of_a_free_function_call_is_refused() {
+        let source = "trait T { fn f(self, x : i32) : i32 { throw helper(x); } }";
         assert!(matches!(
             refusal_of(source),
             Some(CarryRefusal::Construct(_))

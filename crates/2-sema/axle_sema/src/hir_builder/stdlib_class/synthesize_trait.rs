@@ -4,13 +4,12 @@
 //! field layout / method table plumbing (traits carry only
 //! signatures; bodies live in implementing classes).
 //!
-//! Wired so `lower_type_ref` can resolve `User(name)` references
-//! that name a stdlib trait (`Closeable`, `Channel`, …) instead
-//! of pushing `stdlib_metadata_unknown_type`. Enables a user
-//! compilation unit that names a stdlib trait — a `Closeable` in
-//! `try-with-resources`, a `Channel` receiver — to type-check.
+//! Wired so [`lower_type_ref`] can resolve `User(name)` references that name a
+//! stdlib trait (`Closeable`, `Channel`, …) instead of pushing
+//! `stdlib_metadata_unknown_type`. Enables a user compilation unit that names a
+//! stdlib trait — a `Closeable` in `try-with-resources`, a `Channel` receiver —
+//! to type-check.
 
-use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirTypeExportKind;
 use axle_hir::{naming, HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef, TypeId};
@@ -59,9 +58,9 @@ pub(in crate::hir_builder) fn synthesize_trait(
     // denotes one and builds its application (`HirType::TraitObject`).
     ctx.naming.sigs.trait_type_ids.insert(type_id);
 
-    // Lower each method signature, reinjecting `self` at index 0 typed
-    // `User(type_id)` — `HirTraitMethodExport.params` excludes self (mirrors the
-    // metadata extractor on the stdlib build side). Param ids must be
+    // Lower each method signature. `HirTraitMethodExport.params` excludes
+    // `self` (mirrors the metadata extractor on the stdlib build side), and the
+    // loop below keeps it out. Param ids must be
     // saved/restored, as `register` / `native_fn` do: `synthesize_trait` can run
     // mid-lowering of a real function (a user `let` whose RHS names a trait), so
     // a leak makes the next user `let` collide on `LocalId(0)`.
@@ -78,11 +77,12 @@ pub(in crate::hir_builder) fn synthesize_trait(
                     ctx.alloc_param_id(),
                     naming::synthetic_arg_name(i),
                     lower_type_ref(ctx, p_ty, span),
-                    OwnershipKind::default(),
+                    m.param_ownership.get(i).copied().unwrap_or_default(),
                     span,
                 ));
             }
             let return_type = lower_type_ref(ctx, &m.return_type, span);
+
             // Reuse the class-side helper: it resolves each fully-qualified throw name to a
             // `HirType::User(class_id)`, synthesising the exception class on demand and
             // pushing `stdlib_metadata_unknown_type` if neither a class nor a known type
@@ -90,6 +90,7 @@ pub(in crate::hir_builder) fn synthesize_trait(
             let throws = resolve_throws_names(ctx, &m.throws, span);
             HirTraitMethod {
                 name: m.name.clone(),
+                receiver: m.receiver,
                 params,
                 return_type,
                 throws,
@@ -132,6 +133,7 @@ pub(in crate::hir_builder) fn synthesize_trait(
 
 /// Materialise every stdlib class that directly implements `iface_name`,
 /// so `trait_dispatch_rows` can build a dispatch row per concrete receiver.
+///
 /// A dispatch may be the only mention of the trait (a decorator over
 /// a trait-typed field never names a concrete class), so nothing else
 /// pulls the implementors in. Called from the dispatch call site to stay
@@ -159,9 +161,10 @@ pub(in crate::hir_builder) fn synthesize_implementors(
 /// type exports — registering an in-program [`HirTypeDef::Enum`] with
 /// its backing type and `(variant, discriminant)` table so user code
 /// can name the type, write `Enum::Variant`, and pass it to an
-/// enum-typed stdlib signature. Mirrors [`synthesize_trait`] but for
-/// a value type with no methods. Idempotent: a name already registered
-/// returns its existing id.
+/// enum-typed stdlib signature.
+///
+/// Mirrors [`synthesize_trait`] but for a value type with no methods.
+/// Idempotent: a name already registered returns its existing id.
 pub(in crate::hir_builder) fn synthesize_enum(
     ctx: &mut LowerCtx,
     enum_name: &str,

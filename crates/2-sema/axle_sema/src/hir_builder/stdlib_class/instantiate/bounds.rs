@@ -1,12 +1,16 @@
 //! Generic-instantiation bound check: every concrete type argument must
 //! satisfy its parameter's declared trait bounds, else E0601 at the
 //! instantiation site (`class Cache<K: Hashable, V>` rejects a
-//! non-Hashable `K`). The resolved bounds live on
-//! `GenericsCtx::param_bounds`, populated by class lowering.
+//! non-Hashable `K`).
+//!
+//! The resolved bounds live on `GenericsCtx::param_bounds`, populated by class
+//! lowering.
 //!
 //! "Bounds" here means generic **trait bounds** — NOT the
 //! integer-interval index bounds of `hir_builder::bounds` (which drive
 //! bounds-check elision). Same word, unrelated concept.
+
+use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::naming;
@@ -14,15 +18,19 @@ use axle_hir::program::{self, collect_trait_closure};
 use axle_hir::{ArraySize, HirType, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
+use crate::hir_builder::ctx::generics::AwaitedElement;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::mem::value_gestures;
 use crate::hir_checks::trait_conformance;
 
-/// Underlying class `TypeId` of a concrete type argument, unwrapping every
+/// Underlying class [`TypeId`] of a concrete type argument, unwrapping every
 /// memory-tier wrapper through the canonical [`HirType::peel_class_id`]
 /// reducer — the same one `mono_dimension_in` uses, so a nested wrapper
 /// (`Shared<Point>` = `HeapShared<HeapOwned<User>>`) resolves identically
-/// on both paths. `None` for a primitive / composite — which satisfies a
-/// bound only through the trait's impl blocks, checked separately.
+/// on both paths.
+///
+/// `None` for a primitive / composite — which satisfies a bound only through
+/// the trait's impl blocks, checked separately.
 fn arg_class_id(ty: &HirType) -> Option<TypeId> {
     ty.peel_class_id()
 }
@@ -53,6 +61,12 @@ pub(super) fn verify(
                 &elem, span,
             ));
         return false;
+    }
+    if let Some(awaited) = element_awaiting_declaration(ctx, template_id, args) {
+        ctx.generics.awaited_elements.push(AwaitedElement {
+            ty: awaited.clone(),
+            span,
+        });
     }
 
     if let Some(bad) = nullable_value_in_carried_collection(ctx, template_id, args) {
@@ -253,6 +267,53 @@ fn owned_element_in_carried_collection<'a>(
     args.iter().find(|a| element_needs_cleanup(ctx, a))
 }
 
+/// `Some(elem)` when the template is a carried-body generic collection and one
+/// concrete type argument is still a reservation: its fields are not lowered, so
+/// [`element_needs_cleanup`] cannot answer yet.
+fn element_awaiting_declaration<'a>(
+    ctx: &LowerCtx,
+    template_id: TypeId,
+    args: &'a [HirType],
+) -> Option<&'a HirType> {
+    if !template_is_carried_collection(ctx, template_id) {
+        return None;
+    }
+    args.iter().find(|a| awaits_declaration(ctx, a))
+}
+
+/// `true` when `ty` names a user type whose declaration has not been lowered.
+/// A shared element is never gated, so it never waits.
+fn awaits_declaration(ctx: &LowerCtx, ty: &HirType) -> bool {
+    if matches!(ty, HirType::HeapShared(_)) {
+        return false;
+    }
+    ty.peel_class_id()
+        .is_some_and(|id| ctx.program.resolved_def(id).is_none())
+}
+
+/// Judge every owned element recorded while its declaration was still a
+/// reservation. Runs after the crate's declarations are lowered, when the
+/// fields [`element_needs_cleanup`] reads are in place, and reports the same
+/// `E0604` at the instantiation's span that an already-lowered element gets.
+pub(crate) fn settle_awaited_elements(ctx: &mut LowerCtx) {
+    let awaited = mem::take(&mut ctx.generics.awaited_elements);
+    // One instantiation can be verified twice (the abstract instance and the
+    // use that mints it), and it owes one diagnostic, not two.
+    let mut judged: Vec<(HirType, Span)> = Vec::new();
+    for AwaitedElement { ty, span } in awaited {
+        let already_judged = judged.iter().any(|(t, s)| *t == ty && *s == span);
+        if already_judged || !element_needs_cleanup(ctx, &ty) {
+            continue;
+        }
+        judged.push((ty.clone(), span));
+        let elem = ctx.pretty_type(&ty);
+        ctx.errors
+            .push(SemanticError::generic_owned_element_unsupported(
+                &elem, span,
+            ));
+    }
+}
+
 /// `true` when `template_id` is a generic class whose methods were
 /// reconstructed from a carried Axle body (`HirFunction::carried_body`) — the
 /// stdlib collections (`ArrayList` / `HashMap` / `HashSet`), whose per-element
@@ -282,6 +343,17 @@ fn element_needs_cleanup(ctx: &LowerCtx, ty: &HirType) -> bool {
     // class element (`DtorThenFree`) lacks that store-inc and would leak — the shape E0604 rejects.
     if matches!(ty, HirType::HeapShared(_)) {
         return false;
+    }
+    // A struct that holds a buffer or an object is in the same position as an
+    // owned class: the collection runs no teardown over its slots, and a reader
+    // hands back a second value naming what the slot still holds. A reservation
+    // has no fields yet, so it answers `false` here; `verify` records it and
+    // `settle_awaited_elements` judges it once the declarations are lowered.
+    if let HirType::User(id) = ty {
+        if ctx.program.is_struct_type(*id) {
+            return ctx.program.resolved_def(*id).is_some()
+                && value_gestures::holds_a_resource(&ctx.program, ty);
+        }
     }
     let Some(class_id) = ty.peel_class_id() else {
         return false;

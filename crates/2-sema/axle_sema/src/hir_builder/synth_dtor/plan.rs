@@ -14,8 +14,8 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    CrateId, ElementOwnership, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
+    CrateId, ElementOwnership, HirBlock, HirExpr, HirExprKind, HirField, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
 use super::field_cleanup::{field_cleanup_stmt, owned_field_cleanup, OwnedField};
@@ -70,6 +70,55 @@ pub(super) struct DtorFacts<'a> {
     pub(super) handle_classes: &'a HashSet<TypeId>,
 }
 
+impl DtorFacts<'_> {
+    /// The cleanup of every field of `tid`, from `own_from` on, that owns what
+    /// it holds — the statements a destructor releases the class's own fields
+    /// with, whoever wrote the rest of it.
+    ///
+    /// `fields` is the base-first flattened layout: the inherited prefix
+    /// (`..own_from`) belongs to the chained ancestor destructor, which releases
+    /// those fields once. The index stays the flattened one for the GEP.
+    pub(super) fn owned_fields(
+        &self,
+        tid: TypeId,
+        fields: &[HirField],
+        own_from: usize,
+    ) -> Vec<OwnedField> {
+        fields
+            .iter()
+            .enumerate()
+            .skip(own_from)
+            .filter_map(|(i, f)| {
+                let key = (tid, i as u32);
+                let strings = if self.owned_string.contains(&key) {
+                    SlotOwnership::Owned
+                } else {
+                    SlotOwnership::Borrowed
+                };
+                let objects = if self.shared_slots.contains(&key) {
+                    SlotOwnership::Borrowed
+                } else {
+                    SlotOwnership::Owned
+                };
+                owned_field_cleanup(
+                    &f.ty,
+                    self.all_dtors,
+                    self.trait_ids,
+                    self.types,
+                    self.handle_classes,
+                    ElementOwnership { strings, objects },
+                    self.owned_strings.contains(&key),
+                )
+                .map(|cleanup| OwnedField {
+                    index: i as u32,
+                    ty: f.ty.clone(),
+                    cleanup,
+                })
+            })
+            .collect()
+    }
+}
+
 /// The destructor plan for one type definition, or `None` when it
 /// needs no synthesised destructor: not a class, already declares one,
 /// or has neither own heap fields to release nor an ancestor
@@ -84,16 +133,7 @@ pub(super) fn plan_for_class(
     own_from: usize,
     chain_base: Option<TypeId>,
 ) -> Option<DtorPlan> {
-    let DtorFacts {
-        explicit,
-        all_dtors,
-        owned_string,
-        owned_strings,
-        trait_ids,
-        shared_slots,
-        types,
-        handle_classes,
-    } = *facts;
+    let explicit = facts.explicit;
     // An `exception` shares the class dtor path — a heap aggregate that can
     // own heap fields (`exception E { items: i32[] }`), so it needs the same
     // field-cleanup + base-chain teardown. Non-generic, so it never hits the
@@ -141,45 +181,7 @@ pub(super) fn plan_for_class(
     if is_generic_template {
         return None;
     }
-    // `fields` is the base-first FLATTENED layout; the inherited prefix
-    // (`..own_from`) belongs to the chained ancestor destructor, which releases
-    // those fields once. The index `i` stays the flattened one for the GEP.
-    let owned: Vec<OwnedField> = fields
-        .iter()
-        .enumerate()
-        .skip(own_from)
-        .filter_map(|(i, f)| {
-            let string_elems = if owned_string.contains(&(tid, i as u32)) {
-                SlotOwnership::Owned
-            } else {
-                SlotOwnership::Borrowed
-            };
-            let owns_string = owned_strings.contains(&(tid, i as u32));
-            let objects = if shared_slots.contains(&(tid, i as u32)) {
-                SlotOwnership::Borrowed
-            } else {
-                SlotOwnership::Owned
-            };
-            let elements = ElementOwnership {
-                strings: string_elems,
-                objects,
-            };
-            owned_field_cleanup(
-                &f.ty,
-                all_dtors,
-                trait_ids,
-                types,
-                handle_classes,
-                elements,
-                owns_string,
-            )
-            .map(|cleanup| OwnedField {
-                index: i as u32,
-                ty: f.ty.clone(),
-                cleanup,
-            })
-        })
-        .collect();
+    let owned = facts.owned_fields(tid, fields, own_from);
     if owned.is_empty() && chain_base.is_none() {
         return None;
     }

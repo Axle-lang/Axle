@@ -1,11 +1,12 @@
-//! `TraitDecl` → `HirTypeDef::Trait` lowering.
+//! [`TraitDecl`] → [`HirTypeDef::Trait`] lowering.
 //!
 //! A `trait` is the open, named capability contract — the sole such
-//! declaration. It lowers to `HirTypeDef::Trait`, the one internal
+//! declaration. It lowers to [`HirTypeDef::Trait`], the one internal
 //! representation the conformance check, vtable build, and dispatch path
-//! all share. A trait's default method bodies and its impl blocks are
-//! layered on by later passes; the contract (the method signatures) lowers
-//! here.
+//! all share.
+//!
+//! A trait's default method bodies and its impl blocks are layered on by later
+//! passes; the contract (the method signatures) lowers here.
 
 use axle_ast::declaration::{HasGenericParams, TraitDecl, TraitMethod};
 use axle_ast::AxleType;
@@ -35,6 +36,7 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
         p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
     });
     let user_params = if has_receiver { &params[1..] } else { params };
+    let receiver = has_receiver.then(|| params[0].ownership);
     let params = user_params
         .iter()
         .map(|p| {
@@ -51,6 +53,7 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
     let throws = throws.iter().map(|t| resolve_type(ctx, t, span)).collect();
     HirTraitMethod {
         name: name.to_string(),
+        receiver,
         params,
         return_type,
         throws,
@@ -59,8 +62,10 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
     }
 }
 
-/// Lower a `trait` to the shared `HirTypeDef::Trait` representation.
+/// Lower a `trait` to the shared [`HirTypeDef::Trait`] representation.
 /// Method signatures become the contract; supertraits become `extends`.
+///
+///
 /// Default bodies and the impl blocks are captured on the AST and
 /// consumed by `trait_impl::TraitImplLowering` — they do not change the contract surface
 /// a conforming type must satisfy.
@@ -88,21 +93,23 @@ pub(in crate::hir_builder) fn trait_def(
     }
 }
 
-/// Resolve one trait supertype (`trait … : T`) to its `TypeId`. A trait
+/// Resolve one trait supertype (`trait … : T`) to its [`TypeId`]. A trait
 /// may only extend another trait, so the supertype is admitted into
 /// `extends` only when it resolves *positively* to a registered
-/// `HirTypeDef::Trait`. Every other shape shares `HirType::User(id)` with
-/// a trait — a concrete class, an `enum`, a `struct`, a type alias all
-/// resolve to a `User` id (class and trait occupy one id space) — so
-/// accepting any `User` would let a non-trait slip into `extends` and be
-/// silently dropped by the conformance/dispatch closures (which filter on
-/// `HirTypeDef::Trait`), losing the contract with no diagnostic. The id's
-/// definition is therefore checked outright and a non-trait is rejected
-/// with `trait_extends_non_trait`. An unknown name resolves to
-/// `HirType::Error` — `resolve_type` already pushed its own E0014, so it
-/// is dropped without a second diagnostic. Stdlib modules drop every
-/// non-trait / unresolved parent silently (a sibling-module parent
-/// legitimately fails to resolve during single-module sema).
+/// [`HirTypeDef::Trait`].
+///
+/// Every other shape shares `HirType::User(id)` with a trait — a concrete
+/// class, an `enum`, a `struct`, a type alias all resolve to a `User` id (class
+/// and trait occupy one id space) — so accepting any `User` would let a
+/// non-trait slip into `extends` and be silently dropped by the
+/// conformance/dispatch closures (which filter on [`HirTypeDef::Trait`]),
+/// losing the contract with no diagnostic. The id's definition is therefore
+/// checked outright and a non-trait is rejected with `trait_extends_non_trait`.
+///
+/// An unknown name resolves to [`HirType::Error`] — [`resolve_type`] already
+/// pushed its own E0014, so it is dropped without a second diagnostic. Stdlib
+/// modules drop every non-trait / unresolved parent silently (a sibling-module
+/// parent legitimately fails to resolve during single-module sema).
 fn resolve_trait_supertype(
     ctx: &mut LowerCtx,
     ty: &axle_ast::AxleType,
@@ -112,12 +119,15 @@ fn resolve_trait_supertype(
         HirType::User(id) if matches!(ctx.program.type_def(id), HirTypeDef::Trait { .. }) => {
             Some(id)
         }
+
         // A supertrait edge records no arguments: the applied form names the
         // same declaration as the bare one.
         HirType::TraitObject { trait_id, .. } => Some(trait_id),
+
         // `Error` already carries its own diagnostic (E0014 from
         // `resolve_type`) — don't double-report.
         HirType::Error => None,
+
         // A `User` id that is not a trait (class / enum / struct / alias),
         // or any scalar / composite shape, is not a legal supertype.
         _ => {

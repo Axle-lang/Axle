@@ -17,6 +17,7 @@
 
 use std::collections::HashMap;
 
+use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirType, TypeId};
 
 use super::LowerCtx;
@@ -96,6 +97,19 @@ pub(crate) struct GenericsCtx {
     /// before it, so resolving them in order resolves the arguments first.
     /// What the template's instantiation rebinds to concrete instances.
     pub abstract_uses: HashMap<TypeId, Vec<TypeId>>,
+
+    /// Owned elements a carried-body collection was instantiated with while the
+    /// element's declaration was still a reservation. Judged once the crate's
+    /// declarations are lowered, so the refusal does not depend on source order.
+    pub(crate) awaited_elements: Vec<AwaitedElement>,
+}
+
+/// One owned element awaiting its declaration: the type the collection was
+/// instantiated with and the span of that instantiation.
+#[derive(Debug, Clone)]
+pub(crate) struct AwaitedElement {
+    pub(crate) ty: HirType,
+    pub(crate) span: Span,
 }
 
 impl GenericsCtx {

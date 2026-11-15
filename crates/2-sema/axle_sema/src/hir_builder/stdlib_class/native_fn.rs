@@ -6,7 +6,6 @@
 //! still needs a `HirFunction` slot so calls type-check and codegen
 //! has somewhere to attach the FFI signature.
 
-use axle_ast::OwnershipKind;
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirFunctionExport;
@@ -35,13 +34,13 @@ fn method_self_abi(ctx: &LowerCtx, class_id: TypeId, is_static: bool) -> axle_hi
     }
 }
 
-/// Build the parameter list for a native stdlib method. Param 0 is
-/// the `self` receiver typed as plain `User(class_id)` — bypassing
-/// whatever shape the metadata stored (`HeapOwned(User(_))` for
-/// regular classes) so `type_mapper` lowers it to LLVM `i64` for
-/// handle-based classes, matching the native FFI's
-/// `_method(handle, …)` shape. Remaining params take their declared
-/// type via [`lower_type_ref`].
+/// Build the parameter list for a native stdlib method. Param 0 is the `self`
+/// receiver typed as plain `User(class_id)` — bypassing whatever shape the
+/// metadata stored (`HeapOwned(User(_))` for regular classes) so `type_mapper`
+/// lowers it to LLVM `i64` for handle-based classes, matching the native FFI's
+/// `_method(handle, …)` shape.
+///
+/// Remaining params take their declared type via [`lower_type_ref`].
 pub(super) fn make_native_params(
     ctx: &mut LowerCtx,
     class_id: TypeId,
@@ -57,11 +56,12 @@ pub(super) fn make_native_params(
         let (name, ownership, ty) = if is_self_slot {
             (
                 naming::SELF_PARAM_NAME.to_string(),
-                OwnershipKind::Borrowed,
+                export.ownership_of_param(i),
                 HirType::User(class_id),
             )
         } else {
             let user_idx = if export.is_static { i } else { i - 1 };
+
             // Prefer the source parameter name carried in the metadata
             // (`param_names` is index-aligned with `params`) so hover /
             // signature help show `sin(x: f64)`; fall back to the
@@ -74,11 +74,12 @@ pub(super) fn make_native_params(
                 .unwrap_or_else(|| naming::synthetic_arg_name(user_idx));
             (
                 name,
-                OwnershipKind::default(),
+                export.ownership_of_param(i),
                 lower_type_ref(ctx, p_ty, span),
             )
         };
         let mut param = HirParameter::new(ctx.alloc_param_id(), name, ty, ownership, span);
+
         // The body is in `stdlib.bc`; what it does with the argument is what
         // the build that compiled it wrote down.
         param.set_body_keep(export.kept_param(i));
@@ -99,12 +100,13 @@ pub(super) struct NativeMethod<'a> {
 /// Synthesise a native HIR function mirroring a stdlib method.
 ///
 /// `name` is the qualified HIR key (`"ProcessBuilder.start"`), the spelling
-/// every other method in the program carries and the key the name tables and the
-/// editor tools read. A bare method name here would mean a *different* member
-/// than a user function of the same name while looking exactly like it, and
-/// every scan of `program.functions` keyed on the name reads the first hit. The
-/// FFI-mangled symbol lives in `link_symbol`, which codegen emits as the extern
-/// decl pairing with the Rust `#[axle_native]` impl.
+/// every other method in the program carries and the key the name tables and
+/// the editor tools read. A bare method name here would mean a *different*
+/// member than a user function of the same name while looking exactly like it,
+/// and every scan of `program.functions` keyed on the name reads the first hit.
+///
+/// The FFI-mangled symbol lives in `link_symbol`, which codegen emits as the
+/// extern decl pairing with the Rust `#[axle_native]` impl.
 pub(super) fn synthesise_native_fn(
     ctx: &mut LowerCtx,
     method: &NativeMethod<'_>,
@@ -117,6 +119,7 @@ pub(super) fn synthesise_native_fn(
         class_name,
         method_name,
     } = *method;
+
     // The export's name / `ffi_symbol` still carry the unmangled `"Class.method"`
     // form; the mangled LLVM symbol is computed by the stdlib build script right
     // before emitting bitcode, so recompute it here to match.
@@ -129,12 +132,14 @@ pub(super) fn synthesise_native_fn(
     free_function::with_saved_fn_counters(ctx, |ctx| {
         let params = make_native_params(ctx, class_id, export, span);
         let return_type = lower_type_ref(ctx, &export.return_type, span);
+
         // Carry the declared `throws` contract into the synthesised HIR
         // so `may_throw::compute` classifies the method correctly —
         // without it `HashMap.get`'s post-call exception poll is dropped.
         let throws = resolve_throws_names(ctx, &export.throws, span);
 
         let body = HirBlock::empty(span);
+
         // A static stdlib method gets `StaticMethod` so call-site dispatch skips
         // receiver synthesis; an instance method stays `Free` (its `self` is
         // already `params[0]`), the kind carrying grouping metadata only.
@@ -143,6 +148,7 @@ pub(super) fn synthesise_native_fn(
         } else {
             HirFunctionKind::Free
         };
+
         // The qualified key, as for every other method in the program
         // (`naming::llvm_name` mints it on the user path) and the same key the
         // metadata carries. The mangled symbol moves to `link_symbol`, which is
@@ -165,11 +171,13 @@ pub(super) fn synthesise_native_fn(
         };
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
+
         // Registered here, the one place the class/method pair is in hand; see
         // `HirProgram::reraises_captured_exception`.
         if class_name == naming::THREAD_TYPE_NAME && method_name == naming::THREAD_JOIN_METHOD {
             ctx.program.reraises_captured_exception.insert(fid);
         }
+
         // The stub is bodiless, so the "an `is_native` return is a fresh value" inference cannot
         // be checked here — carry the answer the build that saw the body gave, because the
         // inference is a glibc abort on a method handing back a receiver field. Keying on

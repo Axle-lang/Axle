@@ -133,3 +133,47 @@ fn placeholder(ctx: &mut LowerCtx, span: Span) -> HirStmt {
     let err = ctx.make_error(span, HirType::Unit);
     HirStmt::new(HirStmtKind::Expression(err), span)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
+
+    /// The release skips the bounds guard, so a call outside `unsafe` is refused
+    /// with the unchecked-index code, whatever the arguments are.
+    #[test]
+    fn test_release_slot_outside_unsafe_is_refused_e0708() {
+        let (_, errors) = analyze_code_recovering("fn main() : void { releaseSlot(a, 0); }\n");
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0708),
+            "{errors:?}"
+        );
+    }
+
+    /// Inside `unsafe` the arity is still checked: the intrinsic takes the array and
+    /// the index, and one argument is a count error, not a silent release.
+    #[test]
+    fn test_release_slot_with_one_argument_is_refused_e0006() {
+        let (_, errors) =
+            analyze_code_recovering("fn main() : void { unsafe { releaseSlot(a); } }\n");
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0006),
+            "{errors:?}"
+        );
+    }
+
+    /// The same call with the array in scope and `unsafe` around it is not refused
+    /// for either reason. The refusals above are what show the checks run.
+    #[test]
+    fn test_release_slot_in_unsafe_with_an_array_is_accepted() {
+        let (_, errors) = analyze_code_recovering(
+            "fn main() : void { let mut a : i32[] = new i32[4]; unsafe { releaseSlot(a, 0); } }\n",
+        );
+        assert!(
+            !errors
+                .iter()
+                .any(|e| e.code == ErrorCode::E0708 || e.code == ErrorCode::E0006),
+            "{errors:?}"
+        );
+    }
+}
