@@ -49,7 +49,7 @@ fn unit(h : u32) : f32 {
     return ((h >> 8) as f32) * INV24;
 }
 
-fn shBasis(b : f32[], x : f32, y : f32, z : f32) : void {
+fn shBasis(mut b : f32[], x : f32, y : f32, z : f32) : void {
     b[0] = Y00;
     b[1] = Y1 * y;
     b[2] = Y1 * z;

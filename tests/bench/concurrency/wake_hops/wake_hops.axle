@@ -53,7 +53,7 @@ fn take(s : Semaphore) : void {
     }
 }
 
-fn crewLoop(c : Crew) : i32 {
+fn crewLoop(mut c : Crew) : i32 {
     while (true) {
         take(c.begin);
         let now : i64 = monotonicNanos();
@@ -68,7 +68,7 @@ fn crewLoop(c : Crew) : i32 {
     return 0;
 }
 
-fn sortInPlace(a : i64[], n : i32) : void {
+fn sortInPlace(mut a : i64[], n : i32) : void {
     for (i of 1..n) {
         let v : i64 = a[i];
         let mut j : i32 = i - 1;

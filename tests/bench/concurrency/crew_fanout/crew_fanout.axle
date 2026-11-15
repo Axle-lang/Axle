@@ -142,7 +142,7 @@ fn takePermit(s : Semaphore, spins : i32) : void {
     }
 }
 
-fn runShare(c : Crew, share : i32) : void {
+fn runShare(mut c : Crew, share : i32) : void {
     c.t0[share] = monotonicNanos();
     let mut acc : i64 = 0;
     for (i of 0..c.work.get()) {
@@ -152,7 +152,7 @@ fn runShare(c : Crew, share : i32) : void {
     c.t1[share] = monotonicNanos();
 }
 
-fn crewLoop(c : Crew, me : i32) : i32 {
+fn crewLoop(mut c : Crew, me : i32) : i32 {
     c.home[me] = osThread();
     while (true) {
         takePermit(c.begin, c.spins);
@@ -165,7 +165,7 @@ fn crewLoop(c : Crew, me : i32) : i32 {
     return 0;
 }
 
-fn pass(c : Crew, work : i32) : void {
+fn pass(mut c : Crew, work : i32) : void {
     c.work.set(work);
     c.ticket.set(0);
     for (i of 0..(SHARES - 1)) {

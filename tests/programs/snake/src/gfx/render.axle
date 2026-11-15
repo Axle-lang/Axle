@@ -50,7 +50,7 @@ fn glyph(c : Cell) : string {
 }
 
 /** Append `n` copies of `cell` to `sb`. */
-fn repeat(sb : StringBuilder, cell : string, n : i32) : void {
+fn repeat(mut sb : StringBuilder, cell : string, n : i32) : void {
     let mut i : i32 = 0;
     while (i < n) {
         sb.append(cell);
