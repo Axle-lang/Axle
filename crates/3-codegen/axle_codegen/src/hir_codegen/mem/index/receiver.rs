@@ -105,6 +105,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
     if matches!(receiver.kind, HirExprKind::Local(_) | HirExprKind::Param(_)) {
         return receiver_base_ptr(cg, receiver, tmp_label);
     }
+
     // Load the address so `outer.inner.x = …` lands on what the slot points at.
     // `slot_holds_buffer_pointer`, not `is_pointer_like`: a dynamic `T[]`
     // answers `false` to the latter but holds a pointer. It is a property of the
@@ -121,6 +122,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
             let idx = cg.phys_field_index(f.origin, f.index);
             Ok(cached_struct_field_gep(cg, st, base, idx, &labels::ll_field_gep(idx))?.ptr())
         }
+
         // `outer[i].f = …`: the inner index is a place too, or the write lands in
         // a copy of `outer[i]`. The address's element type is dropped; the final
         // access re-establishes it.
@@ -170,7 +172,8 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
 /// A `Direct` slot read as the buffer pointer of an index receiver. Sema
 /// guarantees a pointer-like receiver (an inline `T[N]` arrives through the
 /// generic arm of [`receiver_base_ptr`]); a by-value aggregate is reported as a
-/// `CodegenError` rather than a panic that could unwind across the FFI boundary.
+/// [`CodegenError`] rather than a panic that could unwind across the FFI
+/// boundary.
 fn direct_slot_ptr<'ctx>(
     v: Value<'ctx>,
     receiver: &HirExpr,
@@ -194,3 +197,7 @@ fn load_cached_heap_pointer<'ctx, 'hir>(
     cg.record_heap_ptr(cache_key, loaded);
     Ok(loaded)
 }
+
+#[cfg(test)]
+#[path = "receiver_tests.rs"]
+mod tests;

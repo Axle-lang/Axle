@@ -5,7 +5,8 @@
 //! index to i64, emits the `Checked` bounds guard, and runs per-block
 //! GEP/cast CSE.
 //!
-//! [`HirType::peel_array`] / [`HirType::peel_indexable`] are the
+//! [`HirType::peel_array`](axle_hir::HirType::peel_array) /
+//! [`HirType::peel_indexable`](axle_hir::HirType::peel_indexable) are the
 //! canonical type peelers the dispatch uses to pick the right GEP
 //! shape.
 
@@ -58,9 +59,11 @@ impl<'a> IndexAccess<'a> {
     /// [`axle_hir::HirIndexExpr`], so no per-access `len_source` stamp exists.
     /// The declaring local's [`axle_hir::HirLocal::static_buf_count`] is the
     /// same stamp `hir_analyses::len_source` folds into an ordinary access, and
-    /// is already cleared for every re-bound local, so a surviving count names a
-    /// single-assignment buffer. `check` is `Elided` by the builtin's contract,
-    /// so no guard can disagree with the length resolved here.
+    /// is already cleared for every re-bound local, so a surviving count names
+    /// a single-assignment buffer.
+    ///
+    /// `check` is `Elided` by the builtin's contract, so no guard can disagree
+    /// with the length resolved here.
     pub fn unchecked(cg: &ProgramCodegen<'_, '_>, receiver: &'a HirExpr, idx: &'a HirExpr) -> Self {
         let len_source = match &receiver.kind {
             HirExprKind::Local(id) => read::local::static_buffer_count(cg, *id)
@@ -100,9 +103,9 @@ impl<'a> IndexAccess<'a> {
 
 /// Shared GEP computation for `arr[i]` — used by both the read path
 /// ([`super::read::index`]) and the write path
-/// ([`crate::hir_codegen::assignment::lvalue_ptr`] for `HirLValue::Index`), so
-/// the write path can't diverge and emit a mismatched `[0, i]` GEP on a
-/// pointer-to-scalar.
+/// (`crate::hir_codegen::assignment::lvalue::lvalue_ptr` for
+/// `HirLValue::Index`), so the write path can't diverge and emit a mismatched
+/// `[0, i]` GEP on a pointer-to-scalar.
 ///
 /// Two shapes, picked from the receiver type and the stamped
 /// [`IndexAccess::len_source`]:
@@ -130,6 +133,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // `self.slots` is a copy to read from and a place to write to.
     let ptr = match plan.addressing {
         Addressing::Value => receiver::receiver_base_ptr(cg, receiver, plan.tmp_label)?,
+
         // A hint addresses the receiver's own storage for the same reason a
         // write does: a copy would name a buffer the program never reads from.
         // Both emit the nested receiver's index GEP as an lvalue: a hint names
@@ -217,10 +221,11 @@ fn widen_index<'ctx, 'hir>(
 /// is the right bound only because Axle gives a buffer no logical length apart
 /// from it: `mem::new_array::write_array_header` writes `capacity` and
 /// `length` both from the same `count`, and a container's own notion of "how
-/// many are live" is a field of the container, never the buffer's. A tier that
-/// ever allocated spare capacity would break that equality in the dangerous
-/// direction: a read of `[live, allocated)` would pass the guard. So the stamp
-/// and that writer move together.
+/// many are live" is a field of the container, never the buffer's.
+///
+/// A tier that ever allocated spare capacity would break that equality in the
+/// dangerous direction: a read of `[live, allocated)` would pass the guard. So
+/// the stamp and that writer move together.
 fn discharge_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_val: Int<'ctx>,
@@ -255,18 +260,21 @@ fn discharge_bounds<'ctx, 'hir>(
                 },
             )?)
         }
+
         // No length exists — a scalar `HeapOwned<T>` or raw `ptr<T>`. Reading a
         // header would compare against whatever precedes the allocation, and an
         // `inbounds` here would fold a clean trap into a wrong read.
         (BoundsCheckPolicy::Checked, HirLenSource::Unknown) => IndexProof::Unbounded {
             because: "no length exists for this receiver",
         },
+
         // Sema proved the bound and elided the guard — a static array's length
         // or a stamped element count. The claim is the compiler's own.
         (BoundsCheckPolicy::Elided, _) => IndexProof::Bounded(InBounds::assume_static(
             idx_val,
             "sema proved the bound and elided the guard",
         )),
+
         // The author signed for the bound under `unsafe`. The claim rests on
         // that signature, not on anything the compiler proved — and it is a
         // claim the language already lets them make, so it is honoured and
@@ -352,6 +360,7 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
         } else {
             GepShape::Flat
         },
+
         // A hint's GEP carries no `inbounds`, so the two are different values
         // for the same base and index. Sharing one would hand a hint the
         // stronger claim it deliberately does not make.
@@ -384,4 +393,227 @@ fn emit_or_reuse_gep<'ctx, 'hir>(
     };
     cg.record_gep(key, gep.ptr());
     Ok(gep)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AccessBytes, ArithOp, ArrayCountCheck, BoundsCheckPolicy, DataInit, HirAllocStrategy,
+        HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLenSource,
+        HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
+        HirVariableDecl, IndexSignedness, LocalId, ParamId, ScalarSignedness,
+    };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::labels;
+
+    /// The element count of the heap buffer the repeated reads address.
+    const BUFFER_ELEMENTS: u64 = 2;
+
+    fn literal(value: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    fn param_expr(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Param(ParamId::new(id)),
+        )
+    }
+
+    fn param(id: u32, name: &str, ty: HirType) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(id),
+            name: name.into(),
+            ty,
+            ..Default::default()
+        }
+    }
+
+    fn index(
+        receiver: HirExpr,
+        idx: HirExpr,
+        check: BoundsCheckPolicy,
+        len_source: HirLenSource,
+    ) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(receiver),
+                idx: Box::new(idx),
+                idx_signedness: IndexSignedness::default(),
+                check,
+                len_source,
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    /// `fn f(params) : i32 { return <expr>; }`.
+    fn returning(params: Vec<HirParameter>, expr: HirExpr) -> HirProgram {
+        let function = HirFunction {
+            name: "f".into(),
+            params,
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(expr)), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(function);
+        hir
+    }
+
+    fn compile_ir(hir: &HirProgram) -> String {
+        let ctx = Context::new();
+        let module = compile_hir_to_module(hir, &ctx, "t").expect("the program compiles");
+        module.verify().expect("the emitted IR verifies");
+        module.ir_text()
+    }
+
+    /// `let arr : owned<i32> = new i32[2]; return arr[first] + arr[second];`, both
+    /// reads elided against the constant length the local's stamp carries.
+    fn heap_buffer_sum_program(first: i128, second: i128) -> HirProgram {
+        let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
+        let arr_local = LocalId::new(0);
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            arr_ty.clone(),
+            HirExprKind::NewArray(HirNewArray {
+                elem: HirType::I32,
+                count: Box::new(literal(i128::from(BUFFER_ELEMENTS))),
+                strategy: HirAllocStrategy::LibcMalloc,
+                runtime_check: ArrayCountCheck::None,
+                data_init: DataInit::Unzeroed,
+                supersedes: None,
+                confinement: Default::default(),
+            }),
+        );
+        let read = |element: i128| {
+            index(
+                HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    arr_ty.clone(),
+                    HirExprKind::Local(arr_local),
+                ),
+                literal(element),
+                BoundsCheckPolicy::Elided,
+                HirLenSource::Const(BUFFER_ELEMENTS),
+            )
+        };
+        let sum = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                signedness: ScalarSignedness::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(read(first)),
+                rhs: Box::new(read(second)),
+                unified_ty: HirType::I32,
+                exactness: Default::default(),
+            }),
+        );
+        let declare = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: arr_local,
+                name: "arr".into(),
+                ty: arr_ty,
+                init: Some(alloc),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let function = HirFunction {
+            name: "sum".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![
+                    declare,
+                    HirStmt::new(HirStmtKind::Return(Some(sum)), Span::dummy()),
+                ],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(function);
+        hir
+    }
+
+    /// The `[2 x i32]` GEP text the constant-length receiver addresses through.
+    fn constant_length_gep_text() -> String {
+        format!("getelementptr inbounds [{BUFFER_ELEMENTS} x i32]")
+    }
+
+    /// Two reads of one element in one block share the GEP of the first.
+    #[test]
+    fn test_index_gep_repeated_element_in_a_block_emits_one_gep() {
+        let ir = compile_ir(&heap_buffer_sum_program(0, 0));
+        assert_eq!(
+            ir.matches(&constant_length_gep_text()).count(),
+            1,
+            "the second read of the same element reuses the first GEP — IR was:\n{ir}",
+        );
+    }
+
+    /// Reads of distinct elements each address their own element.
+    #[test]
+    fn test_index_gep_distinct_elements_in_a_block_each_emit_a_gep() {
+        let ir = compile_ir(&heap_buffer_sum_program(0, 1));
+        assert_eq!(
+            ir.matches(&constant_length_gep_text()).count(),
+            2,
+            "two distinct elements address two GEPs — IR was:\n{ir}",
+        );
+    }
+
+    /// A scalar heap pointer has no length, so its checked access claims no
+    /// bound: no trap is emitted and the GEP carries no `inbounds`.
+    #[test]
+    fn test_index_gep_scalar_pointer_without_length_claims_no_bound() {
+        let pointer_ty = HirType::HeapOwned(Box::new(HirType::I32));
+        let access = index(
+            param_expr(0, pointer_ty.clone()),
+            param_expr(1, HirType::I32),
+            BoundsCheckPolicy::Checked,
+            HirLenSource::Unknown,
+        );
+        let ir = compile_ir(&returning(
+            vec![param(0, "p", pointer_ty), param(1, "i", HirType::I32)],
+            access,
+        ));
+        assert!(
+            !ir.contains("@axle_panic_oob"),
+            "with no length to compare against, no bounds trap is emitted — IR was:\n{ir}",
+        );
+        assert!(
+            ir.contains(labels::LL_UNBOUNDED_INDEX_GEP),
+            "the unchecked address is named as such — IR was:\n{ir}",
+        );
+        assert!(
+            !ir.contains("getelementptr inbounds i32"),
+            "an address with no bound claims no inbounds — IR was:\n{ir}",
+        );
+    }
 }

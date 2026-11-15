@@ -1,14 +1,15 @@
 //! `obj.field` (eager) and `obj?.field` (null-guarded) lowering.
 //!
-//! Both shapes share the struct-GEP pattern; `safe_field` adds the null guard.
-//! Read-only: writes through `Field` go through `assignment::lvalue`.
+//! Both shapes share the struct-GEP pattern; [`safe_field`] adds the null
+//! guard. Read-only: writes through `Field` go through `assignment::lvalue`.
 //!
-//! [`field_read_base_ptr`] resolves the receiver's storage: a struct held inline
-//! in an array (`arr[i].f`) is addressed where it sits, never loaded whole and
-//! spilled to read one member; any other receiver is lowered and, when only a
-//! value, spilled to a throwaway alloca. The write path resolves the real
-//! backing pointer through `place_base_ptr` so the store lands in the owning
-//! storage, not a copy.
+//! [`field_read_base_ptr`] resolves the receiver's storage: a struct held
+//! inline in an array (`arr[i].f`) is addressed where it sits, never loaded
+//! whole and spilled to read one member; any other receiver is lowered and,
+//! when only a value, spilled to a throwaway alloca.
+//!
+//! The write path resolves the real backing pointer through [`place_base_ptr`]
+//! so the store lands in the owning storage, not a copy.
 
 use axle_hir::{HirExpr, HirFieldExpr, HirType, LoadAbiAttrs};
 
@@ -23,9 +24,10 @@ use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md};
 use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
 
-/// Attaches `!dereferenceable(N)` to a loaded field pointer when sema stamped an
-/// eligible pointee class on `load_attrs` (`hir_analyses::load_abi_attrs`). `N`
-/// is read here off the authoritative `TargetData` layout, so it cannot be
+/// Attaches `!dereferenceable(N)` to a loaded field pointer when sema stamped
+/// an eligible pointee class on `load_attrs` (`hir_analyses::load_abi_attrs`).
+///
+/// `N` is read here off the authoritative `TargetData` layout, so it cannot be
 /// over-stated. A class whose layout does not resolve gets no attribute: the
 /// hint is not worth aborting emission.
 fn attach_dereferenceable<'ctx, 'hir>(
@@ -46,12 +48,13 @@ fn attach_dereferenceable<'ctx, 'hir>(
 
 /// The base pointer a field **read** takes off `receiver`.
 ///
-/// A struct stored inline in an array (`arr[i].f`, `arr[i].inner.f`) is addressed
-/// in the array's own storage through [`place_base_ptr`]; lowering it as a value
-/// would load the whole element and spill it to read one member. Every other
-/// receiver is lowered, then pointer-or-spilled: only an array or pointer
-/// receiver can be addressed as an index place, and a class element is a
-/// pointer the value path loads.
+/// A struct stored inline in an array (`arr[i].f`, `arr[i].inner.f`) is
+/// addressed in the array's own storage through [`place_base_ptr`]; lowering it
+/// as a value would load the whole element and spill it to read one member.
+///
+/// Every other receiver is lowered, then pointer-or-spilled: only an array or
+/// pointer receiver can be addressed as an index place, and a class element is
+/// a pointer the value path loads.
 ///
 /// The inline case borrows the write path's addressing but labels the index GEP
 /// as a read's.
@@ -83,10 +86,12 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         bytes,
     } = access;
     let st = cg.resolve_struct_type(origin)?;
+
     // `(*p).f` addresses the bytes `p` names, so the access promises nothing
     // about their type or their alignment.
     let tag = AliasTag::of(bytes);
     let recv_ptr = field_read_base_ptr(cg, receiver, labels::LL_RECV_TMP)?;
+
     // From the *logical* index: `field_tbaa_plan` shifts past the header itself.
     let field_tbaa = tbaa::field_tbaa_plan(cg, origin, index);
     let phys_index = cg.phys_field_index(origin, index);
@@ -97,24 +102,29 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         phys_index,
         &labels::ll_field_gep(phys_index),
     )?;
+
     // A class value is its address and a sub-object's address is this GEP, so
     // there is nothing to load, annotate (an interior pointer is trivially
     // non-null and dereferenceable) or cache.
     if read::class::inlined_child(cg, origin, index).is_some() {
         return Ok(addr.ptr().into());
     }
+
     // A prior load through this CSE'd GEP stays valid until a store or call
     // invalidates the cache, as on the `arr[i]` path.
     if let Some(forwarded) = cg.cached_field_load(addr.ptr()) {
         return Ok(forwarded);
     }
+
     // The width comes from the address, off the struct layout.
     let loaded = cg.load_with(addr, result_ty, labels::LL_FIELD_LOAD, tag)?;
+
     // Non-null, dereferenceable and the field-path TBAA tag all assume the
     // address holds what its type says, which a raw-pointer access does not.
     if tag.states_the_bytes() {
         nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
         attach_dereferenceable(cg, loaded, load_attrs)?;
+
         // Present only where the parent is fully single-slot scalar fields;
         // otherwise the flat tag stands.
         if let Some(plan) = field_tbaa {
@@ -144,6 +154,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         load_attrs,
         bytes,
     } = access;
+
     // The field's **declared** type, not a peel of `result_ty`: the peel cannot
     // tell `T` from an already-`T | null` field and would load an `i8` out of an
     // `{ i1, i8 }` slot.
@@ -159,6 +170,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
 
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
     let slot = cg.entry_slot(result_llvm, labels::LL_SAFE_SLOT)?;
+
     // The null path keeps this zero.
     let zero = cg.zero_of(result_llvm);
     cg.typed_store(slot, zero, result_ty)?;
@@ -183,6 +195,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         &labels::ll_field_gep(slot_index),
     )?;
     let loaded = cg.load_with(addr, inner_hir, labels::LL_FIELD_LOAD, tag)?;
+
     // As in `field`: the claims need the address to hold its type.
     if tag.states_the_bytes() {
         nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
@@ -195,3 +208,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let merged = cg.typed_load(slot, result_ty, labels::LL_SAFE_VAL)?;
     Ok(merged)
 }
+
+#[cfg(test)]
+#[path = "field_tests.rs"]
+mod tests;

@@ -779,6 +779,256 @@ fn test_array_repeat_memset_fill_at_threshold_uses_inline_memset() {
     );
 }
 
+/// `(10, 20, 30).2` reads the last element: the `extractvalue` index comes from the
+/// access, so a read cannot fall back to the first slot.
+#[test]
+fn test_tuple_access_last_element_extracts_index_two() {
+    let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32].into());
+    let tuple = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        tuple_ty,
+        HirExprKind::TupleInit(vec![mk_int(10), mk_int(20), mk_int(30)]),
+    );
+    let access = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::TupleAccess {
+            base: Box::new(tuple),
+            index: 2,
+        },
+    );
+    let ir = compile_return_ir(HirType::I32, access);
+    assert!(
+        ir.contains("extractvalue { i32, i32, i32 } %tuple.load, 2"),
+        "tuple.2 must extract struct index 2 — IR was:\n{ir}",
+    );
+}
+
+/// `(1, 2, 3)` stores its last element through the struct GEP at index 2, so the
+/// value and the field it lands in agree.
+#[test]
+fn test_tuple_init_last_element_is_stored_through_gep_index_two() {
+    let tuple_ty = HirType::Tuple(vec![HirType::I32, HirType::I32, HirType::I32].into());
+    let tuple = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        tuple_ty.clone(),
+        HirExprKind::TupleInit(vec![mk_int(1), mk_int(2), mk_int(3)]),
+    );
+    let ir = compile_return_ir(tuple_ty, tuple);
+    assert!(
+        ir.contains("i32 0, i32 2"),
+        "the third tuple field must be addressed at struct index 2 — IR was:\n{ir}",
+    );
+    assert!(
+        ir.contains("store i32 3,"),
+        "the third element's value must be stored — IR was:\n{ir}",
+    );
+}
+
+/// `[7]` of one constant folds to a constant array, like a longer literal: a
+/// single-element literal is no exception to the fold.
+#[test]
+fn test_array_init_single_constant_element_folds_to_constant_array() {
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(1),
+    };
+    let arr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::ArrayInit(vec![mk_int(5)]),
+    );
+    let ir = compile_return_ir(arr_ty, arr);
+    assert!(
+        ir.contains("[i32 5]"),
+        "a one-element constant literal must lower to a constant array — IR was:\n{ir}",
+    );
+    assert!(
+        !ir.contains("alloca [1 x i32]"),
+        "a one-element constant literal needs no construction buffer — IR was:\n{ir}",
+    );
+}
+
+/// `tuple (true)` keeps the `i1` the tuple type maps `Bool` to, where an array's
+/// elements are byte-wide `i8` slots.
+#[test]
+fn test_tuple_init_bool_element_keeps_i1_storage() {
+    let tuple_ty = HirType::Tuple(vec![HirType::Bool].into());
+    let flag = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Bool,
+        HirExprKind::BoolLiteral(true),
+    );
+    let tuple = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        tuple_ty.clone(),
+        HirExprKind::TupleInit(vec![flag]),
+    );
+    let ir = compile_return_ir(tuple_ty, tuple);
+    assert!(
+        ir.contains("alloca { i1 }"),
+        "a tuple with a Bool element must alloca the i1 struct — IR was:\n{ir}",
+    );
+    assert!(
+        !ir.contains("{ i8 }"),
+        "a tuple must not widen Bool to i8 storage — IR was:\n{ir}",
+    );
+}
+
+/// `fill_byte` replicable across the element (`0x01` in every byte of an `i32`) on a
+/// heap buffer above the stack budget is a `memset`, not the open-coded fill loop.
+#[test]
+fn test_array_repeat_replicable_fill_byte_uses_memset_not_fill_loop() {
+    let ir = compile_repeat_ir(
+        HirType::I32,
+        HirExprKind::IntLiteral(0x0101_0101),
+        40_000,
+        HirAllocStrategy::LibcMalloc,
+        Some(1),
+    );
+    assert!(
+        ir.contains("llvm.memset"),
+        "a stamped replicable fill must lower to a memset — IR was:\n{ir}",
+    );
+    assert!(
+        !ir.contains("arr.fill.body"),
+        "a stamped replicable fill must not open-code the fill loop — IR was:\n{ir}",
+    );
+}
+
+/// `uninit_ok` on a `LibcMalloc` buffer skips the fill as it does on the huge tier:
+/// the allocation is returned as is, with neither a fill loop nor a memset.
+#[test]
+fn test_array_repeat_uninit_malloc_skips_the_fill_loop() {
+    let ir = compile_repeat_ir_uninit(
+        HirType::I32,
+        HirExprKind::IntLiteral(0x0102_0304),
+        40_000,
+        HirAllocStrategy::LibcMalloc,
+        true,
+    );
+    assert!(
+        ir.contains("@malloc("),
+        "uninit LibcMalloc must still call libc malloc — IR was:\n{ir}",
+    );
+    assert!(
+        !ir.contains("arr.fill.body") && !ir.contains("llvm.memset"),
+        "uninit_ok must skip every fill on the malloc tier — IR was:\n{ir}",
+    );
+}
+
+/// `E::Target(fields…)` for `enum E { Empty, Target(fields) }`, where `Target`
+/// carries the discriminant 99 (not its index 1), returned from `fn mk() : E`.
+fn enum_target_ctor_ir(fields: Vec<HirType>, payload: Vec<HirExpr>) -> String {
+    let mut hir = HirProgram::new();
+    let enum_id = hir.add_type(HirTypeDef::Enum {
+        name: "E".into(),
+        backing: HirType::I32,
+        implements: Vec::new(),
+        methods: Vec::new(),
+        variants: vec![
+            HirEnumVariant {
+                name: "Empty".into(),
+                fields: vec![],
+                discriminant: 0,
+                span: Span::dummy(),
+            },
+            HirEnumVariant {
+                name: "Target".into(),
+                fields,
+                discriminant: 99,
+                span: Span::dummy(),
+            },
+        ],
+        span: Span::dummy(),
+    });
+    let ctor = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::User(enum_id),
+        HirExprKind::EnumCtor {
+            enum_ty: enum_id,
+            variant_index: 1,
+            discriminant: 99,
+            payload,
+        },
+    );
+    hir.push_function(HirFunction {
+        name: "mk".into(),
+        return_type: HirType::User(enum_id),
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(ctor)), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    });
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("an enum constructor must assemble");
+    module
+        .verify()
+        .expect("the constructed enum must match the return slot");
+    module.ir_text()
+}
+
+/// The tag word takes the stamped discriminant, not the variant's index: the index
+/// selects the payload layout, and the two numbers are different here.
+#[test]
+fn test_enum_ctor_writes_discriminant_into_tag_not_index() {
+    let ir = enum_target_ctor_ir(vec![HirType::I32], vec![mk_int(42)]);
+    assert!(
+        ir.contains("store i32 99,"),
+        "the tag must carry the discriminant 99 — IR was:\n{ir}",
+    );
+    assert!(
+        ir.contains("store i32 42,"),
+        "the payload must be stored into its field — IR was:\n{ir}",
+    );
+}
+
+/// The second payload field of `Target(7, 9)` is addressed at struct index 1 of the
+/// variant's payload layout; the first field at index 0 would otherwise overlay it.
+#[test]
+fn test_enum_ctor_payload_fields_address_their_own_index() {
+    let wide = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::IntLiteral(9),
+    );
+    let ir = enum_target_ctor_ir(vec![HirType::I32, HirType::I64], vec![mk_int(7), wide]);
+    assert!(
+        ir.lines()
+            .any(|l| l.contains("enum.field.ptr") && l.contains("i32 0, i32 1")),
+        "the second payload field must be addressed at index 1 — IR was:\n{ir}",
+    );
+    assert!(
+        ir.contains("store i64 9,"),
+        "the second payload value must be stored — IR was:\n{ir}",
+    );
+}
+
+/// A constructor with an empty payload writes only the tag: no payload storage is
+/// addressed, so no part of the union is written beyond the zeroing.
+#[test]
+fn test_enum_ctor_empty_payload_addresses_no_payload_storage() {
+    let ir = enum_target_ctor_ir(vec![HirType::I32], vec![]);
+    assert!(
+        !ir.contains(crate::labels::LL_ENUM_PAYLOAD_GEP),
+        "an empty payload must not address the payload union — IR was:\n{ir}",
+    );
+    assert!(
+        !ir.contains(crate::labels::LL_ENUM_FIELD_GEP),
+        "an empty payload must not address any payload field — IR was:\n{ir}",
+    );
+}
+
 /// A constant zero-fill **above** `MEMCPY_INLINE_MAX_BYTES` on the same path
 /// keeps the regular `@llvm.memset.p0.i64`, since inlining it would bloat the
 /// function with individual stores.
