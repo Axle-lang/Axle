@@ -199,8 +199,9 @@ impl ControlFlowRef<'_> {
     /// Invoke `f` on every sub-expression that becomes the value through a
     /// runtime branch choice — the `Match` arms, the `MatchType` arms, the
     /// `Ternary` branches, the `??` operands. These are the positions a value flows
-    /// out of, so an escape / arena analysis must treat each as an escape
-    /// point. A `Block`'s tail result is *not* reported here; it is handled
+    /// out of: the conditional's value is whichever of them ran, so an escape /
+    /// arena analysis marks every one of them when the conditional itself reaches
+    /// an escape position, and none of them when it does not. A `Block`'s tail result is *not* reported here; it is handled
     /// at the block level by the walkers. The argument is already a
     /// `ControlFlowRef`, so there is nothing to project away — the caller
     /// projected once via [`HirExpr::as_control_flow`].

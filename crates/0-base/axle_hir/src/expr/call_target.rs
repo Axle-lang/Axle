@@ -1,9 +1,13 @@
-//! `HirCallTarget` (which callable a `Call` resolves to) and
-//! `HirLValue` (left-hand side of an assignment / compound /
-//! inc-dec). Kept in their own file because they're enums consumed
-//! by every codegen call-site dispatcher and every ownership
-//! lvalue-write walker — splitting them out from the payload structs
-//! makes the call-site / lvalue surface obvious at a glance.
+//! [`HirCallTarget`] (which callable a `Call` resolves to) and
+//! [`HirLValue`] (left-hand side of an assignment / compound /
+//! inc-dec).
+//!
+//! Kept in their own file because they're enums consumed by every codegen
+//! call-site dispatcher and every ownership lvalue-write walker — splitting
+//! them out from the payload structs makes the call-site / lvalue surface
+//! obvious at a glance.
+
+use std::sync::OnceLock;
 
 use super::vector_op::VectorOp;
 use super::vector_shape::VectorShape;
@@ -28,6 +32,7 @@ pub enum HirCallTarget {
     /// Method invoked through a trait-typed receiver. Sema typed
     /// the receiver as `User(trait_id)` and resolved the call to the
     /// `method_index`-th entry of that trait's `methods` contract.
+    ///
     /// The concrete body to run is selected at codegen via the
     /// receiver's runtime `__type_id` against `trait_dispatch_rows` —
     /// the receiver stays a plain object pointer (no fat pointer, zero
@@ -83,21 +88,13 @@ impl HirCallTarget {
 
     /// `Some(id)` when this call resolves to a referenceable top-level
     /// function — the only target an editor can navigate to or build a
-    /// call-hierarchy edge from by `FunctionId`. Methods carry a
-    /// `(class, method)` pair (resolved via `HirProgram::resolve_method`)
-    /// and the remaining variants have no stable function identity, so
-    /// they return `None`.
+    /// call-hierarchy edge from by [`FunctionId`].
+    ///
+    /// Methods carry a `(class, method)` pair (resolved via
+    /// `HirProgram::resolve_method`) and the remaining variants have no
+    /// stable function identity, so they return `None`.
     pub fn referenceable_function_id(&self) -> Option<FunctionId> {
-        match self {
-            HirCallTarget::Function(id) => Some(*id),
-            HirCallTarget::Method { .. }
-            | HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Builtin(_)
-            | HirCallTarget::Constructor(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => None,
-        }
+        self.named_function(|_, _| None)
     }
 
     /// The `(class, slot)` a method call names. A trait dispatch names no single
@@ -135,7 +132,7 @@ impl HirCallTarget {
         let HirCallTarget::Builtin(id) = self else {
             return false;
         };
-        crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE) == Some(*id)
+        string_clone_builtin() == Some(*id)
     }
 
     /// A short, stable name for this target — what a tool prints when it has
@@ -155,13 +152,23 @@ impl HirCallTarget {
                 trait_id,
                 method_index,
             } => format!("trait#{}.{}", trait_id.0, method_index),
-            HirCallTarget::Builtin(b) => format!("builtin#{b:?}"),
+            HirCallTarget::Builtin(b) => format!("builtin#{}", b.0),
             HirCallTarget::Constructor(t) => format!("ctor#{}", t.0),
-            HirCallTarget::VectorBuiltin { shape, op } => format!("vector#{shape:?}.{op:?}"),
+            HirCallTarget::VectorBuiltin { shape, op } => {
+                format!("vector#{}.{op:?}", shape.name())
+            }
             HirCallTarget::Indirect(_) => "indirect call".to_string(),
             HirCallTarget::Import(i) => format!("import#{}", i.0),
         }
     }
+}
+
+/// The id of `__string_clone`, resolved once: the builtin table is static, and
+/// the copy check asks it for every call a program makes.
+fn string_clone_builtin() -> Option<BuiltinId> {
+    static STRING_CLONE_ID: OnceLock<Option<BuiltinId>> = OnceLock::new();
+    *STRING_CLONE_ID
+        .get_or_init(|| crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE))
 }
 
 /// Left-hand side of an assignment / compound-assignment / inc-dec.
@@ -209,7 +216,7 @@ pub enum HirLValue {
 impl HirLValue {
     /// `Some(id)` when this lvalue is a bare local binding, else
     /// `None`. Lets write-tracking passes pull the local out without
-    /// re-matching the `HirLValue::Local` variant inline.
+    /// re-matching the [`HirLValue::Local`] variant inline.
     pub fn as_local(&self) -> Option<LocalId> {
         if let HirLValue::Local(id) = self {
             Some(*id)
@@ -244,15 +251,18 @@ impl HirLValue {
     /// The static extent decides it. A `T[N]` is inline in whatever holds it —
     /// the binding, or a struct / array nested inline in the binding — so
     /// `a[i] = v` and `o.mem[i] = v` write bytes of that slot: a cache holding
-    /// the slot's whole value is stale afterwards. `T[]`, `HeapOwned<T>`,
-    /// `Borrow<T>`, a raw `ptr<T>` and a `Deref` keep a buffer pointer in the
-    /// slot instead, and an element write through one leaves the slot's own
-    /// value alone. A static-array parameter is the ABI's opaque pointer too:
-    /// its slot holds the caller's buffer address, not the buffer.
+    /// the slot's whole value is stale afterwards.
+    ///
+    /// `T[]`, `HeapOwned<T>`, `Borrow<T>`, a raw `ptr<T>` and a `Deref` keep a
+    /// buffer pointer in the slot instead, and an element write through one
+    /// leaves the slot's own value alone. A static-array parameter is the ABI's
+    /// opaque pointer too: its slot holds the caller's buffer address, not the
+    /// buffer.
     ///
     /// The walk is iterative and stays inside this method: a named helper over
-    /// `&HirExpr` would be a fact derivation a caller could spell from codegen,
-    /// which CONV-001 sends to a reader in `hir_codegen/read/` instead.
+    /// `&HirExpr` would be a fact derivation a caller could spell from
+    /// codegen, which CONV-001 sends to a reader in `hir_codegen/read/`
+    /// instead.
     #[allow(clippy::wildcard_enum_match_arm)]
     pub fn inline_index_root(&self) -> Option<LocalId> {
         let HirLValue::Index { receiver, .. } = self else {
@@ -288,8 +298,9 @@ mod tests {
     use super::*;
     use crate::expr::vector_op::VectorOp;
     use crate::expr::vector_shape::{VectorElem, VectorShape};
+    use crate::expr::{HirFieldExpr, HirIndexExpr};
     use crate::ids::HirNodeId;
-    use crate::ty::HirType;
+    use crate::ty::{ArraySize, HirType};
 
     #[test]
     fn referenceable_function_id_only_for_function_target() {
@@ -337,6 +348,286 @@ mod tests {
         );
         assert_eq!(HirLValue::Param(ParamId::new(0)).as_local(), None);
         assert_eq!(HirLValue::Error.as_local(), None);
+    }
+
+    const LOCAL_ARRAY: u32 = 1;
+    const LOCAL_RECORD: u32 = 2;
+    const LOCAL_DYNAMIC: u32 = 3;
+    const RECORD_CLASS: u32 = 4;
+    const ARRAY_LEN: u64 = 4;
+    const CLASS: u32 = 5;
+    const SLOT: u32 = 6;
+    const BUILTIN: u32 = 3;
+    const UNRELATED_FUNCTION: u32 = 99;
+    const FIRST_FIELD: u32 = 0;
+
+    fn expr_of(kind: HirExprKind, ty: HirType) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn local_of(id: u32, ty: HirType) -> HirExpr {
+        expr_of(HirExprKind::Local(LocalId::new(id)), ty)
+    }
+
+    fn zero_index() -> Box<HirExpr> {
+        Box::new(expr_of(HirExprKind::IntLiteral(0), HirType::I64))
+    }
+
+    fn static_array_of(elem: HirType) -> HirType {
+        HirType::Array {
+            elem: Box::new(elem),
+            size: ArraySize::Static(ARRAY_LEN),
+        }
+    }
+
+    fn dynamic_array_of(elem: HirType) -> HirType {
+        HirType::Array {
+            elem: Box::new(elem),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    fn index_expr(receiver: HirExpr, ty: HirType) -> HirExpr {
+        expr_of(
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(receiver),
+                idx: zero_index(),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: Default::default(),
+            }),
+            ty,
+        )
+    }
+
+    fn index_lvalue(receiver: HirExpr) -> HirLValue {
+        HirLValue::Index {
+            receiver: Box::new(receiver),
+            idx: zero_index(),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+            bytes: Default::default(),
+        }
+    }
+
+    /// A read of field `FIRST_FIELD` of a record whose own type is `record_ty`.
+    fn record_field(record_ty: HirType, field_ty: HirType) -> HirExpr {
+        expr_of(
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(local_of(LOCAL_RECORD, record_ty)),
+                FIRST_FIELD,
+                TypeId::new(RECORD_CLASS),
+            )),
+            field_ty,
+        )
+    }
+
+    #[test]
+    fn test_named_function_direct_target_names_itself_without_asking_the_table() {
+        let target = HirCallTarget::Function(FunctionId::new(7));
+        assert_eq!(target.named_function(|_, _| None), Some(FunctionId::new(7)));
+    }
+
+    #[test]
+    fn test_named_function_method_target_asks_the_table_for_its_class_and_slot() {
+        let target = HirCallTarget::Method {
+            class: TypeId::new(CLASS),
+            method: MethodId::new(SLOT),
+        };
+        let resolved = target.named_function(|class, slot| {
+            (class == TypeId::new(CLASS) && slot == MethodId::new(SLOT))
+                .then_some(FunctionId::new(9))
+        });
+        assert_eq!(resolved, Some(FunctionId::new(9)));
+    }
+
+    /// A target that dispatches at run time, or names no body, has no function to
+    /// name: the table's answer for any pair must not leak through.
+    #[test]
+    fn test_named_function_targets_without_one_body_name_nothing() {
+        let targets = [
+            HirCallTarget::TraitMethod {
+                trait_id: TypeId::new(CLASS),
+                method_index: 0,
+            },
+            HirCallTarget::Indirect(Box::new(expr_of(HirExprKind::SelfExpr, HirType::Unit))),
+            HirCallTarget::Import(ImportId::new(0)),
+        ];
+        for target in targets {
+            assert_eq!(
+                target.named_function(|_, _| Some(FunctionId::new(UNRELATED_FUNCTION))),
+                None,
+                "{target:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_as_method_method_target_yields_its_pair_and_a_function_yields_none() {
+        let method = HirCallTarget::Method {
+            class: TypeId::new(CLASS),
+            method: MethodId::new(SLOT),
+        };
+        assert_eq!(
+            method.as_method(),
+            Some((TypeId::new(CLASS), MethodId::new(SLOT)))
+        );
+        assert_eq!(
+            HirCallTarget::Function(FunctionId::new(0)).as_method(),
+            None
+        );
+    }
+
+    #[test]
+    fn test_indirect_callee_yields_the_callee_only_for_an_indirect_call() {
+        let indirect = HirCallTarget::Indirect(Box::new(local_of(LOCAL_ARRAY, HirType::I32)));
+        let callee = indirect
+            .indirect_callee()
+            .expect("an indirect call names its callee");
+        assert!(matches!(callee.kind, HirExprKind::Local(id) if id == LocalId::new(LOCAL_ARRAY)));
+        assert!(HirCallTarget::Function(FunctionId::new(0))
+            .indirect_callee()
+            .is_none());
+    }
+
+    #[test]
+    fn test_is_string_clone_only_the_clone_builtin_answers_true() {
+        let clone_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_CLONE)
+            .expect("the clone builtin is registered");
+        let other_id = crate::builtins::id_for(axle_common::abi::fn_name::STRING_BYTE_AT)
+            .expect("the byte-at builtin is registered");
+        assert!(HirCallTarget::Builtin(clone_id).is_string_clone());
+        assert!(!HirCallTarget::Builtin(other_id).is_string_clone());
+        assert!(!HirCallTarget::Function(FunctionId::new(0)).is_string_clone());
+    }
+
+    /// An indirect call names itself by being one. Its callee is a whole
+    /// expression tree, and dumping that as a name is what the fixed word avoids.
+    #[test]
+    fn test_describe_indirect_call_is_a_fixed_word_whatever_the_callee() {
+        let target = HirCallTarget::Indirect(Box::new(local_of(LOCAL_ARRAY, HirType::I32)));
+        assert_eq!(target.describe(), "indirect call");
+    }
+
+    /// The lane shape is named the way the source spells it, as every other
+    /// name in the tool output is a short stable token.
+    #[test]
+    fn test_describe_vector_builtin_names_the_lane_shape_and_the_op() {
+        let target = HirCallTarget::VectorBuiltin {
+            shape: VectorShape::new(VectorElem::F32, 8),
+            op: VectorOp::Splat,
+        };
+        assert_eq!(target.describe(), "vector#f32x8.Splat");
+    }
+
+    /// Builtins are named by their number, like the `fn#N` and `method#C.M`
+    /// forms, not by their Debug rendering.
+    #[test]
+    fn test_describe_builtin_names_its_number() {
+        let target = HirCallTarget::Builtin(BuiltinId::new(BUILTIN));
+        assert_eq!(target.describe(), "builtin#3");
+    }
+
+    #[test]
+    fn test_local_root_local_and_element_of_a_local_name_the_local() {
+        assert_eq!(
+            HirLValue::Local(LocalId::new(LOCAL_ARRAY)).local_root(),
+            Some(LocalId::new(LOCAL_ARRAY))
+        );
+        let element = index_lvalue(local_of(LOCAL_ARRAY, static_array_of(HirType::I32)));
+        assert_eq!(element.local_root(), Some(LocalId::new(LOCAL_ARRAY)));
+    }
+
+    /// An element of a field is written into the record's bytes, not the local
+    /// that holds the record: the local is not the root of that write.
+    #[test]
+    fn test_local_root_element_of_a_field_is_none() {
+        let element = index_lvalue(record_field(
+            HirType::User(TypeId::new(RECORD_CLASS)),
+            static_array_of(HirType::I32),
+        ));
+        assert_eq!(element.local_root(), None);
+    }
+
+    #[test]
+    fn test_local_root_param_field_deref_and_error_are_none() {
+        let base = || local_of(LOCAL_ARRAY, HirType::I32);
+        let lvalues = [
+            HirLValue::Param(ParamId::new(0)),
+            HirLValue::Field {
+                receiver: Box::new(base()),
+                index: FIRST_FIELD,
+                origin: TypeId::new(RECORD_CLASS),
+                bytes: Default::default(),
+            },
+            HirLValue::Deref(Box::new(base())),
+            HirLValue::Error,
+        ];
+        for lvalue in &lvalues {
+            assert_eq!(lvalue.local_root(), None, "{lvalue:?}");
+        }
+    }
+
+    #[test]
+    fn test_inline_index_root_static_array_local_is_its_own_root() {
+        let element = index_lvalue(local_of(LOCAL_ARRAY, static_array_of(HirType::I32)));
+        assert_eq!(element.inline_index_root(), Some(LocalId::new(LOCAL_ARRAY)));
+    }
+
+    /// A dynamic array keeps a buffer pointer in its slot, so an element write
+    /// lands behind that pointer and redefines no bytes of the slot itself.
+    #[test]
+    fn test_inline_index_root_dynamic_array_local_is_refused() {
+        let element = index_lvalue(local_of(LOCAL_DYNAMIC, dynamic_array_of(HirType::I32)));
+        assert_eq!(element.inline_index_root(), None);
+    }
+
+    #[test]
+    fn test_inline_index_root_static_array_in_a_record_walks_to_the_record() {
+        let element = index_lvalue(record_field(
+            HirType::User(TypeId::new(RECORD_CLASS)),
+            static_array_of(HirType::I32),
+        ));
+        assert_eq!(
+            element.inline_index_root(),
+            Some(LocalId::new(LOCAL_RECORD))
+        );
+    }
+
+    /// A record reached through an owned pointer keeps its bytes behind that
+    /// pointer, so the record's slot is not the one the write redefines.
+    #[test]
+    fn test_inline_index_root_record_behind_an_owned_pointer_is_refused() {
+        let owned = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(RECORD_CLASS))));
+        let element = index_lvalue(record_field(owned, static_array_of(HirType::I32)));
+        assert_eq!(element.inline_index_root(), None);
+    }
+
+    #[test]
+    fn test_inline_index_root_nested_static_array_walks_to_the_local() {
+        let row = static_array_of(HirType::I32);
+        let inner = index_expr(local_of(LOCAL_ARRAY, static_array_of(row.clone())), row);
+        assert_eq!(
+            index_lvalue(inner).inline_index_root(),
+            Some(LocalId::new(LOCAL_ARRAY))
+        );
+    }
+
+    #[test]
+    fn test_inline_index_root_row_of_a_dynamic_outer_array_is_refused() {
+        let row = static_array_of(HirType::I32);
+        let inner = index_expr(local_of(LOCAL_DYNAMIC, dynamic_array_of(row.clone())), row);
+        assert_eq!(index_lvalue(inner).inline_index_root(), None);
+    }
+
+    #[test]
+    fn test_inline_index_root_plain_local_write_has_no_index_root() {
+        assert_eq!(
+            HirLValue::Local(LocalId::new(LOCAL_ARRAY)).inline_index_root(),
+            None
+        );
     }
 }
 

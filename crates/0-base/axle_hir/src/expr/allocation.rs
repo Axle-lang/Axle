@@ -8,6 +8,7 @@
 //! workspace compiles.
 
 use crate::expr::{HirExpr, HirExprKind};
+use crate::HirAllocStrategy;
 
 /// What an expression allocates where it is written — see
 /// [`HirExpr::allocation_shape`].
@@ -30,6 +31,22 @@ impl HirExpr {
     /// already existed.
     pub fn is_array_allocation(&self) -> bool {
         self.peel_casts().allocation_shape() == Some(AllocationShape::ArrayBuffer)
+    }
+
+    /// `true` when `self` bumps arena storage where it is written, by the tier
+    /// stamped on it: an `ArenaAlloc` object, or a `new T[n]` that
+    /// `alloc_routing` routed [`HirAllocStrategy::ArenaBump`]. Neither is ever
+    /// released; the rewind reclaims both.
+    ///
+    /// The stamp is the answer only once `alloc_routing` has run. A reader that
+    /// runs ahead of it asks the buffer's verdict instead
+    /// ([`crate::HirNewArray::lives_in_arena`]).
+    pub fn allocates_in_arena(&self) -> bool {
+        let routed_array = matches!(
+            &self.kind,
+            HirExprKind::NewArray(array) if array.strategy == HirAllocStrategy::ArenaBump
+        );
+        routed_array || matches!(self.kind, HirExprKind::ArenaAlloc(_))
     }
 
     /// What `self` allocates where it is written, or `None` for an expression

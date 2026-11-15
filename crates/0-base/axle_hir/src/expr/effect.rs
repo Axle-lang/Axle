@@ -73,8 +73,13 @@ impl HirExprKind {
                     NodeEffect::Pure
                 }
             }
-            // The arena tier carries no disposition: it always invokes.
-            HirExprKind::ArenaAlloc(_) => NodeEffect::Construct,
+            HirExprKind::ArenaAlloc(a) => {
+                if a.ctor.emits_call() {
+                    NodeEffect::Construct
+                } else {
+                    NodeEffect::Pure
+                }
+            }
             HirExprKind::ShareOwned(_)
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::RefcountDec { .. }
