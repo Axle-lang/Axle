@@ -1,18 +1,22 @@
 //! `obj?.field` → `obj.field` narrowing on a proven-non-null receiver.
 //!
-//! A post-check HIR simplifier (a sibling of `peephole` / `strength_reduce`): it
-//! rewrites `HirExprKind::SafeField` into `HirExprKind::Field` — same receiver,
-//! field index, origin, load attributes and result type — for every access whose
-//! receiver is statically non-null, so codegen takes the flat `field` path instead
-//! of an alloca + zero-init + three blocks + null-check branch + reload.
+//! A post-check HIR simplifier (a sibling of `peephole` / `strength_reduce`):
+//! it rewrites [`HirExprKind::SafeField`] into [`HirExprKind::Field`] — same
+//! receiver, field index, origin, load attributes and result type — for every
+//! access whose receiver is statically non-null, so codegen takes the flat
+//! `field` path instead of an alloca + zero-init + three blocks + null-check
+//! branch + reload.
 //!
-//! The proof is the miscompile boundary: narrowing a receiver that *can* be null
-//! turns a runtime guard into a null dereference, not a diagnostic. It fires only
-//! on [`HirType::is_nonnull_pointer`], the single trusted non-null fact the backend
-//! already relies on for the `!nonnull` load metadata `load_abi_attrs` stamps, so
-//! `HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` receivers
-//! qualify (a `new T()`, `self` in a non-static method) while a genuinely
-//! `Nullable(T)` receiver fails and keeps its guard.
+//! The proof is the miscompile boundary: narrowing a receiver that *can* be
+//! null turns a runtime guard into a null dereference, not a diagnostic.
+//!
+//! It fires only on
+//! [`HirType::is_nonnull_pointer`](axle_hir::HirType::is_nonnull_pointer), the
+//! single trusted non-null fact the backend already relies on for the
+//! `!nonnull` load metadata `load_abi_attrs` stamps, so `HeapOwned` /
+//! `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` receivers qualify (a `new
+//! T()`, `self` in a non-static method) while a genuinely `Nullable(T)`
+//! receiver fails and keeps its guard.
 //!
 //! The node keeps its `Nullable(inner)` type rather than peeling to `inner`:
 //! `SafeField` only exists on a pointer-shaped field, so the two share the same
@@ -69,8 +73,8 @@ impl HirVisitMut for SafeFieldNarrow {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirNodeId, HirProgram,
-        HirType, TypeId,
+        AccessBytes, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirLambda,
+        HirNodeId, HirProgram, HirType, LambdaId, TypeId,
     };
 
     use super::*;
@@ -180,6 +184,79 @@ mod tests {
         assert!(
             matches!(narrow_result(expr), HirExprKind::SafeField(_)),
             "a non-pointer receiver must keep its null guard"
+        );
+    }
+
+    /// `n?.inner?.value`, where the inner access is over a non-null receiver:
+    /// the inner guard is dead and goes, while the outer receiver is still
+    /// nullable and keeps its guard.
+    #[test]
+    fn test_safe_field_nested_inner_narrows_and_outer_keeps_its_guard() {
+        let inner = safe_field_with_receiver(
+            HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0)))),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+        );
+        let outer = HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::Nullable(Box::new(HirType::I32)),
+            HirExprKind::SafeField(HirFieldExpr {
+                receiver: Box::new(inner),
+                index: 0,
+                origin: TypeId::new(0),
+                load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        );
+        let HirExprKind::SafeField(outer_field) = narrow_result(outer) else {
+            panic!("a nullable receiver keeps the outer guard");
+        };
+        assert!(
+            matches!(outer_field.receiver.kind, HirExprKind::Field(_)),
+            "the inner access over a non-null receiver is narrowed"
+        );
+    }
+
+    /// A raw pointer may be null whatever it points at, so its `?.` keeps the
+    /// guard: only the `HeapOwned`-family receivers are proven non-null.
+    #[test]
+    fn test_safe_field_raw_pointer_receiver_stays_safe_field() {
+        let expr = safe_field_with_receiver(
+            HirType::Ptr(None),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+        );
+        assert!(
+            matches!(narrow_result(expr), HirExprKind::SafeField(_)),
+            "a raw pointer may be null and keeps its guard"
+        );
+    }
+
+    /// Lambda bodies are narrowed as well as function bodies: the pass visits
+    /// `program.lambdas`, so a closure's non-null access loses its dead guard.
+    #[test]
+    fn test_safe_field_lambda_body_nonnull_receiver_narrows() {
+        let access = safe_field_with_receiver(
+            HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0)))),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+        );
+        let mut program = HirProgram::new();
+        program.lambdas.push(HirLambda {
+            id: LambdaId::new(0),
+            params: Vec::new(),
+            return_type: HirType::Nullable(Box::new(HirType::I32)),
+            body: HirBlock::with_result(Vec::new(), access, Span::dummy()),
+            is_async: false,
+            span: Span::dummy(),
+        });
+        run(&mut program);
+        let result = program.lambdas[0]
+            .body
+            .result
+            .as_ref()
+            .expect("the lambda body keeps its result");
+        assert!(
+            matches!(result.kind, HirExprKind::Field(_)),
+            "a non-null receiver in a lambda is narrowed"
         );
     }
 }
