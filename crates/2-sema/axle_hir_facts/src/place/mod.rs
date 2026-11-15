@@ -1,22 +1,32 @@
 //! Places: which one an expression names, and what writes to one.
 //!
-//! Four questions that look like syntax and are not. Each has one answer, and
-//! each has already been answered twice by two consumers that then disagreed.
+//! Questions that look like syntax and are not. Each has one answer, and each
+//! has already been answered twice by two consumers that then disagreed.
 //!
-//! - [`alias`] — peel the wrappers that name the *same* place (a cast, a
-//!   reference, a value-position block whose tail is the place) without peeling
-//!   a projection, which names a place *inside* a container. Two spellings that
-//!   collide here are one allocation, and a missed collision registers a second
-//!   cleanup on it.
+//! - [`axle_hir::HirExpr::peel_transparent`] — peel the wrappers that name the
+//!   *same* place (a cast, a reference, a value-position block whose tail is the
+//!   place) without peeling a projection, which names a place *inside* a
+//!   container. Two spellings that collide there are one allocation, and a
+//!   missed collision registers a second cleanup on it. It lives below this
+//!   crate; the modules here build on it.
 //! - [`root`] — resolve the root `Local` / `Param` binding behind a chain of
 //!   projections and indirections, so a mutation or an address-take is
 //!   attributed to the slot it actually reaches.
 //! - [`index`] — how an index expression relates to a loop's induction
 //!   variable: fixed, affine, or unpredictable. Three answers, and the third is
 //!   the access whose serial dependence an unroll factor exists to overlap.
+//! - [`storage_names`] — which bindings' storage a local's value may be: the
+//!   second name `let d = c;` gives an object, a field object read out of a
+//!   parameter, a loop cursor, a `for` variable, a `match` binder. A rule about
+//!   `c` is a rule about every such name.
 //! - [`counts`] — the projection of `HirLocal::static_buf_count` over the
 //!   bindings a body does not re-bind: the element counts a pass running
 //!   *before* the analysis that clears the field may still prove a range with.
+//! - [`receiver`] — the shallow root of a receiver and the `(root, field)` key a
+//!   field read and a later store to it share.
+//! - [`addr_taken`] — the bindings whose address is taken anywhere in a function,
+//!   which a store through a pointer may change without a reassignment.
+//! - [`escape`] — which locals of a body can outlive its frame.
 //!
 //! "Which locals does a body re-bind?" is not among them: that walk derives no
 //! place and needs nothing above the HIR, so it lives below this crate, once, as
@@ -25,18 +35,26 @@
 //!
 //! # Which way it errs
 //!
-//! Peeling *more* in [`alias`] makes two spellings collide, so a consumer sees
-//! more aliases and declines a teardown it would otherwise have registered: it
-//! opens a leak and closes a double free. A re-binding scan that misses a write
-//! substitutes a value the running program does not hold, which becomes a wrong
-//! bounds proof and then an out-of-bounds access. The matches that decide one
-//! are total for that reason — a new expression kind has to be classified rather
-//! than absorbed by a wildcard.
+//! Peeling *more* in `peel_transparent` makes two spellings collide, so a
+//! consumer sees more aliases and declines a teardown it would otherwise have
+//! registered: it opens a leak and closes a double free.
+//!
+//! A re-binding scan that misses a write substitutes a value the running
+//! program does not hold, which becomes a wrong bounds proof and then an
+//! out-of-bounds access. The matches that decide one are total for that reason
+//! — a new expression kind has to be classified rather than absorbed by a
+//! wildcard.
+//!
+//! [`storage_names`] errs the other way: it never forgets a rebinding, so a
+//! rule that *refuses* on it refuses slightly more than the program does, and a
+//! pass that *removes* something on it must not use it. [`result_sources`] says
+//! which arguments a call result may name, so the relation follows a getter.
 
 pub mod addr_taken;
-pub mod alias;
 pub mod counts;
 pub mod escape;
 pub mod index;
 pub mod receiver;
+pub mod result_sources;
 pub mod root;
+pub mod storage_names;

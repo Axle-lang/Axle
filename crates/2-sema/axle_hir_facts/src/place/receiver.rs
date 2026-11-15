@@ -5,6 +5,7 @@
 //!
 //! [`RootBinding`](super::root::RootBinding) answers *which slot does this
 //! chain ultimately write through*, and descends `Deref` / `AddrOf` to find it.
+//!
 //! This module answers a different question — *which receiver is this field
 //! projection sitting on* — and deliberately does not descend an indirection:
 //! `self` is a root here, and `(*p).f` is not the same place as `p.f`. A key
@@ -17,13 +18,12 @@
 //! about what a receiver is. `drop_insertion` matches a field READ parked in a
 //! local (`let b = self.f`) against a later STORE to the same field, so the
 //! local and the container do not both release the storage; and it addresses
-//! the value that STORE displaces. One key, one answer: the day the two
-//! differed, one would see two places where the other saw one, and the storage
-//! would get two releases or none.
+//! the value that STORE displaces.
+//!
+//! One key, one answer: the day the two differed, one would see two places
+//! where the other saw one, and the storage would get two releases or none.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
-
-use super::alias::peel_transparent;
 
 /// Root of a simple place expression — enough to match a field READ
 /// (`let b = self.f`) against a later field STORE (`self.f = …`) of the same
@@ -41,10 +41,10 @@ pub enum PlaceRoot {
 }
 
 /// The root of a receiver place, over the wrapper set
-/// [`peel_transparent`] defines — so a read key and the store key it
+/// [`HirExpr::peel_transparent`] defines — so a read key and the store key it
 /// must match cannot disagree on what counts as a wrapper.
 pub fn receiver_root(expr: &HirExpr) -> Option<PlaceRoot> {
-    match &peel_transparent(expr).kind {
+    match &expr.peel_transparent().kind {
         HirExprKind::SelfExpr => Some(PlaceRoot::SelfRecv),
         HirExprKind::Local(id) => Some(PlaceRoot::Local(id.0)),
         _ => None,
@@ -55,7 +55,7 @@ pub fn receiver_root(expr: &HirExpr) -> Option<PlaceRoot> {
 /// (`self.f`, `local.f`), peeling wrappers. `None` for an element projection
 /// (`arr[i]`) or a complex receiver.
 pub fn projection_field_key(init: &HirExpr) -> Option<(PlaceRoot, u32)> {
-    match &peel_transparent(init).kind {
+    match &init.peel_transparent().kind {
         HirExprKind::Field(fe) => Some((receiver_root(&fe.receiver)?, fe.index)),
         _ => None,
     }

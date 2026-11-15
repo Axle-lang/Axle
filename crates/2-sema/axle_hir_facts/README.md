@@ -135,7 +135,7 @@ shorter list than the others.
 
 Four questions that look like syntax and are not.
 
-- `alias::peel_transparent` strips the wrappers that name the *same* place — a
+- `HirExpr::peel_transparent` (in `axle_hir`, where the type lives) strips the wrappers that name the *same* place — a
   cast, a reference, a value-position block whose tail is the place — and
   deliberately does **not** strip a projection (`obj.f`, `arr[i]`), which names a
   place *inside* a container. Two spellings that collide here are one

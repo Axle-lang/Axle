@@ -13,12 +13,14 @@
 //! learns what one stands for (R-09): the first by
 //! [`axle_sema_kernel::dataflow::propagate_joined`], because what it carries is
 //! a rung rather than a bit, and the second by
-//! [`axle_sema_kernel::dataflow::propagate`]. Turning a `(function, parameter)`
-//! pair into such a node, and reading the result back, is the part that must
-//! live on the Axle side; this module is that part and carries no iteration of
-//! its own.
+//! [`axle_sema_kernel::dataflow::propagate`].
+//!
+//! Turning a `(function, parameter)` pair into such a node, and reading the
+//! result back, is the part that must live on the Axle side; this module is
+//! that part and carries no iteration of its own.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use axle_hir::HirProgram;
 
@@ -52,8 +54,13 @@ impl ParamIndex {
     /// `base` always carries its final end marker ([`Self::new`] pushes it
     /// unconditionally) and the field is private, so the fallback is
     /// unreachable; it reads 0 for the empty index, which is the same answer.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.base.last().copied().unwrap_or(0)
+    }
+
+    /// `true` for a program whose functions take no parameter at all.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// The node for one parameter of one function.
@@ -63,8 +70,7 @@ impl ParamIndex {
     /// agree because ids are minted densely, and a caller holding an id
     /// converts it through
     /// [`FunctionIndex`](super::resolve::FunctionIndex) rather than
-    /// passing it here. The parameter said `fid`, which is the name of the
-    /// thing it must not be given.
+    /// passing it here.
     ///
     /// `None` for a parameter index the function does not have — an argument
     /// count that disagrees with the callee's arity, which a mis-resolved
@@ -83,6 +89,20 @@ impl ParamIndex {
         (start + param < end).then_some(start + param)
     }
 
+    /// The nodes of every parameter of one function, in declaration order.
+    ///
+    /// `function_node` is a position in `program.functions`, as for
+    /// [`Self::of`]. A position the program does not hold has no parameter,
+    /// so its block is empty.
+    pub fn nodes_of(&self, function_node: usize) -> Range<usize> {
+        let start = self.base.get(function_node).copied();
+        let end = self.base.get(function_node.saturating_add(1)).copied();
+        match (start, end) {
+            (Some(start), Some(end)) => start..end,
+            _ => 0..0,
+        }
+    }
+
     /// Explode a node set back into one row of flags per function.
     pub fn explode(&self, marked: &HashSet<u32>) -> ParamRows {
         self.base
@@ -97,7 +117,9 @@ impl ParamIndex {
     ///
     /// A node the slice does not reach reads as `T::default()`, which for a
     /// lattice is its bottom rung and therefore the same answer as "nothing was
-    /// proven here". Unreachable: the slice is what the kernel returned for a
+    /// proven here".
+    ///
+    /// Unreachable: the slice is what the kernel returned for a
     /// universe of [`Self::len`], and `base` is what produced that length.
     pub fn explode_labels<T: Clone + Default>(&self, labels: &[T]) -> Vec<Vec<T>> {
         self.base
@@ -117,8 +139,10 @@ impl ParamIndex {
 /// A `CfgGraph<()>` — not a wrapper around one. Callers hold the kernel type
 /// and call `add_edge` / `succ` on it directly, because a type whose methods
 /// only forward hides which guarantees are the kernel's and invites one that
-/// does not forward. The payload is `()`: unlike a call node, a parameter node
-/// carries nothing beyond its position, which [`ParamIndex`] already decodes.
+/// does not forward.
+///
+/// The payload is `()`: unlike a call node, a parameter node carries nothing
+/// beyond its position, which [`ParamIndex`] already decodes.
 ///
 /// What the kernel graph buys over a hand-built table is the validation —
 /// `add_edge` refuses a node no `push` minted and leaves the graph untouched,
@@ -127,7 +151,7 @@ impl ParamIndex {
 ///
 /// An edge `from → to` means "`to` inherits whatever is proven of `from`" —
 /// the callee's parameter to the caller's, for both fixpoints that run here.
-/// It is recorded as `add_edge(from, to)`, so `CfgGraph::succ` is the
+/// It is recorded as `add_edge(from, to)`, so [`CfgGraph::succ`] is the
 /// inheritance direction the kernel's `propagate` and `propagate_joined` walk.
 ///
 /// # Errors
@@ -177,6 +201,24 @@ mod tests {
         assert_ne!(c, a);
         assert_ne!(c, b);
         assert!(index.len() >= 3);
+    }
+
+    /// A function's block is the nodes `of` answers for each of its
+    /// parameters, in order, and a position past the table has none.
+    #[test]
+    fn test_param_index_nodes_of_a_function_are_its_parameters_in_order() {
+        let src = "fn two(a : i64, b : i64) : void {}\nfn none() : void {}\n";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        let index = ParamIndex::new(&hir);
+        for (position, f) in hir.functions.iter().enumerate() {
+            let expected: Vec<usize> = (0..f.params.len())
+                .map(|param| index.of(position, param).expect("a declared parameter"))
+                .collect();
+            let block: Vec<usize> = index.nodes_of(position).collect();
+            assert_eq!(block, expected);
+        }
+        assert!(index.nodes_of(hir.functions.len()).is_empty());
+        assert!(index.nodes_of(usize::MAX).is_empty());
     }
 
     /// The refusal that matters: a parameter index the function does not have.
