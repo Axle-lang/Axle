@@ -1,82 +1,229 @@
-//! What "an arena value" means for this pass, and the two collections built
+//! What "an arena value" means for this question, and the two collections built
 //! from that answer — the arena-origin locals of a body, and the locals that
 //! body declares.
 //!
 //! Role: answer arena-ness by **origin**, never by the `ArenaRef` type, and
-//! seed the escape checker with a body's declarations.
+//! seed the escape checker with a body's declarations. Which allocations are
+//! arena storage depends on when the body is read ([`ArenaStorage`]): after
+//! `escape_promote` and `alloc_routing`, the stamped tiers say it; before them,
+//! every allocation the two passes may still send there counts.
+//!
+//! The origin locals are a least fixpoint over the body's bindings: a binding
+//! whose value is an arena allocation seeds its local, and a binding whose value
+//! forwards another local is an edge from that local to it. The kernel's
+//! reachability engine solves it, so the body is read once whatever the
+//! reassignment chains are.
 //!
 //! Entry invariant: the body is a loop body of a non-native function.
-//! Exit invariant: [`expr_is_arena`] enumerates every `HirExprKind` — the
+//! Exit invariant: [`any_origin`] enumerates every `HirExprKind` — the
 //! default runs the *unsafe* way, so a new variant must break this match.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType, LocalId};
 
-/// Locals whose value flows from an `ArenaAlloc` node — the origin-based
-/// notion of "arena value" the escape gates key on. A local is arena when
-/// its declaration init resolves (through a `Cast` / `Local` / `Field` /
-/// `Index` / `Deref` / `AddrOf` chain) to an `ArenaAlloc`, or when its
-/// declared type is the explicit `HirType::ArenaRef`. Built in declaration
-/// order (pre-order walk) so a later init reading an earlier arena local is
-/// recognised.
-pub(super) fn collect_arena_origin_locals(body: &HirBlock) -> HashSet<LocalId> {
-    let mut collector = ArenaOriginCollector {
-        arena_locals: HashSet::new(),
-    };
-    walk_hir_block(&mut collector, body);
-    collector.arena_locals
+use axle_sema_kernel::dataflow::propagate;
+
+/// Which allocations count as arena storage when a body is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArenaStorage {
+    /// The tiers `escape_promote` and `alloc_routing` stamped: what the body
+    /// bumps ([`HirExpr::allocates_in_arena`]).
+    Placed,
+    /// Every allocation those two passes may still place in the arena
+    /// ([`HirExpr::may_be_placed_in_arena`]) — the reading a pass that runs
+    /// ahead of them takes. It holds every [`Self::Placed`] allocation, so a
+    /// body that keeps these to itself keeps the placed ones to itself too.
+    Placeable,
 }
 
-/// `true` when `expr`'s value originates from an `ArenaAlloc` node (peeling
-/// the alias chain) or carries the explicit `HirType::ArenaRef` type.
-/// `arena_locals` is the origin set [`collect_arena_origin_locals`] built.
-pub(super) fn expr_is_arena(expr: &HirExpr, arena_locals: &HashSet<LocalId>) -> bool {
-    if matches!(expr.ty, HirType::ArenaRef(..)) {
-        return true;
+impl ArenaStorage {
+    /// `true` when `expr` is an allocation this reading counts as arena storage.
+    pub(super) fn holds(self, expr: &HirExpr) -> bool {
+        match self {
+            ArenaStorage::Placed => expr.allocates_in_arena(),
+            ArenaStorage::Placeable => expr.may_be_placed_in_arena(),
+        }
     }
-    // A conditional whose value is one of its branches (`cond ? a : b`, a `match` arm
-    // value, `a ?? b`) is arena when ANY branch is — the same branch classification the
-    // escape passes ride via `for_each_branch`. Without it an arena value materialised
-    // as a ternary branch then assigned to an outer local would slip the `Assign` gate.
-    if let Some(cf) = expr.as_control_flow() {
-        let mut branch_is_arena = false;
-        cf.for_each_branch(|b| {
-            if !branch_is_arena && expr_is_arena(b, arena_locals) {
-                branch_is_arena = true;
-            }
+}
+
+/// One place a value may come from.
+#[derive(Debug, Clone, Copy)]
+enum Origin {
+    /// The value is arena storage itself: an allocation the reading counts, or
+    /// a value typed `ArenaRef`.
+    Allocation,
+    /// The value is, or projects, what this local holds.
+    Local(LocalId),
+}
+
+/// The locals of one body whose value may name arena storage, under one reading.
+pub(super) struct ArenaOrigins {
+    storage: ArenaStorage,
+    locals: HashSet<LocalId>,
+}
+
+impl ArenaOrigins {
+    /// Read `body` once and solve which of its locals hold arena storage.
+    ///
+    /// A local is arena when a binding of it — its declaration's init, or a value
+    /// assigned to it — is arena storage or forwards an arena local, or when its
+    /// declared type is the explicit `HirType::ArenaRef`. A reassignment
+    /// (`q = p`) made after a statement that read `q` still counts: a local
+    /// missed here is a channel the checker cannot see.
+    pub(super) fn of(body: &HirBlock, storage: ArenaStorage) -> Self {
+        let mut flows = BindingFlows {
+            storage,
+            seeds: Vec::new(),
+            successors: HashMap::new(),
+        };
+        walk_hir_block(&mut flows, body);
+        let successors = &flows.successors;
+        let reached = propagate(flows.seeds.iter().map(|local| local.0), move |from| {
+            successors.get(&from).into_iter().flatten().copied()
         });
-        if branch_is_arena {
+        Self {
+            storage,
+            locals: reached.into_iter().map(LocalId::new).collect(),
+        }
+    }
+
+    /// The origins of a hand-picked set of locals, under the placed tiers.
+    #[cfg(test)]
+    pub(super) fn holding(locals: HashSet<LocalId>) -> Self {
+        Self {
+            storage: ArenaStorage::Placed,
+            locals,
+        }
+    }
+
+    /// `true` when `expr`'s value may name arena storage, peeling the alias
+    /// chain back to an allocation or an arena local.
+    ///
+    /// A number, a `bool` or a `char` answers `false` whatever it was read from:
+    /// `p.n` copies a value out of an arena object and names none of its storage.
+    /// A cast that turns an arena pointer into a number is caught by the checker,
+    /// which asks about the cast's operand.
+    pub(super) fn names_arena_storage(&self, expr: &HirExpr) -> bool {
+        any_origin(expr, self.storage, &mut |origin| match origin {
+            Origin::Allocation => true,
+            Origin::Local(id) => self.locals.contains(&id),
+        })
+    }
+
+    /// `true` when no local of the body holds arena storage.
+    pub(super) fn is_empty(&self) -> bool {
+        self.locals.is_empty()
+    }
+
+    /// The reading these origins were solved under.
+    pub(super) fn storage(&self) -> ArenaStorage {
+        self.storage
+    }
+}
+
+/// The body's bindings as the fixpoint's graph: the locals bound to arena
+/// storage, and for each local the locals a binding forwards it into.
+struct BindingFlows {
+    storage: ArenaStorage,
+    seeds: Vec<LocalId>,
+    successors: HashMap<u32, Vec<u32>>,
+}
+
+impl BindingFlows {
+    fn bind(&mut self, target: LocalId, value: &HirExpr) {
+        let (seeds, successors) = (&mut self.seeds, &mut self.successors);
+        any_origin(value, self.storage, &mut |origin| {
+            match origin {
+                Origin::Allocation => seeds.push(target),
+                Origin::Local(source) => successors.entry(source.0).or_default().push(target.0),
+            }
+            false
+        });
+    }
+}
+
+impl HirVisit for BindingFlows {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            if matches!(decl.ty, HirType::ArenaRef(..)) {
+                self.seeds.push(decl.local);
+            }
+            if let Some(init) = &decl.init {
+                self.bind(decl.local, init);
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    /// A local an arena value is assigned to holds arena storage from then on:
+    /// `let mut q : T | null = null; q = p; sink(q);` passes `p` as surely as
+    /// `sink(p)` does.
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Assign(assign) = &expr.kind {
+            if let HirLValue::Local(target) = &assign.target {
+                self.bind(*target, &assign.value);
+            }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+/// `true` when `found` holds for some origin of `expr`'s value, asked in order
+/// and stopping at the first that does.
+///
+/// A conditional whose value is one of its branches (`cond ? a : b`, a `match`
+/// arm value, `a ?? b`) has every branch's origins — the same branch
+/// classification the escape passes ride via `for_each_branch`. Without it an
+/// arena value materialised as a ternary branch then assigned to an outer local
+/// would slip the `Assign` gate.
+fn any_origin(
+    expr: &HirExpr,
+    storage: ArenaStorage,
+    found: &mut impl FnMut(Origin) -> bool,
+) -> bool {
+    if expr.ty.is_value_primitive() {
+        return false;
+    }
+    if matches!(expr.ty, HirType::ArenaRef(..)) {
+        return found(Origin::Allocation);
+    }
+    if let Some(cf) = expr.as_control_flow() {
+        let mut in_a_branch = false;
+        cf.for_each_branch(|branch| {
+            in_a_branch = in_a_branch || any_origin(branch, storage, &mut *found);
+        });
+        if in_a_branch {
             return true;
         }
     }
     // Enumerated (not `_`) because the default runs the unsafe way: a
-    // propagating variant read as non-arena lets an arena ref reach an outer
+    // propagating variant read as originless lets an arena ref reach an outer
     // binding unseen and dangle after the reset — a use-after-free.
     match &expr.kind {
         // Addresses arena storage at most; it allocates none, so it is not
         // the arena-producing shape this asks about.
         HirExprKind::Prefetch(_) => false,
-        HirExprKind::ArenaAlloc(_) => true,
-        HirExprKind::Local(id) => arena_locals.contains(id),
+        HirExprKind::ArenaAlloc(_) | HirExprKind::NewArray(_) | HirExprKind::HeapAlloc(_) => {
+            storage.holds(expr) && found(Origin::Allocation)
+        }
+        HirExprKind::Local(id) => found(Origin::Local(*id)),
         // Value-forwarding shapes: the result IS the operand's value (or a
-        // projection of the place it names), so arena-ness passes through.
-        HirExprKind::Cast(c) => expr_is_arena(&c.expr, arena_locals),
+        // projection of the place it names), so the origins pass through.
+        HirExprKind::Cast(c) => any_origin(&c.expr, storage, found),
         HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
-            expr_is_arena(&f.receiver, arena_locals)
+            any_origin(&f.receiver, storage, found)
         }
-        HirExprKind::Index(i) => expr_is_arena(&i.receiver, arena_locals),
-        HirExprKind::TupleAccess { base, .. } => expr_is_arena(base, arena_locals),
-        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => {
-            expr_is_arena(inner, arena_locals)
-        }
+        HirExprKind::Index(i) => any_origin(&i.receiver, storage, found),
+        HirExprKind::TupleAccess { base, .. } => any_origin(base, storage, found),
+        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => any_origin(inner, storage, found),
         // An assignment / refcount node evaluates to the value it moved, so a
         // `(x = arenaref)` or a `RefcountInc(arenaref)` in value position
         // forwards the arena ref just as a cast does.
-        HirExprKind::Assign(a) => expr_is_arena(&a.value, arena_locals),
+        HirExprKind::Assign(a) => any_origin(&a.value, storage, found),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => {
-            expr_is_arena(inner, arena_locals)
+            any_origin(inner, storage, found)
         }
         // Everything else answers off `expr.ty` above: a call / allocation returning an
         // arena ref is typed `ArenaRef`; a literal, a read, an operator, an aggregate or a
@@ -104,9 +251,7 @@ pub(super) fn expr_is_arena(expr: &HirExpr, arena_locals: &HashSet<LocalId>) -> 
         | HirExprKind::Unary(_)
         | HirExprKind::Call(_)
         | HirExprKind::StackAlloc(_)
-        | HirExprKind::HeapAlloc(_)
         | HirExprKind::SharedAlloc(_)
-        | HirExprKind::NewArray(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
         | HirExprKind::HeapArrayInit { .. }
@@ -139,25 +284,6 @@ pub(super) fn expr_is_arena(expr: &HirExpr, arena_locals: &HashSet<LocalId>) -> 
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)
         | HirExprKind::Error => false,
-    }
-}
-
-struct ArenaOriginCollector {
-    arena_locals: HashSet<LocalId>,
-}
-
-impl HirVisit for ArenaOriginCollector {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            let arena_init = decl
-                .init
-                .as_ref()
-                .is_some_and(|init| expr_is_arena(init, &self.arena_locals));
-            if arena_init || matches!(decl.ty, HirType::ArenaRef(..)) {
-                self.arena_locals.insert(decl.local);
-            }
-        }
-        walk_hir_stmt(self, stmt);
     }
 }
 
@@ -229,8 +355,4 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => {}
     }
-}
-
-pub(super) fn block_has_arena_alloc(block: &HirBlock) -> bool {
-    axle_hir::block_contains_arena_alloc(block)
 }

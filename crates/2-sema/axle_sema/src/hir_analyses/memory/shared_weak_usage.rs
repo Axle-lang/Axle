@@ -32,7 +32,8 @@ use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef};
 
 /// Set [`HirProgram::program_weak_free`] — `true` iff no `Weak<T>` can exist.
 pub(crate) fn run(program: &mut HirProgram) {
-    program.program_weak_free = !uses_weak(program);
+    let weak_free = !uses_weak(program);
+    program.set_program_weak_free(weak_free);
 }
 
 /// `true` if any `HeapWeak` type or `Downgrade` node appears anywhere in the

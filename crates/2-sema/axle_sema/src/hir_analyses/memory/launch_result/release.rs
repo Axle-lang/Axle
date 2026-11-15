@@ -20,6 +20,9 @@ pub(crate) struct ReleaseShapes<'a> {
     pub(crate) classes: &'a HashSet<TypeId>,
     /// Every `TypeId` that names a struct.
     pub(crate) structs: &'a HashSet<TypeId>,
+    /// Every `TypeId` that names a trait: a bare `Job` is `User(trait)`, and
+    /// only an applied trait is a [`HirType::TraitObject`].
+    pub(crate) traits: &'a HashSet<TypeId>,
     /// The stdlib handle classes — a registry index, not storage.
     pub(crate) handles: &'a HashSet<TypeId>,
 }
@@ -48,11 +51,62 @@ pub(crate) fn release_of(ty: &HirType, shapes: ReleaseShapes<'_>) -> Option<Hand
             {
                 Some(HandedRelease::Object(Some(*class)))
             }
+            HirType::User(id) if shapes.traits.contains(id) => Some(HandedRelease::Trait(*id)),
+            HirType::TraitObject { trait_id, .. } => Some(HandedRelease::Trait(*trait_id)),
             _ => None,
         },
+        HirType::User(id) if shapes.traits.contains(id) => Some(HandedRelease::Trait(*id)),
+        HirType::TraitObject { trait_id, .. } => Some(HandedRelease::Trait(*trait_id)),
         HirType::User(id) if shapes.structs.contains(id) && shapes.destructors.contains(id) => {
             Some(HandedRelease::Struct(*id))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const JOB: TypeId = TypeId::new(4);
+
+    fn release_of_with_job_a_trait(ty: &HirType) -> Option<HandedRelease> {
+        let traits = HashSet::from([JOB]);
+        let none = HashSet::new();
+        release_of(
+            ty,
+            ReleaseShapes {
+                destructors: &none,
+                classes: &none,
+                structs: &none,
+                traits: &traits,
+                handles: &none,
+            },
+        )
+    }
+
+    #[test]
+    fn test_release_of_a_bare_trait_value_is_the_tag_dispatch() {
+        assert_eq!(
+            release_of_with_job_a_trait(&HirType::User(JOB)),
+            Some(HandedRelease::Trait(JOB))
+        );
+    }
+
+    #[test]
+    fn test_release_of_an_owned_bare_trait_value_is_the_tag_dispatch() {
+        let owned = HirType::HeapOwned(Box::new(HirType::User(JOB)));
+        assert_eq!(
+            release_of_with_job_a_trait(&owned),
+            Some(HandedRelease::Trait(JOB))
+        );
+    }
+
+    #[test]
+    fn test_release_of_a_type_no_table_names_is_none() {
+        assert_eq!(
+            release_of_with_job_a_trait(&HirType::User(TypeId::new(9))),
+            None
+        );
     }
 }

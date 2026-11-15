@@ -12,9 +12,11 @@
 //!
 //! Entry: a program whose transforms have run — this pass reads the mandatory
 //! `escape` stamp, and the `slot_class` a later transform wrote, so it must be
-//! an analysis row. Exit: every `synchronized` whose operand names a confined
-//! allocation is `Vacuous`; every other site keeps the default `Observable`,
-//! which takes the monitor.
+//! an analysis row.
+//!
+//! Exit: every `synchronized` whose operand names a confined allocation is
+//! `Vacuous`; every other site keeps the default `Observable`, which takes the
+//! monitor.
 //!
 //! Both halves of the predicate are proofs the compiler already holds, and
 //! neither is re-derived here:
@@ -147,21 +149,20 @@ mod tests {
         })
     }
 
-    /// The object is handed to a function that launches a task on its borrowed
-    /// parameter, so the task locks it too: the exclusion is observable. Read as
-    /// confined, the caller's monitor is dropped and the two bodies race.
+    /// The object is handed to a task that locks it too, so the exclusion is
+    /// observable. Read as confined, the caller's monitor is dropped and the
+    /// two bodies race.
     #[test]
-    fn test_a_monitor_on_an_object_launched_through_a_parameter_stays_observable() {
+    fn test_a_monitor_on_an_object_launched_to_a_task_stays_observable() {
         let source = format!(
             "{COUNTER}
-fn bump(c : Counter) : i32 {{
+fn bump(mut c : Counter) : i32 {{
     synchronized (c) {{ c.n = c.n + 1; }}
     return 0;
 }}
-fn launch(c : Counter) : Future<i32> {{ return spawn bump(c); }}
 fn main() : i32 {{
     let mut c : Counter = new Counter();
-    let mut f : Future<i32> = launch(c);
+    let mut f : Future<i32> = spawn bump(c);
     synchronized (c) {{ c.n = c.n + 1; }}
     return await f;
 }}
@@ -180,6 +181,109 @@ fn main() : i32 {{
     let mut c : Counter = new Counter();
     synchronized (c) {{ c.n = c.n + 1; }}
     return c.n;
+}}
+"
+        );
+        assert_eq!(vacuous_monitors(&source), 1);
+    }
+
+    const HOLDER: &str = "class Holder {
+    pub(file) c : Counter;
+    constructor() { self.c = new Counter(); }
+}
+";
+
+    /// Like [`vacuous_monitors`], but counts the sites of the named function.
+    fn vacuous_monitors_in(source: &str, function: &str) -> usize {
+        let program = analyze_code_uninlined(source);
+        count_stmts(&program, function, |kind| {
+            matches!(kind, HirStmtKind::Synchronized(s)
+                if matches!(s.exclusion, MonitorExclusion::Vacuous))
+        })
+    }
+
+    /// A field read names an object another holder may also reach, so the lock
+    /// operand is not a bare confined local and the monitor is kept.
+    #[test]
+    fn test_a_monitor_on_a_field_read_stays_observable() {
+        let source = format!(
+            "{COUNTER}{HOLDER}
+fn main() : i32 {{
+    let mut h : Holder = new Holder();
+    synchronized (h.c) {{ h.c.n = 1; }}
+    return 0;
+}}
+"
+        );
+        assert_eq!(vacuous_monitors(&source), 0);
+    }
+
+    /// A local reassigned after its declaration is not read-only, so the operand
+    /// may name one object at the lock and another at the block: keep the monitor.
+    #[test]
+    fn test_a_monitor_on_a_reassigned_local_stays_observable() {
+        let source = format!(
+            "{COUNTER}
+fn main() : i32 {{
+    let mut c : Counter = new Counter();
+    c = new Counter();
+    synchronized (c) {{ c.n = c.n + 1; }}
+    return c.n;
+}}
+"
+        );
+        assert_eq!(vacuous_monitors(&source), 0);
+    }
+
+    /// An alias copies the reference, and its initialiser is not an allocation the
+    /// escape verdict covers, so the alias's monitor is kept.
+    #[test]
+    fn test_a_monitor_on_an_alias_of_a_confined_object_stays_observable() {
+        let source = format!(
+            "{COUNTER}
+fn main() : i32 {{
+    let mut c : Counter = new Counter();
+    let mut d : Counter = c;
+    synchronized (d) {{ d.n = 1; }}
+    return c.n;
+}}
+"
+        );
+        assert_eq!(vacuous_monitors(&source), 0);
+    }
+
+    /// The object leaves the frame through `return`, so its lock is observable by
+    /// the caller and is not confined to `make`.
+    #[test]
+    fn test_a_monitor_on_an_object_returned_to_the_caller_stays_observable() {
+        let source = format!(
+            "{COUNTER}
+fn make() : Counter {{
+    let mut c : Counter = new Counter();
+    synchronized (c) {{ c.n = c.n + 1; }}
+    return c;
+}}
+fn main() : i32 {{
+    let k : Counter = make();
+    return k.n;
+}}
+"
+        );
+        assert_eq!(vacuous_monitors_in(&source, "make"), 0);
+    }
+
+    /// Exclusion is decided per site: in one function the confined local's monitor
+    /// is elided while the field-read monitor beside it is kept.
+    #[test]
+    fn test_only_the_confined_site_is_vacuous_beside_a_field_site() {
+        let source = format!(
+            "{COUNTER}{HOLDER}
+fn main() : i32 {{
+    let mut c : Counter = new Counter();
+    synchronized (c) {{ c.n = 1; }}
+    let mut h : Holder = new Holder();
+    synchronized (h.c) {{ h.c.n = 1; }}
+    return 0;
 }}
 "
         );

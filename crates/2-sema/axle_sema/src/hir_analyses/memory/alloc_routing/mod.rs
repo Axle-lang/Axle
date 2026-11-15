@@ -12,13 +12,16 @@
 //! `strategy` (and, for `NewArray`, a finalised `runtime_check`).
 
 mod fill_tier;
+#[cfg(test)]
+mod frontend_tests;
+mod release_plan;
 mod router;
 mod strategy;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use router::run;
-pub(crate) use strategy::{
-    allocates_in_frame, array_repeat_freed_when_uninit, classify_array_buffer_init,
-    classify_constant_libc_buffer, ArrayBufferDrop,
+pub(crate) use release_plan::{
+    array_repeat_freed_when_uninit, classify_array_buffer_init, classify_constant_libc_buffer,
+    reclaimed_with_frame, ArrayBufferDrop,
 };
+pub(crate) use router::run;

@@ -3,39 +3,49 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::walk_hir_block;
-use axle_hir::{HirBlock, HirProgram, LocalId};
+use axle_hir::{HirBlock, HirLoopMeta, HirProgram, LocalId};
 
-use super::annotate::annotate_block;
-use super::checker::Checker;
-use super::origin::{collect_arena_origin_locals, collect_body_locals};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use super::origin::ArenaStorage;
+use super::scopes::{walk_iteration_scopes, IterationScopes};
+use super::verdict::IterationArena;
 
 /// Walk every function body and set `meta.arena_per_iteration` on
 /// each qualifying loop variant. Idempotent — running the pass twice
 /// yields the same flags.
+///
+/// The ownership facts are built here, from the program as it stands: the
+/// rewrites between the escape pass and this one (`drop_insertion` among them)
+/// move call sites, and a table built before them describes calls that are gone.
 pub(crate) fn compute(program: &mut HirProgram) {
+    let facts = OwnershipFacts::build(program);
     for f in program.iter_user_functions_mut() {
-        let outer_locals: HashSet<LocalId> = HashSet::new();
-        annotate_block(&mut f.body, &outer_locals);
+        let mut stamper = ScopeStamper { facts: &facts };
+        walk_iteration_scopes(&mut f.body, &HashSet::new(), &mut stamper);
     }
 }
 
-pub(super) fn body_qualifies(body: &HirBlock, outer_locals: &HashSet<LocalId>) -> bool {
-    // Detect arena values by ORIGIN, not by the `ArenaRef` type: auto-promotion
-    // keeps a `HeapOwned<T>` annotation on a promoted alloc
-    // (`escape::arena::promote`), so a type-only gate would miss every promoted
-    // value — the use-after-free class this pass exists to prevent.
-    let arena_locals = collect_arena_origin_locals(body);
-    let mut checker = Checker {
-        outer_locals,
-        body_locals: HashSet::new(),
-        arena_locals: &arena_locals,
-        has_arena_alloc: false,
-        escapes: false,
-    };
-    // Pre-pass : every local declared inside the body is "safe to
-    // assign an arena ref to" without escaping the iteration.
-    collect_body_locals(body, &mut checker.body_locals);
-    walk_hir_block(&mut checker, body);
-    checker.has_arena_alloc && !checker.escapes
+/// Stamps every loop the descent reaches from the tiers as they are placed.
+struct ScopeStamper<'a> {
+    facts: &'a OwnershipFacts,
+}
+
+impl IterationScopes for ScopeStamper<'_> {
+    /// Stamp both halves of a loop's arena scope, from one look at one body.
+    ///
+    /// `arena_per_iteration` says the body's arena allocations are confined to the
+    /// iteration, so codegen may rewind at every exit edge.
+    /// `arena_finalizers_per_iteration` says that rewind has teardowns to run
+    /// first — and it is **implied by** the other, never independent: a body that
+    /// is not per-iteration scoped rewinds with its function, whose own watermark
+    /// pair covers it. Stamping the pair here, rather than letting two passes each
+    /// answer half, is what keeps a rewind from recycling storage whose destructor
+    /// has not run.
+    fn enter_loop(&mut self, meta: &mut HirLoopMeta, body: &HirBlock, outer: &HashSet<LocalId>) {
+        let iteration = IterationArena::of(body, outer, self.facts, ArenaStorage::Placed);
+        meta.set_arena_per_iteration(iteration.rewinds());
+        meta.arena_finalizers_per_iteration =
+            meta.arena_per_iteration && axle_hir::block_registers_arena_finalizer(body);
+    }
 }

@@ -6,40 +6,46 @@
 //! ## The fact and its readers
 //!
 //! A `Shared<T>` counts references so the last one frees. That count is atomic
-//! because the object *may* be shared across threads; when the analysis proves a
-//! class's objects never leave the spawning thread, the atomics buy nothing and
-//! the plain operations are correct. The fact reaches codegen two ways, both
-//! derived from the same `thread_local` set so they cannot disagree — the
-//! `atomicity` field stamped in place on every
-//! [`axle_hir::HirExprKind::RefcountInc`] / `RefcountDec` node and
+//! because the object *may* be shared across threads; when the analysis proves
+//! a class's objects never leave the spawning thread, the atomics buy nothing
+//! and the plain operations are correct.
+//!
+//! The fact reaches codegen two ways, both derived from the same `thread_local`
+//! set so they cannot disagree — the `atomicity` field stamped in place on
+//! every [`axle_hir::HirExprKind::RefcountInc`] / `RefcountDec` node and
 //! [`axle_hir::ArrayElementCleanup::RefcountDec`] slot cleanup
-//! ([`stamp::stamp_atomicity`]), and
-//! [`HirProgram::thread_local_shared_classes`] for the handful of sites with no
-//! HIR refcount node to stamp.
+//! ([`stamp::stamp_atomicity`]), and `HirProgram::thread_local_shared_classes`
+//! for the handful of sites with no HIR refcount node to stamp.
 //!
 //! ## Why per-class
 //!
 //! The verdict is per-**class**, not per-allocation, so aliasing / reassignment
-//! can never make one site inc atomically and another not — the two spellings of
-//! one object would then disagree on its count. A class is disqualified the
-//! moment any of its objects can be reached from two threads.
+//! can never make one site inc atomically and another not — the two spellings
+//! of one object would then disagree on its count.
+//!
+//! A class is disqualified the moment any of its objects can be reached from
+//! two threads.
 //!
 //! ## The seeding walk
 //!
 //! [`seed`] descends the field graph of every class reachable from a `spawn`,
 //! including the composite carriers (`Tuple` / `Task` / `Future`) a `Shared<T>`
 //! can travel inside, so a class held only through one of those is still seen.
+//!
 //! A reached type brings every concrete class a value declared as it may be:
 //! the implementers of a trait, the subclasses of a class. They hold fields the
 //! declared type does not show.
+//!
 //! Anything not reached stays non-thread-local by default — the conservative
 //! direction is "keep the atomics", never "drop a needed one": a missed
 //! disqualification would be a data race, a missed promotion only costs a
 //! needless atomic.
 //!
-//! Entry: a whole [`HirProgram`] with `trait_dispatch_rows` filled (the analysis
-//! reads it to resolve a `spawn`-through-a-trait-typed-receiver dispatch to every
-//! concrete override). Exit: the two stamps above.
+//! Entry: a whole `HirProgram` with `trait_dispatch_rows` filled (the analysis
+//! reads it to resolve a `spawn`-through-a-trait-typed-receiver dispatch to
+//! every concrete override).
+//!
+//! Exit: the two stamps above.
 
 mod cause;
 mod field_types;
@@ -961,5 +967,697 @@ mod tests {
                 && decision.detail.contains("`Work`")),
             "a refusal names the trait `Work` stands behind"
         );
+    }
+
+    // ── fields behind wrappers, inheritance and every launch shape ────────
+
+    /// A public field called `name` of type `ty`.
+    fn field_named(name: &str, ty: HirType) -> HirField {
+        HirField {
+            name: name.into(),
+            ty,
+            span: sp(),
+            visibility: Visibility::Public,
+        }
+    }
+
+    /// An expression statement that increments the count of a `Shared<counted>`
+    /// on the calling thread.
+    fn count_stmt(counted: TypeId, id: u32) -> HirStmt {
+        let handle = HirType::HeapShared(Box::new(HirType::User(counted)));
+        let inc = HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            handle.clone(),
+            HirExprKind::RefcountInc {
+                nullability: Default::default(),
+                class_id: Some(counted),
+                atomicity: Default::default(),
+                inner: Box::new(HirExpr::new(
+                    HirNodeId::new(id + 1),
+                    sp(),
+                    handle,
+                    HirExprKind::NullLiteral,
+                )),
+            },
+        );
+        HirStmt::new(HirStmtKind::Expression(inc), sp())
+    }
+
+    /// Push `main`, which spawns `target` applied to `args` and then counts
+    /// `counted` on the calling thread. The count puts `counted` in the universe,
+    /// and the spawn is the only escape a verdict on it can read.
+    fn spawn_and_count(
+        p: &mut HirProgram,
+        target: HirCallTarget,
+        args: Vec<HirExpr>,
+        counted: TypeId,
+    ) {
+        let call = HirExpr::new(
+            HirNodeId::new(30),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target,
+                args,
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            HirNodeId::new(31),
+            sp(),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
+        );
+        p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(spawn), sp()),
+                    count_stmt(counted, 32),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+    }
+
+    /// Push `main`, which counts `counted` and spawns nothing.
+    fn count_only_main(p: &mut HirProgram, counted: TypeId) {
+        p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(vec![count_stmt(counted, 70)], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+    }
+
+    /// A `FreeArray` statement whose slots are released by `RefcountDec` on
+    /// `class` at `atomicity`.
+    fn free_array_stmt(class: TypeId, atomicity: axle_hir::RefcountAtomicity) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::FreeArray {
+                ptr: HirExpr::new(
+                    HirNodeId::new(80),
+                    sp(),
+                    HirType::Unit,
+                    HirExprKind::NullLiteral,
+                ),
+                element_cleanup: axle_hir::ArrayElementCleanup::RefcountDec(Some(class), atomicity),
+            },
+            sp(),
+        )
+    }
+
+    /// The `ReclaimSlot` form of `free_array_stmt`: one overwritten slot.
+    fn reclaim_slot_stmt(class: TypeId, atomicity: axle_hir::RefcountAtomicity) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ReclaimSlot {
+                place: HirExpr::new(
+                    HirNodeId::new(81),
+                    sp(),
+                    HirType::Unit,
+                    HirExprKind::NullLiteral,
+                ),
+                cleanup: axle_hir::ArrayElementCleanup::RefcountDec(Some(class), atomicity),
+            },
+            sp(),
+        )
+    }
+
+    /// `Shared<Table>` held in an enum payload of a launched enum: the payload
+    /// is a field of the enum, so the field graph must reach it.
+    #[test]
+    fn test_thread_locality_shared_in_an_enum_payload_of_a_launched_type_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let slot = p.push_type(HirTypeDef::Enum {
+            name: "Slot".into(),
+            backing: HirType::I32,
+            variants: vec![axle_hir::HirEnumVariant {
+                name: "Held".into(),
+                fields: vec![HirType::HeapShared(Box::new(HirType::User(table)))],
+                discriminant: 0,
+                span: sp(),
+            }],
+            implements: Vec::new(),
+            methods: Vec::new(),
+            span: sp(),
+        });
+        launch_a_worker_taking(&mut p, HirType::User(slot), table);
+
+        run(&mut p);
+        assert!(
+            !p.thread_local_shared_classes.contains(&table),
+            "a payload of a launched enum holds `Table` through a shared handle"
+        );
+    }
+
+    /// A struct is a value type with its own field list; a launched struct's
+    /// `Shared` field is reachable like a class field.
+    #[test]
+    fn test_thread_locality_shared_in_a_struct_field_of_a_launched_type_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let pair = p.push_type(HirTypeDef::Struct {
+            name: "Pair".into(),
+            fields: vec![heap_shared_field("table", table)],
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+        });
+        launch_a_worker_taking(&mut p, HirType::User(pair), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A `Shared<Table>` inside a tuple field: the tuple is a composite carrier
+    /// and its element is a co-owned handle.
+    #[test]
+    fn test_thread_locality_shared_in_a_tuple_field_of_a_launched_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def(
+            "Work",
+            vec![field_named(
+                "pair",
+                HirType::Tuple(
+                    vec![
+                        HirType::HeapShared(Box::new(HirType::User(table))),
+                        HirType::I32,
+                    ]
+                    .into(),
+                ),
+            )],
+        ));
+        launch_a_worker_taking(&mut p, HirType::User(work), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A `Shared<Table>` inside a `Future` field: the future's result co-owns
+    /// the block it carries.
+    #[test]
+    fn test_thread_locality_shared_in_a_future_field_of_a_launched_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def(
+            "Work",
+            vec![field_named(
+                "pending",
+                HirType::Future(Box::new(HirType::HeapShared(Box::new(HirType::User(
+                    table,
+                ))))),
+            )],
+        ));
+        launch_a_worker_taking(&mut p, HirType::User(work), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A nullable `Shared<Table>` field: the nullable wrapper must be peeled to
+    /// reach the handle.
+    #[test]
+    fn test_thread_locality_shared_in_a_nullable_field_of_a_launched_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def(
+            "Work",
+            vec![field_named(
+                "maybe",
+                HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::User(
+                    table,
+                ))))),
+            )],
+        ));
+        launch_a_worker_taking(&mut p, HirType::User(work), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A `Shared<Table>[]` field: one array level is peeled, and every slot
+    /// owns a shared block.
+    #[test]
+    fn test_thread_locality_shared_in_an_array_field_of_a_launched_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def(
+            "Work",
+            vec![field_named(
+                "slots",
+                HirType::Array {
+                    elem: Box::new(HirType::HeapShared(Box::new(HirType::User(table)))),
+                    size: ArraySize::Dynamic,
+                },
+            )],
+        ));
+        launch_a_worker_taking(&mut p, HirType::User(work), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// `Table` sits behind an *owned* field of the launched class: the owned
+    /// edge carries the field-graph walk on to `Child`, whose shared field
+    /// reaches `Table`.
+    #[test]
+    fn test_thread_locality_shared_reached_through_an_owned_field_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let child = p.push_type(class_def("Child", vec![heap_shared_field("table", table)]));
+        let work = p.push_type(class_def(
+            "Work",
+            vec![field_named(
+                "child",
+                HirType::HeapOwned(Box::new(HirType::User(child))),
+            )],
+        ));
+        launch_a_worker_taking(&mut p, HirType::User(work), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// The launched class declares no field itself: its base holds the
+    /// `Shared<Table>`, and an inherited field is part of the launched class.
+    #[test]
+    fn test_thread_locality_shared_inherited_from_a_base_of_a_launched_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let base = p.push_type(class_def("Base", vec![heap_shared_field("table", table)]));
+        let derived = p.push_type(class_under("Derived", Some(base), Vec::new(), Vec::new()));
+        launch_a_worker_taking(&mut p, HirType::User(derived), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A spawn through a trait method runs the implementer's body, so the
+    /// body's parameters escape. The launch names only the trait.
+    #[test]
+    fn test_thread_locality_trait_method_spawn_seeds_the_implementer_signature() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let job = p.push_type(trait_def("Job", Vec::new()));
+        let work = p.push_type(class_under("Work", None, vec![job], Vec::new()));
+        let run_body = p.push_function(leaf_fn(
+            0,
+            "run",
+            vec![param(
+                "table",
+                HirType::HeapShared(Box::new(HirType::User(table))),
+            )],
+        ));
+        p.trait_dispatch_rows.insert((job, work), vec![run_body]);
+        spawn_and_count(
+            &mut p,
+            HirCallTarget::TraitMethod {
+                trait_id: job,
+                method_index: 0,
+            },
+            Vec::new(),
+            table,
+        );
+
+        run(&mut p);
+        assert!(
+            !p.thread_local_shared_classes.contains(&table),
+            "the implementer's parameter is a `Shared<Table>` on another thread"
+        );
+    }
+
+    /// A body-less `extern "C"` function may hand its return value to a thread
+    /// this program cannot see, so its return type escapes like a parameter.
+    #[test]
+    fn test_thread_locality_native_return_type_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let mut source = leaf_fn(0, "native_source", Vec::new());
+        source.is_native = true;
+        source.return_type = HirType::HeapShared(Box::new(HirType::User(table)));
+        p.push_function(source);
+        count_only_main(&mut p, table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// The return type of a launched function reaches the spawning thread's
+    /// result, so it escapes with the launch.
+    #[test]
+    fn test_thread_locality_launched_return_type_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let mut factory = leaf_fn(0, "factory", Vec::new());
+        factory.return_type = HirType::HeapShared(Box::new(HirType::User(table)));
+        let factory_id = p.push_function(factory);
+        spawn_and_count(
+            &mut p,
+            HirCallTarget::Function(factory_id),
+            Vec::new(),
+            table,
+        );
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A launched method runs on the other thread with its receiver's class in
+    /// hand, so that class and everything it holds escape.
+    #[test]
+    fn test_thread_locality_method_launch_seeds_its_owning_class() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def("Work", vec![heap_shared_field("table", table)]));
+        let mut method = leaf_fn(0, "run", Vec::new());
+        method.kind = HirFunctionKind::Method {
+            class: work,
+            self_param: ParamId::new(0),
+        };
+        let method_id = p.push_function(method);
+        spawn_and_count(
+            &mut p,
+            HirCallTarget::Function(method_id),
+            Vec::new(),
+            table,
+        );
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A spawn's argument is seeded from its own static type, not from the
+    /// callee's parameter list: a tuple argument carrying a `Shared<Table>`
+    /// escapes even though the callee takes no parameter.
+    #[test]
+    fn test_thread_locality_spawn_tuple_argument_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let worker = p.push_function(leaf_fn(0, "worker", Vec::new()));
+        let pair_ty = HirType::Tuple(
+            vec![
+                HirType::HeapShared(Box::new(HirType::User(table))),
+                HirType::I32,
+            ]
+            .into(),
+        );
+        let arg = HirExpr::new(HirNodeId::new(20), sp(), pair_ty, HirExprKind::NullLiteral);
+        spawn_and_count(&mut p, HirCallTarget::Function(worker), vec![arg], table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A class named only by a `FreeArray` slot cleanup is a refcount site codegen
+    /// looks up, so it is in the universe and can be promoted.
+    #[test]
+    fn test_thread_locality_class_named_only_by_a_free_array_slot_is_in_the_universe() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![free_array_stmt(table, axle_hir::RefcountAtomicity::Atomic)],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+
+        run(&mut p);
+        assert!(
+            p.thread_local_shared_classes.contains(&table),
+            "a slot cleanup of a never-spawned class is a refcount site"
+        );
+    }
+
+    /// The `FreeArray` slot cleanup of a thread-local class is stamped plain. The
+    /// default is `Atomic`, so a stamper that skips the statement leaves the
+    /// default in place and fails this test.
+    #[test]
+    fn test_thread_locality_free_array_slot_of_a_thread_local_class_is_plain() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![free_array_stmt(table, axle_hir::RefcountAtomicity::Atomic)],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+
+        run(&mut p);
+        let HirStmtKind::FreeArray {
+            element_cleanup, ..
+        } = &p.functions[0].body.stmts[0].kind
+        else {
+            panic!("expected a FreeArray statement");
+        };
+        let axle_hir::ArrayElementCleanup::RefcountDec(_, atomicity) = element_cleanup else {
+            panic!("expected a RefcountDec slot cleanup");
+        };
+        assert_eq!(*atomicity, axle_hir::RefcountAtomicity::Plain);
+    }
+
+    /// The same statement over a class that escapes keeps `Atomic`. It is seeded
+    /// `Plain`, so the assertion proves the stamper rewrote the slot rather than
+    /// leaving the seed in place.
+    #[test]
+    fn test_thread_locality_free_array_slot_of_an_escaping_class_is_atomic() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        launch_a_worker_taking(
+            &mut p,
+            HirType::HeapShared(Box::new(HirType::User(table))),
+            table,
+        );
+        p.functions[1]
+            .body
+            .stmts
+            .push(free_array_stmt(table, axle_hir::RefcountAtomicity::Plain));
+
+        run(&mut p);
+        let HirStmtKind::FreeArray {
+            element_cleanup, ..
+        } = &p.functions[1].body.stmts[2].kind
+        else {
+            panic!("expected a FreeArray statement");
+        };
+        let axle_hir::ArrayElementCleanup::RefcountDec(_, atomicity) = element_cleanup else {
+            panic!("expected a RefcountDec slot cleanup");
+        };
+        assert_eq!(*atomicity, axle_hir::RefcountAtomicity::Atomic);
+    }
+
+    /// The `ReclaimSlot` statement is stamped by the same walk as `FreeArray`:
+    /// a thread-local class's overwritten slot is plain.
+    #[test]
+    fn test_thread_locality_reclaim_slot_of_a_thread_local_class_is_plain() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![reclaim_slot_stmt(
+                    table,
+                    axle_hir::RefcountAtomicity::Atomic,
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+
+        run(&mut p);
+        let HirStmtKind::ReclaimSlot { cleanup, .. } = &p.functions[0].body.stmts[0].kind else {
+            panic!("expected a ReclaimSlot statement");
+        };
+        let axle_hir::ArrayElementCleanup::RefcountDec(_, atomicity) = cleanup else {
+            panic!("expected a RefcountDec slot cleanup");
+        };
+        assert_eq!(*atomicity, axle_hir::RefcountAtomicity::Plain);
+    }
+
+    /// A borrowed launched parameter carries its class like an owned one: the
+    /// borrow is a view of the same object on the other thread.
+    #[test]
+    fn test_thread_locality_shared_held_by_a_borrowed_launched_param_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def("Work", vec![heap_shared_field("table", table)]));
+        launch_a_worker_taking(
+            &mut p,
+            HirType::Borrow(Box::new(HirType::User(work))),
+            table,
+        );
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A weak handle co-owns its block, so a `Weak<Table>` field of a launched
+    /// class escapes like a shared one.
+    #[test]
+    fn test_thread_locality_weak_field_of_a_launched_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def(
+            "Work",
+            vec![field_named(
+                "parent",
+                HirType::HeapWeak(Box::new(HirType::User(table))),
+            )],
+        ));
+        launch_a_worker_taking(&mut p, HirType::User(work), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A spawned constructor runs with its parameters on the new thread. The
+    /// allocation names the constructor the site resolved, and the parameter's
+    /// `Shared<Table>` escapes through it.
+    #[test]
+    fn test_thread_locality_spawned_constructor_parameter_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let work = p.push_type(class_def("Work", vec![]));
+        let mut ctor = leaf_fn(
+            0,
+            "Work__ctor",
+            vec![param(
+                "table",
+                HirType::HeapShared(Box::new(HirType::User(table))),
+            )],
+        );
+        ctor.kind = HirFunctionKind::Constructor {
+            class: work,
+            self_param: ParamId::new(0),
+        };
+        let ctor_id = p.push_function(ctor);
+        let alloc = HirExpr::new(
+            HirNodeId::new(50),
+            sp(),
+            HirType::User(work),
+            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
+                ctor: Default::default(),
+                ctor_fid: Some(ctor_id),
+                ty: work,
+                args: Vec::new(),
+                strategy: Default::default(),
+                unwind: Default::default(),
+            }),
+        );
+        let spawn = HirExpr::new(
+            HirNodeId::new(51),
+            sp(),
+            HirType::Future(Box::new(HirType::Unit)),
+            HirExprKind::Spawn(HirSpawn::task(Box::new(alloc))),
+        );
+        p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![
+                    HirStmt::new(HirStmtKind::Expression(spawn), sp()),
+                    count_stmt(table, 60),
+                ],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A launched parameter that is an array of `Shared<Table>` escapes its
+    /// element class.
+    #[test]
+    fn test_thread_locality_array_launched_param_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        launch_a_worker_taking(
+            &mut p,
+            HirType::Array {
+                elem: Box::new(HirType::HeapShared(Box::new(HirType::User(table)))),
+                size: ArraySize::Dynamic,
+            },
+            table,
+        );
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// An exception class is a class with fields of its own: a `Shared<Table>`
+    /// field of a launched exception escapes.
+    #[test]
+    fn test_thread_locality_exception_field_of_a_launched_type_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let boom = p.push_type(HirTypeDef::Exception {
+            name: "Boom".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![heap_shared_field("table", table)],
+            methods: Vec::new(),
+            span: sp(),
+        });
+        launch_a_worker_taking(&mut p, HirType::User(boom), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A launched nullable parameter reaches its `Shared<Table>` through the
+    /// wrapper.
+    #[test]
+    fn test_thread_locality_nullable_launched_param_class_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        launch_a_worker_taking(
+            &mut p,
+            HirType::Nullable(Box::new(HirType::HeapShared(Box::new(HirType::User(
+                table,
+            ))))),
+            table,
+        );
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
+    }
+
+    /// A launched base class whose instance is a grandchild: the declared type
+    /// may stand for any descendant, so the grandchild's `Shared<Table>` escapes
+    /// even though neither the base nor the middle class holds it.
+    #[test]
+    fn test_thread_locality_grandchild_instance_of_a_launched_base_is_escaping() {
+        let mut p = HirProgram::new();
+        let table = p.push_type(class_def("Table", vec![]));
+        let base = p.push_type(class_def("Base", vec![]));
+        let mid = p.push_type(class_under("Mid", Some(base), Vec::new(), Vec::new()));
+        p.push_type(class_under(
+            "Leaf",
+            Some(mid),
+            Vec::new(),
+            vec![heap_shared_field("table", table)],
+        ));
+        launch_a_worker_taking(&mut p, HirType::User(base), table);
+
+        run(&mut p);
+        assert!(!p.thread_local_shared_classes.contains(&table));
     }
 }

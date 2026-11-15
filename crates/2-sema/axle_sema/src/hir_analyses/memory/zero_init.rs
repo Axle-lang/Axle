@@ -41,7 +41,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .map(|ty| (ty, needs_zero_init(program, &indices, ty)))
             .collect()
     };
-    program.requires_zero_init = map;
+    program.set_requires_zero_init(map);
 }
 
 /// Mirror of codegen's former `needs_zero_init`: `true` (memset required)

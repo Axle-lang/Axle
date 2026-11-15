@@ -1,8 +1,9 @@
 //! The producer-side proof: what a launch's target hands back, and what a
 //! handle-valued expression is made of.
 //!
-//! Entry: the program's callee facts, gathered once per pass. Exit: answers
-//! only — nothing here writes the HIR.
+//! Entry: the program's callee facts, gathered once per pass.
+//!
+//! Exit: answers only — nothing here writes the HIR.
 
 use std::collections::HashSet;
 
@@ -14,7 +15,6 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use axle_hir_facts::place::alias::peel_transparent;
 
 /// `true` when the value a launch resolves to may name storage one of its
 /// arguments owns, so no argument is handed over to it — `fn child(h : Holder)
@@ -100,8 +100,10 @@ fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
 /// `true` for a function with a body that never hands a value back: no
 /// `return` carrying one, anywhere, and no tail. Its caller never receives a
 /// value — the function throws or never ends — so what it would have handed
-/// over cannot alias anything. A bodiless declaration and a lowered coroutine
-/// (whose machine returns resume codes) are not asked.
+/// over cannot alias anything.
+///
+/// A bodiless declaration and a lowered coroutine (whose machine returns resume
+/// codes) are not asked.
 fn never_returns_a_value(f: &HirFunction) -> bool {
     if f.is_native || f.async_frame.is_some() || f.body.stmts.is_empty() {
         return false;
@@ -189,7 +191,7 @@ impl ResultProofs<'_> {
     /// Fold what `expr` is made of into `out`: the launches it performs and
     /// the locals whose handles it reads.
     pub(super) fn summarise(&self, expr: &HirExpr, out: &mut Sources) {
-        let leaf = peel_transparent(expr);
+        let leaf = expr.peel_transparent();
         match &leaf.kind {
             HirExprKind::Spawn(spawn) => {
                 out.launches_proven &= matches!(spawn.runtime, SpawnRuntime::Task)
