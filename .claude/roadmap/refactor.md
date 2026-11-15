@@ -1366,33 +1366,6 @@ classe à constructeurs multiples doit rester vert.
 
 **Dépendances** : aucune.
 
-### 286. La liste des types affichables est écrite deux fois 🟡
-
-`HirType::renders_in_print` (sema, E0775) et `coerce_print_arg` (codegen) sont deux
-`match` exhaustifs sur le même ensemble. L'exhaustivité attrape une variante
-ajoutée, pas une variante *déplacée* dans un seul des deux.
-
-**Garde** : `HirType::print_rendering() -> Option<PrintRendering>` dans `axle_hir`
-(Bool / SignedNarrow / I64 / U64 / UnsignedNarrow / F32 / F64 / Char / String /
-Address / Nullable / Deferred) ; sema refuse `None`, codegen ne matche que
-l'énumération.
-
-**Où** : `crates/0-base/axle_hir/src/ty/render.rs` (`renders_in_print`, l. 28),
-`crates/2-sema/axle_sema/src/hir_checks/types/print_args.rs` (consommateur côté sema),
-`crates/3-codegen/axle_codegen/src/hir_codegen/builtins/print/` (`coerce_print_arg`, l. 211).
-
-**Docs** : `.claude/docs/errors/codes/types-and-members.md` (E0775).
-
-**Proposition** : `HirType::print_rendering() -> Option<PrintRendering>` dans `axle_hir` ;
-sema refuse `None`, codegen ne matche que l'énumération.
-
-**Preuve** : `compile_fail` E0775 existant ; un type ajouté sans rendu doit rougir côté
-sema, et `coerce_print_arg` ne doit plus compiler un `match` sur `HirType`.
-
-**Taille** : S.
-
-**Dépendances** : aucune.
-
 ### 287. `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` 🟢
 
 L'ensemble des constructeurs (`TypeIndices::constructors_of` contre
@@ -1464,35 +1437,6 @@ faudrait reproduire.
 
 **Preuve** : un workspace de deux crates qui lient le même symbole non catalogué doit
 produire E0778 (un `compile_fail` multi-crate) ; sans le correctif, il passe.
-
-**Taille** : S.
-
-**Dépendances** : aucune.
-
-### §365. Dix faits de sema s'écrivent encore sans porte `set_*` 🟢
-
-Le commit « every stamp an analysis writes goes through a named door » couvre les
-faits les plus lus, mais dix écritures de production assignent encore le champ nu.
-Le canal de dérive que CONV-040 ferme reste donc ouvert pour eux : deux passes
-peuvent se contredire sans diagnostic.
-
-**Où** : `hir_analyses/abi/param_abi_attrs.rs:60,78` (`abi_attrs`),
-`hir_analyses/abi/load_abi_attrs.rs:78` (`load_nonnull`),
-`hir_analyses/memory/returns_owned_string.rs:105` (`returns_owned_string`),
-`hir_analyses/memory/zero_init.rs:44` (`requires_zero_init`),
-`hir_analyses/memory/thread_locality/run.rs:37` (`thread_local_shared_classes`),
-`hir_analyses/memory/shared_weak_usage.rs:35` (`program_weak_free`),
-`hir_analyses/memory/address_taken.rs:46` (`address_taken`),
-`hir_analyses/memory/loop_arena_scope/annotate.rs:136`
-(`arena_finalizers_per_iteration`), `hir_analyses/length/field_len/stamp.rs:70`
-(`len_source`, via `&mut`), `hir_passes/idioms/realloc_idiom/mod.rs:109`
-(`analyses_run.realloc_idiom`, alors que `mark_analysis_ran` existe).
-
-**Repro** : `git grep -nE '\.(abi_attrs|load_nonnull|returns_owned_string|requires_zero_init|thread_local_shared_classes|program_weak_free|address_taken|arena_finalizers_per_iteration) *=' crates/2-sema`.
-
-**Garde** : écrire les setters manquants fait entrer ces champs dans
-`axle_internal_lint` `fact-write-outside-setter`, dont les sujets sont dérivés des
-`set_*` existants ; le `rg` ci-dessus ne rend alors plus rien hors tests.
 
 **Taille** : S.
 
@@ -1652,24 +1596,6 @@ Aucun test ne change pour l'ordre courant.
 **Taille** : S.
 
 **Dépendances** : §449.
-
-## §451 — `cold_if_arms` : une onzième écriture de production sans porte (le compte de §365 a bougé)
-
-`program.cold_if_arms = arms;` est une affectation directe d'une table clé par
-`HirNodeId` de condition, hors de la liste de §365 — même canal : deux passes
-peuvent se contredire sans diagnostic. La table suit le sort de
-`unpredictable_branches` (clé sur un nœud que les rewriters remplacent parfois —
-perte de hint advisory).
-
-**Où** : `crates/2-sema/axle_sema/src/hir_analyses/effects/cold_fn.rs`.
-
-**Garde** : une porte `set_cold_if_arms` fait entrer le champ dans le lint
-`fact-write-outside-setter` — le garde de §365 s'applique tel quel, et §365
-est à corriger dans le même commit.
-
-**Taille** : S.
-
-**Dépendances** : §365.
 
 ## §452 — `set_declared_array_uninit_ok` : deux écrivains du même fait dans deux phases sans arête entre elles
 
@@ -2101,3 +2027,696 @@ puis rendre la forme source ; aligner la complétion sur `pretty_type`.
 **Garde** : les tests de `pretty` et ceux de la complétion.
 
 **Taille** : S.
+
+### §617 — Le teardown d'un payload d'enum classe ses éléments de tableau dans le codegen 🟡
+
+`stmt/drop_enum.rs::emit_dyn_array_free` appelle `ArrayElementCleanup::classify_with_facts` avec
+l'évidence `ElementOwnership::owns_objects()` : c'est le codegen qui décide comment les éléments
+d'un tableau porté par un variant sont libérés, et sous quelle preuve de possession. Les trois
+autres lecteurs de ce classifieur sont en sema (`drop_insertion`, `synth_dtor`), qui stampent
+`HirStmtKind::FreeArray { element_cleanup }` ; ici la décision est prise au moment d'émettre, hors
+de portée de toute analyse sema (terminaison, effets, atteignabilité du destructeur appelé).
+
+**Repro** : `enum Bag { Empty, Of(Item[]) }` avec une classe `Item` à destructeur ; le
+`DropEnumPayload` du HIR ne nomme aucune forme d'élément, et l'IR contient pourtant la marche
+`dtor_then_free`.
+
+**Pistes** : porter la forme par variant et par champ sur `HirStmtKind::DropEnumPayload` (ou sur
+la définition de l'enum), stampée par `drop_insertion` là où il émet le statement ; le codegen
+lit. Champ sérialisé : bump de `CURRENT_SCHEMA_VERSION` et entrée `METADATA_VERSIONS.md`.
+
+**Garde** : un test `axle_sema` qui lit la forme sur le statement, et la règle
+`hir-fact-call-in-codegen` étendue à `classify_with_facts`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/drop_enum.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/emit_dec.rs`.
+
+**Taille** : M.
+
+### §619 — L'identité de l'entrée et la promotion du retour de `main` sont recalculées par le codegen 🟡
+
+L'entrée du programme est reconnue par `name == "main"` à environ six endroits du codegen, et le
+type de retour promu de `main` est recomposé à partir de trois champs
+(`return_type`, `effective_return_type`, l'identité d'entrée) à deux endroits qui peuvent
+diverger : la signature se déclare `i32` d'après la promotion recalculée, le corps ne lit que le
+stamp. Les drapeaux d'initialisation SIMD et d'enregistrement des classes d'exception sont posés à
+la construction de l'AST et lus tels quels par `emit_body`.
+
+**Repro** : un `HirFunction { name: "main", return_type: Unit, effective_return_type: Unit }` au
+corps vide est déclaré `i32` et son corps finit par `unreachable`, sans `ret i32 0`
+(`functions/tests.rs::test_void_main_fixture_falling_off_the_end_returns_zero`).
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/functions/return_policy.rs:23-35,62-64`,
+`functions/declare.rs:72,300`, `functions/emit_body.rs:96-122`, `exit/clean.rs:105-194`,
+`crates/0-base/axle_hir/src/program/model/function_methods.rs:362`.
+
+**Pistes** : `HirFunction::is_entry` et `HirFunction::entry_return_promoted`, écrits par la passe de
+signature de `main`, lus par `read/` ; les deux drapeaux déplacés dans une analyse HIR. Champs
+sérialisés : bump de `CURRENT_SCHEMA_VERSION` et entrée `METADATA_VERSIONS.md`.
+
+**Garde** : le test ci-dessus, et une règle `axle_internal_lint` qui refuse `== "main"` dans
+`axle_codegen`.
+
+**Taille** : M.
+
+### §620 — Le choix `udiv`/`sdiv` et la clause `INT_MIN / -1` sont dérivés des plages par le codegen 🟡
+
+`ops/div_guard.rs` choisit la famille d'instruction (`udiv` si les deux plages sont non négatives)
+et décide si la clause de débordement est vivante, d'après les plages, alors que
+`DivGuard::needs_overflow_guard()` existe dans `axle_hir` et n'est jamais appelée. Le codegen
+refait le même travail pour une constante (`const_div.rs` : puissance de deux, `0`, `±1`, avec
+sa propre table de `INT_MIN` qui double `HirType::int_min_u64`), pour l'éligibilité au chemin
+`magic` (`magic_div.rs` : type `i64`, signedness recalculée, opérande constant), et la division
+d'un vecteur ignore `DivFacts` pour toujours émettre la garde complète. La division composée
+`x /= n` n'a aucun stamp de garde (`HirCompoundExpr` n'en porte pas) : garde complète, même quand
+le sema a prouvé le diviseur positif.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ops/div_guard.rs:92-117,144,148`,
+`ops/const_div.rs:60-263`, `ops/magic_div.rs:97-103`, `ops/arith.rs:255-265`,
+`assignment/assign.rs:193-194,255-258`.
+
+**Pistes** : `DivFacts` porte la signedness de l'instruction, la clause de débordement et la
+stratégie (`ShiftUnsigned{k}`, `ShiftSigned{k}`, `Magic`, `Guarded`) ; `HirCompoundExpr` porte
+`signedness` et `div_guard` ; le codegen lit.
+
+**Garde** : les 23 tests de `ops/tests.rs` (prédicats et gardes lus dans l'IR), et un test
+`axle_sema` qui lit la stratégie sur le nœud.
+
+**Taille** : L.
+
+### §621 — L'atomicité d'un compte de références sans nœud `Refcount*` est recalculée par le codegen 🟡
+
+Pour les sites qui n'ont pas de nœud `RefcountInc`/`RefcountDec` (la capture d'une fermeture, le
+teardown de son environnement, la transition `own ↔ Shared`), le codegen dérive l'atomicité de
+`thread_local_shared_classes`. L'atomicité est le fait qui sépare un `Shared<T>` compté sans
+atomiques d'un compté avec : deux calculs qui divergent, et deux fils libèrent le même objet.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/closures/create.rs:63`,
+`closures/drop_env.rs:73`, `alloc/transitions.rs:95`, `read/memory.rs:16-21`,
+`expr/signedness.rs:184-189`.
+
+**Pistes** : `Capture::atomicity`, `OwnedEnvField::atomicity` et `HirTryUnwrap::atomicity`, écrits
+par `hir_analyses::memory::thread_locality` ; le codegen lit.
+
+**Garde** : les 24 tests de `thread_locality`, et
+`concurrency/shared_behind_a_launched_trait_is_counted_atomically.axle`.
+
+**Taille** : M.
+
+### §622 — Des largeurs, des extensions et des revendications `nsw`/`nuw` sont composées à l'émission 🟡
+
+`HirBitBinary` n'a pas de `unified_ty` (`HirArithBinary` et `HirCmpBinary` en ont un) : le codegen
+réconcilie les largeurs de `& | ^` et des décalages d'après les largeurs LLVM. La revendication
+`nsw`/`nuw` de l'induction d'un `for … of` est composée dans `latch.rs` d'après la forme de la
+borne, la signedness du compteur et celle de la plage. Les bras d'un ternaire et les opérandes
+arithmétiques de largeurs différentes sont coercés sans nœud `Cast` (le sema accepte le bras plus
+étroit). Un `i1` force `zext` quelle que soit la signedness stampée, alors que `Bool` porte
+`Signed`. La plage d'un `bool` ou d'un `char` chargé est posée d'après la forme du type.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ops/mod.rs:58-66,137-185`,
+`loops/range/latch.rs:90-139`, `loops/range/lower.rs:98`, `expr/control.rs:113-145`,
+`ops/arith.rs:57-58`, `expr/int_width.rs:38-43`,
+`optimization/metadata/range_md.rs:117-119`.
+
+**Pistes** : `unified_ty` sur `HirBitBinary` (passe de promotion) ; `HirForOfStmt::induction_wrap`
+(passe de forme de boucle) ; des nœuds `Cast` explicites ; un stamp d'extension pour une
+coercion depuis un booléen ; la plage d'un `bool`/`char` dans une seule table de `read/`.
+
+**Garde** : `ops/tests.rs` et `loops/tests.rs`, qui lisent les prédicats et les drapeaux dans l'IR.
+
+**Taille** : M.
+
+### §623 — Le codegen décide à nouveau de la stratégie d'allocation, du constructeur, de la libération et de la disposition d'un environnement 🟡
+
+`AllocSite::new` jette `HirAllocation::strategy` (dont `StdlibFfiHandle`) et `alloc/heap.rs`
+re-décide par `is_stdlib_handle(ty)`. Quand `ctor_fid` est `None`, `read/class/registry.rs`
+remonte au constructeur du plus proche ancêtre. La libération d'un `Free` ou d'un `FreeArray` est
+choisie d'après le type statique de l'opérande (en-tête, élément, pile) et sa taille est relue
+dans l'en-tête en profil de statistiques. Trois sources disent la disposition d'un environnement
+de fermeture (`HirClosure::captures[*].ty`, `closure_env.field_tys`, `DropClosureEnv.field_tys`).
+Une signature « porte la voie d'échec » est recomposée à partir de dix champs HIR, et le nombre
+d'emplacements LLVM en queue est recalculé à `bind_params` alors que `declare` le fixe déjà.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs:51,237-239`,
+`alloc/site.rs:34-43`, `alloc/free.rs:45`, `alloc/array_free.rs:154-196,264-266`,
+`closures/create.rs:30-31`, `closures/capture.rs:44-45`, `closures/drop_env.rs:60`,
+`read/function.rs:39-56`, `functions/bind_params.rs:36-39`.
+
+**Pistes** : lire `site.strategy` ; `HirAllocation::ctor_fid` toujours résolu par le sema ;
+`HirStmtKind::Free { has_header }` et une taille de libération portée comme `DropArray` le fait ;
+une seule disposition d'environnement, lue partout ; `HirFunction::failure_transport` et une
+structure de disposition de signature partagée par `declare` et `bind_params`.
+
+**Garde** : les 24 tests de `alloc/shape_tests.rs` et les 7 de `closures/tests.rs`, plus un test
+`axle_sema` par stamp.
+
+**Taille** : L.
+
+### §624 — Le codegen dérive la forme d'un GEP, d'une clause `catch`, d'un tag d'enum et d'une longueur d'après la forme d'un type ou d'une valeur 🟡
+
+`mem/index/gep.rs` reconnaît un `Local` pour en dériver la longueur du tampon d'un builtin
+vectoriel, force `Elided` et la signedness par défaut pour tout builtin, et choisit la forme du GEP
+(`[N x T]` en ligne ou plat) deux fois, d'après le type puis d'après `len_source`.
+`mem/index/length.rs` retombe sur une lecture d'en-tête quand `HirLenSource::Unknown`.
+`aggregates/enum_tag.rs` décide « cet opérande est un enum » d'après la forme de la valeur LLVM, et
+`enum_ctor.rs` relit la largeur du tag dans la structure mappée au lieu du backing déclaré.
+`exceptions/dispatch.rs` calcule les classes qu'accepte une clause `catch` en marchant sur le type.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs:64-98,301-328`,
+`mem/index/length.rs:51-99`, `aggregates/enum_tag.rs:19-20`, `aggregates/enum_ctor.rs:50-58`,
+`exceptions/dispatch.rs:147-159`.
+
+**Pistes** : `HirVectorBuiltinCall.len_source` et une politique de bornes stampée ;
+`HirIndexExpr.gep_shape` écrit par `len_source` ; sema stampe `Header` ou `Const` sur tout nœud
+synthétisé, `Unknown` devient une erreur interne ; un marqueur enum/entier sur la comparaison ;
+`tag_bits` sur `EnumCtor` ; `HirCatchClause.accepted_class_ids` ; le plafond d'éléments que LLVM
+porte dans `axle_common::limits`.
+
+**Garde** : les tests de `mem/tests.rs`, `aggregates/tests.rs`, `exceptions/tests.rs`.
+
+**Taille** : L.
+
+### §625 — Le partage en unités de codegen dérive de la forme du programme ce que le sema sait 🟢
+
+`reach_is_stamped` conclut « le sema a élagué les corps non atteints » parce qu'une fonction est
+`Unreached` ; `is_replicated` recompose `inline_hint == Always && !c_export && !entrée` ;
+`emits_a_body` relit `is_native`, `is_template_body` et `reach`. Le fait qu'un module appelle un
+noyau de mathématiques vectorielles est lu dans les symboles du module LLVM au lieu de
+l'être sur ce que le lowering des builtins a émis.
+
+**Où** : `crates/3-codegen/axle_codegen/src/units.rs:231,244,255`,
+`compiler/vector_kernels.rs:129,136`.
+
+**Pistes** : un drapeau de programme `reach_pruned` écrit par l'analyse `reach` ; un placement par
+fonction (`Owned`/`Replicated`) écrit par l'analyse d'inlining ; l'ensemble des noyaux nommés,
+stampé par le lowering des builtins vectoriels.
+
+**Garde** : les tests de `units.rs` (plan, déterminisme, réplication, bornes), et un test sema
+par stamp.
+
+**Taille** : M.
+
+### §626 — Le noyau du codegen décide des politiques que son appelant devrait décider, et nomme la langue 🟡
+
+Le noyau est censé être agnostique de la langue (R-09) et ne rien décider qui soit une politique.
+Il fixe pourtant : `MAX_CLAIMABLE_ALIGN = 16` et un `cap_alignment` appliqué en silence à chaque
+accès, la recette d'un allocateur `malloc` (`allocator_plan`), le modèle TLS `LocalExec` pour une
+portée « binaire entier » (sûr pour un exécutable seulement), le CPU de base et `DEFAULT_RELOC`,
+l'enregistrement en dur des cibles x86 et aarch64, le comportement de fusion `Warning` de tous les
+drapeaux de module, un thread par sortie sans plafond, « un pointeur nul est fatal » dans
+`emit_checked_alloc`, le retrait de `target-cpu` à l'import, l'édition de liens `Internal` de toute
+fonction synthétisée, et le renommage silencieux d'un symbole dupliqué par `declare_function`.
+La convention ABI d'un slot `i64` (`abi64`), l'ordre d'un pointeur large et la disposition d'un
+tag-premier y sont aussi. Quatre littéraux de la langue (`"axle.probe"`, `"axle.md.identity"`,
+`"Axle"`) vivent dans `metadata/`. Le catalogue d'effets des symboles runtime
+(`runtime_attrs/plan.rs`) double `axle_common::abi::runtime_fn` (CONV-005).
+`BuiltinDispatcher::register(u32::MAX, …)` demande environ quatre milliards d'emplacements à
+`DenseMap::insert` : un abort là où un refus typé est dû, l'identifiant n'étant pas borné à la porte.
+`builtins/string_clone.rs:89` lit `args[0]` sans contrôler l'arité : un appel sans argument panique au lieu de se refuser.
+
+**Où** : `crates/3-codegen/axle_codegen_kernel/src/attributes/align.rs:22`, `memory.rs:55-84`,
+`attr_plan.rs:205-247`, `globals.rs:67-74`, `target.rs:94-101,304-342,361-370`,
+`ir_module.rs:124-134,264`, `units.rs:59-70`, `alloc.rs:87-92`, `link.rs:261-287`,
+`synth_fn.rs:81`, `builder/abi64.rs`, `builder/fat_ptr.rs`, `builder/tagged.rs`,
+`builtins.rs:118`, `dense_map.rs:40`, `metadata/{mod,distinct,rewrite}.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs:123,135`.
+
+**Pistes** : chacune devient un paramètre (une cible, un type de sortie, un `OnNull`, un nom de
+genre de métadonnée) ; les effets d'un symbole runtime vont sur la ligne `runtime_fn` ;
+`#[must_use]` sur le verdict.
+
+**Garde** : les tests du noyau (`src/tests/`), et une règle `axle_internal_lint` qui refuse un
+littéral de langue dans `axle_codegen_kernel`.
+
+**Taille** : L.
+
+### §627 — `validate_references` ne regarde aucune cible d'appel ni aucun `LocalId` d'expression 🟠
+
+`HirProgram::validate_references` ne regarde que les méthodes des classes et des exceptions. Aucune
+cible d'appel (`HirCallTarget`), aucun `LocalId`, `ParamId` ni `HirNodeId` d'expression n'est borné
+par sa table. Le parcours de `assert_well_formed` (`program/invariants.rs`) couvre déjà les
+placeholders d'expressions et d'instructions ; c'est le lieu où ajouter ces bornes.
+
+**Repro** : construire un `HirProgram` à la main dont une expression lit `LocalId(99)` dans un corps
+qui n'a pas cette locale ; `validate_references()` ne panique pas.
+
+**Où** : `crates/0-base/axle_hir/src/program/invariants.rs` (`validate_references`), appelé par
+`hir_builder/pipeline/clean_program.rs` (`assert_invariants`).
+
+**Pistes** : étendre le parcours `HirVisit` de `assert_well_formed` (ou un visiteur voisin) pour borner
+ces identifiants ; un refus typé plutôt qu'un `assert!` dès que la porte sert en production.
+
+**Garde** : un test `axle_hir` qui construit un identifiant hors table et doit rougir sans la borne ;
+le corpus `compile_pass` reste vert (un faux positif y serait un vrai trou de sema).
+
+**Taille** : S à M.
+
+### §628 — L'empreinte du programme ne lit pas le contenu des chaînes et alloue une `String` par entrée de table 🟡
+
+`fingerprint::hash_side_tables` hache `strings.len()` : une passe qui réécrirait les octets d'une
+chaîne déjà internée sans en ajouter passerait pour n'avoir rien changé, alors que
+`HirProgram::strings` est un champ `pub`. Aujourd'hui aucune passe n'écrit dans une entrée
+existante (seule la porte d'internement `push`), donc le trou est latent. Par ailleurs `unordered`
+construit un `Vec<String>` de la représentation `Debug` de chaque élément avant de le trier : le
+coût suit la taille des tables à chaque empreinte prise. Ce coût n'est pas mesuré.
+
+**Où** : `crates/0-base/axle_hir/src/program/fingerprint.rs` (`hash_side_tables`, `unordered`),
+`crates/0-base/axle_hir/src/program/hir_program.rs:63`.
+
+**Pistes** : hacher le contenu des chaînes (le pool est petit) ou fermer le champ derrière la
+porte d'internement et garder le compte ; mesurer d'abord l'empreinte sur un gros programme avant
+de spécialiser `unordered`.
+
+**Garde** : un test `fingerprint` qui réécrit une entrée de `strings` en gardant le compte et doit
+faire bouger l'empreinte.
+
+**Taille** : S (contenu des chaînes) ; M (collections, après mesure).
+
+### §629 — La preuve `inbounds` est liée à l'index, pas à l'allocation 🟠
+
+`InBounds` porte l'index et l'origine (`ProofOrigin`), mais ni la base ni l'étendue : un jeton minté
+par `guard_index(idx, len_a, …)` est accepté par `element_addr(shape, buffer_b, idx, …)` dès que
+`idx` est le même `Int`, alors que `buffer_b` peut être plus court que `len_a`. `guard_condition`
+prend `about` et `bad` séparément sans montrer que `bad` porte sur `about`, `assume_static` est la
+parole de l'appelant, et `WordSpan` garde la même preuve sans la lier à la base de
+`load_word` / `store_word`. Lier la preuve à la valeur SSA de la base refuserait du code correct (la
+base est rechargée entre la garde et le GEP) : il faut une identité d'allocation que sema estampille
+et que le noyau compare.
+
+**Repro** : deux buffers de tailles différentes, une garde contre la longueur du plus grand,
+`element_addr` sur le plus petit avec le même index : le GEP `inbounds` est émis.
+
+**Où** : `crates/3-codegen/axle_codegen_kernel/src/builder/bounds.rs` (`InBounds`, `guard_condition`),
+`builder/gep.rs` (`element_addr`), `builder/word.rs` (`WordSpan`).
+
+**Pistes** : une identité d'allocation (`HirLenSource` côté sema, un jeton opaque côté noyau) portée
+par la garde et par `element_addr`, qui refuse la discordance ; `Asserted` refusé là où une garde est
+possible ; les sites qui assertent aujourd'hui (`concat`, `fill`, `array_free`, `join_narrow`,
+`gep.rs` Elided/Waived) passent d'abord à une identité nommée.
+
+**Garde** : un test du noyau qui construit le repro et doit rougir sans la comparaison ; une règle
+`axle_internal_lint` qui refuse `assume_static` hors des sites listés.
+
+**Taille** : L.
+
+### §630 — Les portes de constantes `splat`, `const_lanes` et `const_fields` ne refusent ni largeur ni arité 🟡
+
+`VectorRepr::splat(lane)` et `VectorRepr::const_lanes(lanes)` passent leurs opérandes à
+`const_vector` sans comparer la largeur de chaque voie à l'élément du vecteur ; `const_lanes`
+vérifie le nombre de voies, pas leur type. `StructRepr::const_fields(fields)` passe les siens à
+`const_named_struct` sans vérifier ni le nombre de champs ni leur type. Les portes voisines
+(`const_exact`, `Types::const_array`, `Types::vector`) refusent par une valeur ; celles-ci
+construisent une constante mal formée, ou font échouer une assertion de LLVM.
+
+**Repro** : `vector(i64, 4).splat(<constante i32>)` ; `struct_of([i64]).const_fields(&[])`.
+
+**Où** : `crates/3-codegen/axle_codegen_kernel/src/builder/repr_kinds.rs` (`splat`, `const_lanes`,
+`const_fields`).
+
+**Pistes** : la même vérification que `const_array_of` (constante du type exact de l'élément),
+écrite une fois et lue par les trois portes ; le retour devient `Option` ou `IrResult`, et les
+appelants de `splat` et `const_fields` lisent le verdict.
+
+**Garde** : un test par porte dans la suite `repr_and_values` du noyau (fichier
+`minted_constants.rs`), qui doit rougir sans la vérification. Aucun n'est écrit : sans le refus,
+le cas fait avorter le processus de test.
+
+**Taille** : S.
+
+### §631 — `store_word` ne connaît pas la largeur du mot, et `ByteSwap` ne porte pas la sienne 🟡
+
+`load_word` reçoit la largeur du mot ; `store_word` ne la reçoit pas et écrit la valeur qu'on lui
+donne, quelle que soit sa largeur, à l'adresse que couvre le `WordSpan`. Une garde prise pour un
+mot de 16 bits autorise donc une écriture de 64. `ByteSwap` enveloppe une `Function` nue : un
+échange déclaré pour 64 bits et utilisé sur un mot de 32 n'est refusé que tard, par le contrôle
+des arguments de l'appel. Le lien entre la preuve et la base est le sujet de §629 ; ici c'est le
+lien entre la preuve et la largeur.
+
+**Repro** : `word_out_of_range(idx, len, W16, …)`, puis `store_word(base, span, <valeur i64>, …)` :
+le `store i64` est émis.
+
+**Où** : `crates/3-codegen/axle_codegen_kernel/src/builder/word.rs` (`WordSpan`, `store_word`,
+`ByteSwap`, `swapped`).
+
+**Pistes** : `WordSpan` et `ByteSwap` portent leur `WordWidth` ; `load_word` et `store_word`
+refusent une valeur, un échange ou une largeur demandée qui n'est pas celle du span.
+
+**Garde** : deux tests dans la suite `repr_and_values` du noyau (fichier `word_access.rs`) :
+valeur trop large, échange d'une autre largeur ; rouges sans le refus.
+
+**Taille** : S.
+
+### §632 — La stratégie d'une comparaison est choisie par le codegen d'après la forme des types et de la valeur abaissée 🟡
+
+`ops/cmp.rs` choisit entre cinq chemins (nullable étiqueté, `string | null`, chaînes, paire de
+pointeurs, scalaires) en lisant la forme de `lhs.ty`, de `rhs.ty` et de `unified_ty`, puis en
+demandant à la **valeur LLVM** si elle est un pointeur (`as_pointer()`). Le choix dépend donc de
+la façon dont un opérande s'est abaissé, pas d'un fait que le sema a écrit. `cmp/nullable.rs`
+reconnaît le littéral `null` au même indice : un `null` typé `Nullable<i32>` placé à gauche est
+pris pour l'opérande étiqueté et finit en erreur interne (`cmp_pointers rhs must be int-like`).
+Le sema type ce littéral `Nullable<Unit>`, donc aucun programme réel n'y arrive aujourd'hui ;
+seul un HIR construit à la main le montre.
+
+**Repro** : un `HirCmpBinary` dont `lhs` est `NullLiteral` typé `Nullable(I32)` et `rhs` un
+paramètre `Nullable(I32)`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/ops/cmp.rs` (`cmp`),
+`ops/cmp/nullable.rs` (`cmp_nullable`), `ops/cmp/strings.rs` (`cmp_string_nullable`).
+
+**Pistes** : un champ `strategy` sur `HirCmpBinary`, écrit par la passe qui écrit déjà
+`unified_ty` et `signedness` (`TaggedNullable`, `NullTest`, `StringContent`, `Identity`,
+`Scalar`) ; le codegen lit et ne regarde plus la valeur.
+
+**Garde** : les tests de comparaison de `ops/tests.rs` (prédicats lus dans l'IR), et un test
+`axle_sema` qui lit la stratégie sur le nœud.
+
+**Taille** : M.
+
+### §633 — La hiérarchie des classes et la recherche des archives sont chacune dérivées deux fois 🟢
+
+Trois petites redites, sans faute connue aujourd'hui. `read/class/hierarchy.rs` filtre
+`HirTypeDef::Exception` pour `exception_registrations` et re-parcourt toute la table des types à
+chaque `has_subclass`, alors que le sema stampe déjà les descendants d'une classe (pas ceux d'une
+exception). `read/program.rs` prend des `u32` nus dans `interned_string` et `global_const`
+(CONV-016). `binary/lib_lookup.rs` écrit deux fois la disposition des dossiers autour de
+l'exécutable (`find_axle_lib` et `search_directories`) et lit l'environnement du processus sur
+place, ce qui oblige ses tests à modifier des variables globales sous un verrou.
+
+**Repro** : aucun symptôme ; ajouter un dossier de recherche demande deux modifications qui
+doivent rester d'accord.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/read/class/hierarchy.rs`,
+`crates/3-codegen/axle_codegen/src/hir_codegen/read/program.rs`,
+`crates/3-codegen/axle_codegen/src/binary/lib_lookup.rs`.
+
+**Pistes** : un stamp « a une sous-classe » qui couvre aussi les exceptions, lu par le codegen ;
+`StringId` et `GlobalId` dans les deux signatures ; une seule liste de dossiers, construite à
+partir d'un instantané de l'environnement que les tests fabriquent.
+
+**Garde** : les tests voisins des trois fichiers (`hierarchy_tests.rs`, `program_tests.rs`,
+`lib_lookup_tests.rs`).
+
+**Taille** : S.
+
+### §635 — Le démontage d'un `T[N]` de structs émet une instruction par case, sans plafond 🟡
+
+`inline_elements_teardown` construit un bloc de `count` instructions `StackDtor`, une par case du
+tableau, chacune adressée par un `Index` à indice constant marqué `BoundsCheckPolicy::Checked`.
+Rien ne borne `count` : un local `Buf[4096]` dont la struct tient un tampon donne 4096 appels de
+destructeur déroulés et autant de contrôles de bornes sur un indice que le type prouve déjà.
+
+**Repro** : `struct Buf { data : i32[] }` puis `let bufs : Buf[4096] = …;` dans une fonction ;
+lire le nombre d'appels au destructeur dans `--emit=llvm-raw`.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/inline_elements.rs`.
+
+**Pistes** : au-delà d'un seuil nommé dans `axle_common::limits`, une boucle comptée sur les cases ;
+`BoundsCheckPolicy::Elided` pour un indice inférieur à la taille par construction.
+
+**Garde** : un test d'IR qui compte les appels au destructeur pour un grand `N`, et le balayage
+`alloc_balanced`.
+
+**Taille** : S.
+
+### §636 — « L'appel prête le tableau entier » est décidé deux fois dans `drop_insertion` 🟡
+
+`Disqualifier::lends_the_whole_array` (`elem_disqualifier.rs`) et
+`OwnershipScan::lends_the_whole_array` (`reclaim_lends.rs`) posent les trois mêmes conditions :
+l'argument nomme un candidat, ses cases tiennent des valeurs (`slots_hold_values`), l'appelé ne
+garde pas l'argument (`retains_arg`). Les deux marches doivent rester d'accord : une condition
+ajoutée d'un seul côté laisse la preuve d'éléments et la preuve de récupération conclure
+différemment sur le même tableau.
+
+**Repro** : aucun symptôme aujourd'hui ; les deux corps sont identiques à la source du candidat près.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`,
+`crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/elements/reclaim_lends.rs`.
+
+**Pistes** : une méthode sur `CalleeReturns` (qui tient déjà `facts` et `retains_arg`) prenant
+l'argument, la cible et la position ; chaque marche ne garde que « cet argument est-il un de mes
+candidats ».
+
+**Garde** : les tests de `elem_ownership` et de `reclaim_proof`, plus un test par marche sur un
+tableau de structs prêté.
+
+**Taille** : S.
+
+### §638 — Les noyaux vectoriels `sinf` / `cosf` sont proposés sans regarder l'architecture de la cible 🟠
+
+`Compiler::vector_kernels` répond `Folded` dès que l'optimiseur tourne, que la cible est l'hôte et
+qu'une feuille est enregistrée. Le corps des noyaux (`simd_dispatch/vmath.rs`) n'existe que sous
+`#![cfg(target_arch = "x86_64")]`, et la table `VectorMath` ne connaît que quatre voies `f32`. Sur
+un hôte d'une autre architecture, si la feuille est enregistrée sans corps, un appel nommerait un
+noyau que rien ne définit. Constat de lecture : à confirmer sur un hôte AArch64, où la feuille
+générée peut aussi être vide et le symbole jamais déclaré.
+
+**Repro** : sur un hôte AArch64, une boucle `@float(fast)` sur `x.sin()` en `f32` à `-O2` ; lire si
+`__axle_simd_sin_f32x4` apparaît dans l'IR et si l'édition de liens passe.
+
+**Où** : `crates/3-codegen/axle_codegen/src/compiler/vector_kernels.rs`,
+`crates/4-runtime/axle_runtime/src/simd_dispatch/vmath.rs`,
+`crates/0-base/axle_hir/src/tables/vector_math.rs`.
+
+**Pistes** : `VectorMath::lane_counts` prend l'architecture de la cible et répond vide hors
+x86-64 ; ou la porte `vector_kernels` lit la présence d'un corps dans la feuille.
+
+**Garde** : un test de `vector_kernels` sur une cible AArch64 qui attend `Absent`.
+
+**Taille** : S.
+
+### §639 — `copy` d'une chaîne partage la source en silence quand le builtin de clonage manque 🟢
+
+`CopySource::detached_string` appelle le builtin `__string_clone` ; quand `builtins::id_for` ne le
+trouve pas, il rend une lecture de la chaîne source. La copie nomme alors la même chaîne que
+l'original, sans diagnostic. Le destructeur ne libère un champ `string` que si chaque écriture y
+pose un producteur possédé, donc le résultat est une fuite ou un partage, pas une double
+libération ; mais c'est un repli muet là où une erreur interne typée est due.
+
+**Repro** : aucun build courant n'omet le builtin ; le chemin se lit dans le code.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/mem/value_gestures/duplicate.rs`.
+
+**Pistes** : une erreur interne quand le builtin manque, ou la résolution du builtin faite une fois
+au démarrage du contexte.
+
+**Garde** : un test unitaire de `duplicate` avec une table de builtins sans `__string_clone`.
+
+**Taille** : S.
+
+### §648 — Le choix d'abaissement d'un appel vit dans l'ordre d'une chaîne `if let` du codegen 🟡
+
+Pour un appel `Function`, le codegen essaie dans l'ordre : intrinsèque flottant
+(estampille `HirFunction.intrinsic`), routine vectorielle (estampille du site,
+`CallEffect::vector_math`), cellule atomique (`HirFunction.atomic_lowering`), puis appel
+simple. Trois estampilles, sur deux porteurs, écrites par trois passes ; leur priorité
+n'existe que dans l'ordre des branches. Le test atomique est répété dans le bras `Method`.
+
+**Repro** : lire `lower_call` ; ajouter une quatrième estampille demande de savoir où
+l'insérer dans la chaîne.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs`.
+
+**Pistes** : une énumération estampillée par sema, `CallLowering { Plain, FloatIntrinsic,
+Atomic, VectorMath }`, lue par un `match`. `VectorMath` reste un candidat : le codegen
+garde la décision de l'offrir, qui dépend du mode flottant de la fonction et du module.
+Un champ sérialisé de plus demande de monter `CURRENT_SCHEMA_VERSION`.
+
+**Garde** : les tests d'IR des trois abaissements, et un test qui donne deux estampilles
+au même appel.
+
+**Taille** : M.
+
+### §649 — Des décisions de forme restent prises par le codegen d'après un type ou une valeur 🟡
+
+Trouvées à la relecture de la branche, en plus de la stratégie de comparaison (§632) :
+
+| Où | Ce que le codegen décide |
+|---|---|
+| `expr/casts.rs`, `NullableUnwrap` | la représentation, d'après la forme de la valeur LLVM |
+| `expr/casts.rs`, `reinterpret` | laquelle de quatre conversions un seul `CastKind::Reinterpret` désigne |
+| `expr/match_pattern.rs`, `match_const_eq` | égalité de chaînes ou comparaison d'entiers, d'après le type HIR |
+| `mem/index/gep.rs`, `IndexAccess::unchecked` | la source de longueur d'un builtin vectoriel, en regardant si le receveur est un local |
+| `mem/index/gep.rs`, `gep_shape` | la forme du GEP, d'après le type du receveur |
+| `alloc/free.rs`, `lower_free` | chemin à en-tête ou `free` simple, d'après `is_dynamic_array()` |
+| `alloc/heap.rs`, `is_class` | la pose de l'étiquette de type, d'après la définition du type |
+| `concurrency/thunk.rs`, `target_abi_args` | le passage d'un argument par emplacement, d'après `is_static_array()` |
+| `concurrency/spawn.rs` | le type de l'emplacement du résultat, en retirant `Future` à la main alors que `SpawnKind` le dit déjà |
+| `builtins/hash.rs`, `lower_hash_key` | la stratégie de hachage, d'après le type de la clé |
+
+**Repro** : chaque ligne se lit dans le fichier cité.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/`.
+
+**Pistes** : une estampille par décision, posée par la passe sema qui connaît déjà la
+réponse (`classify_cast` pour les conversions, `pattern_lower` pour le motif constant,
+`len_source` pour l'accès vectoriel).
+
+**Garde** : le lint `hir-fact-call-in-codegen` étendu à ces lectures de type, et les tests
+d'IR existants.
+
+**Taille** : L, une décision à la fois.
+
+### §650 — La libération gardée contre le nul est écrite quatre fois dans le codegen 🟢
+
+`refcount/dec.rs` (`open_dec_null_guard`), `trait_drop.rs` (`emit_switch`), `free.rs`
+(`lower_drop_owned_object`) et `array_free.rs` ouvrent chacun leur garde, émettent le
+corps et la referment. Seul `dec.rs` a une fonction pour ça, et pour ses propres
+étiquettes.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/`.
+
+**Pistes** : une porte du noyau codegen, `NullGuard::open_if(nullability, …)`, qui rend
+`None` quand la valeur est prouvée non nulle. `free.rs` prend aujourd'hui un `nullable:
+bool` : sema estamperait une `PointerNullability` sur `DropOwnedObject` et
+`DropTraitObject`.
+
+**Garde** : IR brut identique sur les benchs et `compile_pass`.
+
+**Taille** : S.
+
+### §651 — Petites redites relevées à la relecture de la branche 🟢
+
+| Redite | Où | Porte à créer |
+|---|---|---|
+| l'ensemble des identifiants de traits, reconstruit à la main | `synth_dtor/mod.rs`, `fields/field_plan.rs`, `program/program_facts.rs`, `escape/handover/entry.rs` | une méthode de `HirProgram` |
+| un accès indexé aux champs par défaut, en littéral | `value_gestures/copy_source.rs`, `array_copy.rs`, environ huit aides de tests | un constructeur dans `axle_hir` |
+| `push_class` / `push_struct` / `push_destructor` | `teardown_set_tests.rs`, `program_facts_tests.rs`, `type_ops_tests.rs`, `template_instances.rs` | un constructeur de tests HIR partagé |
+| la garde `condition_is_write_free` avant chaque `narrow_true` / `narrow_false` | `bounds/range/interp.rs` | la garde dans `narrow.rs` |
+
+`flow/mod.rs` porte aussi environ 1 600 lignes de tests sous 130 lignes de production :
+à sortir dans `flow/tests/`.
+
+**Garde** : IR brut identique ; les tests existants.
+
+**Taille** : S chacune.
+
+### §652 — Le `Walker` de `drop_insertion` recopie les tables du programme et refait des lectures par fonction 🟡
+
+Relevé à la relecture de la branche, sans rien changer aux preuves.
+
+| Constat | Où | Piste |
+|---|---|---|
+| le `Walker` a une cinquantaine de champs, dont seize sont des références déjà tenues par `ProgramTables` | `walk/walker.rs`, `walk/for_function.rs` | garder `ProgramTables` entier dans le `Walker` (`self.tables.x`) |
+| `collect_binding_writes` marche le corps deux fois par fonction | `for_function.rs` et `IndexOnlyLocals::of` | passer l'ensemble déjà calculé |
+| trois analyses sont vides sans `await` ni lancement, trois autres sans local tableau ou chaîne | `AwaitedValues::of`, `HandleStores::of`, `abandoned_future_handles`, `sole_object_owners`, `LocalElementOwners::of`, `StringAccumulators::of` | un relevé de forme du corps, et chaque analyse sautée quand il la dit vide |
+| `returns_fresh::compute` refait à chaque tour quatre calculs qui ne lisent pas les verdicts | `program/returns_fresh.rs` | les sortir de la boucle, comme `temps` |
+| `OwnedStringProducers` est construit trois fois dans la passe | `program_facts.rs`, `returns_fresh.rs`, `OwnedStringFacts` | un accesseur sur `OwnedStringFacts` |
+| le littéral `CalleeReturns { facts, proven, dispatch }` est écrit à sept endroits, et deux `impl FreshTemps` sont identiques | `ledger/acquisition.rs`, `returns_fresh.rs`, `walker_ops.rs`, `elements/` | un constructeur, et un seul porteur de `FreshTemps` |
+| `Withheld::ReleasedByHand` couvre aussi une libération dans un corps différé | `ledger/withheld.rs` | un nom qui dit les deux |
+
+**Garde** : IR brut identique sur les benchs et `compile_pass`, et le binaire d'un
+programme à plusieurs crates ; pour chaque analyse sautée, un test qui compare son
+résultat à celui de l'analyse complète.
+
+**Taille** : M pour les tables du `Walker`, S pour chacune des autres.
+
+### §653 — Redites et noms relevés dans `drop_insertion`, `relational` et le codegen des appels au runtime 🟢
+
+Relevé à la relecture de la branche, sans rien changer.
+
+| Constat | Où | Piste |
+|---|---|---|
+| la boucle « instructions puis résultat » écrite à la main | `relational/` : `invariant/external_write.rs`, `field_mutation.rs`, `literal_writes.rs`, `fault/interproc_fault/call_site.rs`, `container/grow_precondition.rs`, `dataflow/units.rs`, `dataflow/nonneg.rs`, `test_support.rs` | `walk_hir_block`, là où le visiteur ne redéfinit pas `visit_stmt` |
+| deux fonctions jumelles | `relational/fault/fault_lower/kill.rs` | une seule, paramétrée par ce qui diffère |
+| trois reconnaisseurs de « liaison nue » qui ne traversent pas les mêmes enveloppes (`peel_casts`, rien, `peel_transparent`) | `drop_insertion/` | décider si l'écart est voulu ; sinon une seule porte dans `axle_hir` |
+| `stores_by_handle` rend des comptes qui valent tous 1 après filtrage | `drop_insertion/handles/` | rendre un ensemble |
+| un bras `_ =>` sur `HirExprKind` | trois visiteurs de `drop_insertion`, et `is_pure` dans `fault_lower/write.rs` | nommer les variantes |
+| noms qui ne disent pas la chose | `call_hands_over_self`, `BodyBarrier`, `SurrenderedScrutinees::of` (rend un ensemble de paramètres) | à renommer |
+| « déclarer un symbole du runtime puis l'appeler », sans synchronisation de l'arène | `concurrency/` : `join_resume.rs`, `thunk.rs`, `await_op.rs`, `discard.rs`, `join_create.rs`, `coro_create.rs`, `args_block.rs` ; `builtins/string_clone.rs` | une porte sœur de `RuntimeCall`, qui vérifie les arguments contre le catalogue |
+| « déclarer un intrinsèque d'après les types des arguments, l'appeler, exiger une valeur » | `builtins/bits.rs`, `hash.rs`, `cmp3.rs`, `ops/float_intrinsic.rs`, `ops/cmp/strings.rs` | rendre publique la forme de `vector_builtins::call_intrinsic` |
+| la lecture de l'en-tête de longueur puis le masque de l'étiquette statique | `builtins/string_clone.rs` (`read_masked_len`), `builtins/strings.rs` | une méthode de `ObjectHeaders` qui prend ses étiquettes |
+| le compteur de symboles synthétisés incrémenté à la main | `concurrency/thunk.rs`, `join_resume.rs`, `array_drop.rs` | une méthode de `ModuleCg` |
+| `require_int_handle` sert aussi pour une durée, et rend alors le message du handle | `concurrency/await_op.rs` | `require_int` et un message pour la durée |
+| un message de diagnostic en littéral | `loops/range/latch.rs`, `ops/float_intrinsic.rs` | `error::msg` |
+| des tests hors de la convention de nom, qui refont `param` / `mk_expr` | `loops/idiom.rs` | les aides du module (`buffer`, `range`, `one_statement_program`) |
+
+**Garde** : IR brut identique sur les benchs et `compile_pass` ; les tests existants.
+
+**Taille** : S chacune, M pour les deux portes d'appel du codegen.
+
+### §654 — Reconnaisseurs recopiés et portes à ouvrir dans `axle_hir`, relevés dans les passes et les analyses 🟢
+
+Relevé à la relecture de la branche, sans rien changer.
+
+| Constat | Où | Piste |
+|---|---|---|
+| « cette expression est le local `id` » encore écrit à la main, hors de `HirExpr::is_local` | `axle_hir_facts/ownership/index_only.rs` (`NamedLocals::is_local` : tout local, sans identifiant, un autre contrat) ; `bounds_redundancy/access.rs` (`as_local`, qui rend l'identifiant) | deux contrats à nommer, ou à laisser en l'état |
+| l'étendue héritée d'un nœud synthétisé, encore écrite à la main dans `async_lowering/mod.rs` (`synth`) et `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, déjà utilisé par les autres passes |
+| « cette expression mentionne le local » en quatre visiteurs, qui ne comptent pas tous les captures et les cibles d'écriture | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `unzeroed_alloc/local_uses.rs`, `auto_vectorize/reduce.rs` (`expr_reads_local`) | choisir un contrat, puis une seule porte ; `axle_hir::collect_local_reads` existe déjà |
+| quatre requêtes qui ne sont pas de la résolution d'appel | `axle_hir/src/program/query/call_resolve.rs` : `value_type_trait_closure`, `ctor_fid_by_class`, `fn_id_by_name`, `resolve_value_method_fid` | les ranger avec `implemented_trait_closure` et les requêtes de classe |
+| noms | `is_inert_value_ty` et `is_inert_value_type` (une lettre d'écart), `VectorElem::is_signed` (vrai pour un flottant), `VectorShape::new` (constructeur positionnel) | à renommer ; un littéral pour `VectorShape` |
+| le littéral `HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)` répété dans les tests | `axle_hir/src/expr/predicates.rs` | l'aide `expr_of` que les tests de `call_target.rs` ont déjà |
+
+**Garde** : IR brut identique sur les benchs et `compile_pass` ; les tests existants. Pour
+`may_throw`, un test qui ajoute une variante et voit la compilation casser.
+
+**Taille** : S chacune.
+
+### §655 — Constats de la relecture du noyau sema, de `axle_hir_facts` et des vérifications 🟡
+
+Relevé à la relecture de la branche, sans rien changer.
+
+**Noyau (`axle_sema_kernel`)**
+
+| Constat | Où | Piste |
+|---|---|---|
+| une étiquette fournie (`provides`) qui reprend celle d'un passe obligatoire écrase l'entrée en silence : un passe qui l'exige est refusé comme « exige un passe optionnel », et deux passes fournissant la même étiquette sont acceptés | `pass/order.rs`, `check_order` | refuser par `DuplicateLabel` |
+| deux union-find, dont un indexe directement là où l'autre passe par `.get()` | `ownership/backing.rs` (`Backings`), `ownership/sharing.rs` (`SharingLedger`) | un `UnionFind` dont l'appelant choisit le survivant |
+| `scale_bound` rend un `ScaleOutcome` sans `#[must_use]` : un refus ignoré saute les bornes | `relational/zone.rs` | `#[must_use]` |
+| `KernelError::Schedule*` recopie `OrderError` variante par variante | `error.rs` | `KernelError::Schedule(OrderError)` |
+| `ParamIndex::of` additionne `start + param` sans saturation, alors que `nodes_of` sature | `axle_hir_facts/src/call/param_index.rs` | comparer `param < end - start` |
+| l'aide de test `edge(dbc, hi, lo, c)` recopiée huit fois, `GRID_EDGES` et `grid_store` deux fois | `relational/`, `bounds/` | un module de tests partagé |
+| les champs `by`, `plan`, `origin` de `ResourceState` sans doc | `ownership/resource.rs` | les documenter |
+
+**Repro de `check_order`** : la table `[Lower "x"]`, `[Optimise "w" provides ["x"]]`,
+`[Lower "y" requires ["x"]]` est refusée par `RequiresOptionalPass { optional: "x" }`
+alors que `x` est obligatoire.
+
+**`axle_hir_facts` et `axle_hir`**
+
+| Constat | Où | Piste |
+|---|---|---|
+| « les locaux qu'un motif de `for` lie » écrit à la main | `place/storage_names.rs`, `handle_flow/walk/control.rs` (`pattern_locals`), `loop_arena_scope/annotate.rs`, `licm/invariance.rs`, `loop_invariant_divisor.rs`, `branch_outline/region.rs`, `gather_prefetch/declared.rs`, `relational/graph/cfg/stmt.rs` | `HirForPattern::locals() -> &[LocalId]` |
+| `arg_is_moved(ownership, target, i)` ne fait que renommer `ownership.retains_arg(target, i)` | `ownership/reclaim.rs` | l'appeler directement, et porter la doc sur `retains_arg` |
+| trois reconnaisseurs de la racine d'une place, aux contrats différents (profondeur, `SelfExpr`) | `place/root.rs`, `place/receiver.rs`, `StorageName::root_of` | dire dans chaque doc en quoi il diffère des deux autres |
+| des identifiants en `u32` nu | `PlaceRoot::Local(u32)`, `RootBinding::{Param, Local}(u32)` | `LocalId`, `ParamId` |
+| un bras `_ =>` sur `HirTypeDef` | `ownership/retention.rs`, `build` | nommer les variantes |
+
+**Vérifications et constructeur sema**
+
+| Constat | Où | Piste |
+|---|---|---|
+| un plus grand point fixe écrit à la main : un local survit si chaque écriture est une fonction nue ou la copie d'un local qui survit | `hir_checks/concurrency/closure_capture.rs`, `env_free_locals` | `dataflow::conjunctive::Requirements` |
+| deux visiteurs « écritures de chaque local » de même forme | `closure_capture.rs` et `handle_origins.rs` (`LocalWrites`) | un seul, qui rend ce que les deux lisent |
+| `try_eval` et `eval_operand` répètent les mêmes trois bras | `hir_builder/int_eval/mod.rs` | `eval_operand` appelle `try_eval` puis vérifie la largeur |
+| deux tests de pureté d'une place qui ne traversent pas les mêmes formes | `assignment/compound.rs` (`expr_is_pure_chain`), `drop_insertion/fields/field_store.rs` (`is_pure_place`) | une porte sur `HirExpr` / `PlaceRef` |
+| `peel_local` refait `peel_casts().reads_local()` | `idioms/array_idioms/alias.rs` | l'appeler |
+| `resolve_class_method` / `resolve_type_method` sont des fonctions libres sur le programme | `hir_checks/traits/trait_conformance.rs` | des méthodes de `HirProgram` |
+| les aides de test `Count`, `user_function`, `count_in` recopiées | `lambda_capture.rs`, `compound.rs`, `rmw.rs` | `crate::tests` |
+
+**Garde** : pour `check_order`, un test de table qui fournit une étiquette déjà portée ;
+pour le reste, IR brut identique et les tests existants.
+
+**Taille** : S chacune ; M pour l'union-find commun.
+
+### §656 — Constats de la relecture des commentaires dans `drop_insertion`, le constructeur HIR et `peephole` 🟢
+
+Relevé à la relecture de la branche, sans rien changer.
+
+| Constat | Où | Piste |
+|---|---|---|
+| l'inversion et le retournement d'un `CmpOp` écrits six fois ; la variante de `null_propagate` laisse exprès les opérateurs autres que l'égalité | `numeric/peephole.rs` (`invert_cmp`), `bounds/range/narrow.rs` (`negate_cmp`, `flip_cmp`), `hir_builder/bounds/propagate.rs`, `hir_builder/narrowing/null_propagate.rs`, `peephole/three_way.rs` | `CmpOp::inverted()` et `CmpOp::mirrored()` dans `axle_hir` |
+| `projected_element` rend `(Place, &HirExpr, bool)` et `reject_projected` prend ce booléen | `drop_insertion/elements/reclaim_proof.rs` | une énumération à deux variantes |
+| six ensembles `HashSet<LocalId>` parallèles | `drop_insertion/reclaim/local_reclaim.rs`, `Scan` | un relevé par local |
+| deux marches jumelles sur un ensemble de candidats, de politiques différentes (démontage, reprise en cours de portée) | `elements/elem_disqualifier.rs` (`Disqualifier`), `elements/reclaim_proof.rs` (`OwnershipScan`) | une marche commune paramétrée par la politique |
+| `element_read` lit le receveur sans `peel_transparent`, `bare_candidate` le retire | `elements/elem_disqualifier.rs` | décider si l'écart est voulu |
+| trois constructeurs synthétisés de même forme, qui diffèrent par le corps, `is_native`, `throws` et `link_symbol` | `hir_builder/stdlib_class/register.rs` | un constructeur commun qui prend ces quatre réponses |
+| des `use` au milieu d'un corps de fonction | `stdlib_class/register.rs` | en tête de fichier |
+| un bras `_ => {}` sur `HirStmtKind` | `async_lowering/normalize.rs`, `Hoister::rewrite_stmt` | nommer les variantes |
+| trois clones avant de remplacer `expr.kind` | `numeric/peephole.rs`, `try_rewrite_bool_pattern` | un `mem::replace` |
+| des commentaires d'esquisse dans le corps de grands tests | `async_lowering/mod.rs` | la doc du test |
+
+**Garde** : IR brut identique sur les benchs et `compile_pass` ; les tests existants.
+
+**Taille** : S chacune ; M pour la marche commune des deux preuves d'éléments.
+

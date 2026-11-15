@@ -97,3 +97,70 @@ Quatre règles que le code applique et qu'aucune page ne dit, relevées par les 
 **Où** : `docs/src/language/tour.md`, `docs/src/memory/`, `.claude/docs/memory/philosophy.md`,
 `.claude/roadmap/reference.md`.
 **Taille** : S.
+
+### §657 — Commentaires signalés douteux par la passe d'unification, non vérifiés 🟡
+
+La passe sur les commentaires de la branche n'a rien modifié sur un simple
+soupçon : chaque ligne ci-dessous est un commentaire qu'un relecteur a signalé et
+que personne n'a encore comparé au code. Un chemin court peut être une
+ré-exportation valide ; un nom introuvable peut être celui d'un mécanisme disparu,
+et la phrase autour est alors fausse au-delà du nom.
+
+**Noms de fonctions ou de modules qui n'existent pas**
+
+| Nom cité | Où | Ce qui existe |
+|---|---|---|
+| `invoke_ctor`, `lower_alloc` | neuf commentaires : `hir_builder/expr/mem/ctor_check.rs`, `stdlib_class/ctor_shape.rs`, `handle_verdict.rs`, `register.rs`, `trait_box/synth.rs`, et `axle_codegen/.../alloc/tests.rs` | `resolve_ctor` et `call_ctor` dans `alloc/heap.rs` ; à vérifier : codegen marche-t-il encore la chaîne de bases ? |
+| `synthesize_destructors` | `synth_dtor/field_cleanup.rs`, `pipeline/exports.rs` | `synth_dtor::run` |
+| `renumber_in_place`, `rewrite_params_in_place` | `hir_passes/dispatch/inline_trivial/mod.rs`, `axle_hir/src/expr/predicates.rs` | rien de ce nom |
+| `callee_ownership` | doc de `collect_moved_out`, `drop_insertion/bindings/moved_out.rs` | rien de ce nom |
+| `entries_to_emit` | doc de `mark_release_order`, `drop_insertion/ledger/release_order.rs` | rien de ce nom |
+| `super::consume` | doc de module de `hir_checks/ownership/flow/mod.rs` (E0501) | rien de ce nom |
+| `close_fields` | un commentaire de test de `axle_sema_kernel/src/relational/summary.rs`, `axle_sema/tests/relational_invariant.rs` | rien de ce nom |
+| `Machine::write_to_file` | doc de module de `axle_codegen/src/binary/object/machine.rs` | rien de ce nom |
+| `link_in_module` | deux docs de `axle_codegen/src/compiler/mod.rs` | peut-être `internalize_post_link` |
+| `emit_null_guard(cg, ptr)` | `mem/array_alloc_guards.rs` | rien de ce nom ; peut-être une hypothèse |
+| `init` (en lien) | `axle_runtime/src/simd_dispatch/mod.rs` | `__axle_simd_init` |
+| `runtime_meta` | doc de `transitive_extends`, `axle_stdlib/build_modules/metadata.rs` | `runtime_metadata()`, `RUNTIME_METADATA` |
+| `mem::block_cache` | doc de `frame_pool`, `axle_runtime/src/lib.rs` | `block_cache` à la racine du crate |
+| une mutabilité `Const` | quatre commentaires de `hir_builder/scope.rs` | `Mutability::{Mutable, Immutable}` |
+
+**Chemins courts à confirmer** (peut-être des ré-exportations)
+
+| Chemin cité | Où | Emplacement du fichier |
+|---|---|---|
+| `hir_passes::string_acquire` | `synth_dtor/owned_string_fields.rs`, `axle_codegen/.../builtins/string_clone.rs` | `hir_passes/memory/string_acquire` |
+| `hir_passes::payload_binder_move` | `hir_checks/ownership/flow/transfers.rs` | `hir_passes/memory/payload_binder_move.rs` |
+| `crate::hir_codegen::functions::bind_params` | `axle_codegen/.../read/function.rs` | la fonction est `bind_parameters`, dans un module privé |
+| `crate::hir_codegen::mem::array_size` comme lecteur du plafond | doc de `proven_count_ceiling`, `read/program.rs` | le lecteur serait `mem::new_array` |
+
+**Phrases dont le sens est en doute**
+
+| Phrase | Où | Le doute |
+|---|---|---|
+| la garde de `?.` est posée « par une passe ultérieure » | doc de module de `hir_builder/expr/access_grp/access.rs` | la doc de `safe_field_access`, même fichier, dit codegen ou `safe_nav::guard_null` sur place |
+| remplissage « zéro / `false` / `null` » | `parse_typed_array_constructor`, `axle_parser/src/expressions/prefix.rs` | chaîne vide pour `string` et `'\0'` pour `char`, d'après un relecteur |
+| la doc décrit une fonction qui « répond `false` en silence » | sur `enum Adoption`, `hir_builder/expr/thin_fn.rs` | elle semble appartenir à `adopt_thin_fn_type`, qui n'a pas de doc |
+| « n'émet aucun flot de contrôle » | doc de module de `axle_codegen/.../expr/match_pattern.rs` | `match_or` construit ses blocs |
+| l'édition de liens est « un sous-processus » | doc de `emit_and_link`, `binary/object/compose.rs` | elle est dans le processus sous Windows |
+| la garde est « la région que l'incrément ouvre » | doc de `emit_dec_is_last`, `alloc/refcount/dec.rs` | la fonction décrémente |
+| `Withheld` : « trois faits, pas un » | `drop_insertion/ledger/release/vocab.rs` | l'énumération a six variantes |
+| `r == 0` | doc de `int_signed_div`, `axle_codegen_kernel/src/builder/arith.rs` | le paramètre est `rhs` |
+
+**Contre les conventions de commentaire**
+
+| Constat | Où |
+|---|---|
+| un chiffre qui a l'air mesuré : un dump `Debug` « dix fois plus long » | `pretty/hir_dump/mod.rs` |
+| une narration d'historique : « how one call site got it and the other did not » | doc de `global_string_ptr`, `axle_codegen_kernel/src/builder/memory.rs` |
+
+**Liens que rustdoc ne vérifie jamais** : les scripts de build
+(`axle_runtime/build/*.rs`, `axle_stdlib/build.rs`) lient `collect_trait_throws`,
+`generate_native_ir_registry`, `run_pipeline` et un module `build_modules` (avec
+`::metadata`, `::native_scan`, `::native_raise`) qui n'existe pas sous ce nom.
+
+**Garde** : `cargo doc --document-private-items` sans avertissement pour les liens ;
+rien de mécanique pour les noms en simples backticks ni pour le sens.
+
+**Taille** : S par ligne, une fois le code lu.
+
