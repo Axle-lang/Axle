@@ -138,7 +138,8 @@ stays sound.
 The result is trusted **only on convergence**. A solve that does not converge
 returns no state, and nothing is elided.
 
-The per-node transfer, in the order the code applies it:
+The per-node transfer is `Transfer::apply`. `StandingFacts` holds the floors and
+the ceiling of step 6, derived once per solve. The order the code applies:
 
 1. **Snapshot** the grow, shift and container-size edges from the *pre-kill*
    state, to re-assert after the kill.
@@ -150,7 +151,8 @@ The per-node transfer, in the order the code applies it:
    could not have changed.
 5. Add the **assume** edges. A guard that contradicts the state describes no
    execution, so the node becomes unreached.
-6. Inject the **container-size floor** and the **length floor** (`cs ≥ 0` and
+6. Inject the **container-size floor**, its **ceiling** (the width its accessor
+   reports the size at) and the **length floor** (`cs ≥ 0`, `cs ≤ cap`,
    `len ≥ 0`).
 7. **`close_fields`**: close the field subgraph over κ0 to direct edges.
 8. Inject **nonneg** locals as κ0 edges.
@@ -188,15 +190,32 @@ different `DiffKey` spellings, and the intersection drops both. Closing the fiel
 subgraph (+ κ0) to direct edges after each transfer makes the merge *semantic*
 for fields.
 
-> The closure is the kernel primitive `close_over`: it lays the store out as a
-> `Graph`, collects every transitive difference among the keys (`closure_edges`),
-> and tightens each one into the store. The kills, the `x := x + c` shift, and the
-> seed/assume tightening are the kernel `forget_keys` / `shifted_edges` / `tighten`.
-> `flow.rs` holds only the order in which they run.
->
-> **Unverified:** the doc comment on `close_over` in `summary.rs` says it is
-> `tighten_into` of a `summarize` over the keys; the code path is the closure
-> above. The two read the same, but the comment has not been reconciled with the body.
+The closure is the kernel primitive `close_over`:
+
+1. it lays the store out as a `Graph`;
+2. `Graph::bounds_among` collects every transitive difference among the keys;
+3. each one is tightened into the store.
+
+That is `tighten_into` of a `summarize` over the keys, without building the
+summary.
+
+**One closure per solve.** The transfer runs it at every node, through a
+`KeyClosure` built once for the solve. Most nodes hand on the state they
+received, and the closure depends on the store alone:
+
+| The store | What `KeyClosure::close` does |
+|---|---|
+| any, when the solve has no field key | returns at once |
+| equals the last store the closure narrowed nothing in | returns at once, one comparison |
+| names fewer than two of the keys | leaves it as found, without laying it out, and remembers it |
+| any other | closes it, and remembers it if nothing narrowed |
+
+A relation needs two of the keys, so a store that names one of them or none has
+nothing to close.
+
+The kills, the `x := x + c` shift, and the seed/assume tightening are the kernel
+`forget_keys` / `shifted_edges` / `tighten`. `flow.rs` holds only the order in
+which they run.
 
 ### `close_masks`
 

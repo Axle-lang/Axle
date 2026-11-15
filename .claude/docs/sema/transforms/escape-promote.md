@@ -20,7 +20,9 @@ It works in two steps, and the steps are separate rows of the schedule:
      |   owned_stack          leaf children of a
      |                        StackAlloc container -> StackAlloc, and the
      |                        container's destructor is elided
-     |   arena                scope-only escapes  -> ArenaAlloc
+     |   arena                scope-only escapes  -> ArenaAlloc; leaf
+     |                        children of a spliced container (owned_arena)
+     |                        go with it, and it registers no finalizer
      v
   the kind that codegen dispatches on
 ```
@@ -33,8 +35,14 @@ It works in two steps, and the steps are separate rows of the schedule:
   `HirVisit` walk for the heap-to-stack pass. `walk.rs` is its traversal.
 - `promoter.rs` holds `StackPromoter`, the `HirVisitMut` rewrite that turns a
   confined `HeapAlloc` into a `StackAlloc`.
+- `owned_graph.rs` holds the plan both owned-child steps share: the scan of the
+  inlined containers of a tier and the one gate a container must pass, answered
+  as a `Result` that names the refusal.
 - `owned_stack.rs` promotes the owned children of an inlined container, and
   stamps the container for destructor elision. It is described below.
+- `owned_arena.rs` plans the same for a container the arena takes.
+  `overwritten_fields.rs` is the whole-program guard of the gate both steps share.
+  See below.
 - `origin.rs` holds `OriginMap`, the alias graph that both sub-passes read.
 - `seal.rs` reconciles escapes through reassigned locals, to a fixpoint.
 - `stamp.rs` writes the `AllocEscape` verdict onto each node. It is the
@@ -44,7 +52,8 @@ It works in two steps, and the steps are separate rows of the schedule:
 - `frame_confinement.rs` writes `HirNewArray::confinement` on each
   `new T[k]` buffer that only its own frame reaches. It is also part of
   `escape_analyse`; see below.
-- `owned_util.rs` holds the destructor-class lookup and the teardown table.
+- `owned_util.rs` holds `ClassTeardowns`, the per-class teardown table every tier
+  decision reads.
 - `mod.rs` orchestrates the passes. It builds the shared `OwnershipFacts`, runs
   the heap-to-stack pass, then `owned_stack`, then the arena pass. It also holds
   `peel_escape_receiver`.
@@ -60,6 +69,12 @@ The arena sub-pass rewrites only the expression **kind**, `HeapAlloc` to
 `ArenaAlloc`. The node keeps its `.ty = HeapOwned<T>`, and it is never retyped to
 `ArenaRef`. Codegen dispatches on the kind, not the type. The same contract holds
 for `StackPromoter`.
+
+The rewrite carries the whole site over: the arguments, the unwind edge, the
+resolved constructor (`ctor_fid`) and the constructor disposition (`ctor`). A
+site `ctor_inline` spliced reaches the arena as `InlinedAtSite` with its
+arguments already emptied, and codegen's arena lowering reads the disposition
+rather than calling the constructor again.
 
 ### Owned object graph (via `ctor_inline`)
 
@@ -102,15 +117,49 @@ stack pass and the arena pass:
   through a read that `peel_escape_receiver` routes back to the container.
 - **The gate is atomic, and it is tied to destructor elision.** The container
   qualifies only if *every* owned-heap field is single-write and holds a leaf
-  `HeapAlloc`. When it does, each child is promoted, and the container's binding
+  `HeapAlloc`, and the gate is the one `owned_graph` holds for the arena twin too:
+  a field written outside construction anywhere in the program (through a
+  parameter, an alias or a method) refuses the container, as does a stdlib handle
+  class or a teardown that is more than the synthesised field release. When it does, each child is promoted, and the container's binding
   is stamped `HirLocal::frame_reclaims_owned_graph`. `drop_insertion` then drops
   the container's `StackDtor`. A stack child freed by `libc::free` would corrupt
   the frame, and eliding the destructor also lets LLVM dissolve the container.
-- A write counts as a store whether it is an assignment or a compound
-  assignment. A reassigned owned field is freed by `drop_insertion` before its
-  overwrite, and that free must never touch a stack pointer. A child that owns
-  heap, a class with its own user destructor, a multi-write field, or an escaping
-  container all keep the heap path.
+- A write counts as a store whether it is an assignment, a compound
+  assignment, an increment or an address taken (`HirExpr::field_write`). A
+  reassigned owned field is freed by `drop_insertion` before its overwrite, and
+  that free must never touch a stack pointer. A child that owns heap, a class with
+  its own user destructor, a multi-write field, or an escaping container all keep
+  the heap path.
+- The child must be a fresh object of exactly the declared class, and the
+  container may hold nothing else a destructor would release: every other field
+  is a by-value primitive (`HirTypeDef::owned_children_of_plain_owner`). A string
+  or array field would be leaked by the elided destructor.
+
+**The arena twin.** `owned_arena` runs once per body inside the arena pass, after
+`owned_stack` and before the frame-escape fixpoint, on the same gate
+(`owned_graph`). A container it admits is promoted with `finalizer = None` and
+its children go to the arena with it, all or nothing:
+
+- the walker (`frame_escape/assign.rs`) ties an owned object stored through an
+  admitted container's local to it with `add_local_dep`, where every other
+  receiver frame-escapes it, so the children escape exactly when the container
+  does;
+- `ArenaPromoter` drops the registration only for a synthesised `FieldRelease`
+  teardown on an admitted spliced site, so a `UserEffecting` class keeps its
+  `drop()`;
+- the verdict is stamped on the container's binding: `ArenaPromoter` reads it where
+  it meets the binding's declaration, so two sites that share a node id (a spliced
+  or synthesised node) never share a verdict. A refused container keeps its
+  finalizer;
+- the gate that refuses a container whose class a program-wide scan
+  (`overwritten_fields.rs`) shows written outside a construction is the stack
+  twin's too: a store through a parameter or an alias frees the child it displaces,
+  which neither an arena block nor a stack slot can take.
+
+A container built by a constructor call is not planned: the stores sit inside
+the constructor, and its children stay heap with the destructor registered.
+[`../../memory/tiers/arena.md`](../../memory/tiers/arena.md#children-of-a-spliced-container)
+holds the conditions in one table.
 
 ### Arena safety rails
 
@@ -182,8 +231,11 @@ Whether a callee keeps an argument is answered by the shared
 `axle_hir_facts::ownership::retention::OwnershipFacts`, built once per program.
 It has two entry points that matter here:
 
-- `retains_arg_async` answers for a call argument. An `async` callee retains
-  **every** argument, because the arguments move into a heap coroutine frame.
+- `holders_of` answers for a call argument, joined over the bodies of a trait
+  slot, and `retains_arg_async` is its projection the escape walkers read. An
+  `async` callee retains **every** argument, because the arguments move into a
+  heap coroutine frame; `lends_arg` is the stricter projection a frame-bounded
+  placement trusts, and a stdlib build's trait slots never lend.
 - `allocation_ctor_args` answers for the value arguments of a
   `new Class(...)` allocation. A constructor has no static call target, so the
   site's resolved constructor (`HirExpr::allocation_ctor_fid`) is the subject:
@@ -202,9 +254,21 @@ allocation sits in an escape position:
 - an element of a collection (`ArrayInit`, `TupleInit`, or the value of an
   `ArrayRepeat`);
 - a `try`-resources binding;
-- a value-position branch of a conditional form. That covers either branch of a
-  ternary or `if`, any `match` arm body, and either operand of `??`. The branches
-  are reached through `HirExpr::as_control_flow` and `for_each_branch`;
+- a value-position branch of a conditional form **whose own value escapes**.
+  That covers either branch of a ternary or `if`, any `match` arm body, and
+  either operand of `??`, reached through `HirExpr::as_control_flow` and
+  `for_each_branch` when the conditional is classified. A conditional that stays
+  in its frame (`let n = c ? new A() : new A(); return n.v;`) leaves its arms
+  confined, and that is what lets `drop_insertion` release them. The arms are
+  tied all-or-nothing: the value is whichever arm ran, so one escaping position
+  escapes every arm. The same holds through a binding: `OriginMap` gives a local
+  initialised from a conditional one origin per arm, and a reassignment from a
+  conditional records one edge per arm, so `return n`, `h.f = n`, `keep(n)` over
+  an `own` parameter and a later `return` of a reassigned slot each escape all
+  arms;
+- a value stored into a parameter slot. A parameter is not tracked through the
+  origin map, so what it is handed may leave through the parameter itself
+  (`p = new A(); return p`);
 - a `spawn` argument, and any other launch argument, since a task outlives the
   statement that launched it;
 - a field or index read whose value escapes. Here `peel_escape_receiver` steps
@@ -213,7 +277,12 @@ allocation sits in an escape position:
   read does not peel, because a copied scalar cannot alias the container's
   storage. The peel applies in every position the value is classified in,
   including a reassignment such as `q = obj.field`. The escape edge is then the
-  container's.
+  container's;
+- a slot's declaration, when the slot is reassigned from a loop it outlives or
+  from an object with a destructor and the value stored is an allocation, fresh
+  or held by another local (`prev = cur`). A reassigned slot keeps every value it
+  holds in one tier, because the release differs per tier. An alias of a value no
+  allocation of the body leads to (a call result) does not count.
 
 A borrowed or `mut` parameter does not cause an escape. The exception is a
 callee whose body parks the parameter somewhere that outlives the call. That
@@ -250,3 +319,9 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 |---|---|---|
 | Inter-procedural promotion | Not implemented: the analysis is function-local. A value passed to a callee is judged by the callee's retention facts, not by what the callee does with it | `OwnershipFacts` in `axle_hir_facts/src/ownership/retention.rs` |
 | Dynamic arrays (`NewArray`) | Not promoted by this pass. Only `HeapAlloc` is rewritten; a frame-confined constant-count buffer of plain scalars is placed by `alloc_routing` from the `FrameConfinement` stamp, and any other dynamic array stays on the heap | `StackPromoter` and the arena pass in `hir_passes/memory/escape/` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `arena/frame_escape/` holds `classify.rs`, the one-shot predicates | No `classify.rs` exists in that folder; it holds `walker.rs`, `assign.rs`, `visit.rs`, `collect.rs` and `mod.rs` | stale | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/frame_escape/mod.rs`, `collect_frame_escape` |

@@ -97,3 +97,9 @@ or a free through the wrong primitive.
   dynamic array result runs.
 - [`propagated-exception.md`](propagated-exception.md): a refused launch raises
   `IllegalStateException` and replays the cleanups its frame owes on that edge.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| A `Thread` entry returning a handle class has no stamped release and is left alone (body and Limits table); the release table has no handle row | A handle result is released by the worker through `HandedRelease::Handle`, a call to the class's native `__release` | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs` (`thread_result_walk`) |

@@ -58,6 +58,9 @@ every HeapAlloc(node_id), by default
         │ no ──▶ child unchanged
         ▼
 3. arena/ sub-pass  (a third HirVisit + HirVisitMut, over the HeapAllocs the stack pass declined)
+   owned_arena plan: which inlined containers keep their owned
+   children in the arena with them (same gate as owned_stack)
+        │
    frame-escape fixpoint over the alloc dependency graph
    (ctor args via ctor_ownership, struct fields, array elements,
     field writes through a local receiver)
@@ -66,7 +69,8 @@ every HeapAlloc(node_id), by default
    Param-or-Deref-lvalue-write/ownership-taking callee), not a stdlib
    handle class, and (if non-trivial) has a registered destructor?
         │ yes ──▶ HeapAlloc → ArenaAlloc (finalizer registered when
-        │         the class's teardown is non-trivial — see below)
+        │         the class's teardown is non-trivial — see below;
+        │         none for a planned container, whose children join it)
         │ no  ──▶ stays HeapAlloc
 ```
 
@@ -92,7 +96,8 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   of a known synchronous callee does not retain, **unless the callee's body
   writes it somewhere that outlives the call**. A builtin has no parameter
   list either, but its table row declares whether it keeps an argument
-  (`BuiltinEffect::retains_arg`), and that row is the answer
+  (`BuiltinEffect::arguments`, an explicit `ArgumentUse::Lends` or `Keeps`
+  on every row, never a default by omission), and that row is the answer
 - Stored in a struct field (assignment or `StructInit`)
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its
   `DropEnumPayload` teardown)
@@ -102,8 +107,14 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
 - Bound to a `try-resources` declaration, or a `SuperCall` argument
 - Materialised as a value-position branch of any conditional form — a
   `Ternary` / `If` branch, a `Match` / `MatchType` arm body, or either
-  operand of `??` (NullCoalesce) — routed through
-  `HirExpr::as_control_flow` / `for_each_branch`
+  operand of `??` (NullCoalesce) — **when that conditional escapes**. The
+  arms are marked where the conditional is classified
+  (`mark_reaching_allocs`, through `HirExpr::as_control_flow` /
+  `for_each_branch`), all or none: a conditional confined to its frame leaves
+  every arm confined, which is what the branch-owner release in
+  `drop_insertion` requires
+- Stored into a parameter slot (`p = new T(); return p`): the origin map does
+  not track parameters, so the stored value escapes with the store
 - Passed to `spawn` (crosses the task boundary; each launch argument escapes
   too — `HirSpawn::launch_args`, whichever form the launch takes: a call, a
   coroutine creation or a constructor)
@@ -116,14 +127,27 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   at (a spawned task reading `job.dayState` after `job` was dropped). The
   shared helper `escape::peel_escape_receiver` peels the receiver; the
   stack collector (`mark_if_heap` and its reassignment classifier
-  `reassign_source`) and the arena `FrameWalker`
+  `reassign_sources`) and the arena `FrameWalker`
   (`collect_alloc_ids` / `record_escaped_slot`) all recurse into it.
+- **Except a handle that pays its own count.** Each of those classifiers, and
+  `OriginMap`, first asks the escaping value itself
+  `HirExpr::is_counted_projection`: a strong `Shared<T>` read through a pure
+  projection (`o.table`, `arr[i]`). Every place that keeps one takes a count
+  of its own (`refcount_balance` at a `return`, a store and a `let` alias; the
+  callee at its store of a `Consumes` parameter; a launch; a heap closure
+  environment), so the container's teardown drops only its own count and the
+  container stays promotable. Asked of the escaping value only: in
+  `return o.table.child` the handle is the receiver of a pointer the shared
+  object owns, which takes no count, and the peel goes on to `o`.
 - **Laundered through a reassigned local then escaped.** The shared
   `OriginMap` (`escape/origin.rs`) records, at each `VariableDecl`, the
-  alloc `HirNodeId` a binding's init ultimately points at — peeling a
+  alloc `HirNodeId`s a binding's init ultimately points at — peeling a
   `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf`
-  chain, or the tail of a value-position `Block`, back to the alloc node
-  (`OriginMap::resolve`). A `Closure` init is
+  chain, or the tail of a value-position `Block`, back to the alloc node,
+  and descending **every arm** of a `?:` / `match` / `??`
+  (`OriginMap::origins_of_local`). A binding initialised from a conditional
+  holds whichever arm ran, so it carries one origin per arm and escaping it
+  escapes them all. A `Closure` init is
   itself an origin (its heap environment escapes exactly like a `HeapAlloc`,
   so `let f = <closure>; return f` reaches the closure node through the
   binding). It records that origin only at the `VariableDecl` (`let q = p`),
@@ -165,6 +189,12 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   into a local keeps both the stored object and the declaration off the stack
   (`is_torn_down`, `escape/collector/mod.rs`), so each superseded object is
   released at its overwrite and the last at scope exit.
+- **The store is another local.** `prev = cur` hands the slot the allocation
+  `cur` was declared with, and that counts like a fresh `new` for both rules
+  above: `keep_declaration_with_stores` keeps `prev`'s declaration off the stack
+  when the alias's origins are allocations (`source_holds_allocation`). An alias
+  of a value no allocation of the body leads to (a call result, a parameter)
+  carries nothing to follow and leaves the declaration promotable.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`
 flowing into a borrow stays a stack candidate. What the rule turns on is
@@ -202,9 +232,19 @@ binding `HirLocal::frame_reclaims_owned_graph`, so `drop_insertion` elides its
 eliding the dtor also unblocks SROA on the container alloca). No fixpoint
 is needed — the container being `StackAlloc` proves it doesn't escape. The
 gate is atomic: promotion of every owned child ⟺ elision of the destructor.
-A write counts whichever operator made it — the scan reads `Assign` and
-`Compound` stores alike, so a field written twice by two spellings is
-multi-write.
+A write counts whichever operator made it — the scan reads every writer
+(`HirExpr::field_write`: assignment, compound update, `++`, an address taken),
+so a field written twice by two spellings is multi-write.
+
+The gate is `escape/owned_graph.rs`, shared with the arena twin
+([`owned_arena`](../tiers/arena.md#children-of-a-spliced-container)), and one
+engine answers it for both. A child qualifies when its field is written once, by a
+fresh object of exactly the declared class, whose class has no teardown; the
+container qualifies when every other field is a by-value primitive, because the
+elided destructor would leak a string or an array it also owned. A field some body
+writes outside construction anywhere in the program (a parameter, an alias, a
+method) refuses the container: that store frees the child it displaces, which a
+stack slot cannot take. A stdlib handle class is never a container or a child.
 
 ### 3. `arena/` sub-pass
 
@@ -216,7 +256,7 @@ function's exit reset). It walks every non-async, non-native, non-carried
 body (`arena/mod.rs`); a body with no arena-eligible allocation simply
 yields nothing.
 
-`ArenaPromoter::visit_expr` (`arena/promote.rs`) keeps three shapes on the
+`ArenaPromoter` (`arena/promote.rs`) keeps three shapes on the
 heap and takes the rest, in this order:
 
 ```
@@ -228,8 +268,11 @@ HeapAlloc(node_id, ty), not already frame-escaped by the fixpoint below
    ty is a stdlib handle class?               ── yes ──▶ stay HeapAlloc
         │ no                                             (value is an i64
         ▼                                                 registry handle,
-   finalization_of(teardown, ty):                         not a real struct)
+   teardowns.finalization_of(ty):                         not a real struct)
      Trivial            → finalizer = None
+     FieldRelease on the  → finalizer = None  (its children share its tier)
+     binding of a planned
+     container
      FieldRelease /      → teardown.get(ty).dtor:
      UserEffecting          Some(f) → finalizer = Some(f)
                              None   → stay HeapAlloc  (the fact calls the
@@ -265,10 +308,14 @@ alloc's escape status (the fixpoint). The **exception** is a
 synthesised destructor reclaims that field with `libc::free`, and an arena
 pointer cannot be individually freed — so such a value is force-marked
 frame-escaping (`mark_frame`) and stays a real heap allocation (mirror of
-the `ShareOwned` case). The owned children of a *non-escaping* inlined
-container never reach this arm as a `HeapAlloc`: the `owned_stack` step
-above already promoted them to `StackAlloc`. A child that reaches it
-therefore belongs to a container that escaped and correctly stays heap.
+the `ShareOwned` case). Two shapes do not reach this arm. The owned children
+of a *non-escaping* inlined container were already promoted to `StackAlloc` by
+the `owned_stack` step above. The children of a container the `owned_arena`
+plan admitted are tied to its local with `add_local_dep` instead: that
+container registers no destructor, so nothing frees them, and they escape
+exactly when it does. A child that reaches the arm therefore belongs to a
+container that escaped, was built by a call, or failed the gate, and correctly
+stays heap.
 
 An **element** store into an owned `T[]` takes the same tie. The array's
 teardown walks its live slots and frees each one (`FreeArray` with a
@@ -324,6 +371,24 @@ launch leaves open) and a type with no storage behind it. The price is a leak at
 the caller, where the other reading is a use after free under a live task. The
 *capture* the `spawn` walk performs on a local is another mechanism: it answers
 for the frame's own bindings, and a parameter has none.
+
+The parameter capture walk (`ownership/param/capture/walk.rs`) holds the same
+line for an `own` parameter. Every launch argument is captured on the `Spawned`
+channel, and the consumer's read-through policy is not asked: that policy proves
+a callee that returns, not one that outlives the frame. A captured `own`
+parameter is withheld from the frame's release, so the frame never frees what
+the task still reads.
+
+Who releases it is the handover stamp (`escape/handover`). An `own` parameter
+whose only appearance in the body is the launch, outside a loop, is stamped
+`Transferred` and the worker releases it once when the target returns; the frame
+withholds it either way, so exactly one side releases. Any other use leaves it
+`Lent`: a leak, never a second release.
+
+A parameter the function only borrows is not on this path at all: handing a
+borrowed object to a launch is refused (**E0509**, `hir_checks/ownership/launch_borrow.rs`).
+The retention above therefore matters for the arguments that stay legal and still
+name storage the caller keeps: an `own` parameter and a `string`.
 
 ### The fact does not stop at the function boundary
 
@@ -403,6 +468,27 @@ the scan files one forwarding edge **per implementer**, for every argument, the
 receiver included. The parameter then inherits the join of what each body does:
 kept if one implementer parks it, lent if all only read. `retains_arg` and
 `keep_of` answer a `TraitMethod` target the same way, over the same rows.
+
+**One question, three axes.** Who may hold an argument once the call returns is
+asked in one place, `OwnershipFacts::holders_of` (`retention/kept.rs`), and
+answered as an `ArgumentHolders`: the callee (an `own` or parked parameter, an
+unresolved target, a builtin row that keeps), the coroutine frame of an `async`
+callee, and the owned container of a move-in slot. For a trait slot the three are
+**joined over every body together**, so one `async` or container-moving
+implementer is seen whichever axis the reader asks. `retains_arg`,
+`retains_arg_async`, `moves_into_container` and `lends_arg` are projections of
+it; no reader derives a narrower answer of its own.
+
+**A loan is refused on an open slot.** `lends_arg` (the callee holds nothing and
+the call's value `names_no_storage`) is what a frame-confined buffer and a
+loop's arena scope trust, and both stamps are persisted with the node. A stdlib
+build compiles the library without the classes a user will write, so its trait
+slots are an **open** implementer set (`ImplementerSet::Open`): a later class can
+keep the buffer behind a call whose placement was decided without it, and the
+frame slot or arena would be gone when it reads. A slot of such a build lends
+nothing; a named callee, read whole, still does. The other projections keep
+joining the rows they can see, because their answer costs a heap tier or a
+leak, never a persisted placement.
 
 The receiver gets no exemption. A method may store its `self` in a longer-lived
 object (`reg.last = self;`), so a receiver read as "a borrow no implementer can
@@ -487,12 +573,29 @@ constant-count buffer of plain scalars, bound by its `let` to a local that is
 never re-bound and only indexed or measured, can only be reached from its own
 frame, so `alloc_routing` may place it in an entry-block slot. The "only indexed
 or measured" test is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`,
-shared with `drop_insertion`'s release plan. It declines every body the rewrite
+read through the `lending` door (a bare local at a position `lends_arg` answers for
+does not name it), while `drop_insertion`'s release plan reads the stricter `of`
+door, which names every call argument: a buffer the stamp did not confine is a
+heap buffer whatever it was lent to. It declines every body the rewrite
 declines — an `async` body, a carried generic body — and a declaration inside an
 `async` block, and it errs towards `Escapes`. The verdict is persisted with the
 node (stdlib metadata schema 73): a carried generic body keeps the release that
 was decided against it. See
 [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"The frame-resident buffer".
+
+A buffer of any other count is the arena's shape, and the same verdict bumps it
+there — but only where a rewind closes every run of its declaration. Outside
+every loop the function's rewind does. In a loop body it is the loop's
+per-iteration rewind, which `loop_arena_scope` stamps only in the analyses
+phase, after `drop_insertion` has withheld the release. So the stamp asks the
+loop's question first, through the same engine and descent
+(`loop_arena_scope::IterationArena` and
+`loop_arena_scope::walk_iteration_scopes`), reading every
+allocation that may still reach the arena (`ArenaStorage::Placeable`): a
+`HeapAlloc` `escape_promote` has yet to judge counts as one. That reading refuses
+every body the late one refuses, so a confined loop buffer sits in a loop that
+rewinds; a refused body keeps its buffer on the heap, freed each turn. See
+[`../tiers/arena.md`](../tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
 
 The exact ordering lives in `hir_passes/pipeline.rs` — see also
 [`../../sema/transforms/escape-promote.md`](../../sema/transforms/escape-promote.md).
@@ -584,6 +687,9 @@ the path, and a second owner holds it: the receiver's field. The verdict stays
 
 - the plain operand of a `return`;
 - the base of an index, a field access or `.length`;
+- a base of a bulk array statement (`ArrayCopy` / `ArrayFill` / `ArrayMove`): the
+  copy loop `array_idioms` folded indexed it, so folding must not change the verdict
+  (`HirStmtKind::bulk_array_operands`);
 - a rename;
 - an argument whose callee provably does not keep it.
 
@@ -599,7 +705,8 @@ is not a transfer. A rename joins both names, so parking either parks both.
   analysis with them.
 - `parked_locals` is the defence in depth for what the flow check does not see.
   Its guards are the unit tests in `returns_fresh.rs` and `parked_locals.rs`
-  (`test_returns_fresh_*_parked_*`, `test_parked_locals_*`), not a source sample.
+  (`test_returns_fresh_*_parked_*`, `test_parked_locals_*`); the bulk-statement half
+  also has `compile_pass/memory/field_replaced_by_an_idiom_copy_releases_the_old_buffer.axle`.
 
 ### Freshness is not independence
 
@@ -727,3 +834,10 @@ Readers of the fact:
 
 [`AllocEscape`]: ../../sema/transforms/escape-promote.md
 [`FrameConfinement`]: ../../../../crates/0-base/axle_hir/src/verdict/confinement.rs
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Dynamic arrays stay heap unless frame-confined with a constant count; "there is no arena tier for it" (Limits row and bullet) | A `NewArray` that is confined and of any other count is `ArenaBump` (`HirNewArray::lives_in_arena`). The arena section of this page says so, so the Limits rows contradict it | stale | `crates/0-base/axle_hir/src/expr/new_array.rs` (`lives_in_arena`); `crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array/arena.rs` |
+| Escape promotion runs "after `lower_declarations`" and before the safety walkers | `lower_declarations` is a front-end stage, not the promotion's predecessor. In the pre-check schedule `ctor_inline` precedes the `escape_analyse` stamp, which the `escape_promote` row requires. `escape-promote.md` states the `ctor_inline` order | wrong | `crates/2-sema/axle_sema/src/hir_passes/transforms_schedule/pre_check.rs` (`escape_analyse` requires `ctor_inline`, `escape_promote` requires `escape_analyse`); `.claude/docs/sema/transforms/escape-promote.md` |

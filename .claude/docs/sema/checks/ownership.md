@@ -23,6 +23,7 @@ hir_checks/ownership/
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
 | `flow/` | E0501-E0506 | Fixpoint walker on the binding lattice |
 | `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
+| `launch_borrow.rs` | E0509 | A borrowed object (parameter, receiver, a field of either, a local bound to one) handed to `spawn`, `Thread::run` or `Thread::create` |
 | `receiver_move.rs` | E0765, E0788 | A field of `self` handed to a new owner while `self` keeps it; a field returned from a consumed `self` whose class runs a `drop()` |
 
 `check` (`ownership/mod.rs`) runs every rule of the table above on each user
@@ -31,7 +32,9 @@ function. A function whose body was carried from a stdlib template
 stdlib build, and its per-instance clone holds compiler-managed refcounts that
 the move walk would misread.
 
-- `mutate.rs` and `receiver_mut.rs` are simple linters.
+- `mutate.rs` and `receiver_mut.rs` are simple linters. Both read a call
+  result as the arguments its callee may hand back (`ResultSources`), built once
+  per program in `ownership/mod.rs`.
 - `flow/` is real flow-sensitive analysis. A double consume of an `own` value
   is a flow-sensitive verdict (E0501), branch- and loop-aware.
 - E0280 is not emitted. Its counter-based rule gave false positives on
@@ -53,10 +56,16 @@ the parameter on to a callee taking it `mut` (`x.inc()` with `mut self`,
 to a method that does not take `mut self` does not. If the write counter is 0,
 warn.
 
+A lent argument is resolved through `StorageNames::reaches`, the relation E0283
+reads. It looks through casts, and a `Shared<T>` receiver reaches its callee as
+`c as T`: resolved any other way, the same signature is refused with `mut`
+(E0281, no write seen) and without it (E0283).
+
 ## E0283 — read-only parameter written
 
-`receiver_mut.rs` runs once per `self` receiver and per **struct** parameter
-declared without `mut` / `own` (`OwnershipKind::Borrowed`). Such a parameter
+`receiver_mut.rs` runs once per `self` receiver and per parameter declared
+without `mut` / `own` (`OwnershipKind::Borrowed`), whatever its type: a struct,
+a class, an array, a `Shared<T>`, a trait. Such a parameter
 borrows the value read-only, so the body may read it but may not, *through the
 parameter*:
 
@@ -71,15 +80,46 @@ parameter*:
   `compile_fail/oop/self_readonly_calls_mut_method.axle` and
   `compile_fail/functions/param_readonly_struct_*.axle`.
 
-All four factories key on the same E0283. An ordinary parameter is checked only
-when it is a struct, the one whose write is lost (passed by value, the write
-lands in a copy); a class or an array parameter is an address and the write
-reaches the caller. Reassigning a parameter as a whole (`n = n + 1`) is not a
-write through it. Constructors and destructors carry an
+All four factories key on the same E0283. The rule is one sentence a reader
+can apply to a signature without opening the type: **without `mut`, the call
+cannot change the argument**. What the write would have done differs by type
+(through a struct it lands in a copy the caller never sees, through a class, an
+array or a `Shared<T>` it reaches the caller's object unannounced), and both are
+refused. The class and array forms are held by
+`compile_fail/ownership/readonly_class_param_field_write.axle`,
+`readonly_class_param_calls_mut_method.axle`,
+`readonly_array_param_element_write.axle`,
+`readonly_shared_param_field_write.axle` and
+`readonly_class_param_lent_to_a_mut_parameter.axle`. A raw `ptr<T>` parameter is
+not checked: it is memory the program manages by hand, announced by `unsafe`.
+A local bound to a call result is the parameter when the callee may hand back
+its storage (`let d = h.cell(); d.n = 0;`): `StorageNames` follows a call
+through `ResultSources`, which solves, once per program, which argument
+positions each function's result may name (the parameter itself or `self`, a
+field, an element, a local bound to one, or another call's result, to a
+fixpoint). A result built from `new` or a scalar names none; a callee that
+cannot be named hands back every argument that can hold storage, which refuses a
+little more than the program does and never less.
+Reassigning a parameter as a whole (`n = n + 1`) is not a write through it. Constructors and destructors carry an
 implicitly mutable receiver (`OwnershipKind::Mutable`, injected by
-`hir_builder::function::builder`) and are never checked. Handing the parameter to a callee's `mut` struct parameter is a write too
-(`readonly_param_lent_to_mut`): the callee writes the struct it is handed, and
-a read-only parameter is a copy.
+`hir_builder::function::builder`) and are never checked. Handing the parameter to a callee's `mut` parameter is a write too
+(`readonly_param_lent_to_mut`): the callee writes what it is handed. The
+arguments are paired with the callee's parameters through
+`HirProgram::bound_value_arguments`, because a trait contract lists no receiver
+while the call's arguments lead with one; the contract's own receiver
+convention is `HirTraitMethod::receiver`, read by `callee_receiver`.
+
+**What a declaration from another build says.** A stdlib function reaches a
+program as a declaration rebuilt from the metadata. Its parameters carry the
+prefixes the source declared (`HirFunctionExport::param_ownership`,
+`HirClassExport::ctor_param_ownership`, `HirTraitMethodExport::receiver` and
+`param_ownership`), so `readBytes(mut buf)` is known to write its buffer and a
+`mut self` method to write the object it is called on.
+
+**E0281 and a contract.** A method that honours a trait contract spells `mut`
+where the contract does, whether or not its own body writes
+(`HirProgram::contracts_honoured_by`); such a parameter is not reported as
+never mutated.
 
 ## E0793 — a `mut` struct parameter with no caller storage
 
@@ -299,10 +339,29 @@ field model, not this gate; and `Function` / `Future` — an escaping
 closure or concurrency handle is governed by capture-ownership and the handle
 model, not the second-class-borrow escape gate.
 
+## Launch of a borrowed object E0509 (`launch_borrow.rs`)
+
+A task or thread outlives the call that made it, so an object it is handed must
+be kept alive by something other than the launching frame: a count
+(`Shared<T>` / `Weak<T>`), or the task itself through an `own` hand-over. An
+object the function only borrows is neither, so every launch argument that names
+one is refused. The shapes are a non-`own` parameter, the borrowed receiver, a
+field read out of either (to any depth), and a local bound to one of them.
+
+What counts as an object is `HirProgram::is_launch_object`: a class, a `dyn
+Trait` value or a dynamic array. A scalar, a `string`, a struct value, a counted
+handle and a stdlib handle are copied or counted and stay legal. A field of an
+object the function itself owns (`job.state` for a local `job`) is accepted: the
+frame owns it, and the launch's handover (`escape/handover`) decides its fate.
+
+The `own` form is what the handover then transfers: when the launch is the
+parameter's only appearance in the body, outside a loop, the worker releases it.
+
 ## Receiver move E0765 (`receiver_move.rs`)
 
-The flow lattice charges a transfer to the binding it comes from: `own o.store`
-makes `o` dead, and the next read of `o` is E0501. `self` is no binding there —
+The flow lattice charges a transfer to the binding it comes from: handing
+`o.store` to a parameter that takes it makes `o` dead, and the next read of `o`
+is E0501. `self` is no binding there —
 it outlives every statement of the body — so a transfer out of a field of
 `self` has no state to spend, while `self`'s synthesised destructor still
 releases the field: `new Holder(self.store)` into an `own` parameter would be a
@@ -344,8 +403,18 @@ object whose own `drop()` the base does not know is not seen.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Liveness of a field of `self` after a move-out and refill | not modelled: the flow lattice tracks fields of locals and parameters, not of `self` | `hir_checks/ownership/flow/` (a `self` binding would need a lattice entry) |
-| A class or an array written through a parameter declared without `mut` | accepted: the write reaches the caller's object, and the signature does not say so | a contract decision before any code (the wide rule was tried and touches hundreds of sites) |
+| A local alias of a read-only class parameter (`let d = c; d.n = 1;`) | accepted: the alias is not followed, so the write reaches the caller's object | tracking the locals bound to a read-only parameter in `receiver_mut.rs` |
+| A write through the raw address of a parameter's buffer (`bufferAddr(buf)` handed to a native) | not seen: a raw pointer is outside the rule, so the parameter needs no `mut` | none planned; `unsafe` is what announces it |
+| A native function that fills a buffer | held to its declaration only: nothing checks that `extern "C" fn read(buf : i8[], …)` should say `mut buf` | a review of the stdlib's native declarations |
 
 The skip is the `carried_body` guard in `check` (`hir_checks/ownership/mod.rs`);
 the carried-body model itself is in
 [`../lowering/stdlib-generic-monomorphisation.md`](../lowering/stdlib-generic-monomorphisation.md).
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Each binding sits in one of five states | `BindingState` has six variants: the page's list adds `MaybeDropped`, which the count omits | wrong | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/state.rs`, `BindingState` |
+| The join table covers the lattice (LiveOwned, LiveBorrow, Consumed, MaybeConsumed, Dropped) | No row or column for `MaybeDropped`, although `BindingState::join` handles it | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/state.rs`, `BindingState::join` |
+| The module tree at the top lists mutate, receiver_mut, flow, borrow_escape, receiver_move | The folder also holds `launch_borrow.rs` (E0509) and `mut_struct.rs` (E0793, run by `check`); the tree omits both, and the Sub-modules table omits `mut_struct.rs` | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/launch_borrow.rs`, `crates/2-sema/axle_sema/src/hir_checks/ownership/mut_struct.rs` |

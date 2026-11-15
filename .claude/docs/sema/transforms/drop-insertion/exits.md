@@ -64,6 +64,20 @@ reads by the `Reach` that `bindings::net_zero_alias::sources_of` builds from the
 declarations, so `return alias.child` keeps the source alive. Without that, the
 source's release would land before the projection is evaluated.
 
+A strong `Shared<T>` handle that pays its own count keeps nothing of the object
+it was read out of (`HirExpr::is_counted_projection`, a pure projection such as
+`o.table`). Two places ask it:
+
+| Where | Why the count is paid |
+|---|---|
+| `Walker::kept_at_return`, for the returned value itself | `refcount_balance`, which runs first, prefixed the `return` with the count the caller receives |
+| `ExitRetention::locals_kept_by`, for a strong handle constructor argument (`new Keeper(o.table)`, `new Holder(n)`) | the constructor stores a kept `Shared<T>` parameter with a count of its own, whatever the exit, so the binding still owes its own release |
+
+Neither asks a receiver met deeper in the value: `return o.table.child` hands
+out a pointer the shared object owns, which takes no count, and keeps `o`. A
+block tail and a `let` returning the handle itself are not covered, because no
+count is proven paid there, so they keep the object as before.
+
 ## The order of one batch
 
 Every emitter of an exit batch goes through `Walker::batch`
@@ -94,12 +108,82 @@ three shapes:
 - a scalar value that reads through a local while an owning binding is in scope is
   hoisted into a temporary, the owning bindings are released, and the temporary is
   returned. A scalar copy cannot alias freed storage;
-- otherwise the locals the value may name (`kept_at_exit`) are kept alive while the
-  frames are released, which is the set a `return` must not release.
+- a value hiding a freeable scratch is hoisted, and every binding it does not alias
+  is released;
+- otherwise every binding the value reads (`read_at_exit`) is spared, and the chain
+  decides where the value runs (below).
 
 The block-tail mirror, `block_tail::hoist_result_past_decs`, applies the same rules
 to a single block frame. The tail rules are on
 [`match-and-value-blocks.md`](match-and-value-blocks.md#value-position-blocks).
+
+## The throw path
+
+`Walker::handle_throw` (`walk/throw_exit.rs`) asks the frames for `raising` with the
+class the `throw` names. Three things are settled before anything is emitted:
+
+1. the throwing calls in the value are stamped, with the bindings live there;
+2. `HirThrowStmt::value_owned` is asked of the value as the source wrote it;
+3. every local the value reads is spared, both from the chain and from the
+   withheld levels: the value leaves the frame with the exception, and one of
+   those locals may be it.
+
+The chain is the released half of the `Raise`, and the withheld half becomes
+`HirThrowStmt::withheld` ([`unwind.md`](unwind.md)).
+
+## Where the value of an exit runs
+
+A `return` and a `throw` run their chain before the terminator, and the terminator
+evaluates the value. One rule, `ExitChain::value_order` (`walk/exit_value.rs`),
+decides for both whether the value stays there. It is asked of what the chain holds
+and of where a raise from the value goes (`ValueReach`, read by
+`Walker::value_reach` from the same `raise_of` that built the chain):
+
+| The chain holds | A raise from the value goes | The value |
+|---|---|---|
+| nothing | anywhere | stays in the terminator: no temporary is paid |
+| a `defer` body | anywhere | runs first: the body is user code, and `return x` would report what it wrote |
+| a release | into a `try` or `finally` of this frame | runs first: the handler reads the bindings the chain releases, so they must still be alive |
+| a release | out of the frame, or nowhere | stays in the terminator |
+
+A `finally` receives every raise, so a pending `finally` keeps the hoist for a value
+that raises.
+
+`Walker::leave_with` carries the decision out and stamps the value's raising sites to
+match, through the one door `stamp_throwing_calls_past`:
+
+| Order | Stamp |
+|---|---|
+| value first | everything live, since the chain has not run |
+| value in the terminator | what the chain left: the edge replays no binding the chain already released |
+
+So a raise that leaves the frame is not a reason to hold the value behind a
+temporary. `return f(x)` stays a call in the terminator, keeps the `tail` qualifier
+`tail_call` reads from the `Return(Some(Call))` shape, and the frame's bindings are
+released before the call, not after it returns.
+
+A value bound first sits in a temporary read under the value's own span. The
+temporary holds no release: a `return` hands it to the caller, a `throw` to the
+exception.
+
+The chain is what this exit runs, so a binding below the floor of a `try` that
+receives the `throw` does not count. A `throw mk()` whose only live owner was
+declared before its `try` keeps the call in place. The block tail needs no such
+stamp: it pops its frame before it stamps, so the stack already says what is left.
+
+A constructor that declares no `!` still counts as raising: every allocation that
+calls a constructor is a raising site (`axle_hir_facts::cfg::unwind`), the direction
+that pays a temporary under a `try` and never a double release. A `throw E(..)` with
+something to release under a receiving `try` therefore binds its allocation first.
+A lambda is a leaf of that reading: its body raises into its own frame.
+
+Guards, one per exit, each run with the allocation counter:
+
+| Exit | Sample (under `tests/samples/compile_pass/exceptions/`) |
+|---|---|
+| `return g()` from a recursion, and inside a `try` whose `catch` reads the local | `unwind_recursive_owned_local_released_once.axle` |
+| `return f(x)` keeps the `tail` qualifier after the release, and a raising call's edge replays nothing the chain released | `return_call_after_release_stays_a_tail_call.axle`, `exit_value_ir.rs` |
+| `throw mk()`, `throw E(..)` whose constructor raises, inside a `try` whose `catch` reads the local, and from a `finally` | `throw_raising_value_releases_once.axle` |
 
 ## See also
 

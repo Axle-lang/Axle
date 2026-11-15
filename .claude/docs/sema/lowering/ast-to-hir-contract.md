@@ -48,6 +48,7 @@ tables. The Limits table at the end lists what is not yet cabled.
     | Synthesised calls | enclosing expression span | Refcount inc/dec, ctor inserts, trivial inliner, string concat, abs idiom — all carry `SourceId::ANONYMOUS` so LSP cross-source filters drop them |
 
     See [`../../lsp/identifier-spans.md`](../../lsp/identifier-spans.md).
+12. **A block carries a `result` only where its value is read.** The AST has no "had a semicolon" flag, so `block::convert` lifts the last expression of every block into `HirBlock::result`. A block in value position keeps it: a non-`void` function body, a lambda body, a block expression, an `async` block, an `expr catch` handler. A block in statement position goes through `block::convert_as_statement`, which moves the lifted tail back onto `stmts`: the `try`, `catch` and `finally` bodies, both `if` branches, the `while` and `do` bodies, a plain, `unsafe` or `synchronized` block, a `try (…)` body and a `void` function body. The loops that lower their statements one by one (`for`, `for … of`) never lift a tail at all. This is the door that lets `l.removeAt(0);` or `make();` ending such a block reach the passes that name and release a discarded owned result, which see only `HirStmtKind::Expression`; a value-position tail is a value its consumer owns, and `own_arg_temps` materialises it instead.
 
 12. **A read-modify-write on an indexed place is one HIR node.** `a[e] op= v`
     and the long-hand `a[e] = a[e] OP v` both reach codegen as
@@ -104,11 +105,20 @@ tables. The Limits table at the end lists what is not yet cabled.
     its own way would make a value mean one thing in a `let` and another in a
     literal, invisibly at both sites.
 
-    The gate that follows is the same three steps in the same order at each
-    boundary: thin `extern "C"` degradation, then trait boxing, then
-    assignability under `AssignContext::VariableInit`. The first two *stand in*
-    for the third — a degradation makes the types agree, and a refusal has
-    already reported the reason.
+    The gate that follows is the same two steps in the same order at each
+    boundary, and one function takes the first:
+    `coerce::slot_fit::fit_to_declared_slot` boxes a header-less value into a
+    trait slot or gives a named function the thin `extern "C"` shape, and
+    answers with a `SlotFit`. The second step, assignability under
+    `AssignContext::VariableInit` (`CallArgument` at an argument), runs only
+    when the answer is `SlotFit::Open`: a box and an adoption make the types
+    agree, and a refusal has already reported the reason. The two coercions
+    name disjoint slots (a trait, a function type), so their order inside the
+    door is immaterial and stated once. The doors that call it are the `let`
+    (`stmt::var_decl`), the store (`assignment::assign`, which covers a local, a
+    field and an element), the `return`, a struct literal's field and
+    `signature::coerce_call_args`, which a resolved call, an indirect call, a
+    `new` and a trait-dispatched call (`check_contract_args`) all share.
 
     ```
       value with no type of its own reaching a slot-typed boundary
@@ -118,15 +128,14 @@ tables. The Limits table at the end lists what is not yet cabled.
                      ▼
        hir_builder::expr::coerce::into_slot::lower_into_slot
                      │
-        1. thin extern "C" degradation ──types now agree──▶ lowered against the slot type
-                     │ still disagree
-        2. trait boxing ─────────────────types now agree──▶ lowered against the slot type
-                     │ still disagree
-        3. assignability under AssignContext::VariableInit ──▶ agree: lowered / refuse: diagnostic
+        1. slot_fit::fit_to_declared_slot
+           (trait boxing, or thin extern "C" degradation) ──Boxed / ThinAdopted / ThinRefused──▶ settled
+                     │ Open
+        2. assignability under AssignContext::VariableInit ──▶ agree: lowered / refuse: diagnostic
     ```
 
-    Steps 1 and 2 each either resolve the boundary outright or fall through;
-    step 3 is where a genuine mismatch is finally reported.
+    Step 1 either resolves the boundary outright or falls through; step 2 is
+    where a genuine mismatch is finally reported.
 
     The indexed store is the one that reads as an exception and is not.
     `assignment::lower_rhs_for_slot` keeps its own arm for an array literal
@@ -236,7 +245,7 @@ Three properties hold the tables to their word:
 
 ## What can still reach codegen malformed
 
-- Bugs in a new sema pass. `HirProgram::assert_well_formed` exists for this: in debug builds it checks that every id vector is dense and that no `HirType::Error` survives into the HIR. The debug-only `validate_references` checks that every `FunctionId` inside a type definition is in range.
+- Bugs in a new sema pass. `HirProgram::assert_well_formed` exists for this. In debug builds it checks that every id vector is dense and that no `HirType::Error` survives in a signature, local, field or trait method. Sema's exit also runs `HirProgram::assert_bodies_hold_no_placeholder`: no error placeholder survives in a body codegen emits — an expression typed `HirType::Error` (nested types included), an `HirExprKind::Error` or an `HirStmtKind::Error`. That walk is sema's alone, because codegen refuses a placeholder it is handed as a typed error, not a panic. A template body is not walked, because `match type` keeps an `Error` on an `unsupported` arm there and codegen never emits the body. The debug-only `validate_references` checks that every `FunctionId` inside a type definition is in range; it does not check call targets or local ids.
 
 `assert_invariants` is compiled only under `debug_assertions`. What a release build does with a malformed program (a typed sema error, or a codegen `Internal`) is not confirmed by an excerpt here.
 

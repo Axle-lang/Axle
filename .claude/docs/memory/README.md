@@ -124,15 +124,27 @@ Each point below is an invariant the memory subsystem keeps end to end.
   joins the same per-block list where it was written, so its body and the
   releases interleave in one reverse-registration order (see
   [`runtime/defer.md`](runtime/defer.md)).
+- **A branching handle hands over a count from whichever arm runs.** A
+  `Shared<T>`-typed `?:`, `match`, `match type` or `??` that a `let`, an assignment, a
+  `return` or a body's tail takes gets a `RefcountInc` at each leaf that aliases a live
+  handle (`crates/2-sema/axle_sema/src/hir_passes/memory/refcount_balance/branch_arms.rs`),
+  so the binding's scope-exit decrement meets a count it owns. The leaves are the ones
+  `HirExpr::value_leaves` names, through any nesting and any block tail. Without it
+  `let c = flag ? a : b;` released one of `a` and `b` twice, and `let c = maybe ?? fallback;`
+  did the same.
+- **A `void` body yields nothing.** Lowering parks a block's last statement as
+  its result; a `void` function moves it back among the statements
+  (`HirBlock::settle_result_as_statement`), so a tail store is not read as the
+  value the exit keeps alive.
 - **The release kind is read from the binding's `HirType`.** It emits one of:
 
   | Emitted statement or expression | Applies to |
   |---|---|
   | `HirExprKind::RefcountDec` | `HeapShared` |
   | `HirStmtKind::Free` | a dynamic `T[]` or heap object, by libc `free` |
-  | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `FreeString`, `WeakDec`, `TraitObject(trait)`, `None`) |
+  | `HirStmtKind::FreeArray { element_cleanup }` | a dynamic array, its elements freed per `ArrayElementCleanup` (`RefcountDec`, `DtorThenFree(class)`, `ValueDtor(struct)`, `FreeString`, `WeakDec`, `TraitObject(trait)`, `None`) |
   | `HirStmtKind::StringFree` | an owned string |
-  | `HirStmtKind::StackDtor` | a stack-promoted class with a `drop()` |
+  | `HirStmtKind::StackDtor` | a stack-promoted class with a `drop()`; a struct local whose fields hold storage, over its address; each slot of a `T[N]` of such structs |
   | `HirStmtKind::DropOwnedObject` | dtor, then free, on an owned heap object |
   | `HirStmtKind::DropTraitObject` | dispatch on `__type_id`, the concrete class's dtor then free, on a `dyn Trait` value |
   | `HirStmtKind::DropArray` | heap-array teardown, libc `free` or `__axle_runtime_huge_free` by tier |
@@ -189,6 +201,8 @@ Each point below is an invariant the memory subsystem keeps end to end.
   `HeapOwned<User>`, `Shared<U>`, `Weak<U>` and a dynamic `T[]`.
   Drop insertion registers the local as a single value owner, so a `let b = a`
   alias frees the inline string exactly once.
+  Storing into such a local releases the payload it displaces by the old tag
+  (`.claude/docs/sema/transforms/drop-insertion/reclaim.md`, *Local reclaim*), from a copy taken before the store.
 - **`StackAlloc` destructors.** A user class with a `drop()` that is promoted
   to the stack runs its destructor at frame pop, through the `StackDtor`
   cleanup kind. Codegen emits a direct `<class>::__dtor(ptr)` with no `free`.
@@ -343,3 +357,11 @@ says where the missing piece would plug in.
 | Automatic promotion of long-lived collection elements to `Shared<T>` | Not implemented. The user opts in with the `Shared<T>` annotation or `share new T(...)`. | A sema analysis over collection lifetimes, feeding the existing `SharedAlloc` tier. |
 | Per-scope arena pinning (`arena { ... }` nested blocks with their own reset boundary) | Not implemented. Granularity is per function and per loop only. | A new block form in the parser, then a per-block mark in `hir_passes::escape` and `loop_arena_scope`. |
 | Reference-count imbalance as a compile-time diagnostic | None. The ownership walk runs before the passes that insert the counted nodes, and no later check compares them. | A verify pass after `drop_insertion` that proves the pairing per binding, which needs a per-binding balance rule that returns and `Consumes` parameters respect. The `ALLOC_BALANCED` samples are the guard today. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Shared tier is picked for long-lived collections, threaded `spawn` and constructor return | `SharedAlloc` comes only from explicit `share new` and Shared-typed sites. No pass routes by lifetime, and the Limits row above says automatic promotion is not implemented | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/mem/ownership_verbs.rs` (`transition`); `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`share_array_allocation`) |
+| `ownership/aggregates.md` is "the specification (not yet built)" | `.claude/docs/memory/ownership/aggregates.md` is headed PARTLY IMPLEMENTED, and its copy and transfer of a struct is code | contradiction | `.claude/docs/memory/ownership/aggregates.md` (its PARTLY IMPLEMENTED header) |
+| The Arena tier row and the lifecycle diagram describe class objects only | A confined `new T[n]` of plain scalars is also bumped in the arena (`ArenaBump`, no release, rewound with its scope) | missing | `crates/0-base/axle_hir/src/expr/new_array.rs` (`lives_in_arena`); `crates/3-codegen/axle_codegen/src/hir_codegen/mem/new_array/arena.rs` |

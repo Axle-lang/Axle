@@ -198,3 +198,9 @@ All four symbols are declared in `axle_common::abi::symbol::*` (the role name `f
 | Huge tier below 2 MiB | Not used. A sub-threshold buffer is served by libc, since a mapping rounds up to a page. | `HUGE_PAGE_MIN_BYTES` in `axle_common::limits`. |
 | Huge tier on Windows and macOS | Not used. Those targets fall through to libc. | A platform branch in the runtime allocator, once the large-page privilege is available. |
 | Huge tier for non-constant counts | Not used. A dynamic count routes to libc, so the release side must find the block in the mapping registry. | A runtime size check at allocation, with the registry already in place. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Routes table: a `new T[N]` of at least 2 MiB is `HugeCalloc` or `HugeAlloc` | A frame-confined plain-scalar `new T[N]` is decided first: it takes a frame slot or `ArenaBump` even at or above the threshold, so the huge tier is never reached | missing | `crates/2-sema/axle_sema/src/tests/tier_decisions_arrays.rs` (`test_tier_array_huge_constant_confined_is_arena_bumped`) |

@@ -19,8 +19,7 @@ escape_analyse ───▶ HirNewArray.confinement                       ─▶
 alloc_routing ─┬─▶ HirAllocation.strategy / HirNewArray.strategy ─▶ mem::new_array, mem::frame_buffer, alloc::tier_resolver
                └─▶ ArrayRepeat.strategy + fill_byte + headered       ─▶ aggregates/array/{repeat,fill}.rs
 
-realloc_idiom ─┬─▶ HirNewArray.supersedes                          ─▶ mem::new_array (grow via the runtime)
-               └─▶ HirProgram.has_buffer_realloc                      ─▶ read::program::array_header_is_write_once
+realloc_idiom ───▶ HirNewArray.supersedes                          ─▶ mem::new_array (grow via the runtime)
 
 zero_init     ───▶ HirProgram.requires_zero_init                     ─▶ read/class/policy.rs::needs_zero_init
 ```
@@ -30,12 +29,12 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | Field | Type | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
 | `HirAllocation.strategy`, `HirArenaAllocation.strategy` | `HirAllocStrategy` | `alloc_routing` | `alloc::tier_resolver` | the tier of a single-object allocation |
-| `HirNewArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirNewArray::set_confinement` | none — `alloc_routing` and `drop_insertion` read it through `HirNewArray::lives_in_frame` | the buffer is reachable only from its own frame, so it may live in a frame slot and owes no release |
+| `HirAllocation.ctor`, `HirArenaAllocation.ctor` | `CtorDisposition` | `ctor_inline` (`HirAllocation::set_ctor`); the arena promotion copies it from the heap node | `alloc::site::AllocSite` | the constructor body was spliced at the site, so codegen emits no constructor call |
+| `HirNewArray.confinement` | `FrameConfinement` | `escape_analyse` (`hir_passes::escape::frame_confinement`), through `HirNewArray::set_confinement` | none — `alloc_routing`, `drop_insertion` and `arena_usage` read it through `HirNewArray::lives_in_frame` / `lives_in_arena` | the buffer is reachable only from its own frame and a placement reclaims it there — a frame slot, or an arena bump a rewind closes: the function's, or the per-iteration rewind of the loop whose body declares it — so it owes no release |
 | `HirNewArray.strategy` | `HirAllocStrategy` | `alloc_routing` | `mem::new_array`, `mem::frame_buffer` | the tier of `new T[n]` |
 | `HirNewArray.runtime_check` | `ArrayCountCheck` | `alloc_routing`, downgraded by `array_count_check_downgrade` | `mem::new_array` | emit the `count >= 0` guard or not |
 | `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `unzeroed_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Unzeroed` | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
 | `HirNewArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::new_array` | this allocation replaces an older buffer; the copy and the free are gone |
-| `HirProgram.has_buffer_realloc` | `bool` | `realloc_idiom` | `read::program::array_header_is_write_once` | some header is rewritten in place, so no length load may be `!invariant.load` |
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
@@ -69,13 +68,21 @@ the classifier and the runtime huge-page allocator read the same constants.
 - `NewArray` takes `SharedAlloc` when its holder is a `Shared<T>` handle (the
   handle owns the header); `StackAlloca` when `lives_in_frame` holds — stamped
   `Confined` and a constant count of plain scalars whose header-plus-data region
-  fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; otherwise, above the huge
-  threshold, `HugeCalloc` while `data_init` is `Zeroed` (the kernel's pages are the
-  zeros) and `HugeAlloc` once it is `Unzeroed`, and `LibcMalloc` below it or
-  on a non-constant size.
+  fits `STACK_ALLOC_BYTES_MAX`, with no runtime guard; `ArenaBump` when
+  `lives_in_arena` holds — stamped `Confined`, plain scalars, any other count,
+  never grown; otherwise, above the huge threshold, `HugeCalloc` while
+  `data_init` is `Zeroed` (the kernel's pages are the zeros) and `HugeAlloc` once
+  it is `Unzeroed`, and `LibcMalloc` / `LibcCalloc` below it or on a
+  non-constant size.
+  The escape pass confines the arena shape outside every loop, or in the body of
+  a loop whose turn keeps its arena storage to itself — the question
+  `loop_arena_scope` later stamps as the loop's rewind, asked first through the
+  same engine (`loop_arena_scope::IterationArena`) under the reading that counts
+  every allocation that may still reach the arena. See
+  [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
   `decide_new_array` is the single classifier: the allocation site and the
-  scope-exit release (`allocates_in_frame`, read by `drop_insertion`) both call
-  it, so a buffer the frame holds is never freed.
+  scope-exit release (`reclaimed_with_frame`, read by `drop_insertion`) both
+  call it, so a buffer the frame or a rewind reclaims is never freed.
 - `ArrayRepeat` takes `StackAlloca` for a byte-replicable fill within the stack
   threshold, `LibcCalloc` or `HugeCalloc` for a zero fill above it, and
   `LibcMalloc` or `HugeAlloc` otherwise. An `uninit_ok` buffer skips the fill and
@@ -130,7 +137,6 @@ The stamp:
 | Stamps onto | Field | Meaning |
 |---|---|---|
 | `HirNewArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`), the element count the deleted copy preserved (`preserved`), and whether that copy was proven in bounds or guarded (`copy_bounds: CopyBounds`) |
-| `HirProgram` | `has_buffer_realloc: bool` | the program holds at least one such stamp |
 
 **What is recognised.** The fact is *a buffer copied into another and then
 released*. Growth, shrink-to-fit and compaction are all instances; the
@@ -139,12 +145,42 @@ recogniser does not key on a grow helper. The copy is one of three spellings:
 | Spelling | Count it preserves | Guard it keeps |
 |---|---|---|
 | a bulk `ArrayCopy` from `0` | the range's end | none (only a proven bulk copy is subsumed) |
-| `while (i < n) { dst[i] = src[i]; i = i + 1 }` | `n` | `Checked` when either access is guarded |
+| `while (i < n) { dst[i] = src[i]; i = i + 1 }`, entered with `i` at `0` | `n` | `Checked` when either access is guarded |
 | `for (i of 0..n) { dst[i] = src[i]; }` | `n` | `Checked` when either access is guarded or the loop carries a bounds precheck |
 
 The range loop must be exclusive and start at the literal `0`, and its body must
 be the one store; anything else preserves no leading prefix or deletes work with
 the loop.
+
+**Every spelling starts at slot zero.** The count is a number of *leading*
+elements, so a copy that starts above zero is not the prefix a grow preserves:
+
+| | A copy from `lo` | The grow that would replace it |
+|---|---|---|
+| Elements kept | `hi - lo` | `hi` |
+| Slots `[0..lo)` | as the allocator returned them | the old buffer's contents |
+
+Each spelling states its start in its own way:
+
+| Spelling | Where the start is written | What is required |
+|---|---|---|
+| bulk `ArrayCopy` | in the statement | the range's lower bound is the literal `0` |
+| `for (i of 0..n)` | in the statement | the same |
+| `while (i < n)` | in a counter the loop does not initialise | the counter holds `0` on entry |
+
+For the `while` loop, `CopiedPrefix::starts_at_slot_zero` reads the statements
+of the block ahead of the loop:
+
+1. It takes the last one that names the counter.
+2. That statement must set the counter to the literal `0`, as a declaration or
+   as a store.
+
+A counter declared outside the block, or read or written between that statement
+and the loop, proves nothing. The loop then stays a loop: a missed fold, never a
+wrong value.
+
+Guard:
+`tests/samples/compile_pass/memory/regrow_copy_starting_above_zero_keeps_the_new_slots_zero.axle`.
 
 The place holding the buffer can be
 re-pointed in two ways, and each brings its own proof:
@@ -156,6 +192,15 @@ re-pointed in two ways, and each brings its own proof:
 | Proof required | no other mention of that local in the block (a local is unreachable from a callee) | the allocation, copy, free and store form a straight-line span with no call and no other mention of the old buffer |
 | Why the name-based proof fails here | not applicable | a place hanging off `self` is reachable from any callee |
 
+The published spelling reaches the recogniser in either order of its release. A
+field store releases what it displaces after the store, from a snapshot, so the
+compiler writes `copy; let snap = self.data; self.data = bigger; free(snap)`. The
+copy, snapshot, store and free are then adjacent, the snapshot is named nowhere
+else, and the stamp names `self.data` itself, since the snapshot is declared
+after the allocation it would have to reach. The fold deletes the snapshot with the copy
+and the free: the stamp takes over its initialiser, and a surviving `let` would repeat
+that node id.
+
 **A guarded copy keeps its guard.** A copy loop whose accesses are `Checked`
 aborts at the first index past either buffer; `realloc` aborts on nothing. Such
 a copy is stamped `CopyBounds::Checked`, and codegen (`mem::realloc_guard`)
@@ -163,13 +208,6 @@ compares the count to the old length (0 for a null buffer) and the new count
 before the `realloc`. The count is evaluated at the allocation, so the fold
 requires it to read the same value there as at the copy. A bulk `ArrayCopy` is
 folded only when `BulkBounds::Proven`.
-
-**The program flag is the withdrawal half.** A stamped allocation grows the block
-through `realloc`, which rewrites the live `[ capacity | length ]` header in
-place. So no length load in the program may carry `!invariant.load`. The flag is
-raised when a stamp *lands*, not when the pass runs: `false` is the permissive
-answer, so it belongs to the pass that creates the hazard. Codegen gates the
-length metadata on it in `mem::index::length`.
 
 **Which bodies may be rewritten.** The rewrite is destructive and one-shot, and
 `supersedes` is `#[serde(skip)]`. A body that is lowered here and also re-lowered
@@ -181,14 +219,10 @@ holds this gate. The carry rule itself lives in `axle_stdlib::build_modules::met
 
 **`StringBuilder._reserve` stays an explicit copy in the shipped stdlib.**
 `branch_outline` runs before `realloc_idiom` and moves the growth into
-`reserve$tail`, a free function, which the stdlib-build gate refuses. That
-refusal is also what keeps `has_buffer_realloc` honest: the flag is a property
-of one `HirProgram`, a user compile cannot see a fold made inside the stdlib's
-bitcode, and a user program reads the builder's `data.length` under
-`!invariant.load`. The same code written in a user program folds (guard:
-`realloc_growth_published.axle`); the absence in the stdlib is pinned by
-`crates/6-tools/axle_cli/tests/integration/string_builder_grow_ir.rs`. Folding it
-would need the flag per buffer, or carried with the stdlib metadata.
+`reserve$tail`, a free function, which the stdlib-build gate refuses. The same
+code written in a user program folds (guard: `realloc_growth_published.axle`);
+the absence in the stdlib is pinned by
+`crates/6-tools/axle_cli/tests/integration/string_builder_grow_ir.rs`.
 
 **Runtime path.** Codegen grows the block through `__axle_runtime_buffer_realloc`
 on the header base. That call is `realloc` for a libc block, and
@@ -244,3 +278,9 @@ is declared to the scheduler.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `HirAllocStrategy::StdlibFfiHandle` | a declared variant with no producer in `alloc_routing`; codegen refuses it with an internal error at `alloc/tier_resolver.rs` (`resolve_tier`), `mem/new_array.rs` (both tier dispatches) and `aggregates/array/repeat.rs` | a stamp in `hir_analyses::memory::alloc_routing` if a handle class ever reaches the allocator |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `HirAllocStrategy::StdlibFfiHandle` has no producer and codegen refuses it with an internal error | `.claude/docs/codegen/lowering/memory/allocation.md` still routes an array site's `StdlibFfiHandle` to the class's native constructor; `resolve_tier` errors on it | contradiction | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/tier_resolver.rs`, `resolve_tier` |

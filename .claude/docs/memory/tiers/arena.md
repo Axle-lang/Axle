@@ -247,6 +247,12 @@ registers (the same elision C++/Rust perform on such temporaries):
 let p : Pair* = stack Pair(stack Wrap(param#0), stack Wrap((param#0 + 1)));
 ```
 
+A **nullable** owned field (`cur : Node | null`) is the same: the container
+releases it with the same `free` under a null guard, so a value stored into one
+stays heap-resident (`HirType::is_heap_owned_object` reads through the
+`| null`). An arena block there would be freed by the destructor and again by
+the reset.
+
 The arena fires instead for an object that genuinely **escapes its lexical
 block but not the frame** — e.g. its reference is stored into a frame-local
 aggregate (an array / struct field / enum payload) that itself does not
@@ -255,15 +261,63 @@ aggregate (an array / struct field / enum payload) that itself does not
 survives the stack pass, and the arena pass's frame-escape fixpoint proves it
 scope-only → `ArenaAlloc`.
 
+### Scratch buffers — `new T[n]` in the arena
+
+A `new T[n]` of plain scalars whose local the body only indexes, measures or
+lends is confined to its frame (`hir_passes::escape::frame_confinement`). A
+constant count under `STACK_ALLOC_BYTES_MAX` takes a frame slot; any other
+count is bumped in the arena (`HirNewArray::lives_in_arena`), but only where a
+rewind closes every run of its declaration:
+
+| Declared | Reclaimed by | Bumped when |
+|---|---|---|
+| outside every loop | the function's rewind | always |
+| in the body of a loop the per-iteration descent reaches | that loop's rewind, at the end of each turn | the turn keeps its arena storage to itself |
+| anywhere else under a loop: a `for` init, a block-valued expression | nothing before the function returns | never: the heap frees it each turn |
+
+The rewind is stamped by `loop_arena_scope` in the analyses phase, after
+`drop_insertion` has decided the buffer owes no release. So the escape pass asks
+the loop's question first, through the same engine and the same descent:
+
+```
+ escape_analyse (pre-check)                    loop_arena_scope (analyses)
+   walk_iteration_scopes                         walk_iteration_scopes
+     each loop: IterationArena::of(body,           each loop: IterationArena::of(body,
+                 ArenaStorage::Placeable)                      ArenaStorage::Placed)
+     innermost loop Confined?                      Confined? ──► meta.arena_per_iteration
+       │ yes ──► buffer Confined ──► ArenaBump,
+       │         no release, uses_arena
+       └ no  ──► buffer stays on the heap, released each turn
+```
+
+`Placeable` counts every allocation that may still reach the arena: a
+`new T()` object `escape_promote` has not judged yet, and a buffer of the
+arena's shape whatever its verdict. `Placed` counts what the tiers say once they
+are stamped. The first set holds the second and every gate of the check is
+monotone in it, so a loop whose buffer was bumped is a loop the late pass
+stamps. A loop the early reading refuses keeps its buffer on the heap, freed
+every turn, which is what a turn that cannot rewind needs.
+
+Only the innermost loop's rewind matters: an enclosing loop rewinds once per
+its own turn, after the inner declaration ran many times. A loop whose body
+stores an object outside it (`last = new Cell(…)`) cannot rewind, so its buffer
+stays on the heap.
+
+Guards: `crates/6-tools/axle_cli/tests/integration/loop_arena_array_ir.rs`
+(a mark per turn, no allocator call, and the controls that keep the allocator)
+and the `loop_arena_array_*` samples under `tests/samples/compile_pass/memory/`.
+
 ### The owned object graph — the child's tier follows the container's
 
 A container that **owns** its children (`a : Wrap` as a field) earns a
 *synthesised* destructor that frees each child with `libc::free`, so an owned
-child can never be an arena object: the arena walker force-marks a
-`HeapOwned<class>` value stored into a field as frame-escaping. Its owned
-children must therefore **follow the container's tier** when it is stack —
-stack with a stack container — and stay heap otherwise. This is a stack story,
-not an arena one.
+child is an arena object only where that destructor never runs: the arena
+walker force-marks a `HeapOwned<class>` value stored into a field as
+frame-escaping, except for the spliced containers described in
+[Children of a spliced container](#children-of-a-spliced-container). Its owned
+children **follow the container's tier** when it is stack — stack with a stack
+container — and when it is an admitted arena container; they stay heap
+otherwise.
 
 The children are allocated inside the constructor, where the write target
 is `self` — a receiver parameter — so the per-function escape walker would
@@ -312,6 +366,85 @@ Emit order at return:
 
 Unwind exits run the same chain (`ctx::cleanup::steps::emit`), so a `throw` crossing an arena frame rewinds it. The `unreachable` terminator (panic / abort fall-through) emits neither — the chain would itself be unreachable.
 
+### A nested scope marks where its enclosing scope stands
+
+**Rule:** a function has one cursor slot, and only its first mark reads the cursor global. Every later mark — a per-iteration loop scope, however deeply nested — reads the slot.
+
+Between two calls the global lags behind the slot (see [Chunk layout](#chunk-layout)), so a buffer the function bumped before a loop sits above the global. A turn marked from the global would rewind below that buffer, and the turn's scratch would be bumped over it. A second slot per scope fails the same way after the loop: the code that follows would bump from where the loop rewound, not from where the function stands.
+
+Scopes nest strictly, so one slot serves them all: each rewind stores its own mark back into it. Source: `live_cursor` in `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/arena_inline.rs`. The guards are `crates/6-tools/axle_cli/tests/integration/loop_arena_array_ir.rs` and the `loop_arena_array_*` samples, which read the pre-loop buffer back.
+
+## The constructor disposition survives the promotion
+
+`ctor_inline` splices a constructor body at a `HeapAlloc` before the tier is
+decided, and empties the node's arguments. The promotion to `ArenaAlloc` carries
+`HirArenaAllocation::ctor` over with `ctor_fid`, and codegen's arena lowering
+reads it exactly as the heap and stack lowerings do. An arena site that dropped
+the disposition would call the constructor over an argument list the splice had
+already consumed. `HirExpr::alloc_ctor_disposition` answers the question for
+every tier, so a consumer asking "was this container spliced?" does not list
+the tiers.
+
+## Children of a spliced container
+
+`C::__dtor` is shared by every allocation of the class and frees its owned
+children. A child may therefore live in the arena only at a site where that
+destructor is never called. An inlined container the arena takes is such a site:
+it registers no finalizer, the rewind reclaims the container and its children
+together, and the children are promoted beside it.
+
+```
+ let p = HeapAlloc P  (ctor InlinedAtSite)        owned_arena plan, per body
+ p.a = HeapAlloc W                                 ├─ gate holds? ──► p is a child host
+ p.n = scalar                                      │
+      │                                            ▼
+      ▼ frame-escape fixpoint                    store p.a = <owned W>  ⇒  add_local_dep(p)
+ p escapes?  ── yes ──► p and W stay HeapAlloc, destructor kept
+      │ no
+      ▼
+ p = ArenaAlloc { finalizer: None }      W = ArenaAlloc        (both reclaimed by the rewind)
+```
+
+The plan admits a container when all of these hold, and refuses it whole
+otherwise:
+
+| Condition | What refuses it |
+|---|---|
+| a site `ctor_inline` spliced, still a `HeapAlloc` when planned | a constructor call: the stores sit inside it, where nothing ties the child to a tier |
+| teardown is the synthesised field release, with a destructor to name | a user `drop()` in the chain keeps its finalizer; a stdlib handle class is never promoted |
+| every owned field is a non-nullable owned class, every other field a by-value primitive | a nullable owner, a string, an array or a `Shared<T>` the dropped destructor would leak |
+| each owned field is written once, by a fresh `new` of exactly the declared class | a reassignment, a compound update, an address taken, a value that is not an allocation, a subclass |
+| the child class has no destructor and is not a stdlib handle class | a child that owns heap or runs a `drop()` |
+| no body of the program writes that field outside a construction | a store through a parameter, a method of the class or an alias — it would free the child it displaces |
+
+The same table is the stack twin's gate: both tiers read `owned_graph`, so a
+clause one tier needs is a clause both hold. An arena child folded into its parent
+by `field_inline` is a sub-object of the parent's storage, and `field_inline`
+clears the finalizer on the node that constructs it.
+
+The last row is whole-program because the per-body count sees only stores
+through the container's own binding. A store is a construction when it is the
+first plain store of a field of a constructor's `self`, or of a spliced
+container (`escape/overwritten_fields.rs`); any other store marks the
+`(class, field)` pair and refuses every container of the class.
+
+**What stays unchanged.** The container and its children share one fate through
+`held_by_local`: a container that escapes the frame, or a child read that
+escapes (`return p.a`, which peels to `p`), keeps both on the heap with the
+destructor. A child local copy (`let w = p.a`) resolves to the container's origin
+through `OriginMap`. `drop_insertion` files no release for an `ArenaAlloc`
+container or its children, and the function still rewinds because `arena_usage`
+sees the `ArenaAlloc`.
+
+**What it costs.** A loop whose body stores an arena child into a container
+field is no longer a candidate for the per-iteration scope: the checker rejects
+an arena value written through a field lvalue. The function-level rewind still
+reclaims it.
+
+The unspliced case is a different problem and stays heap: a `new C(args)` that
+calls its constructor stores through `self`, so the children are allocated where
+no tier is known.
+
 ## Destructors on rewind — a registration, not a walk
 
 A rewind is a **bulk free**: chunks return to the freelist as raw bytes, and the
@@ -340,7 +473,7 @@ What decides promotion is the taxonomy, not a single `has_dtor` bit:
 | `ClassFacts::finalization` | Meaning | Arena |
 |---|---|---|
 | `Trivial` | no destructor anywhere in the chain | promoted, no registration |
-| `FieldRelease` | synthesised: releases owned fields, runs no user code | promoted, registered |
+| `FieldRelease` | synthesised: releases owned fields, runs no user code | promoted, registered — except a [container whose children share its tier](#children-of-a-spliced-container), which registers nothing |
 | `UserEffecting` | a `drop()` is reached through the chain — arbitrary effects | promoted, registered |
 
 The verdict is folded along the inheritance chain, so `class B : A` where `A`
@@ -371,19 +504,28 @@ choice, not the only way to get cleanup out of an arena.
   `HeapAlloc` to `ArenaAlloc` but keeps the value's original
   `.ty = HeapOwned<T>` annotation, so a type-only test is blind to every
   auto-promoted arena value — the dominant case. `loop_arena_scope`
-  therefore first collects the body's arena-origin locals
-  (`collect_arena_origin_locals`): a value is arena when it flows from an
-  `ArenaAlloc` node, peeling a `Cast` / `Local` / `Field` / `SafeField` /
-  `Index` / `Deref` / `AddrOf` chain back to it (or carries the explicit
-  `HirType::ArenaRef`). The `Checker` (`loop_arena_scope/checker.rs`) then
-  disqualifies the loop when any arena value is returned/thrown, passed to
-  a call, embedded in an aggregate (`StructInit` / `ArrayInit` /
+  therefore first solves the body's arena-origin locals (`ArenaOrigins`,
+  on the kernel's `axle_sema_kernel::dataflow::propagate`): a value is arena when it flows
+  from an `ArenaAlloc` node or a `new T[n]` routed `ArenaBump`, peeling a
+  `Cast` / `Local` / `Field` / `SafeField` / `Index` / `Deref` / `AddrOf`
+  chain back to it (or carries the explicit `HirType::ArenaRef`). The
+  `Checker` (`loop_arena_scope/checker.rs`) then disqualifies the loop when
+  any arena value is returned/thrown, passed at a call position that does
+  not lend it (`OwnershipFacts::lends_arg`: the callee keeps it, or the
+  call's value is not a number, `bool`, `char` or `void`; a lane operation, the
+  `VectorBuiltin` an auto-vectorised loop reads a buffer through, always lends), handed to a
+  task, embedded in an aggregate (`StructInit` / `ArrayInit` /
   `TupleInit` / `EnumCtor` / `ArrayRepeat`), taken by `&`, laundered
   through a `Cast`, or assigned through any lvalue other than a body-local
   (a field / index / deref / param / outer-in-frame local). Without the
   origin gate a value smuggled to an outer-in-frame local via `prev = cur`
   would be freed by the per-iteration reset then read on the next
   iteration — a use-after-free.
+
+  The same rule is asked earlier by the escape pass, of every allocation
+  that may still reach the arena, to decide whether a scratch buffer
+  declared in the body is bumped there; see
+  [Scratch buffers](#scratch-buffers--new-tn-in-the-arena).
 
   Every loop form is stamped by that one rule — `while`, `do-while`,
   `for`, and `for-of` over a `Range`. The last carries its induction as a
@@ -468,3 +610,12 @@ SCEV fold the round-up across a chunk's successive allocations.
 |---|---|---|
 | Nested `arena { ... }` blocks with their own reset boundary | Not exposed in the surface syntax. Scope is per function and per loop. | A block form in the parser, then a per-block mark in sema. |
 | Arena allocation inside an `async fn` body | Refused by sema with **E0725**: "arena allocation is not supported in an `async fn` body". | The async lowering would have to carry the frame's mark across suspension points. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `TaskContext` is defined in `concurrency/task/tcb.rs` | The struct is defined in `concurrency/stack/switch/context.rs`; `tcb.rs` only uses it | wrong | `crates/4-runtime/axle_runtime/src/concurrency/stack/switch/context.rs`, `TaskContext` |
+| A frame with no finalizer keeps its store-rewind and "pays one call, and the call answers zero" | Codegen gates the `axle_arena_finalizers_len` watermark on `uses_arena_finalizers`; a frame with no finalizer emits no call | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/functions/arena_scope.rs`, `emit_arena_mark_if_used` |
+| Hot-path section calls `axle_arena_reset_to_mark(mark)` with one argument; the ABI block lists six | The runtime entry takes the mark plus five out-pointers (cursor, base, end, chunks_len, bigs_len) | contradiction | `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`, `axle_arena_reset_to_mark` |
+| ABI block lists `axle_arena_mark()` with no argument | The runtime twin takes the cursor (`axle_arena_mark(cursor: i64)`) because the cursor lives in codegen globals | wrong | `crates/4-runtime/axle_runtime/src/mem/arena/mod.rs`, `axle_arena_mark` |

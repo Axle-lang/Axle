@@ -152,6 +152,33 @@ Both conditions are read off the elements and not off the literal's size, so an
 all-constant literal keeps `HeapArrayInit` and the block copy it folds to
 (`finish_array` in `collections.rs`).
 
+### Element typing and storage of a literal
+
+A declared element type decides how each element is lowered and where the
+literal lives.
+
+| Case | Decision | Why |
+|---|---|---|
+| A `...spread` element | The literal becomes an `ArrayConcat` | The length is only known at run time |
+| `dyn Trait[]` target | Each element is coerced into the trait slot (a class flows in, a struct / enum / primitive is boxed); the trait is the element type | A class, struct and enum mix has no common concrete type; a later `arr[i].m()` dispatches off the loaded object's `__type_id` |
+| Any other declared type | Each element is lowered into it, through the door a scalar slot takes | A bare `0` in an `i64[]` is an `i64`; as an `i32` the per-slot store writes four bytes into an eight-byte slot |
+| No declared type | The first element's type is the answer; the rest must be assignable, numeric widening allowed | An inferred type *is* the first element, so it is not checked against itself |
+
+Storage for a literal aimed at a dynamic `T[]` is `finish_array`'s decision. The
+headerless inline `ArrayInit` is the only shape a fixed slot can take: under a
+dynamic slot's teardown it would double-free or read a bogus length. An empty
+literal with no element type, or an errored one, stays inline: nothing to own.
+
+| Element | Shape | Why |
+|---|---|---|
+| No per-slot cleanup, and none can unwind | `HeapArrayInit` | `HeapArrayInit` allocates before evaluating any element, so an early exit would leave the buffer anonymous and unreleasable |
+| Owning, or one that may unwind | The named buffer of `array_buf_binding` | Binding first is the only shape for an owning element, and it serves a raising one |
+
+Both conditions are read off the element, never the literal's size, so an
+all-constant literal keeps `HeapArrayInit` and the block copy it folds to.
+`dyn Trait[]` boxes are conservatively leaked, independent of the array buffer,
+which is why a trait object counts as having no per-slot cleanup.
+
 ### Concat `+` — `route_add`
 
 `hir_builder/expr/binary/dispatch.rs::route_add` routes the operands of `+`:

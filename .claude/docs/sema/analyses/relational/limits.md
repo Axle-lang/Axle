@@ -159,8 +159,14 @@ facts the local engine carries:
 |---|---|---|
 | Whole-program data-invariant facts (contents of arrays) | not built | a new sema analysis feeding the `relational` domain, read by the `relational` row |
 | Alias oracle for calls that may reallocate an alias | not built | behind the three vetoes in `crates/2-sema/axle_sema/src/hir_passes/loops/licm/invariance.rs`, `crates/2-sema/axle_sema/src/hir_analyses/loops/loop_bounds_hoist/scan.rs` and `crates/2-sema/axle_sema/src/hir_analyses/effects/call_effects.rs` |
-| `!invariant.load` on user-declared immutable fields | not built; only the RTTI class id and the dynamic-array length header carry it today | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/invariant_md.rs`, fed by a sema stamp |
+| `!invariant.load` on user-declared immutable fields | not built; only the RTTI class id carries it today | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/metadata/invariant_md.rs`, fed by a sema stamp |
 | `noalias` on borrowed parameters | not built | the parameter attributes in `.claude/docs/codegen/optimization/attrs-param.md` |
 | Buffer supersession across a scope | not built; no consumer | `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
 | Paired rewrite that hoists an in-loop allocation with its `free` | not built | a `realloc_idiom`-shaped rewrite beside `crates/2-sema/axle_sema/src/hir_passes/idioms/realloc_idiom` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The stable-callee rule is cited as *Stable callees of a hoisted loop* in `../effects.md` | `effects.md` has no such section, only an index row; the section is in `effects/stable-callees.md` (`typing/bounds-analysis.md` repeats the stale citation) | stale | `.claude/docs/sema/analyses/effects/stable-callees.md`, heading "Stable callees of a hoisted loop" |
 

@@ -1,35 +1,51 @@
 # Shape analyses — arena_usage + ctor_init + loop_shape + main_signature + template_body + hash_key_usage
 
-Six grouped analyses producing structural facts about a function or, for the
-last one, about the program as a whole.
+**What this page covers.** Six small analyses that read a function's or a loop's
+shape (the last one, the whole program's) and write one flag or one small payload
+onto the HIR. Each section gives the stamp, who writes it, who reads it, and which
+way a wrong answer fails.
 
-**What.** Each analysis reads a function's or a loop's shape and writes one flag or
-one small payload onto the HIR. **Why.** The shape is decided once, in sema, so that
-codegen can emit the right block layout, `memset`, or entry signature without
-re-reading the body. **How.** Every row is a pure read followed by one stamp; none
-emits a diagnostic.
+**Why.** The shape is decided once, in sema, so that codegen can emit the right
+block layout, `memset`, or entry signature without re-reading the body.
+
+**How.** Every row is a pure read followed by one stamp; none emits a diagnostic.
 
 ```text
-arena_usage ─▶ uses_arena          ─▶ axle_arena_reset() at return
-ctor_init   ─▶ ctor_inits_all      ─▶ zero_init (skip memset)
-loop_shape  ─▶ has_outer_continue  ─▶ dedicated update block or folded increment
-main_signature ─▶ promoted main    ─▶ __main wrapper expects i32
-template_body  ─▶ is_template_body ─▶ skip emission of uninstantiated templates
-hash_key_usage ─▶ uses_hash_key    ─▶ seed draw in main prologue
+arena_usage    ─▶ uses_arena          ─▶ entry-block arena mark + exit rewind
+ctor_init      ─▶ ctor_inits_all      ─▶ zero_init ─▶ skip the pre-ctor memset
+loop_shape     ─▶ has_outer_continue  ─▶ dedicated update block or folded increment
+main_signature ─▶ effective_return    ─▶ the program entry returns an i32 exit code
+template_body  ─▶ is_template_body    ─▶ skip emission of uninstantiated templates
+hash_key_usage ─▶ uses_hash_key       ─▶ seed draw in the entry prologue
 ```
 
-| Analysis | Stamps onto | Effect | Codegen use |
+| Analysis | Source file (`hir_analyses/`) | Stamps onto | Codegen reader |
 |---|---|---|---|
-| `arena_usage` | `HirFunction::uses_arena` | Detects `ArenaAlloc` anywhere in body | Emit `axle_arena_reset()` only when needed |
-| `ctor_init` | `HirFunction::ctor_inits_all` | `true` when all fields unconditionally written at top level | Input to `zero_init`: skip `memset(self, 0)` |
-| `loop_shape` | `HirForOfStmt.has_outer_continue` | `true` when body contains `continue` targeting this loop | `true` ⇒ dedicated `update_bb`; `false` ⇒ fold increment |
-| `main_signature` | (transforms `main` function) | Promote `fn main() : void` to `fn main() : i32` returning 0 | Codegen `main` wrapper expects `i32` return |
-| `template_body` | `HirFunction::is_template_body` | `true` for methods of un-instantiated generic templates | Skip body emission (already instantiated per site) |
-| `hash_key_usage` | `HirProgram::uses_hash_key` | `true` iff any `hash_key` builtin survives in final HIR | Emit `__axle_stdlib_random_nextI64` seed init in `main` prologue |
+| `arena_usage` | `effects/arena_usage.rs` | `HirFunction::uses_arena`, `HirFunction::uses_arena_finalizers`, `HirProgram::uses_arena` | `read::function::uses_arena`, `read::function::uses_arena_finalizers`, `read::program` |
+| `ctor_init` | `memory/ctor_init.rs` | `HirFunction::ctor_inits_all` | read through `zero_init`'s projection, at allocation sites |
+| `loop_shape` | `loops/loop_shape.rs` | `HirForOfStmt::has_outer_continue` | `RangeLoopPlan::body_has_outer_continue` |
+| `main_signature` | `abi/main_signature.rs` | `HirFunction::effective_return_type` | `functions/return_policy.rs`, the exit chain |
+| `template_body` | `dispatch/template_body.rs` | `HirFunction::is_template_body` | `units::emits_a_body` |
+| `hash_key_usage` | `effects/hash_key_usage.rs` | `HirProgram::uses_hash_key` | `read::program::needs_hash_seed` |
+
+Schedule (`hir_analyses/schedule.rs`): `arena_usage` precedes `ctor_init`, which
+requires `may_throw`; `zero_init` requires `ctor_init`; `loop_shape` has no
+dependency; `template_body` runs before every reader of the flag, ahead of
+`realloc_idiom`; `main_signature` precedes `tail_expr`; `hash_key_usage` is the
+last row.
 
 ## `arena_usage.rs`
 
-Detects whether a fn touches a `HirExprKind::ArenaAlloc` anywhere. Stamps `HirFunction::uses_arena`. Codegen reads the flag and emits `axle_arena_reset()` at return only for concerned fns — zero cost for arena-free fns.
+Detects whether a fn touches a `HirExprKind::ArenaAlloc` anywhere. Stamps
+`HirFunction::uses_arena`, and beside it `uses_arena_finalizers` (the body
+registers an arena finalizer), so the two answers come from one walk of one body.
+A native function gets both `false`. The program-level `HirProgram::uses_arena` is
+the join over the functions, and gates the program entry's arena registration.
+
+Codegen reads the flag and emits the entry-block mark and the matching exit
+rewind only for concerned fns, so an arena-free fn pays nothing. The finalizer
+flag is gated separately: a frame that registers none must not pay the watermark
+call.
 
 See [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md).
 
@@ -59,24 +75,33 @@ conditional or partial write leaves `ctor_inits_all = false`, so the
 memset is kept (conservative, never a correctness risk). `zero_init`
 must therefore run after `ctor_init`.
 
-A constructor that may throw (`may_throw`) also stays `false`: a
-`self.field = <throwing expr>` unwinds before its store lands, so the
-field and every field the throw skips stay unwritten.
+What counts, and what keeps the flag `false`:
 
-Only a write that *dominates* the constructor's exit counts. The tally
-stops at the first `return` / `throw` — whether it sits at the top level
-or hidden inside a branch (`if (early) { return; }`) — because a field
-written after an early exit is skipped on that path, and counting it
-would drop the memset the early-exit path still needs. So a constructor
-whose last `self.f = v` follows a conditional early return stays
-`false`.
+| Case | Verdict |
+|---|---|
+| a top-level `self.f = v` in the body statements or in the trailing `body.result` | counts (lowering parks a constructor's final write in `result`) |
+| a write inside a branch (`if c { self.x = 1; }`) | does not count |
+| a compound write (`self.x += v`) | does not count: it reads the field first, and the memset gave that read its value |
+| a write after a `return` / `throw`, at the top level or hidden inside a branch (`if (early) { return; }`) | does not count: the tally stops at the first exit, because the write is skipped on that path |
+| a constructor that may throw (`may_throw`) | `false`: a `self.field = <throwing expr>` unwinds before its store lands, so the field and every field the throw skips stay unwritten |
+| a class with a base class, or with zero fields | `false` |
+
+**Which way a wrong answer fails.** A wrong `false` costs a memset. A wrong `true`
+skips it, and the synthesised destructor then builds an owned field's teardown on
+the strength of that memset (`DropOwnedObject { nullable: true }`): an unwritten
+field holds allocator garbage, the null guard waves it through, and the
+teardown frees an address the program never owned. The two terminator guards in
+`body_writes_every_field` are the load-bearing point of the file.
 
 ## `loop_shape.rs`
 
 Walks every `for-of` body and stamps a single bool:
 `has_outer_continue` (true when the body contains a `continue` whose
-target is this loop, traversing nested `if` / `try` but
-**not** nested loops). Stored on `HirForOfStmt.has_outer_continue`.
+target is this loop). The walk traverses nested `if`, `try` (body, catches,
+`finally`), `synchronized`, `defer` and plain blocks, and does **not** enter
+nested loops, which swallow their own `continue`. The statement match is
+exhaustive, so a new statement kind forces a decision there. Stored on
+`HirForOfStmt.has_outer_continue`.
 
 Codegen consumes the flag in `hir_codegen/loops/range/blocks.rs`, through `RangeLoopPlan::body_has_outer_continue`:
 - `has_outer_continue = true`  → emit a dedicated `update_bb` so the
@@ -89,32 +114,36 @@ There is no separate loop-shape side table and no `LoopShape
 loop-shape fact is a field on the loop statement itself, in
 `axle_hir::stmt::payloads`:
 
-- `HirForOfStmt::has_outer_continue` — this analysis' single stamp.
-- `bounds_prechecks` (on `for-of`, `while` and C-style `for`) — the access
-  groups checked once before the loop nest (`hir_analyses::loop_bounds_hoist`).
-- `HirLoopMeta` (`.meta` on every loop payload) — `vectorize_hint`
-  (copied from the AST), `arena_per_iteration`
-  (`hir_analyses::loop_arena_scope`), `unroll_directive`
-  (`hir_analyses::loop_unroll`, see
-  [`lowering-stamps.md`](lowering-stamps.md)), and `trip_count`
-  (`HirTripCount`, from `hir_analyses::trip_count`).
-
-Codegen reads each field where it needs it: the unroll variant and
-the trip count at the latch, as `!llvm.loop` metadata and the
-back-edge `!prof` weight.
+| Field | Writer | Reader |
+|---|---|---|
+| `HirForOfStmt::has_outer_continue` | `hir_analyses::loop_shape` (this analysis' single stamp) | the range-loop builder |
+| `bounds_prechecks` (on `for-of`, `while` and C-style `for`) | `hir_analyses::loop_bounds_hoist`: the access groups checked once before the loop nest | the loop builders |
+| `HirLoopMeta::vectorize_hint` | copied from the AST | `loop_unroll` |
+| `HirLoopMeta::arena_per_iteration` | `hir_analyses::loop_arena_scope` | the loop builders |
+| `HirLoopMeta::unroll_directive` | `hir_analyses::loop_unroll`, see [`lowering-stamps.md`](lowering-stamps.md) | the latch's `!llvm.loop` metadata |
+| `HirLoopMeta::trip_count` (`HirTripCount`) | `hir_analyses::trip_count` | the latch's back-edge `!prof` weight |
 
 ## `main_signature.rs`
 
 The pass lives at `hir_analyses/abi/main_signature.rs` and applies
-`HirFunction::promote_main_signature` (defined on the HIR type) to every function.
-The rule itself:
-- `fn main() : void` → promoted to `fn main() : i32` returning `0`
-- `fn main() : i32` → left as-is
-- `fn main(args : string[]) : i32` → not an entry: `hir_checks::main_present`
-  reports E0001 at the declaration, naming the signature written and pointing
-  at `std::sys::process` (`argc()` / `argAt(i)`) for the command line
+`HirFunction::promote_main_signature` (defined on the HIR type, so a codegen test
+fixture applies the same rule without sema) to every function. The rule:
 
-Needed because codegen emits an `__main` wrapper that calls `main` and returns an exit code to the OS.
+| Function | `effective_return_type` |
+|---|---|
+| an `async` resume function (`async_frame` set) | `I64`, the resume ABI: the pass runs after `async_lowering`, and promoting back to the logical `T` would declare a type the body does not return |
+| the program entry `fn main() : void` | `i32`, returning `0` |
+| `fn main() : i32` and every other function | its declared `return_type` |
+
+`fn main(args : string[]) : i32` is not an entry: `hir_checks::main_present`
+reports E0001 at the declaration, naming the signature written and pointing
+at `std::sys::process` (`argc()` / `argAt(i)`) for the command line.
+
+Needed because the entry's exit hands the OS an exit code
+(`functions/return_policy.rs`, the exit chain in `exit/clean.rs`): a `void`
+`main` must still produce a well-formed `i32`. The entry is recognised by
+`HirFunction::is_program_entry`, a method and not a stamped field, so a fixture
+that bypassed sema gets the same answer.
 
 ## `template_body.rs`
 
@@ -130,18 +159,20 @@ instance** — a class applied to a type parameter of the template that names it
 `type_args`, so `HirProgram::class_is_abstract_instance` decides it rather than
 the shape above.
 
-Codegen reads the flag through `emits_a_body` (`crates/3-codegen/axle_codegen/src/units.rs`,
-`!f.is_native && !f.is_template_body`), so a template body is planned into no unit and
-not emitted, instead of re-deriving the "is this a template?" fact from the class
-shape at emit time — keeping the shape decision in sema (CONV-001). A fully-instantiated clone has its
-class carrying `type_args`, so it is stamped `false` and emitted normally;
-a free function is never a template body. Runs after the type table is
-finalised (instantiation happens during HIR building).
+Codegen reads the flag through `emits_a_body` (`crates/3-codegen/axle_codegen/src/units.rs`),
+which answers `false` for a native declaration, a template body, and a function sema
+stamped unreached. A template body is therefore planned into no unit and not
+emitted, instead of re-deriving the "is this a template?" fact from the class
+shape at emit time — keeping the shape decision in sema (CONV-001). A
+fully-instantiated clone has its class carrying `type_args`, so it is stamped
+`false` and emitted normally; a free function is never a template body. Runs
+after the type table is finalised (instantiation happens during HIR building).
 
 ## `effects/hash_key_usage.rs`
 
 Stamps `HirProgram::uses_hash_key` — `true` iff a `hash_key` builtin call
-survives anywhere in the final HIR. Codegen's `main` prologue reads it and
+survives anywhere in the final HIR. Codegen's program-entry prologue reads it
+(`read::program::needs_hash_seed`) and
 emits `builtins::emit_hash_seed_init`, the two
 `__axle_stdlib_random_nextI64` draws that fill `@axle_hash_seed_lo` /
 `@axle_hash_seed_hi` with the process-random 128-bit hash key. Every
@@ -185,7 +216,7 @@ not).
 
 - [`../../memory/tiers/arena.md`](../../memory/tiers/arena.md)
 - [`lowering-stamps.md`](lowering-stamps.md) — `loop_unroll`, `loop_arena_scope`, …
-- [`../../codegen/lowering/control-flow.md`](../../codegen/lowering/control-flow.md) — main wrapper
+- [`../../codegen/lowering/control-flow.md`](../../codegen/lowering/control-flow.md) — the program entry and loop lowering
 
 ## Limits / Uncabled
 

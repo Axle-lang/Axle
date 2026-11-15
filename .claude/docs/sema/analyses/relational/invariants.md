@@ -36,18 +36,41 @@ A candidate is kept only if it survives the whole set. Dropping one can break
 another that depended on it, so the set is refined until it is stable. That is
 the greatest fixpoint.
 
-## Class invariants — `invariant.rs`
+## Class invariants — `invariant/`
 
 The invariant engine runs per class (`class_invariants`). Its verified edges are
 published on `HirProgram::class_invariants`, through
 `invariant/class_invariant.rs`. The inference and verification themselves stamp
 no HIR fields.
 
+The descent itself is the kernel's (`refine_greatest_fixpoint_batch`), and so is
+the dataflow each method is solved with. The folder holds the policy:
+
+| File | Decides |
+|---|---|
+| `invariant.rs` | which classes are derived, in id order |
+| `class_derivation.rs` | the stages one class goes through, and the gates that withdraw an edge by field |
+| `verify.rs` | which methods a round asks, what each assumes, what a refusal withdraws |
+| `template_instances.rs` | which instance of a generic class derives for its siblings |
+
+**One instance derives for its template.** The instances of a generic class
+share its field layout and an invariant names only field indices. The first
+instance with a constructor to read claims the template (the kernel's
+`ClaimTable`), runs the fixpoint, and every other instance is handed its answer.
+
 **Inference** runs the field-term dataflow over the constructor and reads the
 field-to-field relations proven at its exit. This is the candidate set
 (`field_edges` in `invariant/invariant_solve.rs`). The query is transitive, so
 `mask == cap - 1` is captured even though the constructor argument `n` it comes
 from is not a field.
+
+**The constructor is solved once.** A constructor assumes nothing at entry, so
+no round of the verification changes what its exits prove. `ConstructorSolves`
+(`invariant/invariant_solve.rs`) runs its dataflow on the first ask, and the
+inference and every round read that one `SolvedBody`.
+
+Guard: `crates/2-sema/axle_sema/src/tests/relational_constructor_solves.rs`, the
+reused solve against a solve of its own, edge by edge.
 
 **Verification** is an assume-guarantee fixpoint. A candidate is kept only if
 **every** method re-establishes it at **every** exit, assuming the current set
@@ -540,7 +563,7 @@ The transfer is one of five pieces:
 
    **Visibility gate.** The discharge trusts that the class's own methods are the
    complete call-site set. That holds only for a **private** helper, whose rung
-   forbids external calls. So `invariant.rs` assumes the precondition only when
+   forbids external calls. So `invariant/verify.rs` assumes the precondition only when
    `f.is_private()` is true, reading the stamped `HirFunction::visibility` field and
    never the name. A public method with the grow-helper shape can be called from
    outside with an arbitrary `newCap`. For example, `v.growTo(0)` would shrink the

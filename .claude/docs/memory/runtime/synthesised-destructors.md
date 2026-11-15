@@ -21,19 +21,53 @@ Related: [`destructors.md`](destructors.md) (index), [`explicit-drop.md`](explic
 
 | Class declares | Destructor | Per-field cleanup |
 |---|---|---|
-| `drop()` | the user body | **none** appended: the body owns its own class's fields |
+| `drop()` | the user body, then a tail (`synth_dtor::explicit_tail`) | one statement per owned field the body leaves alone, after the body |
 | no `drop()`, owns heap fields | synthesised by `hir_builder::synth_dtor` | one statement per owned field |
 | no `drop()`, owns no heap field, has an ancestor with a destructor | chain-only | none |
 | no `drop()`, owns nothing, no ancestor destructor | none (`DtorOrigin::None`) | none |
 
-An explicit `drop()` body that forgets a heap field leaks it: the synthesised
-cleanup exists only for classes without an explicit destructor.
+An explicit `drop()` body runs first; the owned fields it never touches are then
+released exactly as a synthesised destructor releases them. A field the body
+releases (`drop self.buf;`), names a second time (`let b = self.buf;`), stores
+over, or hands to a callee that keeps it is left to the body: a release after it
+would free the storage twice, or read a place the ownership check marks dropped.
+The doubt runs toward a leak. A field the body only reads *through*
+(`self.buf[0]`, `self.c.n`, a borrowing argument) is released by the tail.
+
+### Which types end with a destructor
+
+`synth_dtor/teardown_set.rs` (`TeardownSet`) answers it before any function is
+pushed. Each reason closes over the one before it:
+
+| # | Reason | How it is found |
+|---|---|---|
+| 1 | the type declares one | the explicit set |
+| 2 | one of its own fields owns heap storage | the field's type, or an owned `string` field |
+| 3 | one of its fields holds a **value** whose type owns storage | a fixpoint over the field graph |
+| 4 | an ancestor is in the set | closed over the subclass edges: a chain-only destructor |
+
+A struct joins on the same terms as a class, with no base. Ownership flows down
+the class chain and never up: a base whose subclass owns a field is not pulled
+in.
+
+`TeardownSet::nearest_base_with_destructor` is the chain target: the closest
+ancestor in the set.
+
+Guard: `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/teardown_set_tests.rs`.
 
 ## The explicit `drop()` body
 
 `ClassName::__dtor(self)` is the mangled name (`axle_hir::naming::dtor_of`).
-`drop()` takes no parameters. The body is the user's; sema appends only the
-base-destructor chain call as its tail, so an ancestor's `drop()` still runs.
+`drop()` takes no parameters. The body is the user's; sema appends its tail:
+the release of every owned field the body leaves alone (reverse declaration
+order), then the base-destructor chain call, so an ancestor's `drop()` still
+runs. A body's last statement, which lowering parks as the block's result, is
+moved back among the statements first, or it would run after the tail: a field
+released before the line that reads it, a base destructor before the derived one.
+
+The body is walked by `drop_insertion` like any other: a local it builds and a
+`drop` it writes owe their releases there. Its receiver is a borrowed `self`,
+which the walk never releases.
 
 A non-generic **stdlib** class that declares `drop()` (the `FILE*`-backed io
 classes) reaches a user program as an extern destructor bound to the body compiled
@@ -79,6 +113,14 @@ type to a `FieldCleanup`, and `field_cleanup_stmt_with_receiver` builds the stat
 | a struct value with owning fields | `NestedValue(type)` | the type's destructor over the field's address | no allocation to free |
 | `T | null` / `T[] | null` over an owned object | the payload, as above | the same release | skips a null |
 
+The element cleanup of a `T[]` field is the same `ArrayElementCleanup` a local array gets, `ValueDtor` included: a
+field holding an array of structs runs each struct's destructor on its slot's address before the buffer is freed
+([`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk)).
+
+A **struct** cannot declare `drop()`, so its destructor is always this synthesised one, and every release in it
+skips a null. That is the property an array of structs leans on: a slot nothing wrote is a struct of null handles,
+and tearing it down releases nothing.
+
 The payload of `DropObject` is the class of the **object**, not the presence of a
 destructor. A class pointee takes the `DropOwnedObject` path whether or not it has a
 destructor; the release statement then carries the class and the codegen decides
@@ -92,6 +134,23 @@ holds null at teardown. The verdict is stamped on the `RefcountInc` / `RefcountD
 node by sema, not derived from the field type at the emit site.
 
 A new `FieldCleanup` variant carries its own null-skip.
+
+### Why `owned_field_cleanup` decides each shape as it does
+
+| Shape | Decision | What goes wrong otherwise |
+|---|---|---|
+| `T[]` | Reuses `ArrayElementCleanup::classify_with` | A synthesised destructor and a local's scope exit would release different element shapes |
+| `string[]` | Element-owning only for a collection's backing array (`elements.strings`) | A plain user `string[]` would free literals |
+| Owned objects in `T[]` | Walked only while `elements.objects` holds, withheld from a field some store fills with a non-unique owner | A slot held by two owners would be freed twice; withholding frees the buffer and leaks the objects instead |
+| `T | null` over a buffer or object | Owns what `T` owns; every release skips a null | An emptied field would cost the teardown a crash |
+| `HeapOwned<T>` | The payload is the pointee's class, `None` only for a non-class | Keying on "has a destructor" answers the member registry's question |
+| `Weak<T>` | One weak decrement, not a strong one | The weak slot never reaches zero and the refcount block leaks, defeating the cycle break a `Weak` edge exists for |
+| `string` | `owns_string` carries what the program stores into it | The type cannot say literal (a release crashes) or allocation (no release leaks) |
+| Struct value with a teardown | The teardown runs over the field's address | The inner value has no binding, so no scope exit reaches it |
+| Everything else | Each owns-nothing variant is named, never a `_` arm | A swept variant answers "no release" indistinguishably from "owns nothing", and a family of fields leaks |
+
+A static-size array lives inline; `Borrow`, `Ptr`, `ArenaRef` and `Vec` name
+storage somebody else releases.
 
 ### The `!nonnull` load
 

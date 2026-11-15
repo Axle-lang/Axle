@@ -13,13 +13,31 @@ before the store — the same statement the collection mutators use — so the
 displaced object is released through the `ArrayElementCleanup` shape the
 teardown walk would use.
 
+A slot holding a **struct** whose fields hold storage owes the same release, on
+the slot itself (`ArrayElementCleanup::ValueDtor`): the buffer's teardown runs the
+struct's destructor on each slot's address, and an overwriting store runs it on the
+slot it is about to write. A value stored into such a slot is a unique owner when
+it is a call proven to hand its result over, or a literal whose fields hold only
+storage obtained at that literal. A `T[N]` laid out in the frame is asked the same
+proof; it has no buffer and no length header, so its release is one `StackDtor`
+per slot, on that slot's address (`walk/inline_elements.rs`).
+
+The uses that leave a buffer the only route to its elements are an allowlist, and everything else refuses:
+a statement-position store of a unique owner, `arr.length`, a field read or written through a slot
+(`arr[i].f`, `arr[i].f = v`), an element lent to a parameter proven to keep nothing, and — for a buffer whose slots
+hold values — the whole buffer lent to one (`OwnershipFacts::slots_hold_values`). The stricter reclaim proof clears
+the same lend, a scalar read through a buffer an element holds (`arr[i].buf[k]`, `arr[i].buf.length`), and a store
+at an index that is arithmetic over names and literals.
+
 What makes a buffer whose slots owe that walk is a fact about the **binding**,
 and it is asked wherever the binding receives its value:
 
 - an initialiser that allocates here, comes from a callee proven to hand back a
   fresh array whose slots nobody else owns, or is the block an array literal
   lowers to (`{ let t = new P[…]; t[0] = new P(); t }`, where the temp owes no
-  release of its own);
+  release of its own), or a heap literal (`dyn Trait[]`'s `HeapArrayInit`)
+  whose every element is a fresh allocation or a clean temp the literal alone
+  takes over (`ElementFacts::clean_temps`);
 - a binding that **declares no value** and is filled by a store —
   `let mut all : ProcInfo[]; all = list();`. `elements/deferred_buffer.rs`
   reads the stores, accepts the binding only when every one of them clears the
@@ -37,7 +55,13 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
 - `arr.length`;
 - a scalar field of a slot's object (`arr[i].v`);
 - a write of one of its fields through the slot (`arr[i].v = …`);
-- a statement-position `arr[i] = <fresh unique owner>`;
+- a scalar read through a buffer a slot's value holds (`arr[i].buf[k]`,
+  `arr[i].buf.length`): the buffer's address is used and dropped inside the
+  expression;
+- the whole array lent to a parameter proven to keep nothing, when its slots
+  hold values (`OwnershipFacts::slots_hold_values`);
+- a statement-position `arr[i] = <fresh unique owner>`, at an index that reads
+  the same twice — a name, a literal, or arithmetic over those;
 - for a field, a whole-field store of a fresh, slot-owning buffer (`new T[n]`,
   or a literal every element of which is fresh).
 
@@ -95,12 +119,41 @@ release, because an overwrite still owes the slot something:
 program (an element read in any body refuses it). Both are frozen before the
 first body is rewritten.
 
+The local rows only ever refuse a seed, so a body whose `sole_object_owners` is
+empty is not walked.
+
 The store's value is first materialised into a pass temporary, so every raising
 evaluation (`new Big()`) runs **before** the release: a constructor throw then
 unwinds with the slot still owning what it holds. The `ReclaimSlot` that follows
 null-skips the slot, and the store itself is a pointer write and cannot raise.
 `ReclaimSlot` re-evaluates the index, so the index must be a literal, a local or
 a parameter; an effectful index is refused.
+
+## The teardown proof's rows
+
+The proof that a buffer's slots are solely owned (`elements/elem_disqualifier.rs`)
+is deny by default: every appearance of a candidate disqualifies it unless a row
+below clears it. Enumerating the leaking positions instead would fail open on the
+position nobody thought of; asked this way round, `return arr[i]`, `obj.f = arr[i]`,
+`spawn take(arr)` and a future variant's shape are all just appearances outside the
+allowlist.
+
+| Appearance | Verdict | Why |
+|---|---|---|
+| `return <candidate>` under `Returns::HandOver` | cleared | the buffer and its slots leave together, and the caller's own proof is what the producer verdict asks about; any other return expression is walked |
+| Statement-position `arr[i] = <fresh owner>` | cleared | the store discards its own value, so the object reaches nothing but the slot. As a block tail the object also goes to whatever consumes the block |
+| Value-position store (`Assign`) | disqualifies | the assignment's value is the pointer just parked in the slot, so its consumer is a second owner |
+| `all = list();` on a binding declared without a value | cleared | that store is where the buffer arrives; the producer verdict judges its value, not the rebinding rule |
+| `let k = arr[i]` | cleared | a second name, never a second owner; the binding is not an exposure, and every use of `k` goes through the same rows |
+| Bare candidate in any position | disqualifies | the buffer leaves the scope, as argument, cast operand, field or returned value |
+| Element read outside a cleared position | disqualifies | the object goes somewhere the walk cannot follow; the alias `k` gets the same verdict |
+| `arr.length` | cleared | reads the header, never a slot |
+| `arr[i].f`, `k.f`, `arr[i].f = v` | cleared | the object stays in its slot and one field is read or written; an owned field value belongs to the object, released by its destructor when the per-slot walk runs it |
+| Argument `arr[i]` to a non-retaining parameter | cleared | the callee borrows the object for the call; without this row `arr[i].play()` and `println(arr[i].name)` would disqualify every real program, a method receiver being argument 0 |
+| Compound store `arr[i] += x` | disqualifies | reads the old slot before storing, an element read in an unexamined position |
+| Rebinding the array or an alias (lvalue `Local`) | disqualifies | the name stands for storage the walk never examined; asked on the lvalue so every present and future assignment spelling is covered |
+| Hand `drop arr` | cleared | it is the teardown itself and withholds the scope-exit release, so the walk it lowers to is the only one that visits the slots |
+| Hand `drop arr[i]` | cleared | it empties its slot, so the array's own walk finds nothing there and still visits the siblings |
 
 ## Limits
 

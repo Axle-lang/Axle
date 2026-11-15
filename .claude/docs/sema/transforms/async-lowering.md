@@ -337,7 +337,22 @@ and raises the conformance signature diagnostic (`E0029`) before lowering runs.
 Pinned by
 `tests/samples/compile_fail/concurrency/async_trait_impl_is_refused.axle`.
 
-## Execution model — the event loop
+## The order of one async fn's rewrite
+
+`lower_one` rewrites a function in a fixed order; the table gives each step's
+reason and what breaks without it.
+
+| Step | Why | Without it |
+|---|---|---|
+| Read `hands_result_over` first | it is the proof the resolved value is the consumer's, read off stamps the rewrite is about to change | the result's release and the argument rule below disagree |
+| Normalise, then build the frame | the frame holds one slot per hoisted `__awN` | an await without a slot |
+| Redirect `Local` / `Param` to frame fields, in the unwind-cleanup lists too | a raising node replays the same `Local` reads | a cleanup that reads a dead stack slot |
+| Null each release in the frame, while the release and its null are adjacent | the pass pairs them by adjacency | a field released twice by the teardown |
+| A `throw` clears the sole-owned fields it hands to its exception | the descriptor frees those unconditionally; a field with a release statement keeps the omission path (`handed_on_fields`) | the teardown frees the buffer under the caught exception |
+| The layout's sole-owned fields join the drops directly | they have no release statement in the body to find | a leak |
+| A moved-in argument gets a frame drop only when the result cannot name it | a result that may alias an argument (`return h.n;`) leaves it with its caller, the rule `moved_out` reads at the call site | a field released by both caller and teardown |
+| The freshness stamp is cleared after the result drop is read | the machine returns a resume code, not the declared value | `noalias` on an `i64`, which LLVM rejects |
+
 
 An inline `await` reaches the **cooperative event loop** through the `axle_await`
 door. The door parks the calling task, or drives the loop when the calling frame

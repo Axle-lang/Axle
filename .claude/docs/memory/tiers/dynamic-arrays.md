@@ -21,7 +21,8 @@ allocator and about its elements:
 | Buffer | Allocator known from | Release | Why |
 |---|---|---|---|
 | Local with a **constant count** whose region (`ARRAY_HEADER_SIZE` + data) fits `STACK_ALLOC_BYTES_MAX`, **never bound again**, **only indexed or measured**, plain **scalar** elements | its initialiser | none — an entry-block slot in the frame | Nothing outside the frame can reach it, so it needs no allocator call and no free. See [The frame-resident buffer](#the-frame-resident-buffer) |
-| Local with a **constant count** past that bound and below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements | its initialiser | libc `drop base` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
+| Local of **any other count** (run-time, or a region past that bound), **never bound again**, **only indexed, measured or lent**, plain **scalar** elements, declared outside every loop or in the body of a loop whose turn rewinds | its initialiser | none — an arena bump the function's or the turn's rewind reclaims | See [The arena-resident buffer](#the-arena-resident-buffer) |
+| Local with a **constant count** past that bound and below the huge threshold, **never bound again**, **only indexed or measured**, **POD** elements, not placed in the arena | its initialiser | libc `drop base` | The `malloc` it pairs with is visible to LLVM, which deletes the pair when nothing observes the buffer |
 | Local or field `T[]` of any other shape | the buffer's own header, at runtime | `__axle_runtime_huge_free(base, n)` | The slot may hold a libc or an mmap'd huge buffer; the dispatcher `munmap`s the one and `libc::free`s the other |
 | Local with a constant count at or above the huge threshold | its initialiser | `__axle_runtime_huge_free(base, total)` | The huge tier is stamped, so the exact size is known |
 | Elements that own something (`Shared<U>`, a class with `drop()`, an owned `string`) | — | per-element walk, then the buffer free above | See [Element cleanup walk](#element-cleanup-walk) |
@@ -74,7 +75,7 @@ leaves its frame, so it is not allocated at all:
   inside an `async` block — is left unstamped.
 - **One classifier.** `HirNewArray::lives_in_frame` (verdict and shape) is read
   by `decide_new_array`, which `alloc_routing` calls at the allocation site and
-  `drop_insertion` calls (through `allocates_in_frame`) at the release site. The
+  `drop_insertion` calls (through `reclaimed_with_frame`) at the release site. The
   tier is `StackAlloca` and the declaration files **no release** — a `free` of a
   frame slot would hand a stack address to the allocator.
 - **Codegen.** `mem::frame_buffer` reserves one entry-block slot of the whole
@@ -85,12 +86,55 @@ leaves its frame, so it is not allocated at all:
   slot is cleared by one `memset` before the header is laid. The header is laid out for any reader of
   the user pointer, but none reads it: `hir_analyses::len_source` states every
   length of a frame-resident buffer — an index guard and `.length` alike — as the
-  constant count. A header load of a slot shared across loop iterations could be
-  hoisted by LLVM above the store that writes it, so the constant is what keeps
-  the slot sound.
+  constant count. The slot's header is rewritten on every iteration, so a header
+  load would be ordered against a store that runs again, and the constant leaves
+  no load to order.
 
 An explicit `drop buf` names the local, so such a buffer is never confined: a
 hand-freed buffer stays on the heap.
+
+### The arena-resident buffer
+
+A buffer whose local passes the same test but whose shape no frame slot holds —
+a count known only at run time, or a region past `STACK_ALLOC_BYTES_MAX` — is
+bumped in the arena (`HirNewArray::lives_in_arena`, tier `ArenaBump`), of plain
+scalar elements and never grown (`supersedes` unset). It too files **no
+release**: a rewind reclaims it, and a `free` of an arena address would hand the
+allocator a block it never issued.
+
+The bump runs once per execution of its declaration, so it is confined only
+where a rewind closes every run:
+
+| Declared | Reclaimed by | Confined when |
+|---|---|---|
+| outside every loop | the function's rewind | always |
+| in the body of a loop | that loop's rewind, at the end of each turn | the turn keeps its arena storage to itself (`loop_arena_scope::IterationArena`) |
+| a `for` init, a block-valued expression under a loop | nothing before the function returns | never |
+
+A loop-body buffer of a loop that cannot rewind keeps the heap and its release
+at every turn's end. The escape pass decides this before `drop_insertion` runs,
+through the same engine and descent `loop_arena_scope` stamps the rewind with;
+[`arena.md`](arena.md#scratch-buffers--new-tn-in-the-arena) has the two
+readings and why the early one implies the late one.
+
+Codegen (`mem/new_array/arena.rs`) bumps the heap path's byte size, overflow
+check included, aligned to `ARENA_ALIGN`, clears it when the site asked for
+zeros (arena bytes are recycled, not fresh), and lays the same
+`[capacity | length]` header, so every reader of the user pointer sees the
+heap's coordinates.
+
+## The header word is not invariant
+
+The `[capacity | length]` word is written after the allocator hands the block
+back, and again by a grow. The length load therefore states `!range` (a count is
+never negative) and **never** `!invariant.load`: that metadata promises the word
+is unchanged at every point where it is dereferenceable, which a block is from
+the allocator's return, before the header is laid. LLVM acted on the promise by
+answering the first length read from a zeroing allocation's zero and deleting the
+header stores, so a buffer grown from such a header was copied with length 0. The
+sema-side proofs that reuse a length (`bounds_dom`, `len_source`) rest on the
+place being unrewritten between two reads, not on any metadata. Detail:
+[`../../codegen/optimization/metadata.md`](../../codegen/optimization/metadata.md).
 
 ## Surface syntax
 
@@ -120,6 +164,9 @@ the siblings and skips it; see [`../runtime/explicit-drop.md`](../runtime/explic
 |---|---|---|---|
 | `i8` / `i16` / `i32` / `i64` / `bool` / `char` | safe | safe | POD bytes, no inner ownership |
 | `f32` / `f64` | safe | safe | POD bytes |
+| a struct of plain data | safe | safe | The slot is the value; nothing to release |
+| a struct whose fields hold storage, in a buffer this scope alone owns the elements of | the value is written over the slot; what the slot held is released first when the buffer passes `element_reclaim`, and left allocated otherwise | walk runs the struct's destructor on each slot's **address** before `libc::free(arr)`; an unwritten slot is a struct of null handles and releases nothing | `HirStmtKind::FreeArray { element_cleanup: ValueDtor(struct) }`; the stored value must be a literal over fresh storage or a call that hands its result over ([`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs)) |
+| a struct whose fields hold storage, in any other buffer | safe | safe **against a double free**, and it leaks the elements' storage | The buffer is not proven the elements' only route |
 | `string` — a local `string[]` this scope allocated and fills with fresh payloads | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | Upgraded by `ffi_string_ownership::array_elems` when the four conditions below hold; `HirStmtKind::FreeArray { element_cleanup: FreeString }` |
 | `string` — any other plain user `string[]` | safe | safe **against a double free**, and it leaks the payloads | The array is *borrowed*: its slots may hold literals, borrows, or payloads a container owns, so no per-slot cleanup |
 | `string` — a collection's stamped backing `string[]` | safe | walk `axle_string_free`s each non-null slot before `libc::free(arr)` | `HirStmtKind::FreeArray { element_cleanup: ArrayElementCleanup::FreeString }`; owned elements freed once, no leak |
@@ -289,6 +336,8 @@ handle:
 | Heap class with no `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `libc::free` — the slot owns an allocation whether or not the type registered a destructor |
 | `dyn Trait` (`User<trait>`) | `objects: Owned` | `TraitObject(trait)` | Per non-null slot: a `switch` on `__type_id`, the implementer's `__dtor()` (if registered), then `libc::free` |
 | User class or `dyn Trait` | `objects: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
+| Struct whose fields hold storage | `objects: Owned` | `ValueDtor(struct)` | Per slot: the struct's synthesised destructor on the slot's **address**. No load, no null test, no `libc::free` — the slot is the value, and an unwritten slot is a struct of null handles the destructor skips field by field |
+| Struct, any other case (plain data, `objects: Borrowed`, a nullable struct slot) | — | `None` | No per-slot work. Asked before the class rows: a struct id read as a class would have its slot's first word freed as an object pointer |
 | `string` | `strings: Owned` | `FreeString` | Per non-null slot: `axle_string_free` |
 | `string` | `strings: Borrowed` | `None` | No per-slot work (prevents a double free, accepts a leak) |
 | Everything else | — | `None` | No per-slot work |
@@ -337,8 +386,10 @@ Where each caller's answer comes from:
   live slots nobody else owns;
 - every store moves in an object nothing else owns;
 - every appearance of the buffer is one of a short list: the store,
-  `arr.length`, a field read through a slot, a slot handed to a parameter the
-  callee only borrows, or a `let k = arr[i]` alias judged by those same rows.
+  `arr.length`, a field read or written through a slot, a slot handed to a
+  parameter the callee only borrows, the whole buffer handed to one when its
+  slots hold values rather than pointers, or a `let k = arr[i]` alias judged by
+  those same rows.
 
 A heap class with no destructor earns the same walk. `alloc_routing` zeroes a
 `new T[n]` buffer whenever the shared element classifier names a per-slot
@@ -625,7 +676,7 @@ existed.
 
 And the hand-off is filed the same way, against the same backing. Every producer
 that recognises one — `collect_moved_out`, `collect_explicit_freed`,
-`collect_transition_consumed` — records it under a `LocalId`, and a parameter has
+`ReleasedElsewhere::consumed_by_transition` — records it under a `LocalId`, and a parameter has
 none, so nothing was recorded and a `let c = xs` re-bind was granted a release of
 storage the hand-off had already given away:
 
@@ -790,6 +841,12 @@ decides, and it decides once, in `array_repeat::array_repeat_impl`:
 | a dynamic `T[]` (a local's declared type, a field, a parameter) | built `headered`, skips stack promotion, and **is** a `T[]`: `x.length` answers, a `T[]` parameter accepts it, and the scope-exit `FreeArray` releases at `ptr - ARRAY_HEADER_SIZE`, which is where the allocation starts |
 | anything else | stays the headerless `HeapOwned<T>`, whose `DropArray` frees at `ptr`; `promote_array_size` carries that spelling onto the binding |
 
+A `T[N]` that is already a **value** — a local, a field read — is not this
+case: it was laid out where it was declared and no slot can give it a header
+afterwards. Stored into a `T[]` place it is refused (E0001,
+[`assignability.md`](../../sema/typing/assignability.md#arrays)); `[...value]`
+copies its elements into a headered buffer the place then owns.
+
 The two answers are one decision read twice — the type the node carries and the
 header the allocation gets — and they are taken together for that reason. Split,
 the local was demoted to `HeapOwned<T>` while its buffer was allocated with the
@@ -908,11 +965,13 @@ The allocation base and the field's `FreeArray` base then match. A bare inline
 `[a, b, c]` literal (`ArrayInit`) is a distinct shape and is not routed here —
 fill a `T[]` field with `new T[n]`.
 
-## Why not `axle_arena_allocate` for the buffer?
+## Why not the arena for every buffer?
 
-Dynamic arrays from `new T[n]` are usually long-lived — collection backing
-buffers that survive across many function calls. The arena's per-function reset
-would free the buffer the moment the constructor returns.
+Dynamic arrays from `new T[n]` are often long-lived — collection backing
+buffers that survive across many function calls. A rewind would free such a
+buffer the moment the frame that bumped it returns, so only a buffer the frame
+alone reaches is bumped ([The arena-resident buffer](#the-arena-resident-buffer));
+every other one keeps the heap and its release.
 
 A `Shared<T[]>` (refcounted array wrapper) alternative is rejected because it
 doubles the allocation count (header for the array + header for each refcounted
@@ -927,3 +986,9 @@ explicitly.
 - [`heap.md`](heap.md) — owned `new T(...)` allocations (single-object cousin)
 - [`shared-refcount.md`](shared-refcount.md) — what `Shared<T>` is and the refcount header the per-element walk decrements
 - [`../runtime/destructors.md`](../runtime/destructors.md) — destructor invocation contract used by the `DtorThenFree` array-element walk
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `collect_explicit_freed` is one of the producers that file a hand-off under a `LocalId` | No such symbol; a `drop` inside `defer`/`finally` is collected by `ReleasedElsewhere` (`collect_frees_in_stmt`), any other `drop` files `Withheld::ReleasedByHand` in `Walker::free_stmt` | stale | `crates/2-sema/axle_hir_facts/src/ownership/released_elsewhere.rs`, `ReleasedElsewhere` |
