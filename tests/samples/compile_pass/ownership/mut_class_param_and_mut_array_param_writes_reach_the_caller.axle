@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Both a mut object and a mut buffer are the caller's own storage.
+
+class Counter {
+    pub n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+}
+
+fn bump(mut c : Counter) : void {
+    c.n = c.n + 2;
+}
+
+fn set0(mut a : i32[]) : void {
+    a[0] = 9;
+}
+
+fn main() : i32 {
+    let c = new Counter();
+    bump(c);
+    let mut a : i32[] = new i32[2];
+    set0(a);
+    if (c.n != 2) {
+        return 1;
+    }
+    if (a[0] != 9) {
+        return 2;
+    }
+    return 0;
+}

@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// An object a function takes by `own` and launches on a thread is the thread's
+// to release, once, when the worker ends: the launch is the parameter's only
+// appearance, so the frame hands it over and the worker runs the destructor.
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Kernel {
+    pub value : i32 = 0;
+    log : Shared<Log>;
+
+    constructor(log : Shared<Log>) {
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn work(k : Kernel) : void {
+    let v : i32 = k.value;
+}
+
+fn start(own k : Kernel) : Thread ! IllegalStateException {
+    return Thread::run(work, k);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let log : Shared<Log> = share new Log();
+    let t : Thread = start(new Kernel(log));
+    t.join();
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

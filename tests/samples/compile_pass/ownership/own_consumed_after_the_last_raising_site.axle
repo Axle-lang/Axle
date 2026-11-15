@@ -26,7 +26,7 @@ fn mayFail(flag : bool) : i64 ! Exception {
     return 7;
 }
 
-fn run(r : Rec, flag : bool) : void {
+fn run(mut r : Rec, flag : bool) : void {
     let pid : i64 = 5;
     try {
         let v : i64 = mayFail(flag);

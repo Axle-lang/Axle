@@ -10,7 +10,7 @@ class Hits {
     pub fn bump(mut self) : void { self.n = self.n + 1; }
 }
 
-fn check(h : Hits, n : i32) : void ! Stop {
+fn check(mut h : Hits, n : i32) : void ! Stop {
     h.bump();
     if (n > 2) { throw Stop("too big"); }
 }

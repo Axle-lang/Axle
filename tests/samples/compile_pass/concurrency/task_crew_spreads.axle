@@ -60,7 +60,7 @@ fn takePermit(s : Semaphore) : void {
     }
 }
 
-fn worker(c : Crew, me : i32) : i32 {
+fn worker(mut c : Crew, me : i32) : i32 {
     c.home[me] = osThread();
     c.started.release();
     takePermit(c.begin);

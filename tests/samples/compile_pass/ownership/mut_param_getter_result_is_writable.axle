@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 0
+// A getter result is the parameter's storage, so a `mut` parameter may write
+// through it, and doing so counts as the mutation the `mut` promised.
+class Node {
+    pub n : i32;
+
+    constructor() { self.n = 1; }
+
+    pub fn cell(self) : Node { return self; }
+}
+
+fn reset(mut h : Node) : void {
+    let mut d = h.cell();
+    d.n = 0;
+}
+
+fn main() : i32 {
+    let h = new Node();
+    reset(h);
+    return h.n;
+}

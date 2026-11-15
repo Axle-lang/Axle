@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// The object is released whether the function leaves early or at the end.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn f(log : Shared<Log>, flag : bool) : i32 {
+    let n : Node = new Node(1, log);
+    if (flag) {
+        return 1;
+    }
+    return 2;
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let a : i32 = f(log, true);
+    let b : i32 = f(log, false);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 2) {
+        return 1;
+    }
+    return 0;
+}

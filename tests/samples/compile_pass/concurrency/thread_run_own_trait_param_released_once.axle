@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A `dyn Trait` value taken by `own` and launched on a thread is released by
+// the worker: which class's destructor runs is known only from the object's
+// type tag, so the worker dispatches on it as the frame's scope exit would.
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Log {
+    pub n : i32 = 0;
+}
+
+trait Job {
+    fn spin(self) : void;
+}
+
+class Counting : Job {
+    log : Shared<Log>;
+
+    constructor(log : Shared<Log>) {
+        self.log = log;
+    }
+
+    pub fn spin(self) : void {
+        let n : i32 = self.log.n;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn work(job : Job) : void {
+    job.spin();
+}
+
+fn start(own job : Job) : Thread ! IllegalStateException {
+    return Thread::run(work, job);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let log : Shared<Log> = share new Log();
+    let job : Counting = new Counting(log);
+    let t : Thread = start(job);
+    t.join();
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

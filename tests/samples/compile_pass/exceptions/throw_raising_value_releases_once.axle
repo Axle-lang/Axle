@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a heap object whose constructor raises is not released
+// A `throw` releases the owned locals its value does not read, and every
+// raising site in that value carries the same locals on its unwind list. The
+// value is therefore evaluated before the releases: evaluated after them, a
+// local is freed once ahead of the raising site and again on its unwind edge.
+//
+// `thrownCall` throws what a raising call returns. `thrownConstruction` throws
+// an exception whose constructor raises, so the construction itself is the
+// raising site. `caughtHere` throws inside a `try` whose `catch` reads a local
+// declared before it, which must still be alive there. `fromFinally` throws
+// from a `finally`, where no `try` of the frame receives the exception.
+//
+// exit codes: 1 — the thrown call's frame did not drop its object exactly once
+//             2 — the half-built exception reached a handler
+//             3 — the constructing frame did not drop its object exactly once
+//             4 — the `catch` did not read the live local
+//             5 — the `try`'s objects were not dropped exactly once
+//             6 — the `finally`'s object was not dropped exactly once
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+@inline(never)
+fn refuse() : string ! Boom {
+    throw Boom("refused");
+}
+
+exception Fussy : RuntimeException {
+    constructor(m : string) ! Boom { super(refuse()); }
+}
+
+@inline(never)
+fn mkBoom() : Boom ! Boom {
+    throw Boom("inner");
+}
+
+@inline(never)
+fn thrownCall(log : Shared<Log>) : i32 ! Boom {
+    let n : Node = new Node(1, log);
+    throw mkBoom();
+}
+
+@inline(never)
+fn thrownConstruction(log : Shared<Log>) : i32 ! Boom, Fussy {
+    let n : Node = new Node(2, log);
+    throw Fussy("never built");
+}
+
+@inline(never)
+fn caughtHere(log : Shared<Log>) : i32 {
+    let n : Node = new Node(7, log);
+    try {
+        let m : Node = new Node(8, log);
+        throw mkBoom();
+    } catch e : Boom {
+        return n.v;
+    }
+}
+
+@inline(never)
+fn fromFinally(log : Shared<Log>) : i32 ! Boom {
+    try {
+        let seen : i32 = log.n;
+    } finally {
+        let k : Node = new Node(9, log);
+        throw mkBoom();
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let a : Shared<Log> = share new Log();
+    try { let r = thrownCall(a); } catch e : Boom { }
+    if (a.n != 1) { return 1; }
+
+    let b : Shared<Log> = share new Log();
+    try { let r = thrownConstruction(b); } catch e : Boom { } catch e : Fussy { return 2; }
+    if (b.n != 1) { return 3; }
+
+    let c : Shared<Log> = share new Log();
+    if (caughtHere(c) != 7) { return 4; }
+    if (c.n != 2) { return 5; }
+
+    let d : Shared<Log> = share new Log();
+    try { let r = fromFinally(d); } catch e : Boom { }
+    if (d.n != 1) { return 6; }
+    return 0;
+}

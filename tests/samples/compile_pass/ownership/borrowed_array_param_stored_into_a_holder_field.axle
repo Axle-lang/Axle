@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// The holder takes a copy of the buffer's ownership: the call returns a
+// holder whose data is readable and released once.
+
+class Holder {
+    pub data : i32[];
+
+    constructor(d : i32[]) {
+        self.data = d;
+    }
+}
+
+fn keep(a : i32[]) : Holder {
+    return new Holder(a);
+}
+
+fn main() : i32 {
+    let mut arr : i32[] = new i32[4];
+    arr[0] = 7;
+    let h = keep(arr);
+    if (h.data[0] != 7) {
+        return 1;
+    }
+    return 0;
+}

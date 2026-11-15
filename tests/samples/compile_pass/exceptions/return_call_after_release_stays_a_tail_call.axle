@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// A `return` of a call releases the owned locals its value does not read, then
+// calls. Nothing waits for the call to return in order to be released, and a
+// call that cannot raise keeps the `tail` qualifier: binding the value to a
+// temporary first would hold the frame's objects across the whole recursion.
+//
+// `relay` and `step` recurse through each other, so neither is rewritten into
+// a loop, and every frame of `relay` owns one `Token`. `thrower` returns a call
+// that raises out of the frame: its `Node` is released once, ahead of the call,
+// and the call's unwind edge does not release it again.
+//
+// exit codes: 1 — the recursion did not reach its base
+//             2 — a raising call's frame did not drop its object exactly once
+class Log { pub n : i32 = 0; }
+
+class Node {
+    log : Shared<Log>;
+    constructor(log : Shared<Log>) { self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+class Token {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { }
+}
+
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+@inline(never)
+fn step(n : i32) : i32 {
+    if (n == 0) { return 0; }
+    return relay(n);
+}
+
+@inline(never)
+fn relay(n : i32) : i32 {
+    let token : Token = new Token(n);
+    return step(n - 1);
+}
+
+@inline(never)
+fn refuse(n : i32) : i32 ! Boom {
+    throw Boom("refused");
+}
+
+@inline(never)
+fn thrower(log : Shared<Log>) : i32 ! Boom {
+    let node : Node = new Node(log);
+    return refuse(1);
+}
+
+fn main() : i32 {
+    if (relay(5) != 0) { return 1; }
+
+    let single : Shared<Log> = share new Log();
+    try { let r = thrower(single); } catch e : Boom { }
+    if (single.n != 1) { return 2; }
+    return 0;
+}

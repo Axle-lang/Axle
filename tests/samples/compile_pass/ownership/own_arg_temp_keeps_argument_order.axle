@@ -19,13 +19,13 @@ class Box {
     constructor(v : i64) { self.v = v; }
 }
 
-fn tick(log : i64[], slot : i64) : i64 {
+fn tick(mut log : i64[], slot : i64) : i64 {
     log[0] = log[0] + 1;
     log[slot] = log[0];
     return 1;
 }
 
-fn mk(log : i64[]) : Box {
+fn mk(mut log : i64[]) : Box {
     log[0] = log[0] + 1;
     log[2] = log[0];
     return new Box(2);

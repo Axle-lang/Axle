@@ -1,12 +1,10 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
-// A task launched on a parameter the launching function only borrows reads that
-// object for as long as it runs, which is longer than the frame that owns it.
-// `outer` makes the holder and hands it to `start`, whose `spawn` returns the
-// handle while the task is still parked on the gate; `outer` is gone by then.
-// The holder must not be released — nor left on a stack frame that dies — with
-// the task alive, so the caller keeps it: a leak, which is the price of never
-// reading a dead object.
+// A task launched on a parameter the launching function takes by `own` reads
+// that object for as long as it runs, which is longer than the frame that made
+// it. `outer` makes the holder and hands it to `start`, whose `spawn` returns
+// the handle while the task is still parked on the gate; `outer` is gone by
+// then. The holder must not be released — nor left on a stack frame that dies —
+// with the task alive, so the task owns it and releases it once, when it ends.
 //
 // `scribble` runs in the stack region `outer` just left and writes 99 over it,
 // so a holder still living there reads 99 and not 41.
@@ -31,7 +29,7 @@ fn read(h : Holder, gate : AtomicI32) : i64 {
     return h.n;
 }
 
-fn start(h : Holder, gate : AtomicI32) : Future<i64> {
+fn start(own h : Holder, gate : AtomicI32) : Future<i64> {
     return spawn read(h, gate);
 }
 

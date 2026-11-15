@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// A borrowed buffer handed back is still the caller's: one release only.
+
+fn same(a : i32[]) : i32[] {
+    return a;
+}
+
+fn main() : i32 {
+    let mut a : i32[] = new i32[2];
+    a[0] = 3;
+    let b = same(a);
+    if (b[0] != 3) {
+        return 1;
+    }
+    return 0;
+}

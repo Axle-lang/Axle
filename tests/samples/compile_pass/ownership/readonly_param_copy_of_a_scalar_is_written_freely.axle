@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 5
+// ALLOC_BALANCED
+// What a read-only parameter hands out by value is the local's own: a scalar
+// read from it, and an object the function builds, are written without `mut`.
+class Counter {
+    pub n : i32;
+
+    constructor(n : i32) { self.n = n; }
+}
+
+fn next(c : Counter) : i32 {
+    let mut n = c.n;
+    n = n + 1;
+    let mut fresh = new Counter(n);
+    fresh.n = fresh.n + 1;
+    return fresh.n;
+}
+
+fn main() : i32 {
+    let counter = new Counter(3);
+    return next(counter);
+}

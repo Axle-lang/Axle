@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// A constructor takes an object by `own` and hands it to a thread. The
+// constructor must not release it on exit while the thread still reads it, and
+// the thread, now its only owner, releases it once when its entry returns. The
+// pool keeps the thread handle and joins it, so the release has happened before
+// the allocation count is read.
+use std::concurrent::{CountDownLatch, Thread};
+use std::lang::IllegalStateException;
+
+const FILLED : i32 = 1;
+
+class Kernel {
+    pub value : i32 = 0;
+}
+
+fn work(done : CountDownLatch, mut k : Kernel) : void {
+    k.value = FILLED;
+    done.countDown();
+}
+
+class Pool {
+    done : CountDownLatch;
+    worker : Thread;
+
+    constructor(own k : Kernel) {
+        self.done = new CountDownLatch(1);
+        self.worker = Thread::create(work, self.done, k);
+        try {
+            self.worker.run();
+        } catch e : IllegalStateException {
+        }
+    }
+
+    pub fn waitFor(self) : void {
+        try {
+            self.worker.join();
+        } catch e : IllegalStateException {
+        }
+    }
+}
+
+fn viaPool() : void {
+    let k : Kernel = new Kernel();
+    let p : Pool = new Pool(k);
+    p.waitFor();
+}
+
+fn main() : i32 {
+    for (turn of 0..10) {
+        viaPool();
+    }
+    return 0;
+}

@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 7
+// ALLOC_BALANCED
+// `mut` on a parameter is honoured when the only write goes through a local
+// that names the caller's object: the same relation that refuses the write
+// when the parameter is read-only.
+class Counter {
+    pub n : i32;
+
+    constructor(n : i32) { self.n = n; }
+}
+
+fn set(mut c : Counter) : void {
+    let mut alias = c;
+    alias.n = 7;
+}
+
+fn main() : i32 {
+    let mut counter = new Counter(0);
+    set(counter);
+    return counter.n;
+}

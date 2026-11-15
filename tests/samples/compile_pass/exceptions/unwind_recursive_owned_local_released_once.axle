@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A `return` releases the owned locals its value does not read, and every
+// raising site in that value carries the same locals on its unwind list. The
+// value is therefore evaluated before the releases: evaluated after them, a
+// local is freed once ahead of the call and again on the call's unwind edge.
+//
+// `deep` recurses with one `Node` per frame, and the bottom frame throws: each
+// frame's `Node` is dropped exactly once on the way out. `guarded` returns a
+// raising call inside a `try` whose `catch` reads the local, which must still
+// be alive there.
+//
+// exit codes: 1 — a recursive frame's object was not dropped exactly once
+//             2 — the `catch` did not read the live local
+//             3 — the guarded local was not dropped exactly once
+class Log { pub n : i32 = 0; }
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.n = self.log.n + 1; }
+}
+
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+@inline(never)
+fn make(v : i32, log : Shared<Log>) : Node {
+    let n : Node = new Node(v, log);
+    return n;
+}
+
+@inline(never)
+fn deep(depth : i32, log : Shared<Log>) : i32 ! Boom {
+    let n : Node = make(depth, log);
+    if (depth == 0) { throw Boom("bottom"); }
+    return deep(depth - 1, log) + 1;
+}
+
+@inline(never)
+fn thrower() : i32 ! Boom {
+    throw Boom("raised");
+}
+
+@inline(never)
+fn guarded(log : Shared<Log>) : i32 {
+    let n : Node = make(7, log);
+    try { return thrower(); } catch e : Boom { return n.v; }
+}
+
+fn main() : i32 {
+    let frames : Shared<Log> = share new Log();
+    try { let r = deep(4, frames); } catch e : Boom { }
+    if (frames.n != 5) { return 1; }
+
+    let single : Shared<Log> = share new Log();
+    if (guarded(single) != 7) { return 2; }
+    if (single.n != 1) { return 3; }
+    return 0;
+}

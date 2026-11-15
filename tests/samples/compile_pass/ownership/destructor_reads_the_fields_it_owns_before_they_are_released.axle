@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// The owner's destructor runs while its fields are still alive; the fields are
+// released afterwards.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Pair {
+    pub a : Node;
+    pub b : Node;
+    log : Shared<Log>;
+
+    constructor(own x : Node, own y : Node, log : Shared<Log>) {
+        self.a = x;
+        self.b = y;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n * 10 + self.a.v + self.b.v;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let p : Pair = new Pair(new Node(1, log), new Node(2, log), log);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 5) {
+        return 1;
+    }
+    return 0;
+}

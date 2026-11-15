@@ -7,8 +7,12 @@
 // count must be atomic. A plain count loses an update now and then and frees the
 // table under its users; the emitted IR is what says which one was compiled
 // (`thread_local_shared_rc`), since a lost update rarely shows in one run.
-use std::concurrent::{CountDownLatch, Thread};
-use std::lang::{IllegalStateException, InterruptedException};
+//
+// The job crosses the launch by `own` and its gate by count: the launching
+// frame keeps no claim on either once the thread runs. The launched job's tally
+// is a `Shared<Tally>` the launcher holds, to read the answer after the join.
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
 
 const TURNS : i32 = 200000;
 const VALUE : i32 = 7;
@@ -17,73 +21,77 @@ class Table {
     pub value : i32 = VALUE;
 }
 
+class Tally {
+    pub sum : i64 = 0;
+}
+
 trait Job {
     fn spin(mut self) : void;
 }
 
 class Gate {
-    pub done : CountDownLatch;
-
-    constructor() {
-        self.done = new CountDownLatch(1);
-    }
+    pub open : i32 = 1;
 }
 
 class Work : Job {
     pub table : Shared<Table>;
     pub spare : Shared<Table>;
     pub held : Shared<Table>;
-    pub sum : i64 = 0;
+    pub tally : Shared<Tally>;
 
-    constructor(table : Shared<Table>) {
+    constructor(table : Shared<Table>, tally : Shared<Tally>) {
         self.table = table;
         self.spare = share new Table();
         self.held = self.spare;
+        self.tally = tally;
     }
 
     // Each turn retains and releases `table` once.
     pub fn spin(mut self) : void {
         for (turn of 0..TURNS) {
             self.held = self.table;
-            self.sum = self.sum + (self.held.value as i64);
+            self.tally.sum = self.tally.sum + (self.held.value as i64);
             self.held = self.spare;
         }
     }
 }
 
-fn worker(gate : Gate, job : Job) : void {
+fn worker(gate : Shared<Gate>, mut job : Job) : void {
     job.spin();
-    gate.done.countDown();
 }
 
 class Pool {
-    gate : Gate;
+    gate : Shared<Gate>;
+    crew : Thread;
 
-    constructor(job : Job) {
-        self.gate = new Gate();
+    constructor(own job : Job) {
+        self.gate = share new Gate();
+        self.crew = Thread::create(worker, self.gate, job);
         try {
-            Thread::run(worker, self.gate, job);
+            self.crew.run();
         } catch e : IllegalStateException {
         }
     }
 
     pub fn wait(self) : void {
         try {
-            self.gate.done.waitFor();
-        } catch e : InterruptedException {
+            self.crew.join();
+        } catch e : IllegalStateException {
         }
     }
 }
 
 fn main() : i32 {
     let table : Shared<Table> = share new Table();
-    let launched : Work = new Work(table);
-    let mut local : Work = new Work(table);
+    let launchedTally : Shared<Tally> = share new Tally();
+    let localTally : Shared<Tally> = share new Tally();
+    let launched : Work = new Work(table, launchedTally);
+    let mut local : Work = new Work(table, localTally);
     let pool : Pool = new Pool(launched);
     local.spin();
     pool.wait();
     let expected : i64 = (TURNS as i64) * (VALUE as i64);
-    if (launched.sum != expected) { return 1; }
-    if (local.sum != expected) { return 2; }
+    if (launchedTally.sum != expected) { return 1; }
+    if (localTally.sum != expected) { return 2; }
     return 0;
 }
