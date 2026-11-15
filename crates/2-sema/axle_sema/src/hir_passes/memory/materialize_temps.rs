@@ -10,13 +10,14 @@
 //! It never *decides* ownership, only introduces bindings, and the downstream
 //! analysis frees a temp only where it proves a fresh buffer (a literal de-tags
 //! itself, a borrowed / pass-through string is never flagged), so
-//! over-materialising leaves an unfreed local, never a double-free. The descent is
-//! the exhaustive `walk_hir_expr_mut`; the one hand-written rule is
-//! [`defers_evaluation`], a blocklist naming the forms whose operands may not run
-//! (short-circuit `&&`, `??` rhs, a ternary / match arm, a lambda / async body) —
-//! so a new `HirExprKind` breaks this file until someone states whether it defers,
-//! where a whitelist of eager shapes would silently skip every form nobody
-//! thought of and leak a buffer each iteration.
+//! over-materialising leaves an unfreed local, never a double-free.
+//!
+//! The descent is the exhaustive [`walk_hir_expr_mut`]; the one hand-written
+//! rule is [`defers_evaluation`], a blocklist naming the forms whose operands
+//! may not run (short-circuit `&&`, `??` rhs, a ternary / match arm, a lambda /
+//! async body) — so a new [`HirExprKind`] breaks this file until someone states
+//! whether it defers, where a whitelist of eager shapes would silently skip
+//! every form nobody thought of and leak a buffer each iteration.
 //!
 //! The hoist sits immediately before the statement that held the call, so
 //! evaluation order is preserved and the temp is in scope for its single use. Each
@@ -80,8 +81,9 @@ impl<'a> Rewriter<'a> {
     /// place a nested temp can be hoisted to just before `stmt`. Loop
     /// conditions are deliberately excluded: they re-evaluate each
     /// iteration, so a once-computed temp before the loop would be stale.
+    ///
     /// `if let` chains (not a `match`) keep this off the manual-stmt-walk
-    /// gates — descent into nested blocks rides `walk_hir_stmt_mut`.
+    /// gates — descent into nested blocks rides [`walk_hir_stmt_mut`].
     fn hoist_stmt_roots(&mut self, stmt: &mut HirStmt, hoisted: &mut Vec<HirStmt>) {
         if let HirStmtKind::VariableDecl(d) = &mut stmt.kind {
             if let Some(init) = d.init.as_mut() {
@@ -121,11 +123,11 @@ impl<'a> Rewriter<'a> {
 /// `true` when at least one operand of `kind` may not run — a short-circuit
 /// operand, a conditional arm, or a body evaluated later (or elsewhere).
 ///
-/// Exhaustive on purpose (CONV-003's reasoning): a new `HirExprKind` must break
-/// this file until someone states which side it falls on, because the failure of
-/// omission is silent both ways — a deferred form wrongly descended runs a call
-/// the program skips, and an eager form wrongly excluded leaks a buffer nothing
-/// binds.
+/// Exhaustive on purpose (CONV-003's reasoning): a new [`HirExprKind`] must
+/// break this file until someone states which side it falls on, because the
+/// failure of omission is silent both ways — a deferred form wrongly descended
+/// runs a call the program skips, and an eager form wrongly excluded leaks a
+/// buffer nothing binds.
 fn defers_evaluation(kind: &HirExprKind) -> bool {
     match kind {
         // Runs on every path the statement runs on — nothing here is
@@ -307,7 +309,7 @@ impl Hoister<'_> {
 impl HirVisitMut for Rewriter<'_> {
     /// Rebuild each block so a statement's hoisted temps land just before
     /// it. Descent into nested blocks (`if` / loop / `try` bodies) rides
-    /// the canonical `walk_hir_stmt_mut`, so this pass never re-rolls the
+    /// the canonical [`walk_hir_stmt_mut`], so this pass never re-rolls the
     /// `axle_hir::visitor` descent skeleton.
     fn visit_block(&mut self, block: &mut HirBlock) {
         let mut out = Vec::with_capacity(block.stmts.len());
@@ -334,8 +336,9 @@ impl HirVisitMut for Rewriter<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirFunction, HirNodeId,
-        HirVariableDecl, LocalId,
+        CallEffect, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirConditional,
+        HirFunction, HirIfStmt, HirLValue, HirLogicBinary, HirLoopMeta, HirNodeId, HirVariableDecl,
+        HirWhileStmt, LocalId, LogicOp,
     };
 
     use super::*;
@@ -442,5 +445,299 @@ mod tests {
             "the initialiser stays the direct call"
         );
         assert!(f.locals.is_empty(), "no temp minted");
+    }
+
+    /// Only one arm of `c ? h() : k()` runs, so hoisting either string call above
+    /// the statement would run the arm that was not taken.
+    #[test]
+    fn test_run_string_call_in_a_ternary_arm_is_not_hoisted() {
+        let cond = HirExpr::new(
+            HirNodeId::new(10),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let ternary = HirExpr::new(
+            HirNodeId::new(11),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(cond),
+                then_expr: Box::new(call(1, HirType::String, Vec::new())),
+                else_expr: Box::new(call(2, HirType::String, Vec::new())),
+            }),
+        );
+        let outer = call(3, HirType::Unit, vec![ternary]);
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Expression(outer),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(
+            f.body.stmts.len(),
+            1,
+            "no arm is hoisted above the statement"
+        );
+        assert!(f.locals.is_empty(), "no temp is minted for an arm");
+    }
+
+    /// `if (true && h())`: the right operand runs only when the left one holds,
+    /// so the string call stays inside the condition it guards.
+    #[test]
+    fn test_run_string_call_behind_a_short_circuit_is_not_hoisted() {
+        let guarded = HirExpr::new(
+            HirNodeId::new(10),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::LogicBinary(HirLogicBinary {
+                op: LogicOp::And,
+                lhs: Box::new(HirExpr::new(
+                    HirNodeId::new(11),
+                    Span::dummy(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                )),
+                rhs: Box::new(call(12, HirType::String, Vec::new())),
+            }),
+        );
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: guarded,
+                then_block: HirBlock::new(Vec::new(), Span::dummy()),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        );
+        let mut p = program_with_body(vec![branch]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 1, "no call is hoisted above the if");
+        assert!(
+            f.locals.is_empty(),
+            "no temp is minted for the guarded call"
+        );
+    }
+
+    /// A loop condition re-evaluates every iteration, so a temp hoisted above
+    /// the loop would hold the first iteration's buffer for all of them.
+    #[test]
+    fn test_run_string_call_in_a_while_condition_is_not_hoisted() {
+        let condition = call(2, HirType::Bool, vec![call(1, HirType::String, Vec::new())]);
+        let looping = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition,
+                body: HirBlock::new(Vec::new(), Span::dummy()),
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let mut p = program_with_body(vec![looping]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 1, "no call is hoisted above the loop");
+        assert!(f.locals.is_empty(), "no temp is minted for the condition");
+    }
+
+    /// `x = h()` stores the call's buffer into the slot it names. The value is
+    /// the statement's own store, so binding it to a temp would name one buffer
+    /// twice.
+    #[test]
+    fn test_run_assignment_right_hand_string_call_stays_in_place() {
+        let store = HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(call(1, HirType::String, Vec::new())),
+            }),
+        );
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Expression(store),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 1, "the store is not split by a temp");
+        let HirStmtKind::Expression(e) = &f.body.stmts[0].kind else {
+            panic!("expected the store statement");
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            panic!("expected the assignment");
+        };
+        assert!(
+            matches!(a.value.kind, HirExprKind::Call(_)),
+            "the stored value is still the call"
+        );
+    }
+
+    /// A second run finds the nested call already bound to a temp, and the temp
+    /// is a read: a read is not a producer, so nothing is hoisted again.
+    #[test]
+    fn test_run_second_time_adds_no_temp_to_an_already_hoisted_call() {
+        let outer = call(2, HirType::Unit, vec![call(1, HirType::String, Vec::new())]);
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Expression(outer),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        let stmts_after_first = p.functions[0].body.stmts.len();
+        let locals_after_first = p.functions[0].locals.len();
+        run(&mut p);
+        assert_eq!(p.functions[0].body.stmts.len(), stmts_after_first);
+        assert_eq!(p.functions[0].locals.len(), locals_after_first);
+    }
+
+    /// The statement `return h();` yields the call's value to its caller, so the
+    /// call is the statement's own value, not an operand to bind.
+    #[test]
+    fn test_run_returned_string_call_stays_the_statement_value() {
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Return(Some(call(1, HirType::String, Vec::new()))),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 1, "the return keeps its own call");
+        assert!(
+            f.locals.is_empty(),
+            "no temp is minted for the returned call"
+        );
+    }
+
+    /// The positive twin of the case above: `return g(h());` binds the nested
+    /// call before the return, where it is evaluated once.
+    #[test]
+    fn test_run_nested_string_call_in_a_return_is_hoisted_before_it() {
+        let outer = call(
+            2,
+            HirType::String,
+            vec![call(1, HirType::String, Vec::new())],
+        );
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Return(Some(outer)),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 2, "one temp, then the return");
+        assert!(
+            matches!(f.body.stmts[0].kind, HirStmtKind::VariableDecl(_)),
+            "the temp is declared first"
+        );
+    }
+
+    /// The initialiser of a `let` is a root, but the call nested in its argument
+    /// is not: the nested call is bound to a temp just before the `let`.
+    #[test]
+    fn test_run_nested_string_call_in_a_let_initialiser_is_hoisted() {
+        let outer = call(
+            2,
+            HirType::String,
+            vec![call(1, HirType::String, Vec::new())],
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "s".into(),
+                ty: HirType::String,
+                init: Some(outer),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let mut p = program_with_body(vec![decl]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 2, "one temp, then the let");
+        let HirStmtKind::VariableDecl(temp) = &f.body.stmts[0].kind else {
+            panic!("expected the temp first");
+        };
+        assert_eq!(temp.init.as_ref().map(|e| e.id), Some(HirNodeId::new(1)));
+    }
+
+    /// Two nested calls are bound in the order they are evaluated, so the first
+    /// argument's call runs first in the temps as well.
+    #[test]
+    fn test_run_two_nested_string_calls_are_hoisted_in_argument_order() {
+        let outer = call(
+            3,
+            HirType::Unit,
+            vec![
+                call(1, HirType::String, Vec::new()),
+                call(2, HirType::String, Vec::new()),
+            ],
+        );
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Expression(outer),
+            Span::dummy(),
+        )]);
+        run(&mut p);
+        let f = &p.functions[0];
+        assert_eq!(f.body.stmts.len(), 3, "two temps, then the statement");
+        let first_id = match &f.body.stmts[0].kind {
+            HirStmtKind::VariableDecl(d) => d.init.as_ref().map(|e| e.id),
+            _ => None,
+        };
+        assert_eq!(
+            first_id,
+            Some(HirNodeId::new(1)),
+            "the first argument comes first"
+        );
+    }
+
+    /// The condition is evaluated once, before the `if`, so a call nested in it
+    /// is bound to a temp just ahead of the branch.
+    #[test]
+    fn test_run_nested_string_call_in_an_if_condition_is_hoisted_before_it() {
+        let condition = call(2, HirType::Bool, vec![call(1, HirType::String, Vec::new())]);
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition,
+                then_block: HirBlock::new(Vec::new(), Span::dummy()),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        );
+        let mut p = program_with_body(vec![branch]);
+        run(&mut p);
+        assert_eq!(p.functions[0].body.stmts.len(), 2, "one temp, then the if");
+    }
+
+    /// A function whose body the stdlib build already carries has its own
+    /// cleanup statements, so a temp minted here would be freed twice.
+    #[test]
+    fn test_run_carried_body_is_not_rewritten() {
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Expression(call(
+                2,
+                HirType::Unit,
+                vec![call(1, HirType::String, Vec::new())],
+            )),
+            Span::dummy(),
+        )]);
+        p.functions[0].carried_body = true;
+        run(&mut p);
+        assert_eq!(p.functions[0].body.stmts.len(), 1, "no temp is hoisted");
+        assert!(p.functions[0].locals.is_empty(), "no temp is minted");
+    }
+
+    /// A native function has no body the analysis reads, so nothing is hoisted
+    /// into it.
+    #[test]
+    fn test_run_native_function_is_not_rewritten() {
+        let mut p = program_with_body(vec![HirStmt::new(
+            HirStmtKind::Expression(call(
+                2,
+                HirType::Unit,
+                vec![call(1, HirType::String, Vec::new())],
+            )),
+            Span::dummy(),
+        )]);
+        p.functions[0].is_native = true;
+        run(&mut p);
+        assert_eq!(p.functions[0].body.stmts.len(), 1, "no temp is hoisted");
     }
 }

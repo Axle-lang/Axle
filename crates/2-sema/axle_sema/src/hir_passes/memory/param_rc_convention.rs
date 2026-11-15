@@ -5,10 +5,12 @@
 //! The convention has two verdicts. `Consumes` is the floor every parameter
 //! starts on; `Borrows` is a **downgrade that requires a proof** — the callee
 //! neither relinquishes nor keeps its own share, and the caller's binding
-//! outlives the call, so the inc/dec pair on the operand can be elided. A wrong
-//! `Borrows` lets a callee free a buffer its caller still holds: a use-after-free
-//! with no diagnostic. The stamp therefore applies on proof alone, never on the
-//! absence of proof — a gate that cannot decide leaves `Consumes`.
+//! outlives the call, so the inc/dec pair on the operand can be elided.
+//!
+//! A wrong `Borrows` lets a callee free a buffer its caller still holds: a
+//! use-after-free with no diagnostic. The stamp therefore applies on proof
+//! alone, never on the absence of proof — a gate that cannot decide leaves
+//! `Consumes`.
 //!
 //! Two independent gates must both hold:
 //!
@@ -23,18 +25,20 @@
 //!   dominated — an external caller the pass cannot see keeps `Consumes`.
 //!
 //! Every strong-refcounted parameter files one verdict in the decision journal
-//! (`Subject::ParameterRefcountConvention`): applied under
-//! `Reason::NonRetainingAndCallerDominated`, or declined for the first premise
-//! that failed, in the order a reader would repair them — an opaque body, an
-//! `own` slot, a retaining body (with the channel it retains through), no
-//! visible call site, an argument that is not a stable place.
+//! ([`Subject::ParameterRefcountConvention`]): applied under
+//! [`Reason::NonRetainingAndCallerDominated`], or declined for the first
+//! premise that failed, in the order a reader would repair them — an opaque
+//! body, an `own` slot, a retaining body (with the channel it retains through),
+//! no visible call site, an argument that is not a stable place.
 //!
 //! Entry: the built HIR after ownership checking. Exit: every
 //! `HirParameter.rc_convention` stamped; `Consumes` is the default and the
 //! answer for a native, async, carried or `own Shared` parameter, which carries
-//! ownership-transfer semantics rather than a borrow. Read by `refcount_balance`
-//! (skips the param-rooted co-ownership inc for a `Borrows` slot) and the codegen
-//! refcount emitter (skips the inc/dec of a bare `Borrows`-param operand).
+//! ownership-transfer semantics rather than a borrow.
+//!
+//! Read by `refcount_balance` (skips the param-rooted co-ownership inc for a
+//! `Borrows` slot) and the codegen refcount emitter (skips the inc/dec of a
+//! bare `Borrows`-param operand).
 
 use std::collections::{HashMap, HashSet};
 
@@ -69,6 +73,7 @@ pub fn run(program: &mut HirProgram) {
         } else {
             HashSet::new()
         };
+
         // Only worded for a journal being kept: the channels are a second read of
         // the walk that produced `captured`.
         let channels = if analysable && recording() {
@@ -201,6 +206,7 @@ impl ParamSite<'_> {
 
 /// The first call passing something other than a stable place, for the slot it
 /// was passed to.
+#[derive(Clone)]
 struct UnstableSite {
     /// The function the call sits in.
     caller: String,
@@ -243,10 +249,7 @@ impl CallSiteDominance {
     fn refusal(&self, fid: FunctionId, i: usize) -> Option<Refusal> {
         match self.verdict.get(&(fid.0, i)) {
             None => Some(Refusal::NoCallSite),
-            Some(Some(site)) => Some(Refusal::UnstableArgument(UnstableSite {
-                caller: site.caller.clone(),
-                argument: site.argument,
-            })),
+            Some(Some(site)) => Some(Refusal::UnstableArgument(site.clone())),
             Some(None) => None,
         }
     }
@@ -309,7 +312,9 @@ impl UnstableArgument {
     /// / `self`, peeling casts, through field / element projections). The
     /// storage a place names outlives the call, so a `Borrows` callee that
     /// neither increments nor decrements it cannot free it out from under the
-    /// caller. A fresh allocation, a transition, a call result, or a computed
+    /// caller.
+    ///
+    /// A fresh allocation, a transition, a call result, or a computed
     /// non-place value is **not** dominating — the caller may hold the only
     /// reference and hand it in expecting the callee to consume it, so the pair
     /// cannot be elided.
@@ -367,12 +372,13 @@ impl UnstableArgument {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
     use axle_hir::{
-        AccessBytes, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction,
-        HirLValue, HirNodeId, HirParameter, HirSpawn, HirStmt, HirStmtKind, HirType, LocalId,
-        ParamId, TypeId,
+        AccessBytes, CastKind, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCastExpr,
+        HirFieldExpr, HirFunction, HirIndexExpr, HirLValue, HirNodeId, HirParameter, HirSpawn,
+        HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -798,6 +804,340 @@ mod tests {
             prog.functions[0].params[0].rc_convention,
             ParamRcConvention::Consumes,
             "a non-Shared param is never Borrows"
+        );
+    }
+
+    /// The body every fixture below reads its `Shared` parameter through: a
+    /// field read, which neither retains nor releases the reference.
+    fn read_only_body() -> Vec<HirStmt> {
+        vec![ret(field_of(param_read(0), HirType::I32))]
+    }
+
+    /// A fresh `share new` allocation, the argument shape that is not a place.
+    fn fresh_allocation() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::SharedAlloc(axle_hir::HirAllocation {
+                escape: Default::default(),
+                ctor: Default::default(),
+                ctor_fid: None,
+                ty: TypeId::new(1),
+                args: vec![],
+                strategy: Default::default(),
+                unwind: Default::default(),
+            }),
+        )
+    }
+
+    /// `f(args…)` where `f` is `FunctionId(0)`, the callee of every fixture.
+    fn call_to_callee(args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args,
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A `Shared` value returned by a call: its own count, not a place.
+    fn call_result() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(9)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A caller `caller{id}` whose body is one call of the callee passing `arg`.
+    fn caller_passing(id: u32, arg: HirExpr) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            name: format!("caller{id}"),
+            params: vec![shared_param(0)],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![expr_stmt(call_to_callee(vec![arg]))], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// A `Nullable<Shared>` parameter is a strong-refcounted slot too, so a
+    /// read-only, dominated one earns the same `Borrows` verdict.
+    #[test]
+    fn test_stamp_nullable_shared_read_only_param_is_borrows() {
+        let mut prog = program_calling_callee(read_only_body(), param_read(0));
+        prog.functions[0].params[0].ty = HirType::Nullable(Box::new(shared_ty()));
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[0].rc_convention,
+            ParamRcConvention::Borrows,
+            "a Nullable<Shared> parameter is governed by the same proof"
+        );
+    }
+
+    /// An `own` slot takes a share of the caller's reference, so it stays
+    /// `Consumes` even when its body only reads through it.
+    #[test]
+    fn test_stamp_owned_shared_param_is_consumes_even_when_read_only() {
+        let mut prog = program_calling_callee(read_only_body(), param_read(0));
+        prog.functions[0].params[0].ownership = OwnershipKind::Owned;
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[0].rc_convention,
+            ParamRcConvention::Consumes,
+            "an own Shared slot transfers a share and is never lent"
+        );
+    }
+
+    /// A native body is not read, so nothing it does with the argument is
+    /// known: the slot stays on the `Consumes` floor.
+    #[test]
+    fn test_stamp_native_callee_param_is_consumes() {
+        let mut prog = program_calling_callee(read_only_body(), param_read(0));
+        prog.functions[0].is_native = true;
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[0].rc_convention,
+            ParamRcConvention::Consumes
+        );
+    }
+
+    /// An async body is a coroutine machine that heap-frames its arguments.
+    #[test]
+    fn test_stamp_async_callee_param_is_consumes() {
+        let mut prog = program_calling_callee(read_only_body(), param_read(0));
+        prog.functions[0].is_async = true;
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[0].rc_convention,
+            ParamRcConvention::Consumes
+        );
+    }
+
+    /// A carried stdlib body already holds its refcount statements, so the
+    /// parameter's convention is not re-derived from it.
+    #[test]
+    fn test_stamp_carried_callee_param_is_consumes() {
+        let mut prog = program_calling_callee(read_only_body(), param_read(0));
+        prog.functions[0].carried_body = true;
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[0].rc_convention,
+            ParamRcConvention::Consumes
+        );
+    }
+
+    /// A field of a call's result is a projection of a value the caller does
+    /// not keep across the call, so it is not a stable place.
+    #[test]
+    fn test_stamp_field_of_call_result_argument_is_consumes() {
+        let arg = field_of(call_result(), shared_ty());
+        assert_eq!(
+            stamp_callee(read_only_body(), arg),
+            ParamRcConvention::Consumes,
+            "a field read of a call result is not a place the caller keeps"
+        );
+    }
+
+    /// An element of a fresh allocation is a projection of storage the call
+    /// itself created, so it is not dominated by the caller.
+    #[test]
+    fn test_stamp_element_of_fresh_allocation_argument_is_consumes() {
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(fresh_allocation()),
+                idx: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(0),
+                )),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        );
+        assert_eq!(
+            stamp_callee(read_only_body(), arg),
+            ParamRcConvention::Consumes
+        );
+    }
+
+    /// A cast of a stable binding is the same place: the cast peels to it.
+    #[test]
+    fn test_stamp_cast_of_a_place_argument_is_borrows() {
+        let place = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(place),
+                to: shared_ty(),
+                kind: CastKind::Reinterpret,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+        );
+        assert_eq!(
+            stamp_callee(read_only_body(), arg),
+            ParamRcConvention::Borrows
+        );
+    }
+
+    /// One call site passing a fresh allocation refuses the slot for every
+    /// caller, whichever call the fold meets first.
+    #[test]
+    fn test_stamp_fresh_argument_at_one_call_site_consumes_the_slot() {
+        let callee = HirFunction {
+            id: FunctionId::new(0),
+            name: "callee".into(),
+            params: vec![shared_param(0)],
+            return_type: HirType::Unit,
+            body: HirBlock::new(read_only_body(), sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(callee);
+        prog.push_function(caller_passing(1, fresh_allocation()));
+        prog.push_function(caller_passing(2, param_read(0)));
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[0].rc_convention,
+            ParamRcConvention::Consumes,
+            "a later stable call must not overwrite an earlier unstable one"
+        );
+    }
+
+    /// A `null` argument is not a place the caller keeps, so it is refused.
+    #[test]
+    fn test_stamp_null_argument_is_consumes() {
+        let null = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Nullable(Box::new(shared_ty())),
+            HirExprKind::NullLiteral,
+        );
+        let mut prog = program_calling_callee(read_only_body(), null);
+        prog.functions[0].params[0].ty = HirType::Nullable(Box::new(shared_ty()));
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[0].rc_convention,
+            ParamRcConvention::Consumes
+        );
+    }
+
+    /// The refusal names the projection, not just the call result under it.
+    #[test]
+    fn test_journal_projected_call_result_names_the_projection() {
+        let arg = field_of(call_result(), shared_ty());
+        let mut prog = program_calling_callee(read_only_body(), arg);
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(d.outcome, Outcome::Declined(Blocker::ArgumentNotStable));
+        assert!(
+            d.detail.contains("a field or element of a call result"),
+            "got: {}",
+            d.detail
+        );
+    }
+
+    /// A native callee is refused as an opaque body, not as a retaining one.
+    #[test]
+    fn test_journal_native_callee_names_the_opaque_body() {
+        let mut prog = program_calling_callee(read_only_body(), param_read(0));
+        prog.functions[0].is_native = true;
+        let d = journal_for_callee(&mut prog);
+        assert_eq!(d.outcome, Outcome::Declined(Blocker::BodyNotAnalysable));
+    }
+
+    /// Argument `i` of a direct call is parameter `i`: a `Shared` parameter at
+    /// index 1 is judged by the second argument, not the first.
+    #[test]
+    fn test_stamp_argument_aligns_with_the_parameter_at_its_index() {
+        let int_param = HirParameter::new(
+            ParamId::new(0),
+            "n".into(),
+            HirType::I32,
+            OwnershipKind::Borrowed,
+            sp(),
+        );
+        let callee = HirFunction {
+            id: FunctionId::new(0),
+            name: "callee".into(),
+            params: vec![int_param, shared_param(1)],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![ret(field_of(param_read(1), HirType::I32))], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let int_arg = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let caller = HirFunction {
+            id: FunctionId::new(1),
+            name: "caller".into(),
+            params: vec![shared_param(0)],
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![expr_stmt(call_to_callee(vec![int_arg, param_read(0)]))],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut prog = HirProgram::new();
+        prog.push_function(callee);
+        prog.push_function(caller);
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].params[1].rc_convention,
+            ParamRcConvention::Borrows
+        );
+    }
+
+    /// `let b = p;` hands the reference to a second name the callee keeps, so
+    /// the parameter is captured even though its body never escapes it again.
+    #[test]
+    fn test_stamp_shared_param_copied_into_local_is_consumes() {
+        let bind = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "b".into(),
+                ty: shared_ty(),
+                init: Some(param_read(0)),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        );
+        assert_eq!(
+            stamp_callee(vec![bind], param_read(0)),
+            ParamRcConvention::Consumes
         );
     }
 }

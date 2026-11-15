@@ -58,7 +58,6 @@ use axle_hir::{
 use axle_hir_facts::ownership::param::keep::Keep;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias::peel_transparent;
 
 /// Stamp every covered payload binder that leaves its arm.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -276,12 +275,13 @@ impl<'a> LeavingLocals<'a> {
     /// A control-flow value carries the arm bodies that reach the leaving
     /// position, so every branch is followed: `return match s { … => g, … }`
     /// hands `g` out exactly as `return g` does, and answering only the bare
-    /// form leaves that payload owned by both the caller and the local enum. A
-    /// block's value is its tail, the one position `for_each_branch` leaves to
-    /// the block level; it is followed here because the tail is exactly what
+    /// form leaves that payload owned by both the caller and the local enum.
+    ///
+    /// A block's value is its tail, the one position `for_each_branch` leaves
+    /// to the block level; it is followed here because the tail is exactly what
     /// leaves.
     fn note(&mut self, value: &HirExpr) {
-        let value = peel_transparent(value);
+        let value = value.peel_transparent();
         if let HirExprKind::Local(id) = &value.kind {
             self.locals.insert(*id);
         }
