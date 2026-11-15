@@ -28,6 +28,7 @@ workaround.
 - @.claude/docs/sema/lowering/type-resolution.md — `AxleType` → `HirType`: the lookup tables, scope env, and the freeze.
 - @.claude/docs/sema/lowering/match-lowering.md — how `match value { … }` becomes `HirExprKind::Match`, and each AST `Pattern` a `HirPattern`.
 - @.claude/docs/sema/lowering/int-eval.md — the compile-time integer evaluator (folding, overflow reporting, its limits).
+- @.claude/docs/sema/lowering/value-gestures.md — `copy a` and `own a` on a struct: the per-struct functions they lower to, the copy shape of each field type, and where a missing gesture is found.
 - @.claude/docs/sema/lowering/stdlib-class-synthesis.md — synthesising `HirType` for stdlib classes referenced without an explicit `use`.
 - @.claude/docs/sema/lowering/stdlib-generic-monomorphisation.md — how a pure-Axle generic stdlib class is instantiated inside the *user's* compilation.
 
