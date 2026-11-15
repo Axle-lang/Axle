@@ -1,7 +1,8 @@
 //! Type-coercion / unary lowerings : `as` casts + `is` type
 //! checks (`type_ops`), the string-concat fold for `+` involving
 //! a string operand (`string_concat`), unary operators (`unary`),
-//! the shape a declared slot asks a value for (`into_slot`), a struct read
+//! the shape a declared slot asks a value for (`into_slot`), the box or thin
+//! function shape it coerces a value into (`slot_fit`), a struct read
 //! through the address that names it (`struct_value`), and the
 //! slot's type reaching every literal of a constant integer expression
 //! (`const_int`).
@@ -10,6 +11,7 @@ mod cast_classify;
 pub mod const_int;
 pub mod fn_ptr_cast;
 pub mod into_slot;
+pub mod slot_fit;
 pub mod string_concat;
 pub mod struct_value;
 pub mod type_ops;
