@@ -245,7 +245,7 @@ fn __f32Sqrt(x : f32) : f32 {
 
 /** `x.pow(e)`. */
 fn __f32Pow(base : f32, exponent : f32) : f32 {
-    return __f64Pow(base as f64, exponent as f64) as f32;
+    return libm::powf(base, exponent);
 }
 
 /** `x.floor()`. */
@@ -285,72 +285,72 @@ fn __f32Max(a : f32, b : f32) : f32 {
 
 /** `x.cbrt()`. */
 fn __f32Cbrt(x : f32) : f32 {
-    return __f64Cbrt(x as f64) as f32;
+    return libm::cbrtf(x);
 }
 
 /** `x.exp()`. */
 fn __f32Exp(x : f32) : f32 {
-    return __f64Exp(x as f64) as f32;
+    return libm::expf(x);
 }
 
 /** `x.ln()`. */
 fn __f32Ln(x : f32) : f32 {
-    return __f64Ln(x as f64) as f32;
+    return libm::logf(x);
 }
 
 /** `x.log2()`. */
 fn __f32Log2(x : f32) : f32 {
-    return __f64Log2(x as f64) as f32;
+    return libm::log2f(x);
 }
 
 /** `x.log10()`. */
 fn __f32Log10(x : f32) : f32 {
-    return __f64Log10(x as f64) as f32;
+    return libm::log10f(x);
 }
 
 /** `x.sin()`. */
 fn __f32Sin(x : f32) : f32 {
-    return __f64Sin(x as f64) as f32;
+    return libm::sinf(x);
 }
 
 /** `x.cos()`. */
 fn __f32Cos(x : f32) : f32 {
-    return __f64Cos(x as f64) as f32;
+    return libm::cosf(x);
 }
 
 /** `x.tan()`. */
 fn __f32Tan(x : f32) : f32 {
-    return __f64Tan(x as f64) as f32;
+    return libm::tanf(x);
 }
 
 /** `x.asin()`. */
 fn __f32Asin(x : f32) : f32 {
-    return __f64Asin(x as f64) as f32;
+    return libm::asinf(x);
 }
 
 /** `x.acos()`. */
 fn __f32Acos(x : f32) : f32 {
-    return __f64Acos(x as f64) as f32;
+    return libm::acosf(x);
 }
 
 /** `x.atan()`. */
 fn __f32Atan(x : f32) : f32 {
-    return __f64Atan(x as f64) as f32;
+    return libm::atanf(x);
 }
 
 /** `x.sinh()`. */
 fn __f32Sinh(x : f32) : f32 {
-    return __f64Sinh(x as f64) as f32;
+    return libm::sinhf(x);
 }
 
 /** `x.cosh()`. */
 fn __f32Cosh(x : f32) : f32 {
-    return __f64Cosh(x as f64) as f32;
+    return libm::coshf(x);
 }
 
 /** `x.tanh()`. */
 fn __f32Tanh(x : f32) : f32 {
-    return __f64Tanh(x as f64) as f32;
+    return libm::tanhf(x);
 }
 
 /** `x.sign()` — `-1.0` / `0.0` / `1.0`, `NaN` passed through. */

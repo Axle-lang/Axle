@@ -14,8 +14,9 @@
  * Meta encoding: `0x00..0x7F` occupied (low 7 bits = h2), `0x80`
  * empty, `0xFE` tombstone. Hashing dispatches statically per `T` via
  * the `hash_key` builtin; load factor 7/8 (`len + tombstones` feeds
- * the trigger). Rehash doubles the capacity and re-inserts the live
- * elements, dropping tombstones.
+ * the trigger). Rehash re-inserts the live elements, dropping tombstones,
+ * into a table 4x (small) or 2x (large) the size, or the same size when the
+ * live elements fill at most half of it.
  *
  * `T = f64` is unsupported: `hash_key` rejects floats (NaN, ±0, and
  * precision-as-equality are footguns), exactly as `HashMap` rejects
@@ -184,9 +185,15 @@ class HashSet<T> {
             // noise of doubling throughout, at identical RSS) while keeping the
             // churn win, because a map that rehashes many times does most of
             // those rehashes while it is still small.
+            //
+            // Neither applies when tombstones, not live elements, tripped the
+            // trigger: a table at most half full of live elements needs its
+            // tombstones evicted, not more room, and growing it on every trigger
+            // is what makes a steady add/remove stream balloon without bound.
             let FAST_GROWTH_LIMIT : i64 = 65536;
             let mut factor : i64 = 2;
             if (self.cap < FAST_GROWTH_LIMIT) { factor = 4; }
+            if (self.len * 2 <= self.cap) { factor = 1; }
             self.__rehashInto(self.cap * factor);
         }
 

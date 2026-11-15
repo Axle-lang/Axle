@@ -176,7 +176,7 @@ fn __hexGroupValue(s : string, lo : i64, hi : i64) : i64 {
  * @param at           first slot to write
  * @return groups written, or `-1`
  */
-fn __readIpv6Run(s : string, lo : i64, hi : i64, allowV4Tail : bool, out : i32[], at : i64) : i64 {
+fn __readIpv6Run(s : string, lo : i64, hi : i64, allowV4Tail : bool, mut out : i32[], at : i64) : i64 {
     if (lo >= hi) { return 0; }
     let mut written : i64 = 0;
     let mut i : i64 = lo;
@@ -227,7 +227,7 @@ fn __readIpv6Run(s : string, lo : i64, hi : i64, allowV4Tail : bool, out : i32[]
  * @param s    candidate literal
  * @param out  eight-slot destination for the group values
  */
-fn __parseIpv6(s : string, out : i32[]) : bool {
+fn __parseIpv6(s : string, mut out : i32[]) : bool {
     let n : i64 = s.byteLength;
     if (n < 2) { return false; }
 

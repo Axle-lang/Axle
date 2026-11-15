@@ -1,6 +1,6 @@
 //! HIR → `StdlibMetadata` serialization helpers.
 //!
-//! Folds every compiled `.axle` module into a single `StdlibMetadata`
+//! Folds every compiled `.axle` module into a single [`StdlibMetadata`]
 //! struct: each function's signature, every exported class with its
 //! fields / methods / inheritance, the prelude tables read from
 //! `axle/prelude.toml`, and the `internal_functions` map of intrinsic
@@ -35,11 +35,10 @@ pub(crate) fn is_own_function(own: &ModuleOwnNames, hir_name: &str) -> bool {
     !hir_name.starts_with(stdlib_symbol::PREFIX) && own.functions.contains(hir_name)
 }
 
-/// Build a `StdlibMetadata` from the sema-produced HIRs — each
-/// function's real signature (params + return type), the prelude
-/// list read from `axle/prelude.toml`, and the FFI symbol for
-/// every native export. Consumers (sema, codegen) read this once
-/// `axle_cli` embeds the bincode blob.
+/// Build a [`StdlibMetadata`] from the sema-produced HIRs — each function's
+/// real signature (params + return type), the prelude list read from
+/// `axle/prelude.toml`, and the FFI symbol for every native export. Consumers
+/// (sema, codegen) read this once `axle_cli` embeds the bincode blob.
 pub(crate) fn build_stdlib_metadata(
     compiled: &[CompiledModule],
     own_by_module: &HashMap<String, ModuleOwnNames>,
@@ -129,6 +128,7 @@ pub(crate) fn build_stdlib_metadata(
                     returns_borrowed_field: returns_receiver_field(f),
                     returns_fresh_alloc: *f.returns_fresh_alloc,
                     kept_params: ownership.exported_keeps(f),
+                    param_ownership: f.params.iter().map(|p| p.ownership).collect(),
                     wait: agreed_wait(frames, f, own, path),
                 }
             })
@@ -183,11 +183,18 @@ pub(crate) fn build_stdlib_metadata(
                             };
                             HirTraitMethodExport {
                                 name: m.name.clone(),
+                                receiver: m.receiver,
                                 params: m
                                     .params
                                     .iter()
                                     .filter(|p| p.name != naming::SELF_PARAM_NAME)
                                     .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                                    .collect(),
+                                param_ownership: m
+                                    .params
+                                    .iter()
+                                    .filter(|p| p.name != naming::SELF_PARAM_NAME)
+                                    .map(|p| p.ownership)
                                     .collect(),
                                 return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
                                 // From the AST, for the reason
@@ -392,6 +399,7 @@ fn class_export(
         ctor_param_names: ctor.param_names,
         ctor_throws: ctor.throws,
         ctor_kept_params: ctor.kept_params,
+        ctor_param_ownership: ctor.param_ownership,
         ctor_doc: module_docs.and_then(|d| d.for_ctor(name)),
         generic_params: type_params.clone(),
         method_docs,
@@ -472,18 +480,20 @@ struct CtorExport {
     throws: Vec<String>,
     /// What the body does with each parameter, index-aligned with `params`.
     kept_params: Vec<axle_hir::BodyKeep>,
+    /// The convention each parameter is declared with, index-aligned with `params`.
+    param_ownership: Vec<axle_common::OwnershipKind>,
 }
 
 /// Read the explicit constructor of a class out of its lowered methods.
 ///
 /// The constructor is picked by its **kind**, not by its name: `__ctor` is a
-/// spelling and `HirFunctionKind::Constructor` is the fact, and a lowering that
-/// renamed the one would silently stop matching the other.
+/// spelling and [`HirFunctionKind::Constructor`] is the fact, and a lowering
+/// that renamed the one would silently stop matching the other.
 ///
 /// `throws` comes from the by-name AST table rather than `f.throws`, for the
 /// reason `HirFunctionExport::throws` gives: a stdlib module is compiled alone,
 /// so a cross-module exception is `HirType::Error` here and only its name
-/// survives. The table is keyed by the same `naming::ctor_of` the lowering
+/// survives. The table is keyed by the same [`naming::ctor_of`] the lowering
 /// gives this function, so the two cannot spell the key differently.
 fn class_ctor(
     hir: &axle_hir::HirProgram,
@@ -517,6 +527,7 @@ fn class_ctor(
         .collect();
     CtorExport {
         kept_params,
+        param_ownership: user_params.iter().map(|p| p.ownership).collect(),
         params: user_params
             .iter()
             .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
@@ -572,7 +583,7 @@ pub(crate) fn method_slot_names(
 /// `stdlib_meta.bin` and is re-injected into a user compilation, where
 /// the `SourceId`s it accumulated during the stdlib build would point
 /// ariadne diagnostics and debug-info at byte ranges of the wrong
-/// (stdlib) source file. `Span::RuntimeSynth` marks each node as having
+/// (stdlib) source file. [`Span::RuntimeSynth`] marks each node as having
 /// no user-source origin — never `Span::dummy()` (CONV-024).
 fn synthesize_generic_body_spans(mut f: axle_hir::HirFunction) -> axle_hir::HirFunction {
     use axle_diagnostics::{SourceId, SourceSpan};
@@ -867,11 +878,10 @@ pub(crate) fn hir_type_to_ref_with_hir(
     }
 }
 
-/// Lower a compile-time `HirType` into the shallow serializable
-/// `HirTypeRef` used by `StdlibMetadata`. `User(TypeId)` loses the
-/// numeric id (which is session-local) and falls back to an empty
-/// name — downstream consumers only care about primitive /
-/// pointer / array shapes.
+/// Lower a compile-time `HirType` into the shallow serializable [`HirTypeRef`]
+/// used by [`StdlibMetadata`]. `User(TypeId)` loses the numeric id (which is
+/// session-local) and falls back to an empty name — downstream consumers only
+/// care about primitive / pointer / array shapes.
 fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;
@@ -998,10 +1008,9 @@ pub(crate) fn load_prelude_toml() -> Result<PreludeToml, String> {
     Ok(out)
 }
 
-/// Map a `[internal]` name (the `__axle_…` intrinsic) to its
-/// corresponding `InternalRole`. The set is fixed;
-/// any future intrinsic needs both a TOML entry and a match arm
-/// here — the build fails fast if a TOML entry has no
+/// Map a `[internal]` name (the `__axle_…` intrinsic) to its corresponding
+/// [`InternalRole`]. The set is fixed; any future intrinsic needs both a TOML
+/// entry and a match arm here — the build fails fast if a TOML entry has no
 /// corresponding role.
 fn internal_role_for(name: &str) -> Option<InternalRole> {
     use axle_hir::stdlib_metadata::InternalRole as R;
