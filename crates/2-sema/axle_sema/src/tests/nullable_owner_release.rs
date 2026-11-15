@@ -52,9 +52,26 @@ fn test_null_assignment_to_a_nullable_array_local_releases_the_old_buffer() {
 }
 
 /// The control: a plain `T[]` local keeps exactly its one scope-exit release,
-/// so the nullable path did not widen what the ordinary one does.
+/// so the nullable path did not widen what the ordinary one does. The alias
+/// names the buffer as a whole value; a buffer only indexed or measured lives in
+/// the frame's arena and owes none.
 #[test]
 fn test_plain_array_local_keeps_its_single_release() {
+    let releases = buffer_releases(
+        "fn plain() : i32 {\n\
+             let b : i32[] = new i32[20000];\n\
+             let pinned : i32[] = b;\n\
+             return 0;\n\
+         }\n",
+        "plain",
+    );
+    assert_eq!(releases, 1);
+}
+
+/// The confined twin of the control: nothing reaches the buffer but the frame,
+/// so no scope-exit release is owed.
+#[test]
+fn test_plain_array_local_confined_to_its_frame_owes_no_release() {
     let releases = buffer_releases(
         "fn plain() : i32 {\n\
              let b : i32[] = new i32[20000];\n\
@@ -62,7 +79,7 @@ fn test_plain_array_local_keeps_its_single_release() {
          }\n",
         "plain",
     );
-    assert_eq!(releases, 1);
+    assert_eq!(releases, 0);
 }
 
 const HOLDER: &str = "class Holder {
@@ -90,7 +107,7 @@ fn test_nullable_array_field_is_released_by_the_objects_teardown() {
 fn test_null_assignment_to_a_nullable_array_field_releases_the_old_buffer() {
     let releases = buffer_releases(
         &format!(
-            "{HOLDER}fn go(h : Holder) : void {{ h.buf = null; }}
+            "{HOLDER}fn go(mut h : Holder) : void {{ h.buf = null; }}
 "
         ),
         "go",

@@ -7,8 +7,9 @@
 //! "released at scope exit and again at the throw" — the second is a double
 //! free that an exit code does not always show.
 //!
-//! The buffers are larger than a frame slot may be: a small constant-count
-//! buffer that is only indexed lives in the frame and has no release to count.
+//! The buffers are larger than a frame slot may be and each is also named as a
+//! whole value (`let pinned : i64[] = buf;`): a buffer only indexed lives in the
+//! frame's arena and has no release to count.
 
 use axle_hir::{HirProgram, HirStmtKind};
 
@@ -35,6 +36,7 @@ fn test_drop_insertion_throw_caught_in_same_frame_does_not_release_outer_locals(
         "fn keep() : i32 {\n\
              let mut outer : i64[] = new i64[5000];\n\
              outer[0] = 7;\n\
+             let pinned : i64[] = outer;\n\
              try {\n\
                  throw RuntimeException(\"x\");\n\
              } catch e : RuntimeException {\n\
@@ -61,6 +63,7 @@ fn test_drop_insertion_throw_caught_in_same_frame_releases_try_body_locals() {
              try {\n\
                  let mut inner : i64[] = new i64[5000];\n\
                  inner[0] = 1;\n\
+                 let pinned : i64[] = inner;\n\
                  throw RuntimeException(\"x\");\n\
              } catch e : RuntimeException {\n\
                  return 3;\n\
@@ -95,6 +98,7 @@ fn test_drop_insertion_throw_past_a_finally_carries_the_locals_before_the_try() 
         "fn leave() : i32 ! RuntimeException {\n\
              let mut outer : i64[] = new i64[5000];\n\
              outer[0] = 7;\n\
+             let pinned : i64[] = outer;\n\
              try {\n\
                  throw RuntimeException(\"x\");\n\
              } finally {\n\
@@ -120,6 +124,7 @@ fn test_drop_insertion_throw_outside_any_try_withholds_nothing() {
         "fn leave() : i32 ! RuntimeException {\n\
              let mut outer : i64[] = new i64[5000];\n\
              outer[0] = 7;\n\
+             let pinned : i64[] = outer;\n\
              throw RuntimeException(\"x\");\n\
          }\n",
     )

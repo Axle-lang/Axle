@@ -79,8 +79,9 @@ fn test_escape_stamp_leaves_no_allocation_unproven() {
              head.v = n;\n\
              let mut tail = new Node();\n\
              tail.v = n + 1;\n\
+             let last : i64 = tail.v;\n\
              head.next = tail;\n\
-             return head.v + tail.v;\n\
+             return head.v + last;\n\
          }\n",
     )
     .expect("the fixture compiles");
@@ -90,5 +91,62 @@ fn test_escape_stamp_leaves_no_allocation_unproven() {
     assert!(
         seen.iter().all(|v| !v.is_unproven()),
         "every allocation carries a verdict: {seen:?}"
+    );
+}
+
+/// A class whose `drop()` the program observes, so an overwrite owes it at the
+/// store.
+const LOGGED: &str = "class Logged {
+    pub(file) v : i64;
+    constructor(v : i64) { self.v = v; }
+    drop() { self.v = 0; }
+}
+";
+
+/// `prev = cur` keeps both objects off the stack, and the frame still owns both:
+/// the stamp says so, rather than handing their release to nobody.
+#[test]
+fn test_escape_stamp_reassigned_objects_outlive_their_slot_and_stay_the_frames() {
+    let program = analyze_code(
+        &[
+            LOGGED,
+            "fn f(k : i64) : i64 {
+                let mut prev : Logged = new Logged(k);
+                let cur : Logged = new Logged(k + 1);
+                prev = cur;
+                return prev.v;
+            }",
+        ]
+        .concat(),
+    )
+    .expect("the fixture compiles");
+    assert_eq!(
+        verdicts(&program, "f"),
+        vec![AllocEscape::OutlivesItsSlot, AllocEscape::OutlivesItsSlot]
+    );
+}
+
+/// Control: the same objects returned from the frame escape it, and the stamp
+/// gives their release away.
+#[test]
+fn test_escape_stamp_reassigned_object_that_is_returned_escapes() {
+    let program = analyze_code(
+        &[
+            LOGGED,
+            "fn f(k : i64) : Logged {
+                let mut prev : Logged = new Logged(k);
+                let cur : Logged = new Logged(k + 1);
+                prev = cur;
+                return prev;
+            }",
+        ]
+        .concat(),
+    )
+    .expect("the fixture compiles");
+    let found = verdicts(&program, "f");
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found.contains(&AllocEscape::Escapes),
+        "the returned object leaves the frame: {found:?}"
     );
 }

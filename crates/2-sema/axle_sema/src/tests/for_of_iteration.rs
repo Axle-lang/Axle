@@ -389,7 +389,7 @@ fn test_for_of_array_and_protocol_accept_the_same_iterable_forms() {
              for x of xs {{ t = t + x; }}
              return t;
          }}
-         fn sumCounter(c : Counter) : i32 {{
+         fn sumCounter(mut c : Counter) : i32 {{
              let mut t : i32 = 0;
              for x of c {{ t = t + x; }}
              return t;

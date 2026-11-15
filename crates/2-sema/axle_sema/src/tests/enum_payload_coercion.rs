@@ -34,10 +34,31 @@ fn payload_of(source: &str) -> Vec<HirExpr> {
 }
 
 #[test]
-fn test_enum_payload_narrower_literal_is_widened_to_the_field() {
+fn test_enum_payload_literal_is_born_at_the_field_width() {
     let payload = payload_of(
         "enum E { Q, K(i64) }\n\
          fn main() : i32 { let mut k : E = E::K(11); return 0; }",
+    );
+    let arg = &payload[0];
+    assert_eq!(
+        arg.ty,
+        HirType::I64,
+        "the operand must carry the field's type, not its own"
+    );
+    // A literal has no width of its own: the slot gives it one as it is
+    // lowered, as a `let`, a store and a struct field do.
+    assert!(
+        matches!(arg.kind, HirExprKind::IntLiteral(_)),
+        "a literal written into a payload adopts the field's width: {:?}",
+        arg.kind
+    );
+}
+
+#[test]
+fn test_enum_payload_narrower_value_is_widened_to_the_field() {
+    let payload = payload_of(
+        "enum E { Q, K(i64) }\n\
+         fn main() : i32 { let n : i32 = 11; let mut k : E = E::K(n); return 0; }",
     );
     let arg = &payload[0];
     assert_eq!(

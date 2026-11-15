@@ -191,3 +191,61 @@ class Holder {{
     assert_eq!(first.len(), 2);
     assert_eq!(first, second);
 }
+
+/// A local holding one fresh allocation, moved into a slot once, is a unique
+/// transfer: the local is not a second holder.
+#[test]
+fn test_object_sharing_fresh_local_moved_into_an_element_stays_sole() {
+    let source = format!(
+        "{ITEM}
+class Holder {{
+    a : Item[] = new Item[2];
+    pub fn fill(mut self) : void {{
+        let it = new Item(1);
+        self.a[0] = it;
+    }}
+}}
+"
+    );
+    let p = program(&source);
+    assert_eq!(sharing_of(&p, "Item"), ClassSharing::Sole);
+    assert!(p.sharing_witnesses.is_empty());
+}
+
+/// A call whose callee hands its caller a fresh object is a unique transfer, so
+/// storing its result leaves the class sole.
+#[test]
+fn test_object_sharing_call_result_of_a_fresh_return_stays_sole() {
+    let source = format!(
+        "{ITEM}
+fn build(v : i32) : Item {{ return new Item(v); }}
+class Holder {{
+    a : Item[] = new Item[2];
+    pub fn fill(mut self) : void {{ self.a[0] = build(1); }}
+}}
+"
+    );
+    let p = program(&source);
+    assert_eq!(sharing_of(&p, "Item"), ClassSharing::Sole);
+    assert!(p.sharing_witnesses.is_empty());
+}
+
+/// A borrowed parameter stored into an element is not handed over, exactly as
+/// when it is stored into a field: the element store counts the class.
+#[test]
+fn test_object_sharing_borrowed_parameter_stored_in_an_element_counts_the_class() {
+    let source = format!(
+        "{ITEM}
+class Holder {{
+    a : Item[] = new Item[2];
+    pub fn keep(mut self, it : Item) : void {{ self.a[0] = it; }}
+}}
+"
+    );
+    let (p, _refused) = analyze_code_recovering(&source);
+    assert_eq!(sharing_of(&p, "Item"), ClassSharing::Counted);
+    assert_eq!(
+        witness_kinds(&p, "Item"),
+        vec![SharingWitnessKind::UnprovenValue]
+    );
+}

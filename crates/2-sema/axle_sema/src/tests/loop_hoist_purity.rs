@@ -72,7 +72,7 @@ fn test_loop_hoist_call_to_a_ternary_pure_callee_elides_the_guard() {
         "fn f(x : i32) : i32 {\n\
              return x < 0 ? -x : x;\n\
          }\n\
-         fn absAll(d : i32[], s : i32[], n : i32) : i32 {\n\
+         fn absAll(mut d : i32[], s : i32[], n : i32) : i32 {\n\
              for (i of 0..n) {\n\
                  let v : i32 = s[i];\n\
                  d[i] = f(v);\n\
@@ -110,7 +110,7 @@ fn test_loop_hoist_call_to_an_arg_mem_read_callee_elides_the_guard() {
          fn quantize(v : i32, q : QTable) : i32 {\n\
              return v < 0 ? -((-v + q.half) / q.step) : (v + q.half) / q.step;\n\
          }\n\
-         fn quantizeAll(d : i32[], s : i32[], q : QTable, n : i32) : i32 {\n\
+         fn quantizeAll(mut d : i32[], s : i32[], q : QTable, n : i32) : i32 {\n\
              for (i of 0..n) {\n\
                  let v : i32 = s[i];\n\
                  d[i] = quantize(v, q);\n\
@@ -143,11 +143,11 @@ fn test_loop_hoist_call_to_a_callee_that_stores_a_scalar_through_its_param_elide
                  self.x = v;\n\
              }\n\
          }\n\
-         fn poison(b : Holder) : i32 {\n\
+         fn poison(mut b : Holder) : i32 {\n\
              b.x = b.x + 1;\n\
              return b.x;\n\
          }\n\
-         fn sumWithPoison(a : i32[], b : Holder, n : i32) : i32 {\n\
+         fn sumWithPoison(a : i32[], mut b : Holder, n : i32) : i32 {\n\
              let mut total : i32 = 0;\n\
              for (i of 0..n) {\n\
                  total = total + a[i];\n\
@@ -175,7 +175,7 @@ fn test_loop_hoist_call_to_a_read_only_method_elides_the_guard() {
                  return v / self.step;\n\
              }\n\
          }\n\
-         fn quantizeAll(d : i32[], s : i32[], q : Quantizer, n : i32) : i32 {\n\
+         fn quantizeAll(mut d : i32[], s : i32[], q : Quantizer, n : i32) : i32 {\n\
              for (i of 0..n) {\n\
                  d[i] = q.apply(s[i]);\n\
              }\n\
@@ -213,7 +213,7 @@ fn test_loop_hoist_call_to_a_branching_method_that_stores_a_field_elides_the_gua
                  return v;\n\
              }\n\
          }\n\
-         fn viaPass(d : i32[], s : i32[], g : Gate, n : i32) : i32 {\n\
+         fn viaPass(mut d : i32[], s : i32[], mut g : Gate, n : i32) : i32 {\n\
              for (i of 0..n) {\n\
                  d[i] = g.pass(s[i]);\n\
              }\n\
@@ -250,7 +250,7 @@ fn cursor_loop(callee: &str) -> Hoist {
     hoist(
         &format!(
             "{CURSOR}\
-             fn sum(a : i32[], c : Cursor) : i32 {{\n\
+             fn sum(a : i32[], mut c : Cursor) : i32 {{\n\
                  let mut total : i32 = 0;\n\
                  let mut i : i32 = 0;\n\
                  while (i < c.limit) {{\n\
@@ -303,7 +303,7 @@ fn buf_loop(callee: &str) -> Hoist {
     hoist(
         &format!(
             "{BUF}\
-             fn walk(b : Buf, n : i32) : i32 {{\n\
+             fn walk(mut b : Buf, n : i32) : i32 {{\n\
                  let mut t : i32 = 0;\n\
                  for (i of 0..n) {{\n\
                      t = t + b.data[i];\n\
@@ -355,13 +355,13 @@ fn test_loop_hoist_call_to_a_callee_that_may_not_return_keeps_the_guard() {
              }\n\
              return depth(n - 1) + 1;\n\
          }\n\
-         fn viaSpin(d : i32[], s : i32[], g : Gate, n : i32) : i32 {\n\
+         fn viaSpin(mut d : i32[], s : i32[], mut g : Gate, n : i32) : i32 {\n\
              for (i of 0..n) {\n\
                  d[i] = g.spin(s[i]);\n\
              }\n\
              return n;\n\
          }\n\
-         fn viaDepth(d : i32[], s : i32[], n : i32) : i32 {\n\
+         fn viaDepth(mut d : i32[], s : i32[], n : i32) : i32 {\n\
              for (i of 0..n) {\n\
                  d[i] = depth(s[i]);\n\
              }\n\

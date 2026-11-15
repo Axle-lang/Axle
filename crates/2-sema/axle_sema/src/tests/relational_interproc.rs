@@ -89,7 +89,7 @@ fn main() : i32 {
 const BODY_SHRINKS_THE_CONTAINER: &str = r#"
 use std::collections::ArrayList;
 
-fn readAll(v : ArrayList<i64>, n : i64) : i64 {
+fn readAll(mut v : ArrayList<i64>, n : i64) : i64 {
     let mut total : i64 = 0;
     let mut i : i64 = 0;
     while (i < n) {

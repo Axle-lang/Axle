@@ -170,9 +170,12 @@ pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> 
 }
 
 mod accessor_coalesce;
+mod arena_placement;
+mod arena_spliced_children;
 mod array_literal_element_width;
 mod async_handle_move;
 mod auto_vectorize_const_global_bound;
+mod bounds_hoist_adversarial;
 mod core;
 mod drop_clears_the_field;
 mod drop_places;
@@ -202,7 +205,9 @@ mod param_alias_release;
 mod param_passing;
 mod pipeline_gating;
 mod reach;
+mod reach_dependencies;
 mod relational_class_invariant_stamp;
+mod relational_constructor_solves;
 mod relational_consume;
 mod relational_interproc;
 mod relational_invariant;
@@ -221,5 +226,13 @@ mod string_concat_fresh;
 mod super_call_self_attrs;
 mod tail_release_order;
 mod unsafe_block_scope;
+mod value_gestures;
 mod workspace;
 mod workspace_traits;
+mod release_pairing;
+mod tier_decisions_arrays;
+mod tier_decisions_objects;
+mod tier_probe;
+mod local_generation;
+mod ownership_soundness_refusals;
+mod release_shapes_soundness;

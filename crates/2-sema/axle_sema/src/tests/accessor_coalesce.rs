@@ -70,13 +70,16 @@ fn shape_of(program: &HirProgram, function: &str) -> Shape {
 /// A program whose only interesting function is `probe(h, k, d)`, called from
 /// `main` with values no dominating guard can bound.
 fn probe_program(helpers: &str, probe_body: &str) -> HirProgram {
+    // A helper is one that writes the list it is handed, so `probe` lends it
+    // on and has to say so.
+    let receiver = if helpers.is_empty() { "h" } else { "mut h" };
     let source = format!(
         r#"
 use std::collections::ArrayList;
 
 {helpers}
 
-fn probe(h : ArrayList<i64>, k : i32, d : i32) : i64 {{ return {probe_body}; }}
+fn probe({receiver} : ArrayList<i64>, k : i32, d : i32) : i64 {{ return {probe_body}; }}
 
 fn main() : i32 {{
     let h : ArrayList<i64> = new ArrayList<i64>();
@@ -111,7 +114,7 @@ fn test_coalesce_with_arithmetic_index_becomes_a_guarded_read() {
 #[test]
 fn test_coalesce_default_with_an_effect_stays_on_the_out_of_range_arm() {
     let program = probe_program(
-        "fn bump(h : ArrayList<i64>) : i64 { h.add(1); return 1; }",
+        "fn bump(mut h : ArrayList<i64>) : i64 { h.add(1); return 1; }",
         "h.get(k) ?? bump(h)",
     );
     let shape = shape_of(&program, "probe");
