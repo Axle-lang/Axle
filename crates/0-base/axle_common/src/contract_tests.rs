@@ -508,15 +508,15 @@ mod arena_mark {
         }
     }
 
-    /// The arena payload alignment lives in `abi::symbol` (inlined into the
-    /// fast-path mask) while the shared-alloc alignment lives in `limits`; both
-    /// are the same 16-byte, power-of-two alignment.
+    /// The arena block alignment, which codegen inlines into the bump mask, is
+    /// the alignment every other allocator honours; a power of two, or the mask
+    /// would not round.
     #[test]
     fn test_arena_align_matches_shared_alloc_align() {
-        assert_eq!(symbol::ARENA_ALIGN, limits::SHARED_ALLOC_ALIGN as u64);
-        assert_eq!(symbol::ARENA_ALIGN, u64::from(limits::ALLOCATION_ALIGN));
-        assert_eq!(symbol::ARENA_ALIGN, 16);
-        assert!(is_pow2_u64(symbol::ARENA_ALIGN));
+        assert_eq!(limits::ARENA_ALIGN, limits::SHARED_ALLOC_ALIGN as u64);
+        assert_eq!(limits::ARENA_ALIGN, u64::from(limits::ALLOCATION_ALIGN));
+        assert_eq!(limits::ARENA_ALIGN, 16);
+        assert!(is_pow2_u64(limits::ARENA_ALIGN));
     }
 }
 

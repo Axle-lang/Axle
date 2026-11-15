@@ -118,4 +118,8 @@ pub mod code {
     pub const OPEN_WRITE: i32 = 1;
     /// `axle_rt_file_open`: `"ab"`.
     pub const OPEN_APPEND: i32 = 2;
+    /// `axle_rt_file_open`: `"r+b"`.
+    pub const OPEN_UPDATE: i32 = 3;
+    /// `axle_rt_file_open`: `"w+b"`.
+    pub const OPEN_RECREATE: i32 = 4;
 }

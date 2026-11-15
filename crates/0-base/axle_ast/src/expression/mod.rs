@@ -1,7 +1,7 @@
 //! Expression AST nodes.
 //!
-//! `Expression` carries a span, a node id, and an optional resolved type
-//! (filled by `axle_sema`). `ExpressionKind` enumerates every expression
+//! [`Expression`] carries a span, a node id, and an optional resolved type
+//! (filled by `axle_sema`). [`ExpressionKind`] enumerates every expression
 //! shape the parser can produce — plus a few compiler-inserted variants
 //! (`ArenaAllocate`, `RefcountIncrement`, `RefcountDecrement`) produced
 //! by ownership/escape analysis.
@@ -34,8 +34,9 @@ pub struct Expression {
     /// (`( expr )`). Purely cosmetic — it carries no semantic meaning, so
     /// sema and codegen read [`Expression::kind`] and ignore it. Only the
     /// formatter consults it, to preserve the author's grouping instead of
-    /// stripping redundant parentheses. Set by the parser's grouping rule;
-    /// defaults to `false`.
+    /// stripping redundant parentheses.
+    ///
+    /// Set by the parser's grouping rule; defaults to `false`.
     pub parenthesized: bool,
 }
 
@@ -204,6 +205,10 @@ pub enum ExpressionKind {
     Downgrade(Box<Expression>),
     /// `upgrade w` — a `Shared<T>` while the object lives, else `null`.
     Upgrade(Box<Expression>),
+    /// `copy a` — an independent duplicate of a struct value; `a` stays live.
+    Copy(Box<Expression>),
+    /// `own a` — the struct value itself, handed to a new owner; `a` is dead.
+    Own(Box<Expression>),
 
     /// `new T[count]` — a heap buffer of `count` slots, zeroed unless the form
     /// is `new unzeroed T[count]` (see [`DataInit`]). `element_type` is spelled,
@@ -336,8 +341,9 @@ pub enum ExpressionKind {
     /// `expr catch e { handler }` (or `catch _ { … }`) — handle a single
     /// fallible expression in value position: yield `body`'s value on
     /// success, else bind the exception and run `handler` (which supplies
-    /// a value or exits). `binding` is `None` for `catch _`. Sema
-    /// desugars it to a block wrapping a `try/catch`.
+    /// a value or exits). `binding` is `None` for `catch _`.
+    ///
+    /// Sema desugars it to a block wrapping a `try/catch`.
     CatchExpr {
         body: Box<Expression>,
         binding: Option<String>,

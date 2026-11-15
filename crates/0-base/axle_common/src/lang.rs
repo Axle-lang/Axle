@@ -106,6 +106,31 @@ impl OwnershipKind {
     pub fn retains_argument(self) -> bool {
         matches!(self, OwnershipKind::Owned)
     }
+
+    /// Whether a body declaring `self` as its convention honours a caller that
+    /// holds to `contract` — the question a trait implementation answers for
+    /// each parameter and its receiver, since a call through the trait trusts
+    /// the contract while the body that runs is the class's.
+    ///
+    /// Equal conventions honour each other. A read-only body also honours a
+    /// `mut` contract: it writes nothing the caller allowed it to write. Every
+    /// other pair breaks the call: a body that writes a borrow the caller kept
+    /// read-only, one that releases a value the caller still owns (a
+    /// use-after-free), or one that never releases a value handed over to it
+    /// (a leak).
+    pub fn honours(self, contract: OwnershipKind) -> bool {
+        match (contract, self) {
+            (OwnershipKind::Borrowed, OwnershipKind::Borrowed)
+            | (OwnershipKind::Mutable, OwnershipKind::Mutable)
+            | (OwnershipKind::Mutable, OwnershipKind::Borrowed)
+            | (OwnershipKind::Owned, OwnershipKind::Owned) => true,
+            (OwnershipKind::Borrowed, OwnershipKind::Mutable)
+            | (OwnershipKind::Borrowed, OwnershipKind::Owned)
+            | (OwnershipKind::Mutable, OwnershipKind::Owned)
+            | (OwnershipKind::Owned, OwnershipKind::Borrowed)
+            | (OwnershipKind::Owned, OwnershipKind::Mutable) => false,
+        }
+    }
 }
 
 /// Fully-qualified names of stdlib-defined exception classes.

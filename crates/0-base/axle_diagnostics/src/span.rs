@@ -160,6 +160,15 @@ impl Span {
         Span::Source(SourceSpan::new(source, start, end))
     }
 
+    /// The span of a node a rewrite synthesises from the node at `origin`:
+    /// it points where `origin` points, and records the rewrite as the reason.
+    pub fn inherited_from(origin: Span, reason: SyntheticReason) -> Self {
+        Span::Inherited {
+            from: origin.primary(),
+            reason,
+        }
+    }
+
     /// Legacy "dummy" span — kept as a deprecated shim. Production
     /// codegen / sema must not introduce new uses; the grep CI gate
     /// `axle_internal_lint`'s `no-dummy-span` enforces it.
@@ -322,6 +331,20 @@ mod tests {
         assert_eq!(s.synthetic_reason(), Some(SyntheticReason::Wrap));
         assert!(!s.is_source());
         assert_eq!(s.primary(), from);
+    }
+
+    #[test]
+    fn span_inherited_from_points_at_the_origin_and_records_the_reason() {
+        let origin = Span::Source(SourceSpan::new(SourceId::new(1), 3, 9));
+        let synthesised = Span::inherited_from(origin, SyntheticReason::StrengthReduce);
+        assert_eq!(
+            synthesised,
+            Span::Inherited {
+                from: origin.primary(),
+                reason: SyntheticReason::StrengthReduce,
+            }
+        );
+        assert_eq!(synthesised.primary(), origin.primary());
     }
 
     #[test]

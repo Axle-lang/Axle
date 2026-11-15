@@ -3,12 +3,13 @@
 //! intrinsic.
 //!
 //! These are the bare libm symbols a stdlib `extern "C" fn` in
-//! `std/ffi/libm` binds via `@link(symbol = "sqrt")`. They are the single
-//! source of truth for the libm-symbol → `@llvm.<op>.f64` whitelist
-//! consumed by [`axle_hir::IntrinsicLowering::for_symbol`]: sema
-//! reads them to stamp the direct-intrinsic lowering, so the set of
-//! symbols that bypass the `call @<sym>` libm path is defined in one
-//! place rather than re-spelled as string literals at the stamp site.
+//! `std/ffi/libm` binds via `@link(symbol = "sqrt")`.
+//!
+//! They are the single source of truth for the libm-symbol → `@llvm.<op>.f64`
+//! whitelist consumed by [`axle_hir::IntrinsicLowering::for_symbol`]: sema
+//! reads them to stamp the direct-intrinsic lowering, so the set of symbols
+//! that bypass the `call @<sym>` libm path is defined in one place rather than
+//! re-spelled as string literals at the stamp site.
 //!
 //! Two families live here, told apart by what the compiler does with them:
 //!
@@ -30,20 +31,30 @@ pub const FLOOR: &str = "floor";
 pub const CEIL: &str = "ceil";
 /// `trunc(x)` — round toward zero → `@llvm.trunc.f64`.
 pub const TRUNC: &str = "trunc";
+/// `sinf(x)` — single-precision sine; the runtime carries it over vectors too.
+pub const SINF: &str = "sinf";
+/// `cosf(x)` — single-precision cosine; the runtime carries it over vectors too.
+pub const COSF: &str = "cosf";
 
 /// The libm operations whose only side effect is a write to `errno`.
 ///
-/// Each is a pure function of its `f64` arguments except for the `errno` a
-/// domain or range error sets. Axle exposes no `errno` and no Axle-compiled
-/// code reads it; the runtime reads it only inside the function that made the
-/// failing system call, never across a math call. A declaration for one of
-/// these therefore claims no memory effect, which is what lets LLVM merge two
-/// calls on the same operands and hoist one out of a loop.
+/// Each is a pure function of its arguments except for the `errno` a domain or
+/// range error sets. Both widths are listed: the `f`-suffixed symbol is the
+/// single-precision routine an `f32` method binds, so that a sine of an `f32`
+/// is not computed in double precision and narrowed.
+///
+/// Axle exposes no `errno` and no Axle-compiled code reads it; the runtime
+/// reads it only inside the function that made the failing system call, never
+/// across a math call. A declaration for one of these therefore claims no
+/// memory effect, which is what lets LLVM merge two calls on the same operands
+/// and hoist one out of a loop.
 ///
 /// Not a lowering whitelist: none of these maps to an `@llvm.*` intrinsic.
 pub const ERRNO_ONLY: &[&str] = &[
     "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "log",
-    "log2", "log10", "pow", "cbrt", "hypot", "round", "fmod",
+    "log2", "log10", "pow", "cbrt", "hypot", "round", "fmod", "sinf", "cosf", "tanf", "asinf",
+    "acosf", "atanf", "sinhf", "coshf", "tanhf", "expf", "logf", "log2f", "log10f", "powf",
+    "cbrtf",
 ];
 
 /// Whether a declaration of `symbol` may claim no memory effect: one of the

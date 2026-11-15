@@ -74,8 +74,7 @@ mod tests {
     /// of dividends, matching hardware `/` on every probe. Guards the
     /// number-theory against a regression independent of any IR backend.
     fn check_divisor(d: i64) {
-        let (magic, s) = signed_magic_64(d);
-        for &l in &[
+        let probes = [
             0i64,
             1,
             -1,
@@ -88,21 +87,8 @@ mod tests {
             i64::MIN,
             123_456_789,
             -987_654_321,
-        ] {
-            // Reproduce (mulhiₛ(l, M) [± l]) >>ₛ s + signbit.
-            let hi = ((l as i128 * magic as i128) >> 64) as i64;
-            let mut q = hi;
-            if d > 0 && magic < 0 {
-                q = q.wrapping_add(l);
-            } else if d < 0 && magic > 0 {
-                q = q.wrapping_sub(l);
-            }
-            if s > 0 {
-                q >>= s;
-            }
-            let q = q.wrapping_add(((q as u64) >> 63) as i64);
-            assert_eq!(q, l.wrapping_div(d), "d={d} l={l}");
-        }
+        ];
+        check_divisor_with(d, &probes);
     }
 
     #[test]
