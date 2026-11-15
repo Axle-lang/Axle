@@ -7,8 +7,6 @@
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType};
 
-use crate::place::alias;
-
 use super::Scan;
 
 impl Scan<'_> {
@@ -37,7 +35,7 @@ impl Scan<'_> {
     /// and carries no teardown: a local, a value parameter, a `self` that is
     /// one, or a projection of any of those.
     fn receiver_is_a_frame_struct_value(&self, receiver: &HirExpr) -> bool {
-        let receiver = alias::peel_transparent(receiver);
+        let receiver = receiver.peel_transparent();
         match &receiver.kind {
             HirExprKind::Local(id) => self
                 .local_tys

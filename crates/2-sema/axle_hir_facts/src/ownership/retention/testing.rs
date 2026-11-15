@@ -7,6 +7,7 @@
 use axle_common::OwnershipKind;
 use axle_hir::HirType;
 
+use super::kept::ImplementerSet;
 use super::OwnershipFacts;
 use crate::ownership::param::keep::Keep;
 
@@ -55,6 +56,7 @@ impl OwnershipFacts {
             value_types: Vec::new(),
             inert_value_types: Vec::new(),
             trait_rows: Default::default(),
+            implementers: ImplementerSet::Closed,
         }
     }
 }

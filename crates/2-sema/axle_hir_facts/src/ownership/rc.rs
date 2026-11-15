@@ -51,6 +51,42 @@ pub fn is_inc_balanced_shared(ty: &HirType) -> bool {
     ty.is_strong_refcounted()
 }
 
+/// `true` when `value` is a strong handle that branches (`?:`, `match`,
+/// `match type`, `??`) and every path it can yield hands over a count of its
+/// own: a fresh value, or an alias `refcount_balance` raised in place (a block
+/// whose last statement raises the count its tail yields).
+///
+/// The paths are the ones [`HirExpr::value_children`] names, the same
+/// `refcount_balance` raises, so the two cannot disagree on which arm a count
+/// rides. The one question a position taking ownership of a branching value
+/// asks: a store it supersedes can release the displaced count, and a
+/// `return` of it keeps none of the names the arms read.
+pub fn branch_owns_its_count(value: &HirExpr, local_tys: &HashMap<LocalId, HirType>) -> bool {
+    is_inc_balanced_shared(&value.ty)
+        && value.is_branching_value()
+        && path_owns_its_count(value, local_tys)
+}
+
+/// Whether every value `path` can yield owns its count.
+///
+/// A raised block owns it whatever its tail; any other composite asks each of
+/// its sub-values, so a nested branch or a block ending in a bare alias
+/// (`if (c) { a } else { b }`) is never read as one opaque, fresh value.
+fn path_owns_its_count(path: &HirExpr, local_tys: &HashMap<LocalId, HirType>) -> bool {
+    if path.raises_its_own_count() {
+        return true;
+    }
+    match path.value_children() {
+        Some(children) => {
+            !children.is_empty()
+                && children
+                    .into_iter()
+                    .all(|child| path_owns_its_count(child, local_tys))
+        }
+        None => matches!(classify_init(path, local_tys), RcInitSource::SoleOwner),
+    }
+}
+
 /// Classify what `init` gives the binding it initialises.
 ///
 /// `local_tys` resolves a bare `Local` leaf's declared type — a projection
@@ -476,5 +512,89 @@ mod tests {
             scope_exit_dec_due(None, &tys(&[])),
             "the reference arrives through a later assignment, which incs"
         );
+    }
+
+    fn ternary(then_expr: HirExpr, else_expr: HirExpr) -> HirExpr {
+        let cond = expr(HirExprKind::BoolLiteral(true), HirType::Bool);
+        expr(
+            HirExprKind::Ternary(axle_hir::HirConditional {
+                cond: Box::new(cond),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+            }),
+            shared_ty(),
+        )
+    }
+
+    /// A block arm yielding `tail`, with `stmts` ahead of it.
+    fn block_arm(stmts: Vec<HirStmt>, tail: HirExpr) -> HirExpr {
+        let mut block = axle_hir::HirBlock::new(stmts, Span::dummy());
+        block.result = Some(Box::new(tail));
+        expr(HirExprKind::Block(Box::new(block)), shared_ty())
+    }
+
+    fn inc_of(local: u32) -> HirStmt {
+        let inc = expr(
+            HirExprKind::RefcountInc {
+                nullability: Default::default(),
+                class_id: None,
+                inner: Box::new(shared_local(local)),
+                atomicity: Default::default(),
+            },
+            HirType::Unit,
+        );
+        HirStmt::new(HirStmtKind::Expression(inc), Span::dummy())
+    }
+
+    fn two_shared_locals() -> HashMap<LocalId, HirType> {
+        tys(&[(0, shared_ty()), (1, shared_ty())])
+    }
+
+    #[test]
+    fn test_branch_owns_its_count_two_fresh_arms() {
+        let value = ternary(shared_call(), shared_call());
+        assert!(branch_owns_its_count(&value, &tys(&[])));
+    }
+
+    /// A bare alias arm names a count its owner keeps: the branch does not own one.
+    #[test]
+    fn test_branch_owns_its_count_refuses_a_bare_alias_arm() {
+        let value = ternary(shared_call(), shared_local(0));
+        assert!(!branch_owns_its_count(&value, &two_shared_locals()));
+    }
+
+    /// The shape `refcount_balance` leaves behind: each alias raised in place.
+    #[test]
+    fn test_branch_owns_its_count_accepts_raised_alias_arms() {
+        let value = ternary(
+            block_arm(vec![inc_of(0)], shared_local(0)),
+            block_arm(vec![inc_of(1)], shared_local(1)),
+        );
+        assert!(branch_owns_its_count(&value, &two_shared_locals()));
+    }
+
+    /// `if (c) { a } else { b }` lowers each arm to a block ending in an alias;
+    /// a block is not fresh just for being a block.
+    #[test]
+    fn test_branch_owns_its_count_refuses_a_block_ending_in_an_alias() {
+        let value = ternary(
+            block_arm(Vec::new(), shared_local(0)),
+            block_arm(Vec::new(), shared_local(1)),
+        );
+        assert!(!branch_owns_its_count(&value, &two_shared_locals()));
+    }
+
+    /// A nested branch is asked arm by arm: one bare alias deep inside refuses.
+    #[test]
+    fn test_branch_owns_its_count_asks_a_nested_branch_arm_by_arm() {
+        let owned = ternary(shared_call(), ternary(shared_call(), shared_call()));
+        assert!(branch_owns_its_count(&owned, &tys(&[])));
+        let leaking = ternary(shared_call(), ternary(shared_call(), shared_local(0)));
+        assert!(!branch_owns_its_count(&leaking, &two_shared_locals()));
+    }
+
+    #[test]
+    fn test_branch_owns_its_count_refuses_a_value_that_does_not_branch() {
+        assert!(!branch_owns_its_count(&shared_call(), &tys(&[])));
     }
 }

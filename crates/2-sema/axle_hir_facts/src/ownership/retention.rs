@@ -1,15 +1,15 @@
-//! `OwnershipFacts` — the single *definition* of "how does this callee treat
+//! [`OwnershipFacts`] — the single *definition* of "how does this callee treat
 //! its argument", built from the program by each pass that reads it.
 //!
-//! Every reader needs the same two facts: a call target → `FunctionId`
+//! Every reader needs the same two facts: a call target → [`FunctionId`]
 //! resolution and a per-parameter `own` lookup. Readers are the escape / arena
-//! promoter (`hir_passes::escape`, shared with `drop_insertion`) and the FFI-string
-//! owner; a divergence between them mis-frees or leaks silently.
+//! promoter (`hir_passes::escape`, shared with `drop_insertion`) and the
+//! FFI-string owner; a divergence between them mis-frees or leaks silently.
 //!
-//! One definition, one build per reader: the readers sit at different stages and
-//! the rewrites between them (`upsert_idiom`, `materialize_temps`,
-//! `drop_insertion`, `async_lowering`) leave an earlier table describing call sites
-//! that no longer exist.
+//! One definition, one build per reader: the readers sit at different stages, and
+//! each rewrite between them (`upsert_idiom`, `materialize_temps`,
+//! `drop_insertion`, `async_lowering`) can remove the call sites an earlier table
+//! describes.
 //!
 //! It carries the raw tables (`param_ownership`, `param_declared`, `method_fids`,
 //! `is_async`, `container_move`) plus the predicate *variants* each consumer needs,
@@ -17,27 +17,33 @@
 //! FFI-string owner adds an "any method may retain" rule), so the shared part is
 //! tables and resolution, not one verdict.
 //!
-//! The move check (`hir_checks::ownership::flow`) reads [`Self::consumes_arg`] and
-//! [`Self::allocation_ctor_args`], so declaration and body are consulted once.
+//! The move check (`hir_checks::ownership::flow`) reads
+//! [`OwnershipFacts::consumes_arg`] and
+//! [`OwnershipFacts::allocation_ctor_args`], so declaration and body are
+//! consulted once.
 //!
 //! The constructor facts take the **allocation site**, not the class: only the
 //! constructor the site resolved to ([`HirExpr::allocation_ctor_fid`]) says what
 //! happens to its arguments.
 
 use axle_common::OwnershipKind;
-use axle_hir::builtins::builtin_retains_arg;
 use axle_hir::{
-    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram, HirType,
-    HirTypeDef, TypeId,
+    BodyKeep, ContainerMove, FunctionId, HirCallTarget, HirExpr, HirFunction, HirProgram,
+    HirTypeDef,
 };
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::call::trait_rows::TraitRows;
-use crate::ownership::param::keep::{Keep, StoredTypes};
+use crate::ownership::param::keep::Keep;
 use crate::ownership::param::store_away;
 
+mod kept;
+mod stored_types;
 #[cfg(any(test, feature = "testing"))]
 mod testing;
+
+pub use kept::ArgumentHolders;
+use kept::ImplementerSet;
 
 /// Per-callee argument-ownership facts, indexed by id so an inner loop answers in
 /// O(1) without re-borrowing the program.
@@ -73,6 +79,9 @@ pub struct OwnershipFacts {
     /// at the join of what each implementer does with it: the body is a
     /// run-time choice, the set it is chosen from is not.
     trait_rows: TraitRows,
+    /// Whether `trait_rows` is every implementer the value will ever meet
+    /// ([`OwnershipFacts::lends_arg`]).
+    implementers: ImplementerSet,
 }
 
 /// One value argument of a `new Class(..)` site, with what the constructor
@@ -153,23 +162,23 @@ impl OwnershipFacts {
             value_types,
             inert_value_types,
             trait_rows,
+            implementers: ImplementerSet::of(program),
         }
     }
 
     /// A call target's `FunctionId.0`, or `None` for a target with no static
-    /// parameter list (constructor, builtin, trait method, vector builtin, lambda,
-    /// import). A trait method is answered over its implementers
-    /// ([`Self::slot_bodies`]); the rest get the conservative "retains" default.
+    /// parameter list (constructor, builtin, trait method, vector builtin,
+    /// lambda, import). A trait method is answered over its implementers
+    /// (`Self::slot_bodies`); the rest get the conservative "retains" default.
     pub fn resolve(&self, target: &HirCallTarget) -> Option<u32> {
-        match target {
-            HirCallTarget::Function(fid) => Some(fid.0),
-            HirCallTarget::Method { class, method } => self
-                .method_fids
-                .get(class.0 as usize)
-                .and_then(|m| m.get(method.0 as usize))
-                .copied(),
-            _ => None,
-        }
+        target
+            .named_function(|class, method| {
+                self.method_fids
+                    .get(class.0 as usize)
+                    .and_then(|slots| slots.get(method.0 as usize))
+                    .map(|fid| FunctionId::new(*fid))
+            })
+            .map(|fid| fid.0)
     }
 
     /// The bodies a trait-method target can run, or `None` for any other target
@@ -185,46 +194,6 @@ impl OwnershipFacts {
         self.trait_rows.bodies(*trait_id, *method_index)
     }
 
-    /// Whether the resolved callee keeps argument `i` past return: its parameter is
-    /// `own` ([`OwnershipKind::retains_argument`]) **or** its body parks it (the
-    /// `store_away` table, read first, since the convention answers `false` there,
-    /// the double-free direction). An unresolved callee or out-of-range index is
-    /// `true`; a trait method retains when any body its slot can run does. Read by
-    /// escape and `drop_insertion`; the FFI-string owner layers its own policy on
-    /// top.
-    pub fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
-        // A builtin's row declares whether it keeps an argument.
-        if let HirCallTarget::Builtin(id) = target {
-            return builtin_retains_arg(*id);
-        }
-        if let Some(bodies) = self.slot_bodies(target) {
-            return bodies
-                .into_iter()
-                .any(|body| self.retains_arg(&HirCallTarget::Function(body), i));
-        }
-        let Some(fid) = self.resolve(target) else {
-            return true;
-        };
-        // A parked parameter outlives the call whatever its convention says; read
-        // first, since the convention would answer `false` (a double free).
-        if self
-            .store_away
-            .get(fid as usize)
-            .and_then(|p| p.get(i))
-            .is_some_and(|keep| keep.retains())
-        {
-            return true;
-        }
-        match self
-            .param_ownership
-            .get(fid as usize)
-            .and_then(|p| p.get(i))
-        {
-            Some(k) => k.retains_argument(),
-            None => true,
-        }
-    }
-
     /// The rung the resolved callee keeps argument `i` at, the refinement
     /// [`Self::retains_arg`] collapses to a bit: [`Keep::Nothing`] leaves the
     /// caller's binding alone, [`Keep::Retained`] keeps a hold without taking
@@ -232,12 +201,13 @@ impl OwnershipFacts {
     /// the question a boolean cannot ask.
     ///
     /// Signature and body are **joined**: the body can raise the rung above the
-    /// declaration (a `borrowed` parameter parked in a field takes the value) but
-    /// never lower it, since an `own` parameter transfers whatever the body then
-    /// does; reading the body alone would let a store of a copied scalar erase a
-    /// declared `own`. The two agree by construction
-    /// (`keep_of(t, i).retains() == retains_arg(t, i)`), so the rung moves no
-    /// existing verdict.
+    /// declaration (a `borrowed` parameter parked in a field takes the value)
+    /// but never lower it, since an `own` parameter transfers whatever the body
+    /// then does; reading the body alone would let a store of a copied scalar
+    /// erase a declared `own`.
+    ///
+    /// The two agree by construction (`keep_of(t, i).retains() ==
+    /// retains_arg(t, i)`), so the rung moves no existing verdict.
     pub fn keep_of(&self, target: &HirCallTarget, i: usize) -> Keep {
         if let HirCallTarget::Builtin(id) = target {
             return Keep::of_builtin(*id);
@@ -297,33 +267,6 @@ impl OwnershipFacts {
             .unwrap_or_default()
     }
 
-    /// The escape-pass variant of [`Self::retains_arg`]: an `async` callee retains
-    /// EVERY argument (moved into a heap coroutine frame the caller's `Future`
-    /// owns). It can only widen the heap-resident set.
-    pub fn retains_arg_async(&self, target: &HirCallTarget, i: usize) -> bool {
-        if let Some(fid) = self.resolve(target) {
-            if self.is_async.get(fid as usize).copied().unwrap_or(true) {
-                return true;
-            }
-        }
-        self.retains_arg(target, i)
-    }
-
-    /// Whether argument `i` of the resolved callee is **moved into an owned
-    /// container slot** (`container_move == Consumes`): it lives on in the
-    /// container, so a `HeapAlloc` passed there stays heap-resident; escape reads
-    /// it like [`Self::retains_arg_async`]. An unresolved callee is `false`, its
-    /// escape already covered by `retains_arg`'s unknown default.
-    pub fn moves_into_container(&self, target: &HirCallTarget, i: usize) -> bool {
-        let Some(fid) = self.resolve(target) else {
-            return false;
-        };
-        matches!(
-            self.container_move.get(fid as usize).and_then(|p| p.get(i)),
-            Some(ContainerMove::Consumes)
-        )
-    }
-
     /// Whether argument `i` of the resolved callee **transfers**: the caller's
     /// binding does not survive the call.
     ///
@@ -335,9 +278,9 @@ impl OwnershipFacts {
         self.keep_of(target, i) == Keep::Sole || self.moves_into_container(target, i)
     }
 
-    /// Whether the resolved callee **declared** argument `i` as `own` for a value
-    /// it then holds alone ([`Keep::declared`]; `own` on a `Shared<T>` asks for one
-    /// more reference, which a borrowed handle can give).
+    /// Whether the resolved callee **declared** argument `i` as `own` for a
+    /// value it then holds alone (`Keep::declared`; `own` on a `Shared<T>` asks
+    /// for one more reference, which a borrowed handle can give).
     ///
     /// [`Self::consumes_arg`] cannot answer this: a body parking a borrowed
     /// parameter takes possession as an `own` one does, but only a parameter that
@@ -379,10 +322,11 @@ impl OwnershipFacts {
     /// Every value argument a `new Class(..)` site hands its constructor, with what
     /// the constructor **that site runs** does with it; empty for a non-allocation.
     ///
-    /// Materialised, so the result borrows the allocation, not the tables, and a
-    /// caller holding `&mut` to the program can mutate while walking. A site with no
-    /// stamped constructor reads [`Keep::Retained`]: unresolved, and the leaking
-    /// direction is the safe one, as in [`Self::retains_arg`].
+    /// Materialised, so the result borrows the allocation, not the tables, and
+    /// a caller holding `&mut` to the program can mutate while walking.
+    ///
+    /// A site with no stamped constructor reads [`Keep::Retained`]: unresolved,
+    /// and the leaking direction is the safe one, as in [`Self::retains_arg`].
     pub fn allocation_ctor_args<'a>(&self, alloc: &'a HirExpr) -> Vec<ConstructorArgument<'a>> {
         let fid = alloc.allocation_ctor_fid();
         alloc
@@ -401,35 +345,6 @@ impl OwnershipFacts {
                 }),
             })
             .collect()
-    }
-
-    /// Whether storing a value of type `ty` into a place that outlives the binding
-    /// **moves** it, killing the binding. Only [`Keep::Sole`] does: a co-owning
-    /// store keeps the caller's reference and a copied value type duplicates no
-    /// resource, and consuming on either would reject every `Shared`-storing store.
-    ///
-    /// The rule is [`Keep::of_stored_type`], as [`store_away`] applies to a
-    /// callee's parameter, asked of the *value's type* since a site re-deriving it
-    /// from its own shape would be a second opinion.
-    pub fn store_consumes(&self, ty: &HirType) -> bool {
-        Keep::of_stored_type(ty, self) == Keep::Sole
-    }
-}
-
-/// The captured half of [`Keep::of_stored_type`]: the type definitions, by
-/// `TypeId.0`. An id the table does not reach reads as a value type owning
-/// something, landing on `Retained`, never `Sole`: a `Sole` invented for an unproven
-/// id would reject a valid program.
-impl StoredTypes for OwnershipFacts {
-    fn names_value_type(&self, id: TypeId) -> bool {
-        self.value_types.get(id.0 as usize).copied().unwrap_or(true)
-    }
-
-    fn names_inert_value_type(&self, id: TypeId) -> bool {
-        self.inert_value_types
-            .get(id.0 as usize)
-            .copied()
-            .unwrap_or(false)
     }
 }
 
@@ -478,6 +393,54 @@ mod tests {
             )
             .unwrap_or_else(|| panic!("`{class_name}` declares no constructor"));
         u32::try_from(at).expect("a function table smaller than u32::MAX")
+    }
+
+    /// The fixture `lends_arg` is asked of: a callee that only reads its
+    /// argument, one that keeps it (`own`), one that parks it in a field, and
+    /// one whose value is a view of the argument.
+    const LENDING: &str = "class Box { pub v : i32; constructor(v : i32) { self.v = v; } }
+class Holder { pub b : Box; constructor(own b : Box) { self.b = b; } }
+fn read(b : Box) : i32 { return b.v; }
+fn touch(b : Box) : void { let k : i32 = b.v; }
+fn take(own b : Box) : i32 { return b.v; }
+fn same(b : Box) : Box { return new Box(b.v); }
+fn main() : i32 { return 0; }
+";
+
+    #[test]
+    fn test_lends_arg_a_reading_callee_with_a_scalar_value_lends() {
+        let program = analyze_code(LENDING).expect("the lending fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        assert!(facts.lends_arg(&target_of(&program, "read"), 0, &HirType::I32));
+        assert!(facts.lends_arg(&target_of(&program, "touch"), 0, &HirType::Unit));
+    }
+
+    #[test]
+    fn test_lends_arg_an_own_parameter_does_not_lend() {
+        let program = analyze_code(LENDING).expect("the lending fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        assert!(!facts.lends_arg(&target_of(&program, "take"), 0, &HirType::I32));
+    }
+
+    /// A value that may hold storage may name the argument, so nothing is
+    /// proven lent whatever the callee does with it.
+    #[test]
+    fn test_lends_arg_a_value_holding_storage_is_not_proven_lent() {
+        let program = analyze_code(LENDING).expect("the lending fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(class_of(
+            &program, "Box",
+        )))));
+        assert!(!facts.lends_arg(&target_of(&program, "same"), 0, &object));
+    }
+
+    /// An unresolved callee keeps what it is given.
+    #[test]
+    fn test_lends_arg_an_unresolved_callee_does_not_lend() {
+        let program = analyze_code(LENDING).expect("the lending fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let unknown = HirCallTarget::Function(FunctionId::new(u32::MAX));
+        assert!(!facts.lends_arg(&unknown, 0, &HirType::I32));
     }
 
     /// A constructor that parks a *borrowed* value parameter in a field
