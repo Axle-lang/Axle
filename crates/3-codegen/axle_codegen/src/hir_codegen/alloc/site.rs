@@ -3,7 +3,9 @@
 //! readable without reading the lowering. Its fields travel together through
 //! every stage.
 
-use axle_hir::{CtorDisposition, FunctionId, HirAllocation, HirExpr, TypeId, UnwindReplay};
+use axle_hir::{
+    CtorDisposition, FunctionId, HirAllocation, HirArenaAllocation, HirExpr, TypeId, UnwindReplay,
+};
 
 /// One `new T(args)` site.
 #[derive(Clone, Copy)]
@@ -13,7 +15,8 @@ pub(in crate::hir_codegen) struct AllocSite<'a> {
     /// The constructor arguments, in source order.
     pub args: &'a [HirExpr],
     /// Whether the constructor has to run here, from
-    /// [`HirAllocation::ctor`], never from the statements after the allocation.
+    /// [`HirAllocation::ctor`] or [`HirArenaAllocation::ctor`], never from the
+    /// statements after the allocation.
     pub ctor: CtorDisposition,
     /// The owned-local cleanups the post-ctor unwind edge replays, from the
     /// allocation's own [`axle_hir::UnwindEdge`].
@@ -42,8 +45,20 @@ impl<'a> AllocSite<'a> {
         }
     }
 
-    /// A site whose constructor is always invoked (an arena allocation or a bare
-    /// `Foo(args)` call); `ctor_fid` is `None` where the node carries none.
+    /// The site of an arena allocation, with the finalizer it registers.
+    pub(in crate::hir_codegen) fn arena(a: &'a HirArenaAllocation) -> Self {
+        Self {
+            ty: a.ty,
+            args: &a.args,
+            ctor: a.ctor,
+            unwind: a.unwind.replay(),
+            finalizer: a.finalizer,
+            ctor_fid: a.ctor_fid,
+        }
+    }
+
+    /// A site whose constructor is always invoked (a bare `Foo(args)` call);
+    /// `ctor_fid` is `None` where the node carries none.
     pub(in crate::hir_codegen) fn invoked(
         ty: TypeId,
         args: &'a [HirExpr],
@@ -58,12 +73,5 @@ impl<'a> AllocSite<'a> {
             finalizer: None,
             ctor_fid,
         }
-    }
-
-    /// The same site, registering `dtor` with the arena once constructed. Only an
-    /// arena object, reclaimed in bulk, hands its destructor to the allocator.
-    pub(in crate::hir_codegen) fn with_finalizer(mut self, dtor: Option<FunctionId>) -> Self {
-        self.finalizer = dtor;
-        self
     }
 }

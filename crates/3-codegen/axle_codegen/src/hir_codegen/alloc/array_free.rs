@@ -25,13 +25,14 @@ use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
 use axle_codegen_kernel::bounds::{InBounds, IndexProof};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
-use axle_codegen_kernel::ir::{ElemGep, Int, Pointer};
+use axle_codegen_kernel::ir::{Addr, ElemGep, Int, Pointer};
 use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels};
+use axle_codegen_kernel::types::Repr;
 
 use super::refcount::{self, PointerNullability};
 use super::tier_resolver::emit_buffer_free;
 use super::{dtor, trait_drop, transitions};
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::{
     array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound, ObjectHeaders,
@@ -52,11 +53,13 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
     lower_free_array_ptr(cg, arr_ptr, &ptr_expr.ty, element_cleanup)
 }
 
-/// Releases the array at `arr_ptr` (static type `arr_ty`, an `Array { elem, .. }`):
-/// the per-slot walk `element_cleanup` selects, then the tier-correct buffer
-/// free, which is always emitted. Separate from [`lower_free_array`] so a caller
-/// holding the raw union pointer of a `T[]` enum payload (`stmt::drop_enum`)
-/// reuses the walk with no HIR expression to lower.
+/// Releases the array at `arr_ptr` (static type `arr_ty`, an `Array { elem, ..
+/// }`): the per-slot walk `element_cleanup` selects, then the tier-correct
+/// buffer free, which is always emitted.
+///
+/// Separate from [`lower_free_array`] so a caller holding the raw union pointer
+/// of a `T[]` enum payload (`stmt::drop_enum`) reuses the walk with no HIR
+/// expression to lower.
 pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ptr: Pointer<'ctx>,
@@ -104,6 +107,13 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
                 trait_drop::release(cg, trait_id, slot_ptr, PointerNullability::NonNull)
             })?;
         }
+        ArrayElementCleanup::ValueDtor(struct_id) => {
+            let struct_id = *struct_id;
+            let slot_ty = value_slot_type(cg, arr_ty)?;
+            emit_slot_walk(cg, arr_ptr, slot_ty, move |cg, slot_addr| {
+                dtor::emit_if_any(cg, struct_id, slot_addr.ptr())
+            })?;
+        }
     }
 
     // The user pointer sits past the header; the allocation base is below it.
@@ -125,13 +135,15 @@ pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
 }
 
 /// Releases a dynamic-array backing buffer whose allocator is known only at
-/// runtime: an owned `T[]` may hold a libc or an mmap'd huge buffer depending on
-/// the size last stored, which no static per-field stamp can carry. Calls
+/// runtime: an owned `T[]` may hold a libc or an mmap'd huge buffer depending
+/// on the size last stored, which no static per-field stamp can carry. Calls
 /// `__axle_runtime_huge_free(base, n)`, which `munmap`s a recorded huge mapping
 /// and `libc::free`s anything else; the runtime tells them apart by its own
-/// mapping record, so `n` is informational (see [`freed_byte_size`]). Falls back
-/// to a plain libc free when the element type has no sized array storage
-/// (unreachable for a real `FreeArray`, whose subject is a dynamic `T[]`).
+/// mapping record, so `n` is informational (see [`freed_byte_size`]).
+///
+/// Falls back to a plain libc free when the element type has no sized array
+/// storage (unreachable for a real `FreeArray`, whose subject is a dynamic
+/// `T[]`).
 ///
 /// Shared with [`super::free::lower_free`] so a hand-written `drop arr` on a
 /// dynamic `T[]` takes the same tier dispatcher as the inserted teardown;
@@ -158,9 +170,10 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
 }
 
 /// The byte size an array release hands `huge_free`: the one the paired
-/// allocation used (`array_total_bytes`, same formula) when the build reports it
-/// ([`ReleaseSize::Reported`]), else constant zero, since the release ignores the
-/// argument and recomputing it would be dead work on every teardown.
+/// allocation used ([`array_total_bytes`], same formula) when the build reports
+/// it ([`ReleaseSize::Reported`]), else constant zero, since the release
+/// ignores the argument and recomputing it would be dead work on every
+/// teardown.
 fn freed_byte_size<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
@@ -245,8 +258,22 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     Ok(())
 }
 
-/// Runs `body` on every non-null slot pointer of `0..len`, the length read from
-/// the `ARRAY_LEN_OFFSET` header slot.
+/// The storage type of one slot of `arr_ty`, for a walk that addresses the
+/// value laid out in the slot rather than a pointer loaded from it.
+fn value_slot_type<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    arr_ty: &HirType,
+) -> Result<Repr<'ctx>, CodegenError> {
+    // A buffer binding spells its type `T[]` or, once its allocation is
+    // routed, as the owning pointer to `T`.
+    let elem = arr_ty
+        .array_element()
+        .or_else(|| arr_ty.peel_pointer())
+        .ok_or_else(|| internal_err(msg::VALUE_SLOT_WALK_NOT_ARRAY))?;
+    cg.mcg.type_mapper.array_elem_storage_type(elem)
+}
+
+/// Runs `body` on every non-null slot pointer of `0..len`.
 fn emit_element_walk<'ctx, 'hir, F>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ptr: Pointer<'ctx>,
@@ -255,8 +282,37 @@ fn emit_element_walk<'ctx, 'hir, F>(
 where
     F: FnMut(&mut ProgramCodegen<'ctx, 'hir>, Pointer<'ctx>) -> Result<(), CodegenError>,
 {
-    let i64_ty = cg.types().int(IntBits::B64);
     let opaque_ptr_ty = cg.pointer_type();
+    emit_slot_walk(cg, arr_ptr, opaque_ptr_ty.into(), |cg, slot_addr| {
+        let elem = cg.ir().load_ptr_at(slot_addr, labels::LL_ARR_FREE_ELEM)?;
+        // Unwritten capacity slots are zeroed, so any slot can be null.
+        let slot = NullGuard::open(
+            &cg.ir(),
+            elem,
+            NullGuardLabels {
+                compare: labels::LL_ARR_FREE_IS_NULL,
+                work: labels::LL_ARR_FREE_CLEANUP_BB,
+                join: labels::LL_ARR_FREE_SLOT_DONE_BB,
+            },
+        )?;
+        body(cg, elem)?;
+        slot.close(&cg.ir())?;
+        Ok(())
+    })
+}
+
+/// Runs `body` on the address of every slot of `0..len`, each `slot_ty` wide,
+/// the length read from the `ARRAY_LEN_OFFSET` header slot.
+fn emit_slot_walk<'ctx, 'hir, F>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    arr_ptr: Pointer<'ctx>,
+    slot_ty: Repr<'ctx>,
+    mut body: F,
+) -> Result<(), CodegenError>
+where
+    F: FnMut(&mut ProgramCodegen<'ctx, 'hir>, Addr<'ctx>) -> Result<(), CodegenError>,
+{
+    let i64_ty = cg.types().int(IntBits::B64);
 
     // The kernel's length door owns the header offset and its SAFETY.
     let len_ptr = cg
@@ -291,25 +347,282 @@ where
          invariant",
     );
     let slot_gep = cg.ir().element_addr(
-        ElemGep::Flat(opaque_ptr_ty.into()),
+        ElemGep::Flat(slot_ty),
         arr_ptr,
         iv,
         IndexProof::Bounded(inside),
         labels::LL_ARR_FREE_SLOT_GEP,
     )?;
-    let elem = cg.ir().load_ptr_at(slot_gep, labels::LL_ARR_FREE_ELEM)?;
-    // Unwritten capacity slots are zeroed, so any slot can be null.
-    let slot = NullGuard::open(
-        &cg.ir(),
-        elem,
-        NullGuardLabels {
-            compare: labels::LL_ARR_FREE_IS_NULL,
-            work: labels::LL_ARR_FREE_CLEANUP_BB,
-            join: labels::LL_ARR_FREE_SLOT_DONE_BB,
-        },
-    )?;
-    body(cg, elem)?;
-    slot.close(&cg.ir())?;
+    body(cg, slot_gep)?;
     walk.close(&cg.ir())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::abi::symbol;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{
+        ArrayElementCleanup, ArraySize, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
+        HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
+        HirTypeDef, ParamId, RefcountAtomicity, TypeId, Visibility,
+    };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::{
+        compile_hir_to_module_with_meta_and_opts, CodegenOptions, ReleaseSize,
+    };
+    use crate::labels;
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    /// The body of `@name`, from its `define` line to the closing brace.
+    fn function_body(ir: &str, name: &str) -> String {
+        let header = format!("@{name}(");
+        let mut inside = false;
+        let mut body = String::new();
+        for line in ir.lines() {
+            if !inside {
+                inside = line.starts_with("define ") && line.contains(&header);
+                continue;
+            }
+            if line == "}" {
+                break;
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+        assert!(
+            !body.is_empty(),
+            "no definition of @{name} in the IR:\n{ir}"
+        );
+        body
+    }
+
+    /// `class Cell { n : i32 }`, the element class the walks release.
+    fn add_cell_class(hir: &mut HirProgram) -> TypeId {
+        hir.add_type(HirTypeDef::Class {
+            name: "Cell".into(),
+            base: None,
+            traits: vec![],
+            fields: vec![HirField {
+                name: "n".into(),
+                ty: HirType::I32,
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+            methods: vec![],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        })
+    }
+
+    /// `Cell::__dtor(self)`, the destructor the element walk runs before a free.
+    fn cell_destructor(cell: TypeId) -> HirFunction {
+        HirFunction {
+            name: "Cell::__dtor".into(),
+            kind: HirFunctionKind::Destructor {
+                class: cell,
+                self_param: ParamId::new(0),
+            },
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "p".into(),
+                ty: HirType::Ptr(None),
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            effective_return_type: HirType::Unit,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// `fn release(a : elem[]) { free a's elements and buffer per cleanup }`,
+    /// added to `hir`.
+    fn add_release_function(
+        mut hir: HirProgram,
+        element: HirType,
+        cleanup: ArrayElementCleanup,
+    ) -> HirProgram {
+        let buffer_ty = HirType::Array {
+            elem: Box::new(element),
+            size: ArraySize::Dynamic,
+        };
+        let buffer = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            buffer_ty.clone(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let release = HirStmt::new(
+            HirStmtKind::FreeArray {
+                ptr: buffer,
+                element_cleanup: cleanup,
+            },
+            sp(),
+        );
+        hir.push_function(HirFunction {
+            name: "release".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "a".into(),
+                ty: buffer_ty,
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![release], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        hir
+    }
+
+    /// The body of `release` in the module compiled from `hir` under `opts`.
+    fn release_body(hir: &HirProgram, opts: CodegenOptions) -> String {
+        let ctx = Context::new();
+        let module = compile_hir_to_module_with_meta_and_opts(
+            hir,
+            &ctx,
+            "t",
+            &StdlibMetadata::with_defaults(),
+            opts,
+        )
+        .expect("the program compiles");
+        module.verify().expect("the emitted IR verifies");
+        function_body(&module.ir_text(), "release")
+    }
+
+    /// A shared element is released with an atomic decrement.
+    #[test]
+    fn test_free_array_atomic_shared_elements_release_with_an_atomic_decrement() {
+        let mut hir = HirProgram::new();
+        let cell = add_cell_class(&mut hir);
+        let hir = add_release_function(
+            hir,
+            HirType::HeapShared(Box::new(HirType::User(cell))),
+            ArrayElementCleanup::RefcountDec(Some(cell), RefcountAtomicity::Atomic),
+        );
+        let body = release_body(&hir, CodegenOptions::default());
+        assert!(
+            body.contains("atomicrmw sub"),
+            "an atomic shared element is decremented atomically — body:\n{body}"
+        );
+    }
+
+    /// A class proven to stay on one thread drops its elements without atomics.
+    #[test]
+    fn test_free_array_plain_shared_elements_release_without_atomics() {
+        let mut hir = HirProgram::new();
+        let cell = add_cell_class(&mut hir);
+        let hir = add_release_function(
+            hir,
+            HirType::HeapShared(Box::new(HirType::User(cell))),
+            ArrayElementCleanup::RefcountDec(Some(cell), RefcountAtomicity::Plain),
+        );
+        let body = release_body(&hir, CodegenOptions::default());
+        assert!(
+            !body.contains("atomicrmw"),
+            "a thread-local shared element needs no atomic decrement — body:\n{body}"
+        );
+    }
+
+    /// Each string slot is released only when it is non-null: an unwritten
+    /// capacity slot is zero, and a free of null is not a release.
+    #[test]
+    fn test_free_array_string_walk_skips_null_slots() {
+        let hir = add_release_function(
+            HirProgram::new(),
+            HirType::String,
+            ArrayElementCleanup::FreeString,
+        );
+        let body = release_body(&hir, CodegenOptions::default());
+        assert!(
+            body.contains(labels::LL_ARR_FREE_IS_NULL),
+            "the walk tests each slot against null before releasing it — body:\n{body}"
+        );
+        assert!(
+            body.contains(&format!("@{}(", symbol::STRING_FREE)),
+            "each non-null slot is released — body:\n{body}"
+        );
+    }
+
+    /// Without the byte size reported, the buffer is released with a constant
+    /// zero and the capacity header is not read.
+    #[test]
+    fn test_free_array_unreported_size_releases_with_a_zero_byte_count() {
+        let hir = add_release_function(HirProgram::new(), HirType::I32, ArrayElementCleanup::None);
+        let body = release_body(&hir, CodegenOptions::default());
+        assert!(
+            body.contains(&format!("@{}(", symbol::HUGE_FREE)),
+            "a dynamic buffer is released through the tier dispatcher — body:\n{body}"
+        );
+        assert!(
+            body.contains(", i64 0)"),
+            "the release states no size when none is reported — body:\n{body}"
+        );
+        assert!(
+            !body.contains(labels::LL_ARR_FREE_CAP),
+            "the capacity header is not read for a size nothing reads — body:\n{body}"
+        );
+    }
+
+    /// A reported size is recomputed from the capacity header the allocation wrote.
+    #[test]
+    fn test_free_array_reported_size_reads_the_capacity_header() {
+        let hir = add_release_function(HirProgram::new(), HirType::I32, ArrayElementCleanup::None);
+        let opts = CodegenOptions {
+            freed_size: ReleaseSize::Reported,
+            ..Default::default()
+        };
+        let body = release_body(&hir, opts);
+        assert!(
+            body.contains(labels::LL_ARR_FREE_CAP),
+            "a reported size is computed from the capacity header — body:\n{body}"
+        );
+    }
+
+    /// A class element's destructor runs over the slot before the slot is freed.
+    #[test]
+    fn test_free_array_destructor_runs_before_each_element_is_freed() {
+        let mut hir = HirProgram::new();
+        let cell = add_cell_class(&mut hir);
+        hir.push_function(cell_destructor(cell));
+        let hir = add_release_function(
+            hir,
+            HirType::HeapOwned(Box::new(HirType::User(cell))),
+            ArrayElementCleanup::DtorThenFree(cell),
+        );
+        let body = release_body(&hir, CodegenOptions::default());
+        let destructor_at = body
+            .find("Cell::__dtor")
+            .unwrap_or_else(|| panic!("the element destructor is called — body:\n{body}"));
+        let free_at = body
+            .find(&format!("@{}(", symbol::FREE))
+            .unwrap_or_else(|| panic!("the element is freed — body:\n{body}"));
+        assert!(
+            destructor_at < free_at,
+            "the destructor must see the element before free reclaims it — body:\n{body}"
+        );
+    }
+
+    /// The whole teardown sits behind a null test on the buffer, because a zeroed
+    /// field holds no buffer to walk.
+    #[test]
+    fn test_free_array_guards_the_teardown_against_a_null_buffer() {
+        let hir = add_release_function(HirProgram::new(), HirType::I32, ArrayElementCleanup::None);
+        let body = release_body(&hir, CodegenOptions::default());
+        assert!(
+            body.contains(labels::LL_ARR_FREE_GUARD_NULL),
+            "the release is guarded by a null test on the buffer — body:\n{body}"
+        );
+    }
 }

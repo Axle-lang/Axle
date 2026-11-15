@@ -122,6 +122,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::SHARED_FREE)
         .arg(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
+
     // `emit_struct_malloc` branches on the allocator's answer, so this arm exits
     // from that guard's ok-block; the region reads the exit from the builder.
     let shared_arm = unique_arm.otherwise(&cg.ir(), Some(own.into()))?;
@@ -175,11 +176,15 @@ pub(in crate::hir_codegen) fn emit_weak_dec<'ctx, 'hir>(
 
 /// The null-safe `axle_weak_decrement(ptr)` of one slot: releases one weak
 /// reference and lets the runtime reclaim the refcount block once every strong
-/// and weak edge is gone. It **never** runs a destructor or frees the payload: a
-/// `Weak<T>` is non-owning, and a live strong owner holds it, so a strong
-/// free here would double-free. Shared by [`emit_weak_dec`] and the per-slot
-/// `Weak<U>[]` cleanup ([`axle_hir::ArrayElementCleanup::WeakDec`], consumed by
-/// `alloc::array_free` and `mem::reclaim_slot`).
+/// and weak edge is gone.
+///
+/// It **never** runs a destructor or frees the payload: a `Weak<T>` is
+/// non-owning, and a live strong owner holds it, so a strong free here would
+/// double-free.
+///
+/// Shared by [`emit_weak_dec`] and the per-slot `Weak<U>[]` cleanup
+/// ([`axle_hir::ArrayElementCleanup::WeakDec`], consumed by `alloc::array_free`
+/// and `mem::reclaim_slot`).
 pub(in crate::hir_codegen) fn emit_weak_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: Pointer<'ctx>,
@@ -189,3 +194,7 @@ pub(in crate::hir_codegen) fn emit_weak_dec_slot<'ctx, 'hir>(
         .build(labels::LL_WEAK_DEC)?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "transitions_tests.rs"]
+mod tests;

@@ -143,3 +143,7 @@ fn emit_dispatch<'ctx, 'hir>(
     cg.ir().position(merge_bb);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "trait_drop_tests.rs"]
+mod tests;

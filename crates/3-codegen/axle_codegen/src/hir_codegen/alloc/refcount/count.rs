@@ -139,3 +139,7 @@ impl<'ctx> StrongCount<'ctx> {
         Ok(cur)
     }
 }
+
+#[cfg(test)]
+#[path = "count_tests.rs"]
+mod tests;
