@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0513
+// A borrowed reference is valid for the call only; returning it would hand the
+// caller a second owner of the same object.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn pick(a : Node) : Node {
+    return a;
+}
+
+fn main() : i32 {
+    let n = new Node(1);
+    let m = pick(n);
+    return m.v - 1;
+}

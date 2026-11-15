@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0795
+// The function only reads the struct, so nothing is kept and a `copy` would
+// duplicate a buffer the call hands straight back.
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn total(b : Buf) : i32 {
+    return b.buf[0] + b.n;
+}
+
+fn main() : i32 {
+    let a = Buf { buf: [11, 12], n: 1 };
+    return total(copy a) - 12;
+}

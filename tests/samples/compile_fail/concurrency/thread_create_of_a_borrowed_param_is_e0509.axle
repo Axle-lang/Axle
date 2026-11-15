@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0509
+// `Thread::create` prepares the thread a later `run()` starts, so it holds its
+// arguments even longer than a `Thread::run` does: a borrowed parameter is
+// refused here as well.
+use std::concurrent::Thread;
+
+class Kernel {
+    pub value : i32 = 0;
+}
+
+fn work(k : Kernel) : void {
+    let v : i32 = k.value;
+}
+
+fn prepare(k : Kernel) : Thread {
+    return Thread::create(work, k);
+}
+
+fn main() : i32 {
+    let k : Kernel = new Kernel();
+    let t : Thread = prepare(k);
+    return 0;
+}

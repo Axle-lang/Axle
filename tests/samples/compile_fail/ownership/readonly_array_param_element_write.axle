@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0283
+// An array parameter names the caller's buffer. Filling it is a write the
+// caller sees, so an output buffer is declared `mut`.
+fn fill(xs : i32[], v : i32) : void {
+    xs[0] = v;   // E0283: declare `mut xs`
+}
+
+fn main() : i32 {
+    let mut xs : i32[] = new i32[4];
+    fill(xs, 7);
+    return xs[0];
+}

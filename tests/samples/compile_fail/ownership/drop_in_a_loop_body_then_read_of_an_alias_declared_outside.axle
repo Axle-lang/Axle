@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0506
+// The alias outlives the release made by the loop body.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn main() : i32 {
+    let mut a : Node = new Node(1);
+    let b = a;
+    for (i of 0..1) {
+        drop a;
+    }
+    return b.v;
+}

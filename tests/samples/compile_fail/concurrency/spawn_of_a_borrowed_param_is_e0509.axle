@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0509
+// A task launched on a parameter the launching function only borrows reads that
+// object for as long as it runs, which is longer than the call that lent it:
+// the caller releases the object whatever the task is doing. The parameter must
+// be taken `own` (the task becomes its only owner) or held as a `Shared<T>`.
+use std::concurrent::AtomicI32;
+
+class Holder {
+    pub(file) n : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+    }
+}
+
+fn read(h : Holder, gate : AtomicI32) : i64 {
+    return h.n;
+}
+
+fn start(h : Holder, gate : AtomicI32) : Future<i64> {
+    return spawn read(h, gate);
+}
+
+fn main() : i32 {
+    let gate : AtomicI32 = new AtomicI32(0);
+    let h : Holder = new Holder(41);
+    let f : Future<i64> = start(h, gate);
+    let got : i64 = await f;
+    return 0;
+}

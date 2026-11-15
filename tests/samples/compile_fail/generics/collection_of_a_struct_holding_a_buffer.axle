@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0604
+// A collection runs no teardown over a struct's fields, and `get` hands back a
+// second value naming the buffer the slot still holds. A struct that holds an
+// array is refused as an element, as a class that owns one is.
+
+use std::collections::ArrayList;
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn main() : i32 {
+    let xs = new ArrayList<Buf>();
+    return 0;
+}

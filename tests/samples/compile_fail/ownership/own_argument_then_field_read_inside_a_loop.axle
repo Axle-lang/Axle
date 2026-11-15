@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0501
+// The read sits in a loop body, after the consuming call on the same path.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn take(own n : Node) : void {
+}
+
+fn main() : i32 {
+    let a = new Node(1);
+    take(a);
+    let mut s : i32 = 0;
+    for (i of 0..2) {
+        s = s + a.v;
+    }
+    return s;
+}

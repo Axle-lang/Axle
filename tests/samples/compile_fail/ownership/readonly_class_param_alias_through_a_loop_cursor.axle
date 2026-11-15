@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0283
+// A cursor advanced along a read-only parameter's links may name the
+// parameter's object or any node behind it, whichever way the loop went, so
+// writing through it is writing the caller's list.
+class Node {
+    pub value : i32;
+    pub next : Node | null;
+
+    constructor(value : i32) {
+        self.value = value;
+        self.next = null;
+    }
+}
+
+fn zero(head : Node) : void {
+    let mut cursor = head;
+    let mut steps = 0;
+    while (steps < 2) {
+        cursor.value = 0;   // E0283 — `cursor` may be `head`: declare `mut head`
+        steps = steps + 1;
+    }
+}
+
+fn main() : i32 {
+    let head = new Node(3);
+    zero(head);
+    return head.value;
+}

@@ -1,0 +1,35 @@
+// EXPECT_ERROR: E0509
+// A field of the borrowed receiver is owned by the holder, not by the launch.
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn work(n : Node) : void {
+    let v : i32 = n.v;
+}
+
+class Holder {
+    pub node : Node;
+
+    constructor(own n : Node) {
+        self.node = n;
+    }
+
+    pub fn prepare(self) : Thread {
+        return Thread::create(work, self.node);
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(new Node(1));
+    let t : Thread = h.prepare();
+    return 0;
+}

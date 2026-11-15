@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0509
+// One own argument does not excuse the other: each argument is judged alone.
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn work(a : Node, b : Node) : void {
+    let v : i32 = a.v + b.v;
+}
+
+fn launch(own a : Node, b : Node) : Thread ! IllegalStateException {
+    return Thread::run(work, a, b);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let t : Thread = launch(new Node(1), new Node(2));
+    t.join();
+    return 0;
+}

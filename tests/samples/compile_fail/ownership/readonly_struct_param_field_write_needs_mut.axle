@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0283
+// Value types follow the same contract as objects.
+
+struct Pt {
+    pub x : i32;
+    pub y : i32;
+}
+
+fn shift(p : Pt) : void {
+    p.x = p.x + 1;
+}
+
+fn main() : i32 {
+    let p : Pt = Pt { x: 1, y: 2 };
+    shift(p);
+    return p.x;
+}

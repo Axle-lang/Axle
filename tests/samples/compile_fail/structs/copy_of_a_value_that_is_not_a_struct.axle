@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0795
+// `copy` duplicates a struct value. A number is copied by the assignment
+// itself, so the gesture has nothing to say.
+
+fn main() : i32 {
+    let n = 4;
+    let m = copy n;
+    return m - n;
+}

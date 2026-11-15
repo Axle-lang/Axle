@@ -1,0 +1,25 @@
+// EXPECT_ERROR: E0509
+// `spawn self.get()` launches the method on the receiver itself, which the
+// caller of `go` still owns: the receiver is the first argument of the launch.
+class Boxed {
+    pub n : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+    }
+
+    pub fn get(self) : i64 {
+        return self.n;
+    }
+
+    pub fn go(self) : Future<i64> {
+        return spawn self.get();
+    }
+}
+
+fn main() : i32 {
+    let b : Boxed = new Boxed(5);
+    let f : Future<i64> = b.go();
+    let got : i64 = await f;
+    return 0;
+}

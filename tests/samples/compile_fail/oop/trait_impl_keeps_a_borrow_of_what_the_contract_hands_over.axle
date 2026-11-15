@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0029
+// The contract hands `b` over (`own b`), so the caller stops releasing it. An
+// implementation that only borrows it never releases it either, and the value
+// leaks. The implementation is therefore not a signature match and is refused.
+class Box {
+    pub value : i32 = 1;
+}
+
+trait Sink {
+    fn put(self, own b : Box) : void;
+}
+
+class Reader : Sink {
+    pub fn put(self, b : Box) : void {
+        println(b.value);
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

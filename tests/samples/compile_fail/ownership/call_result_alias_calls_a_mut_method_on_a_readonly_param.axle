@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0283
+// A `mut self` method called through an alias of a read-only parameter is a
+// write the contract does not allow.
+
+class Cell {
+    pub n : i32;
+
+    constructor() {
+        self.n = 1;
+    }
+
+    pub fn same(self) : Cell {
+        return self;
+    }
+
+    pub fn bump(mut self) : void {
+        self.n = self.n + 1;
+    }
+}
+
+fn bumpAll(h : Cell) : void {
+    let mut d = h.same();
+    d.bump();
+}
+
+fn main() : i32 {
+    let h : Cell = new Cell();
+    bumpAll(h);
+    return h.n;
+}

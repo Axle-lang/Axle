@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0283
+// A compound assignment writes the element as surely as a plain one.
+
+fn bump(a : i32[]) : void {
+    a[0] += 1;
+}
+
+fn main() : i32 {
+    let mut a : i32[] = new i32[2];
+    bump(a);
+    return a[0];
+}

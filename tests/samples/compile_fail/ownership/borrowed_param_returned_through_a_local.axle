@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0513
+// Relaying the borrowed reference through a local does not change whose it is.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn pick(a : Node) : Node {
+    let b = a;
+    return b;
+}
+
+fn main() : i32 {
+    let n = new Node(1);
+    let m = pick(n);
+    return m.v - 1;
+}

@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0794
+// A tuple member is a second place for the struct it reads, as a field of a
+// struct literal is: the value is copied or handed over, in writing.
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn main() : i32 {
+    let a = Buf { buf: [11, 12], n: 1 };
+    let pair = (a, 3);
+    return pair.1 - a.n;
+}

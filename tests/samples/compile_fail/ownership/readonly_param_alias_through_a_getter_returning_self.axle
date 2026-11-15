@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0283
+// A getter that hands back its receiver gives the caller's object a second
+// name. Writing through that name writes what the signature promised only to
+// read, exactly as `let d = h; d.n = 0;` would.
+class Node {
+    pub n : i32;
+
+    constructor() { self.n = 1; }
+
+    pub fn cell(self) : Node { return self; }
+}
+
+fn reset(h : Node) : i32 {
+    let mut d = h.cell();
+    d.n = 0;               // E0283: `d` is `h`
+    return h.n;
+}
+
+fn main() : i32 {
+    let h = new Node();
+    return reset(h);
+}

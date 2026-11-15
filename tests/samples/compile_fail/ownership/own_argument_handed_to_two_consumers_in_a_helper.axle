@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0501
+// Handing the same binding to two consumers in a row consumes it twice.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn take(own n : Node) : void {
+}
+
+fn twice(own n : Node) : void {
+    take(n);
+    take(n);
+}
+
+fn main() : i32 {
+    twice(new Node(1));
+    return 0;
+}

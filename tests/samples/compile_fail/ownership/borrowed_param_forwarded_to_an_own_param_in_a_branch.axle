@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0504
+// The transfer is refused even when only one path performs it.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn take(own n : Node) : void {
+}
+
+fn pass(flag : bool, n : Node) : void {
+    if (flag) {
+        take(n);
+    }
+}
+
+fn main() : i32 {
+    pass(true, new Node(1));
+    return 0;
+}

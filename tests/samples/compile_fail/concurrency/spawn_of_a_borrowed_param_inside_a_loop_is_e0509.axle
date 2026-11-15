@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0509
+// Every iteration launches a task that keeps reading the lent object.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn read(n : Node) : i32 {
+    return n.v;
+}
+
+fn launch(n : Node) : i32 {
+    let mut total : i32 = 0;
+    for (i of 0..2) {
+        let f : Future<i32> = spawn read(n);
+        total = total + await f;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    return launch(new Node(1)) - 2;
+}
