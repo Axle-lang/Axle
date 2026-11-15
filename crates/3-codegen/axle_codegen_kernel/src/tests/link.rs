@@ -226,3 +226,75 @@ fn test_import_ir_malformed_text_is_a_parse_error() {
 
     assert!(matches!(r, Err(ModuleLinkError::Parse(_))));
 }
+
+/// The stripped attributes must be gone from the module, not merely from the one
+/// function's own text: the attribute group a function points at is printed beside
+/// the module, so the check reads the module text.
+#[test]
+fn test_import_ir_as_available_externally_strips_host_tuning_from_the_module() {
+    let ctx = Context::new();
+    let dest = dest_calling_leaf(&ctx);
+
+    import_ir_as_available_externally(&dest, &ctx, LEAF_IR, "leaf")
+        .expect("a NUL-terminated, well-formed leaf must fold");
+
+    let text = dest.ir_text();
+    for key in [LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES] {
+        assert!(
+            !text.contains(key),
+            "{key} must be stripped from every attribute group or the inliner refuses:\n{text}"
+        );
+    }
+}
+
+/// The linkonce import strips the same host tuning, read from the module text for
+/// the same reason as the available-externally import.
+#[test]
+fn test_import_ir_as_linkonce_odr_strips_host_tuning_from_the_module() {
+    let ctx = Context::new();
+    let dest = dest_calling_leaf(&ctx);
+
+    import_ir_as_linkonce_odr(&dest, &ctx, LEAF_IR, "leaf")
+        .expect("a NUL-terminated, well-formed leaf must fold");
+
+    let text = dest.ir_text();
+    for key in [LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES] {
+        assert!(
+            !text.contains(key),
+            "{key} must be stripped from every attribute group:\n{text}"
+        );
+    }
+}
+
+/// Two strong definitions of one external symbol cannot both survive a link: LLVM
+/// refuses the second, and the refusal reaches the caller as a link error.
+#[test]
+fn test_link_bitcode_module_refuses_a_second_definition_of_a_symbol() {
+    let ctx = Context::new();
+    let i64t = ctx.types().int(IntBits::B64);
+    let dest = ctx.open_module("dest");
+    let existing = dest.declare_function("folded", FnParams::new().fn_type(i64t), None);
+    let dest_builder = ctx.open_builder();
+    let dest_ir = dest_builder.ir();
+    dest_ir.position(dest_ir.append_in(existing, "entry"));
+    dest_ir
+        .ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
+        .expect("ret 1");
+
+    let source = ctx.open_module("source");
+    let incoming = source.declare_function("folded", FnParams::new().fn_type(i64t), None);
+    let source_builder = ctx.open_builder();
+    let source_ir = source_builder.ir();
+    source_ir.position(source_ir.append_in(incoming, "entry"));
+    source_ir
+        .ret(Some(i64t.const_bits(2, SignFill::Zeroed).into()))
+        .expect("ret 2");
+    let blob = source.bitcode();
+
+    let refusal = link_bitcode_module(&dest, &ctx, blob.as_slice(), "blob").err();
+
+    assert!(
+        matches!(refusal, Some(ModuleLinkError::Link(_))),
+        "a symbol defined twice must be a link refusal, got {refusal:?}"
+    );
+}

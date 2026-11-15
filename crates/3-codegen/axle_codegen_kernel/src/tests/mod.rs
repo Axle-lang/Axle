@@ -49,6 +49,13 @@
 //! [`consts_and_types`], [`arith_widths`], [`atomics_coverage`], [`fp_flags`]),
 //! annotation ([`attr_plan_builders`], [`md_builder`]), and the module-level
 //! machinery ([`link_needed`], [`passes`], [`target`], [`identity`]).
+//!
+//! Three suites are folders, one file per door family, with the fixtures the
+//! family shares at their root: [`repr_and_values`] (representations, values,
+//! minted constants, word accesses), [`bounds_and_memory`] (the guard and its
+//! evidence, typed addresses, bulk memory, blocks, signatures) and
+//! [`annotation_doors`] (metadata, attributes, vector variants, the one- and
+//! two-armed regions).
 
 use axle_common::IntBits;
 
@@ -70,12 +77,15 @@ macro_rules! assert_valid {
 mod abi64;
 mod addr;
 mod addr_guards;
+mod annotation_doors;
 mod arith_ops;
 mod arith_widths;
 mod assume_range;
 mod atomics_coverage;
 mod attr_plan;
 mod attr_plan_builders;
+mod block_shapes;
+mod bounds_and_memory;
 mod builder_core;
 mod call_args;
 mod casts;
@@ -91,6 +101,7 @@ mod downcasts;
 mod emission_text;
 mod fast_path;
 mod fat_ptr;
+mod folded_arithmetic;
 mod fp_flags;
 mod gep;
 mod globals;
@@ -103,9 +114,11 @@ mod ir_module;
 mod layout;
 mod link;
 mod link_needed;
+mod loop_skeleton;
 mod md_builder;
 mod mulhi;
 mod null_guard;
+mod operand_refusals;
 mod ops_coverage;
 mod ops_gaps;
 mod overflow;
@@ -119,8 +132,16 @@ mod synth_fn;
 mod tag_switch;
 mod target;
 mod terminators;
+mod unwind;
 mod vector;
 mod window;
+
+mod attr_and_metadata_edges;
+mod dense_and_scoped_edges;
+mod global_name_collisions;
+mod refusal_changes_nothing;
+mod region_edges;
+mod repr_and_values;
 
 /// The opcode `inst` was emitted as, read off its printed form.
 ///

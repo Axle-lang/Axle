@@ -184,3 +184,168 @@ fn test_is_empty_holds_only_until_a_function_or_a_global_lands() {
     globals_only.declare_global("g", ctx.types().int(IntBits::B32));
     assert!(!globals_only.is_empty(), "a declared global is content too");
 }
+
+/// LLVM keeps one name per symbol, so a second declaration under a taken name is
+/// renamed apart rather than merged into the first; the name still resolves to the
+/// first declaration.
+#[test]
+fn test_declare_function_under_a_taken_name_yields_a_second_renamed_symbol() {
+    let ctx = Context::new();
+    let module = ctx.open_module("twins");
+    let first = module.declare_function("twin", void_fn(&ctx), None);
+    let second = module.declare_function("twin", void_fn(&ctx), None);
+
+    assert_eq!(
+        module.function("twin"),
+        Some(first),
+        "the name keeps resolving to the first declaration"
+    );
+    assert_ne!(
+        second.name(),
+        "twin",
+        "the second symbol must be renamed apart"
+    );
+    assert_eq!(
+        module.functions().count(),
+        2,
+        "both declarations are kept, not merged"
+    );
+}
+
+/// `first_function` is the head of the module's function list: nothing on an empty
+/// module, and the earliest declaration once there are some.
+#[test]
+fn test_first_function_is_none_when_empty_and_the_earliest_declaration_otherwise() {
+    let ctx = Context::new();
+    let module = ctx.open_module("order");
+    assert!(
+        module.first_function().is_none(),
+        "a fresh module has no function"
+    );
+
+    module.declare_function("alpha", void_fn(&ctx), None);
+    module.declare_function("beta", void_fn(&ctx), None);
+
+    assert_eq!(
+        module.first_function().map(|f| f.name()),
+        Some("alpha".to_string()),
+        "the earliest declaration heads the list"
+    );
+}
+
+/// `functions` lists what the module declares as well as what it defines: an
+/// external declaration is a function the linker must resolve, so it is listed.
+#[test]
+fn test_functions_lists_declarations_as_well_as_definitions() {
+    let ctx = Context::new();
+    let module = ctx.open_module("mixed");
+    module.declare_function("decl", void_fn(&ctx), None);
+    let def = module.declare_function("def", void_fn(&ctx), None);
+    give_body(&ctx.open_builder(), def);
+
+    let names: Vec<String> = module.functions().map(|f| f.name()).collect();
+
+    assert!(
+        names.contains(&"decl".to_string()),
+        "a declaration is listed: {names:?}"
+    );
+    assert!(
+        names.contains(&"def".to_string()),
+        "a definition is listed: {names:?}"
+    );
+}
+
+/// The attribute stamp reaches a definition and leaves a declaration bare: a
+/// declaration's body belongs to another module, so it carries nothing of this one's.
+#[test]
+fn test_stamp_string_attribute_marks_definitions_and_leaves_declarations_bare() {
+    let ctx = Context::new();
+    let module = ctx.open_module("stamp");
+    let builder = ctx.open_builder();
+    let decl = module.declare_function("decl", void_fn(&ctx), None);
+    let def = module.declare_function("def", void_fn(&ctx), None);
+    give_body(&builder, def);
+
+    module.stamp_string_attribute_on_definitions("axle.test", "yes");
+
+    assert!(
+        !decl.text().contains('#'),
+        "a declaration must not reference an attribute group:\n{}",
+        module.ir_text()
+    );
+    assert!(
+        module.ir_text().contains("\"axle.test\"=\"yes\""),
+        "the definition must carry the stamp:\n{}",
+        module.ir_text()
+    );
+}
+
+/// A flag name nothing stamped is absent, and stamping one name does not make another
+/// present.
+#[test]
+fn test_has_flag_is_false_for_a_name_never_stamped() {
+    let ctx = Context::new();
+    let module = ctx.open_module("flag_names");
+    let level = ctx
+        .types()
+        .int(IntBits::B32)
+        .const_bits(1, SignFill::Zeroed);
+
+    module.set_flag_once("seen", level);
+
+    assert!(module.has_flag("seen"), "the stamped flag is recorded");
+    assert!(
+        !module.has_flag("never"),
+        "a name that was never stamped is not recorded"
+    );
+}
+
+/// A global is found by its name, and an unknown name finds nothing.
+#[test]
+fn test_global_lookup_finds_a_declared_global_and_misses_an_unknown_name() {
+    let ctx = Context::new();
+    let module = ctx.open_module("lookup");
+    assert!(module.global("absent").is_none());
+
+    let cfg = module.declare_global("cfg", ctx.types().int(IntBits::B32));
+
+    assert_eq!(module.global("cfg"), Some(cfg));
+    assert_eq!(cfg.name(), "cfg");
+}
+
+/// A declared global has no contents until an initialiser is installed: until then it
+/// is storage another unit defines, not a definition of its own.
+#[test]
+fn test_a_declared_global_has_no_initializer_until_one_is_set() {
+    let ctx = Context::new();
+    let module = ctx.open_module("initializers");
+    let slot = module.declare_global("slot", ctx.types().int(IntBits::B32));
+    assert!(
+        slot.initializer().is_none(),
+        "a declaration has no initialiser"
+    );
+
+    slot.set_initializer(
+        ctx.types()
+            .int(IntBits::B32)
+            .const_bits(9, SignFill::Zeroed),
+    );
+
+    assert!(
+        slot.initializer().is_some(),
+        "an installed initialiser is the global's contents"
+    );
+}
+
+/// A section is absent until one is named, and naming one is what the linker reads.
+#[test]
+fn test_section_is_none_until_one_is_set_on_a_function() {
+    let ctx = Context::new();
+    let module = ctx.open_module("sections");
+    let hot = module.declare_function("hot", void_fn(&ctx), None);
+    assert_eq!(hot.section(), None, "no section is named yet");
+
+    hot.set_section(".text.axle.hot");
+
+    assert_eq!(hot.section(), Some(".text.axle.hot".to_string()));
+}

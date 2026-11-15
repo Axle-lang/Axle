@@ -4,7 +4,7 @@ use axle_common::IntBits;
 
 use super::addr::GUARD_LABELS;
 use super::i64_fn_fixture;
-use crate::bounds::{GuardAbort, InBounds, IndexProof};
+use crate::bounds::{GuardAbort, InBounds, IndexProof, ProofOrigin};
 use crate::calls::{CallArgs, FnParams};
 use crate::ir::{Addr, Context, ElemGep, IrError, Value};
 use crate::types::array_type_of;
@@ -315,4 +315,72 @@ fn test_a_typed_load_refuses_an_address_holding_another_shape() {
         fb.load_ptr_at(holds_a_pointer, "v").is_ok(),
         "and answers a pointer, which is what it holds"
     );
+}
+
+/// A guard the kernel emitted answers for itself: whether it branched or
+/// folded, the claim says the kernel stands behind it.
+#[test]
+fn test_guard_index_proof_is_guarded_whether_it_branched_or_folded() {
+    let ctx = Context::new();
+    let (m, b, f) = i64_fn_fixture(&ctx);
+    let fb = b.ir();
+    let panic_fn = m.declare_function("abort", FnParams::new().fn_type_void(ctx.types()), None);
+    let len = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(4, SignFill::Zeroed);
+    let folded_idx = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(1, SignFill::Zeroed);
+    let runtime_idx = f
+        .param(0)
+        .and_then(Value::as_int)
+        .expect("the fixture takes one i64");
+
+    let folded = fb
+        .guard_index(
+            folded_idx,
+            len,
+            GUARD_LABELS,
+            GuardAbort {
+                panic_fn,
+                args: &CallArgs::new(),
+            },
+        )
+        .unwrap();
+    let branched = fb
+        .guard_index(
+            runtime_idx,
+            len,
+            GUARD_LABELS,
+            GuardAbort {
+                panic_fn,
+                args: &CallArgs::new(),
+            },
+        )
+        .unwrap();
+
+    assert!(folded.branch.is_none());
+    assert!(branched.branch.is_some());
+    assert_eq!(folded.proof.origin(), ProofOrigin::Guarded);
+    assert_eq!(branched.proof.origin(), ProofOrigin::Guarded);
+}
+
+/// The two doors that do not emit a guard say so: a constant the kernel
+/// compared itself is not an assertion, and an assertion is never mistaken for
+/// a check.
+#[test]
+fn test_in_bounds_origin_tells_a_checked_constant_from_an_assertion() {
+    let ctx = Context::new();
+    let index = ctx
+        .types()
+        .int(IntBits::B64)
+        .const_bits(1, SignFill::Zeroed);
+
+    let checked = InBounds::from_const_bound(index, 4).expect("1 < 4");
+    let asserted = InBounds::assume_static(index, "a test's own word");
+
+    assert_eq!(checked.origin(), ProofOrigin::ConstChecked);
+    assert_eq!(asserted.origin(), ProofOrigin::Asserted);
 }
