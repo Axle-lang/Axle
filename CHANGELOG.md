@@ -13,6 +13,306 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Added
+
+- **`copy a` and `own a` on a struct.** `let b = copy a;` gives `b` a value of its own: every
+  array the struct holds is duplicated, its strings are cloned and its `Shared<T>` handles are
+  shared, so writing through `b` never shows through `a`. `let b = own a;` hands the value
+  itself to `b` and copies nothing; `a` is dead and reading it is `E0501`. Both work as an
+  argument (`keep(copy a)`, `keep(own a)`) and anywhere a value is written. `copy` is a word
+  only in front of a value: a variable or a function named `copy` keeps working. An object
+  field is duplicated by the `clone()` its class declares (`pub fn clone(self) : Cell`, written
+  by hand or by `@derive(Clone)`). An array of structs or of such objects is copied element by
+  element, and a field that may be `null` stays `null` or gets a copy of what it holds. A
+  struct holding an object of a class without `clone()`, a function value or a `Weak<T>` cannot
+  be copied (`E0796`); `own` accepts it.
+- **Read-and-write opens by a name that is not ASCII.** `std::ffi::runtime::fileOpen` takes
+  two more modes, `OPEN_UPDATE` (`"r+b"`: an existing file, read and rewritten in place,
+  nothing truncated) and `OPEN_RECREATE` (`"w+b"`). On Windows, `std::ffi::libc::fs::fopen`
+  reads the name through the ANSI code page, so `fopen("rf_§_é.bin", "w+b")` created
+  `rf_Â§_Ã©.bin`, which `Path` could neither see nor delete; a file read and written by
+  position now opens through `fileOpen` under the name `Path` uses.
+
+### Changed
+
+- **A program built on libraries compiles faster, and checks less of them.** `axle build`
+  now drops, before checking, the functions of a dependency that your program never reaches.
+  Your own crate is still checked in full, called or not. An error in a dependency function
+  nothing reaches is therefore no longer reported by a build of your program: run
+  `axle check` on the library, or build it on its own, to check it whole. On a game built on
+  two library crates the analysis phase drops by about a fifth.
+
+### Breaking
+
+- **A trait implementation must honour each parameter's `own` / `mut` / borrowed convention.**
+  A class method that declared `own b` where the trait lends `b`, or a borrow where the trait
+  hands `b` over, was accepted. A call through the trait trusts the contract while the class body
+  runs, so the first released a value the caller still owned (a use-after-free) and the second
+  leaked it. Both are now `E0029`. A read-only parameter still honours a `mut` one. Migration:
+  declare the convention the trait declares.
+
+- **A malformed escape in a character or string literal is a lex error.** `'\q'`, `'\u{110000}'`
+  and `"\u{}"` were read as `?` without a word, so the program held a character its author never
+  wrote. They are now refused where they stand. Migration: write the character you meant, or
+  `\\` for a literal backslash. A string keeps an escape it does not define (`"a\qb"` is still
+  the four characters written); only its `\u{…}` must name a Unicode scalar value.
+
+- **A `${…}` hole holds exactly one expression.** `"${a b}"` read `a` and dropped `b` without
+  a diagnostic; the token after the expression is now refused. Migration: split the hole
+  (`"${a}${b}"`) or write the expression you meant.
+
+- **A read-only parameter can no longer be written through a local that names it.**
+  `fn reset(c : Counter) { let d = c; d.n = 0; }` wrote the caller's object although `c` is
+  declared without `mut`; it is now `E0283`, like `c.n = 0`. So are a `mut self` call on a
+  local bound to an object `c` holds (`let inner = c.cell; inner.bump();`), a write through a
+  cursor moved along `c`'s links, and the same through a `for` variable or a `match` binder
+  reading `c`. Migration: declare the parameter `mut`, or bind the local to a new object. A
+  value copied out of the parameter (a number, a string, a struct) is not an alias and stays
+  writable. A reassignment does not release the alias: `d = new Cell(1)` after `d = c.cell`
+  still counts `d` as `c`'s object, so bind the fresh object to a new local.
+
+- **A struct that holds an array, an object or a `Shared<T>` is no longer copied by a bare
+  assignment.** `let b = a;` on such a struct made two values name one buffer: an element
+  written through `b` changed `a`. The line is now `E0794`, and so is the same read in a
+  store (`h.inner = a;`), a literal (`Outer { inner: a }`), a returned field
+  (`return h.inner;`) and an argument to an `own` parameter. Migration: write `copy a` to
+  duplicate the value, or `own a` to hand it over. A struct of plain data (numbers, `bool`,
+  `char`, `string`, enums that hold nothing, and structs of those) is copied as before, and a
+  parameter without `own` is still passed with no gesture: `total(a)` is unchanged. The same
+  read as a tuple member (`(a, 1)`) or in an arm of a conditional (`c ? a : b`) is refused too.
+
+- **A struct that holds an array, an object or a `Shared<T>` is refused as the element of a
+  stdlib collection.** `ArrayList<Buf>` reported two unrelated errors about `Buf | null` and
+  equality; it is now `E0604`, which says why: the collection does not release what the
+  struct holds. Hold the struct's resource as a `Shared<T>`, or store a class in a
+  `Shared<T>`.
+
+- **Writing through a parameter asks for `mut`, whatever its type.** A class, an array or a
+  `Shared<T>` passed without `mut` could be written by the callee, and the signature did not
+  say so: `fn reset(c : Counter) { c.n = 0; }` compiled and changed the caller's object. A
+  field or element write through such a parameter, a call to a `mut self` method on it and
+  passing it on to a `mut` parameter are now `E0283`, as they already were for a struct.
+  Migration: declare the parameter `mut` (`fn reset(mut c : Counter)`,
+  `fn fill(mut xs : i32[])`, `fn worker(mut c : Shared<Counter>)`). The caller writes nothing
+  more: `reset(c)` is unchanged. A raw `ptr<T>` parameter is not concerned.
+
+- **`InputStream.readBytes` declares its buffer `mut`.** The contract is
+  `readBytes(self, mut buf : i8[], offset, len)`: the stream fills the buffer. A class that
+  implements `InputStream` spells the parameter the same way.
+
+### Changed
+
+- **Nested loops over a table compile much faster at `-O2` and `-O3`.** A loop that reads an
+  array through a computed index is copied eight times by the optimiser. Every loop of a nest
+  around such a read took that factor too, so four nested loops were copied 4096 times and a
+  twenty-line function became tens of thousands of instructions. Only the innermost loop is
+  copied now. A large voxel game went from about a minute to under 5 s at `-O3`.
+
+- **A sine or cosine of an `f32` in a `@float(fast)` loop is computed four at a time.** A loop
+  such as `b[i] = a[i].sin()` was widened by the optimiser and then undone into one call of
+  the scalar routine per element. In a function marked `@float(fast)`, at `-O2` and above, the
+  loop now holds the vector arithmetic itself. The results are within a few units in the last
+  place of the scalar routine, not bit-identical, which is why the annotation is required: a
+  function without it computes exactly what it did.
+
+- **Math on an `f32` runs in single precision.** `x.sin()`, `cos`, `tan`, `asin`, `acos`,
+  `atan`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log2`, `log10`, `pow` and `cbrt` on an `f32`
+  used to widen the value to `f64`, call the double-precision routine and narrow the result.
+  They now call the single-precision routine directly, which is faster and drops two
+  conversions per call. The last bit of a result can differ from what the detour through
+  `f64` gave; write `(x as f64).sin() as f32` to keep the old value.
+
+### Fixed
+
+- **A buffer allocated before a loop is no longer overwritten by one the loop body allocates.**
+  `let flat = new u16[n];` followed by a loop whose body allocates `new u64[n]` gave the body's
+  buffer the same memory as `flat`, at every optimisation level: its zero-fill erased `flat`, and
+  both read each other's values. Each iteration now starts allocating where the function stands.
+
+- **Reassigning an enum local releases the payload it replaces.** `s = Slot::Full(new Node(2))`
+  over a `Slot::Full(new Node(1))` ran no destructor for `Node(1)`, and the block leaked. The
+  same held for `s = Slot::Empty`, a loop that rebinds `s`, a value returned by a function and
+  `s = t`. The old payload is released by the variant it carried, and a payload a `match`
+  binder moved out is left to the binder. An enum field of a class is still not released
+  when replaced.
+- **A local store whose value raises no longer frees the old value twice.** `buf = make(9)`
+  inside a `try`, with `make` throwing, freed `buf` before calling `make` and again at scope
+  exit (`DOUBLE FREE`, exit 127). The old value is now released after the store, so a value
+  that raises leaves the local holding it.
+
+- **A buffer grown by a method that reads its own length is no longer copied empty at `-O2`.** `self.data = self.copyBigger()`, where `copyBigger` allocates `self.data.length + 4` slots and copies the old ones across, returned a buffer of the wrong size with zeros in it once the optimiser ran; `-O0` and `-O1` were right. The length of a `T[]` was declared to LLVM as never changing, which let it answer the first read with the zero a fresh allocation starts with. The claim is gone; a counted loop over an array it wrote in its own body may keep a bounds check it used to lose.
+
+- **An `own` parameter stored into a field releases the child it displaces.** `fn swapIn(mut
+  t : Pair, own r : Wrap) { t.a = r; }` left the replaced `Wrap` allocated for the life of the
+  process; it is now released when the store happens.
+
+- **An `own` `dyn Trait` value launched on a thread is released once.** `Thread::run(work, job)`
+  with `own job : Job` left the object allocated when `Job` was a plain trait.
+
+- **A loop over a buffer no longer loses its per-iteration reclaim once auto-vectorised.** A
+  reduction such as `total = total + buf[j]` over a buffer declared in the loop body made the
+  loop keep every turn's buffer until the function returned.
+
+- **A `return` whose value throws no longer frees a local twice.** In
+  `let n = make(); return g() + 1;`, `n` was released before `g()` ran, and released again when
+  `g()` threw: a double free, or a `catch` around the `return` reading `n` after it was freed.
+  The value is now computed first and `n` released after it, so `n` is freed exactly once on
+  either path.
+
+- **A `throw` whose value throws no longer frees a local twice.** In
+  `let n = new Node(..); throw mkBoom();`, `n` was released before `mkBoom()` ran, and again
+  when `mkBoom()` threw (`shared refcount: strong count underflow`). The same held for
+  `throw Fussy(..)` when `Fussy`'s constructor throws, inside a `try` whose `catch` reads a
+  local, and inside a `finally`. The thrown value is now computed first, then the locals are
+  released, then it is thrown.
+
+- **A `ternary` or `match` choosing between two `Shared<T>` handles no longer releases one of
+  them twice.** `let c = flag ? a : b;` took no count of its own, so `c`'s release at scope exit
+  freed an object `a` or `b` still held (`shared refcount: strong count underflow`). Each arm now
+  hands over a count of its own, so the chosen handle is released once whichever arm ran, in a
+  `let`, an assignment, a `return` or a function's last expression.
+
+- **Storing into a `Shared<T>` field releases the handle it replaces.** `self.cur = share new
+  Node(..)` in a method kept every previous `Node` alive for the program's lifetime, and so did
+  `h.cur = null`. The displaced handle is now released after the new value is computed, so a
+  right-hand side that reads the field still sees the old object.
+
+- **A `Shared<T> | null` or `Weak<T> | null` field is released with its object.** A parent's
+  `child : Shared<Child> | null`, a linked list's `next` and a tree's `left` / `right` were never
+  decremented, so a whole structure built from nullable handles leaked once its root went.
+
+- **A hand-written `drop()` is followed by the release of the fields it does not touch.** As the
+  documentation promised, the compiler now runs the user's body first, then releases each owned
+  field the body leaves alone, then the base class's `drop()`. Before, a class with a `drop()`
+  leaked every buffer, object and handle it owned, and the `drop()` of an owned field never ran. A
+  field the body releases or hands away itself is left to the body. Inside a `drop()`, a local
+  object and a `drop x;` are now released like anywhere else, and a derived `drop()` runs before
+  its base's even when its last statement is a call.
+
+- **The last statement of a `void` function no longer keeps what it reads alive.** `k.table =
+  o.table;` or `a = share new Node(2);` as a function's last line was read as the function's
+  value, so `o`, or the new handle, was never released.
+
+- **A call whose owned result is discarded releases it.** `make();` for a function returning a
+  `Shared<T>` or an object leaked that result at every call.
+
+- **A discarded owned result ending a `try`, `catch`, `finally`, `if`, loop or plain block is
+  released too.** `try { l.removeAt(0); } catch …` and `if (c) { make(); }` leaked the removed
+  element or the returned handle: only a call ending a function body was released.
+
+- **A `Shared<T>` handle passed to a constructor no longer keeps the local it came from alive.**
+  `let n = share new T(); return new Holder(n);` never released `n`'s own count.
+
+- **An object stored into a nullable owned field of a local is no longer freed twice.** With
+  `cur : Node | null`, `m.cur = new Node(..)` followed by any other statement placed the `Node`
+  in the frame's arena, which the field's release then freed again (heap corruption at exit).
+
+- **An object is released when the `Shared<T>` handle it holds is kept elsewhere.**
+  `let o = new Owner(t); let k = new Keeper(o.table);` never released `o` nor anything it
+  owned, and neither did `return o.table`, `return new Keeper(o.table)` or passing `o.table` to
+  an `async fn`: the handle leaving was read as a pointer into `o`, which kept `o` alive. A
+  handle takes a count of its own wherever it lands, so `o` is now released at its own scope
+  exit. A program that rebuilt such an object on each use grew by its whole graph every time.
+
+- **A generic function called through a module or crate path is specialised.** `dep::ident(42)`
+  for a `pub fn ident<T>(v : T) : T` was refused (`Type mismatch: declared i32, initializer is
+  T0`), though the bare `ident(42)` compiled: a path call targeted the generic template instead
+  of its per-call instance. A path call now goes through the same lowering as a bare one, so its
+  turbofish (`dep::ident<i32>(x)`) and its lambda or literal arguments are read the same way too.
+
+- **A comparison of a widened unsigned value against a negative constant answers correctly.**
+  With `x : u8`, `(x as i32) < -1` was true and `(x as i32) >= -128` false: the width-narrowing
+  fold read the widening as a sign extension and compared at `u8` against the constant's
+  unsigned bit pattern. The fold now reads the extension off the source type, so the
+  comparison stays at `i32` whenever narrowing would change its answer.
+
+- **A `HashSet` under a steady add/remove stream keeps its capacity.** A set whose table filled
+  with tombstones grew by 4× (or 2×) at every rehash, even when it held only a few live elements,
+  so a long-lived churning set grew without bound. Like `HashMap`, it now evicts tombstones at the
+  same capacity when the live elements fill at most half of the table.
+
+- **A class or struct that owns a resource is refused as a collection element wherever it is
+  declared.** `ArrayList<Node>` with `Node` declared below `main` compiled, while the same
+  program with `Node` declared above was refused with `E0604`: the leak the refusal exists to
+  stop went through when the declaration came later. Migration: none for a program that already
+  compiled with the declaration above its use; a program with the declaration below its use now
+  needs the element written as `Shared<T>`, as the refusal already asked.
+
+- **A struct, enum or primitive is accepted into a trait-typed slot by assignment, a field store
+  and a call through a trait-typed receiver.** `let a : Show = P { v: 1 }; a = P { v: 2 };`,
+  `holder.item = P { v: 2 };` and `sink.take(P { v: 1 })` for a `take(self, s : Show)` contract
+  were refused with `E0001` ("Cannot assign P to a slot of type Show", "Argument type mismatch"),
+  though the same value was accepted by a `let`, a `return` and a call to a named method. Every
+  place a value meets a declared type now boxes it the same way.
+
+- **The language server places a cursor past the end of a line on that line.** A position whose
+  column runs past the line's text (an editor sends one after trimming whitespace) was read as
+  the first character of the next line, so hover and go-to-definition answered for the wrong
+  token. It now clamps to the end of the line it names.
+
+- **A hand-written regrow whose copy loop starts above zero keeps the new slots it skipped.**
+  `let old = self.data; let mut i : i64 = 2; self.data = new i64[16];
+  while (i < 8) { self.data[i] = old[i]; i = i + 1; } drop old;` was folded into one in-place
+  grow, which kept elements `0` and `1` of the old buffer where the loop left them zero. The
+  fold now applies only when the counter enters the loop at `0`.
+
+- **A `mut` parameter of a `Shared<T>` that is only mutated through a `mut self` call is
+  accepted.** `fn fill(mut g : Shared<Grid>) { g.deposit(1); }` was refused with `E0281` ("never
+  mutated; drop the `mut`"), and without the `mut` it is `E0283`, so the signature had no legal
+  spelling. The call now counts as the mutation it is.
+
+- **An unused division keeps its trap.** `let q = a / b;` with `q` never read was deleted as dead code,
+  and with it the abort on a zero divisor. A division that can still trap is now kept.
+
+- **`x % n` read through `abs` no longer misreads an unsigned value.** The `if (v < 0) { v = 0 - v; }`
+  idiom was collapsed to a signed `abs` for an unsigned local too, so a remainder above the signed
+  range came back changed. Only signed locals are collapsed.
+
+- **A `return` written before a `drop` no longer leaks the buffer.** `if (early) { return 1; }`
+  above `drop a;` left `a` unreleased on the early path; that exit now releases it, and the
+  `drop` releases it for the exits after.
+
+- **A struct holding an enum or a nested struct beside an array releases the array.**
+  `Tagged { kind: kind, buf: [1, 2] }` built from a variable of an enum type, or from a struct
+  of numbers, never released `buf`: the value read into the literal was taken for a borrowed
+  buffer. It is now recognised as owning nothing.
+
+- **An array of structs releases what its elements hold.** `[Buf { buf: [1], n: 1 }, …]` and
+  `new Buf[n]` left every element's arrays allocated, and a `new Buf[n]` filled from function
+  calls (`xs[0] = make(1);`) was refused with an internal compiler error. Each element is now
+  released with the array, and a slot written a second time releases what it held.
+
+- **A fixed-size array stored into a `T[]` field is refused instead of crashing the
+  compiler.** `let a = [7, 8]; Buf { buf: a }` and `h.buf = a;` ended in an internal error.
+  They are now `E0001`, with the fix in the message: `[...a]` copies the elements into a new
+  buffer the field owns.
+
+- **An array of structs stays released when it is used.** Passing it to a function that only
+  reads it, writing a field of an element (`xs[0].data = [7];`) or overwriting a slot at a
+  computed position (`xs[i % n] = make(i);`) no longer leaves what its elements hold
+  allocated.
+
+- **A struct built over an array of strings or of objects releases the array.**
+  `Names { names: ["ada", "bob"] }` kept its array allocated until the program ended.
+
+- **A function that takes a struct with `own` releases it.** `fn keep(own b : Buf)` left the
+  arrays of `b` unreleased when it returned without handing `b` on.
+
+- **A struct built around a call releases what the call returned.**
+  `Outer { inner: make() }` never released the arrays inside `inner`.
+
+- **Replacing an array field of a struct releases the array it held.** `b.buf = [8, 9];` kept
+  the old array allocated until the program ended, for every struct. It is released at the
+  store when no other value names it.
+
+- **A struct built with a string literal releases its other fields.**
+  `Named { name: "static", buf: [1, 2] }` never released `buf`: the literal was taken for a
+  borrowed buffer, and the whole value lost its release.
+
+- **A read-only `self` can no longer call a `mut self` method through a trait.** The rule
+  announced in 0.20.0 was not applied when the call went through a trait-typed value; it is
+  now `E0283` there too.
+
 ## [0.21.0] - 2026-11-11
 
 ### Breaking
