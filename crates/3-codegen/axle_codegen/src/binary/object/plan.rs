@@ -15,10 +15,12 @@ use crate::target::TargetSpec;
 /// Which CPU to target when emitting object code. `Generic` favours
 /// reproducibility (same bytes on any x86-64 host); `Native` switches
 /// to the host CPU + features, costing portability but unlocking
-/// AVX/SSE in tight loops. `Native` is only correct when the emit
-/// target is the host — a cross-compile must use `Generic`, else the
-/// host's instructions land in an object for a foreign target CPU
-/// (`SIGILL` at runtime). Callers gate the choice accordingly.
+/// AVX/SSE in tight loops.
+///
+/// `Native` is only correct when the emit target is the host — a cross-compile
+/// must use `Generic`, else the host's instructions land in an object for a
+/// foreign target CPU (`SIGILL` at runtime). Callers gate the choice
+/// accordingly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TargetCpu {
     #[default]
@@ -26,7 +28,7 @@ pub enum TargetCpu {
     Native,
 }
 
-/// Where the `Machine` an emit site codegens through comes from.
+/// Where the [`Machine`] an emit site codegens through comes from.
 ///
 /// An enum rather than an optional machine beside a CPU / opt / reloc trio,
 /// because in each shape the other fields mean nothing: a shared machine was
@@ -74,11 +76,12 @@ impl<'a> ObjectEmit<'a> {
 ///
 /// The five travel together through every entry point down into
 /// [`objects_to_binary`](super::objects_to_binary), and `reloc` is the reason
-/// they are grouped rather than threaded: a built `Machine` exposes no
+/// they are grouped rather than threaded: a built [`Machine`] exposes no
 /// getter for its relocation model, yet the linker stage needs it to decide
-/// `-no-pie`, so the value must arrive at both ends unchanged. Carrying them as
-/// one named plan is what keeps the two ends reading the same field instead of
-/// two positional arguments that can drift apart.
+/// `-no-pie`, so the value must arrive at both ends unchanged.
+///
+/// Carrying them as one named plan is what keeps the two ends reading the same
+/// field instead of two positional arguments that can drift apart.
 #[derive(Clone, Copy)]
 pub struct BinaryEmitPlan<'a> {
     /// Triple, `.obj` vs `.o`, and the linker choice. Anything reading
@@ -95,33 +98,5 @@ pub struct BinaryEmitPlan<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    use axle_codegen_kernel::machine;
-
-    use super::*;
-
-    /// `TargetCpu::default()` keeps the generic CPU — an accidental
-    /// flip to `Native` would silently change reproducibility for
-    /// every caller of `module_to_binary` (which forwards the
-    /// default).
-    #[test]
-    fn test_default_target_cpu_is_generic() {
-        assert_eq!(TargetCpu::default(), TargetCpu::Generic);
-    }
-
-    /// The object constructor names the artefact the linker expects. A caller
-    /// that has to spell `EmitFormat` itself is a caller that can spell the
-    /// wrong one, and lld's complaint about the result would name neither.
-    #[test]
-    fn test_object_constructor_asks_for_an_object_file() {
-        let object = ObjectEmit::object(
-            MachineSource::Build {
-                cpu: TargetCpu::Generic,
-                opt: OptLevel::None,
-                reloc: machine::DEFAULT_RELOC,
-            },
-            None,
-        );
-        assert!(matches!(object.file_type, EmitFormat::Object));
-    }
-}
+#[path = "plan_tests.rs"]
+mod tests;

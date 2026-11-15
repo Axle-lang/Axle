@@ -2,10 +2,12 @@
 //! every row name and its nesting depth.
 //!
 //! Four modules record into that one table: the emit entry points, the
-//! per-unit workers, the object writer and the linker step. A row spelled
-//! differently in one of them prints a second row under a name nobody compares
-//! against the first. The depths matter likewise: the renderer nests by them,
-//! and a stage filed at its parent's depth reads as work done beside it.
+//! per-unit workers, the object writer and the linker step.
+//!
+//! A row spelled differently in one of them prints a second row under a name
+//! nobody compares against the first. The depths matter likewise: the renderer
+//! nests by them, and a stage filed at its parent's depth reads as work done
+//! beside it.
 
 use std::time::Duration;
 
@@ -59,11 +61,52 @@ pub(crate) const BACKEND: &str = "backend";
 
 /// File a stage the caller measured itself: the counterpart of
 /// [`axle_common::timed`] for a maximum across concurrent workers and the two
-/// halves of the kernel's emit door, which have no block here to wrap. Both
-/// read `—` in the memory columns, since a working-set delta across threads
-/// describes neither; anything with a block to wrap uses `timed`.
+/// halves of the kernel's emit door, which have no block here to wrap.
+///
+/// Both read `—` in the memory columns, since a working-set delta across
+/// threads describes neither; anything with a block to wrap uses `timed`.
 pub(crate) fn record(prof: Option<&Profiler>, name: &'static str, depth: u8, dur: Duration) {
     if let Some(prof) = prof {
         prof.record(name, depth, dur);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    /// The renderer groups rows by name, so two stages spelled alike would print
+    /// as one row and lose a column of the report. Every stage name is pairwise
+    /// distinct.
+    #[test]
+    fn test_stage_row_names_are_pairwise_distinct() {
+        let names = [
+            IR_BUILD,
+            LLVM_OPT,
+            EMIT_LINK,
+            REACH_PROBE,
+            OBJ_EMIT,
+            LINK,
+            VERIFY,
+            MACHINE,
+            BACKEND,
+        ];
+        let distinct: HashSet<&str> = names.iter().copied().collect();
+        assert_eq!(distinct.len(), names.len(), "names: {names:?}");
+    }
+
+    /// The renderer nests a row under the one at the depth before it, so the
+    /// codegen stage sits beneath the phase, the emit stages beneath the emit
+    /// block, and the backend stages beneath the object write. Equal depths
+    /// would read them as siblings of their parent.
+    #[test]
+    fn test_stage_depths_nest_codegen_under_emit_under_backend() {
+        let depths = [STAGE_DEPTH, EMIT_DEPTH, BACKEND_DEPTH];
+        assert!(
+            depths.windows(2).all(|pair| pair[0] < pair[1]),
+            "depths: {depths:?}"
+        );
     }
 }

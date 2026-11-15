@@ -1,7 +1,7 @@
 //! Post-link cleanup passes. They run after
 //! `Compiler::link_extra_bitcodes` folds `stdlib.bc` in, and straddle LLVM's
 //! `default<OX>` pipeline: all but one work on its **input**, and
-//! `normalize_module_attrs` re-asserts its attribute invariants on the
+//! [`normalize_module_attrs`] re-asserts its attribute invariants on the
 //! pipeline's **output**, which is the last stage that can contradict them.
 
 use std::collections::HashSet;
@@ -36,6 +36,7 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
         if f.name() == fn_name::MAIN {
             continue;
         }
+
         // An `extern "C"` export is defined here *for* something outside the
         // module; internalizing it lets `globaldce` delete a symbol whose only
         // caller is not in this module, surfacing as a consumer link failure.
@@ -54,6 +55,7 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
         if g.initializer().is_none() {
             continue;
         }
+
         // A global the rest of the binary references: this module holds the
         // one definition, so demoting it lets `globaldce` delete what the
         // other modules resolve against.
@@ -209,8 +211,8 @@ mod tests {
     use axle_codegen_kernel::module::{Linkage, Module};
 
     use super::{
-        apply_section_partitioning, internalize_post_link, normalize_module_attrs,
-        prune_dead_externals, stamp_stack_probes, stamp_unwind_tables,
+        apply_section_partitioning, internalize_post_link, link_visible_symbols,
+        normalize_module_attrs, prune_dead_externals, stamp_stack_probes, stamp_unwind_tables,
     };
     use crate::target::{Arch, Platform, TargetSpec};
     use axle_codegen_kernel::widths::SignFill;
@@ -621,6 +623,252 @@ lpad:
         assert!(
             matches!(ordinary.linkage(), Linkage::Internal),
             "and one nobody exported must not"
+        );
+    }
+
+    /// A whole-program build has no other unit to call into, so only the C
+    /// exports stay visible; the owned bodies and the shared state are free for
+    /// `globaldce` to drop.
+    #[test]
+    fn test_link_visible_symbols_whole_program_keeps_only_c_exports() {
+        let mut hir = axle_hir::HirProgram::default();
+        let mut exported = axle_hir::HirFunction::placeholder(
+            "axle_api".to_string(),
+            axle_diagnostics::Span::dummy(),
+        );
+        exported.c_export = true;
+        hir.push_function(exported);
+        hir.push_function(axle_hir::HirFunction::placeholder(
+            "helper".to_string(),
+            axle_diagnostics::Span::dummy(),
+        ));
+
+        let names = link_visible_symbols(&hir, &crate::units::UnitPlan::whole_program());
+        assert!(names.contains("axle_api"));
+        assert!(!names.contains("helper"));
+        assert!(!names.contains(crate::hir_codegen::shared_state::SYMBOLS[0]));
+    }
+
+    /// A split unit must keep what another unit calls: the bodies it owns and
+    /// the binary's shared state. A body another unit owns is defined elsewhere,
+    /// so this unit's view of it is not something to keep visible.
+    #[test]
+    fn test_link_visible_symbols_split_unit_keeps_owned_bodies_and_shared_state() {
+        use crate::units::{BodyRole, BodySelection, UnitPlan};
+
+        let mut hir = axle_hir::HirProgram::default();
+        hir.push_function(axle_hir::HirFunction::placeholder(
+            "owned_fn".to_string(),
+            axle_diagnostics::Span::dummy(),
+        ));
+        hir.push_function(axle_hir::HirFunction::placeholder(
+            "other_fn".to_string(),
+            axle_diagnostics::Span::dummy(),
+        ));
+        let split = UnitPlan {
+            bodies: BodySelection::Selected(vec![BodyRole::Owned, BodyRole::Absent].into()),
+            ..Default::default()
+        };
+
+        let names = link_visible_symbols(&hir, &split);
+        assert!(names.contains("owned_fn"));
+        assert!(!names.contains("other_fn"));
+        assert!(names.contains(crate::hir_codegen::shared_state::SYMBOLS[0]));
+    }
+
+    /// The entry point stays external although it is defined here and nothing in the
+    /// module names it: the linker starts the program at it.
+    #[test]
+    fn test_internalize_post_link_leaves_the_entry_point_external() {
+        use axle_common::abi::fn_name;
+
+        let ctx = Context::new();
+        let module = ctx.open_module("entry_probe");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let entry_point = module.declare_function(fn_name::MAIN, fn_ty, None);
+        let helper = module.declare_function("helper", fn_ty, None);
+        for f in [entry_point, helper] {
+            let builder = ctx.open_builder();
+            let ir = builder.ir();
+            ir.position(ir.append_in(f, "entry"));
+            ir.ret(None).expect("ret must build");
+        }
+
+        internalize_post_link(&module, &HashSet::new());
+
+        assert!(
+            matches!(entry_point.linkage(), Linkage::External),
+            "the program entry point must stay external"
+        );
+        assert!(
+            matches!(helper.linkage(), Linkage::Internal),
+            "an ordinary defined function nobody exports must be demoted"
+        );
+    }
+
+    /// A declaration names a body another module defines; demoting it would leave the
+    /// linker with no symbol to resolve against.
+    #[test]
+    fn test_internalize_post_link_leaves_a_declaration_external() {
+        let ctx = Context::new();
+        let module = ctx.open_module("declaration_probe");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let declared = module.declare_function("elsewhere", fn_ty, None);
+
+        internalize_post_link(&module, &HashSet::new());
+
+        assert!(
+            matches!(declared.linkage(), Linkage::External),
+            "a bodyless declaration must keep its external linkage"
+        );
+    }
+
+    /// A function whose linkage codegen chose on purpose is not demoted, even though it
+    /// has a body and is not exported.
+    #[test]
+    fn test_internalize_post_link_keeps_a_private_function_private() {
+        let ctx = Context::new();
+        let module = ctx.open_module("private_probe");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let local = module.declare_function("local_only", fn_ty, None);
+        local.set_linkage(Linkage::Private);
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(local, "entry"));
+        ir.ret(None).expect("ret must build");
+
+        internalize_post_link(&module, &HashSet::new());
+
+        assert!(
+            matches!(local.linkage(), Linkage::Private),
+            "a non-external function must be left as codegen chose it"
+        );
+    }
+
+    /// A defined global another object resolves against keeps its external linkage,
+    /// while an unexported defined global beside it is demoted.
+    #[test]
+    fn test_internalize_post_link_keeps_an_exported_global_external() {
+        let ctx = Context::new();
+        let module = ctx.open_module("exported_global_probe");
+        let i32_ty = ctx.types().int(IntBits::B32);
+        let zero = i32_ty.const_bits(0, SignFill::Zeroed);
+        let shared = module.declare_global("shared_table", i32_ty);
+        shared.set_initializer(zero);
+        let scratch = module.declare_global("scratch", i32_ty);
+        scratch.set_initializer(zero);
+
+        let mut exported = HashSet::new();
+        exported.insert("shared_table".to_string());
+        internalize_post_link(&module, &exported);
+
+        assert!(
+            matches!(shared.linkage(), Linkage::External),
+            "an exported global must stay visible to the other objects"
+        );
+        assert!(
+            matches!(scratch.linkage(), Linkage::Internal),
+            "an unexported defined global must be demoted"
+        );
+    }
+
+    /// A function that already chose its section keeps it: the partition names only
+    /// the functions nobody placed by hand.
+    #[test]
+    fn test_apply_section_partitioning_keeps_a_section_already_chosen() {
+        let ctx = Context::new();
+        let module = ctx.open_module("chosen_section_probe");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let placed = module.declare_function("placed", fn_ty, None);
+        placed.set_section(".text.hot");
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(placed, "entry"));
+        ir.ret(None).expect("ret must build");
+
+        apply_section_partitioning(&module);
+
+        assert_eq!(
+            placed.section().as_deref(),
+            Some(".text.hot"),
+            "a section chosen before partitioning must survive it"
+        );
+    }
+
+    /// A C export stays visible in every unit, including a unit that does not emit its
+    /// body: the caller in another unit resolves the name whichever unit defines it.
+    #[test]
+    fn test_link_visible_symbols_split_unit_keeps_a_c_export_it_does_not_own() {
+        use crate::units::{BodyRole, BodySelection, UnitPlan};
+
+        let mut hir = axle_hir::HirProgram::default();
+        let mut exported = axle_hir::HirFunction::placeholder(
+            "axle_api".to_string(),
+            axle_diagnostics::Span::dummy(),
+        );
+        exported.c_export = true;
+        hir.push_function(exported);
+        let split = UnitPlan {
+            bodies: BodySelection::Selected(vec![BodyRole::Absent].into()),
+            ..Default::default()
+        };
+
+        let names = link_visible_symbols(&hir, &split);
+        assert!(
+            names.contains("axle_api"),
+            "a C export must be visible from every unit"
+        );
+    }
+
+    /// A replicated body is internal in every unit, so no other unit calls it by name
+    /// and this unit does not keep it visible.
+    #[test]
+    fn test_link_visible_symbols_split_unit_drops_a_replicated_body() {
+        use crate::units::{BodyRole, BodySelection, UnitPlan};
+
+        let mut hir = axle_hir::HirProgram::default();
+        hir.push_function(axle_hir::HirFunction::placeholder(
+            "inlined_helper".to_string(),
+            axle_diagnostics::Span::dummy(),
+        ));
+        let split = UnitPlan {
+            bodies: BodySelection::Selected(vec![BodyRole::Replicated].into()),
+            ..Default::default()
+        };
+
+        let names = link_visible_symbols(&hir, &split);
+        assert!(
+            !names.contains("inlined_helper"),
+            "a replicated body is internal to each unit and must not be exported"
+        );
+    }
+
+    /// The name another object links against is the native symbol, which `@link` can
+    /// make differ from the Axle name, so the set carries the native one.
+    #[test]
+    fn test_link_visible_symbols_names_the_native_link_symbol_of_an_owned_body() {
+        use crate::units::{BodyRole, BodySelection, UnitPlan};
+
+        let mut hir = axle_hir::HirProgram::default();
+        let mut owned = axle_hir::HirFunction::placeholder(
+            "axle_owned".to_string(),
+            axle_diagnostics::Span::dummy(),
+        );
+        owned.link_symbol = Some("native_side".to_string());
+        hir.push_function(owned);
+        let split = UnitPlan {
+            bodies: BodySelection::Selected(vec![BodyRole::Owned].into()),
+            ..Default::default()
+        };
+
+        let names = link_visible_symbols(&hir, &split);
+        assert!(
+            names.contains("native_side"),
+            "the linked native symbol must be the one kept visible"
+        );
+        assert!(
+            !names.contains("axle_owned"),
+            "the Axle name is not the symbol another object links against"
         );
     }
 }

@@ -1,6 +1,6 @@
 //! Locate the precompiled Axle staticlibs at link time.
 //!
-//! The set is the `ARCHIVES` table below, the only place it is written down.
+//! The set is the [`ARCHIVES`] table below, the only place it is written down.
 //!
 //! The search is **relocatable**: no path is baked into the binary, so a
 //! release archive unzipped anywhere resolves.
@@ -19,7 +19,7 @@ use crate::target::TargetSpec;
 ///
 /// # Search order
 /// 1. `env_var_full` (explicit full-path override for this archive alone —
-///    the `ARCHIVES` row names which one).
+///    the [`ARCHIVES`] row names which one).
 /// 2. `<exe_dir>/{lib_name}` — standard `rustc` / `clang` layout.
 /// 3. `<exe_dir>/lib/{lib_name}` — `bin/` + `lib/` split.
 /// 4. `<exe_dir>/../{lib_name}` — `cargo test` (test bin in
@@ -142,8 +142,8 @@ fn holds_whole_set(target: &TargetSpec, dir: &Path) -> bool {
 
 /// Every directory an archive is looked for in, in per-archive search order:
 /// the four relocatable layouts around the executable, then `AXLE_LIB_DIR`.
-/// Read by both the set rule and the per-archive search so they cannot
-/// disagree on where an archive may live.
+/// Read by the set rule only; `find_axle_lib` spells out the same locations
+/// itself, so a change to either list has to be made in both.
 fn search_directories() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::with_capacity(5);
     if let Ok(exe) = env::current_exe() {
@@ -212,150 +212,5 @@ impl TargetSpec {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::{fs, process};
-
-    /// A directory holds the set only when it holds every archive: a partial
-    /// tree (every checkout, the moment an archive is added) must not answer
-    /// for the ones it has and let the missing one come from elsewhere.
-    ///
-    /// Driven off [`ARCHIVES`], so a new archive is covered when declared.
-    #[test]
-    fn a_directory_holds_the_set_only_when_it_holds_every_archive() {
-        let dir = env::temp_dir().join(format!("axle_libset_{}", process::id()));
-        let _ = fs::create_dir_all(&dir);
-        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
-        for (stem, _) in ARCHIVES {
-            let _ = fs::remove_file(dir.join(lib_file_name(&linux, stem)));
-        }
-
-        // Every archive but the last: a partial tree, and not the set.
-        let (last, rest) = ARCHIVES.split_last().expect("the set is never empty");
-        for (stem, _) in rest {
-            fs::write(dir.join(lib_file_name(&linux, stem)), b"!<arch>\n").expect("write");
-            assert!(
-                !holds_whole_set(&linux, &dir),
-                "a directory missing {} answered as the whole set",
-                last.0
-            );
-        }
-
-        fs::write(dir.join(lib_file_name(&linux, last.0)), b"!<arch>\n").expect("write");
-        assert!(
-            holds_whole_set(&linux, &dir),
-            "every archive beside each other is the set"
-        );
-
-        // And the Windows names are a different set in the same directory:
-        // the suffix comes from the target, so a cross-compile does not
-        // satisfy itself with the host's archives.
-        let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
-        assert!(!holds_whole_set(&windows, &dir));
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    /// A full-path override names one archive on purpose, so the set rule
-    /// stands down rather than ignoring it.
-    #[test]
-    fn a_full_path_override_disables_the_set_rule() {
-        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
-        unsafe {
-            env::set_var(libraries::TLS_PATH_ENV, "/nonexistent/libaxle_tls.a");
-        }
-        let answered = whole_set_in_one_directory(&linux);
-        unsafe {
-            env::remove_var(libraries::TLS_PATH_ENV);
-        }
-        assert!(answered.is_none(), "an override is deliberate");
-    }
-
-    use super::*;
-    use crate::target::{Arch, Platform};
-
-    /// A full-path override wins over an archive of the same name beside the
-    /// executable. The stub is written into the test binary's parent — the
-    /// `cargo test` layout the relocatable search reads — so the shadowing
-    /// archive exists whatever else the tree holds.
-    #[test]
-    fn test_find_axle_lib_full_path_override_wins_over_the_exe_adjacent_archive() {
-        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
-        let stem = "axle_override_precedence_stub";
-        let exe = env::current_exe().expect("the test binary has a path");
-        let beside = exe
-            .parent()
-            .and_then(Path::parent)
-            .expect("a test binary sits two levels deep")
-            .join(lib_file_name(&linux, stem));
-        fs::write(&beside, b"!<arch>\n").expect("write the shadowing stub");
-        let chosen = env::temp_dir().join(format!("axle_override_{}.a", process::id()));
-        fs::write(&chosen, b"!<arch>\n").expect("write the override");
-        unsafe {
-            env::set_var(libraries::REACTOR_PATH_ENV, &chosen);
-        }
-
-        let found = find_axle_lib(&linux, stem, libraries::REACTOR_PATH_ENV);
-
-        unsafe {
-            env::remove_var(libraries::REACTOR_PATH_ENV);
-        }
-        let _ = fs::remove_file(&beside);
-        let _ = fs::remove_file(&chosen);
-        assert_eq!(
-            found.expect("both candidates exist"),
-            chosen.display().to_string()
-        );
-    }
-
-    /// `find_axle_lib` must pick the library suffix from the
-    /// **target**, not the host, so cross-compile finds the right
-    /// library. Exercise both Windows (`.lib`) and Unix
-    /// (`libaxle_stdlib.a`) suffix selection.
-    #[test]
-    fn find_axle_lib_suffix_follows_target_not_host() {
-        // SAFETY: `std::env::set_var` is `unsafe` in Rust 2024; we
-        // isolate the mutation to this test and restore afterwards.
-        #[allow(unused_unsafe)]
-        unsafe {
-            env::remove_var(libraries::STDLIB_PATH_ENV);
-        }
-
-        // Force AXLE_LIB_DIR to a directory that doesn't contain
-        // our stub so the lookup fails and the error message names
-        // the target-shaped lib_name.
-        let lib_dir = env::temp_dir().display().to_string();
-        unsafe {
-            env::set_var(libraries::LIB_DIR_ENV, &lib_dir);
-        }
-
-        let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
-        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
-
-        // A stem no real staticlib uses: the `<exe_dir>/..` lookup would
-        // otherwise find the genuine `axle_stdlib.lib` in `target/{profile}/`
-        // and the failure branch would never run.
-        let stem = "nonexistent_axle_stub_lib";
-
-        let win_err = find_axle_lib(&windows, stem, libraries::STDLIB_PATH_ENV)
-            .expect_err("should fail for nonexistent stub");
-        let linux_err = find_axle_lib(&linux, stem, libraries::STDLIB_PATH_ENV)
-            .expect_err("should fail for nonexistent stub");
-
-        let win_msg = format!("{}", win_err);
-        let linux_msg = format!("{}", linux_err);
-        assert!(
-            win_msg.contains("nonexistent_axle_stub_lib.lib"),
-            "windows target should look for `.lib`, got {}",
-            win_msg
-        );
-        assert!(
-            linux_msg.contains("libnonexistent_axle_stub_lib.a"),
-            "unix target should look for `lib{{stem}}.a`, got {}",
-            linux_msg
-        );
-
-        unsafe {
-            env::remove_var(libraries::LIB_DIR_ENV);
-        }
-    }
-}
+#[path = "lib_lookup_tests.rs"]
+mod tests;

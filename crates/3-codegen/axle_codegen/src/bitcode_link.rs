@@ -10,8 +10,8 @@
 //!
 //! * [`Compiler::link_with_stdlib`] — a test-only helper compiling a user
 //!   `HirProgram` to a fresh module and folding the embedded stdlib bitcode
-//!   into it. The production path is `Compiler::with_extra_bitcode` inside
-//!   `prepare_user_module`, not this.
+//!   into it. The production path is [`Compiler::with_extra_bitcode`] inside
+//!   [`prepare_user_module`](Compiler::prepare_user_module), not this.
 //! * [`Compiler::merge_bitcodes`] — N built blobs linked into one
 //!   accumulator, used by the stdlib build to merge per-module `.bc`
 //!   artefacts into `stdlib.bc`.
@@ -24,9 +24,11 @@
 //! [`Compiler::prepare_user_module`]: a stdlib build must keep every body
 //! `External` — user compiles resolve those symbols later, which is the
 //! point of shipping the blob — and must not pin a layout onto a
-//! relocatable intermediate. Each blob is verified by
-//! `compile_hir_to_bitcode` before folding, so the output starts from valid
-//! IR.
+//! relocatable intermediate.
+//!
+//! Each blob is verified by
+//! [`compile_hir_to_bitcode`](Compiler::compile_hir_to_bitcode) before folding,
+//! so the output starts from valid IR.
 
 use axle_codegen_kernel::ir::Context;
 use axle_codegen_kernel::module;
@@ -71,12 +73,12 @@ impl Compiler {
 
     /// Merge N precompiled bitcode blobs into one.
     ///
-    /// Same opt-pipeline policy as [`Self::link_with_stdlib`]: each
-    /// input was already passed through `run_passes` at the time
-    /// it was emitted, but inter-module simplifications can still
-    /// fire after linking. Running the pipeline once over the
-    /// accumulator makes the merge output consistent with the
-    /// single-module path.
+    /// Same opt-pipeline policy as [`Self::link_with_stdlib`]: each input was
+    /// already passed through `run_passes` at the time it was emitted, but
+    /// inter-module simplifications can still fire after linking.
+    ///
+    /// Running the pipeline once over the accumulator makes the merge output
+    /// consistent with the single-module path.
     pub fn merge_bitcodes(&self, bitcodes: &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::new();
         let accumulator = context.open_module(&self.module_name);
@@ -104,12 +106,13 @@ impl Compiler {
 ///
 /// [`Module::bitcode`](axle_codegen_kernel::module::Module::bitcode) answers
 /// the bitcode stream **plus one** trailing nul byte — the byte layout the
-/// kernel's own bitcode reader expects back, and strips again. That in-memory
-/// round-trip must keep the nul, but a bitcode *file* must be exactly the
-/// stream: a bitcode stream is a whole number of 32-bit words, so the stray odd
-/// byte trips strict readers with "Invalid bitcode signature" / "not a multiple
-/// of 4 bytes". Rounding the length down to the word boundary drops the
-/// terminator (never a real byte, since the true length is already
+/// kernel's own bitcode reader expects back, and strips again.
+///
+/// That in-memory round-trip must keep the nul, but a bitcode *file* must be
+/// exactly the stream: a bitcode stream is a whole number of 32-bit words, so
+/// the stray odd byte trips strict readers with "Invalid bitcode signature" /
+/// "not a multiple of 4 bytes". Rounding the length down to the word boundary
+/// drops the terminator (never a real byte, since the true length is already
 /// word-aligned).
 pub fn bitcode_bytes_for_file(bytes: &[u8]) -> &[u8] {
     &bytes[..bytes.len() & !3]
@@ -151,5 +154,25 @@ mod tests {
         for len in 0..4usize {
             assert!(bitcode_bytes_for_file(&vec![7u8; len]).is_empty());
         }
+    }
+
+    /// A stream already a whole number of words keeps its last word: the
+    /// round-down removes a terminator only when one is there, so a stream of
+    /// exactly one word must come back whole.
+    #[test]
+    fn test_bitcode_bytes_for_file_keeps_the_last_word_of_an_aligned_stream() {
+        let one_word = [1u8, 2, 3, 4];
+        assert_eq!(bitcode_bytes_for_file(&one_word), &one_word[..]);
+    }
+
+    /// A stream with a terminator after a whole word is cut back to that word,
+    /// not padded or left alone: five bytes answer the first four.
+    #[test]
+    fn test_bitcode_bytes_for_file_drops_one_trailing_byte_past_a_word() {
+        let with_terminator = [1u8, 2, 3, 4, 0];
+        assert_eq!(
+            bitcode_bytes_for_file(&with_terminator),
+            &[1u8, 2, 3, 4][..]
+        );
     }
 }

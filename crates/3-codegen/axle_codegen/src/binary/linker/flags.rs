@@ -4,7 +4,7 @@
 //! strip, stack hardening, dynamic-symbol scoping) is a `const` here, so a
 //! rename or policy change lands in one place. `argv.rs` assembles the
 //! per-platform command line from them; the only logic here is the pure
-//! `SymbolRetention` selector. The structural driver options carrying no
+//! [`SymbolRetention`] selector. The structural driver options carrying no
 //! size or hardening policy (`-fuse-ld`, `-o`, `-B`, the system `-l` libs) stay
 //! inline in `argv.rs`.
 //!
@@ -138,19 +138,5 @@ impl SymbolRetention {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A profile run keeps `.symtab` via `--strip-debug`; the release default
-    /// drops everything with `--strip-all`. Tested through the pure selector
-    /// so the branch needs no process-global env mutation.
-    #[test]
-    fn test_elf_strip_flag_profiling_keeps_symbols() {
-        assert_eq!(SymbolRetention::Keep.elf_strip_flag(), LINKER_STRIP_DEBUG);
-    }
-
-    #[test]
-    fn test_elf_strip_flag_release_strips_all() {
-        assert_eq!(SymbolRetention::Strip.elf_strip_flag(), LINKER_STRIP_ALL);
-    }
-}
+#[path = "flags_tests.rs"]
+mod tests;

@@ -83,12 +83,14 @@ impl Compiler {
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         let module = self.compile_module(hir, context, unit)?;
         machine::pin_to_triple(&module, self.effective_target().triple());
+
         // The triple pin has no relocation context, so the PIC/PIE module
         // flags are stamped here (skipped for a static build).
         machine::pin_reloc_flags(&module, self.reloc_mode(), context.types());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         let visible = link_visible_symbols(hir, unit);
         self.fold_foreign_code(&module, context, &visible)?;
+
         // After every body is folded in, or a later fold reintroduces a
         // reference the rename never saw; before the pass pipeline, so the
         // redirected declarations keep their `allockind` / `alloc-family`
@@ -99,30 +101,37 @@ impl Compiler {
             alloc_stats::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
         }
         prune_dead_externals(&module);
+
         // Only worth doing when stdlib bitcode was folded in: without that
         // merge, demoting every user fn to `Internal` would change the linkage
         // of helpers the caller still wants.
         if stdlib_merged {
             internalize_post_link(&module, &visible);
+            self.hold_vector_kernels(&module);
+
             // Before the `default<O…>` pipeline, so at `-O ≥ 2` its costly
             // passes never process dead stdlib; the sub-`-O2` spec carries no
             // `globaldce`, so this is the only one there.
             self.strip_dead_globals(&module)?;
         }
         post_link::stamp_stack_probes(&module, &self.effective_target());
+
         // Unwind tables make a stack walk through the emitted bodies possible
         // in a crash dump and across an `extern "C"` boundary. Stamped here
         // because a synthesised thunk and a body folded in from a blob never
         // went through a declaration-time plan.
         post_link::stamp_unwind_tables(&module);
+
         // A folded runtime blob leaves its builder's `llvm.ident` behind.
         module.rename_producer(labels::LL_IDENT_PRODUCER);
+
         // ELF only: one section per defined symbol lets `--gc-sections` drop
         // an unreferenced one (`-ffunction-sections`). After internalize /
         // globaldce, and never on the reproducible stdlib / runtime blobs.
         if self.effective_target().is_linux() {
             post_link::apply_section_partitioning(&module);
         }
+
         // Invalid-but-linkable IR fails here as a typed
         // `module_verify_failed` rather than as an opaque pass-manager or lld
         // error, or a silent `-O0` miscompile.
@@ -221,8 +230,15 @@ impl Compiler {
         if !self.opt_level.runs_ir_pipeline() {
             return Ok(());
         }
-        machine::run_pipeline(module, machine, self.opt_level.pipeline())
+        let level = self.opt_level.pipeline();
+        let tail = self.tail_with_vector_kernels(module, level.tail);
+        let pipeline = PassPipeline {
+            tail: tail.as_deref(),
+            ..level
+        };
+        machine::run_pipeline(module, machine, pipeline)
             .map_err(|e| vec![CodegenError::from(e)])?;
+        self.settle_vector_kernels(module, machine)?;
         // The pipeline is the last stage that can contradict a function's
         // declared shape (inferred `noreturn`, a Windows personality).
         post_link::normalize_module_attrs(module);
@@ -270,12 +286,12 @@ impl Compiler {
         }
         (
             self.target_cpu.clone().or(default.0),
-            self.target_features.clone(),
+            self.target_features.clone().or(default.1),
         )
     }
 
     /// The SIMD capabilities of the code this compiler emits, derived from the
-    /// pair [`Self::effective_cpu_attrs`] stamps on every function, so the lane
+    /// pair `Self::effective_cpu_attrs` stamps on every function, so the lane
     /// widths and FMA licence sema plans against are the target's — the build
     /// machine's only when the build asked to be tuned for it.
     pub fn simd_capabilities(&self) -> SimdCapabilities {
@@ -288,10 +304,9 @@ impl Compiler {
     }
 }
 
-/// Map a kernel [`ModuleLinkError`](axle_codegen_kernel::module::ModuleLinkError)
-/// onto the linker diagnostic factories, keeping the parse-vs-link distinction
-/// and the blob's `name`. The kernel carries the LLVM detail, not the message
-/// wording.
+/// Map a kernel [`ModuleLinkError`] onto the linker diagnostic factories,
+/// keeping the parse-vs-link distinction and the blob's `name`. The kernel
+/// carries the LLVM detail, not the message wording.
 pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
     match e {
         ModuleLinkError::Parse(detail) => msg::failed_to_parse_bitcode(name, detail),
@@ -299,9 +314,8 @@ pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
     }
 }
 
-/// Map a kernel [`TargetMachineError`](axle_codegen_kernel::machine::TargetMachineError)
-/// onto the pass-manager diagnostics; an unresolved triple and an unavailable
-/// machine stay distinct messages.
+/// Map a kernel [`TargetMachineError`] onto the pass-manager diagnostics; an
+/// unresolved triple and an unavailable machine stay distinct messages.
 fn pass_manager_machine_error(e: TargetMachineError) -> String {
     match e {
         TargetMachineError::UnknownTriple(detail) => {
@@ -370,9 +384,16 @@ mod tests {
 
     use axle_codegen_kernel::calls::FnParams;
     use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::machine::TargetMachineError;
+    use axle_codegen_kernel::module::{Module, ModuleLinkError};
 
-    use super::{verify_module, Compiler};
+    use super::{
+        baseline_cpu_attrs, module_link_error, pass_manager_machine_error, verify_module, Compiler,
+        HostTuning,
+    };
     use crate::compiler::NativeTuning;
+    use crate::config::OptLevel;
+    use crate::error::msg;
     use crate::target::{Arch, Platform, TargetSpec};
 
     fn x86_compiler() -> Compiler {
@@ -466,5 +487,182 @@ mod tests {
             verify_module(&module).is_err(),
             "a block with no terminator must fail the verification gate"
         );
+    }
+
+    /// The architecture other than the host's, so a cross-target case is real on
+    /// whatever machine runs the suite.
+    fn foreign_arch() -> Arch {
+        if TargetSpec::host().arch == Arch::X86_64 {
+            Arch::Aarch64
+        } else {
+            Arch::X86_64
+        }
+    }
+
+    /// A module holding one defined function that returns, so a pass has IR to
+    /// leave alone or to change.
+    fn module_with_a_returning_function(context: &Context) -> Module<'_> {
+        let module = context.open_module("pipeline_fixture");
+        let fn_ty = FnParams::new().fn_type_void(context.types());
+        let f = module.declare_function("f", fn_ty, None);
+        let builder = context.open_builder();
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        builder.ir().ret(None).expect("ret must build");
+        module
+    }
+
+    /// A native build on a foreign target is refused: the host CPU would emit
+    /// instructions the target may not implement.
+    #[test]
+    fn test_host_tuning_native_on_a_foreign_target_is_refused() {
+        let compiler = Compiler::new("host_tuning_foreign")
+            .with_target(TargetSpec::new(Platform::Linux, foreign_arch()))
+            .with_native_tuning(NativeTuning::Host);
+        assert_eq!(compiler.host_tuning(), HostTuning::Refused);
+    }
+
+    /// A native build on the host target is the one case that may use the host CPU.
+    #[test]
+    fn test_host_tuning_native_on_the_host_target_is_allowed() {
+        let compiler = Compiler::new("host_tuning_host")
+            .with_target(TargetSpec::host())
+            .with_native_tuning(NativeTuning::Host);
+        assert_eq!(compiler.host_tuning(), HostTuning::Allowed);
+    }
+
+    /// The default build is portable, so it never reads the host CPU even on the
+    /// host target.
+    #[test]
+    fn test_host_tuning_default_build_is_refused_on_the_host_target() {
+        let compiler = Compiler::new("host_tuning_default").with_target(TargetSpec::host());
+        assert_eq!(compiler.host_tuning(), HostTuning::Refused);
+    }
+
+    /// An explicit `--target-cpu` names the CPU axis only: the feature axis keeps
+    /// the target's baseline, as the documented fallback says.
+    #[test]
+    fn test_effective_cpu_attrs_explicit_cpu_keeps_the_baseline_features() {
+        let (_, baseline_features) = baseline_cpu_attrs(Arch::X86_64);
+        assert!(
+            baseline_features.is_some(),
+            "the x86-64 baseline carries a feature correction"
+        );
+        let compiler = Compiler::new("cpu_only")
+            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target_cpu_attrs(Some("x86-64-v3".to_string()), None);
+        let (cpu, features) = compiler.effective_cpu_attrs();
+        assert_eq!(cpu.as_deref(), Some("x86-64-v3"));
+        assert_eq!(features, baseline_features);
+    }
+
+    /// An explicit `--target-features` names the feature axis only: the CPU keeps
+    /// the target's baseline.
+    #[test]
+    fn test_effective_cpu_attrs_explicit_features_keep_the_baseline_cpu() {
+        let (baseline_cpu, _) = baseline_cpu_attrs(Arch::X86_64);
+        let compiler = Compiler::new("features_only")
+            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target_cpu_attrs(None, Some("+avx2".to_string()));
+        let (cpu, features) = compiler.effective_cpu_attrs();
+        assert_eq!(cpu, baseline_cpu);
+        assert_eq!(features.as_deref(), Some("+avx2"));
+    }
+
+    /// Both axes named: each explicit value is the one stamped.
+    #[test]
+    fn test_effective_cpu_attrs_explicit_cpu_and_features_are_both_stamped() {
+        let compiler = Compiler::new("both_axes")
+            .with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+            .with_target_cpu_attrs(Some("x86-64-v4".to_string()), Some("+avx512f".to_string()));
+        let (cpu, features) = compiler.effective_cpu_attrs();
+        assert_eq!(cpu.as_deref(), Some("x86-64-v4"));
+        assert_eq!(features.as_deref(), Some("+avx512f"));
+    }
+
+    /// The AArch64 baseline names a CPU and stamps no feature correction.
+    #[test]
+    fn test_baseline_cpu_attrs_aarch64_stamps_no_feature_correction() {
+        let (_, features) = baseline_cpu_attrs(Arch::Aarch64);
+        assert_eq!(features, None);
+    }
+
+    /// Below `-O2` no pass machine is built: the canonicalisation runs on the
+    /// generic machine instead.
+    #[test]
+    fn test_pass_target_machine_below_o2_builds_no_machine() {
+        let compiler = Compiler::new("below_o2")
+            .with_target(TargetSpec::host())
+            .with_opt_level(OptLevel::O1);
+        let machine = compiler
+            .pass_target_machine()
+            .expect("the host triple resolves");
+        assert!(machine.is_none());
+    }
+
+    /// From `-O2` the configured machine is built and handed to the pipeline.
+    #[test]
+    fn test_pass_target_machine_at_o2_builds_the_configured_machine() {
+        let compiler = Compiler::new("at_o2")
+            .with_target(TargetSpec::host())
+            .with_opt_level(OptLevel::O2);
+        let machine = compiler
+            .pass_target_machine()
+            .expect("the host triple resolves");
+        assert!(machine.is_some());
+    }
+
+    /// At `-O0` the level names no pass, so the pipeline succeeds and leaves the
+    /// module as it was emitted.
+    #[test]
+    fn test_run_passes_at_o0_succeeds_and_leaves_the_ir_as_emitted() {
+        let compiler = Compiler::new("o0_passes")
+            .with_target(TargetSpec::host())
+            .with_opt_level(OptLevel::O0);
+        let context = Context::new();
+        let module = module_with_a_returning_function(&context);
+        let before = module.ir_text();
+        compiler
+            .run_passes(&module, None)
+            .expect("-O0 runs no pass");
+        assert_eq!(module.ir_text(), before);
+    }
+
+    /// A blob that does not parse is reported through the parse factory, naming
+    /// the blob.
+    #[test]
+    fn test_module_link_error_parse_maps_to_the_parse_factory() {
+        let mapped = module_link_error("stdlib", ModuleLinkError::Parse("bad magic".to_string()));
+        assert_eq!(mapped, msg::failed_to_parse_bitcode("stdlib", "bad magic"));
+    }
+
+    /// A blob that parses but does not link is reported through the link factory,
+    /// not the parse one.
+    #[test]
+    fn test_module_link_error_link_maps_to_the_link_factory() {
+        let mapped = module_link_error(
+            "stdlib",
+            ModuleLinkError::Link("duplicate symbol".to_string()),
+        );
+        assert_eq!(
+            mapped,
+            msg::llvm_link_of_failed("stdlib", "duplicate symbol")
+        );
+    }
+
+    /// An unknown triple and an unavailable machine are different refusals, each
+    /// with its own message.
+    #[test]
+    fn test_pass_manager_machine_error_keeps_each_refusal_distinct() {
+        let unknown = pass_manager_machine_error(TargetMachineError::UnknownTriple(
+            "bogus-triple".to_string(),
+        ));
+        let unavailable = pass_manager_machine_error(TargetMachineError::MachineUnavailable);
+        assert_eq!(
+            unknown,
+            msg::pass_manager_target_resolution_failed("bogus-triple")
+        );
+        assert_eq!(unavailable, msg::pass_manager_target_machine_failed());
+        assert_ne!(unknown, unavailable);
     }
 }

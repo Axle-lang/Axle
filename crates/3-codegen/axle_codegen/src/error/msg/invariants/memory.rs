@@ -15,7 +15,7 @@
 use std::fmt::{Debug, Display};
 
 /// An index receiver that is neither pointer nor array, shared by the read and
-/// write paths through [`crate::hir_codegen::mem::compute_index_gep`].
+/// write paths through `crate::hir_codegen::mem::compute_index_gep`.
 pub fn index_receiver_not_indexable(other: impl Debug) -> String {
     format!("Index receiver is not a pointer or array: {:?}", other)
 }
@@ -57,10 +57,11 @@ pub const PREFETCH_PLACE_IS_NOT_AN_ELEMENT: &str =
 ///
 /// The size test weighs the table's extent against the host's last-level cache,
 /// and `hir_passes::gather_prefetch` refuses to mint a hint over a table whose
-/// length nothing can read. Arriving here means mint and emission disagree
-/// about what a hint requires; both alternatives are wrong: hinting unguarded
-/// regresses tables that fit the cache, and inventing a header load reads
-/// whatever precedes the buffer.
+/// length nothing can read.
+///
+/// Arriving here means mint and emission disagree about what a hint requires;
+/// both alternatives are wrong: hinting unguarded regresses tables that fit the
+/// cache, and inventing a header load reads whatever precedes the buffer.
 pub const PREFETCH_TABLE_LENGTH_UNSTAMPED: &str =
     "internal: a prefetch's table must carry the length source its size test reads";
 
@@ -80,11 +81,12 @@ pub const PREFETCH_ELEMENT_IS_UNSIZED: &str =
 pub const PREFETCH_HOST_QUERY_NO_VALUE: &str =
     "internal: the host cache-size query must answer an i64";
 
-/// A hoisted loop bounds precheck reached codegen with no length source. The
-/// pass that emitted it only ever hoists an access whose length it could read,
-/// so this means the stamp and the hoist gate have drifted apart — and the
-/// tempting fallback (load the header anyway) reads whatever precedes a buffer
-/// that has none.
+/// A hoisted loop bounds precheck reached codegen with no length source.
+///
+/// The pass that emitted it only ever hoists an access whose length it could
+/// read, so this means the stamp and the hoist gate have drifted apart — and
+/// the tempting fallback (load the header anyway) reads whatever precedes a
+/// buffer that has none.
 pub const HOISTED_PRECHECK_LENGTH_UNSTAMPED: &str =
     "internal: a hoisted loop bounds precheck carries no length source — \
      `loop_bounds_hoist` hoists only accesses whose length it can read";
@@ -98,6 +100,7 @@ pub const PRECHECK_SPAN_WIDTH_UNAVAILABLE: &str =
 pub const PRECHECK_WITHOUT_LEVEL: &str = "internal: a hoisted bounds precheck names no loop level";
 
 /// A pointer is being stored into a binding whose slot is an inline array.
+///
 /// `var_decl::promote_array_size` gives a `T[]` binding inline storage only when
 /// `hir_builder::rebound` found no write to it in the body, so reaching this
 /// store means that scan missed one — and the store would overwrite the
@@ -146,6 +149,11 @@ pub const TIER_RESOLVER_NON_HEAP_STRATEGY: &str =
 pub const NEW_ARRAY_UNEXPECTED_TIER: &str =
     "new_array buffer alloc: sema stamped a calloc / shared tier on an uninitialised \
      new T[n] site, which only accepts the malloc-family tiers (malloc / huge_alloc)";
+/// An arena-placed buffer that also supersedes another buffer.
+pub const NEW_ARRAY_ARENA_CANNOT_GROW: &str =
+    "new_array: sema placed the buffer in the arena but also asked for a realloc of a \
+     superseded buffer; an arena block cannot be grown or released, so sema never routes \
+     a grown array there";
 /// A frame-placed buffer whose byte size is not a compile-time constant.
 pub const NEW_ARRAY_FRAME_SLOT_NOT_CONSTANT: &str =
     "new_array: sema placed the buffer in the frame but its byte size is not a compile-time \
@@ -224,6 +232,13 @@ pub fn direct_local_no_initialiser(name: &str) -> String {
         name
     )
 }
+
+/// A teardown walking struct values in place was handed a type with no
+/// element: the statement names an array release over something that is not
+/// one.
+pub const VALUE_SLOT_WALK_NOT_ARRAY: &str =
+    "a per-slot struct teardown was asked of a type that is not an array — the \
+     release statement and its operand's type disagree";
 
 /// An enum payload classified `DynArray` carries a type that is not an array:
 /// the classifier and the teardown disagree about what a dynamic array is.

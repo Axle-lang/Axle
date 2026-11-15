@@ -146,3 +146,66 @@ pub fn node_for_value(log: &[Lowering], value: &str) -> Option<u32> {
         .find(|l| l.values.iter().any(|v| v == value))
         .map(|l| l.node)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lowering(node: u32, values: &[&str]) -> Lowering {
+        Lowering {
+            node,
+            span_start: 0,
+            block: "entry".to_string(),
+            values: values.iter().map(|v| (*v).to_string()).collect(),
+        }
+    }
+
+    /// The innermost node is filed first, so when two records claim the same
+    /// SSA name the earlier record is the answer. A reversed search would name
+    /// the enclosing expression instead of the node that emitted the value.
+    #[test]
+    fn test_node_for_value_first_claiming_record_wins() {
+        let log = [lowering(5, &["a", "b"]), lowering(9, &["b"])];
+        assert_eq!(node_for_value(&log, "b"), Some(5));
+        assert_eq!(node_for_value(&log, "a"), Some(5));
+    }
+
+    /// A name no record emitted answers `None`, never the node of a neighbour.
+    #[test]
+    fn test_node_for_value_unclaimed_name_is_none() {
+        let log = [lowering(5, &["a"])];
+        assert_eq!(node_for_value(&log, "missing"), None);
+        assert_eq!(node_for_value(&[], "a"), None);
+    }
+
+    /// The join is on the whole SSA name. `idx.bounds.cmp` is a label prefix the
+    /// printer extends with a counter, so a prefix match would attribute every
+    /// bounds check in a function to one node.
+    #[test]
+    fn test_node_for_value_matches_the_whole_name_not_a_prefix() {
+        let log = [lowering(7, &["idx.bounds.cmp3"])];
+        assert_eq!(node_for_value(&log, "idx.bounds.cmp3"), Some(7));
+        assert_eq!(node_for_value(&log, "idx.bounds.cmp"), None);
+    }
+
+    /// Observation is off outside a recorder, and the guard turns it on for
+    /// exactly its own lifetime. A recorder that outlived its guard would leak
+    /// records into the next compilation on the thread.
+    #[test]
+    fn test_recording_is_on_only_while_a_recorder_is_live() {
+        assert!(!recording());
+        let live = recorder().expect("a fresh thread is not recording");
+        assert!(recording());
+        drop(live);
+        assert!(!recording());
+    }
+
+    /// A second recorder on one thread is refused, so an inner caller cannot
+    /// take records from an outer compilation it never started.
+    #[test]
+    fn test_recorder_refuses_a_nested_recorder() {
+        let outer = recorder().expect("first recorder starts");
+        assert!(recorder().is_none(), "a nested recorder must be refused");
+        assert!(outer.take().is_empty());
+    }
+}

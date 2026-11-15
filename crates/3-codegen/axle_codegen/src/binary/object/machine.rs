@@ -3,11 +3,11 @@
 //! The crate's single door onto LLVM's backend: every emit path — the linked
 //! binary, `--emit=object`, `--emit=asm`, and each worker of a split build —
 //! goes through [`write_module`], and the kernel's
-//! [`machine::verify_and_write`](axle_codegen_kernel::machine::verify_and_write) is what it
-//! reaches LLVM with. That door verifies, so no emit path can write an
-//! object from a module nobody checked; a path that reached
-//! `Machine::write_to_file` on its own would be exactly that path
-//! `axle_internal_lint`'s `object-emit-outside-door` rule.
+//! [`machine::verify_and_write`] is what it reaches LLVM with.
+//!
+//! That door verifies, so no emit path can write an object from a module nobody
+//! checked; a path that reached `Machine::write_to_file` on its own would be
+//! exactly that path `axle_internal_lint`'s `object-emit-outside-door` rule.
 
 use std::path::Path;
 
@@ -105,115 +105,5 @@ fn machine_error(e: TargetMachineError) -> CodegenError {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-    use std::{env, fs, process};
-
-    use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
-    use axle_codegen_kernel::machine::{host_triple, EmitFormat, OptLevel};
-
-    use super::*;
-
-    /// A module whose only function's entry block has no terminator: it
-    /// assembles, and it does not verify.
-    fn unverifiable_module(ctx: &Context) -> Module<'_> {
-        let module = ctx.open_module("bad_emit");
-        machine::pin_to_triple(&module, host_triple());
-        let fn_ty = FnParams::new().fn_type_void(ctx.types());
-        let f = module.declare_function("f", fn_ty, None);
-        let builder = ctx.open_builder();
-        let ir = builder.ir();
-        let _entry = ir.append_in(f, "entry");
-        module
-    }
-
-    fn scratch(tag: &str) -> PathBuf {
-        env::temp_dir().join(format!("axle_bad_emit_{}_{}.o", process::id(), tag))
-    }
-
-    /// `TargetCpu::Native` must hand LLVM a real host CPU name,
-    /// not the empty string. Some hosts return
-    /// "generic" if features aren't initialised — but the name is
-    /// still set, so this guards against the *empty* failure mode
-    /// where `create_target_machine` silently falls back.
-    #[test]
-    fn test_host_cpu_resolves_to_a_non_empty_name() {
-        let (name, _features) = machine::host_cpu();
-        assert!(!name.is_empty(), "host CPU name must be non-empty");
-    }
-
-    /// The emit choke point must verify: an unverifiable module must surface a
-    /// typed error and leave no object on disk, instead of handing invalid IR
-    /// to the backend. Guards the `ir_to_binary` / bare `--emit` paths, which
-    /// skip the pre-pass verify.
-    #[test]
-    fn test_write_module_rejects_an_unverifiable_module() {
-        let ctx = Context::new();
-        let module = unverifiable_module(&ctx);
-
-        let out = scratch("build");
-        let _ = fs::remove_file(&out);
-        let result = write_module(
-            &module,
-            &out,
-            &ObjectEmit::object(
-                MachineSource::Build {
-                    cpu: TargetCpu::Generic,
-                    opt: OptLevel::None,
-                    reloc: Reloc::Pic,
-                },
-                None,
-            ),
-        );
-        let written = out.exists();
-        let _ = fs::remove_file(&out);
-        assert!(
-            result.is_err(),
-            "an unverifiable module must not be written to disk"
-        );
-        assert!(
-            !written,
-            "no object file may be produced for an invalid module"
-        );
-    }
-
-    /// …and the **shared-machine** shape must refuse it too.
-    ///
-    /// That is the path a split build's workers take at `-O ≥ 2`, where the
-    /// pass pipeline's machine is reused. Emitting through it without
-    /// verifying writes a broken object that the linker accepts, so the first
-    /// sign is the built program misbehaving. The two shapes reach LLVM
-    /// through one door precisely so this cannot hold for one and not the
-    /// other.
-    #[test]
-    fn test_write_module_rejects_an_unverifiable_module_through_a_shared_machine() {
-        let ctx = Context::new();
-        let module = unverifiable_module(&ctx);
-        let machine =
-            machine::build_machine(host_triple(), GENERIC_CPU, "", OptLevel::None, Reloc::Pic)
-                .expect("a machine for the host triple must build");
-
-        let out = scratch("shared");
-        let _ = fs::remove_file(&out);
-        let result = write_module(
-            &module,
-            &out,
-            &ObjectEmit {
-                file_type: EmitFormat::Object,
-                machine: MachineSource::Shared(&machine),
-                prof: None,
-            },
-        );
-        let written = out.exists();
-        let _ = fs::remove_file(&out);
-        assert!(
-            result.is_err(),
-            "a shared machine must not emit an unverifiable module either"
-        );
-        assert!(
-            !written,
-            "no object file may be produced for an invalid module"
-        );
-    }
-}
+#[path = "machine_tests.rs"]
+mod tests;

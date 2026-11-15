@@ -2,8 +2,8 @@
 //! two-variant enum so a call site reads `with_profile(Profiling::On)` rather
 //! than an unlabelled `true`.
 //!
-//! `AllocStats` and `Profiling` carry a `requested` bridge for the one place a
-//! flag arrives as a `bool` (a parsed command line); past it, the enum.
+//! [`AllocStats`] and [`Profiling`] carry a `requested` bridge for the one
+//! place a flag arrives as a `bool` (a parsed command line); past it, the enum.
 
 /// Whether the compile produces a self-linked executable or a relocatable
 /// artefact the user links later; drives `Compiler::reloc_mode`.
@@ -99,5 +99,85 @@ impl Profiling {
 
     pub(crate) fn is_on(self) -> bool {
         self == Self::On
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A relocatable artefact is the default: an unconfigured compile must stay
+    /// position-independent, since the user links its output later.
+    #[test]
+    fn test_final_artifact_defaults_to_a_relocatable_object() {
+        assert_eq!(FinalArtifact::default(), FinalArtifact::Object);
+        assert_ne!(FinalArtifact::default(), FinalArtifact::Executable);
+    }
+
+    /// External is the default linkage and the only one that reports not
+    /// internal; the stdlib build depends on that answer staying `false`.
+    #[test]
+    fn test_default_linkage_defaults_to_external_and_only_internal_is_internal() {
+        assert_eq!(DefaultLinkage::default(), DefaultLinkage::External);
+        assert!(!DefaultLinkage::External.is_internal());
+        assert!(DefaultLinkage::Internal.is_internal());
+    }
+
+    /// Portable is the default tuning, so an ordinary build never picks up the
+    /// host CPU; only the explicit `Host` answers `is_host`.
+    #[test]
+    fn test_native_tuning_defaults_to_portable_and_only_host_is_host() {
+        assert_eq!(NativeTuning::default(), NativeTuning::Portable);
+        assert!(!NativeTuning::Portable.is_host());
+        assert!(NativeTuning::Host.is_host());
+    }
+
+    /// A `true` flag from the command line is the one place a bool becomes an
+    /// intent; it must map to `On`, not to the default.
+    #[test]
+    fn test_alloc_stats_requested_true_is_on_and_false_is_off() {
+        assert_eq!(AllocStats::requested(true), AllocStats::On);
+        assert_eq!(AllocStats::requested(false), AllocStats::Off);
+        assert!(AllocStats::requested(true).is_on());
+        assert!(!AllocStats::requested(false).is_on());
+    }
+
+    /// The profiler flag follows the same bridge as the allocator flag: a
+    /// swapped branch would turn a profiling build's hooks on for a plain one.
+    #[test]
+    fn test_profiling_requested_true_is_on_and_false_is_off() {
+        assert_eq!(Profiling::requested(true), Profiling::On);
+        assert_eq!(Profiling::requested(false), Profiling::Off);
+        assert!(Profiling::requested(true).is_on());
+        assert!(!Profiling::requested(false).is_on());
+    }
+
+    /// Both counting intents are off unless asked for; the allocator redirect
+    /// and the profiler hooks rewrite the emitted IR, so their default must
+    /// leave it byte-identical.
+    #[test]
+    fn test_alloc_stats_and_profiling_default_to_off() {
+        assert_eq!(AllocStats::default(), AllocStats::Off);
+        assert_eq!(Profiling::default(), Profiling::Off);
+        assert!(!AllocStats::default().is_on());
+        assert!(!Profiling::default().is_on());
+    }
+
+    /// Host tuning and the internal linkage are the two intents that change the
+    /// emitted module's shape; neither may collapse onto its default variant.
+    #[test]
+    fn test_non_default_intents_are_distinct_from_their_defaults() {
+        assert_ne!(NativeTuning::Host, NativeTuning::default());
+        assert_ne!(DefaultLinkage::Internal, DefaultLinkage::default());
+    }
+
+    /// The `On` variant of each counting intent is the one `is_on` reports; a
+    /// profiler that reported `Off` on `On` would silently drop its hooks.
+    #[test]
+    fn test_on_variants_report_on_and_off_variants_do_not() {
+        assert!(AllocStats::On.is_on());
+        assert!(Profiling::On.is_on());
+        assert!(!AllocStats::Off.is_on());
+        assert!(!Profiling::Off.is_on());
     }
 }

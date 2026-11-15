@@ -52,6 +52,9 @@ pub const LL_ARENA_CUR_BUMPED: &str = "arena.cur.bumped";
 pub const LL_ARENA_ALIGNED: &str = "arena.aligned";
 pub const LL_ARENA_NEW_CUR: &str = "arena.new.cur";
 pub const LL_ARENA_END_LOAD: &str = "arena.end";
+/// The bytes left in the active chunk past the aligned cursor, which a request
+/// of runtime size is compared against.
+pub const LL_ARENA_ROOM: &str = "arena.room";
 pub const LL_ARENA_FITS: &str = "arena.fits";
 pub const LL_ARENA_BASE_LOAD: &str = "arena.base";
 pub const LL_ARENA_BASE_NONNULL: &str = "arena.base.nonnull";
@@ -174,6 +177,6 @@ pub const LL_NARROW_PANIC: &str = "narrow.panic";
 pub const LL_NARROW_OK: &str = "narrow.ok";
 pub const LL_NARROW_CALL: &str = "narrow.trap";
 // Dynamic-array bounds guard: GEP to the `[ capacity | length ]`
-// header's length slot (`ptr - 8`) and the `!invariant.load` of it.
+// header's length slot (`ptr - 8`) and the load of it.
 pub const LL_IDX_LEN_GEP: &str = "idx.len.gep";
 pub const LL_IDX_LEN_LOAD: &str = "idx.len";
