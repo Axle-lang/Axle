@@ -2,14 +2,14 @@
 //! ownership analysis), then codegen from the HIR.
 //!
 //! - this file: pipeline options, the embedded stdlib metadata cache, the
-//!   `Compiler` configuration (`make_compiler`), the convenience entry points
-//!   (`run_pipeline*`, `run_check_pipeline*`) and the `analyze_capturing`
+//!   [`Compiler`] configuration ([`make_compiler`]), the convenience entry points
+//!   (`run_pipeline*`, `run_check_pipeline*`) and the [`analyze_capturing`]
 //!   test-facing driver.
 //! - [`deep_check`]: `axle check --deep`, the analysis half plus a verified
 //!   lowering to LLVM IR.
 //! - [`front`]: the analysis half (`run_analysis_pipeline`, `analyse_unit`).
-//! - [`emit`]: artefact emission (`EmitKind`, `compile_to_binary*`,
-//!   `compile_emit_with_opts`), re-exported here as the public path.
+//! - [`emit`]: artefact emission ([`EmitKind`], `compile_to_binary*`,
+//!   [`compile_emit_with_opts`]), re-exported here as the public path.
 
 mod decisions;
 mod deep_check;
@@ -219,7 +219,7 @@ fn resolve_cpu_attrs(opts: &PipelineOptions) -> (Option<String>, Option<String>,
     }
 }
 
-/// A `Compiler` carrying only the target axes of `opts`: the triple, the CPU,
+/// A [`Compiler`] carrying only the target axes of `opts`: the triple, the CPU,
 /// the feature string and the host-tuning request.
 ///
 /// The one place those four are decided, so the compiler that emits the build
@@ -237,7 +237,7 @@ fn target_compiler(name: &str, opts: &PipelineOptions) -> Compiler {
     }
 }
 
-/// The `Compiler` every emit path uses, configured from `opts`: target axes,
+/// The [`Compiler`] every emit path uses, configured from `opts`: target axes,
 /// optimisation level, the embedded stdlib and runtime bitcode and native
 /// leaves, instrumentation intents, codegen units, and link libraries. One
 /// helper so a new knob is added once.
@@ -249,6 +249,7 @@ pub(super) fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen:
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
+        .with_vector_kernel_leaves(axle_runtime::RUNTIME_VECTOR_KERNEL_IR)
         .with_alloc_stats(AllocStats::requested(opts.alloc_stats))
         .with_profile(Profiling::requested(opts.profile))
         .with_codegen_units(opts.codegen_units);

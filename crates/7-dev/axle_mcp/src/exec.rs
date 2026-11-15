@@ -128,12 +128,10 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
         }
     };
 
-    if let Some(data) = stdin_data {
-        if let Some(mut sink) = child.stdin.take() {
-            let _ = sink.write_all(data.as_bytes());
-        }
-    }
-
+    // The drains start before the stdin write, and the write runs on its own
+    // thread: a child that fills its stdout pipe while stdin is still being
+    // fed would otherwise block both ends, and the deadline below would never
+    // be reached.
     let out_handle = child
         .stdout
         .take()
@@ -142,6 +140,15 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
         .stderr
         .take()
         .map(|s| thread::spawn(move || drain_capped(s)));
+    let stdin_handle = match (stdin_data, child.stdin.take()) {
+        (Some(data), Some(mut sink)) => {
+            let bytes = data.as_bytes().to_vec();
+            Some(thread::spawn(move || {
+                let _ = sink.write_all(&bytes);
+            }))
+        }
+        _ => None,
+    };
 
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let mut timed_out = false;
@@ -161,10 +168,19 @@ fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
                 }
                 thread::sleep(Duration::from_millis(POLL_MS));
             }
-            Err(_) => break,
+            // A child whose status cannot be read is still a child: kill it so
+            // the drains see their pipes close instead of waiting forever.
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
         }
     }
 
+    if let Some(handle) = stdin_handle {
+        let _ = handle.join();
+    }
     let (stdout, out_trunc) = out_handle.and_then(|h| h.join().ok()).unwrap_or_default();
     let (stderr, err_trunc) = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
     let truncated = out_trunc || err_trunc;

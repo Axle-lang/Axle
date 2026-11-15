@@ -3,11 +3,11 @@
 //! The compile core shared by every tool. Mirrors the CLI's
 //! `run_analysis_pipeline` but **captures typed diagnostics** instead of
 //! printing them to stderr, and **keeps the HIR** so the introspection
-//! tools can read it. `compile_once` is lex→parse→sema; `make_compiler`
-//! configures a codegen `Compiler` with the same stdlib/runtime bitcode
+//! tools can read it. [`compile_once`] is lex→parse→sema; [`make_compiler`]
+//! configures a codegen [`Compiler`] with the same stdlib/runtime bitcode
 //! the `axle` CLI links.
 //!
-//! Entry: `compile_input` (in [`input`]) resolves an inline/file/project
+//! Entry: [`compile_input`] (in [`input`]) resolves an inline/file/project
 //! request into a [`Unit`] (analysed HIR + source for diagnostics) or a
 //! [`CompileFail`] that renders itself into an [`Envelope`].
 
@@ -265,9 +265,9 @@ pub fn compile_once_profiled(
     }
 }
 
-/// A codegen `Compiler` carrying the same stdlib + runtime bitcode and the same
-/// inlinable runtime leaves the `axle` CLI links for a build with no target
-/// flags, so IR and binaries this server produces match the CLI's.
+/// A codegen [`Compiler`] carrying the same stdlib + runtime bitcode and the
+/// same inlinable runtime leaves the `axle` CLI links for a build with no
+/// target flags, so IR and binaries this server produces match the CLI's.
 pub fn make_compiler(name: &str, opt: OptLevel) -> Compiler {
     Compiler::new(name)
         .with_opt_level(opt)
@@ -276,6 +276,7 @@ pub fn make_compiler(name: &str, opt: OptLevel) -> Compiler {
         .with_extra_bitcode(axle_runtime::RUNTIME_BITCODE)
         .with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)
         .with_linkonce_ir_leaves(axle_runtime::RUNTIME_LINKONCE_IR)
+        .with_vector_kernel_leaves(axle_runtime::RUNTIME_VECTOR_KERNEL_IR)
 }
 
 /// Render a codegen failure as a `DOMAIN` envelope with capped, structured
