@@ -2,15 +2,16 @@
 //! every signed `Div` / `Mod` whose divisor is proven `>= 1` by the
 //! two's-complement-aware value-range analysis.
 //!
-//! [`super::div_guard`] proves only a **literal** divisor `>= 1`; a *variable* one
-//! cannot be trusted from surface arithmetic, since a "monotone" local
+//! [`super::div_guard`] proves only a **literal** divisor `>= 1`; a *variable*
+//! one cannot be trusted from surface arithmetic, since a "monotone" local
 //! (`let d = 1; d += C`) can wrap past `INT_MAX` back to `0` / `-1` — exactly
-//! what the elided guard protects against. This pass is the wiring its doc names:
-//! [`crate::hir_analyses::range`] drains the divisor's converged
-//! [`Interval`](axle_sema_kernel::interval::Interval) into
-//! [`HirProgram::nonneg_values`], already confined to the type's value range by
-//! the engine's widening, so a floor proven `>= 1` genuinely excludes both `0` and
-//! `-1` — the two signed-`idiv` trap inputs — and the guard is dead.
+//! what the elided guard protects against.
+//!
+//! This pass is the wiring its doc names: [`crate::hir_analyses::range`] drains
+//! the divisor's converged [`Interval`] into [`HirProgram::nonneg_values`],
+//! already confined to the type's value range by the engine's widening, so a
+//! floor proven `>= 1` genuinely excludes both `0` and `-1` — the two
+//! signed-`idiv` trap inputs — and the guard is dead.
 //!
 //! "Proven" is `hir_analyses::nonneg_facts`'s answer, not [`Interval::is_positive`]'s.
 //! They differ on ⊥, and only there: an empty interval is *vacuously* bounded below
@@ -20,10 +21,12 @@
 //!
 //! A positive divisor makes the whole signed guard impossible at once
 //! (`divisor == 0` AND `divisor == -1 && dividend == INT_MIN`), so codegen
-//! (`ops::arith`) drops it off the `idiv`'s critical path. The proof rides on the
-//! node as the `ProvenPositiveDivisor` half of its `DivGuard`, read at
-//! `ops::div_guard::plan`; this pass only ever **raises** that half, folding into
-//! whatever the loop-invariance half carries rather than overwriting it.
+//! (`ops::arith`) drops it off the `idiv`'s critical path.
+//!
+//! The proof rides on the node as the `ProvenPositiveDivisor` half of its
+//! `DivGuard`, read at `ops::div_guard::plan`; this pass only ever **raises**
+//! that half, folding into whatever the loop-invariance half carries rather
+//! than overwriting it.
 //!
 //! # Ordering
 //!
@@ -273,6 +276,71 @@ mod tests {
             "the lattice reading of ⊥ is vacuously positive"
         );
         let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::empty())]);
+        run(&mut p);
+        assert_eq!(first_div_guard(&p), DivGuard::Checked);
+    }
+
+    /// `dividend <op> divisor` of type `ty`, reading the divisor from `divisor_node`.
+    fn arith(node_id: u32, op: ArithOp, ty: HirType, divisor_node: u32) -> HirExpr {
+        node(
+            node_id,
+            ty.clone(),
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op,
+                lhs: Box::new(local_read(0, 11)),
+                rhs: Box::new(local_read(1, divisor_node)),
+                unified_ty: ty,
+                signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// `-1` is the second signed-`idiv` trap input: an interval that admits it
+    /// is not a proof that the divisor is `>= 1`, even though its floor is near zero.
+    #[test]
+    fn test_positive_range_interval_reaching_minus_one_keeps_the_guard() {
+        let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(-1, 100))]);
+        run(&mut p);
+        assert_eq!(first_div_guard(&p), DivGuard::Checked);
+    }
+
+    /// The floor is inclusive: a divisor proven exactly `1` is positive.
+    #[test]
+    fn test_positive_range_single_point_one_stamps_the_node() {
+        let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(1, 1))]);
+        run(&mut p);
+        assert_eq!(first_div_guard(&p), DivGuard::ProvenPositiveDivisor);
+    }
+
+    #[test]
+    fn test_positive_range_negative_divisor_keeps_the_guard() {
+        let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(-5, -1))]);
+        run(&mut p);
+        assert_eq!(first_div_guard(&p), DivGuard::Checked);
+    }
+
+    /// The remainder traps on the same two inputs as the quotient, so `Mod` is a
+    /// guard site with the same proof.
+    #[test]
+    fn test_positive_range_mod_with_a_proven_divisor_stamps_the_node() {
+        let mut p = program_with_div(
+            arith(10, ArithOp::Mod, HirType::I64, 12),
+            vec![(12, Interval::range(1, 100))],
+        );
+        run(&mut p);
+        assert_eq!(first_div_guard(&p), DivGuard::ProvenPositiveDivisor);
+    }
+
+    /// Only an integer division traps on zero or `INT_MIN / -1`; a float one with a
+    /// proven divisor keeps the plan it was given.
+    #[test]
+    fn test_positive_range_float_division_keeps_the_guard() {
+        let mut p = program_with_div(
+            arith(10, ArithOp::Div, HirType::F64, 12),
+            vec![(12, Interval::range(1, 100))],
+        );
         run(&mut p);
         assert_eq!(first_div_guard(&p), DivGuard::Checked);
     }

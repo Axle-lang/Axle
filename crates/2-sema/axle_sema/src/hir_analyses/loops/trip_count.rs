@@ -293,4 +293,53 @@ mod tests {
         let three = NonZeroU32::new(3).expect("3 is non-zero");
         assert_eq!(inner_fo.meta.trip_count, HirTripCount::AtMost(three));
     }
+
+    /// The largest span a `u32` stamp carries is exact, not refused.
+    #[test]
+    fn test_trip_count_span_of_exactly_u32_max_is_bounded() {
+        assert_eq!(
+            stamped(for_of(range(lit(0), lit(i128::from(u32::MAX)), false))),
+            HirTripCount::AtMost(NonZeroU32::MAX)
+        );
+    }
+
+    /// One past the `u32` ceiling is refused rather than clamped to it: a clamped
+    /// stamp would claim a bound the loop does not have.
+    #[test]
+    fn test_trip_count_span_past_u32_max_stays_unknown() {
+        assert_eq!(
+            stamped(for_of(range(lit(0), lit(i128::from(u32::MAX) + 1), false))),
+            HirTripCount::Unknown
+        );
+    }
+
+    /// A span that crosses zero counts its endpoints like any other span.
+    #[test]
+    fn test_trip_count_negative_lower_bound_counts_across_zero() {
+        let five = NonZeroU32::new(5).expect("5 is non-zero");
+        assert_eq!(
+            stamped(for_of(range(lit(-3), lit(2), false))),
+            HirTripCount::AtMost(five)
+        );
+    }
+
+    /// `5..=3` is empty: it clamps to the single header visit rather than
+    /// reporting a negative span.
+    #[test]
+    fn test_trip_count_reversed_inclusive_range_clamps_to_one() {
+        assert_eq!(
+            stamped(for_of(range(lit(5), lit(3), true))),
+            HirTripCount::AtMost(NonZeroU32::MIN)
+        );
+    }
+
+    /// An iterable that is not a literal range has no span this pass can read.
+    #[test]
+    fn test_trip_count_iterable_that_is_not_a_range_stays_unknown() {
+        let iterable = expr(
+            HirType::Range(Box::new(HirType::I64)),
+            HirExprKind::Local(LocalId::new(9)),
+        );
+        assert_eq!(stamped(for_of(iterable)), HirTripCount::Unknown);
+    }
 }

@@ -3,24 +3,28 @@
 //!
 //! An address is a multiple of a power of two when the storage it names starts
 //! on that boundary and every offset added to it is one too. Three sources sema
-//! can see start on one: a `malloc`-family allocation (`allocation_is_aligned`
-//! names the tiers, which align to `limits::ALLOCATION_ALIGN`), a `Shared<T>`
-//! handle (its payload follows a header in a block the shared allocator aligns),
-//! and the slot of a scalar binding (laid out at that scalar's own width). A
-//! pointer reinterpretation carries the proof unchanged — under opaque pointers
-//! it is the same address — and `&x` is the address of `x`'s slot. An index adds
-//! `i·sizeof(T)`, a multiple of `T`'s alignment, so `base + i·stride` is a
-//! multiple of `gcd(align(base), stride)` whatever `i` is.
+//! can see start on one: a `malloc`-family allocation
+//! ([`allocation_is_aligned`] names the tiers, which align to
+//! `limits::ALLOCATION_ALIGN`), a `Shared<T>` handle (its payload follows a
+//! header in a block the shared allocator aligns), and the slot of a scalar
+//! binding (laid out at that scalar's own width).
+//!
+//! A pointer reinterpretation carries the proof unchanged — under opaque
+//! pointers it is the same address — and `&x` is the address of `x`'s slot.
+//!
+//! An index adds `i·sizeof(T)`, a multiple of `T`'s alignment, so `base +
+//! i·stride` is a multiple of `gcd(align(base), stride)` whatever `i` is.
 //!
 //! A pointer that arrives as a parameter, a field, a call result or an `i64`
 //! carries no such proof: nothing in the function bounds its low bits. An access
 //! this module cannot prove keeps the default byte alignment — every shape it
 //! does not recognise costs an optimisation and claims nothing false.
 //!
-//! Entry: [`AlignedBases::of`] reads a body once. Exit:
-//! [`AlignedBases::index_alignment`] answers the alignment proven for one index
-//! access, or `None`. The consumer is `hir_analyses::access_bytes`, which stamps
-//! `AccessBytes::ReinterpretedAligned` from it.
+//! Entry: [`AlignedBases::of`] reads a body once.
+//!
+//! Exit: [`AlignedBases::index_alignment`] answers the alignment proven for one
+//! index access, or `None`. The consumer is `hir_analyses::access_bytes`, which
+//! stamps `AccessBytes::ReinterpretedAligned` from it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -117,12 +121,15 @@ impl AlignedBases {
             HirExprKind::NewArray(alloc) if allocation_is_aligned(alloc.strategy) => {
                 ProvenAlign::from_bytes(limits::ALLOCATION_ALIGN)
             }
+
             // A pointer reinterpretation under opaque pointers is the same
             // address, so whatever proved the operand's alignment proves this
             // one's.
             HirExprKind::Cast(c) if c.kind == CastKind::Reinterpret => self.pointer_align(&c.expr),
+
             // `&x` is the address of `x`'s storage.
             HirExprKind::AddrOf(place) => self.place_align(place),
+
             // `*q` names a place whose address IS the value of `q`, so
             // re-addressing it asks the same question of the pointer.
             HirExprKind::Deref(inner) => self.pointer_align(inner),
@@ -276,8 +283,8 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, DataInit, HirAssignExpr, HirCastExpr, HirNewArray, HirNodeId, HirStmt,
-        HirStmtKind,
+        ArraySize, DataInit, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr,
+        HirNewArray, HirNodeId, HirStmt, HirStmtKind,
     };
 
     use super::*;
@@ -573,5 +580,44 @@ mod tests {
             bases.index_alignment(&local(1, words_ty)),
             Some(ProvenAlign::Eight)
         );
+    }
+
+    /// `&*q` names the storage `q` points at, so it is `q`'s address and the
+    /// alignment `q` proved carries over to it.
+    #[test]
+    fn test_index_alignment_follows_a_reborrow_through_a_proven_pointer() {
+        let words_ty = pointer_to(HirType::U32);
+        let mut bases = bases_with_words(HirType::U32);
+        let reborrow = expr(
+            words_ty.clone(),
+            HirExprKind::AddrOf(Box::new(expr(
+                HirType::U32,
+                HirExprKind::Deref(Box::new(words(HirType::U32))),
+            ))),
+        );
+        bases.record_decl(&decl(2, words_ty.clone(), Mutability::Immutable, reborrow));
+        assert_eq!(
+            bases.index_alignment(&local(2, words_ty)),
+            Some(ProvenAlign::Four)
+        );
+    }
+
+    /// A call's result is a pointer this body did not allocate, so nothing about
+    /// its low bits is stated.
+    #[test]
+    fn test_index_alignment_of_a_call_result_states_nothing() {
+        let words_ty = pointer_to(HirType::U32);
+        let call = expr(
+            words_ty.clone(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let mut bases = AlignedBases::default();
+        bases.record_decl(&decl(1, words_ty, Mutability::Immutable, call));
+        assert_eq!(bases.index_alignment(&words(HirType::U32)), None);
     }
 }

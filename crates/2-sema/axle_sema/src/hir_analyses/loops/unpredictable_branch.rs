@@ -75,8 +75,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::stmt::BranchPredictability;
     use axle_hir::{
-        CmpOp, HirAssignExpr, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirFunction,
-        HirIndexExpr, HirLValue, HirType, HirWhileStmt, LocalId,
+        CmpOp, HirAssignExpr, HirBlock, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind,
+        HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLValue, HirType, HirWhileStmt,
+        LocalId,
     };
 
     use super::*;
@@ -194,6 +195,93 @@ mod tests {
         let mut program = program_with_body(vec![in_while(vec![sift_choice()])]);
         run(&mut program);
         program.functions[0].body = HirBlock::new(vec![sift_choice()], Span::dummy());
+        run(&mut program);
+        assert_eq!(verdict(&program), BranchPredictability::Unknown);
+    }
+
+    fn in_for_of(body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable: expr(0, HirType::I64, HirExprKind::IntLiteral(0)),
+                body: HirBlock::new(body, Span::dummy()),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn in_do_while(body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::DoWhile(HirDoWhileStmt {
+                body: HirBlock::new(body, Span::dummy()),
+                condition: expr(0, HirType::Bool, HirExprKind::BoolLiteral(true)),
+                meta: Default::default(),
+            }),
+            Span::dummy(),
+        )
+    }
+
+    /// An `if` whose own shape is not the choice under test, wrapping it.
+    fn guarded(body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: expr(0, HirType::Bool, HirExprKind::BoolLiteral(true)),
+                then_block: HirBlock::new(body, Span::dummy()),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    /// The choice of [`sift_choice`] with its condition replaced by a comparison
+    /// of two locals: nothing is loaded from memory, so nothing is data-dependent.
+    fn local_compare_choice() -> HirStmt {
+        let mut choice = sift_choice();
+        if let HirStmtKind::If(branch) = &mut choice.kind {
+            branch.condition = expr(
+                CONDITION_ID,
+                HirType::Bool,
+                HirExprKind::CmpBinary(HirCmpBinary {
+                    op: CmpOp::Less,
+                    lhs: Box::new(local(CANDIDATE)),
+                    rhs: Box::new(local(BOUND)),
+                    unified_ty: HirType::I64,
+                    signedness: Default::default(),
+                }),
+            );
+        }
+        choice
+    }
+
+    #[test]
+    fn test_run_stamps_a_data_dependent_choice_inside_a_for_of_loop() {
+        let mut program = program_with_body(vec![in_for_of(vec![sift_choice()])]);
+        run(&mut program);
+        assert_eq!(verdict(&program), BranchPredictability::Unpredictable);
+    }
+
+    #[test]
+    fn test_run_stamps_a_data_dependent_choice_inside_a_do_while_loop() {
+        let mut program = program_with_body(vec![in_do_while(vec![sift_choice()])]);
+        run(&mut program);
+        assert_eq!(verdict(&program), BranchPredictability::Unpredictable);
+    }
+
+    /// The descent reaches an `if` nested under another `if`, so the choice is
+    /// judged where it sits and not only at the top of a loop body.
+    #[test]
+    fn test_run_stamps_a_choice_nested_under_another_if_inside_a_loop() {
+        let mut program = program_with_body(vec![in_while(vec![guarded(vec![sift_choice()])])]);
+        run(&mut program);
+        assert_eq!(verdict(&program), BranchPredictability::Unpredictable);
+    }
+
+    #[test]
+    fn test_run_refuses_a_choice_whose_condition_reads_no_memory() {
+        let mut program = program_with_body(vec![in_while(vec![local_compare_choice()])]);
         run(&mut program);
         assert_eq!(verdict(&program), BranchPredictability::Unknown);
     }

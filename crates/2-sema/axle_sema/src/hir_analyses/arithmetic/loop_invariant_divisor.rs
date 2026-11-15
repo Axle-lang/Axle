@@ -10,12 +10,14 @@
 //! loop **exactly as far as the divisor is loop-invariant** — the result is
 //! bit-identical to the hardware `idiv` at every hoist level, and even if the
 //! divisor turns out to vary the sequence still computes the right quotient
-//! (just recomputing the magic each iteration). So this analysis can never make
-//! a program wrong; it only decides *where the magic pays off*:
+//! (just recomputing the magic each iteration).
+//!
+//! So this analysis can never make a program wrong; it only decides *where the
+//! magic pays off*:
 //!
 //!   * **inside a loop** — otherwise there is nothing to hoist the magic above,
 //!     and the magic prep (which itself divides) is dearer than one `idiv`;
-//!   * **divisor loop-invariant** — a parameter (immutable, no `HirLValue::Param`
+//!   * **divisor loop-invariant** — a parameter (immutable, no [`HirLValue::Param`]
 //!     exists) or a local that is neither assigned nor address-taken inside any
 //!     enclosing loop, so LICM can actually lift the prep out.
 //!
@@ -67,7 +69,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     div_facts::refine(program, &stamped, GuardHalf::LoopInvariant);
 }
 
-/// Collects every `LocalId` / `ParamId` whose address is taken (`&x`).
+/// Collects every [`LocalId`] / [`ParamId`] whose address is taken (`&x`).
 struct AddrCollector {
     locals: HashSet<LocalId>,
     params: HashSet<ParamId>,
@@ -90,12 +92,13 @@ impl HirVisit for AddrCollector {
     }
 }
 
-/// Every `LocalId` a loop modifies per iteration — the set a divisor local
+/// Every [`LocalId`] a loop modifies per iteration — the set a divisor local
 /// must avoid to be invariant. Collected recursively over `block` (nested
 /// loops included): a local reassigned (`=` / `+=` / `++`) **or freshly
-/// declared** (`let` — a new value each iteration) counts. The caller unions
-/// in the loop-level writes `block` cannot see: a C-`for`'s `update` clause
-/// and a `for-of`'s pattern binding.
+/// declared** (`let` — a new value each iteration) counts.
+///
+/// The caller unions in the loop-level writes `block` cannot see: a C-`for`'s
+/// `update` clause and a `for-of`'s pattern binding.
 fn assigned_locals(block: &HirBlock) -> HashSet<LocalId> {
     let mut c = AssignCollector {
         locals: HashSet::new(),
@@ -207,6 +210,7 @@ impl HirVisit for Ctx<'_> {
                 self.stamped.insert(expr.id);
             }
         }
+
         // A division immediately truncated to a narrower integer is the array-index
         // idiom (`arr.get((v % len) as i32)`): `range` lowers it to `udiv`/`urem`
         // with an `assume(idx >= 0)` that folds the guard, which the magic would break.
@@ -242,10 +246,12 @@ impl Ctx<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        visitor, DivGuard, HirArithBinary, HirFunction, HirLoopMeta, HirNodeId, HirWhileStmt,
-        PassId, Reason, ScalarSignedness, Stamped,
+        visitor, DivGuard, HirArithBinary, HirAssignExpr, HirCastExpr, HirForOfStmt, HirFunction,
+        HirLoopMeta, HirNodeId, HirVariableDecl, HirWhileStmt, PassId, Reason, ScalarSignedness,
+        Stamped,
     };
 
     use super::*;
@@ -396,5 +402,202 @@ mod tests {
             }
             visitor::walk_hir_expr_mut(self, e);
         }
+    }
+
+    /// A `Local` divisor read on node `2`.
+    fn local_divisor(local: u32) -> HirExpr {
+        node(2, HirType::I64, HirExprKind::Local(LocalId::new(local)))
+    }
+
+    /// A `Param` divisor read on node `2`.
+    fn param_divisor() -> HirExpr {
+        node(2, HirType::I64, HirExprKind::Param(ParamId::new(0)))
+    }
+
+    fn stmt(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, Span::dummy())
+    }
+
+    fn expr_stmt(e: HirExpr) -> HirStmt {
+        stmt(HirStmtKind::Expression(e))
+    }
+
+    /// `while (true) { body }`, the loop the statements under test sit in.
+    fn while_body(body: Vec<HirStmt>) -> HirStmt {
+        stmt(HirStmtKind::While(HirWhileStmt {
+            condition: node(999, HirType::Bool, HirExprKind::BoolLiteral(true)),
+            body: HirBlock::new(body, Span::dummy()),
+            bounds_prechecks: Vec::new(),
+            meta: HirLoopMeta::default(),
+        }))
+    }
+
+    /// `local = 7`, a write that makes `local` change between iterations.
+    fn assign_local(local: u32) -> HirExpr {
+        node(
+            3,
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(local)),
+                value: Box::new(node(4, HirType::I64, HirExprKind::IntLiteral(7))),
+            }),
+        )
+    }
+
+    /// `let local : i64 = 7;` written inside a loop body: a fresh value each iteration.
+    fn declare_local(local: u32) -> HirStmt {
+        stmt(HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(local),
+            name: format!("v{local}"),
+            ty: HirType::I64,
+            init: Some(node(4, HirType::I64, HirExprKind::IntLiteral(7))),
+            mutability: Mutability::Mutable,
+        }))
+    }
+
+    /// `for <local> of <iterable> { body }`, a `for-of` whose pattern binds `local`.
+    fn for_of_binding(local: u32, body: Vec<HirStmt>) -> HirStmt {
+        stmt(HirStmtKind::ForOf(HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(local)),
+            iterable: node(90, HirType::I64, HirExprKind::IntLiteral(0)),
+            body: HirBlock::new(body, Span::dummy()),
+            bounds_prechecks: Vec::new(),
+            has_outer_continue: false,
+            meta: HirLoopMeta::default(),
+        }))
+    }
+
+    fn addr_of(inner: HirExpr) -> HirExpr {
+        node(7, HirType::Ptr(None), HirExprKind::AddrOf(Box::new(inner)))
+    }
+
+    /// `(<quotient>) as i32`, the narrowing the array-index idiom wraps a division in.
+    fn truncated(quotient: HirExpr) -> HirExpr {
+        node(
+            20,
+            HirType::I32,
+            HirExprKind::Cast(HirCastExpr {
+                signedness: Default::default(),
+                expr: Box::new(quotient),
+                to: HirType::I32,
+                kind: CastKind::IntTruncation,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    /// A division typed `i32`, with the divisor it is given.
+    fn narrow_div(id: u32, divisor: HirExpr) -> HirExpr {
+        node(
+            id,
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Div,
+                lhs: Box::new(node(id + 100, HirType::I32, HirExprKind::IntLiteral(100))),
+                rhs: Box::new(divisor),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// The positive twin of the tests below: a local no loop writes is invariant.
+    #[test]
+    fn test_loop_invariant_divisor_local_never_written_in_the_loop_is_stamped() {
+        let mut p = program_with(vec![while_body(vec![expr_stmt(div(10, local_divisor(5)))])]);
+        run(&mut p);
+        assert_eq!(
+            guard_of(&p, HirNodeId::new(10)),
+            DivGuard::MagicMultiplyInvariant
+        );
+    }
+
+    /// A local the loop assigns changes between iterations, so a magic sequence
+    /// computed once would divide by a stale value.
+    #[test]
+    fn test_loop_invariant_divisor_local_the_loop_assigns_is_not_stamped() {
+        let body = vec![
+            expr_stmt(assign_local(5)),
+            expr_stmt(div(10, local_divisor(5))),
+        ];
+        let mut p = program_with(vec![while_body(body)]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// An address-taken local can be written through the alias anywhere, the
+    /// loop included, so it is never invariant.
+    #[test]
+    fn test_loop_invariant_divisor_address_taken_local_is_not_stamped() {
+        let body = vec![
+            expr_stmt(addr_of(node(
+                8,
+                HirType::I64,
+                HirExprKind::Local(LocalId::new(5)),
+            ))),
+            while_body(vec![expr_stmt(div(10, local_divisor(5)))]),
+        ];
+        let mut p = program_with(body);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// A `let` inside the loop binds a new value every iteration, so the local
+    /// is loop-variant even though the loop never names it as an assignment.
+    #[test]
+    fn test_loop_invariant_divisor_local_declared_inside_the_loop_is_not_stamped() {
+        let body = vec![declare_local(5), expr_stmt(div(10, local_divisor(5)))];
+        let mut p = program_with(vec![while_body(body)]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// The `for-of` pattern is rebound every iteration, so a divisor read from
+    /// it is loop-variant.
+    #[test]
+    fn test_loop_invariant_divisor_for_of_binding_is_not_stamped() {
+        let loop_stmt = for_of_binding(5, vec![expr_stmt(div(10, local_divisor(5)))]);
+        let mut p = program_with(vec![loop_stmt]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// A quotient truncated to a narrower integer is the array-index idiom, whose
+    /// non-negativity guard the magic sequence would break. The divisor here is
+    /// invariant, so only the truncation can refuse the node.
+    #[test]
+    fn test_loop_invariant_divisor_truncated_quotient_is_not_stamped() {
+        let body = vec![expr_stmt(truncated(div(10, param_divisor())))];
+        let mut p = program_with(vec![while_body(body)]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// Only a 64-bit division is given the magic sequence; a narrower one keeps
+    /// the hardware instruction.
+    #[test]
+    fn test_loop_invariant_divisor_narrow_division_is_not_stamped() {
+        let divisor = node(2, HirType::I32, HirExprKind::Param(ParamId::new(0)));
+        let mut p = program_with(vec![while_body(vec![expr_stmt(narrow_div(10, divisor))])]);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
+    }
+
+    /// A parameter whose address is taken can be rewritten through the alias.
+    #[test]
+    fn test_loop_invariant_divisor_address_taken_param_is_not_stamped() {
+        let body = vec![
+            expr_stmt(addr_of(node(
+                8,
+                HirType::I64,
+                HirExprKind::Param(ParamId::new(0)),
+            ))),
+            while_body(vec![expr_stmt(div(10, param_divisor()))]),
+        ];
+        let mut p = program_with(body);
+        run(&mut p);
+        assert_eq!(guard_of(&p, HirNodeId::new(10)), DivGuard::Checked);
     }
 }

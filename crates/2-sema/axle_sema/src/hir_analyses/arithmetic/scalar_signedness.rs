@@ -103,6 +103,7 @@ impl HirVisitMut for ScalarSignednessStamper {
                     self.source_signedness(&c.expr.ty)
                 };
             }
+
             // Only these four kinds carry the witness; the exhaustive walk below
             // reaches every child of the rest.
             _ => {}
@@ -115,8 +116,9 @@ impl HirVisitMut for ScalarSignednessStamper {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, CastKind, CmpOp, HirArithBinary, HirBitBinary, HirCastExpr, HirCmpBinary,
-        HirNodeId, HirType, ScalarSignedness,
+        ArithOp, BitOp, CastKind, CmpOp, HirArithBinary, HirBitBinary, HirBlock, HirCastExpr,
+        HirCmpBinary, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef,
+        ScalarSignedness, TypeId,
     };
 
     use super::*;
@@ -287,6 +289,181 @@ mod tests {
                 kind: CastKind::FloatToInt,
                 narrowing_fit: Default::default(),
                 signedness: ScalarSignedness::Signed,
+            }),
+        );
+        stamper().visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Unsigned),
+            _ => panic!("expected Cast"),
+        }
+    }
+
+    /// A cast off an enum reads the enum's declared backing signedness. A `u8`
+    /// tag stored as 200 must widen as 200, not as the signed -56 the `User`
+    /// type's default would give.
+    #[test]
+    fn test_stamp_cast_of_unsigned_backed_enum_is_unsigned() {
+        let tag = TypeId::new(7);
+        let mut e = expr(
+            HirType::I32,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(expr(HirType::User(tag), HirExprKind::IntLiteral(200))),
+                to: HirType::I32,
+                kind: CastKind::IntWidening,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        );
+        let mut pass = ScalarSignednessStamper {
+            enum_backing: HashMap::from([(tag, ScalarSignedness::Unsigned)]),
+        };
+        pass.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Unsigned),
+            _ => panic!("expected Cast"),
+        }
+    }
+
+    /// Control for the test above: the same cast of a `User` type that declares
+    /// no backing keeps the default answer. Without it, a stamper that answered
+    /// `Unsigned` for every enum would pass the test above.
+    #[test]
+    fn test_stamp_cast_of_enum_without_declared_backing_is_signed() {
+        let mut e = expr(
+            HirType::I32,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(expr(
+                    HirType::User(TypeId::new(7)),
+                    HirExprKind::IntLiteral(200),
+                )),
+                to: HirType::I32,
+                kind: CastKind::IntWidening,
+                signedness: ScalarSignedness::Unsigned,
+                narrowing_fit: Default::default(),
+            }),
+        );
+        stamper().visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::Cast(c) => assert_eq!(c.signedness, ScalarSignedness::Signed),
+            _ => panic!("expected Cast"),
+        }
+    }
+
+    /// The backing type reaches the stamper through `run`, which collects it from
+    /// the enum declaration. Without that collection the `u8` tag widens signed.
+    #[test]
+    fn test_run_cast_of_u8_backed_enum_is_stamped_unsigned() {
+        let mut p = HirProgram::new();
+        let tag = p.push_type(HirTypeDef::Enum {
+            name: "Tag".into(),
+            backing: HirType::U8,
+            variants: Vec::new(),
+            implements: Vec::new(),
+            methods: Vec::new(),
+            span: Span::dummy(),
+        });
+        let cast = expr(
+            HirType::I32,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(expr(HirType::User(tag), HirExprKind::IntLiteral(200))),
+                to: HirType::I32,
+                kind: CastKind::IntWidening,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        );
+        p.push_function(HirFunction {
+            name: "main".into(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(cast), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        run(&mut p);
+        let stamped = match &p.functions[0].body.stmts[0].kind {
+            HirStmtKind::Expression(e) => match &e.kind {
+                HirExprKind::Cast(c) => c.signedness,
+                _ => panic!("expected Cast"),
+            },
+            _ => panic!("expected an expression statement"),
+        };
+        assert_eq!(stamped, ScalarSignedness::Unsigned);
+    }
+
+    /// A comparison is stamped from its unified operand type: `u32 < u32` is an
+    /// unsigned predicate, so `UGT`/`ULT` is chosen, not `SGT`/`SLT`.
+    #[test]
+    fn test_stamp_cmp_unsigned_scalar_is_unsigned() {
+        let mut e = expr(
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::Less,
+                lhs: Box::new(expr(HirType::U32, HirExprKind::IntLiteral(1))),
+                rhs: Box::new(expr(HirType::U32, HirExprKind::IntLiteral(2))),
+                unified_ty: HirType::U32,
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        stamper().visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::CmpBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Unsigned),
+            _ => panic!("expected CmpBinary"),
+        }
+    }
+
+    /// The walk reaches the operands of a node: a comparison under an arithmetic
+    /// node is stamped from its own operand type. A walk that stopped at the
+    /// outer node would leave the inner one at the signed value it was built with.
+    #[test]
+    fn test_stamp_cmp_nested_under_arith_is_stamped_from_its_operand() {
+        let inner = expr(
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::Less,
+                lhs: Box::new(expr(HirType::U16, HirExprKind::IntLiteral(1))),
+                rhs: Box::new(expr(HirType::U16, HirExprKind::IntLiteral(2))),
+                unified_ty: HirType::U16,
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        let mut e = expr(
+            HirType::U64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(inner),
+                rhs: i64_lit(1),
+                unified_ty: HirType::U64,
+                signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
+            }),
+        );
+        stamper().visit_expr(&mut e);
+        let HirExprKind::ArithBinary(arith) = &e.kind else {
+            panic!("expected ArithBinary");
+        };
+        assert_eq!(arith.signedness, ScalarSignedness::Unsigned);
+        let HirExprKind::CmpBinary(cmp) = &arith.lhs.kind else {
+            panic!("expected the nested CmpBinary");
+        };
+        assert_eq!(cmp.signedness, ScalarSignedness::Unsigned);
+    }
+
+    /// An integer-to-float cast reads its source, so `u32 -> f64` picks the
+    /// unsigned conversion and a value above `i32::MAX` stays positive.
+    #[test]
+    fn test_stamp_int_to_float_reads_the_unsigned_source() {
+        const WIDE_U32: i128 = 4_000_000_000;
+        let mut e = expr(
+            HirType::F64,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(expr(HirType::U32, HirExprKind::IntLiteral(WIDE_U32))),
+                to: HirType::F64,
+                kind: CastKind::IntToFloat,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
             }),
         );
         stamper().visit_expr(&mut e);

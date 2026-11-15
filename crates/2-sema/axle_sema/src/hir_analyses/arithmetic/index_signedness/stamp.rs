@@ -44,13 +44,9 @@ impl HirVisitMut for IndexStamper<'_> {
     }
 
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
-        if let HirLValue::Index {
-            idx,
-            idx_signedness,
-            ..
-        } = lvalue
-        {
-            *idx_signedness = classify_idx(idx, self.nonneg);
+        if let HirLValue::Index { idx, .. } = lvalue {
+            let signedness = classify_idx(idx, self.nonneg);
+            lvalue.set_index_idx_signedness(signedness);
         }
         walk_hir_lvalue_mut(self, lvalue);
     }

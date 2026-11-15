@@ -41,10 +41,11 @@ impl<'a> Stamp<'a> {
 
     /// Fold the constant in, and file the verdict either way — a reader chasing
     /// a surviving guard needs to know whether the length was the premise that
-    /// went missing.
-    fn complete(&self, receiver: &HirExpr, len_source: &mut HirLenSource) {
-        if !matches!(*len_source, HirLenSource::Header) {
-            return;
+    /// went missing. Answers the source to stamp, or `None` when the access keeps
+    /// what it has.
+    fn complete(&self, receiver: &HirExpr, current: HirLenSource) -> Option<HirLenSource> {
+        if !matches!(current, HirLenSource::Header) {
+            return None;
         }
         let node = receiver.id;
         let found = self.field_len(receiver);
@@ -66,16 +67,16 @@ impl<'a> Stamp<'a> {
             outcome,
             detail,
         });
-        if let Some(n) = found {
-            *len_source = HirLenSource::Const(n);
-        }
+        found.map(HirLenSource::Const)
     }
 }
 
 impl HirVisitMut for Stamp<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Index(i) = &mut expr.kind {
-            self.complete(&i.receiver, &mut i.len_source);
+            if let Some(source) = self.complete(&i.receiver, i.len_source) {
+                i.set_len_source(source);
+            }
         }
         walk_hir_expr_mut(self, expr);
     }
@@ -87,7 +88,9 @@ impl HirVisitMut for Stamp<'_> {
             ..
         } = lvalue
         {
-            self.complete(receiver, len_source);
+            if let Some(source) = self.complete(receiver, *len_source) {
+                lvalue.set_index_len_source(source);
+            }
         }
         walk_hir_lvalue_mut(self, lvalue);
     }

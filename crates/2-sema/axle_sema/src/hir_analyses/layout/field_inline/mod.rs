@@ -57,6 +57,13 @@
 //! than "this field's edge is on a cycle". The chosen set is sorted before the filter,
 //! so the edge dropped is a function of the program, not of the map's iteration order.
 //!
+//! ## The folded child's teardown
+//!
+//! The parent's teardown covers a sub-object, so `fold` clears the finalizer an
+//! arena allocation stored into an inlined field carries: codegen constructs the
+//! sub-object from the node as it stands, with nothing to register over an
+//! interior address.
+//!
 //! ## Lending
 //!
 //! A child passed as argument zero is *lent*, not materialised, and survives, when two
@@ -67,6 +74,7 @@
 //! Anything unresolvable — a trait dispatch, an indirect call, a native shim with no
 //! body — answers no on both.
 
+mod fold;
 mod gate;
 mod run;
 mod scan;

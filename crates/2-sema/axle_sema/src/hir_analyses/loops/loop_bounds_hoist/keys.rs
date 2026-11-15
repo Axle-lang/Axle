@@ -2,11 +2,12 @@
 //!
 //! An [`ArrayKey`] names the array a `arr[i]` access indexes: a bare
 //! binding (`Local` / `Param`) or a field reached through any chain of
-//! those (`self.data`, `obj.field`, `rows.luma.samples`). Only shapes whose
-//! length is stable across a call-free loop and resolvable at the preheader
-//! are representable — anything else (an index, a call result, a **shared**
-//! object anywhere in the chain) yields `None`, so the access keeps its
-//! guard.
+//! those (`self.data`, `obj.field`, `rows.luma.samples`).
+//!
+//! Only shapes whose length is stable across a call-free loop and resolvable at
+//! the preheader are representable — anything else (an index, a call result, a
+//! **shared** object anywhere in the chain) yields `None`, so the access keeps
+//! its guard.
 //!
 //! A binding is identified by name, since nothing else can rebind it. A field
 //! is not: two receivers may be one object, so a store through either reaches
@@ -173,6 +174,25 @@ pub(super) fn declared_in_body(key: &ArrayKey, declared: &HashSet<LocalId>) -> b
 mod tests {
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;
+    use axle_diagnostics::Span;
+    use axle_hir::{ArraySize, HirCastExpr, HirNodeId};
+
+    fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn cast(inner: HirExpr, to: HirType, kind: CastKind) -> HirExpr {
+        expr(
+            to.clone(),
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(inner),
+                to,
+                kind,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+        )
+    }
 
     fn slot(origin: u32, index: u32) -> FieldSlot {
         FieldSlot {
@@ -254,5 +274,68 @@ mod tests {
             slot: slot(1, 0),
         };
         assert!(!declared_in_body(&self_key, &declared));
+    }
+
+    /// A non-negative literal read through a widening keeps its value; a
+    /// truncation of a literal is read from the truncated value, not the literal.
+    #[test]
+    fn test_nonneg_literal_sees_through_a_widening_but_not_a_truncation() {
+        let literal = expr(HirType::I32, HirExprKind::IntLiteral(5));
+        let widened = cast(literal.clone(), HirType::I64, CastKind::IntWidening);
+        assert_eq!(nonneg_literal(&widened), Some(5));
+        let wrapped = cast(
+            expr(HirType::I32, HirExprKind::IntLiteral(129)),
+            HirType::I8,
+            CastKind::IntTruncation,
+        );
+        assert_eq!(nonneg_literal(&wrapped), None);
+    }
+
+    /// A field chain rooted in a local declared by the body is declared with it,
+    /// however many links sit between the root and the array.
+    #[test]
+    fn test_declared_in_body_field_chain_rooted_in_a_declared_local_is_declared() {
+        let key = ArrayKey::Field {
+            base: FieldBase::Field(Rc::new(FieldBase::Local(LocalId::new(5))), slot(1, 7)),
+            slot: slot(2, 0),
+        };
+        assert!(declared_in_body(&key, &HashSet::from([LocalId::new(5)])));
+        assert!(!declared_in_body(&key, &HashSet::new()));
+    }
+
+    #[test]
+    fn test_is_mutated_param_key_is_answered_by_its_own_id() {
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record(ArrayKey::Param(ParamId::new(1)));
+        assert!(is_mutated(&ArrayKey::Param(ParamId::new(1)), &mutated));
+        assert!(!is_mutated(&ArrayKey::Param(ParamId::new(2)), &mutated));
+    }
+
+    /// Only an array-typed place is an array candidate: a scalar local with the
+    /// same binding is not one.
+    #[test]
+    fn test_array_key_of_a_scalar_local_is_none() {
+        let scalar = expr(HirType::I32, HirExprKind::Local(LocalId::new(3)));
+        assert!(array_key(&scalar).is_none());
+        let array = expr(
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(3)),
+        );
+        assert!(matches!(
+            array_key(&array),
+            Some(ArrayKey::Local(id)) if id == LocalId::new(3)
+        ));
+    }
+
+    /// A receiver that is not a binding or a field of one names no place, so a
+    /// store through it cannot be recorded against any key.
+    #[test]
+    fn test_field_base_of_a_non_place_receiver_is_refused() {
+        assert!(field_base(&expr(HirType::I32, HirExprKind::IntLiteral(1))).is_none());
+        assert!(field_base(&expr(HirType::I32, HirExprKind::Local(LocalId::new(1)))).is_some());
     }
 }

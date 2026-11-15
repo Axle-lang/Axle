@@ -108,8 +108,8 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirNodeId, HirType,
-        HirWhileStmt, LocalId,
+        HirDoWhileStmt, HirElse, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirForPattern,
+        HirIfStmt, HirNodeId, HirType, HirWhileStmt, LocalId,
     };
 
     use super::*;
@@ -205,5 +205,70 @@ mod tests {
             panic!("expected inner ForOf");
         };
         assert!(inner_fos.has_outer_continue);
+    }
+
+    fn bool_expr() -> HirExpr {
+        expr(HirType::Bool, HirExprKind::BoolLiteral(true))
+    }
+
+    fn continue_stmt() -> HirStmt {
+        stmt(HirStmtKind::Continue)
+    }
+
+    #[test]
+    fn test_loop_shape_continue_in_an_else_block_sets_has_outer_continue() {
+        let branch = stmt(HirStmtKind::If(HirIfStmt {
+            condition: bool_expr(),
+            then_block: block(vec![]),
+            else_arm: Some(HirElse::Block(block(vec![continue_stmt()]))),
+        }));
+        assert!(annotated_flag(for_of(block(vec![branch]))));
+    }
+
+    /// The `else if` arm is followed through its nested `if`.
+    #[test]
+    fn test_loop_shape_continue_in_an_else_if_arm_sets_has_outer_continue() {
+        let nested = stmt(HirStmtKind::If(HirIfStmt {
+            condition: bool_expr(),
+            then_block: block(vec![continue_stmt()]),
+            else_arm: None,
+        }));
+        let branch = stmt(HirStmtKind::If(HirIfStmt {
+            condition: bool_expr(),
+            then_block: block(vec![]),
+            else_arm: Some(HirElse::ElseIf(Box::new(nested))),
+        }));
+        assert!(annotated_flag(for_of(block(vec![branch]))));
+    }
+
+    #[test]
+    fn test_loop_shape_continue_in_a_plain_block_sets_has_outer_continue() {
+        let nested = stmt(HirStmtKind::Block(block(vec![continue_stmt()])));
+        assert!(annotated_flag(for_of(block(vec![nested]))));
+    }
+
+    /// The inner `do` loop swallows its own `continue`, so the outer loop's
+    /// emission shape is not changed for it.
+    #[test]
+    fn test_loop_shape_continue_in_a_nested_do_while_stays_false() {
+        let inner = stmt(HirStmtKind::DoWhile(HirDoWhileStmt {
+            body: block(vec![continue_stmt()]),
+            condition: bool_expr(),
+            meta: Default::default(),
+        }));
+        assert!(!annotated_flag(for_of(block(vec![inner]))));
+    }
+
+    #[test]
+    fn test_loop_shape_continue_in_a_nested_c_for_stays_false() {
+        let inner = stmt(HirStmtKind::ForLoop(HirForLoopStmt {
+            init: None,
+            condition: None,
+            update: None,
+            body: block(vec![continue_stmt()]),
+            bounds_prechecks: Vec::new(),
+            meta: Default::default(),
+        }));
+        assert!(!annotated_flag(for_of(block(vec![inner]))));
     }
 }

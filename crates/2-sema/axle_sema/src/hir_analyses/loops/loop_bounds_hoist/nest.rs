@@ -1,10 +1,10 @@
 //! The loop nest one precheck spans: the loop the hoist starts from, and the
 //! counted `for-of` loops its body runs on every iteration, recursively.
 //!
-//! Each level is a [`CountedShape`] read by `axle_hir_facts::loops::counted`,
+//! Each level is a [`CountedShape`] read by [`axle_hir_facts::loops::counted`],
 //! with the cursors and derived locals its body moves
-//! ([`axle_hir_facts::loops::cursor`]) and the accesses that run on every one of
-//! its iterations ([`super::unconditional`]). What this module adds is the
+//! ([`axle_hir_facts::loops::cursor`]) and the accesses that run on every one
+//! of its iterations ([`super::unconditional`]). What this module adds is the
 //! policy the facts crate leaves to its consumer.
 //!
 //! # The induction must be exact
@@ -23,12 +23,12 @@
 //!
 //! A `for-of` at the top level of a level's body runs on every iteration of
 //! that level when the body cannot be left early — and a body that can has no
-//! inner level. It becomes a level of the nest when its bounds are
-//! invariant over the whole region — no triangle (a limit or a start that
-//! moves with an enclosing induction), nothing the body writes —
-//! and its induction is exact. A cursor of an inner level keeps moving across
-//! the outer iterations by a count no literal stride describes, so an inner
-//! level carries no cursor.
+//! inner level. It becomes a level of the nest when its bounds are invariant
+//! over the whole region — no triangle (a limit or a start that moves with an
+//! enclosing induction), nothing the body writes — and its induction is exact.
+//!
+//! A cursor of an inner level keeps moving across the outer iterations by a
+//! count no literal stride describes, so an inner level carries no cursor.
 
 use std::collections::{HashMap, HashSet};
 
@@ -419,7 +419,7 @@ fn literal_fits(e: &HirExpr, kind: IntKind) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::HirNodeId;
+    use axle_hir::{HirCastExpr, HirNodeId};
 
     use super::*;
 
@@ -467,5 +467,109 @@ mod tests {
         let mut shape = while_shape(HirType::I32, &n, 1);
         shape.compare_ty = HirType::I64;
         assert!(!induction_exact(&shape));
+    }
+
+    /// A counted loop of the given form over `limit`, its first value the
+    /// induction read at the preheader.
+    fn counted_shape<'h>(
+        form: LoopForm,
+        induction_ty: HirType,
+        limit: &'h HirExpr,
+        step: u32,
+    ) -> CountedShape<'h> {
+        CountedShape {
+            form,
+            induction: LocalId::new(1),
+            induction_ty: induction_ty.clone(),
+            first: expr(induction_ty.clone(), HirExprKind::Local(LocalId::new(1))),
+            limit,
+            compare_ty: induction_ty,
+            step,
+        }
+    }
+
+    /// A `for-of` takes its first value in the induction's width: a wider first
+    /// bound is a value the induction cannot hold.
+    #[test]
+    fn test_induction_exact_for_of_wider_first_bound_is_refused() {
+        let limit = expr(HirType::I8, HirExprKind::Local(LocalId::new(2)));
+        let wide_first = CountedShape {
+            first: expr(HirType::I16, HirExprKind::IntLiteral(0)),
+            ..counted_shape(LoopForm::ForOf, HirType::I8, &limit, 1)
+        };
+        assert!(!induction_exact(&wide_first));
+        let fitting_first = CountedShape {
+            first: expr(HirType::I8, HirExprKind::IntLiteral(0)),
+            ..counted_shape(LoopForm::ForOf, HirType::I8, &limit, 1)
+        };
+        assert!(induction_exact(&fitting_first));
+    }
+
+    /// The `for` form takes the same maximum test a `while` does: a step past a
+    /// literal at the maximum wraps, one with room does not.
+    #[test]
+    fn test_induction_exact_for_form_is_judged_like_a_while_at_the_maximum() {
+        let at_max = expr(HirType::I32, HirExprKind::IntLiteral(i128::from(i32::MAX)));
+        let room = expr(HirType::I32, HirExprKind::IntLiteral(1000));
+        assert!(!induction_exact(&counted_shape(
+            LoopForm::For,
+            HirType::I32,
+            &at_max,
+            2
+        )));
+        assert!(induction_exact(&counted_shape(
+            LoopForm::For,
+            HirType::I32,
+            &room,
+            2
+        )));
+    }
+
+    /// An unsigned induction at the top of its width: one step fits exactly, a
+    /// step of two runs past `u8::MAX` and wraps.
+    #[test]
+    fn test_induction_exact_unsigned_induction_at_its_maximum_refuses_a_step_past_it() {
+        let n = expr(HirType::U8, HirExprKind::Local(LocalId::new(2)));
+        assert!(induction_exact(&while_shape(HirType::U8, &n, 1)));
+        assert!(!induction_exact(&while_shape(HirType::U8, &n, 2)));
+    }
+
+    #[test]
+    fn test_preserves_value_widening_keeps_every_value_and_a_sign_flip_does_not() {
+        assert!(preserves_value(&HirType::I8, &HirType::I16));
+        assert!(preserves_value(&HirType::U8, &HirType::I16));
+        assert!(!preserves_value(&HirType::U8, &HirType::I8));
+        assert!(!preserves_value(&HirType::I8, &HirType::U8));
+    }
+
+    /// A limit read through a widening takes the source's maximum, not the wider
+    /// type's: an `i8` bound held in an `i32` cannot exceed `i8::MAX`.
+    #[test]
+    fn test_induction_exact_bound_read_through_a_widening_takes_the_source_maximum() {
+        let source = expr(HirType::I8, HirExprKind::Local(LocalId::new(2)));
+        let limit = expr(
+            HirType::I32,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(source),
+                to: HirType::I32,
+                kind: CastKind::IntWidening,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+        );
+        assert!(induction_exact(&while_shape(HirType::I32, &limit, 2)));
+    }
+
+    /// A level the nest does not hold reads the first statement and takes no
+    /// write, so a stray id can neither index past the table nor move a real level.
+    #[test]
+    fn test_positions_level_outside_the_table_reads_zero_and_takes_no_write() {
+        let mut positions = Positions {
+            statement_at: vec![0, 0],
+        };
+        positions.set(LevelId(5), 3);
+        assert_eq!(positions.at(LevelId(5)), 0);
+        positions.set(LevelId(1), 4);
+        assert_eq!(positions.at(LevelId(1)), 4);
     }
 }
