@@ -10,10 +10,11 @@
 /// within `at_most`.
 ///
 /// `None` when the family is empty, when any item is `None` (that site proves
-/// nothing about the pair), or when the loosest bound exceeds `at_most`: a bound
-/// the caller has no use for is reported as absent rather than as a number it
-/// would have to re-check. The items are consumed lazily, so the first `None`
-/// stops the walk.
+/// nothing about the pair), or when the loosest bound exceeds `at_most`: a
+/// bound the caller has no use for is reported as absent rather than as a
+/// number it would have to re-check.
+///
+/// The items are consumed lazily, so the first `None` stops the walk.
 pub fn loosest_guarantee(
     bounds: impl IntoIterator<Item = Option<i128>>,
     at_most: i128,
@@ -75,5 +76,11 @@ mod tests {
             .inspect(|_| asked += 1);
         assert_eq!(loosest_guarantee(items, 0), None);
         assert_eq!(asked, 2, "the item after the first None is never asked for");
+    }
+
+    #[test]
+    fn test_loosest_guarantee_over_a_long_family_is_the_maximum_not_the_minimum() {
+        let family = (0..1000i128).map(|i| Some(-i));
+        assert_eq!(loosest_guarantee(family, 0), Some(0));
     }
 }

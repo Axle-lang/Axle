@@ -3,19 +3,22 @@
 //! needs to carry a relation across a call boundary.
 //!
 //! Pure key algebra (L0, R-09): the kernel still never learns what a key means.
-//! `axle_sema` picks which keys form a procedure's **interface** (its parameters
-//! / receiver / return), [`summarize`]s the procedure's proven relations onto
-//! them, [`rename`]s the formals to a call site's actuals, and [`tighten_into`]
-//! the caller state — none of which requires the kernel to know a key is an
-//! Axle `ContainerSize` or a loop index. The whole interprocedural mechanism is
-//! three sound, deterministic operations on [`Dbc`], property-tested here against
-//! the same brute-force oracle `query_diff` is.
+//!
+//! `axle_sema` picks which keys form a procedure's **interface** (its
+//! parameters / receiver / return), [`summarize`]s the procedure's proven
+//! relations onto them, [`rename`]s the formals to a call site's actuals, and
+//! [`tighten_into`] the caller state — none of which requires the kernel to
+//! know a key is an Axle `ContainerSize` or a loop index.
+//!
+//! The whole interprocedural mechanism is three sound, deterministic operations
+//! on [`Dbc`], property-tested here against the same brute-force oracle
+//! `query_diff` is.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use crate::interval::POS_INF;
 use crate::relational::zone::tighten;
-use crate::relational::{row_bound, Dbc, DiffKey, Graph, MaxBound};
+use crate::relational::{Dbc, DiffKey, Graph, MaxBound};
 
 /// Project `dbc` onto its `interface` keys: a fresh [`Dbc`] over **only** those
 /// keys, carrying — for each ordered pair — the tightest bound transitively
@@ -33,27 +36,10 @@ use crate::relational::{row_bound, Dbc, DiffKey, Graph, MaxBound};
 /// affordable inside a per-node transfer.
 pub fn summarize(dbc: &Dbc, interface: &[u32], max_hops: u32) -> Dbc {
     let mut out = Dbc::new();
-    for (dk, c) in closure_edges(&Graph::of(dbc), interface, max_hops) {
+    for (dk, c) in Graph::of(dbc).bounds_among(interface, max_hops) {
         out.set(dk, MaxBound { limit: c });
     }
     out
-}
-
-/// Every finite `hi − lo` bound among `keys` the relaxation proves within
-/// `max_hops`, one relaxation per `lo`.
-fn closure_edges<'a>(
-    graph: &'a Graph,
-    keys: &'a [u32],
-    max_hops: u32,
-) -> impl Iterator<Item = (DiffKey, i128)> + 'a {
-    keys.iter().flat_map(move |&lo| {
-        let (row, _) = graph.relax(lo, max_hops);
-        keys.iter()
-            .filter(move |&&hi| hi != lo)
-            .map(move |&hi| (DiffKey::new(hi, lo), row_bound(&row, hi)))
-            .filter(|&(_, c)| c < POS_INF)
-            .collect::<Vec<_>>()
-    })
 }
 
 /// Rename every key of `dbc` through `map` (a formal → actual substitution),
@@ -93,23 +79,83 @@ pub fn tighten_into(into: &mut Dbc, from: &Dbc) {
     }
 }
 
-/// Materialise every transitively-provable difference among `keys` as a **direct**
-/// stored edge — [`tighten_into`] of a [`summarize`] over `keys`. The sparse domain
-/// never eagerly closes, so a relation two control-flow paths hold in *different*
-/// transitive forms would not survive their syntactic merge; closing the key
-/// subgraph first pins each such relation as a one-hop edge. Only ever tightens,
-/// so it changes what a *capped* query can reach, never soundness.
+/// Materialise every transitively-provable difference among `keys` as a
+/// **direct** stored edge — [`tighten_into`] of a [`summarize`] over `keys`.
+/// The sparse domain never eagerly closes, so a relation two control-flow paths
+/// hold in *different* transitive forms would not survive their syntactic
+/// merge; closing the key subgraph first pins each such relation as a one-hop
+/// edge.
+///
+/// Only ever tightens, so it changes what a *capped* query can reach, never
+/// soundness.
 ///
 /// Every row is read off the store as it stood on entry, and only then applied,
 /// so the result is exactly that summary absorbed — without materialising it.
 pub fn close_over(dbc: &mut Dbc, keys: &[u32], max_hops: u32) {
-    if keys.is_empty() {
-        return;
+    closure_narrows(dbc, keys, max_hops);
+}
+
+/// [`close_over`], answering whether any bound narrowed.
+///
+/// A relation needs two of `keys`, so a store naming fewer is left as found,
+/// without being laid out.
+fn closure_narrows(dbc: &mut Dbc, keys: &[u32], max_hops: u32) -> bool {
+    if !names_two_of(dbc, keys) {
+        return false;
     }
-    let graph = Graph::of(dbc);
-    let found: Vec<_> = closure_edges(&graph, keys, max_hops).collect();
-    for (dk, c) in found {
-        tighten(dbc, dk, c);
+    let mut narrowed = false;
+    for (dk, c) in Graph::of(dbc).bounds_among(keys, max_hops) {
+        narrowed |= tighten(dbc, dk, c);
+    }
+    narrowed
+}
+
+/// Whether at least two distinct `keys` are an endpoint of some edge of `dbc`.
+fn names_two_of(dbc: &Dbc, keys: &[u32]) -> bool {
+    let mut first_named = None;
+    dbc.iter()
+        .flat_map(|(edge, _)| [edge.hi, edge.lo])
+        .filter(|endpoint| keys.contains(endpoint))
+        .any(|endpoint| *first_named.get_or_insert(endpoint) != endpoint)
+}
+
+/// [`close_over`] one fixed key set, repeated over the stores of one solve.
+///
+/// A solver closes the state of every node it visits, and most nodes hand on
+/// the state they received.
+///
+/// The closure is a function of the store alone, so a store it once left as it
+/// found it needs no second walk: the last such store is kept, and meeting it
+/// again costs one comparison.
+pub struct KeyClosure<'k> {
+    keys: &'k [u32],
+    max_hops: u32,
+    /// The last store the closure narrowed nothing in.
+    settled: RefCell<Option<Dbc>>,
+}
+
+impl<'k> KeyClosure<'k> {
+    /// A closure over `keys`, each relaxation bounded by `max_hops`.
+    pub fn over(keys: &'k [u32], max_hops: u32) -> Self {
+        KeyClosure {
+            keys,
+            max_hops,
+            settled: RefCell::new(None),
+        }
+    }
+
+    /// [`close_over`] `dbc`, with the same result.
+    pub fn close(&self, dbc: &mut Dbc) {
+        if self.keys.is_empty() {
+            return;
+        }
+        let mut settled = self.settled.borrow_mut();
+        if settled.as_ref() == Some(&*dbc) {
+            return;
+        }
+        if !closure_narrows(dbc, self.keys, self.max_hops) {
+            *settled = Some(dbc.clone());
+        }
     }
 }
 
@@ -117,7 +163,9 @@ pub fn close_over(dbc: &mut Dbc, keys: &[u32], max_hops: u32) {
 /// at a call site and absorb it into the caller state `into`: [`rename`] the
 /// formals through `map` (formal → actual), then [`tighten_into`] the result.
 /// The one call the caller makes at each call site — "apply this callee summary
-/// here". Only ever tightens `into` (sound); a formal the map omits is dropped
+/// here".
+///
+/// Only ever tightens `into` (sound); a formal the map omits is dropped
 /// by `rename` (the caller cannot name it).
 pub fn instantiate_into(into: &mut Dbc, summary: &Dbc, map: &BTreeMap<u32, u32>) {
     tighten_into(into, &rename(summary, map));
@@ -130,6 +178,7 @@ pub fn instantiate_into(into: &mut Dbc, summary: &Dbc, map: &BTreeMap<u32, u32>)
 /// The generic "a fact holds only if all sources establish it": a procedure's
 /// assumable entry precondition is the intersection over its call sites — a
 /// bound is safe to assume at entry only when *every* caller guarantees it.
+///
 /// Empty input yields the empty store (⊤, nothing proven).
 pub fn intersect(summaries: &[Dbc]) -> Dbc {
     let Some((first, rest)) = summaries.split_first() else {
@@ -143,6 +192,7 @@ mod tests {
     use std::slice;
 
     use super::*;
+    use crate::interval::POS_INF;
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
@@ -319,6 +369,7 @@ mod tests {
             "the callee postcondition proves hsize < heapSize in the caller"
         );
     }
+
     #[test]
     fn test_intersect_keeps_only_common_relations_at_the_loosest_bound() {
         // D1 proves `0-1 <= -1` and `2-3 <= 0`; D2 proves `0-1 <= 0` and `4-5 <= 1`.
@@ -358,5 +409,293 @@ mod tests {
         let mut d = Dbc::new();
         edge(&mut d, 0, 1, -2);
         assert_eq!(query_diff(&intersect(slice::from_ref(&d)), 0, 1, 4), -2);
+    }
+
+    #[test]
+    fn test_rename_collapses_two_formals_keeping_the_tighter_bound() {
+        // Formals 0 and 2 both bind to actual 10, so their two edges describe one
+        // difference; the tighter must survive whatever order they are visited in.
+        let mut summary = Dbc::new();
+        edge(&mut summary, 0, 1, -1);
+        edge(&mut summary, 2, 1, 5);
+        let map = BTreeMap::from([(0u32, 10u32), (2, 10), (1, 11)]);
+        let inst = rename(&summary, &map);
+        assert_eq!(query_diff(&inst, 10, 11, 4), -1);
+        assert_eq!(inst.len(), 1);
+    }
+
+    #[test]
+    fn test_rename_drops_an_edge_whose_formals_meet_on_one_actual() {
+        // `x − x ≤ c` is trivial or contradictory, and rename propagates neither.
+        let mut summary = Dbc::new();
+        edge(&mut summary, 0, 1, -1);
+        let map = BTreeMap::from([(0u32, 10u32), (1, 10)]);
+        assert!(rename(&summary, &map).is_empty());
+    }
+
+    #[test]
+    fn test_rename_through_an_empty_map_keeps_nothing() {
+        let mut summary = Dbc::new();
+        edge(&mut summary, 0, 1, -1);
+        assert!(rename(&summary, &BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn test_intersect_of_a_store_with_itself_is_the_store() {
+        let mut d = Dbc::new();
+        edge(&mut d, 0, 1, -1);
+        edge(&mut d, 2, 3, 0);
+        assert_eq!(intersect(&[d.clone(), d.clone()]), d);
+    }
+
+    #[test]
+    fn test_intersect_is_commutative_in_its_operands() {
+        let mut d1 = Dbc::new();
+        edge(&mut d1, 0, 1, -1);
+        edge(&mut d1, 2, 3, 0);
+        let mut d2 = Dbc::new();
+        edge(&mut d2, 0, 1, 0);
+        edge(&mut d2, 4, 5, 1);
+        assert_eq!(intersect(&[d1.clone(), d2.clone()]), intersect(&[d2, d1]));
+    }
+
+    #[test]
+    fn test_intersect_with_an_unconstrained_store_keeps_nothing() {
+        // The loosest of ⊤ and any bound is ⊤, which the store does not hold.
+        let mut d = Dbc::new();
+        edge(&mut d, 0, 1, -1);
+        assert!(intersect(&[d, Dbc::new()]).is_empty());
+    }
+
+    #[test]
+    fn test_summarize_emits_no_self_edge() {
+        // The row from 0 reaches 0 at distance −1 through the cycle, which is a
+        // fact about one key, not a relation between two.
+        let mut d = Dbc::new();
+        edge(&mut d, 0, 1, -1);
+        edge(&mut d, 1, 0, 0);
+        let s = summarize(&d, &[0, 1], 8);
+        assert!(s.iter().all(|(k, _)| k.hi != k.lo));
+    }
+
+    #[test]
+    fn test_summarize_proves_only_the_direction_the_chain_supports() {
+        // `1 − 5 ≤ −2` and `5 − 0 ≤ −1` chain to `1 − 0 ≤ −3`; nothing bounds
+        // `0 − 1` from above, so the reverse pair must stay absent.
+        let mut d = Dbc::new();
+        edge(&mut d, 5, 0, -1);
+        edge(&mut d, 1, 5, -2);
+        let s = summarize(&d, &[0, 1], 8);
+        assert_eq!(s.get(&DiffKey::new(1, 0)).limit, -3);
+        assert_eq!(s.get(&DiffKey::new(0, 1)).limit, POS_INF);
+        assert_eq!(s.len(), 1);
+    }
+
+    #[test]
+    fn test_summarize_is_idempotent_on_its_own_interface() {
+        // A summary is already closed over its interface, so summarising it again
+        // must return it unchanged.
+        let mut d = Dbc::new();
+        edge(&mut d, 0, 1, -1);
+        edge(&mut d, 1, 2, 0);
+        edge(&mut d, 2, 3, -1);
+        let once = summarize(&d, &[0, 3], 8);
+        assert_eq!(query_diff(&once, 0, 3, 4), -2);
+        assert_eq!(summarize(&once, &[0, 3], 8), once);
+    }
+
+    #[test]
+    fn test_instantiate_into_drops_a_formal_the_call_does_not_bind() {
+        // Formal 2 has no actual at this call, so its edge names nothing the caller can see.
+        let mut summary = Dbc::new();
+        edge(&mut summary, 0, 1, -2);
+        edge(&mut summary, 0, 2, -3);
+        let map = BTreeMap::from([(0u32, 10u32), (1, 11)]);
+        let mut caller = Dbc::new();
+        instantiate_into(&mut caller, &summary, &map);
+        assert_eq!(caller.len(), 1);
+        assert_eq!(query_diff(&caller, 10, 11, 4), -2);
+    }
+
+    /// The stores a solve hands a closure, in the order a straight-line body
+    /// produces them: an open chain, the same chain closed, and a different one.
+    fn chain(first_bound: i128) -> Dbc {
+        let mut d = Dbc::new();
+        edge(&mut d, 0, 1, first_bound);
+        edge(&mut d, 1, 2, 0);
+        edge(&mut d, 2, 3, -1);
+        d
+    }
+
+    const CHAIN_KEYS: [u32; 4] = [0, 1, 2, 3];
+    const CHAIN_HOPS: u32 = 8;
+
+    fn closed(mut d: Dbc) -> Dbc {
+        close_over(&mut d, &CHAIN_KEYS, CHAIN_HOPS);
+        d
+    }
+
+    #[test]
+    fn test_key_closure_close_matches_close_over_on_every_store_of_a_sequence() {
+        // The remembered store sits between unrelated ones, so a stale memory
+        // would answer for the wrong store.
+        let closure = KeyClosure::over(&CHAIN_KEYS, CHAIN_HOPS);
+        let sequence = [
+            chain(-1),
+            closed(chain(-1)),
+            closed(chain(-1)),
+            chain(-5),
+            closed(chain(-1)),
+            closed(chain(-5)),
+        ];
+        for (at, store) in sequence.into_iter().enumerate() {
+            let mut through_closure = store.clone();
+            closure.close(&mut through_closure);
+            assert_eq!(through_closure, closed(store), "store #{at}");
+        }
+    }
+
+    #[test]
+    fn test_key_closure_close_remembers_only_a_store_it_left_unchanged() {
+        let closure = KeyClosure::over(&CHAIN_KEYS, CHAIN_HOPS);
+        let mut open = chain(-1);
+        closure.close(&mut open);
+        assert_eq!(
+            *closure.settled.borrow(),
+            None,
+            "an open store was narrowed"
+        );
+        let settled = open.clone();
+        closure.close(&mut open);
+        assert_eq!(open, settled);
+        assert_eq!(*closure.settled.borrow(), Some(settled));
+    }
+
+    #[test]
+    fn test_key_closure_over_no_key_leaves_the_store_alone() {
+        let closure = KeyClosure::over(&[], CHAIN_HOPS);
+        let mut d = chain(-1);
+        closure.close(&mut d);
+        assert_eq!(d, chain(-1));
+    }
+
+    #[test]
+    fn test_key_closure_over_no_key_remembers_no_store() {
+        let closure = KeyClosure::over(&[], CHAIN_HOPS);
+        let mut d = chain(-1);
+        closure.close(&mut d);
+        assert_eq!(*closure.settled.borrow(), None);
+    }
+
+    #[test]
+    fn test_names_two_of_an_empty_store_is_false() {
+        assert!(!names_two_of(&Dbc::new(), &[0, 1, 2]));
+    }
+
+    #[test]
+    fn test_names_two_of_a_store_naming_none_of_the_keys_is_false() {
+        let mut d = Dbc::new();
+        edge(&mut d, 7, 8, 0);
+        assert!(!names_two_of(&d, &[0, 1, 2]));
+    }
+
+    #[test]
+    fn test_names_two_of_one_key_named_on_several_edges_is_false() {
+        // Key 1 sits on both sides, of three edges: still one key.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 7, 0);
+        edge(&mut d, 8, 1, 0);
+        edge(&mut d, 1, 9, 0);
+        assert!(!names_two_of(&d, &[0, 1, 2]));
+    }
+
+    #[test]
+    fn test_names_two_of_two_keys_on_separate_edges_is_true() {
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 7, 0);
+        edge(&mut d, 8, 2, 0);
+        assert!(names_two_of(&d, &[0, 1, 2]));
+    }
+
+    #[test]
+    fn test_names_two_of_two_keys_on_one_edge_is_true() {
+        let mut d = Dbc::new();
+        edge(&mut d, 2, 0, 0);
+        assert!(names_two_of(&d, &[0, 1, 2]));
+    }
+
+    #[test]
+    fn test_names_two_of_no_key_is_false() {
+        let mut d = Dbc::new();
+        edge(&mut d, 2, 0, 0);
+        assert!(!names_two_of(&d, &[]));
+    }
+
+    /// The closure with every store laid out and walked, whatever it names.
+    fn closed_by_walking(d: &Dbc, keys: &[u32], max_hops: u32) -> Dbc {
+        let mut out = d.clone();
+        for (dk, c) in Graph::of(d).bounds_among(keys, max_hops) {
+            tighten(&mut out, dk, c);
+        }
+        out
+    }
+
+    /// The edges a grid of stores is drawn from: a chain through an outside key
+    /// (9), a back edge, and an edge between two outside keys.
+    const GRID_EDGES: [(u32, u32, i128); 6] = [
+        (1, 0, -1),
+        (9, 1, 0),
+        (2, 9, -1),
+        (0, 2, 5),
+        (3, 2, 2),
+        (8, 9, 1),
+    ];
+
+    fn grid_stores() -> Vec<Dbc> {
+        (0u32..1 << GRID_EDGES.len()).map(grid_store).collect()
+    }
+
+    /// The store holding the edges of [`GRID_EDGES`] whose bit is set in
+    /// `subset`.
+    fn grid_store(subset: u32) -> Dbc {
+        let mut store = Dbc::new();
+        let chosen = GRID_EDGES
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| subset & (1 << at) != 0);
+        for (_, &(hi, lo, c)) in chosen {
+            edge(&mut store, hi, lo, c);
+        }
+        store
+    }
+
+    #[test]
+    fn test_close_over_matches_the_unconditional_walk_on_every_grid_store() {
+        // Key sets that name two keys of a store, one, and none.
+        let key_sets: [&[u32]; 5] = [&[0, 1, 2, 3], &[0, 2], &[3], &[3, 7], &[]];
+        for store in grid_stores() {
+            for keys in key_sets {
+                let mut closed = store.clone();
+                close_over(&mut closed, keys, CHAIN_HOPS);
+                let expected = closed_by_walking(&store, keys, CHAIN_HOPS);
+                assert_eq!(closed, expected, "keys {keys:?} of {store:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_key_closure_close_matches_close_over_along_every_grid_store() {
+        // One closure across the whole grid, so its memory is tried against
+        // every store that follows the one it kept.
+        let keys = [0u32, 1, 2, 3];
+        let closure = KeyClosure::over(&keys, CHAIN_HOPS);
+        let stores = grid_stores();
+        for store in stores.iter().chain(stores.iter().rev()) {
+            let mut through_closure = store.clone();
+            closure.close(&mut through_closure);
+            let mut expected = store.clone();
+            close_over(&mut expected, &keys, CHAIN_HOPS);
+            assert_eq!(through_closure, expected, "{store:?}");
+        }
     }
 }

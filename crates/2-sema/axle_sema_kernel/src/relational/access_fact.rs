@@ -26,10 +26,11 @@ use crate::relational::{DiffKey, MaxBound, SENTINEL_KEY};
 /// Empty when the pair names nothing a difference can state: an `index` that is
 /// κ0 itself (a literal, not a tracked term) or an `index` equal to `length`
 /// (`x − x ≤ −1` would be a self-edge, a contradiction planted in the store
-/// instead of a relation). A `length` of κ0 is legal and states a constant
-/// length of zero, which no index satisfies — the pair of edges then closes a
-/// negative cycle, the store's own way of saying the fall-through is
-/// unreachable.
+/// instead of a relation).
+///
+/// A `length` of κ0 is legal and states a constant length of zero, which no
+/// index satisfies — the pair of edges then closes a negative cycle, the
+/// store's own way of saying the fall-through is unreachable.
 pub fn checked_access_edges(index_minus_length: DiffKey) -> Vec<(DiffKey, MaxBound)> {
     let DiffKey {
         hi: index,
@@ -259,5 +260,27 @@ mod tests {
             query_diff_bound(&d, IDX, SENTINEL_KEY, HOPS),
             DiffBound::Infeasible
         );
+    }
+
+    #[test]
+    fn test_a_length_known_negative_makes_the_fall_through_infeasible() {
+        // No index satisfies `0 ≤ i < −3`, so the fall-through closes a negative
+        // cycle through κ0.
+        let mut d = Dbc::new();
+        edge(&mut d, LEN, SENTINEL_KEY, -3);
+        after_access(&mut d, IDX, LEN);
+        assert_eq!(
+            query_diff_bound(&d, IDX, SENTINEL_KEY, HOPS),
+            DiffBound::Infeasible
+        );
+    }
+
+    #[test]
+    fn test_reaccessing_after_a_write_to_the_index_restores_the_pair() {
+        let mut d = Dbc::new();
+        after_access(&mut d, IDX, LEN);
+        forget_keys(&mut d, &[IDX]);
+        after_access(&mut d, IDX, LEN);
+        assert_eq!(query_diff(&d, IDX, LEN, HOPS), -1);
     }
 }
