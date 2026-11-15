@@ -8,17 +8,17 @@
 //!
 //! # Why it is a whole-program scan and not a lowering-time flip
 //!
-//! The flag has exactly one consumer — codegen's
-//! `emit_hash_seed_init`, which writes the two seed globals — and the
-//! two must agree on one property: *this module loads the seed*. A
-//! `hash_key` call reaches the program through two disjoint doors:
-//! AST lowering of a user source that spells it, and the instantiation
-//! of a stdlib generic template (`HashMap<K, V>` / `HashSet<T>`), whose
-//! body is cloned from `stdlib_meta.bin` and never passes through the
-//! AST lowerer. A flip installed at the lowering door answers for the
-//! first door only — and the second door is the one every real program
-//! uses, so the seed stayed zero for every `HashMap` in existence while
-//! the flag reported "no hashing here".
+//! The flag has exactly one consumer — codegen's `emit_hash_seed_init`, which
+//! writes the two seed globals — and the two must agree on one property: *this
+//! module loads the seed*. A `hash_key` call reaches the program through two
+//! disjoint doors: AST lowering of a user source that spells it, and the
+//! instantiation of a stdlib generic template (`HashMap<K, V>` / `HashSet<T>`),
+//! whose body is cloned from `stdlib_meta.bin` and never passes through the AST
+//! lowerer.
+//!
+//! A flip installed at the lowering door answers for the first door only — and
+//! the second door is the one every real program uses, so the seed stayed zero
+//! for every `HashMap` in existence while the flag reported "no hashing here".
 //!
 //! Deriving the fact from the property the consumer actually keys on
 //! (a `HirCallTarget::Builtin` naming `hash_key`, which is verbatim the
@@ -30,6 +30,7 @@
 //!
 //! Over-approximating costs one `__axle_stdlib_random_nextI64` call and
 //! two stores in `main`'s prologue of a program that never hashes.
+//!
 //! Under-approximating ships a key of zero: every hash degenerates to
 //! the unkeyed public mix, the HashDoS resistance the containers
 //! advertise is gone, and — because the globals are `internal` and
@@ -39,7 +40,7 @@
 //! sees regardless of whether that call is reachable.
 //!
 //! An un-run pass leaves the flag `false` — the dangerous direction —
-//! so `HirProgram::assert_analyses_ran` asserts the bit in debug
+//! so [`HirProgram::assert_analyses_ran`] asserts the bit in debug
 //! builds, and `tools/watchdogs/check_hash_seed_before_use.sh` asserts
 //! the emitted property (a module that loads the seed also stores it)
 //! on the compiler's own output.
@@ -95,8 +96,8 @@ impl HirVisit for HashKeyScanner {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, CallEffect, FunctionId, HirBlock, HirCallExpr, HirFunction, HirFunctionKind,
-        HirNodeId, HirStmt, HirStmtKind, HirType,
+        BuiltinId, CallEffect, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFunction,
+        HirFunctionKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
 
     use super::*;
@@ -168,5 +169,72 @@ mod tests {
         )));
         run(&mut p);
         assert!(!p.uses_hash_key);
+    }
+
+    fn hash_key_id() -> BuiltinId {
+        builtins::id_for(fn_name::HASH_KEY).expect("`hash_key` is a row of the builtin table")
+    }
+
+    /// The call sits under an assignment; the descent must reach it there.
+    #[test]
+    fn test_hash_key_usage_call_nested_in_an_assignment_flips_flag() {
+        let call = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Builtin(hash_key_id()),
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(call),
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
+            Span::dummy(),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(empty_fn(body));
+        run(&mut p);
+        assert!(p.uses_hash_key);
+    }
+
+    /// The scan does not stop at a clean first body.
+    #[test]
+    fn test_hash_key_usage_call_in_a_later_function_flips_flag() {
+        let mut p = HirProgram::new();
+        p.push_function(empty_fn(HirBlock::new(vec![], Span::dummy())));
+        p.push_function(empty_fn(HirBlock::new(
+            vec![builtin_call_stmt(hash_key_id())],
+            Span::dummy(),
+        )));
+        run(&mut p);
+        assert!(p.uses_hash_key);
+    }
+
+    /// Over-approximation is the safe side here: a call the body never reaches
+    /// still seeds the key, because the opposite error ships a zero key.
+    #[test]
+    fn test_hash_key_usage_unreachable_call_still_flips_flag() {
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Return(None), Span::dummy()),
+                builtin_call_stmt(hash_key_id()),
+            ],
+            Span::dummy(),
+        );
+        let mut p = HirProgram::new();
+        p.push_function(empty_fn(body));
+        run(&mut p);
+        assert!(p.uses_hash_key);
     }
 }

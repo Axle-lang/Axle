@@ -11,15 +11,17 @@
 //! Axle has no fat pointers: a call through a trait-typed receiver
 //! ([`axle_hir::HirCallTarget::TraitMethod`]) keeps the receiver a
 //! plain object pointer and selects the concrete body at codegen via the
-//! receiver's runtime `__type_id`. To do that without re-walking the
-//! method tables per call site, this pass precomputes, for every
-//! **concrete** class that implements a trait, the row of concrete
-//! `FunctionId`s — one per method the trait contract declares, in the
-//! same order as `HirTypeDef::Trait.methods`. Codegen reads
+//! receiver's runtime `__type_id`.
+//!
+//! To do that without re-walking the method tables per call site, this pass
+//! precomputes, for every **concrete** class that implements a trait, the row
+//! of concrete `FunctionId`s — one per method the trait contract declares, in
+//! the same order as `HirTypeDef::Trait.methods`. Codegen reads
 //! `program.trait_dispatch_rows[(trait, class)][method_index]`.
 //!
 //! Every class implementing a trait gets a row, keyed by the receiver's
 //! runtime `__type_id`.
+//!
 //! Conformance (every contract method has a matching body) is already
 //! guaranteed by `hir_checks::trait_conformance` — this pass assumes
 //! it and skips any contract method it cannot resolve rather than
@@ -62,6 +64,7 @@ mod tests {
     fn contract(name: &str, ret: HirType) -> HirTraitMethod {
         HirTraitMethod {
             name: name.into(),
+            receiver: None,
             params: Vec::new(),
             return_type: ret,
             throws: Vec::new(),

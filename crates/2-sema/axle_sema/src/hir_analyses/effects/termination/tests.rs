@@ -12,10 +12,11 @@ use axle_diagnostics::Span;
 use axle_hir::analysis::TerminationInfo;
 use axle_hir::naming::{ctor_of, dtor_of};
 use axle_hir::{
-    ArithOp, CmpOp, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBlock,
-    HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt, HirIncDecExpr,
-    HirLValue, HirLoopMeta, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl,
-    HirWhileStmt, IncDecOp, LocalId, ScalarSignedness,
+    ArithOp, BuiltinId, CmpOp, HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr,
+    HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind,
+    HirFieldExpr, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIncDecExpr, HirLValue,
+    HirLoopMeta, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl,
+    HirWhileStmt, IncDecOp, LocalId, ParamId, ScalarSignedness,
 };
 use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId};
 
@@ -526,4 +527,220 @@ fn test_classify_new_object_infinite_ctor_denies_will_return() {
         !termination_of(&p, 0).will_return,
         "an infinite constructor denies the allocating caller's proof"
     );
+}
+
+/// `i--` on `id`: the unit decrement a `Down` counted loop steps by.
+fn decdec(id: u32) -> HirExpr {
+    node(HirExprKind::IncDec(HirIncDecExpr {
+        target: HirLValue::Local(LocalId::new(id)),
+        op: IncDecOp::PostDec,
+    }))
+}
+
+fn param_at(id: u32) -> HirExpr {
+    node(HirExprKind::Param(ParamId::new(id)))
+}
+
+/// A `Down` loop `for (…; i > 0; i--)` is the mirror of the proven `Up` shape:
+/// it steps toward a fixed bound, so it must progress too.
+#[test]
+fn test_classify_counted_for_down_step_progresses() {
+    let mut fl = counted_for(int_lit(0), decdec(0), vec![]);
+    fl.condition = Some(cmp(CmpOp::Greater, local(0), int_lit(0)));
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(
+        info.must_progress,
+        "a decrement toward a fixed bound progresses"
+    );
+    assert!(
+        !info.will_return,
+        "a loop still denies the will-return proof"
+    );
+}
+
+/// `for (…; i < 10; i--)` moves away from its bound. The step is the wrong
+/// unit for an `Up` loop, so the loop is not proven.
+#[test]
+fn test_classify_counted_for_step_away_from_bound_is_not_progressing() {
+    let fl = counted_for(int_lit(10), decdec(0), vec![]);
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// `i = 1 - i` alternates 0, 1, 0, … forever under `i < 10`. Its update reads
+/// as no unit step, so the loop must not be proven.
+#[test]
+fn test_classify_counted_for_reflected_step_one_minus_i_is_not_progressing() {
+    let reflected = node(HirExprKind::Assign(HirAssignExpr {
+        target: HirLValue::Local(LocalId::new(0)),
+        value: Box::new(node(HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
+            op: ArithOp::Sub,
+            lhs: Box::new(int_lit(1)),
+            rhs: Box::new(local(0)),
+            unified_ty: HirType::I32,
+            signedness: ScalarSignedness::Signed,
+            exactness: Default::default(),
+        }))),
+    }));
+    let fl = counted_for(int_lit(10), reflected, vec![]);
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// `for (…; i != 9; i = i + 2)` keeps the parity of its start, so it never
+/// equals the odd bound. Only a strict `<` / `>` is accepted as a guard.
+#[test]
+fn test_classify_counted_for_not_equal_guard_is_not_progressing() {
+    let mut fl = counted_for(int_lit(9), assign(0, add(local(0), int_lit(2))), vec![]);
+    fl.condition = Some(cmp(CmpOp::NotEq, local(0), int_lit(9)));
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// `i++` in the body rebinds the induction the header is meant to own, so the
+/// header step alone does not bound the iteration.
+#[test]
+fn test_classify_counted_for_induction_rebound_in_body_is_not_progressing() {
+    let fl = counted_for(
+        local(5),
+        incdec(0),
+        vec![stmt(HirStmtKind::Expression(incdec(0)))],
+    );
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// `&i` inside the loop hands out a store channel the structural check cannot
+/// follow, so the induction is not trusted even though the body never assigns it.
+#[test]
+fn test_classify_counted_for_induction_address_taken_in_body_is_not_progressing() {
+    let take = stmt(HirStmtKind::Expression(node(HirExprKind::AddrOf(
+        Box::new(local(0)),
+    ))));
+    let fl = counted_for(local(5), incdec(0), vec![take]);
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// A parameter bound that the body never writes and never has its address taken
+/// is invariant, so `for (…; i < n; i++)` with `n` a parameter progresses.
+#[test]
+fn test_classify_counted_for_param_bound_progresses() {
+    let fl = counted_for(param_at(0), incdec(0), vec![]);
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(
+        info.must_progress,
+        "an unwritten parameter bound is invariant"
+    );
+}
+
+/// The same parameter bound, rewritten in the body: the bound moves under the
+/// loop, so the loop must not be proven.
+#[test]
+fn test_classify_counted_for_param_bound_rewritten_in_body_is_not_progressing() {
+    let rewrite = stmt(HirStmtKind::Expression(node(HirExprKind::Assign(
+        HirAssignExpr {
+            target: HirLValue::Param(ParamId::new(0)),
+            value: Box::new(int_lit(0)),
+        },
+    ))));
+    let fl = counted_for(param_at(0), incdec(0), vec![rewrite]);
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// A bound read through a field is not a scalar root the proof can track: a
+/// body that grows that field through a pointer would outrun the induction.
+#[test]
+fn test_classify_counted_for_field_bound_is_not_progressing() {
+    let bound = node(HirExprKind::Field(HirFieldExpr::new(
+        Box::new(param_at(0)),
+        0,
+        TypeId::new(1),
+    )));
+    let grow = stmt(HirStmtKind::Expression(node(HirExprKind::IncDec(
+        HirIncDecExpr {
+            target: HirLValue::Field {
+                receiver: Box::new(param_at(0)),
+                index: 0,
+                origin: TypeId::new(1),
+                bytes: Default::default(),
+            },
+            op: IncDecOp::PostInc,
+        },
+    ))));
+    let fl = counted_for(bound, incdec(0), vec![grow]);
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// `do { } while (true)` is a loop of unproven progress: it denies both proofs.
+#[test]
+fn test_classify_do_while_true_denies_will_return() {
+    let spin = stmt(HirStmtKind::DoWhile(HirDoWhileStmt {
+        body: HirBlock::new(vec![], sp()),
+        condition: node(HirExprKind::BoolLiteral(true)),
+        meta: HirLoopMeta::default(),
+    }));
+    let info = info_of(vec![func(vec![spin])], 0);
+    assert!(!info.will_return, "a loop denies the will-return proof");
+    assert!(
+        !info.must_progress,
+        "an unbounded do-while is not progressing"
+    );
+}
+
+/// A `for x of …` loop is never classified as a counted loop, so it denies the
+/// will-return proof and makes no progress claim.
+#[test]
+fn test_classify_for_of_loop_denies_will_return() {
+    let each = stmt(HirStmtKind::ForOf(HirForOfStmt {
+        pattern: HirForPattern::Identifier(LocalId::new(2)),
+        iterable: local(1),
+        body: HirBlock::new(vec![], sp()),
+        bounds_prechecks: Vec::new(),
+        has_outer_continue: false,
+        meta: HirLoopMeta::default(),
+    }));
+    let info = info_of(vec![func(vec![each])], 0);
+    assert!(!info.will_return, "a loop denies the will-return proof");
+    assert!(!info.must_progress);
+}
+
+/// An intrinsic is no edge, but a call inside a loop still bars `must_progress`
+/// whatever it calls.
+#[test]
+fn test_classify_intrinsic_call_in_bounded_loop_is_not_progressing() {
+    let intrinsic = node(HirExprKind::Call(HirCallExpr {
+        target: HirCallTarget::Builtin(BuiltinId::new(4)),
+        args: vec![],
+        callee_span: sp(),
+        effect: Default::default(),
+    }));
+    let fl = counted_for(
+        int_lit(10),
+        incdec(0),
+        vec![stmt(HirStmtKind::Expression(intrinsic))],
+    );
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(!info.must_progress);
+}
+
+/// A trait-method call dispatches to a body the table cannot name, so it is an
+/// opaque edge and denies both proofs.
+#[test]
+fn test_classify_trait_method_call_is_opaque() {
+    let dispatch = node(HirExprKind::Call(HirCallExpr {
+        target: HirCallTarget::TraitMethod {
+            trait_id: TypeId::new(3),
+            method_index: 0,
+        },
+        args: vec![],
+        callee_span: sp(),
+        effect: Default::default(),
+    }));
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::Expression(dispatch))])], 0);
+    assert!(!info.will_return);
+    assert!(!info.must_progress);
 }

@@ -35,6 +35,7 @@
 //!
 //! An `extern "C"` function is classified by its **declared `throws`**: the
 //! `.axle` declaration is the FFI contract, enforced by `axle_stdlib/build.rs`.
+//!
 //! Builtins, lambdas and imports taint (they never gate a poll, so the error is
 //! a kept poll rather than a skipped one). A call through a value of the C ABI
 //! does not: a bare code address has no thread-local to leave an exception in.
@@ -58,8 +59,9 @@ use axle_hir_facts::call::trait_rows;
 use axle_sema_kernel::dataflow;
 
 /// Populate `program.may_throw` with every function id whose body
-/// can possibly propagate an exception. Idempotent — call once
-/// after `slot_class::run`.
+/// can possibly propagate an exception. Idempotent: it recomputes the
+/// set, the masks and the node flags from scratch, so it may run again
+/// after `fault_lower` has removed throw sites.
 pub(crate) fn compute(program: &mut HirProgram) {
     // `program.trait_dispatch_rows` is filled later in the schedule, so the rows
     // come from the same pure builder. Expanding a vtable slot here — this pass
@@ -87,6 +89,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     };
 
     let mut seeds: Vec<(u32, ErrorMask)> = Vec::new();
+
     // Whether a function can raise something its `!` set does not name; a
     // `catch` around a call to it cannot have covered that, so its caller
     // answers for it even when the declaration is fully caught.
@@ -108,6 +111,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
         } else {
             &[]
         };
+
         // The `throw`s the shared walk judged able to leave this body, then the
         // classes a bodyless signature declares — the two ways a raise is named.
         let escaping: &[Option<TypeId>] =
@@ -119,6 +123,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
         {
             match thrown.and_then(|class| program.errors.rank_of(class)) {
                 Some(rank) => seed.insert(rank),
+
                 // A class the program did not number, or a `throw` that names
                 // none: unnamed keeps the handler able to answer it.
                 None => seed.mark_unnamed(),
@@ -156,6 +161,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
             note(*callee, caller);
         }
     }
+
     // A site whose `catch` covers the callee's whole `!` set is harmless only
     // while that set is the whole account of what the callee raises: a refused
     // `spawn`, a `Thread.join` re-stash or a site the resolver could not name
@@ -209,14 +215,15 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 ///
 /// `await` / `.timeout(ms)` re-raise a dynamically chosen exception on the
 /// awaiting thread, which the awaited fn's own `throws` names; `spawn` /
-/// `Thread::run` raises the platform's refusal at the launch door, which nothing
-/// names and codegen polls (`concurrency/spawn.rs`). Only the second is
-/// `raises_unattested`: it is what a `catch` around a call to this function
-/// cannot have covered, so the caller still answers for it.
+/// `Thread::run` raises the platform's refusal at the launch door, which
+/// nothing names and codegen polls (`concurrency/spawn.rs`).
+///
+/// Only the second is `raises_unattested`: it is what a `catch` around a call
+/// to this function cannot have covered, so the caller still answers for it.
 ///
 /// A `throw` is deliberately not here: which of a body's throws can *leave* it
 /// turns on the `catch` frames the statement sits inside, and that walk is
-/// [`from_hir::EdgeScan`]'s — the one already maintaining them, and the one the
+/// `from_hir::EdgeScan`'s — the one already maintaining them, and the one the
 /// call half of this analysis reads. A second walk here would be a second
 /// answer to "what does this `try` answer for".
 #[derive(Default)]
@@ -229,13 +236,81 @@ struct LocalThrow {
 
 impl HirVisit for LocalThrow {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match expr.kind {
+        // Every variant is named. A wildcard here would read a new raise form
+        // as a clean body, which is the direction this analysis must not err in.
+        match &expr.kind {
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self.unnamed = true,
             HirExprKind::Spawn(_) => {
                 self.unnamed = true;
                 self.raises_unattested = true;
             }
-            _ => {}
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::NewArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::Lambda(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -244,13 +319,14 @@ impl HirVisit for LocalThrow {
 /// Does an unresolved site taint its caller?
 ///
 /// Yes for everything the resolver could not name: a body it cannot see may
-/// throw, and reading silence as "clean" is what skips a live poll. Two
-/// exemptions, each a fact the edge carries: a stdlib handle class' synthesised
-/// `_new()` declaring no `throws` (it misses the ctor index by construction,
-/// and charging it would put a dead poll in every `new HashMap()`), and a call
-/// through a value of the C ABI — a bare code address has no thread-local to
-/// leave a pending exception in, so an FFI table accessor does not mark its
-/// whole caller chain throwing.
+/// throw, and reading silence as "clean" is what skips a live poll.
+///
+/// Two exemptions, each a fact the edge carries: a stdlib handle class'
+/// synthesised `_new()` declaring no `throws` (it misses the ctor index by
+/// construction, and charging it would put a dead poll in every `new
+/// HashMap()`), and a call through a value of the C ABI — a bare code address
+/// has no thread-local to leave a pending exception in, so an FFI table
+/// accessor does not mark its whole caller chain throwing.
 fn taints(edge: &CallEdge) -> bool {
     match edge {
         CallEdge::UnresolvedCtor {
@@ -1320,5 +1396,197 @@ fn runner() : i32 {
             raising > 0 && raising < program.functions.len(),
             "the fixture holds raisers and non-raisers, so the lock is not vacuous"
         );
+    }
+
+    /// A body with the given statements.
+    fn block_of(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    /// An expression statement that calls `target` with no arguments.
+    fn call_stmt(target: FunctionId) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Unit,
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(target),
+                    args: vec![],
+                    callee_span: Span::dummy(),
+                    effect: Default::default(),
+                }),
+            )),
+            Span::dummy(),
+        )
+    }
+
+    /// Two functions calling each other and raising nothing: a cycle carries a
+    /// taint only from a seed, so neither joins the set.
+    #[test]
+    fn test_may_throw_mutual_recursion_without_a_raise_is_not_in_set() {
+        let mut p = HirProgram::new();
+        let even = p.push_function(dummy_fn("even", empty_block(), vec![]));
+        let odd = p.push_function(dummy_fn("odd", block_of(vec![call_stmt(even)]), vec![]));
+        p.functions[0].body = block_of(vec![call_stmt(odd)]);
+        compute(&mut p);
+        assert!(
+            p.may_throw.is_empty(),
+            "a cycle with no raise anywhere is clean"
+        );
+    }
+
+    /// The raise sits in one member of a two-function cycle: the taint must
+    /// travel the back-edge, so the other member joins the set too.
+    #[test]
+    fn test_may_throw_mutual_recursion_with_a_raise_in_one_member_taints_both() {
+        let mut p = HirProgram::new();
+        let raiser = p.push_function(dummy_fn("raiser", empty_block(), vec![]));
+        let partner = p.push_function(dummy_fn(
+            "partner",
+            block_of(vec![call_stmt(raiser)]),
+            vec![],
+        ));
+        let mut stmts = vec![call_stmt(partner)];
+        stmts.extend(raising_block().stmts);
+        p.functions[0].body = block_of(stmts);
+        compute(&mut p);
+        assert!(
+            p.may_throw.contains(&raiser) && p.may_throw.contains(&partner),
+            "the raiser's taint reaches its partner through the cycle"
+        );
+    }
+
+    /// A function that only calls itself raises nothing; a self-edge is not a
+    /// source of taint.
+    #[test]
+    fn test_may_throw_self_recursion_without_a_raise_is_not_in_set() {
+        let mut p = HirProgram::new();
+        let looping = p.push_function(dummy_fn("looping", empty_block(), vec![]));
+        p.functions[0].body = block_of(vec![call_stmt(looping)]);
+        compute(&mut p);
+        assert!(!p.may_throw.contains(&looping));
+    }
+
+    /// A raise two calls below a function reaches it: the propagation is a
+    /// fixpoint, not a single hop from the raiser.
+    #[test]
+    fn test_may_throw_taint_reaches_a_caller_two_levels_up() {
+        let mut p = HirProgram::new();
+        let leaf = p.push_function(dummy_fn("leaf", raising_block(), vec![]));
+        let middle = p.push_function(dummy_fn("middle", block_of(vec![call_stmt(leaf)]), vec![]));
+        let top = p.push_function(dummy_fn("top", block_of(vec![call_stmt(middle)]), vec![]));
+        compute(&mut p);
+        assert_eq!(p.may_throw.len(), 3, "leaf, middle and top all raise");
+        assert!(p.may_throw.contains(&top));
+    }
+
+    /// `await` nested inside a call's argument still re-raises a class no
+    /// declaration names. The walk must descend into the argument to see it.
+    #[test]
+    fn test_escapes_await_nested_in_a_call_argument_still_carries_the_unnamed_escape() {
+        let src = "\
+fn work() : i32 { return 42; }
+fn add_one(x : i32) : i32 { return x + 1; }
+fn runner() : i32 {
+    let f : Future<i32> = spawn work();
+    return add_one(await f);
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            user_fn(&program, "runner").escapes.has_unnamed(),
+            "the await inside the argument re-raises a dynamically chosen class"
+        );
+    }
+
+    /// A `throw` whose class the program did not number, or names no class,
+    /// cannot be answered by any `catch`: it must carry the unnamed escape.
+    #[test]
+    fn test_escapes_throw_of_an_unnumbered_class_carries_the_unnamed_escape() {
+        let mut p = HirProgram::new();
+        p.push_function(dummy_fn("unnamed", raising_block(), vec![]));
+        compute(&mut p);
+        assert!(
+            p.functions[0].escapes.has_unnamed(),
+            "a throw naming no numbered class escapes as unnamed"
+        );
+    }
+
+    /// A function the runtime re-raises a captured exception from (`Thread.join`)
+    /// is in the set even with no `throw` of its own, because the raise has no
+    /// class the body names.
+    #[test]
+    fn test_may_throw_function_re_raising_a_captured_exception_is_in_set() {
+        let mut p = HirProgram::new();
+        let join = p.push_function(dummy_fn("join", empty_block(), vec![]));
+        p.reraises_captured_exception.insert(join);
+        compute(&mut p);
+        assert!(
+            p.may_throw.contains(&join),
+            "a dynamic re-raise is an escape the body cannot name"
+        );
+    }
+
+    /// A call made inside a `catch` handler runs outside the clauses of that
+    /// `try`, so the exception it raises leaves the function.
+    #[test]
+    fn test_escapes_call_inside_a_catch_handler_is_not_covered_by_its_own_try() {
+        let src = format!(
+            "{TWO_CLASSES}fn risky() : i32 ! Boom {{ throw Boom(\"x\"); }}
+fn handler_call() : i32 ! Boom {{ try {{ return 1; }} catch e : Boom {{ return risky(); }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "handler_call").escapes.contains(boom));
+    }
+
+    /// A call raising `Boom`, caught only by a `catch` of its descendant
+    /// `Child`: the clause does not answer the raise, so it escapes.
+    #[test]
+    fn test_escapes_call_caught_only_by_a_descendant_clause_escapes() {
+        let src = format!(
+            "{TWO_CLASSES}fn risky() : i32 ! Boom {{ throw Boom(\"b\"); }}
+fn child_only() : i32 ! Boom {{ try {{ return risky(); }} catch e : Child {{ return 0; }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let boom = rank_of_class(&program, "Boom");
+        assert!(user_fn(&program, "child_only").escapes.contains(boom));
+    }
+
+    /// A call raising the descendant `Child`, caught by a `catch` of the
+    /// ancestor `Boom`: the ancestor clause answers the descendant raise, so the
+    /// caller is clean.
+    #[test]
+    fn test_may_throw_call_caught_by_an_ancestor_clause_leaves_the_caller_out() {
+        let src = format!(
+            "{TWO_CLASSES}fn risky_child() : i32 ! Child {{ throw Child(\"c\"); }}
+fn parent_catch() : i32 {{ try {{ return risky_child(); }} catch e : Boom {{ return 0; }} }}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        let caller = user_fn(&program, "parent_catch");
+        assert!(caller.escapes.is_empty());
+        assert!(!program.may_throw_for(caller.id));
+    }
+
+    /// Two nested `try` statements: the inner clause misses `Boom`, the outer
+    /// clause answers it. The outer frame must be consulted, so the caller is
+    /// clean.
+    #[test]
+    fn test_escapes_call_answered_only_by_an_outer_try_leaves_the_caller_clean() {
+        let src = format!(
+            "{TWO_CLASSES}fn risky() : i32 ! Boom {{ throw Boom(\"b\"); }}
+fn outer_catches() : i32 {{
+    try {{
+        try {{ return risky(); }} catch e : Child {{ return 0; }}
+    }} catch e : Boom {{ return 1; }}
+}}
+"
+        );
+        let program = analyze_code(&src).expect("the fixture compiles");
+        assert!(user_fn(&program, "outer_catches").escapes.is_empty());
     }
 }

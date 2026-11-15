@@ -28,6 +28,7 @@
 //! or, for a tail that yields nothing *and* does not diverge, the fall-through
 //! reaches `emit_default_return` and its `unreachable`, which is the honest
 //! answer for a function that runs off the end without a value.
+//!
 //! Codegen's `lower_body` reads the field instead of re-deriving the
 //! shape — "sema decides, codegen reads" (CONV-001).
 //!
@@ -35,8 +36,9 @@
 //! `effective_return_type` (this analysis reads it — `void main`
 //! promoted to `i32 main` still keeps the user-declared `return_type`
 //! at `Unit`, so the tail of `fn main() : void { … }` is a statement,
-//! not a return value). Exit invariant: every function carries its
-//! final `tail_expr_returns`.
+//! not a return value).
+//!
+//! Exit invariant: every function carries its final `tail_expr_returns`.
 
 use axle_hir::{HirExpr, HirProgram, HirType};
 
@@ -210,5 +212,35 @@ mod tests {
         p.push_function(fn_with_tail(HirType::I32, None));
         super::run(&mut p);
         assert!(!p.functions[0].tail_expr_returns);
+    }
+
+    /// A function declared `Unit` and promoted to a value signature (the `void main`
+    /// case) keeps its tail as a statement, so the value tail is not routed.
+    #[test]
+    fn test_tail_expr_void_declared_function_promoted_to_value_stays_false() {
+        let mut f = fn_with_tail(HirType::Unit, Some(tail_expr(HirType::I32)));
+        f.effective_return_type = HirType::I32;
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        super::run(&mut p);
+        assert!(
+            !p.functions[0].tail_expr_returns,
+            "the declared return is Unit, so the tail is a statement"
+        );
+    }
+
+    /// The mirror case: a value-declared function whose effective signature has
+    /// been demoted to `Unit` routes nothing from its tail.
+    #[test]
+    fn test_tail_expr_value_declared_function_with_unit_effective_type_stays_false() {
+        let mut f = fn_with_tail(HirType::I32, Some(tail_expr(HirType::I32)));
+        f.effective_return_type = HirType::Unit;
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        super::run(&mut p);
+        assert!(
+            !p.functions[0].tail_expr_returns,
+            "the effective return is Unit, so there is no value to route"
+        );
     }
 }
