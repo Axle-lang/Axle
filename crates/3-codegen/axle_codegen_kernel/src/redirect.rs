@@ -20,8 +20,10 @@
 //! The declaration object is unchanged apart from its name, so its parameter
 //! attributes and its function attributes travel with it — including the
 //! `allockind` / `alloc-family` / `allocsize` set by which LLVM recognises an
-//! allocator. Attribute-driven reasoning therefore still fires on the redirected
-//! symbol. Reasoning keyed on the literal name `malloc` does not, so a module
+//! allocator. Attribute-driven reasoning therefore still fires on the
+//! redirected symbol.
+//!
+//! Reasoning keyed on the literal name `malloc` does not, so a module
 //! whose allocations are redirected can retain an allocation a name-matching
 //! peephole would have removed. That is a bounded, one-directional bias: the
 //! redirected build never allocates *less* than the plain one.
@@ -77,24 +79,37 @@ pub(crate) enum RedirectOutcome {
 ///
 /// A pair the module never references is skipped and the others still run —
 /// the table describes a family of symbols and any given module references an
-/// arbitrary subset of it. Every *other* non-application is an error, because
-/// it says the module differs from what the caller was redirecting: a symbol it
-/// expected to be an external declaration is defined here, or the name it was
-/// redirecting onto is occupied. Both leave a partially redirected module,
-/// which is indistinguishable from a fully redirected one by inspection and
-/// wrong in a direction — fewer observations than were made — that reads as a
-/// result.
+/// arbitrary subset of it.
+///
+/// Every *other* non-application is an error, because it says the module
+/// differs from what the caller was redirecting: a symbol it expected to be an
+/// external declaration is defined here, or the name it was redirecting onto is
+/// occupied. Both leave a partially redirected module, which is
+/// indistinguishable from a fully redirected one by inspection and wrong in a
+/// direction — fewer observations than were made — that reads as a result.
 ///
 /// # Errors
 ///
-/// [`IrError::IllegalArgument`] for a malformed pair (see [`redirect_symbol`]),
-/// [`IrError::Shape`](crate::ir::IrError::Shape) for a pair refused by the state of the module.
+/// [`IrError::IllegalArgument`] for a malformed pair (see `redirect_symbol`),
+/// [`IrError::Shape`] for a pair refused by the state of the module.
 pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult<usize> {
     let module = module.llvm();
-    let mut applied = 0usize;
+    // Decide the whole table before touching the module: a refused pair found
+    // after earlier pairs were applied would leave exactly the half-redirected
+    // module this door exists to refuse.
+    let mut planned: Vec<(&str, &str)> = Vec::new();
     for (from, to) in pairs {
-        match redirect_symbol(module, from, to)? {
-            RedirectOutcome::Redirected => applied += 1,
+        let outcome = match decide_redirect(module, from, to)? {
+            RedirectOutcome::Redirected if planned.contains(&(*from, *to)) => {
+                RedirectOutcome::Absent
+            }
+            RedirectOutcome::Redirected if planned.iter().any(|(_, taken)| taken == to) => {
+                RedirectOutcome::TargetExists
+            }
+            decided => decided,
+        };
+        match outcome {
+            RedirectOutcome::Redirected => planned.push((from, to)),
             RedirectOutcome::Absent => {}
             refused => {
                 return Err(IrError::Shape {
@@ -104,7 +119,10 @@ pub fn redirect_symbols(module: &Module<'_>, pairs: &[(&str, &str)]) -> IrResult
             }
         }
     }
-    Ok(applied)
+    for (from, to) in &planned {
+        let _: RedirectOutcome = redirect_symbol(module, from, to)?;
+    }
+    Ok(planned.len())
 }
 
 /// Point every reference to `from` at the name `to`.
@@ -123,6 +141,20 @@ pub(crate) fn redirect_symbol(
     from: &str,
     to: &str,
 ) -> IrResult<RedirectOutcome> {
+    let outcome = decide_redirect(module, from, to)?;
+    if outcome == RedirectOutcome::Redirected {
+        if let Some(decl) = module.get_function(from) {
+            decl.as_global_value().set_name(to);
+        }
+    }
+    Ok(outcome)
+}
+
+/// What redirecting `from` onto `to` would do, without doing it. The name `to`
+/// is occupied when a function **or a global** holds it: LLVM renames the
+/// newcomer to `to.1` on a collision with either, and the redirect would report
+/// done under a name nobody asked for.
+fn decide_redirect(module: &LlvmModule<'_>, from: &str, to: &str) -> IrResult<RedirectOutcome> {
     if from.is_empty() || to.is_empty() {
         return Err(IrError::IllegalArgument {
             what: ERR_EMPTY_SYMBOL,
@@ -141,10 +173,9 @@ pub(crate) fn redirect_symbol(
     if decl.count_basic_blocks() > 0 {
         return Ok(RedirectOutcome::IsDefinition);
     }
-    if module.get_function(to).is_some() {
+    if module.get_function(to).is_some() || module.get_global(to).is_some() {
         return Ok(RedirectOutcome::TargetExists);
     }
-    decl.as_global_value().set_name(to);
     Ok(RedirectOutcome::Redirected)
 }
 

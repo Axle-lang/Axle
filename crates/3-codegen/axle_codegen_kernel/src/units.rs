@@ -100,10 +100,141 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     use std::{panic, ptr};
 
     use super::*;
+
+    /// An empty partition is nothing to build: the call answers an empty list and no
+    /// worker is started for a module that would be thrown away.
+    #[test]
+    fn test_emit_units_with_no_outputs_answers_empty_and_runs_no_worker() {
+        let runs = AtomicUsize::new(0);
+        let outputs: Vec<PathBuf> = Vec::new();
+
+        let got = emit_units(&outputs, |_ctx, _index, _path| {
+            runs.fetch_add(1, Ordering::SeqCst);
+            Ok::<_, ()>(())
+        })
+        .expect("an empty partition is not a failure");
+
+        assert!(got.is_empty(), "no unit means no result");
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            0,
+            "no worker may run for an empty partition"
+        );
+    }
+
+    /// A worker that panics with a literal message reports that message as its
+    /// detail, since a compiler assertion names its invariant there.
+    #[test]
+    fn test_emit_units_reports_a_literal_panic_message_as_detail() {
+        let outputs: Vec<PathBuf> = (0..3).map(|i| PathBuf::from(format!("u{i}.o"))).collect();
+        let hook = panic::take_hook();
+        panic::set_hook(Box::new(|_| {}));
+        let err = emit_units(&outputs, |_ctx, index, _path| {
+            if index == 1 {
+                panic!("unit one gave up");
+            }
+            Ok::<_, ()>(index)
+        })
+        .expect_err("the panicking unit must surface");
+        panic::set_hook(hook);
+
+        assert!(
+            matches!(
+                err.as_slice(),
+                [UnitEmitError::Panicked { index: 1, detail: Some(d) }] if d.as_str() == "unit one gave up"
+            ),
+            "the literal panic message must travel with the index, got {err:?}"
+        );
+    }
+
+    /// A payload that is not text has no message to carry, so the detail is absent
+    /// rather than invented.
+    #[test]
+    fn test_emit_units_reports_a_non_text_panic_payload_with_no_detail() {
+        const PANIC_CODE: u32 = 7;
+        let outputs: Vec<PathBuf> = (0..2).map(|i| PathBuf::from(format!("u{i}.o"))).collect();
+        let hook = panic::take_hook();
+        panic::set_hook(Box::new(|_| {}));
+        let err = emit_units(&outputs, |_ctx, index, _path| {
+            if index == 0 {
+                panic::panic_any(PANIC_CODE);
+            }
+            Ok::<_, ()>(index)
+        })
+        .expect_err("the panicking unit must surface");
+        panic::set_hook(hook);
+
+        assert!(
+            matches!(
+                err.as_slice(),
+                [UnitEmitError::Panicked {
+                    index: 0,
+                    detail: None
+                }]
+            ),
+            "a non-text payload must surface with no detail, got {err:?}"
+        );
+    }
+
+    /// Every failing unit's error is listed in unit order, so the diagnostic does not
+    /// depend on which thread happened to finish first.
+    #[test]
+    fn test_emit_units_lists_failing_units_in_unit_order() {
+        let outputs: Vec<PathBuf> = (0..5).map(|i| PathBuf::from(format!("u{i}.o"))).collect();
+
+        let err = emit_units(&outputs, |_ctx, index, _path| {
+            if index == 1 || index == 3 {
+                Err(index)
+            } else {
+                Ok(index)
+            }
+        })
+        .expect_err("two units fail");
+
+        assert!(
+            matches!(
+                err.as_slice(),
+                [UnitEmitError::Unit(1), UnitEmitError::Unit(3)]
+            ),
+            "the errors must follow unit order, got {err:?}"
+        );
+    }
+
+    /// A refused unit and an unwound unit are both missing outputs, so both are listed:
+    /// dropping the panic would leave a build that is short one object and says nothing.
+    #[test]
+    fn test_emit_units_keeps_a_failure_and_a_panic_both_in_the_error_list() {
+        let outputs: Vec<PathBuf> = (0..3).map(|i| PathBuf::from(format!("u{i}.o"))).collect();
+        let hook = panic::take_hook();
+        panic::set_hook(Box::new(|_| {}));
+        let err = emit_units(&outputs, |_ctx, index, _path| {
+            if index == 1 {
+                panic!("unit one gave up");
+            }
+            if index == 0 {
+                return Err(index);
+            }
+            Ok::<_, usize>(index)
+        })
+        .expect_err("two units are missing");
+        panic::set_hook(hook);
+
+        assert!(
+            matches!(
+                err.as_slice(),
+                [
+                    UnitEmitError::Unit(0),
+                    UnitEmitError::Panicked { index: 1, .. }
+                ]
+            ),
+            "both missing units must be reported, got {err:?}"
+        );
+    }
 
     /// Results come back in unit order whatever order the workers finish in —
     /// the link line is a function of the partition, not of the scheduler.

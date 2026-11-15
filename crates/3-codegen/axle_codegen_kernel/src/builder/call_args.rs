@@ -22,6 +22,8 @@
 use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::BasicMetadataValueEnum;
 
+use super::operand_guard::CALL_MISMATCH;
+use super::repr::use_site_spelling;
 use super::sealed::Wraps;
 use super::{FnRepr, Function, Pointer, Repr, Types, Value};
 use crate::builder::signature::{shaped_fn_type, ShapedReturn};
@@ -97,7 +99,7 @@ impl<'ctx> CallArgs<'ctx> {
     /// receiver, which the call already holds and a dispatch needs to address.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when there is no such argument, or it is not a
+    /// [`IrError::Shape`] when there is no such argument, or it is not a
     /// pointer — the caller states which it expected, and a mismatch is a
     /// sema↔codegen drift rather than something to paper over.
     pub fn ptr_at(&self, index: usize) -> IrResult<Pointer<'ctx>> {
@@ -179,6 +181,7 @@ impl<'ctx> CallArgs<'ctx> {
     ///
     /// # Errors
     /// See [`Self::fn_type`].
+    #[must_use = "a verdict nobody reads is a call nobody checked"]
     pub fn mismatch_against(&self, callee: Function<'ctx>) -> IrResult<Option<ArgMismatch>> {
         let declared = callee.llvm().get_type().get_param_types();
         let given = self.param_types()?;
@@ -198,6 +201,23 @@ impl<'ctx> CallArgs<'ctx> {
             }
         }
         Ok(None)
+    }
+
+    /// Refuse these arguments unless they are what `callee` declares.
+    ///
+    /// The refusing form of [`Self::mismatch_against`], for a door that has to
+    /// know the call is sound before it emits what the call would follow.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`] naming the first disagreement.
+    pub(in crate::builder) fn require_match(&self, callee: Function<'ctx>) -> IrResult<()> {
+        match self.mismatch_against(callee)? {
+            None => Ok(()),
+            Some(mismatch) => Err(IrError::shape_detail(
+                CALL_MISMATCH,
+                format!("{mismatch:?}"),
+            )),
+        }
     }
 
     /// The operands, for the one place that emits the call.
@@ -299,12 +319,8 @@ pub enum ArgMismatch {
 }
 
 /// An LLVM type as it reads in the IR.
-///
-/// inkwell's `Display` wraps the printed type in quotes; a diagnostic that
-/// carried them would read `takes "i64"`, which is a quoted string where the
-/// reader expects the token they will see in the module.
 fn llvm_spelling(ty: &BasicMetadataTypeEnum<'_>) -> String {
-    ty.to_string().trim_matches('"').to_string()
+    use_site_spelling(&ty.to_string()).to_string()
 }
 
 /// The parameter type one argument implies.

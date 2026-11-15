@@ -122,7 +122,7 @@ pub enum TargetMachineError {
 /// Held by the back end across a compilation — the pass pipeline and the object
 /// emit both take one — so it is a type rather than something rebuilt at each
 /// site. It is `!Send`, `!Sync` and `!Clone` in LLVM, which is why
-/// [`MachineCache`] hands out `Rc`s of one construction.
+/// [`MachineCache`] hands out [`Rc`]s of one construction.
 pub struct Machine {
     llvm: LlvmMachine,
 }
@@ -220,9 +220,11 @@ pub fn build_machine_for_key(key: &MachineKey) -> Result<Machine, TargetMachineE
 /// driving many same-config compiles (a test harness, a long-running LSP)
 /// amortises the scrape here.
 ///
-/// A linear-scan `Vec`, not a `HashMap`: the key carries `String`s, and an
+/// A linear-scan `Vec`, not a [`HashMap`]: the key carries `String`s, and an
 /// owner's distinct-config count stays tiny — a handful ever flow through one
-/// cache. It holds `Rc`s because the LLVM handle is `!Clone`, so sharing one
+/// cache.
+///
+/// It holds [`Rc`]s because the LLVM handle is `!Clone`, so sharing one
 /// construction hands out reference-counted clones and never the machine
 /// itself — which also keeps the cache `!Send`, matching the machine's own
 /// thread affinity.
@@ -241,7 +243,7 @@ impl MachineCache {
     }
 
     /// Return the cached machine for `key`, or build it with `build`, store the
-    /// `Rc`, and hand back a clone. A later call with an equal `key` returns
+    /// [`Rc`], and hand back a clone. A later call with an equal `key` returns
     /// the very allocation the first built, so `build` runs at most once per
     /// distinct key.
     ///
@@ -432,4 +434,25 @@ fn layout_of(triple: &str) -> Option<String> {
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     guard.insert(triple.to_string(), layout.clone());
     layout
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each level the back end can ask for drives LLVM's pipeline at the level of the
+    /// same name; a swapped arm builds a machine at another level with no error.
+    #[test]
+    fn test_opt_level_maps_each_variant_to_the_llvm_level_of_its_name() {
+        assert!(matches!(OptLevel::None.llvm(), OptimizationLevel::None));
+        assert!(matches!(OptLevel::Less.llvm(), OptimizationLevel::Less));
+        assert!(matches!(
+            OptLevel::Default.llvm(),
+            OptimizationLevel::Default
+        ));
+        assert!(matches!(
+            OptLevel::Aggressive.llvm(),
+            OptimizationLevel::Aggressive
+        ));
+    }
 }

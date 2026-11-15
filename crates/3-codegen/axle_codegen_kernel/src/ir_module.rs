@@ -446,3 +446,17 @@ impl<'ctx> Global<'ctx> {
         self.llvm().set_linkage(linkage.llvm());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A linkage read back from LLVM that this back end never stamps is named `Other`,
+    /// and the two folding linkages are not confused with it.
+    #[test]
+    fn test_linkage_of_names_the_unstamped_weak_linkages_as_other() {
+        assert_eq!(Linkage::of(LlvmLinkage::WeakODR), Linkage::Other);
+        assert_eq!(Linkage::of(LlvmLinkage::Common), Linkage::Other);
+        assert_eq!(Linkage::of(LlvmLinkage::LinkOnceODR), Linkage::LinkOnceOdr);
+    }
+}

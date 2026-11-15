@@ -4,16 +4,41 @@
 //! `gep` computes addresses, this one *constrains an index* so an address may
 //! be computed with an `inbounds` claim.
 
+use super::refusal::TERMINATED_COND_BR;
 use super::sealed::Wraps;
 use super::{Block, CallArgs, FnBuilder, Function, Instruction, Int, IntCmp, IrResult, OrderRel};
 use crate::builder::Cond;
 
+/// Who stands behind an [`InBounds`] claim.
+///
+/// The three are different strengths of evidence and must stay tellable apart:
+/// only the first two were established by the kernel, the third is the
+/// caller's word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProofOrigin {
+    /// The kernel emitted the compare and the abort path that make an
+    /// out-of-range index unreachable (or saw the compare fold to constant
+    /// false). It proves the index against the *length that guard was given*.
+    Guarded,
+    /// The kernel compared a constant index with a constant length itself.
+    ConstChecked,
+    /// The caller asserted the claim ([`InBounds::assume_static`]): a bound
+    /// proven before emission, or an author's `unsafe` signature.
+    Asserted,
+}
+
 /// Evidence that an index has been constrained to its allocation.
+///
+/// What the claim covers is an index against a length: it is about the index
+/// the minting call received and nothing the kernel could check ties that
+/// length to the allocation the address is later formed over — the kernel sees
+/// SSA values, not allocation extents. [`ProofOrigin`] says who vouches.
 ///
 /// `inbounds` is a promise to LLVM, not a description: claim it on an index
 /// that can run past the allocation and the optimiser may fold against the
 /// claim, deleting a later bounds check and turning a clean trap into a wrong
 /// read. The claim is therefore a value nothing can forge.
+///
 /// [`FnBuilder::guard_index`] mints one by *emitting* the comparison and the
 /// branch that make an out-of-range index unreachable;
 /// [`InBounds::assume_static`] is the other door, for an index a compile-time
@@ -23,6 +48,8 @@ use crate::builder::Cond;
 pub struct InBounds<'ctx> {
     /// Why the index is in range, for the reader who finds this call.
     reason: &'static str,
+    /// Who established the claim.
+    origin: ProofOrigin,
     /// The index this evidence is *about*.
     ///
     /// [`FnBuilder::guard_condition`] mints one for **any** guarded condition,
@@ -37,9 +64,11 @@ pub struct InBounds<'ctx> {
 ///
 /// The absence of a proof is a **value**, not a caller-written excuse and not a
 /// silent default: it routes [`FnBuilder::element_addr`] to the GEP that makes
-/// no claim. `element_gep` is crate-private, so an unbacked *indexed*
-/// `inbounds` is unrepresentable: no caller reaches an element address without
-/// an [`InBounds`](crate::bounds::InBounds) this module minted.
+/// no claim.
+///
+/// `element_gep` is crate-private, so an unbacked *indexed* `inbounds` is
+/// unrepresentable: no caller reaches an element address without an
+/// [`InBounds`] this module minted.
 ///
 /// [`FnBuilder::byte_gep`] is the other family and stays `unsafe`: a byte step
 /// at a runtime offset has no bound to compare against, so there is no proof to
@@ -69,7 +98,11 @@ impl<'ctx> InBounds<'ctx> {
     /// **not** be used for is an index nothing bounds: that is
     /// [`IndexProof::Unbounded`], which routes elsewhere.
     pub fn assume_static(index: Int<'ctx>, reason: &'static str) -> Self {
-        Self { reason, index }
+        Self {
+            reason,
+            index,
+            origin: ProofOrigin::Asserted,
+        }
     }
 
     /// The kernel's own door: a constant index against a constant length, with
@@ -83,6 +116,7 @@ impl<'ctx> InBounds<'ctx> {
         (k < len).then_some(Self {
             reason: "a constant index the kernel checked against a constant length",
             index,
+            origin: ProofOrigin::ConstChecked,
         })
     }
 
@@ -94,6 +128,11 @@ impl<'ctx> InBounds<'ctx> {
     /// The index this evidence is about.
     pub fn index(self) -> Int<'ctx> {
         self.index
+    }
+
+    /// Who established the claim.
+    pub fn origin(self) -> ProofOrigin {
+        self.origin
     }
 }
 
@@ -152,11 +191,12 @@ pub struct GuardLabels<'a> {
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Constrain `idx` to `[0, len)` and hand back the evidence.
     ///
-    /// One **unsigned** compare covers both ends: a negative index sign-extended
-    /// to the pointer width reads as a huge unsigned value and fails `uge` just
-    /// as a too-large positive one does. The out-of-range path ends in
-    /// `unreachable`, so on every path a caller can observe the index is in
-    /// range — which is exactly what [`InBounds`](crate::bounds::InBounds) then lets it claim to LLVM.
+    /// One **unsigned** compare covers both ends: a negative index
+    /// sign-extended to the pointer width reads as a huge unsigned value and
+    /// fails `uge` just as a too-large positive one does. The out-of-range path
+    /// ends in `unreachable`, so on every path a caller can observe the index
+    /// is in range — which is exactly what [`InBounds`] then lets it claim to
+    /// LLVM.
     ///
     /// A condition that folds to a constant false guards nothing: emitting it
     /// costs two blocks, a branch and a call on a path no execution takes, and
@@ -183,6 +223,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// aborting block when `bad` holds, and continue where it does not.
     ///
     /// [`Self::guard_index`] is this with the one compare an index needs.
+    ///
     /// A range check over a value's own width needs a different one — up to
     /// two compares against the target's bounds — and the skeleton either
     /// builds is the same: a cold block that calls and never returns, an ok
@@ -195,11 +236,20 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
     ) -> IrResult<GuardEmission<'ctx>> {
+        // Asked before the split: an abort call refused afterwards would leave
+        // the two blocks and the branch behind it. A folded guard emits no
+        // call, so it has none to refuse.
+        if !bad.is_const_false() {
+            on_out_of_range
+                .args
+                .require_match(on_out_of_range.panic_fn)?;
+        }
         let Some(split) = self.guard_split(bad, &labels.split)? else {
             return Ok(GuardEmission {
                 proof: InBounds {
                     reason: "the range compare folded to a constant false",
                     index: about,
+                    origin: ProofOrigin::Guarded,
                 },
                 branch: None,
             });
@@ -214,6 +264,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             proof: InBounds {
                 reason: "a runtime compare made the out-of-range path unreachable",
                 index: about,
+                origin: ProofOrigin::Guarded,
             },
             branch: Some(self.resume_after_guard(split)),
         })
@@ -246,8 +297,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// [`Self::guard_split`] whose cold path is **already built**: the compare
-    /// branches to `reuse` and the builder stays where it stood, because there
-    /// is nothing left to fill.
+    /// branches to `reuse` and the builder moves straight to the ok block,
+    /// because there is nothing left to fill.
     ///
     /// The caller takes the block from an earlier [`GuardSplit::abort`] when the
     /// two guards' cold paths are the same code — a site re-emitting what
@@ -282,6 +333,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         if bad.is_const_false() {
             return Ok(None);
         }
+        // Asked before the blocks are appended: a branch refused afterwards
+        // would leave them in the function, empty and unterminated.
+        self.require_open_block(TERMINATED_COND_BR)?;
         let function = self.current_function()?;
         let abort = match cold {
             ColdPath::Open(label) => self.append_in(function, label),

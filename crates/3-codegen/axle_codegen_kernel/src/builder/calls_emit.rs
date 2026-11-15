@@ -1,10 +1,11 @@
 //! Emitting a call: to a known function, through a pointer, and into the top
 //! of a block that is not the current one.
 //!
-//! The operands and the signature they imply are [`CallArgs`](super::CallArgs)'s;
-//! what is here is the instruction.
+//! The operands and the signature they imply are [`CallArgs`]'s; what is here
+//! is the instruction.
 
 use super::sealed::Wraps;
+use super::TERMINATED_INSTRUCTION;
 use super::{Block, CallArgs, CallSite, FnBuilder, FnRepr, Function, IrResult, Pointer};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
@@ -16,6 +17,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         args: &CallArgs<'ctx>,
         name: &str,
     ) -> IrResult<CallSite<'ctx>> {
+        self.require_open_block(TERMINATED_INSTRUCTION)?;
+        args.require_match(function)?;
         self.emit(|b| b.build_call(function.llvm(), args.values(), name))
     }
 
@@ -38,10 +41,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// For a value that must dominate every use in the function without relying
     /// on a later pass to hoist it: the entry block dominates everything, and a
-    /// call placed there is outside every loop by construction. The caller owns
-    /// the claim that the callee is safe to run unconditionally — placing it in
-    /// the entry block executes it on every path through the function, including
-    /// paths that would never have reached the original site.
+    /// call placed there is outside every loop by construction.
+    ///
+    /// The caller owns the claim that the callee is safe to run unconditionally
+    /// — placing it in the entry block executes it on every path through the
+    /// function, including paths that would never have reached the original
+    /// site.
     pub fn call_at_top_of(
         &self,
         block: Block<'ctx>,

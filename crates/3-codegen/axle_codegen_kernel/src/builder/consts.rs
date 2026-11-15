@@ -93,10 +93,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// it.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `repr`'s width holds
-    /// no such value under either reading, or when that width is past 64 bits.
-    /// The detail names the value and the window, in the order a reader needs
-    /// them.
+    /// [`IrError::Shape`] when `repr`'s width holds no such value under either
+    /// reading, or when that width is past 64 bits. The detail names the value
+    /// and the window, in the order a reader needs them.
     pub fn const_exact(&self, repr: IntRepr<'ctx>, value: i128) -> IrResult<Int<'ctx>> {
         let bits = repr.bits();
         let window = IntWindow::either_reading(bits)
@@ -141,9 +140,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// holds both `i64::MIN` and `u64::MAX`), and LLVM wants a constant of the
     /// operand's own width. [`IntKind::wrap`] bridges them by two's-complement
     /// reduction, so a literal that fits produces itself and one that does not
-    /// produces the value the program would compute. Sema range-checks before
-    /// this point, and the `as u64` is exact: `wrap` has already reduced into a
-    /// window at most 64 bits wide.
+    /// produces the value the program would compute.
+    ///
+    /// Sema range-checks before this point, and the `as u64` is exact: `wrap`
+    /// has already reduced into a window at most 64 bits wide.
     pub fn const_of_kind(&self, kind: IntKind, value: i128) -> Int<'ctx> {
         self.const_bits(
             self.int_type_of(kind),
@@ -211,8 +211,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `insertvalue` at a time.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) for a scalable vector,
-    /// whose element count is not known until the program runs.
+    /// [`IrError::Shape`] for a scalable vector, whose element count is not
+    /// known until the program runs.
     pub fn undef_of(&self, repr: impl Into<Repr<'ctx>>) -> IrResult<Value<'ctx>> {
         Ok(Value::wrap(match repr.into().llvm() {
             BasicTypeEnum::IntType(t) => t.get_undef().into(),
@@ -226,7 +226,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// `values` as one constant run of `element`, or `None` when any of them
-    /// is not a constant of that kind. See [`Types::const_array`](super::Types::const_array).
+    /// is not a constant of exactly that type. See
+    /// [`Types::const_array`](super::Types::const_array).
     pub fn const_array(&self, element: Repr<'ctx>, values: &[Value<'ctx>]) -> Option<Array<'ctx>> {
         const_array_of(element, values)
     }
@@ -241,16 +242,22 @@ pub(super) fn const_array_of<'ctx>(
 ) -> Option<Array<'ctx>> {
     match element.llvm() {
         BasicTypeEnum::IntType(t) => Some(Array::wrap(
-            t.const_array(&constants::<Int>(values, |v| v.is_const())?),
+            t.const_array(&constants::<Int>(values, |v| {
+                v.is_const() && v.get_type() == t
+            })?),
         )),
         BasicTypeEnum::FloatType(t) => Some(Array::wrap(
-            t.const_array(&constants::<Float>(values, |v| v.is_const())?),
+            t.const_array(&constants::<Float>(values, |v| {
+                v.is_const() && v.get_type() == t
+            })?),
         )),
         // A run of records, which is what a descriptor a runtime walks is: a
         // table of fixed-shape entries, folded into one initialiser rather
         // than stored field by field at startup.
         BasicTypeEnum::StructType(t) => Some(Array::wrap(
-            t.const_array(&constants::<Struct>(values, |v| v.is_const())?),
+            t.const_array(&constants::<Struct>(values, |v| {
+                v.is_const() && v.get_type() == t
+            })?),
         )),
         // No caller folds these kinds. Named rather than defaulted so adding
         // one is a decision, and refusing costs only the fold.
@@ -262,15 +269,15 @@ pub(super) fn const_array_of<'ctx>(
 }
 
 /// The values as LLVM holds them, or `None` unless every one of them is a
-/// constant of `T`'s kind. Both halves matter to a fold: a non-constant has no
-/// place in an initialiser, and a value of another kind is a literal whose
-/// elements did not all widen to the storage type.
+/// constant `is_element` accepts. Both halves matter to a fold: a non-constant
+/// has no place in an initialiser, and a value of another kind or another width
+/// is a literal whose elements did not all widen to the storage type.
 fn constants<'ctx, T: FromValue<'ctx> + Wraps<'ctx>>(
     values: &[Value<'ctx>],
-    is_const: impl Fn(&T::Llvm) -> bool,
+    is_element: impl Fn(&T::Llvm) -> bool,
 ) -> Option<Vec<T::Llvm>> {
     values
         .iter()
-        .map(|v| T::from_value(*v).map(Wraps::llvm).filter(&is_const))
+        .map(|v| T::from_value(*v).map(Wraps::llvm).filter(&is_element))
         .collect()
 }

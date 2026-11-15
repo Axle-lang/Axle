@@ -17,6 +17,10 @@ use crate::builder::{Cond, FnBuilder, Instruction, IrError, IrResult, Value};
 use crate::cond_branch::CondBranchElse;
 use crate::ir::Block;
 
+/// The refusal of a precondition on a block that already ends: reported before the pass block
+/// is appended, so a refused precondition leaves the function as it found it.
+const REQUIRE_ON_TERMINATED_BLOCK: &str = "a fast-path precondition on an already-terminated block";
+
 /// The hot path ended in no block, so there is nothing to sink the fallback
 /// behind. Unreachable through the region — `open` needs a positioned builder
 /// and `require` leaves one — and refused rather than silently skipped, so a
@@ -52,7 +56,7 @@ impl<'ctx> FastPath<'ctx> {
     /// the first precondition has not been computed yet.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function.
+    /// [`IrError::Shape`] when the builder sits in no function.
     pub fn open(fb: &FnBuilder<'ctx, '_>, labels: FastPathLabels<'_>) -> IrResult<Self> {
         let function = fb.current_function()?;
         Ok(Self {
@@ -70,7 +74,7 @@ impl<'ctx> FastPath<'ctx> {
     /// a weight profile to attach.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function or the current
+    /// [`IrError::Shape`] when the builder sits in no function or the current
     /// block already has a terminator.
     pub fn require(
         &self,
@@ -78,6 +82,7 @@ impl<'ctx> FastPath<'ctx> {
         cond: Cond<'ctx>,
         next: &str,
     ) -> IrResult<Instruction<'ctx>> {
+        fb.require_open_block_for(REQUIRE_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let on_pass = fb.append_in(function, next);
         let branch = fb.cond_br(cond, on_pass, self.fallback)?;
@@ -98,7 +103,7 @@ impl<'ctx> FastPath<'ctx> {
     /// is specific to a fast path.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the hot path ended in no block, or when LLVM
+    /// [`IrError::Shape`] when the hot path ended in no block, or when LLVM
     /// refuses the re-ordering because the blocks no longer share a function.
     pub fn otherwise(
         self,

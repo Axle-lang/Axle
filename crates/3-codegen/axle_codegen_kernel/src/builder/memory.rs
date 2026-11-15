@@ -71,7 +71,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
     ///
     /// The store claims the value type's alignment, capped at what allocated
-    /// storage guarantees ([`claimable_align`]).
+    /// storage guarantees (`claimable_align`).
     pub fn store(
         &self,
         ptr: Pointer<'ctx>,
@@ -97,7 +97,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// reason: the natural alignment is a promise about the address, and an
     /// address computed as a byte offset into a buffer does not make it.
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted store refuses the alignment.
+    /// [`IrError::Shape`] when the emitted store refuses the alignment.
     pub fn store_unaligned(
         &self,
         ptr: Pointer<'ctx>,
@@ -118,7 +118,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// and letting the caller downcast asks the same question twice, and puts
     /// the invariant in a string at each of the sites that ask.
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold an integer — reported
+    /// [`IrError::Shape`] when `addr` does not hold an integer — reported
     /// against the *address*, which is the thing that was wrong, rather than
     /// against a value that was loaded anyway.
     pub fn load_int_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
@@ -128,7 +128,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// Load what `addr` holds, as a pointer. See [`Self::load_int_at`].
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold a pointer.
+    /// [`IrError::Shape`] when `addr` does not hold a pointer.
     pub fn load_ptr_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Pointer<'ctx>> {
         expect_ptr_type(addr.holds(), ADDR_HOLDS_NO_PTR)?;
         expect_ptr(self.load_at(addr, name)?, ADDR_HOLDS_NO_PTR)
@@ -148,17 +148,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: impl Into<Value<'ctx>>,
     ) -> IrResult<Instruction<'ctx>> {
         let value = value.into();
-        let got = value.repr();
-        if got != addr.holds() {
-            return Err(IrError::illegal_argument(
-                STORE_AT_TYPE,
-                format!(
-                    "the address holds {}, the value is {}",
-                    addr.holds().llvm(),
-                    got.llvm()
-                ),
-            ));
-        }
+        addr.holds().require_stored(value)?;
         self.store(addr.ptr(), value)
     }
 
@@ -189,6 +179,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: impl Into<Value<'ctx>>,
         name: &str,
     ) -> IrResult<Instruction<'ctx>> {
+        let value = value.into();
+        // Asked of the declaration before the address is computed: a value
+        // refused afterwards would leave a field address nothing stores to.
+        if let Some(declared) = struct_ty.field(index) {
+            declared.require_stored(value)?;
+        }
         self.store_at(self.struct_gep(struct_ty, base, index, name)?, value)
     }
 
@@ -196,15 +192,15 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// **entry** block. This builder's own insertion point is untouched —
     /// the alloca is emitted on a detached builder, so the caller resumes
     /// exactly where it stood, mid-block or not (see
-    /// [`with_position_at_top_of`](Self::with_position_at_top_of)).
+    /// `with_position_at_top_of`).
     ///
     /// Every alloca must live in the entry block so `mem2reg` can promote it
-    /// and a loop body does not re-allocate a fresh slot per iteration (stack
-    /// overflow after ~60k iterations). Routing alloca emission through this
+    /// and a loop body does not re-allocate a fresh slot per iteration (a
+    /// stack that grows with the trip count). Routing alloca emission through this
     /// method makes the wrong-block hazard unreachable — the caller never
     /// names a block, so it cannot emit into a loop body by mistake.
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) if no block is positioned or the function has no
+    /// [`IrError::Shape`] if no block is positioned or the function has no
     /// entry block.
     pub fn alloca_in_entry(
         &self,
@@ -249,7 +245,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// `typed_load` instead (it reads codegen state the kernel can't see).
     ///
     /// The load claims the pointee type's alignment, capped at what allocated
-    /// storage guarantees ([`claimable_align`]).
+    /// storage guarantees (`claimable_align`).
     pub fn load<T: TypedAs<'ctx>>(
         &self,
         pointee_ty: T,
@@ -274,7 +270,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// same; what differs is that the optimiser may no longer assume the low
     /// bits are clear, and no sanitiser reports a violation that is not one.
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted value is not an instruction the
+    /// [`IrError::Shape`] when the emitted value is not an instruction the
     /// alignment can be set on.
     pub fn load_unaligned<T: TypedAs<'ctx>>(
         &self,
@@ -338,8 +334,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// allocator on these targets returns.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `align` is not a
-    /// non-zero power of two inside LLVM's range.
+    /// [`IrError::Shape`] when `align` is not a non-zero power of two inside
+    /// LLVM's range.
     pub fn memset(
         &self,
         dest: Pointer<'ctx>,
@@ -355,8 +351,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// alignments, each claimed and validated like [`Self::memset`]'s.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when either alignment is
-    /// not a non-zero power of two inside LLVM's range.
+    /// [`IrError::Shape`] when either alignment is not a non-zero power of two
+    /// inside LLVM's range.
     pub fn memcpy(
         &self,
         dest: Pointer<'ctx>,
@@ -376,8 +372,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// no-overlap precondition.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when either alignment is
-    /// not a non-zero power of two inside LLVM's range.
+    /// [`IrError::Shape`] when either alignment is not a non-zero power of two
+    /// inside LLVM's range.
     pub fn memmove(
         &self,
         dest: Pointer<'ctx>,
@@ -394,10 +390,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Intern `text` as a global string constant, returning its global.
     ///
     /// Content-addressed by construction
-    /// ([`define_content_addressed`](crate::module::define_content_addressed) sets the
-    /// same three attributes): a C string is read, never compared by address,
-    /// so every one of them wants the linker to fold equal contents. Leaving
-    /// that to the caller is how one call site got it and the other did not.
+    /// ([`define_content_addressed`](crate::module::define_content_addressed)
+    /// sets the same three attributes): a C string is read, never compared by
+    /// address, so every one of them wants the linker to fold equal contents.
+    ///
+    /// Leaving that to the caller is how one call site got it and the other did
+    /// not.
     pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<Global<'ctx>> {
         let global: Global<'ctx> = self.emit(|b| b.build_global_string_ptr(text, name))?;
         globals::mark_content_addressed(global.llvm());
@@ -412,5 +410,20 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// `true` when `ptr` is non-null (`ptr != null`).
     pub fn is_not_null(&self, ptr: Pointer<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         self.emit(|b| b.build_is_not_null(ptr.llvm(), name))
+    }
+}
+
+impl<'ctx> Repr<'ctx> {
+    /// Refuse `value` unless it is exactly what a slot of this representation
+    /// stores.
+    fn require_stored(self, value: Value<'ctx>) -> IrResult<()> {
+        let got = value.repr();
+        if got == self {
+            return Ok(());
+        }
+        Err(IrError::illegal_argument(
+            STORE_AT_TYPE,
+            format!("the address holds {self}, the value is {got}"),
+        ))
     }
 }

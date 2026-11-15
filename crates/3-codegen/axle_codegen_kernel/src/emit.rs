@@ -4,9 +4,10 @@
 //! One place names `TargetMachine::write_to_file`, and it verifies first. The
 //! two belong together because separating them makes the wrong order writable:
 //! an unverified module still emits an object, the linker still accepts it, and
-//! nothing says so until the program runs. A caller that wants the two costs
-//! reported apart gets them in [`EmitTimings`] rather than the freedom to run
-//! one without the other.
+//! nothing says so until the program runs.
+//!
+//! A caller that wants the two costs reported apart gets them in
+//! [`EmitTimings`] rather than the freedom to run one without the other.
 //!
 //! Pure inkwell mechanism — no Axle domain type (R-09). The back-end maps
 //! [`BackendError`] onto its own typed diagnostics.
@@ -48,7 +49,7 @@ impl EmitFormat {
 /// machine or the filesystem refusing an otherwise-good module.
 #[derive(Debug)]
 pub enum BackendError {
-    /// `Module::verify` refused the module. Carries LLVM's report.
+    /// [`Module::verify`] refused the module. Carries LLVM's report.
     InvalidModule(String),
     /// `TargetMachine::write_to_file` failed. Carries LLVM's message.
     WriteFailed(String),
@@ -68,7 +69,7 @@ pub struct EmitTimings {
     pub write: Duration,
 }
 
-/// Verify `module`, then write it through `machine` as `file_type` at `path`.
+/// Verify `module`, then write it through `machine` as `format` at `path`.
 ///
 /// Nothing is written when verification fails, so a refused module leaves no
 /// artefact for a later stage to pick up.
@@ -136,6 +137,45 @@ mod tests {
             ir.ret(None).expect("the return is emitted");
         }
         module
+    }
+
+    /// A path the filesystem cannot create is the write half refusing a good module,
+    /// so it is reported as a write failure rather than as a module defect.
+    #[test]
+    fn test_verify_and_write_reports_an_unwritable_path_as_write_failed() {
+        let machine = host_machine();
+        let ctx = Context::new();
+        let module = host_module(&ctx, "unwritable", true);
+        let out = env::temp_dir()
+            .join(format!("axle_kernel_emit_{}_absent_dir", process::id()))
+            .join("out.o");
+
+        let err = verify_and_write(&machine, &module, EmitFormat::Object, &out)
+            .expect_err("a path under a missing directory cannot be written");
+
+        assert!(
+            matches!(err, BackendError::WriteFailed(_)),
+            "a good module that cannot reach disk is a write failure, got {err:?}"
+        );
+    }
+
+    /// The refusal carries LLVM's own complaint, because that text is what names the
+    /// defect the caller has to fix.
+    #[test]
+    fn test_verify_and_write_refusal_carries_llvms_own_message() {
+        let machine = host_machine();
+        let ctx = Context::new();
+        let module = host_module(&ctx, "bad_message", false);
+        let out = scratch("bad_message");
+        let _ = fs::remove_file(&out);
+
+        let err = verify_and_write(&machine, &module, EmitFormat::Object, &out)
+            .expect_err("an unverifiable module must be refused");
+
+        assert!(
+            matches!(&err, BackendError::InvalidModule(message) if !message.is_empty()),
+            "the refusal must carry LLVM's report, got {err:?}"
+        );
     }
 
     /// The happy path: a valid module reaches disk and both halves are timed.

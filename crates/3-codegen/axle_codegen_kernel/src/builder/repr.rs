@@ -1,9 +1,9 @@
 //! The machine representation a value has — LLVM's types, under names that do
 //! not collide with the front end's.
 //!
-//! `Repr` rather than `Type` because a lowering signature routinely holds both
-//! a source type and its machine shape, and two things called `Type` in one
-//! line answer nothing. Here the pair reads `fn map(&self, ty: &HirType) ->
+//! [`Repr`] rather than `Type` because a lowering signature routinely holds
+//! both a source type and its machine shape, and two things called `Type` in
+//! one line answer nothing. Here the pair reads `fn map(&self, ty: &HirType) ->
 //! IrResult<Repr<'ctx>>`, which says which side is which.
 //!
 //! # One name per kind LLVM narrows to
@@ -113,7 +113,7 @@ macro_rules! repr_kind {
 
         impl std::fmt::Display for $name<'_> {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(self.llvm.to_string().trim_matches('"'))
+                f.write_str(use_site_spelling(&self.llvm.to_string()))
             }
         }
 
@@ -153,22 +153,37 @@ impl<'ctx> Wraps<'ctx> for Repr<'ctx> {
     }
 }
 
+/// LLVM's rendering of a type, cut down to what a use site spells.
+///
+/// The rendering quotes the text, and gives a named struct as its whole
+/// definition (`%Point = type { i64 }`): a message reading `expected "i64"`
+/// puts quotes where the reader expects a type, and one carrying a definition
+/// buries the name it meant to give.
+pub(super) fn use_site_spelling(rendered: &str) -> &str {
+    let unquoted = rendered.trim_matches('"');
+    match unquoted.split_once(NAMED_STRUCT_DEFINITION) {
+        Some((name, _body)) => name,
+        None => unquoted,
+    }
+}
+
+/// What separates a named struct's name from its body in LLVM's rendering.
+const NAMED_STRUCT_DEFINITION: &str = " = type ";
+
 /// A representation as it reads in the IR — `i64`, `ptr`, `%Point`.
 ///
 /// What a diagnostic naming a type has to print: the token the reader will see
-/// in the module, not this crate's spelling of it. LLVM's own rendering quotes
-/// the string, and a message reading `expected "i64"` puts quotes where the
-/// reader expects a type.
+/// in the module, not this crate's spelling of it.
 impl std::fmt::Display for Repr<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.llvm.to_string().trim_matches('"'))
+        f.write_str(use_site_spelling(&self.llvm.to_string()))
     }
 }
 
 /// A signature as it reads in the IR — `i64 (ptr, i32)`. See [`Repr`]'s.
 impl std::fmt::Display for FnRepr<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.llvm.to_string().trim_matches('"'))
+        f.write_str(use_site_spelling(&self.llvm.to_string()))
     }
 }
 
@@ -274,11 +289,12 @@ impl<'ctx> Repr<'ctx> {
     /// size.
     ///
     /// False for an opaque struct — one declared and never defined — which is
-    /// the shape a layout query may not be asked about. `StructRepr` answers
+    /// the shape a layout query may not be asked about. [`StructRepr`] answers
     /// the same question directly, since that is the only kind that can say
-    /// no. The two questions are
-    /// separate doors because they have separate answers: this one is about
-    /// the type, and
+    /// no.
+    ///
+    /// The two questions are separate doors because they have separate answers:
+    /// this one is about the type, and
     /// [`FnBuilder::type_size_i64`](super::FnBuilder::type_size_i64) is about
     /// the number of bytes the datalayout in force gives it.
     #[must_use]

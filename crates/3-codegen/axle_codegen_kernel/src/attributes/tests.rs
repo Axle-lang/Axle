@@ -4,6 +4,7 @@
 mod call_site;
 mod function;
 mod parameter;
+mod vector_variant;
 
 use axle_common::IntBits;
 

@@ -49,6 +49,9 @@ const SLOT_PAST_ARITY: &str = "apply_fn_plan: a parameter slot is past the funct
 const ALLOCSIZE_SLOT_PAST_ARITY: &str =
     "apply_fn_plan: an allocsize operand names an argument past the function's arity";
 
+/// An `allocsize` operand names a parameter that is not an integer.
+const ALLOCSIZE_ARG_NOT_INT: &str = "allocsize operand is not an integer parameter";
+
 /// Two parameter entries claim the same slot. Each would be applied in turn,
 /// so the later one lands on top of the earlier — the merge
 /// [`FnAttrPlan::param`] exists to prevent, reached around by a literal plan.
@@ -266,7 +269,7 @@ pub fn apply_allocator_attrs<'ctx>(types: Types<'ctx>, function: Function<'ctx>)
 /// land the second on top of the first.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::ir::IrError::Shape) when a parameter slot or an `allocsize` operand is past
+/// [`IrError::Shape`] when a parameter slot or an `allocsize` operand is past
 /// the function's arity, or when two parameter entries claim the same slot. In
 /// every case the function is left exactly as it was found.
 pub fn apply_fn_plan<'ctx>(
@@ -347,6 +350,26 @@ fn validate(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
         return Err(IrError::shape_detail(
             ALLOCSIZE_SLOT_PAST_ARITY,
             format!("argument {bad} of a function taking {arity} parameters"),
+        ));
+    }
+    // `allocsize` reads its operands as sizes: a pointer there is not a valid
+    // attribute, and the allocator door already refuses it; the generic door
+    // holds the same line.
+    let params = function.repr().params();
+    if let Some(bad) = plan
+        .allocsize
+        .iter()
+        .flat_map(|a| [Some(a.elt_size_arg), a.num_elts_arg])
+        .flatten()
+        .find(|slot| {
+            params
+                .get(*slot as usize)
+                .is_none_or(|p| p.as_int().is_none())
+        })
+    {
+        return Err(IrError::shape_detail(
+            ALLOCSIZE_ARG_NOT_INT,
+            format!("argument {bad} is not an integer"),
         ));
     }
     Ok(())

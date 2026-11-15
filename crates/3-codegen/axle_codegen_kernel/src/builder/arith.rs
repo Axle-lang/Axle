@@ -16,6 +16,7 @@
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::values::IntValue;
 
+use super::operand_guard::{WidthDirection, OPERAND_TYPES_DIFFER};
 use super::sealed::Wraps;
 use super::typed;
 use super::{
@@ -56,6 +57,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
         instruction: Binary<'ctx, T::Llvm>,
     ) -> IrResult<T> {
+        self.require_same_type(lhs, rhs, OPERAND_TYPES_DIFFER)?;
         self.emit(|b| instruction(b, lhs.llvm(), rhs.llvm(), name))
     }
 
@@ -76,8 +78,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         value: T,
         ty: T::Repr,
         name: &str,
+        direction: WidthDirection,
         instruction: Cast<'ctx, T::Llvm, <T::Repr as Wraps<'ctx>>::Llvm>,
     ) -> IrResult<T> {
+        self.require_width_direction(value, ty.llvm(), direction)?;
         self.emit(|b| instruction(b, value.llvm(), ty.llvm(), name))
     }
 
@@ -189,13 +193,15 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// Signed high-multiply: the high 64 bits of the 128-bit signed product
     /// `l * m`, i.e. `mulhiₛ(l, m) = (sext₁₂₈(l) * sext₁₂₈(m)) >>ₛ 64`
-    /// truncated back to `i64`. The kernel primitive behind every magic-
-    /// multiply division lowering (both the compile-time constant-divisor
-    /// path and the loop-invariant runtime-divisor path), so the one shape
-    /// LLVM recognises as a single `imul`-and-take-high lives in exactly one
-    /// place. Both operands must be `i64`.
+    /// truncated back to `i64`.
+    ///
+    /// The kernel primitive behind every magic- multiply division lowering
+    /// (both the compile-time constant-divisor path and the loop-invariant
+    /// runtime-divisor path), so the one shape LLVM recognises as a single
+    /// `imul`-and-take-high lives in exactly one place. Both operands must be
+    /// `i64`.
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) if either operand is not `i64`.
+    /// [`IrError::Shape`] if either operand is not `i64`.
     pub fn mulhi_signed(&self, l: Int<'ctx>, m: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
         if l.bits() != 64 || m.bits() != 64 {
             return Err(IrError::shape("mulhi_signed requires i64 operands"));
@@ -212,13 +218,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// `cond ? then : els` as an SSA `select` (no branch, both arms already
     /// evaluated). `cond` is an `i1`.
-    pub fn select<V: FromValue<'ctx> + Into<Value<'ctx>>>(
+    pub fn select<V: FromValue<'ctx> + Into<Value<'ctx>> + Copy>(
         &self,
         cond: Cond<'ctx>,
         then: V,
         els: V,
         name: &str,
     ) -> IrResult<V> {
+        self.require_same_type(then, els, OPERAND_TYPES_DIFFER)?;
         typed::same(self.emit(|b| {
             b.build_select(
                 cond.as_int().llvm(),

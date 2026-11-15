@@ -49,6 +49,7 @@ mod layout;
 mod link;
 mod link_needed;
 mod lld;
+mod loop_skeleton;
 mod metadata;
 mod native_ir;
 mod passes;
@@ -58,6 +59,7 @@ mod synth_fn;
 mod tag_switch;
 mod target;
 mod units;
+mod unwind;
 
 #[cfg(test)]
 mod tests;
@@ -101,8 +103,20 @@ pub mod regions {
     };
     pub use crate::counted_loop::{CountedLoop, CountedLoopLabels};
     pub use crate::fast_path::{FastPath, FastPathLabels};
+    pub use crate::loop_skeleton::{LoopSkeleton, LoopSkeletonLabels};
     pub use crate::synth_fn::{SynthFn, SynthFnPlan};
     pub use crate::tag_switch::{TagSwitch, TagSwitchLabels};
+}
+
+/// Releasing what an abrupt exit owes, down to a floor.
+///
+/// A [`Floor`](unwinding::Floor) is a depth snapshot of a LIFO stack;
+/// [`Pending`](unwinding::Pending) lifts the entries above it off the stack and
+/// releases them newest first, either as copies or detached so an exit emitted
+/// from inside one sees only what lies below. [`Termination`](unwinding::Termination)
+/// says whether the walk ends once the block does.
+pub mod unwinding {
+    pub use crate::unwind::{Floor, Pending, Termination};
 }
 
 /// The guard skeleton, and the proof it mints.
@@ -114,7 +128,7 @@ pub mod regions {
 pub mod bounds {
     pub use crate::builder::{
         GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, IntBounds,
-        RangeAssumeLabels, SplitLabels, WindowGuard, WindowGuardLabels,
+        ProofOrigin, RangeAssumeLabels, SplitLabels, WindowGuard, WindowGuardLabels,
     };
 }
 
@@ -123,7 +137,9 @@ pub mod bounds {
 /// [`CallArgs`](calls::CallArgs) holds a call's operands and derives the
 /// parameter types from them, so the two cannot be stated apart;
 /// [`FnParams`](calls::FnParams) is the same builder where there are no values
-/// yet. [`Callee`](calls::Callee) is the resolved function value a call goes
+/// yet.
+///
+/// [`Callee`](calls::Callee) is the resolved function value a call goes
 /// through — a variant per shape, the fat one carrying its environment, so the
 /// call and the signature derived from it cannot disagree.
 pub mod calls {
@@ -151,10 +167,11 @@ pub mod downcast {
 /// [`Types`](types::Types) is the family, reached from a
 /// [`Context`](ir::Context) or from the carrier, and a width comes out of it as
 /// an [`IntBits`](axle_common::IntBits) rather than a spelling — that is the
-/// difference between the two that can be checked. The free doors beside it
-/// settle a decision the site would otherwise re-make: a fat pointer's field
-/// order, the refusal on a count past LLVM's `u32`, and the constant an enum's
-/// tag-only case is.
+/// difference between the two that can be checked.
+///
+/// The free doors beside it settle a decision the site would otherwise re-make:
+/// a fat pointer's field order, the refusal on a count past LLVM's `u32`, and
+/// the constant an enum's tag-only case is.
 pub mod types {
     pub use crate::builder::{
         array_type_of, fat_pointer_type, tag_first_constant, ArrayRepr, FloatBits, FloatRepr,
@@ -221,9 +238,11 @@ pub mod heap {
 /// re-derive. [`FnAttrPlan`](annotate::FnAttrPlan) is one function's attribute
 /// set as comparable data, so a derivation is testable by equality with no LLVM
 /// context in reach; [`apply_fn_plan`](annotate::apply_fn_plan) is the single
-/// site that attaches one, and the one that screens a whole plan before touching
-/// LLVM — an operand LLVM would reject, or two parameter entries claiming one
-/// slot. A metadata stamp needs no builder — it annotates an instruction that
+/// site that attaches one, and the one that screens a whole plan before
+/// touching LLVM — an operand LLVM would reject, or two parameter entries
+/// claiming one slot.
+///
+/// A metadata stamp needs no builder — it annotates an instruction that
 /// already exists — so [`MdBuilder`](annotate::MdBuilder) holds the context
 /// alone.
 pub mod annotate {
@@ -232,8 +251,9 @@ pub mod annotate {
         ParamAttrPlan, ReturnAttrPlan,
     };
     pub use crate::attributes::{
-        apply_call_param_align, remove_fn_attr, set_call_site_conv, Access, AllocFnKind, AttrKind,
-        MemoryEffectSpec, ProvenAlignment, MAX_CLAIMABLE_ALIGN,
+        apply_call_param_align, name_vector_variants, remove_fn_attr, set_call_site_conv, Access,
+        AllocFnKind, AttrKind, MemoryEffectSpec, ProvenAlignment, VectorVariant,
+        MAX_CLAIMABLE_ALIGN,
     };
     pub use crate::metadata::{MdBuilder, MdNode, MdOperand};
 }
@@ -242,10 +262,11 @@ pub mod annotate {
 ///
 /// [`Module`](module::Module) is the unit itself — the functions and globals it
 /// declares, the linkage each carries, and the IR or bitcode it renders to.
-/// Beside it: intrinsic declarations, a bitcode blob merged verbatim or by need,
-/// a named Rust leaf folded into the IR as `available_externally` or
-/// `linkonce_odr`, an allocator call redirected to its instrumented twin. Each is keyed by symbol name, which
-/// is what makes a second request idempotent instead of a second definition.
+/// Beside it: intrinsic declarations, a bitcode blob merged verbatim or by
+/// need, a named Rust leaf folded into the IR as `available_externally` or
+/// `linkonce_odr`, an allocator call redirected to its instrumented twin. Each
+/// is keyed by symbol name, which is what makes a second request idempotent
+/// instead of a second definition.
 pub mod module {
     pub use crate::globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
     pub use crate::intrinsics::{

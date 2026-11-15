@@ -11,6 +11,10 @@ use crate::builder::{expect_int, Cond, FnBuilder, IrResult};
 use crate::diamond::Diamond;
 use crate::ir::Block;
 
+/// The refusal of a link on a block that already ends: reported before the next test block
+/// is appended, so a refused link leaves the function as it found it.
+const LINK_ON_TERMINATED_BLOCK: &str = "a guard-chain link on an already-terminated block";
+
 /// The φ joins two predicates, which LLVM types as `i1`.
 const JOINED_PREDICATE_IS_I1: &str = "a phi joining two predicates is an i1";
 
@@ -64,6 +68,7 @@ impl<'ctx> GuardChain<'ctx> {
         cond: Cond<'ctx>,
         index: usize,
     ) -> IrResult<()> {
+        fb.require_open_block_for(LINK_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let next = fb.append_in(function, &(self.test)(index));
         fb.cond_br(cond, self.hit, next)?;

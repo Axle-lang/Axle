@@ -13,8 +13,9 @@
 //! `kind`'s, since the enum is the door to them); [`effects`] the `memory(…)`
 //! summary, [`align`] the domain of an alignment operand, [`alloc_kind`] the
 //! role flags of an allocator, [`declare`] the attachment (and removal,
-//! [`remove_fn_attr`]) on a declaration and [`call_site`] the attachment on a
-//! call.
+//! [`remove_fn_attr`]) on a declaration, [`call_site`] the attachment on a
+//! call and [`vector_variant`] the vector routines a call names for the loop
+//! vectoriser.
 
 mod align;
 mod alloc_kind;
@@ -23,6 +24,7 @@ mod declare;
 mod effects;
 mod kind;
 mod labels;
+mod vector_variant;
 
 #[cfg(test)]
 pub(crate) use align::align_is_representable;
@@ -40,6 +42,7 @@ pub(crate) use declare::{
 pub use effects::{Access, MemoryEffectSpec};
 pub(crate) use kind::enum_kind_id;
 pub use kind::AttrKind;
+pub use vector_variant::{name_vector_variants, VectorVariant};
 
 #[cfg(test)]
 mod tests;

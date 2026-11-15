@@ -84,9 +84,11 @@ pub enum LldError {
 /// corrupt memory and re-entry would not be possible anymore". One compiler
 /// process links more than once — a workspace with several binaries, and the
 /// MCP server, which compiles in a loop — so the answer cannot be "it only
-/// happens once". Refusing is the conservative direction and it names the
-/// failure it protects against: a second link running on corrupt state would
-/// produce an image nothing reports as suspect.
+/// happens once".
+///
+/// Refusing is the conservative direction and it names the failure it protects
+/// against: a second link running on corrupt state would produce an image
+/// nothing reports as suspect.
 static POISONED: AtomicBool = AtomicBool::new(false);
 
 /// Held across the call, because LLD is not re-entrant *across threads*.
@@ -195,6 +197,62 @@ fn take_report(report: *mut c_char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The flavour names the program the way LLD names itself in its diagnostics.
+    #[test]
+    fn test_flavor_coff_names_its_program_lld_link() {
+        assert_eq!(Flavor::Coff.program_name(), "lld-link");
+    }
+
+    /// The program name leads the argument vector, and the caller's arguments follow
+    /// in the order given: LLD reads its options positionally.
+    #[test]
+    fn test_c_argv_puts_the_program_name_first_and_keeps_argument_order() {
+        let argv = c_argv(Flavor::Coff, &["/out:a.exe", "/entry:main"])
+            .expect("plain arguments cross the C boundary");
+
+        let texts: Vec<&str> = argv
+            .iter()
+            .map(|arg| arg.to_str().expect("the arguments are UTF-8"))
+            .collect();
+        assert_eq!(texts, ["lld-link", "/out:a.exe", "/entry:main"]);
+    }
+
+    /// An interior NUL would end the C string early and name a different file, so the
+    /// argument is refused rather than truncated.
+    #[test]
+    fn test_c_argv_refuses_an_interior_nul_instead_of_truncating() {
+        let refusal = c_argv(Flavor::Coff, &["/out:a\0b.exe"]).err();
+
+        assert!(
+            matches!(refusal, Some(LldError::Unusable(_))),
+            "a NUL inside an argument is an unusable argument, got {refusal:?}"
+        );
+    }
+
+    /// The same refusal reaches the caller of `link`, before LLD is called at all.
+    #[test]
+    fn test_link_refuses_an_interior_nul_argument_before_reaching_lld() {
+        let refusal = link(Flavor::Coff, &["/out:a\0b.exe"]).err();
+
+        assert!(
+            matches!(refusal, Some(LldError::Unusable(_))),
+            "the refusal must be typed, got {refusal:?}"
+        );
+    }
+
+    /// With no arguments the vector is the program name alone, not an empty list the
+    /// linker would read as having no program.
+    #[test]
+    fn test_c_argv_with_no_arguments_is_the_program_name_alone() {
+        let argv = c_argv(Flavor::Coff, &[] as &[&str]).expect("no arguments cross trivially");
+
+        assert_eq!(argv.len(), 1);
+        assert_eq!(
+            argv.first().and_then(|arg| arg.to_str().ok()),
+            Some("lld-link")
+        );
+    }
 
     /// The failing path carries LLD's own words.
     ///

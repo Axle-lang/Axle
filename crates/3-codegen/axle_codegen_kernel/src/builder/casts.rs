@@ -11,6 +11,7 @@
 
 use inkwell::builder::Builder;
 
+use super::operand_guard::WidthDirection;
 use super::sealed::Wraps;
 use super::{
     Float, FloatRepr, FnBuilder, Int, IntOperand, IntRepr, IrResult, Pointer, PointerRepr,
@@ -47,7 +48,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         ty: T::Repr,
         name: &str,
     ) -> IrResult<T> {
-        self.int_cast(value, ty, name, Builder::build_int_z_extend)
+        self.int_cast(
+            value,
+            ty,
+            name,
+            WidthDirection::Widening,
+            Builder::build_int_z_extend,
+        )
     }
 
     /// Sign-extend `value` to the wider `ty`. Scalar or lanes.
@@ -57,7 +64,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         ty: T::Repr,
         name: &str,
     ) -> IrResult<T> {
-        self.int_cast(value, ty, name, Builder::build_int_s_extend)
+        self.int_cast(
+            value,
+            ty,
+            name,
+            WidthDirection::Widening,
+            Builder::build_int_s_extend,
+        )
     }
 
     /// Truncate `value` to the narrower `ty`. Scalar or lanes.
@@ -67,7 +80,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         ty: T::Repr,
         name: &str,
     ) -> IrResult<T> {
-        self.int_cast(value, ty, name, Builder::build_int_truncate)
+        self.int_cast(
+            value,
+            ty,
+            name,
+            WidthDirection::Narrowing,
+            Builder::build_int_truncate,
+        )
     }
 
     /// Resize `value` to `ty` in whichever direction the widths call for —

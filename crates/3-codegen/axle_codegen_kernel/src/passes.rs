@@ -6,7 +6,7 @@
 //! its refusal into a typed error. None of it names an Axle type, which is what
 //! puts it here.
 //!
-//! `PassBuilderOptions` is a mutable bag a caller fills in before the run, so
+//! [`PassBuilderOptions`] is a mutable bag a caller fills in before the run, so
 //! two sites wanting the same pipeline can disagree about it silently — one
 //! sets a flag, the other forgets, and the difference is an optimisation that
 //! did not happen. [`PassPipeline`] makes the option part of the request.
@@ -66,7 +66,7 @@ impl<'a> PassPipeline<'a> {
 /// Run `pipeline` over `module`, aimed at `machine`.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::ir::IrError::Shape) carrying LLVM's own text when it refuses the spec or a
+/// [`IrError::Shape`] carrying LLVM's own text when it refuses the spec or a
 /// pass fails. The caller renders it; nothing here decides what a user reads.
 pub fn run_pipeline(
     module: &Module<'_>,
@@ -86,3 +86,30 @@ pub fn run_pipeline(
 
 /// LLVM refused the pipeline: an unparseable spec, or a pass that failed.
 const PIPELINE_FAILED: &str = "run_pipeline: the pass manager refused the pipeline";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without a tail the request is the spec alone, and it is borrowed rather than
+    /// copied: the common case allocates nothing.
+    #[test]
+    fn test_full_spec_without_a_tail_is_the_spec_borrowed() {
+        let pipeline = PassPipeline::plain("default<O2>");
+
+        assert_eq!(&*pipeline.full_spec(), "default<O2>");
+        assert!(matches!(pipeline.full_spec(), Cow::Borrowed(_)));
+    }
+
+    /// The tail joins the spec with a comma, because LLVM reads one comma-separated
+    /// pipeline; a tail dropped here would be a pass that never runs.
+    #[test]
+    fn test_full_spec_with_a_tail_joins_it_after_a_comma() {
+        let pipeline = PassPipeline {
+            tail: Some("globaldce"),
+            ..PassPipeline::plain("function(simplifycfg)")
+        };
+
+        assert_eq!(&*pipeline.full_spec(), "function(simplifycfg),globaldce");
+    }
+}

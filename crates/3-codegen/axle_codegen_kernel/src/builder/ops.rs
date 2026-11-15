@@ -7,16 +7,26 @@
 
 use inkwell::values::BasicValue;
 
+use super::operand_guard::{OPERAND_TYPES_DIFFER, RETURN_TYPE_MISMATCH, SWITCH_CASE_TYPE};
 use super::sealed::Wraps;
 use super::{
-    Block, Cond, Float, FloatCmp, FnBuilder, Instruction, Int, IntCmp, IrResult, PhiSeal, Pointer,
-    Repr, Value, TERMINATED_RET, TERMINATED_SWITCH,
+    Block, Cond, Float, FloatCmp, FnBuilder, Instruction, Int, IntCmp, IrError, IrResult, PhiSeal,
+    Pointer, Repr, Value, TERMINATED_RET, TERMINATED_SWITCH,
 };
 use crate::diamond::BranchOutcome;
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit a `return value` (or `return void` when `value` is `None`).
     pub fn ret(&self, value: Option<Value<'ctx>>) -> IrResult<Instruction<'ctx>> {
+        self.require_open_block(TERMINATED_RET)?;
+        let declared = self.current_function()?.llvm().get_type().get_return_type();
+        let given = value.map(|v| v.llvm().get_type());
+        if declared != given {
+            return Err(IrError::shape_detail(
+                RETURN_TYPE_MISMATCH,
+                format!("declared {declared:?}, returned {given:?}"),
+            ));
+        }
         let value = value.map(Wraps::llvm);
         self.emit_named(TERMINATED_RET, |b| {
             b.build_return(value.as_ref().map(|v| v as &dyn BasicValue<'ctx>))
@@ -32,6 +42,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         rhs: Int<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
+        self.require_same_type(lhs, rhs, OPERAND_TYPES_DIFFER)?;
         self.emit(|b| b.build_int_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 
@@ -81,6 +92,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         else_block: Block<'ctx>,
         cases: &[(Int<'ctx>, Block<'ctx>)],
     ) -> IrResult<Instruction<'ctx>> {
+        for (tag, _) in cases {
+            self.require_same_type(value, *tag, SWITCH_CASE_TYPE)?;
+        }
         let arms: Vec<_> = cases
             .iter()
             .map(|(tag, block)| (tag.llvm(), block.llvm()))
@@ -125,7 +139,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         BranchOutcome::read(exit.and(value), exit)
     }
 
-    /// Begin a two-phase φ as a [`PhiSeal`](super::PhiSeal) type-state: an empty φ whose
+    /// Begin a two-phase φ as a [`PhiSeal`] type-state: an empty φ whose
     /// incomings are added later and whose `seal()` refuses a zero-incoming
     /// (invalid-IR) φ, enforcing the "≥1 incoming before use" precondition
     /// structurally rather than leaving it to LLVM's `verify()`. Use
