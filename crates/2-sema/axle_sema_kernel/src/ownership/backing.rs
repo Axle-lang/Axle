@@ -12,6 +12,7 @@
 //! rules maintained by hand at every producer.
 //!
 //! Entry invariant: a name is unknown until [`Backings::intern`] mints it.
+//!
 //! Exit invariant: two names that have ever been [`Backings::union`]ed report
 //! the same [`BackingId`] forever after, and every id ever returned stays
 //! valid — a merge changes which id is *current* for a name, never invalidates
@@ -115,10 +116,11 @@ impl<K: Eq + Hash + Clone> Backings<K> {
 
     /// A fresh backing reached by `name` alone, whatever `name` reached before.
     ///
-    /// The one place an index is minted, so the three vectors cannot disagree
-    /// on how many there are. The caller decides what the name's previous
-    /// membership becomes — `intern` has none, `rebind` and `repoint` take it
-    /// out of the set it was in first.
+    /// The one place an index is minted, so `parent`, `members` and `of_name`
+    /// cannot disagree on how many there are. The caller decides what the
+    /// name's previous membership becomes — [`Self::intern`] has none,
+    /// [`Self::rebind`] and [`Self::repoint`] take it out of the set it was in
+    /// first.
     fn mint(&mut self, name: K) -> usize {
         let i = self.parent.len();
         self.parent.push(i);
@@ -206,9 +208,17 @@ impl<K: Eq + Hash + Clone> Backings<K> {
     /// backing is now reached by nobody is the caller's business, because a
     /// release filed against it has to go somewhere.
     pub fn repoint(&mut self, name: K, of: K) -> Moved {
-        let left = match self.leave(&name) {
-            Some(root) => root,
-            None => self.mint(name.clone()),
+        let Some(left) = self.leave(&name) else {
+            // A name never seen left nothing behind: it simply starts reaching
+            // `of`'s storage. Minting a backing for "where it was" would put
+            // storage no name ever reached on the floor.
+            let joined = self.intern(of).0;
+            self.attach(name, joined);
+            return Moved {
+                left: BackingId(joined),
+                joined: BackingId(joined),
+                left_empty: false,
+            };
         };
         let joined = self.intern(of).0;
         if left == joined {
@@ -223,9 +233,21 @@ impl<K: Eq + Hash + Clone> Backings<K> {
                 left_empty: false,
             };
         }
-        // A fresh index for the name, hung under the joined root: the name's
-        // old index may have names chained beneath it, and re-parenting it
-        // would drag them along — exactly what a repoint must not do.
+        self.attach(name, joined);
+        Moved {
+            left: BackingId(left),
+            joined: BackingId(joined),
+            left_empty: self.members.get(left).is_none_or(Vec::is_empty),
+        }
+    }
+
+    /// Give `name` a fresh index hung under the `joined` root, as one more of
+    /// its names.
+    ///
+    /// Fresh because the name's old index may have names chained beneath it, and
+    /// re-parenting it would drag them along — exactly what a repoint must not
+    /// do.
+    fn attach(&mut self, name: K, joined: usize) {
         let j = self.mint(name.clone());
         if let Some(set) = self.members.get_mut(j) {
             set.clear();
@@ -235,11 +257,6 @@ impl<K: Eq + Hash + Clone> Backings<K> {
         }
         if let Some(set) = self.members.get_mut(joined) {
             set.push(name);
-        }
-        Moved {
-            left: BackingId(left),
-            joined: BackingId(joined),
-            left_empty: self.members.get(left).is_none_or(Vec::is_empty),
         }
     }
 
@@ -269,10 +286,10 @@ impl<K: Eq + Hash + Clone> Backings<K> {
 
     /// The root of `i`, without mutating the chain.
     ///
-    /// A missing parent entry cannot occur — `intern` is the only writer and it
-    /// pushes `parent[i] = i` — and stopping at the last valid hop is the
-    /// reading that keeps this total rather than panicking on a state it cannot
-    /// be in.
+    /// A missing parent entry cannot occur — [`Self::intern`] is the only
+    /// writer and it pushes `parent[i] = i` — and stopping at the last valid
+    /// hop is the reading that keeps this total rather than panicking on a
+    /// state it cannot be in.
     fn root(&self, mut i: usize) -> usize {
         while let Some(&p) = self.parent.get(i) {
             if p == i {
@@ -469,5 +486,114 @@ mod tests {
             assert_eq!(u.find(&"b"), Some(root));
             assert_eq!(u.find(&"c"), Some(root));
         }
+    }
+
+    #[test]
+    fn test_intern_of_an_absorbed_name_answers_the_live_root() {
+        let mut u: Backings<&str> = Backings::new();
+        let a = u.intern("a");
+        u.union("b", "a");
+        assert_eq!(
+            u.intern("b"),
+            a,
+            "an alias's own slot is absorbed, so its lookup answers the root"
+        );
+    }
+
+    #[test]
+    fn test_repeated_union_of_the_same_pair_keeps_one_member_per_name() {
+        let mut u: Backings<&str> = Backings::new();
+        let a = u.intern("a");
+        u.union("b", "a");
+        u.union("b", "a");
+        assert_eq!(u.members(a), &["a", "b"]);
+    }
+
+    #[test]
+    fn test_queries_on_a_backing_id_nobody_minted_are_total() {
+        let mut u: Backings<&str> = Backings::new();
+        u.intern("a");
+        let ghost = BackingId(9);
+        assert!(u.members(ghost).is_empty());
+        assert_eq!(
+            u.resolve(ghost),
+            ghost,
+            "an id no name reaches is its own root"
+        );
+    }
+
+    #[test]
+    fn test_len_grows_once_per_new_name_and_never_on_a_merge() {
+        let mut u: Backings<&str> = Backings::new();
+        u.intern("a");
+        u.intern("c");
+        assert_eq!(u.len(), 2);
+        u.union("b", "a");
+        assert_eq!(u.len(), 3, "the new name mints its own index");
+        u.union("b", "c");
+        assert_eq!(u.len(), 3, "a merge mints nothing");
+        u.rebind("b");
+        assert_eq!(u.len(), 4, "a rebind mints the fresh backing");
+    }
+
+    #[test]
+    fn test_a_rebound_name_draws_later_aliases_onto_its_fresh_backing() {
+        let mut u: Backings<&str> = Backings::new();
+        u.intern("self.f");
+        let fresh = u.rebind("self.f");
+        u.union("alias", "self.f");
+        assert_eq!(u.find(&"alias"), Some(fresh));
+    }
+
+    #[test]
+    fn test_a_chain_built_against_the_grain_resolves_to_its_surviving_root() {
+        // Each union absorbs the earlier name into the later one, so every hop
+        // of the chain points forward and a lookup must walk all of them.
+        let mut u: Backings<&str> = Backings::new();
+        let names = ["a", "b", "c", "d", "e"];
+        for name in names {
+            u.intern(name);
+        }
+        for pair in names.windows(2) {
+            u.union(pair[0], pair[1]);
+        }
+        let survivor = u.find(&"e").expect("interned");
+        for name in names {
+            assert_eq!(
+                u.find(&name),
+                Some(survivor),
+                "{name} must reach the last survivor"
+            );
+        }
+    }
+
+    /// A name repointed for the first time, from nothing, left no backing
+    /// behind, so none is minted for it to have left.
+    #[test]
+    fn test_repoint_of_an_unknown_name_mints_no_backing_to_leave() {
+        let mut u: Backings<&str> = Backings::new();
+        let target = u.intern("c");
+        let before = u.len();
+        let r = u.repoint("z", "c");
+        assert_eq!(r.left, r.joined, "a name never seen left nothing behind");
+        assert!(!r.left_empty, "the backing it joined keeps its own name");
+        assert_eq!(
+            u.len(),
+            before + 1,
+            "one index for the name, no placeholder"
+        );
+        assert_eq!(u.find(&"z"), Some(target));
+        assert_eq!(u.members(target), &["c", "z"]);
+    }
+
+    #[test]
+    fn test_repoint_back_onto_the_first_backing_rejoins_its_aliases() {
+        let mut u: Backings<&str> = Backings::new();
+        let a = u.intern("a");
+        u.union("b", "a");
+        u.repoint("b", "c");
+        u.repoint("b", "a");
+        assert_eq!(u.find(&"b"), Some(a));
+        assert_eq!(u.members(a), &["a", "b"]);
     }
 }

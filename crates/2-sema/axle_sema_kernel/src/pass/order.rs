@@ -21,14 +21,16 @@
 //! On top of the three edges, each entry declares a [`PassTier`] — what it is
 //! permitted to do to the unit — and the same walk enforces the two rules
 //! stated over that axis ([`PassTier::Optimise`]): an optional pass never runs
-//! before a verifier, and nothing mandatory depends on an optional pass. Those
-//! two together are what make an optional pass genuinely removable, rather than
-//! removable in principle.
+//! before a verifier, and nothing mandatory depends on an optional pass.
+//!
+//! Those two together are what make an optional pass genuinely removable,
+//! rather than removable in principle.
 //!
 //! # Entry / exit invariants
 //!
 //! Validation never reorders: order is authored, not inferred, and a table
 //! that does not satisfy its own declaration is refused rather than repaired.
+//!
 //! The direction of that conservativity: a refusal costs a build failure at a
 //! table-authoring site, while accepting the table would cost a pass reading a
 //! fact that was never produced (or that a later pass has already destroyed) —
@@ -97,10 +99,11 @@ pub struct OrderSpec {
     /// Labels that must be available before this entry runs.
     pub requires: &'static [&'static str],
     /// Labels this entry makes available in addition to its own `label` —
-    /// typically the contents of a sub-schedule it wraps. They inherit this
-    /// entry's `tier`: a wrapper's contents are exactly as optional as the
-    /// wrapper, so burying an optional pass inside one cannot launder it into a
-    /// dependency something mandatory may read.
+    /// typically the contents of a sub-schedule it wraps.
+    ///
+    /// They inherit this entry's `tier`: a wrapper's contents are exactly as
+    /// optional as the wrapper, so burying an optional pass inside one cannot
+    /// launder it into a dependency something mandatory may read.
     pub provides: &'static [&'static str],
     /// Labels that must **not** have run before this entry.
     pub forbids: &'static [&'static str],
@@ -224,6 +227,7 @@ impl std::error::Error for OrderError {}
 /// The first violation found, as one of the [`OrderError`] variants.
 pub fn check_order(specs: impl IntoIterator<Item = OrderSpec>) -> Result<(), OrderError> {
     let mut seen: HashMap<&'static str, PassTier> = HashMap::new();
+
     // The earliest optional pass to run. Remembered rather than recomputed so a
     // verifier found downstream of one can name it — "some optional pass ran
     // before you" sends a reader back through the whole table.
@@ -262,13 +266,21 @@ pub fn check_order(specs: impl IntoIterator<Item = OrderSpec>) -> Result<(), Ord
                 });
             }
         }
+
         // The label is the entry id; a duplicate makes `requires` resolution
         // ambiguous, so reject before recording anything further.
         if seen.insert(spec.label, spec.tier).is_some() {
             return Err(OrderError::DuplicateLabel { label: spec.label });
         }
         for &provided in spec.provides {
-            seen.insert(provided, spec.tier);
+            // A label an optional pass announced stays optional however many
+            // later entries re-announce it: a mandatory `requires` must not be
+            // satisfied by a pass that can be left out.
+            let tier = match seen.get(provided) {
+                Some(PassTier::Optimise) => PassTier::Optimise,
+                _ => spec.tier,
+            };
+            seen.insert(provided, tier);
         }
         if spec.tier == PassTier::Optimise && first_optimise.is_none() {
             first_optimise = Some(spec.label);
@@ -649,6 +661,155 @@ mod tests {
         assert!(
             optional.contains("`drop_insertion`") && optional.contains("`fold`"),
             "{optional}"
+        );
+    }
+
+    /// A `'static` label, for tables built at run time. Leaked: a test process
+    /// is short-lived and the table needs the `'static` the spec type demands.
+    fn leaked_label(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+
+    fn leaked_requires(label: &'static str) -> &'static [&'static str] {
+        Box::leak(Box::new([label]))
+    }
+
+    /// One row per label, each requiring the label before it, so the table is
+    /// well ordered. `override_row` replaces one row's requirement.
+    fn chain_table(
+        labels: &[&'static str],
+        override_row: Option<(usize, &'static str)>,
+    ) -> Vec<OrderSpec> {
+        let mut table = Vec::with_capacity(labels.len());
+        for (i, &label) in labels.iter().enumerate() {
+            let previous = match override_row {
+                Some((row, required)) if row == i => Some(required),
+                _ => i.checked_sub(1).map(|p| labels[p]),
+            };
+            let requires: &'static [&'static str] = match previous {
+                Some(required) => leaked_requires(required),
+                None => &[],
+            };
+            table.push(OrderSpec::requiring(label, requires));
+        }
+        table
+    }
+
+    #[test]
+    fn test_check_order_refuses_a_pass_that_requires_its_own_label() {
+        assert_eq!(
+            check_order([OrderSpec::requiring("a", &["a"])]),
+            Err(OrderError::MissingRequire {
+                pass: "a",
+                missing: "a"
+            })
+        );
+    }
+
+    #[test]
+    fn test_check_order_refuses_a_requires_cycle_at_its_first_row() {
+        assert_eq!(
+            check_order([
+                OrderSpec::requiring("a", &["b"]),
+                OrderSpec::requiring("b", &["a"]),
+            ]),
+            Err(OrderError::MissingRequire {
+                pass: "a",
+                missing: "b"
+            })
+        );
+    }
+
+    /// The requires are checked before the entry's own provides join, so a
+    /// wrapper cannot satisfy its own precondition by naming it.
+    #[test]
+    fn test_check_order_does_not_let_an_entry_satisfy_its_own_requires_through_provides() {
+        assert_eq!(
+            check_order([spec("p", &["x"], &["x"], &[])]),
+            Err(OrderError::MissingRequire {
+                pass: "p",
+                missing: "x"
+            })
+        );
+    }
+
+    /// Forbids are checked before the entry's provides join, so an entry that
+    /// names a label both as provided and as forbidden is not its own violation.
+    #[test]
+    fn test_check_order_does_not_forbid_an_entry_against_its_own_provides() {
+        assert_eq!(check_order([spec("p", &[], &["x"], &["x"])]), Ok(()));
+    }
+
+    #[test]
+    fn test_check_order_refuses_a_verifier_that_requires_an_optional_pass() {
+        assert_eq!(
+            check_order([
+                tiered("fold", PassTier::Optimise, &[], &[], &[]),
+                tiered("check", PassTier::Verify, &["fold"], &[], &[]),
+            ]),
+            Err(OrderError::RequiresOptionalPass {
+                pass: "check",
+                optional: "fold"
+            })
+        );
+    }
+
+    /// Re-announcing an optional label through a mandatory wrapper must not
+    /// lower its tier: a later mandatory pass reading that label would then
+    /// depend on an optional rewrite.
+    #[test]
+    fn test_check_order_a_provides_relabelling_an_optional_label_does_not_launder_it() {
+        assert!(
+            check_order([
+                tiered("fold", PassTier::Optimise, &[], &[], &[]),
+                spec("wrap", &[], &["fold"], &[]),
+                OrderSpec::requiring("late", &["fold"]),
+            ])
+            .is_err(),
+            "a mandatory pass must not come to depend on an optional one by re-export"
+        );
+    }
+
+    #[test]
+    fn test_check_order_accepts_a_sixty_four_row_chain_of_requires() {
+        const ROWS: usize = 64;
+        let labels: Vec<&'static str> = (0..ROWS).map(|i| leaked_label(format!("p{i}"))).collect();
+        assert_eq!(check_order(chain_table(&labels, None)), Ok(()));
+    }
+
+    #[test]
+    fn test_check_order_names_the_row_of_a_late_require_inside_a_long_chain() {
+        const ROWS: usize = 64;
+        const BAD_ROW: usize = 40;
+        let labels: Vec<&'static str> = (0..ROWS).map(|i| leaked_label(format!("p{i}"))).collect();
+        assert_eq!(
+            check_order(chain_table(&labels, Some((BAD_ROW, labels[ROWS - 1])))),
+            Err(OrderError::MissingRequire {
+                pass: labels[BAD_ROW],
+                missing: labels[ROWS - 1]
+            })
+        );
+    }
+
+    #[test]
+    fn test_requiring_builds_a_mandatory_row_with_no_provides_or_forbids() {
+        let row = OrderSpec::requiring("a", &["b"]);
+        assert_eq!(row.tier, PassTier::Lower);
+        assert!(row.provides.is_empty());
+        assert!(row.forbids.is_empty());
+    }
+
+    #[test]
+    fn test_check_order_reports_the_earlier_of_two_missing_requires() {
+        assert_eq!(
+            check_order([
+                OrderSpec::requiring("a", &["x"]),
+                OrderSpec::requiring("b", &["y"]),
+            ]),
+            Err(OrderError::MissingRequire {
+                pass: "a",
+                missing: "x"
+            })
         );
     }
 }

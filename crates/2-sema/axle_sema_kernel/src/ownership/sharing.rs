@@ -374,4 +374,122 @@ mod tests {
             vec!["b", "a"]
         );
     }
+
+    #[test]
+    fn test_a_forbid_on_one_family_reaches_the_family_it_was_united_with() {
+        let mut ledger = Ledger::new();
+        ledger.forbid("Derived", SITE_B);
+        ledger.store(&HERE, "Base", Source::Place(THERE), SITE_A);
+        ledger.unite("Base", "Derived");
+        let sharing = ledger.close();
+        assert_eq!(sharing.arity(&"Base"), Arity::Unrepresentable);
+        assert_eq!(sharing.arity(&"Derived"), Arity::Unrepresentable);
+        assert_eq!(sharing.obstacles(&"Derived"), &[SITE_B]);
+    }
+
+    #[test]
+    fn test_a_forbid_filed_after_uniting_lands_on_the_whole_component() {
+        // The write goes through the root; a forbid keyed on the absorbed index
+        // would leave the surviving family looking representable.
+        let mut ledger = Ledger::new();
+        ledger.unite("Base", "Derived");
+        ledger.require_count("Base", SITE_A);
+        ledger.forbid("Derived", SITE_B);
+        assert_eq!(
+            ledger.close().arity(&"Base"),
+            Arity::Unrepresentable,
+            "the obstacle filed on the absorbed family binds the survivor"
+        );
+    }
+
+    #[test]
+    fn test_unite_chains_through_an_intermediate_family() {
+        let mut ledger = Ledger::new();
+        ledger.unite("A", "B");
+        ledger.unite("B", "C");
+        ledger.store(&HERE, "C", Source::Place(THERE), SITE_A);
+        assert_eq!(
+            ledger.close().arity(&"A"),
+            Arity::Counted,
+            "a count reaches the head of a chain of unions"
+        );
+    }
+
+    #[test]
+    fn test_reasons_are_pooled_from_both_sides_of_a_union() {
+        let mut ledger = Ledger::new();
+        ledger.store(&HERE, "Base", Source::Place(THERE), SITE_A);
+        ledger.store(&HERE, "Derived", Source::Place(THERE), SITE_B);
+        ledger.unite("Base", "Derived");
+        assert_eq!(
+            ledger.close().reasons_to_count(&"Base"),
+            &[SITE_A, SITE_B],
+            "the absorbed family's reasons join the survivor's"
+        );
+    }
+
+    #[test]
+    fn test_repeated_unites_neither_drop_nor_restate_a_reason() {
+        let mut ledger = Ledger::new();
+        ledger.store(&HERE, "Derived", Source::Place(THERE), SITE_A);
+        ledger.unite("Base", "Derived");
+        ledger.unite("Base", "Derived");
+        ledger.unite("Derived", "Derived");
+        let sharing = ledger.close();
+        assert_eq!(sharing.reasons_to_count(&"Base"), &[SITE_A]);
+        assert_eq!(sharing.reasons_to_count(&"Derived"), &[SITE_A]);
+    }
+
+    #[test]
+    fn test_a_later_fresh_store_does_not_lower_a_counted_family() {
+        let mut ledger = Ledger::new();
+        ledger.store(&HERE, "Item", Source::Place(THERE), SITE_A);
+        ledger.store(&HERE, "Item", Source::Fresh, SITE_B);
+        ledger.store(&HERE, "Item", Source::Moved, SITE_B);
+        let sharing = ledger.close();
+        assert_eq!(
+            sharing.arity(&"Item"),
+            Arity::Counted,
+            "nothing filed later lowers an arity"
+        );
+        assert_eq!(sharing.reasons_to_count(&"Item"), &[SITE_A]);
+    }
+
+    #[test]
+    fn test_obstacles_are_sorted_and_deduplicated() {
+        let mut ledger = Ledger::new();
+        ledger.forbid("Item", SITE_B);
+        ledger.forbid("Item", SITE_A);
+        ledger.forbid("Item", SITE_B);
+        ledger.require_count("Item", SITE_A);
+        assert_eq!(
+            ledger.close().obstacles(&"Item"),
+            &[SITE_A, SITE_B],
+            "the report is byte-stable whatever the filing order"
+        );
+    }
+
+    #[test]
+    fn test_unite_declares_both_families_in_the_order_they_are_named() {
+        let mut ledger = Ledger::new();
+        ledger.unite("Derived", "Base");
+        let sharing = ledger.close();
+        assert_eq!(
+            sharing.families().copied().collect::<Vec<_>>(),
+            vec!["Derived", "Base"]
+        );
+        assert_eq!(sharing.arity(&"Base"), Arity::Sole);
+    }
+
+    #[test]
+    fn test_require_count_is_the_same_fact_as_a_place_store() {
+        let mut direct = Ledger::new();
+        direct.require_count("Item", SITE_A);
+        let mut via_store = Ledger::new();
+        via_store.store(&HERE, "Item", Source::Place(THERE), SITE_A);
+        assert_eq!(
+            direct.close().arity(&"Item"),
+            via_store.close().arity(&"Item")
+        );
+    }
 }

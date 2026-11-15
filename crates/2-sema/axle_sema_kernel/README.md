@@ -156,6 +156,7 @@ panic. Design: [`pass-scheduler.md`](../../../.claude/docs/overview/kernels/pass
 | `iterate_to_fixpoint` → `Fixpoint` | upward | folds an arbitrary state under a caller step and a hard cap; reports whether it converged |
 | `forward_dataflow` / `forward_dataflow_converged` (one `ForwardSolve`) / `forward_dataflow_widened` (one `WidenedSolve`) | upward | per-node state over predecessor lists; the widened form applies delayed widening at loop headers, so an infinite-height lattice terminates by construction |
 | `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` | downward | refines a candidate set to its largest self-consistent subset |
+| `conjunctive::Requirements` | downward | the same largest subset when each verdict is "everything it needs holds": one propagation from the refuted nodes |
 | `assume_verify_loop_invariants` → `LoopInvariants` | downward | assume at the header, verify at the back edge, drop what does not survive |
 
 The downward engines exist for facts that are **mutually inductive with no base
@@ -238,13 +239,13 @@ caller numbered its keys.
 
 | Group | Members |
 |---|---|
-| queries | `query_diff` (one pair), `query_diff_bound` → `DiffBound` (`Proven` / `Unproven` / `Infeasible`), `relax_from` + `row_bound` (a whole row), `Graph` + `Row` (the store laid out once for several rows, mirrored by `Graph::tighten`), `*_traced` forms reporting `BudgetUse` |
+| queries | `query_diff` (one pair), `query_diff_bound` → `DiffBound` (`Proven` / `Unproven` / `Infeasible`), `relax_from` + `row_bound` (a whole row), `Graph` + `Row` (the store laid out once for several rows, mirrored by `Graph::tighten`), `StoreRows` (many pairs of one store, each row walked once), `*_traced` forms reporting `BudgetUse` |
 | narrow | `tighten`, `tighten_all` |
 | forget | `forget_keys`, `eliminate_key` (the exact projection: paths through the key become direct edges first) |
 | re-assert | `shifted_edges` (`x := x + c`, unbounded), `shifted_wrapping_edges` (the same for an `IntKind`), `lower_edges` |
 | precision | `pin_pairs`, `meet_pinned`, `widen_pinned` — stored copies of transitive bounds, so they survive the sparse domain's syntactic merge |
 | scaling | `scale_bound` → `ScaleOutcome`, the one transfer that can refuse |
-| interprocedural | `summarize`, `rename`, `tighten_into`, `instantiate_into`, `close_over`, `intersect` |
+| interprocedural | `summarize`, `rename`, `tighten_into`, `instantiate_into`, `close_over`, `KeyClosure` (the closure of one solve, skipping a store it left unchanged), `intersect` |
 | keys | `KeyIntern` — term → key with `SENTINEL_KEY` (κ0, the constant zero) reserved at 0, a hard cap refused as `None`, first-sight order |
 
 The hop budget is the caller's argument; `error::defaults::DIFF_MAX_HOPS` is the

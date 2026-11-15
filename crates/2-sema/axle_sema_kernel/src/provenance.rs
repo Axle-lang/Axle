@@ -15,17 +15,20 @@
 //! time; [`Why::Unbounded`] says no budget helps and the missing fact has to
 //! come from somewhere else; [`Why::RefusedVacuous`] says the store contradicts
 //! itself, which is never a precision problem and usually a defect in whatever
-//! filled it. Collapsed into one `false` — or, as the numeric answers are, into
+//! filled it.
+//!
+//! Collapsed into one `false` — or, as the numeric answers are, into
 //! one `POS_INF` — those three are indistinguishable, and the two opposite
 //! reactions they call for become guesswork.
 //!
 //! # Entry / exit invariants
 //!
 //! A [`Why`] borrows nothing and allocates nothing, so it outlives the query
-//! that produced it and crosses a phase boundary unchanged. It is a **report,
-//! never a licence**: a caller acts on the value and reads the justification
-//! only to explain, to retry, or to diagnose — a `Why` that looks conclusive
-//! still says nothing the value did not already say.
+//! that produced it and crosses a phase boundary unchanged.
+//!
+//! It is a **report, never a licence**: a caller acts on the value and reads
+//! the justification only to explain, to retry, or to diagnose — a `Why` that
+//! looks conclusive still says nothing the value did not already say.
 
 /// An opaque provenance label: which source proved a fact.
 ///
@@ -39,7 +42,9 @@ pub struct SourceTag(pub u16);
 ///
 /// The proving variants name *which store* decided, because the two are fed by
 /// different callers and a missing fact is fixed where it was supposed to come
-/// from. The refusing variants name *why nothing decided*, which is the part a
+/// from.
+///
+/// The refusing variants name *why nothing decided*, which is the part a
 /// bare `false` destroys.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Why {
@@ -125,8 +130,10 @@ impl<T> Proven<T> {
     /// The result keeps the shared justification when both agree and reports
     /// [`Why::Composed`] otherwise, because `f` is opaque here: this cannot
     /// tell a conjunction (where the *refusing* side is the reason) from a
-    /// minimum (where the *deciding* side is). A caller that needs one side
-    /// singled out keeps the two [`Proven`]s apart rather than composing them.
+    /// minimum (where the *deciding* side is).
+    ///
+    /// A caller that needs one side singled out keeps the two [`Proven`]s apart
+    /// rather than composing them.
     pub fn compose<U, V>(self, other: Proven<U>, f: impl FnOnce(T, U) -> V) -> Proven<V> {
         let why = if self.why == other.why {
             self.why
@@ -179,5 +186,65 @@ mod tests {
     fn test_value_reads_the_answer_back() {
         let p = Proven::new(9u32, Why::Unbounded { hi: 0, lo: 1 });
         assert_eq!(*p.value(), 9);
+    }
+
+    #[test]
+    fn test_compose_of_relational_proofs_at_different_depths_is_composed() {
+        const HOPS_DEEP: u32 = 4;
+        const HOPS_SHALLOW: u32 = 2;
+        let deep = Proven::new(true, Why::Relational { hops: HOPS_DEEP });
+        let shallow = Proven::new(true, Why::Relational { hops: HOPS_SHALLOW });
+        assert_eq!(
+            deep.compose(shallow, |x, y| x && y).why(),
+            Why::Composed,
+            "the hop count is part of the justification, so two counts disagree"
+        );
+    }
+
+    #[test]
+    fn test_compose_applies_the_receiver_as_the_first_argument() {
+        let left = Proven::new(10i32, Why::Composed);
+        let right = Proven::new(3i32, Why::Composed);
+        assert_eq!(left.compose(right, |x, y| x - y).value, 7);
+    }
+
+    #[test]
+    fn test_compose_keeps_a_budget_exhaustion_both_sides_share() {
+        const HI: u32 = 1;
+        const LO: u32 = 2;
+        const BUDGET: u32 = 8;
+        let exhausted = Why::HopBudgetExhausted {
+            hi: HI,
+            lo: LO,
+            budget: BUDGET,
+        };
+        let a = Proven::new(false, exhausted);
+        let b = Proven::new(false, exhausted);
+        assert_eq!(a.compose(b, |x, y| x || y).why(), exhausted);
+    }
+
+    #[test]
+    fn test_compose_of_budget_exhaustions_with_different_budgets_is_composed() {
+        const HI: u32 = 1;
+        const LO: u32 = 2;
+        const BUDGET_USED: u32 = 8;
+        const BUDGET_OTHER: u32 = 16;
+        let a = Proven::new(
+            false,
+            Why::HopBudgetExhausted {
+                hi: HI,
+                lo: LO,
+                budget: BUDGET_USED,
+            },
+        );
+        let b = Proven::new(
+            false,
+            Why::HopBudgetExhausted {
+                hi: HI,
+                lo: LO,
+                budget: BUDGET_OTHER,
+            },
+        );
+        assert_eq!(a.compose(b, |x, y| x || y).why(), Why::Composed);
     }
 }

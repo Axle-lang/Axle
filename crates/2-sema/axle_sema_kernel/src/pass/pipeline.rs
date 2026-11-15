@@ -21,13 +21,12 @@
 //! stopped touching my unit" can be answered for every pass without
 //! instrumenting one of them.
 //!
-//! Position is declared through the three edge kinds of
-//! [`check_order`](super::order::check_order) — `requires`, `provides` (so a
-//! wrapper entry can re-export the labels of the sub-schedule it drives, and a
-//! later entry can depend on them across the phase boundary) and `forbids`
-//! (the negative precondition: "this pass must run before that one, because
-//! that one erases the shape this one matches on"). A table that violates any
-//! of them never becomes a `Pipeline`.
+//! Position is declared through the three edge kinds of [`check_order`] —
+//! `requires`, `provides` (so a wrapper entry can re-export the labels of the
+//! sub-schedule it drives, and a later entry can depend on them across the
+//! phase boundary) and `forbids` (the negative precondition: "this pass must
+//! run before that one, because that one erases the shape this one matches
+//! on"). A table that violates any of them never becomes a `Pipeline`.
 //!
 //! # Entry / exit invariants
 //!
@@ -71,10 +70,9 @@ pub struct Drive<'a, S, C, U> {
 
 /// One entry of a program-level table: a pass plus its position constraints.
 ///
-/// The three label lists are the ordering contract
-/// ([`check_order`](super::order::check_order)); `gate` decides whether the
-/// entry runs at all given the context `C`. A gated-off entry is skipped
-/// whole: it neither runs nor invalidates.
+/// The three label lists are the ordering contract ([`check_order`]); `gate`
+/// decides whether the entry runs at all given the context `C`. A gated-off
+/// entry is skipped whole: it neither runs nor invalidates.
 pub struct PipelineEntry<U, S, C, Inv> {
     /// Stable label; doubles as the entry id and the timing name.
     pub label: &'static str,
@@ -133,9 +131,9 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
     /// build profile; it never reorders (order is authored, not inferred).
     ///
     /// # Errors
-    /// The first ordering violation, as [`KernelError::ScheduleMissingRequire`],
-    /// [`KernelError::ScheduleDuplicateLabel`] or
-    /// [`KernelError::ScheduleForbiddenPredecessor`].
+    /// The first ordering violation, as the [`KernelError`] `Schedule*` variant
+    /// matching the [`OrderError`](super::order::OrderError) that
+    /// [`check_order`] refused with.
     pub fn try_new(
         entries: Vec<PipelineEntry<U, S, C, Inv>>,
         apply_invalidation: ApplyInvalidation<U, Inv>,
@@ -155,13 +153,14 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
 
     /// The order-relevant face of every entry, in run order.
     ///
-    /// [`Self::try_new`] validates one table. A caller whose pipeline is several
-    /// tables driven in sequence has a second question this answers: is the
-    /// *concatenation* well-ordered? The tier rules in particular are global —
-    /// "no optional pass before a verifier" says nothing useful inside a table
-    /// that holds no verifier — so a per-table check cannot see the violation
-    /// that matters. Feed these specs, in execution order, to
-    /// [`check_order`](super::order::check_order).
+    /// [`Self::try_new`] validates one table. A caller whose pipeline is
+    /// several tables driven in sequence has a second question this answers: is
+    /// the *concatenation* well-ordered?
+    ///
+    /// The tier rules in particular are global — "no optional pass before a
+    /// verifier" says nothing useful inside a table that holds no verifier — so
+    /// a per-table check cannot see the violation that matters. Feed these
+    /// specs, in execution order, to [`check_order`].
     pub fn order_specs(&self) -> impl Iterator<Item = OrderSpec> + '_ {
         self.entries.iter().map(PipelineEntry::order_spec)
     }
@@ -198,6 +197,7 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
             prof,
             observer,
         } = drive;
+
         // Split the borrow: the entries are walked mutably while the
         // invalidation hook is called, and they are disjoint fields.
         let Self {
@@ -219,6 +219,7 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
                 // the pass that could have been left out.
                 apply_invalidation(unit, entry.pass.invalidates());
             }
+
             // After the invalidation, so a hook that publishes "this fact is now
             // available" cannot be undone by the clearing it triggered.
             (entry.on_ran)(unit);
@@ -576,5 +577,159 @@ mod tests {
             entry("after", &["inner"], rewriter("after", Group::Ownership, 0)),
         ]);
         assert_eq!(p.labels().collect::<Vec<_>>(), vec!["phase", "after"]);
+    }
+
+    #[test]
+    fn test_run_invalidates_once_per_rewrite_and_not_for_the_settled_run() {
+        const REWRITES: u32 = 2;
+        const RUNS: usize = 3;
+        let mut p = pipeline(vec![entry(
+            "a",
+            &[],
+            rewriter("a", Group::ControlFlow, REWRITES),
+        )]);
+        let mut unit = Unit::default();
+        for _ in 0..RUNS {
+            p.run(&mut unit, &mut (), &true, None);
+        }
+        assert_eq!(
+            unit.invalidated,
+            vec![Group::ControlFlow; REWRITES as usize],
+            "the settled third run destroyed nothing"
+        );
+        assert_eq!(unit.log.len(), RUNS);
+    }
+
+    #[test]
+    fn test_run_invalidates_each_changed_pass_with_its_own_group_in_run_order() {
+        let mut p = pipeline(vec![
+            entry("a", &[], rewriter("a", Group::ControlFlow, 1)),
+            entry("b", &["a"], rewriter("b", Group::Ownership, 1)),
+        ]);
+        let mut unit = Unit::default();
+        p.run(&mut unit, &mut (), &true, None);
+        assert_eq!(unit.invalidated, vec![Group::ControlFlow, Group::Ownership]);
+    }
+
+    #[test]
+    fn test_run_of_an_empty_table_leaves_the_unit_untouched() {
+        let mut p = pipeline(Vec::new());
+        let mut unit = Unit::default();
+        p.run(&mut unit, &mut (), &true, None);
+        assert!(unit.log.is_empty());
+        assert!(unit.invalidated.is_empty());
+    }
+
+    /// Records that the hook ran, so a test can place it in the sequence.
+    fn mark_ran(unit: &mut Unit) {
+        unit.log.push("hook");
+    }
+
+    #[test]
+    fn test_on_ran_fires_after_a_pass_that_changed_nothing() {
+        let mut p = pipeline(vec![PipelineEntry {
+            label: "b",
+            tier: PassTier::Lower,
+            requires: &[],
+            provides: &[],
+            forbids: &[],
+            gate: |_: &bool, _: &()| true,
+            pass: Box::new(FnPass::new(steady, Group::Ownership)),
+            on_ran: mark_ran,
+        }]);
+        let mut unit = Unit::default();
+        p.run(&mut unit, &mut (), &true, None);
+        assert_eq!(unit.log, vec!["b", "hook"]);
+        assert!(unit.invalidated.is_empty());
+    }
+
+    /// A sink-writing pass for a table whose sink is a vector, not a unit.
+    fn record_into_sink(unit: &mut Unit, sink: &mut Vec<u32>) -> Changed {
+        unit.log.push("sink");
+        sink.push(1);
+        Changed::No
+    }
+
+    fn quiet_into_sink(unit: &mut Unit, _sink: &mut Vec<u32>) -> Changed {
+        unit.log.push("quiet");
+        Changed::No
+    }
+
+    #[test]
+    fn test_gate_reads_the_sink_an_earlier_entry_wrote() {
+        let mut p: Pipeline<Unit, Vec<u32>, bool, Group> = Pipeline::try_new(
+            vec![
+                PipelineEntry {
+                    label: "record",
+                    tier: PassTier::Lower,
+                    requires: &[],
+                    provides: &[],
+                    forbids: &[],
+                    gate: |_: &bool, _: &Vec<u32>| true,
+                    pass: Box::new(FnPass::new(record_into_sink, Group::Ownership)),
+                    on_ran: no_hook,
+                },
+                PipelineEntry {
+                    label: "after_record",
+                    tier: PassTier::Lower,
+                    requires: &[],
+                    provides: &[],
+                    forbids: &[],
+                    gate: |_: &bool, sink: &Vec<u32>| sink.is_empty(),
+                    pass: Box::new(FnPass::new(quiet_into_sink, Group::Ownership)),
+                    on_ran: no_hook,
+                },
+            ],
+            Box::new(apply),
+        )
+        .expect("two rows with no edges are well ordered");
+        let mut unit = Unit::default();
+        let mut sink = Vec::new();
+        p.run(&mut unit, &mut sink, &true, None);
+        assert_eq!(
+            unit.log,
+            vec!["sink"],
+            "the second entry is gated off by what the first wrote"
+        );
+        assert_eq!(sink, vec![1]);
+    }
+
+    #[test]
+    fn test_try_new_rejects_a_repeated_label() {
+        let bad = Pipeline::try_new(
+            vec![
+                entry("a", &[], rewriter("a", Group::ControlFlow, 0)),
+                entry("a", &[], rewriter("a", Group::Ownership, 0)),
+            ],
+            Box::new(apply),
+        );
+        assert_eq!(
+            bad.err(),
+            Some(KernelError::ScheduleDuplicateLabel { label: "a" })
+        );
+    }
+
+    #[test]
+    fn test_order_specs_list_each_entry_with_its_edges_in_run_order() {
+        let p = pipeline(vec![
+            PipelineEntry {
+                label: "phase",
+                tier: PassTier::Lower,
+                requires: &[],
+                provides: &["inner"],
+                forbids: &[],
+                gate: |_: &bool, _: &()| true,
+                pass: rewriter("phase", Group::ControlFlow, 0),
+                on_ran: no_hook,
+            },
+            entry("after", &["inner"], rewriter("after", Group::Ownership, 0)),
+        ]);
+        let specs: Vec<OrderSpec> = p.order_specs().collect();
+        assert_eq!(
+            specs.iter().map(|spec| spec.label).collect::<Vec<_>>(),
+            vec!["phase", "after"]
+        );
+        assert_eq!(specs[0].provides.to_vec(), vec!["inner"]);
+        assert_eq!(specs[1].requires.to_vec(), vec!["inner"]);
     }
 }

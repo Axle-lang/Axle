@@ -928,3 +928,483 @@ fn prop_a_filed_release_always_has_an_origin_behind_it() {
     }
     assert!(refused_unproven > 0, "no ordering ever met the gate");
 }
+
+// ── refusals change nothing a caller can read ─────────────────────────
+
+/// Everything a caller can read about one name, gathered in one value so a
+/// refused call is judged by every fact it could have touched.
+#[derive(Debug, PartialEq)]
+struct Observed {
+    filings: usize,
+    holder: Option<&'static str>,
+    plan: Option<Plan>,
+    withheld: bool,
+    origin: Option<Origin>,
+}
+
+fn observe<R>(l: &ReleaseLedger<&'static str, Plan, R>, name: &'static str) -> Observed {
+    Observed {
+        filings: l.len(),
+        holder: l.holder(&name).copied(),
+        plan: l.plan(&name).copied(),
+        withheld: l.is_withheld(&name),
+        origin: l.origin(&name),
+    }
+}
+
+#[test]
+fn test_a_claim_refused_as_withheld_changes_nothing_a_caller_can_read() {
+    let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+    let _ = claim(&mut l, "a", Plan(1));
+    let _ = l.withhold("a", Why::MovedOut);
+    let before = observe(&l, "a");
+    assert!(matches!(l.claim("a", Plan(2)), Claim::Withheld(_)));
+    assert_eq!(observe(&l, "a"), before);
+}
+
+#[test]
+fn test_a_claim_refused_as_unproven_changes_nothing_a_caller_can_read() {
+    let mut l = L::new();
+    l.declare("a");
+    assert!(matches!(l.claim("a", Plan(1)), Claim::Unproven(_)));
+    let before = observe(&l, "a");
+    assert!(matches!(l.claim("a", Plan(2)), Claim::Unproven(_)));
+    assert_eq!(observe(&l, "a"), before);
+}
+
+#[test]
+fn test_aliasing_a_name_to_itself_changes_nothing_and_supersedes_nothing() {
+    let mut l = L::new();
+    let _ = claim(&mut l, "a", Plan(1));
+    let before = observe(&l, "a");
+    let d = l.alias("a", "a");
+    assert_eq!(d.superseded, None, "a name is already its own storage");
+    assert_eq!(observe(&l, "a"), before);
+}
+
+#[test]
+fn test_repointing_a_name_onto_its_own_storage_moves_no_release() {
+    let mut l = L::new();
+    let _ = claim(&mut l, "a", Plan(1));
+    let _ = l.alias("b", "a");
+    let before = observe(&l, "a");
+    let r = l.repoint("a", "a");
+    assert_eq!(r.left, r.joined);
+    assert_eq!((r.successor, r.abandoned), (None, None));
+    assert_eq!(observe(&l, "a"), before);
+    assert_eq!(
+        l.holder(&"b"),
+        Some(&"a"),
+        "`a` still releases its own storage"
+    );
+}
+
+// ── retraction ────────────────────────────────────────────────────────
+
+#[test]
+fn test_withdrawing_through_an_alias_retracts_the_one_filing_of_the_backing() {
+    let mut l = L::new();
+    let _ = claim(&mut l, "a", Plan(1));
+    let _ = l.alias("b", "a");
+    assert!(l.withdraw(&"b"), "the alias reaches the filed storage");
+    assert!(l.is_empty());
+    assert!(claim(&mut l, "a", Plan(2)).is_granted());
+}
+
+#[test]
+fn test_withdrawing_a_withheld_backing_retracts_nothing_and_keeps_the_withholding() {
+    let mut l = L::new();
+    let _ = l.withhold("a", ());
+    assert!(!l.withdraw(&"a"), "nothing is filed on a withheld backing");
+    assert!(
+        l.is_withheld(&"a"),
+        "a retraction does not reopen storage released elsewhere"
+    );
+    assert!(matches!(l.claim("a", Plan(1)), Claim::Withheld(_)));
+}
+
+#[test]
+fn test_withdrawing_twice_reports_the_first_retraction_only() {
+    let mut l = L::new();
+    let _ = claim(&mut l, "a", Plan(1));
+    assert!(l.withdraw(&"a"));
+    assert!(
+        !l.withdraw(&"a"),
+        "the second retraction has nothing left to take"
+    );
+}
+
+#[test]
+fn test_a_retracted_filing_is_claimable_through_an_alias_made_afterwards() {
+    let mut l = L::new();
+    let _ = claim(&mut l, "a", Plan(1));
+    assert!(l.withdraw(&"a"));
+    let _ = l.alias("b", "a");
+    assert!(l.claim("b", Plan(2)).is_granted());
+    assert_eq!(l.holder(&"a"), Some(&"b"));
+}
+
+#[test]
+fn test_rebinding_a_withheld_place_gives_fresh_storage_that_is_not_withheld() {
+    let mut l = L::new();
+    let _ = l.withhold("self.f", ());
+    let fresh = l.rebind("self.f");
+    assert!(
+        !l.is_withheld(&"self.f"),
+        "the field names storage nobody released by hand"
+    );
+    assert_eq!(l.backing_of(&"self.f"), Some(fresh));
+    assert!(
+        matches!(l.claim("self.f", Plan(1)), Claim::Unproven(_)),
+        "the fresh storage has no origin yet"
+    );
+}
+
+// ── reassignment: the release is handed on, or it is abandoned ───────
+
+#[test]
+fn test_a_reassignment_hands_on_no_release_when_the_moved_name_held_none() {
+    let mut l = L::new();
+    l.originate("a", Origin::Acquired);
+    let _ = l.alias("b", "a");
+    assert!(claim(&mut l, "c", Plan(2)).is_granted());
+    let r = l.repoint("a", "c");
+    assert_eq!(
+        r.successor, None,
+        "nothing was filed for a successor to inherit"
+    );
+    assert!(
+        l.claim("b", Plan(1)).is_granted(),
+        "the old storage is open to the surviving alias"
+    );
+}
+
+#[test]
+fn test_a_reassignment_of_the_last_name_reports_abandonment_even_when_nothing_was_filed() {
+    let mut l = L::new();
+    l.originate("a", Origin::Acquired);
+    assert!(claim(&mut l, "c", Plan(2)).is_granted());
+    let r = l.repoint("a", "c");
+    assert_eq!(r.abandoned, Some(BackingId(0)));
+    assert_eq!(
+        l.unaccounted_acquired().collect::<Vec<_>>(),
+        vec![BackingId(0)],
+        "the abandoned buffer is acquired storage nobody releases"
+    );
+}
+
+/// A name the ledger has never seen reaches no storage, so reassigning it
+/// creates none to abandon and leaves none on the floor. No backing is
+/// minted to stand for "where it was", so the release
+/// lists must not report it.
+#[test]
+fn test_repointing_a_name_never_seen_leaves_no_storage_on_the_floor() {
+    let mut l = L::new();
+    assert!(claim(&mut l, "c", Plan(1)).is_granted());
+    let moved = l.repoint("z", "c");
+    assert_eq!(moved.abandoned, None, "no storage was ever under `z`");
+    assert_eq!(
+        l.unproven().count(),
+        0,
+        "the placeholder backing is not storage"
+    );
+}
+
+#[test]
+fn test_an_abandoned_backing_keeps_its_shape_and_origin_when_read_by_its_id() {
+    let mut l = L::new();
+    assert!(claim(&mut l, "a", Plan(1)).is_granted());
+    assert!(claim(&mut l, "c", Plan(2)).is_granted());
+    let moved = l.repoint("a", "c");
+    let abandoned = moved.abandoned.expect("the last name left the buffer");
+    let state = l.state_of(abandoned);
+    assert_eq!(
+        state.plan().copied(),
+        Some(Plan(1)),
+        "the buffer's shape outlives its releaser"
+    );
+    assert_eq!(state.origin(), Some(Origin::Acquired));
+}
+
+#[test]
+fn test_a_reassignment_after_a_retraction_hands_nothing_on_and_the_alias_claims_the_old_storage() {
+    let mut l = L::new();
+    assert!(claim(&mut l, "a", Plan(1)).is_granted());
+    let _ = l.alias("b", "a");
+    assert!(claim(&mut l, "c", Plan(2)).is_granted());
+    assert!(l.withdraw(&"a"));
+    let moved = l.repoint("a", "c");
+    assert_eq!(
+        moved.successor, None,
+        "the retracted filing has nobody to pass to"
+    );
+    assert!(
+        l.claim("b", Plan(3)).is_granted(),
+        "the surviving alias takes the open release"
+    );
+}
+
+#[test]
+fn test_claims_name_the_successor_once_a_release_is_handed_on() {
+    let mut l = L::new();
+    assert!(claim(&mut l, "a", Plan(1)).is_granted());
+    let _ = l.alias("b", "a");
+    assert!(claim(&mut l, "c", Plan(2)).is_granted());
+    let _ = l.repoint("a", "c");
+    let seen: Vec<_> = l.claims().map(|(k, p)| (*k, p.0)).collect();
+    assert_eq!(seen, vec![("b", 1), ("c", 2)]);
+}
+
+#[test]
+fn test_a_handed_on_release_is_described_by_the_shape_of_its_storage() {
+    let mut l = L::new();
+    assert!(claim(&mut l, "a", Plan(1)).is_granted());
+    let _ = l.alias("b", "a");
+    assert!(claim(&mut l, "c", Plan(2)).is_granted());
+    let moved = l.repoint("a", "c");
+    assert_eq!(moved.successor, Some("b"));
+    assert_eq!(
+        l.plan(&"b"),
+        Some(&Plan(1)),
+        "b releases the buffer claimed with plan 1"
+    );
+    assert_eq!(
+        l.plan(&"a"),
+        Some(&Plan(2)),
+        "a reads the joined buffer's shape"
+    );
+}
+
+#[test]
+fn test_an_alias_made_after_a_reassignment_joins_the_storage_now_reached() {
+    let mut l = L::new();
+    assert!(claim(&mut l, "a", Plan(1)).is_granted());
+    assert!(claim(&mut l, "c", Plan(2)).is_granted());
+    let _ = l.repoint("a", "c");
+    let _ = l.alias("d", "a");
+    assert_eq!(l.backing_of(&"d"), l.backing_of(&"c"));
+    assert!(matches!(l.claim("d", Plan(3)), Claim::Held(_)));
+}
+
+// ── withholding against names and storage ────────────────────────────
+
+#[test]
+fn test_aliasing_a_filed_name_into_a_withheld_name_supersedes_the_filing() {
+    let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+    assert!(claim(&mut l, "a", Plan(1)).is_granted());
+    let _ = l.withhold("c", Why::MovedOut);
+    let displaced = l.alias("a", "c");
+    assert_eq!(displaced.superseded, Some("a"));
+    assert!(
+        l.is_withheld(&"a"),
+        "a reaches storage somebody else releases"
+    );
+    assert!(l.is_empty());
+}
+
+#[test]
+fn test_aliasing_two_withheld_names_keeps_the_reason_of_the_canonical_owner() {
+    let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+    let _ = l.withhold("a", Why::Consumed);
+    let _ = l.withhold("c", Why::MovedOut);
+    let displaced = l.alias("a", "c");
+    assert_eq!(displaced.superseded, None, "nothing was filed to drop");
+    assert_eq!(
+        l.withheld_reason(&"a"),
+        Some(&Why::MovedOut),
+        "c's answer stands"
+    );
+}
+
+#[test]
+fn test_a_second_withholding_of_one_name_keeps_the_reason_written_against_it_first() {
+    let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+    let _ = l.withhold("a", Why::Consumed);
+    let _ = l.withhold("a", Why::MovedOut);
+    assert_eq!(l.withheld_reason_against(&"a"), Some(&Why::Consumed));
+}
+
+#[test]
+fn test_withholding_and_aliasing_commute_on_the_observable_result() {
+    let mut first: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+    let _ = claim(&mut first, "a", Plan(1));
+    let _ = first.withhold("b", Why::Consumed);
+    let _ = first.alias("a", "b");
+
+    let mut second: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+    let _ = claim(&mut second, "a", Plan(1));
+    let _ = second.alias("a", "b");
+    let _ = second.withhold("b", Why::Consumed);
+
+    for name in ["a", "b"] {
+        assert_eq!(observe(&first, name), observe(&second, name), "for {name}");
+    }
+    assert_eq!(first.withheld_reason(&"a"), second.withheld_reason(&"a"));
+}
+
+// ── reads and verdicts ────────────────────────────────────────────────
+
+#[test]
+fn test_holds_release_is_false_for_a_name_never_seen_or_never_filed() {
+    let mut l = L::new();
+    l.declare("open");
+    assert!(!l.holds_release(&"ghost"));
+    assert!(!l.holds_release(&"open"));
+    assert_eq!(l.holder(&"open"), None);
+}
+
+#[test]
+fn test_only_a_granted_verdict_reports_a_filing_through_granted() {
+    let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+    l.originate("a", Origin::Acquired);
+    let granted = l.claim("a", Plan(1));
+    let held = l.claim("a", Plan(2));
+    let _ = l.withhold("w", Why::Consumed);
+    let withheld = l.claim("w", Plan(3));
+    l.declare("u");
+    let unproven = l.claim("u", Plan(4));
+    assert_eq!(granted.granted(), Some(BackingId(0)));
+    assert_eq!(
+        held.granted(),
+        None,
+        "a refused claim files nothing to report"
+    );
+    assert_eq!(withheld.granted(), None);
+    assert_eq!(unproven.granted(), None);
+    assert_eq!(
+        held.backing(),
+        BackingId(0),
+        "every verdict names the backing it was about"
+    );
+}
+
+#[test]
+fn test_a_second_origin_for_one_backing_keeps_the_first_answer() {
+    let mut l = L::new();
+    l.originate("a", Origin::Held);
+    l.originate("a", Origin::Acquired);
+    assert_eq!(l.origin(&"a"), Some(Origin::Held));
+}
+
+// ── properties over every order of the operations ────────────────────
+
+#[test]
+fn prop_a_withholding_is_final_under_every_order_of_the_operations_that_touch_it() {
+    #[derive(Clone, Copy, Debug)]
+    enum Op {
+        Originate(&'static str),
+        Claim(&'static str),
+        Alias(&'static str, &'static str),
+        Withhold(&'static str),
+    }
+    let ops = [
+        Op::Originate("a"),
+        Op::Claim("a"),
+        Op::Alias("b", "a"),
+        Op::Withhold("a"),
+    ];
+    let n = ops.len();
+    let mut grants = 0usize;
+    for code in 0..24usize {
+        let mut pool: Vec<Op> = ops.to_vec();
+        let mut order = Vec::with_capacity(n);
+        let mut rest = code;
+        for slot in (1..=n).rev() {
+            let pick = rest % slot;
+            rest /= slot;
+            order.push(pool.remove(pick));
+        }
+        let mut l: ReleaseLedger<&'static str, Plan, Why> = ReleaseLedger::new();
+        for (i, op) in order.iter().enumerate() {
+            match *op {
+                Op::Originate(k) => {
+                    l.originate(k, Origin::Acquired);
+                }
+                Op::Claim(k) => {
+                    grants += usize::from(l.claim(k, Plan(i as u8)).is_granted());
+                }
+                Op::Alias(k, of) => {
+                    let _ = l.alias(k, of);
+                }
+                Op::Withhold(k) => {
+                    let _ = l.withhold(k, Why::Consumed);
+                }
+            }
+        }
+        assert_eq!(
+            l.len(),
+            0,
+            "a withheld storage keeps no filing, for order {order:?}"
+        );
+        assert!(l.is_withheld(&"a"), "for order {order:?}");
+        assert!(
+            l.is_withheld(&"b"),
+            "an alias of withheld storage is withheld, for order {order:?}"
+        );
+        assert_eq!(l.holder(&"a"), None, "for order {order:?}");
+        assert_eq!(l.holder(&"b"), None, "for order {order:?}");
+    }
+    assert!(
+        grants > 0,
+        "no ordering ever filed a release, so the withholding removed nothing"
+    );
+}
+
+#[test]
+fn prop_a_grant_is_always_preceded_by_its_origin_at_the_moment_it_is_made() {
+    #[derive(Clone, Copy, Debug)]
+    enum Op {
+        Originate(&'static str),
+        Claim(&'static str),
+        Alias(&'static str, &'static str),
+    }
+    let ops = [
+        Op::Originate("a"),
+        Op::Claim("a"),
+        Op::Alias("b", "a"),
+        Op::Claim("b"),
+    ];
+    let n = ops.len();
+    let mut grants = 0usize;
+    let mut refusals = 0usize;
+    for code in 0..24usize {
+        let mut pool: Vec<Op> = ops.to_vec();
+        let mut order = Vec::with_capacity(n);
+        let mut rest = code;
+        for slot in (1..=n).rev() {
+            let pick = rest % slot;
+            rest /= slot;
+            order.push(pool.remove(pick));
+        }
+        let mut l = L::new();
+        let mut granted_here = 0usize;
+        for (i, op) in order.iter().enumerate() {
+            match *op {
+                Op::Originate(k) => {
+                    l.originate(k, Origin::Acquired);
+                }
+                Op::Claim(k) => {
+                    let verdict = l.claim(k, Plan(i as u8));
+                    if verdict.is_granted() {
+                        granted_here += 1;
+                        assert!(
+                            l.origin(&k).is_some(),
+                            "a release was granted with no origin behind it, for order {order:?}"
+                        );
+                    }
+                    refusals += usize::from(matches!(verdict, Claim::Unproven(_)));
+                }
+                Op::Alias(k, of) => {
+                    let _ = l.alias(k, of);
+                }
+            }
+        }
+        assert!(
+            granted_here <= 1,
+            "two releases granted on one backing, for order {order:?}"
+        );
+        grants += granted_here;
+    }
+    assert!(grants > 0, "no ordering ever granted a release");
+    assert!(refusals > 0, "no ordering ever met the origin gate");
+}

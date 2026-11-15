@@ -11,12 +11,13 @@
 //!
 //! The **ceiling** of the exactly-once discipline is a property of every single
 //! operation — [`ReleaseLedger::claim`] refuses a second filing however the
-//! writers are ordered — so it needs no closing step at all. The **floor** is
-//! its opposite: it is a property of the *walk*, and a walk that ends without
-//! asking looks exactly like a walk that found nothing to release. That
-//! asymmetry is what [`Closed`] removes: it is a value, `#[must_use]`, and the
-//! workspace denies `unused_must_use`, so a caller that closes and drops the
-//! answer does not compile.
+//! writers are ordered — so it needs no closing step at all.
+//!
+//! The **floor** is its opposite: it is a property of the *walk*, and a walk
+//! that ends without asking looks exactly like a walk that found nothing to
+//! release. That asymmetry is what [`Closed`] removes: it is a value,
+//! `#[must_use]`, and the workspace denies `unused_must_use`, so a caller that
+//! closes and drops the answer does not compile.
 
 use std::hash::Hash;
 
@@ -160,5 +161,66 @@ mod tests {
         assert!(merged.superseded.is_none());
         let closed = l.close();
         assert_eq!(closed.acquired(), &["first"]);
+    }
+
+    #[test]
+    fn test_close_of_an_empty_ledger_reports_nothing() {
+        let closed = Ledger::new().close();
+        assert!(closed.is_empty());
+        assert!(closed.acquired().is_empty());
+        assert!(closed.unproven().is_empty());
+    }
+
+    #[test]
+    fn test_close_reports_acquired_storage_whose_only_filing_was_withdrawn() {
+        let mut l = Ledger::new();
+        l.originate("a", Origin::Acquired);
+        let _ = l.claim("a", ());
+        assert!(l.withdraw(&"a"), "the filing was there to retract");
+        let closed = l.close();
+        assert_eq!(
+            closed.acquired(),
+            &["a"],
+            "a retraction hands the release back to the floor"
+        );
+    }
+
+    #[test]
+    fn test_close_names_an_abandoned_buffer_by_the_alias_still_reaching_it() {
+        let mut l = Ledger::new();
+        l.originate("self.buf", Origin::Acquired);
+        assert_eq!(l.alias("old", "self.buf").superseded, None);
+        l.rebind("self.buf");
+        let closed = l.close();
+        assert_eq!(
+            closed.acquired(),
+            &["old"],
+            "the abandoned buffer's release is the alias's to make"
+        );
+        assert_eq!(
+            closed.unproven(),
+            &["self.buf"],
+            "the fresh field storage has no origin yet"
+        );
+    }
+
+    #[test]
+    fn test_close_reports_one_acquired_storage_once_however_many_names_reach_it() {
+        let mut l = Ledger::new();
+        l.originate("a", Origin::Acquired);
+        let _ = l.alias("b", "a");
+        let _ = l.alias("c", "a");
+        let closed = l.close();
+        assert_eq!(closed.acquired(), &["a"]);
+    }
+
+    #[test]
+    fn test_close_reports_one_unvouched_storage_once_however_many_names_reach_it() {
+        let mut l = Ledger::new();
+        l.declare("a");
+        let _ = l.alias("b", "a");
+        let closed = l.close();
+        assert_eq!(closed.unproven(), &["a"]);
+        assert!(closed.acquired().is_empty());
     }
 }

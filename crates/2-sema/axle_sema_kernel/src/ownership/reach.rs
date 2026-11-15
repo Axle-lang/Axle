@@ -17,10 +17,11 @@
 //! # Entry / exit invariants
 //!
 //! Entry: edges are recorded as the consumer meets the declarations that state
-//! them, in any order. Exit: no name reaches itself by a recorded edge, a name
-//! with no source holds no entry, and [`Reach::close`] terminates on every
-//! relation, cyclic ones included, adding exactly the names reachable from the
-//! seed.
+//! them, in any order.
+//!
+//! Exit: no name reaches itself by a recorded edge, a name with no source holds
+//! no entry, and [`Reach::close`] terminates on every relation, cyclic ones
+//! included, adding exactly the names reachable from the seed.
 //!
 //! Language-agnostic (L0, R-09): the name is a caller generic. Nothing here
 //! names an Axle type.
@@ -245,5 +246,39 @@ mod tests {
             grew > 0,
             "no relation reached anything: the property checked nothing"
         );
+    }
+
+    #[test]
+    fn test_closure_of_several_seeds_adds_the_sources_of_each() {
+        let reach = relation(&[(1, &[0]), (5, &[6])]);
+        assert_eq!(reach.closure_of([1, 5]), set(&[0, 1, 5, 6]));
+    }
+
+    #[test]
+    fn test_record_of_no_sources_creates_no_entry() {
+        let mut reach: Reach<u32> = Reach::new();
+        assert!(!reach.record(1, Vec::new()));
+        assert!(reach.is_empty());
+    }
+
+    #[test]
+    fn test_record_keeps_one_edge_for_a_source_repeated_in_one_call() {
+        let mut reach: Reach<u32> = Reach::new();
+        assert!(reach.record(1, [0, 0]));
+        assert_eq!(reach.sources_of(&1).count(), 1);
+    }
+
+    #[test]
+    fn test_close_follows_a_three_cycle_out_to_its_exit() {
+        let reach = relation(&[(1, &[2]), (2, &[3]), (3, &[1, 0])]);
+        assert_eq!(reach.closure_of([1]), set(&[0, 1, 2, 3]));
+    }
+
+    #[test]
+    fn test_a_withdrawn_edge_can_be_recorded_again() {
+        let mut reach = relation(&[(1, &[0])]);
+        reach.withdraw(&1, |_| true);
+        assert!(reach.record(1, [0]), "the forgotten edge is new again");
+        assert_eq!(reach.closure_of([1]), set(&[0, 1]));
     }
 }
