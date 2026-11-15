@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A method that returns a field (`output`) must not stop `refill` from
+// releasing the buffer a reassignment displaces. The accessor's result is only
+// read inside one expression, so it never outlives the field's old value.
+//
+// Without that, every `refill` leaks the old `out` and the allocation counter
+// reads more allocations than releases.
+
+class Buf {
+    pub data : i32[];
+    constructor(n : i32) {
+        self.data = new i32[n as i64];
+        self.data[0] = n;
+    }
+}
+
+class Owner {
+    kept : Buf;
+    out : Buf;
+    constructor(n : i32) {
+        self.kept = new Buf(n);
+        self.out = new Buf(n);
+    }
+    pub fn output(self) : Buf { return self.out; }
+    pub fn refill(mut self, n : i32) : void {
+        self.kept = new Buf(n + 1);
+        self.out = new Buf(n + 2);
+    }
+}
+
+fn main() : i32 {
+    let mut sum : i32 = 0;
+    for (i of 1..11) {
+        let mut o : Owner = new Owner(i);
+        o.refill(i);
+        sum = sum + o.output().data[0];
+    }
+    // Each round reads `out` after the refill: i + 2, for i in 1..=10.
+    return sum - 75;
+}

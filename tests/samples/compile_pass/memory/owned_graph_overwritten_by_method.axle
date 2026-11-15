@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A method that stores into one of its own owned fields replaces the child of
+// whichever container it is called on, so no container of the class may hand its
+// children to its frame. The displaced child is released by the store and the
+// replacement by the container's teardown.
+class Wrap {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub a : Wrap;
+    pub b : Wrap;
+
+    constructor(x : i32) {
+        self.a = new Wrap(x);
+        self.b = new Wrap(x + 1);
+    }
+
+    pub fn replaceFirst(mut self, own replacement : Wrap) : void {
+        self.a = replacement;
+    }
+}
+
+fn main() : i32 {
+    let p = new Pair(3);
+    p.replaceFirst(new Wrap(9));
+    return p.a.v + p.b.v - 13;
+}

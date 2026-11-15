@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// An object chosen between two allocations is released once, whichever arm ran,
+// at the end of the scope that bound it: `let n = c ? new A() : new B()` owns
+// one object, and the arm that did not run built nothing.
+//
+// The loop makes the condition a run-time fact, so both arms are taken. A
+// release filed for one arm only, or a binding no release was filed for at all,
+// leaves the log short; one filed per arm releases the taken object and then a
+// second time.
+//
+// exit codes:
+//  1 — an object chosen by a `?:` was not released, or was released twice
+//  2 — the same through a `match`
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn byTernary(log : Shared<Log>) : void {
+    let mut i = 0;
+    while (i < 4) {
+        let n : Node = i % 2 == 0 ? new Node(i, log) : new Node(i + 10, log);
+        i = i + 1;
+    }
+}
+
+fn byMatch(log : Shared<Log>) : void {
+    let mut i = 0;
+    while (i < 4) {
+        let n : Node = match i { 0 => new Node(0, log), _ => new Node(i, log) };
+        i = i + 1;
+    }
+}
+
+fn main() : i32 {
+    let first : Shared<Log> = share new Log();
+    byTernary(first);
+    if (first.n != 4) {
+        return 1;
+    }
+    let second : Shared<Log> = share new Log();
+    byMatch(second);
+    if (second.n != 4) {
+        return 2;
+    }
+    return 0;
+}

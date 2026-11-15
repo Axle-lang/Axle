@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Each store drops one count of the previous block; the last handle frees it.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let mut cur : Shared<Node> = share new Node(0, log);
+    for (i of 0..3) {
+        cur = share new Node(i + 1, log);
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 4) {
+        return 1;
+    }
+    return 0;
+}

@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 1
+// ALLOC_BALANCED
+// A hand-written `drop` frees the buffer on the paths that reach it; the path
+// that returns before it still owes the release.
+fn go(early : bool) : i32 {
+    let mut a : i32[] = new i32[20000];
+    a[0] = 1;
+    if (early) {
+        return a[0];
+    }
+    drop a;
+    return 0;
+}
+
+fn main() : i32 {
+    return go(true) + go(false);
+}

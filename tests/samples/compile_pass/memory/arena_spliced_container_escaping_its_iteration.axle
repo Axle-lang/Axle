@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// A container whose constructor `ctor_inline` spliced at the site, and that the
+// escape promotion then moves to the arena, must not run its constructor a
+// second time: the splice already consumed the argument list, so a call left on
+// the arena site would pass one argument to a two-parameter constructor.
+//
+// `out = p` carries the container past the end of its iteration, so the
+// per-iteration reclaim must leave it alone, and the displaced `P(1)` that
+// `out` held is the one release owed at the reassignment.
+class W {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class P {
+    pub a : W;
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.a = new W(n);
+        self.n = n;
+    }
+}
+
+fn pick(k : i32) : i32 {
+    let mut out = new P(1);
+    let mut acc = 0;
+    for (i of 0..k) {
+        let p = new P(i);
+        acc = acc + p.a.v;
+        out = p;
+    }
+    return acc + out.n + out.a.v;
+}
+
+fn main() : i32 {
+    // acc = 0 + 1 + 2 + 3 + 4 = 10, out = P(4): 10 + 4 + 4 = 18.
+    let r = pick(5);
+    return r - 18;
+}

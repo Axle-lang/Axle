@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// The control of the overwrite samples: a pair whose fields are written only at
+// construction keeps the single-write property, so its children travel with it
+// and the program still balances every allocation.
+class Wrap {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub a : Wrap;
+    pub b : Wrap;
+
+    constructor(x : i32) {
+        self.a = new Wrap(x);
+        self.b = new Wrap(x + 1);
+    }
+}
+
+fn sum(p : Pair) : i32 {
+    return p.a.v + p.b.v;
+}
+
+fn main() : i32 {
+    let p = new Pair(3);
+    return sum(p) - 7;
+}

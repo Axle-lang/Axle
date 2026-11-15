@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// Two temporaries lent to two constructors are locals of the scope, so they
+// release newest first at its exit; the digits of the log record the order.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Tag {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n * 10 + self.v;
+    }
+}
+
+class Holder {
+    pub n : i32;
+
+    constructor(t : Tag) {
+        self.n = t.v;
+    }
+}
+
+fn make(v : i32, log : Shared<Log>) : Tag {
+    return new Tag(v, log);
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let h : Holder = new Holder(new Tag(5, log));
+    let g : Holder = new Holder(make(6, log));
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 65) {
+        return 1;
+    }
+    return 0;
+}

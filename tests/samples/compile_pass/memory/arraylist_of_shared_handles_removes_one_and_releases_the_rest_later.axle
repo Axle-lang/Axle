@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// The list holds counts, not blocks: removing an element drops one count.
+
+use std::collections::ArrayList;
+use std::collections::HashMap;
+class Log {
+    pub n : i32 = 0;
+}
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void ! IndexOutOfBoundsException {
+    let l : ArrayList<Shared<Node>> = new ArrayList<Shared<Node>>();
+    l.add(share new Node(1, log));
+    l.add(share new Node(2, log));
+    l.add(share new Node(3, log));
+    l.removeAt(0);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    try {
+        scenario(log);
+    } catch e : IndexOutOfBoundsException {
+        return 2;
+    }
+    if (log.n != 3) {
+        return 1;
+    }
+    return 0;
+}

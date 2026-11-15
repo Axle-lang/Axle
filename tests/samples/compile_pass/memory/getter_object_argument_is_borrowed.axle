@@ -14,7 +14,7 @@ class Holder {
     }
 }
 
-fn bump(l : Leaf) : void {
+fn bump(mut l : Leaf) : void {
     l.n = l.n + 1;
 }
 

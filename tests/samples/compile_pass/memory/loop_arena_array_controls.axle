@@ -1,0 +1,136 @@
+// EXPECTED_EXIT: 0
+// Controls for the per-iteration arena buffer: loop-body buffers that must keep
+// the allocator, one reason each, every one read after the turn that made it.
+//
+// - `carried` hands its buffer to a local declared before the loop, which the
+//   next turn copies from: a rewind at the turn's end would recycle it under
+//   that read.
+// - `returned` returns a turn's buffer to the caller, past every rewind.
+// - `given` hands its buffer to an `own` parameter, which frees it: a `free` of
+//   an arena address.
+// - `beside_a_kept_object` keeps its buffer to the turn, but stores an object
+//   where the next turn reads it, so the turn cannot rewind and a bump per turn
+//   would pile up until the function returns.
+// - `owning` holds strings, which a rewind would never release.
+//
+// Each is held to allocations == releases like every sample, and checks its
+// own values, so a buffer bumped where it must not be shows as a wrong number,
+// a crash or an imbalance.
+
+use std::sys::process::argc;
+
+class Cell {
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+@inline(never)
+fn consume(own xs : i64[]) : i64 {
+    return xs[0] + xs.length;
+}
+
+@inline(never)
+fn carried(n : i64) : i64 {
+    let mut prev : i64[] = new i64[1];
+    prev[0] = 1;
+    let mut used : i64 = 1;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let mut bigger : i64[] = new i64[used + 1];
+        for (i of 0..used) { bigger[i] = prev[i]; }
+        bigger[used] = r;
+        prev = bigger;
+        used = used + 1;
+        r = r + 1;
+    }
+    return prev[0] + prev[used - 1] + used;
+}
+
+@inline(never)
+fn returned(n : i64, at : i64) : i64[] {
+    let mut r : i64 = 0;
+    while (r < n) {
+        let mut buf : i64[] = new i64[4 + r % 3];
+        buf[0] = r * 7;
+        if (r == at) {
+            return buf;
+        }
+        r = r + 1;
+    }
+    return new i64[1];
+}
+
+@inline(never)
+fn given(n : i64) : i64 {
+    let mut total : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let mut buf : i64[] = new i64[4 + r % 3];
+        buf[0] = r;
+        total = total + consume(buf);
+        r = r + 1;
+    }
+    return total;
+}
+
+@inline(never)
+fn beside_a_kept_object(n : i64) : i64 {
+    let mut last = new Cell(0);
+    let mut total : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let mut buf : i64[] = new i64[4 + r % 3];
+        buf[0] = r;
+        total = total + last.v;
+        last = new Cell(buf[0]);
+        r = r + 1;
+    }
+    return total + last.v;
+}
+
+@inline(never)
+fn owning(n : i64) : i64 {
+    let mut total : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let mut names : string[] = new string[2 + r % 3];
+        names[0] = "turn";
+        names[1] = "again";
+        total = total + names.length;
+        r = r + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let n : i64 = 199 + (argc() as i64);
+    // The first slot, the last turn's slot, and the length.
+    if (carried(n) != 2 * n + 1) { return 1; }
+
+    let back : i64[] = returned(n, 9);
+    if (back[0] != 63) { return 2; }
+    if (back.length != 4) { return 3; }
+
+    let mut given_want : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        given_want = given_want + r + 4 + r % 3;
+        r = r + 1;
+    }
+    if (given(n) != given_want) { return 4; }
+
+    // 0 + 1 + ... + (n - 1), read one turn late, plus the last turn's value.
+    if (beside_a_kept_object(n) != (n - 1) * (n - 2) / 2 + (n - 1)) { return 5; }
+
+    let mut owning_want : i64 = 0;
+    r = 0;
+    while (r < n) {
+        owning_want = owning_want + 2 + r % 3;
+        r = r + 1;
+    }
+    if (owning(n) != owning_want) { return 6; }
+    return 0;
+}

@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// Each store over a live object releases it; clearing releases the last one.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Maybe {
+    pub cur : Node | null;
+
+    constructor() {
+        self.cur = null;
+    }
+}
+
+fn make(v : i32, log : Shared<Log>) : Node {
+    return new Node(v, log);
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let mut m : Maybe = new Maybe();
+    m.cur = make(1, log);
+    m.cur = make(2, log);
+    m.cur = null;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 2) {
+        return 1;
+    }
+    return 0;
+}

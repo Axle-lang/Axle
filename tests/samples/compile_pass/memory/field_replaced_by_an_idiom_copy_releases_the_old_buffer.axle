@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+//
+// A method that replaces its own field with a bigger copy of it:
+// `self.data = self.copyBigger();`. `copyBigger` fills a fresh local from the
+// field in a plain copy loop, and at -O1 and above `array_idioms` folds that
+// loop into one bulk copy statement. The folded statement still only reads
+// elements of `bigger`, so `bigger` is returned and parked nowhere: the callee
+// hands over a fresh buffer, and the store releases the buffer it displaces.
+// Read as parking `bigger`, the field store loses that release and every call
+// leaks the old buffer. The loop is a pure copy on purpose, so the fold applies.
+class Buf {
+    pub data : i32[];
+    constructor() {
+        self.data = new i32[4];
+        for (i of 0..4) { self.data[i] = i; }
+    }
+    fn copyBigger(self) : i32[] {
+        let mut bigger : i32[] = new i32[(self.data.length + 4) as i64];
+        for (i of 0..self.data.length) { bigger[i] = self.data[i]; }
+        return bigger;
+    }
+    pub fn grow(mut self) : void { self.data = self.copyBigger(); }
+}
+fn main() : i32 {
+    let mut b : Buf = new Buf();
+    for (k of 0..20) { b.grow(); }
+    let mut sum : i32 = 0;
+    for (i of 0..b.data.length) { sum = sum + b.data[i]; }
+    let mut bad : i32 = 0;
+    if (sum != 6) { bad = 1; }
+    if (b.data.length != 84) { bad = bad + 2; }
+    return bad;
+}

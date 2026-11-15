@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// `a = b; b = c;` hands each buffer on in turn: `a` ends up holding what `b`
+// held, `b` what `c` held. Every buffer has exactly one releaser, and the one
+// `a` displaced is released at the first store. A self-assignment moves nothing.
+
+fn run() : i32 {
+    let mut a : i8[] = new i8[16];
+    let mut b : i8[] = new i8[32];
+    let c : i8[] = new i8[48];
+    a[0] = 1;
+    b[0] = 2;
+    a = b;
+    b = c;
+    a = a;
+    if (a[0] != 2) { return 1; }
+    if (b.length != 48) { return 2; }
+    return 0;
+}
+
+fn main() : i32 { return run(); }

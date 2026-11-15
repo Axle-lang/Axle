@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A container built in place keeps its owned children beside it only while
+// nothing replaces one of them. `swapIn` overwrites a field of whatever pair it
+// is handed, so the caller's pair cannot give its children to its own frame: the
+// replacement would be owned by a container whose teardown had been dropped, and
+// leaked.
+class Wrap {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub a : Wrap;
+    pub b : Wrap;
+
+    constructor(x : i32) {
+        self.a = new Wrap(x);
+        self.b = new Wrap(x + 1);
+    }
+}
+
+fn swapIn(mut target : Pair, own replacement : Wrap) : void {
+    target.a = replacement;
+}
+
+fn main() : i32 {
+    let p = new Pair(3);
+    swapIn(p, new Wrap(9));
+    return p.a.v + p.b.v - 13;
+}

@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// The arm that is not the first one owns the object just the same.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let flag : bool = false;
+    let a : Node = flag ? new Node(1, log) : new Node(2, log);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// The holder keeps a count of its own: the block survives the caller's handle.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Keeper {
+    pub s : Shared<Node>;
+
+    constructor(s : Shared<Node>) {
+        self.s = s;
+    }
+}
+
+fn build(log : Shared<Log>) : Keeper {
+    let s : Shared<Node> = share new Node(6, log);
+    return new Keeper(s);
+}
+
+fn scenario(log : Shared<Log>) : i32 {
+    let k : Keeper = build(log);
+    if (k.s.v != 6) {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let status : i32 = scenario(log);
+    if (status != 0) {
+        return 10 + status;
+    }
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

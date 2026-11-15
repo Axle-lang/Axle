@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A function whose every path returns a fresh object hands its caller the
+// release, even when the paths are the arms of one `?:` or `match`: the callee
+// builds the object and keeps nothing, so the binding that receives it owns it.
+//
+// exit codes:
+//  1 — a `return c ? new A() : new B()` result was not released by the caller
+//  2 — a `return match …` result was not released by the caller
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn byTernary(c : bool, log : Shared<Log>) : Node {
+    return c ? new Node(1, log) : new Node(2, log);
+}
+
+fn byMatch(k : i32, log : Shared<Log>) : Node {
+    return match k { 1 => new Node(1, log), _ => new Node(2, log) };
+}
+
+fn main() : i32 {
+    let first : Shared<Log> = share new Log();
+    {
+        let a : Node = byTernary(true, first);
+        let b : Node = byTernary(false, first);
+    }
+    if (first.n != 2) {
+        return 1;
+    }
+    let second : Shared<Log> = share new Log();
+    {
+        let a : Node = byMatch(1, second);
+        let b : Node = byMatch(2, second);
+    }
+    if (second.n != 2) {
+        return 2;
+    }
+    return 0;
+}

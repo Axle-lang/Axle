@@ -1,0 +1,93 @@
+// EXPECTED_EXIT: 0
+// The same per-iteration arena scratch in every loop form: `for-of` over a
+// range, `do-while`, and a C-style `for`. Each form lowers through its own
+// path, and each must take its mark at the turn's start and rewind at its end,
+// so the buffer one turn bumps is the bytes the next turn reuses.
+//
+// The nested `for-of` declares a buffer at both levels: the inner loop rewinds
+// above the outer buffer every inner turn, and the outer buffer is read after
+// the inner loop ended, so an inner rewind that went too far shows as a wrong
+// outer sum.
+
+use std::sys::process::argc;
+
+@inline(never)
+fn ranged(n : i64, k : i64) : i64 {
+    let mut total : i64 = 0;
+    for (r of 0..n) {
+        let mut outer : i64[] = new i64[k + r % 3];
+        let len : i64 = outer.length;
+        for (j of 0..len) {
+            outer[j] = r + j;
+        }
+        for (s of 0..4) {
+            let mut inner : i64[] = new i64[k + s];
+            inner[0] = s;
+            inner[k + s - 1] = r;
+            total = total + inner[0] + inner[k + s - 1];
+        }
+        for (j of 0..len) {
+            total = total + outer[j];
+        }
+    }
+    return total;
+}
+
+@inline(never)
+fn repeated(n : i64, k : i64) : i64 {
+    let mut total : i64 = 0;
+    let mut r : i64 = 0;
+    do {
+        let mut scratch : i64[] = new i64[k + r % 5];
+        let len : i64 = scratch.length;
+        scratch[0] = r;
+        scratch[len - 1] = len;
+        total = total + scratch[0] + scratch[len - 1];
+        r = r + 1;
+    } while (r < n);
+    return total;
+}
+
+@inline(never)
+fn counted(n : i64, k : i64) : i64 {
+    let mut total : i64 = 0;
+    for (let mut r : i64 = 0; r < n; r = r + 1) {
+        let mut scratch : i64[] = new i64[k + r % 4];
+        let len : i64 = scratch.length;
+        scratch[len - 1] = r * 2;
+        total = total + scratch[len - 1] + len;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let n : i64 = 799 + (argc() as i64);
+    let k : i64 = 9 + (argc() as i64);
+
+    let mut want_ranged : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let len : i64 = k + r % 3;
+        // four inner turns add s + r each; the outer buffer adds r + j
+        want_ranged = want_ranged + 6 + 4 * r + len * r + len * (len - 1) / 2;
+        r = r + 1;
+    }
+    if (ranged(n, k) != want_ranged) { return 1; }
+
+    let mut want_repeated : i64 = 0;
+    r = 0;
+    while (r < n) {
+        want_repeated = want_repeated + r + k + r % 5;
+        r = r + 1;
+    }
+    if (repeated(n, k) != want_repeated) { return 2; }
+
+    let mut want_counted : i64 = 0;
+    r = 0;
+    while (r < n) {
+        want_counted = want_counted + r * 2 + k + r % 4;
+        r = r + 1;
+    }
+    if (counted(n, k) != want_counted) { return 3; }
+    return 0;
+}

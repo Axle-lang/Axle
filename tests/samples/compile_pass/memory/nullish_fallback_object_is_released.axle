@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// `null ?? new Node(..)` yields the fallback alone, so the local owns the result.
+// A left side that names a place belongs to that place's owner and is not covered.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let x : Node = (null as Node | null) ?? new Node(3, log);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

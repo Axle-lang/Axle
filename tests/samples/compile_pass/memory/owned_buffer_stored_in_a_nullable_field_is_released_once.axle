@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 3
+// ALLOC_BALANCED
+// A buffer stored into a `T | null` field arrives wrapped (`a as T | null`).
+// The scope must still read it as handed over, or the buffer is released by the
+// scope and again by the field's owner.
+class Keeper {
+    pub(file) data : i64[] | null;
+    constructor() {}
+}
+
+fn park(mut s : Keeper) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 6;
+    s.data = a;
+    return 0;
+}
+
+fn main() : i32 {
+    let mut k : Keeper = new Keeper();
+    park(k);
+    return 3;
+}

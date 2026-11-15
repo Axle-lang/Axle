@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// The replacement comes back from a call: the store still releases the old one.
+
+fn growTo(old : i8[], used : i32, room : i32) : i8[] {
+    let mut bigger : i8[] = new i8[room as i64];
+    for (i of 0..used) {
+        bigger[i] = old[i];
+    }
+    return bigger;
+}
+
+fn grow(total : i32) : i32 {
+    let mut buf : i8[] = new i8[64];
+    let mut used : i32 = 0;
+    while (used < total) {
+        buf = growTo(buf, used, used + 128);
+        used = used + 64;
+    }
+    return buf.length as i32;
+}
+
+fn expectLen(total : i32) : i32 {
+    let mut len : i32 = 64;
+    let mut used : i32 = 0;
+    while (used < total) {
+        len = used + 128;
+        used = used + 64;
+    }
+    return len;
+}
+
+fn main() : i32 {
+    let mut bad : i32 = 0;
+    for (k of 0..10) {
+        if (grow(1000) != expectLen(1000)) {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}

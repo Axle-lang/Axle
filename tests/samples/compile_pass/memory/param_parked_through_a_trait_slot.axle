@@ -27,7 +27,7 @@ class Box : Sink {
     }
 }
 
-fn mid(s : Sink, xs : i64[]) : void {
+fn mid(mut s : Sink, xs : i64[]) : void {
     s.take(xs);
 }
 

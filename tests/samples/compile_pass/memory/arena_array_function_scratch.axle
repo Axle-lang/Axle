@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A scratch `new i64[n]` whose count is only known at run time and that its
+// function only indexes and measures lives and dies inside the call, so it can
+// be bump-allocated and reclaimed by the function's own rewind: no allocator
+// call, no release. The result is checked, so a buffer that was handed the
+// wrong storage shows as a wrong sum or a crash.
+//
+// The first loop reads every slot before writing it: `new T[n]` is zeroed, and
+// arena memory is not, so a missing clear surfaces as a non-zero `untouched`.
+// Many calls with different counts make a missing rewind grow without bound.
+
+use std::sys::process::argc;
+
+@inline(never)
+fn scratch_sum(n : i64) : i64 {
+    let mut buf : i64[] = new i64[n];
+    let mut untouched : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < n) {
+        untouched = untouched + buf[i];
+        buf[i] = i * 2;
+        i = i + 1;
+    }
+    let len : i64 = buf.length;
+    let mut sum : i64 = 0;
+    i = 0;
+    while (i < len) {
+        sum = sum + buf[i];
+        i = i + 1;
+    }
+    return sum + untouched;
+}
+
+fn main() : i32 {
+    // argc() keeps the count opaque; with argc() == 1, n == 100.
+    let n : i64 = 99 + (argc() as i64);
+    // 2 * (0 + 1 + ... + 99)
+    if (scratch_sum(n) != 9900) { return 1; }
+
+    let mut got : i64 = 0;
+    let mut want : i64 = 0;
+    let mut s : i64 = 0;
+    while (s < 3000) {
+        let k : i64 = 1 + s % 40;
+        got = got + scratch_sum(k);
+        // 2 * (0 + ... + (k - 1))
+        want = want + k * (k - 1);
+        s = s + 1;
+    }
+    if (got != want) { return 2; }
+    return 0;
+}

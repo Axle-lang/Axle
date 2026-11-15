@@ -16,7 +16,7 @@ class Frame {
     }
 }
 
-fn fill(buf : i32[], v : i32) : void {
+fn fill(mut buf : i32[], v : i32) : void {
     let mut i : i64 = 0;
     while (i < 8) {
         buf[i] = v;

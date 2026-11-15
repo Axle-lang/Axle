@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// Each arm of a `match` yields a fresh object; the binding owns the one chosen.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let k : i32 = 1;
+    let n : Node = match k {
+        1 => new Node(1, log),
+        _ => new Node(2, log),
+    };
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}
