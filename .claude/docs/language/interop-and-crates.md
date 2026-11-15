@@ -312,6 +312,12 @@ name = "app"
 mathx = { path = "../mathx" }   # a path dependency on a sibling lib crate
 ```
 
+**What a build checks.** A build of a program checks the crate being built
+whole, and of each dependency what the program or that crate reaches. A
+dependency function nothing reaches is not compiled, so an error in it is
+reported by a build of the dependency itself, or by `axle check`.
+(`.claude/docs/sema/transforms/reach.md`.)
+
 A crate's `pub` top-level items are visible to crates that depend on it;
 everything else is crate-private. A dependent reaches them Rust-style —
 either bring a name into scope with `use`, or call it by its qualified
@@ -403,3 +409,10 @@ a declaration carries to select the target.
 | a lambda, a throwing function or an `async fn` as a C function pointer | one word cannot carry it | E0748 | `compile_fail/ffi/c_function_pointer_lambda.axle`, `compile_fail/ffi/c_function_pointer_throws.axle` |
 | a `ptr` cast to or from a thin function pointer outside `unsafe` | the address is unchecked | E0707 | `compile_fail/ffi/c_function_pointer_cast_outside_unsafe.axle` |
 | an annotation other than `@target` on an `extern "C" from` block | a binding names one member | E0012 | none located |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Limits: link libraries on every build path, "each caller was not traced" | `spend_program_link_libs` has three production callers: both single-crate entry points and the workspace entry. The body's claim that every build path spends the list holds, so this Limits row should go | stale | `crates/6-tools/axle_cli/src/pipeline/emit.rs` (`compile_to_binary_with_opts`, `compile_emit_unit`); `crates/6-tools/axle_cli/src/pipeline/workspace.rs` (`compile_workspace_emit`); `crates/6-tools/axle_cli/src/pipeline/mod.rs` (`spend_program_link_libs`) |
+| "`hir_analyses::field_layout` packs an ordinary type by descending alignment" | The module sits one level down, at `hir_analyses::layout::field_layout`; the short path names no module. | stale | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/mod.rs` (`field_layout`) |

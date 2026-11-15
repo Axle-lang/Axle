@@ -61,3 +61,12 @@ in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 | E0701 for `async { … }` at expression position | Not lowered. | A block-level coroutine lowering in `hir_passes::async_lowering`, reached from the expression dispatcher. |
 | E0704 | No variant. The number is free to claim, but only by adding the variant first. | `error/code.rs`, with a factory and a sample. |
 | E0709 has no `compile_fail` sample | The shape needs a source that declares a class implementing a trait and stores it in a trait-typed field. | A `compile_fail` sample for the trait-typed owned field. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| E0700 refuses a lambda that is `async` (table row and Limits row) | the parser sets `is_async: false` on every lambda, so no async lambda reaches the gate; the message and hint of `lambda_not_implemented` name only a captured `self` and a nested capturing closure | wrong | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`); `crates/2-sema/axle_sema/src/error/msg/unsupported.rs` (`lambda_not_implemented`) |
+| E0700 refuses an `async` lambda | `docs/src/language/tour.md` says an async lambda is a parse error, while `.claude/docs/language/unimplemented.md` says it is gated by E0700 | contradiction | `docs/src/language/tour.md`; `.claude/docs/language/unimplemented.md` |
+| E0709 has no `compile_fail` sample: `none yet` | `trait_typed_field.axle` holds this exact shape but its header expects E0513, not E0709; no sample under `tests/samples` names E0709 | miswired | `tests/samples/compile_fail/oop/trait_typed_field.axle`; `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs` (`check`) |
+| E0709 covers a trait-typed field "including the `own` and `shared` spellings" | the parser refuses an `own` / `shared` field qualifier (`ERR_FIELD_OWNERSHIP_QUALIFIER`), so those spellings never reach the gate | wrong | `crates/1-frontend/axle_parser/src/messages.rs` (`ERR_FIELD_OWNERSHIP_QUALIFIER`) |

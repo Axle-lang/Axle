@@ -162,7 +162,8 @@ mid-file `#[cfg(test)] use …;` hides nothing and production code after a test
 module is still scanned.
 
 In addition, sema's debug-only post-conditions run under
-`#[cfg(debug_assertions)]` — `assert_well_formed()`, `assert_analyses_ran()` and
+`#[cfg(debug_assertions)]` — `assert_well_formed()`,
+`assert_bodies_hold_no_placeholder()`, `assert_analyses_ran()` and
 `validate_references()` — so a `HirProgram` reaching codegen without every sema
 analysis having executed (one bit per pass on
 `HirProgram::analyses_run: AnalysesRun`) fails loudly in dev / CI. The bit list

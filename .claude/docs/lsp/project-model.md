@@ -138,3 +138,10 @@ A save, and a watched-file change on disk, re-analyse every open document
 (`did_save` and `did_change_watched_files` in `server.rs`), so a sibling
 edited outside the editor reaches the open files.
 
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Limits row: the `ProjectModel` doc comment claims the LSP caches it. | The `ProjectModel` doc comment says only "Cheap to clone."; it makes no caching claim. | wrong | `crates/6-tools/axle_project/src/model.rs` (`ProjectModel`) |
+| Dependencies are described only through `dependency_roots` (`<dep>/src`). | `Manifest::dependency_root` roots a dependency at its `src/lib.axle` when present. The CLI workspace builder uses it (`Reach::Library`); the LSP discovery uses `dependency_roots`. | missing | `crates/6-tools/axle_project/src/manifest.rs` (`dependency_root`), `crates/6-tools/axle_project/src/workspace/builder.rs` (`Reach`) |
+

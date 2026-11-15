@@ -2,6 +2,8 @@
 
 **What it is.** The exception types that the compiler and runtime know by name. **Why it matters.** A `! E` set in a signature refers to these classes, so a catch of a base class covers its whole family. **How to use it.** Catch the base class to handle a family, or the leaf class to handle one case.
 
+**This page covers** the exception hierarchy declared in `crates/5-stdlib/axle_stdlib/axle/lang/lang.axle`, the rules the cascade relies on (field inheritance, constructors, `!` sets, catch coverage), and the trait-default carrier (`Rankable`) that file also holds.
+
 ```axle
 fn parseAge(text : string) : i32 ! ParseException {
     if (text.length == 0) {
@@ -52,7 +54,7 @@ Field and dispatch facts that the cascade relies on:
 - **Fields are inherited.** An exception inherits its base's fields and prepends them to its own. Every exception therefore has `message : string` from `Exception`, so `e.message` resolves in a `catch`. An exception that wants an integer code declares its own `code` field.
 - **Constructors are not inherited.** An exception that needs a constructor declares one in its body. The constructor forwards the message to the base with `super(message)`, as its first statement, and then sets its own fields.
 - **Error sets use `!`.** A fallible signature lists the exceptions it raises after `!`, as in `fn read() : i32 ! IOException`. `!` is the single surface for declaring them, and `catch` consumes them.
-- **A catch covers its descendants.** Codegen's dispatch (`hir_codegen/exceptions/dispatch.rs`) accepts a clause if the thrown class id is in the clause's class-id set, which holds the clause's own id and every subclass id (`clause_class_ids`). So `catch e : Exception` covers every descendant. The reverse does not hold: a catch of a child does not cover a thrown parent, which sema's exception check enforces.
+- **A catch covers its descendants.** Codegen's dispatch (`crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/dispatch.rs`) accepts a clause if the thrown class id is in the clause's class-id set (`clause_class_ids`): for each type of the clause, its own id plus every subclass id, read from the closure sema stamps (`HirProgram::catch_closure`). A multi-catch `X | Y` unions the closures. So `catch e : Exception` covers every descendant. The reverse does not hold: a catch of a child does not cover a thrown parent, which sema's exception check refuses with E0005.
 
 ## `RuntimeException` family — bug-shaped, still witnessed
 
@@ -96,7 +98,13 @@ The other half of the hierarchy, under the same E0005 rule. These are the failur
 - `trait Rankable { fn rank(self) : i32 { return 0; } }` — a trait with a default method body.
 - `class DefaultRankable : Rankable` (a single `handle : i32`, zero-argument constructor) satisfies the trait and omits `rank()`. The stdlib build itself grafts the default into it, so it carries the body.
 
-These are load-bearing, not a sample. The default body travels in the stdlib metadata as `HirTraitMethodExport::default_body`. A user class that declares `: Rankable` and omits `rank()` receives the graft from `axle_sema::hir_builder::type_def::trait_default`. Removing `DefaultRankable` would drop the only in-tree proof that a trait default survives the metadata round-trip.
+These are load-bearing, not a sample:
+
+1. The stdlib build grafts the default body into `DefaultRankable`, and records it as `HirTraitMethodExport::default_body` in the stdlib metadata.
+2. A user class that declares `: Rankable` and omits `rank()` receives the same body, rebuilt against its own class by `axle_sema::hir_builder::type_def::trait_default_metadata`.
+3. The graft relocates only self-referential primitive bodies (`rank()` returns a literal); the stdlib build refuses a richer default body.
+
+Removing `DefaultRankable` would drop the only in-tree proof that a trait default survives the metadata round-trip.
 
 ## See also
 

@@ -76,6 +76,7 @@ compare ends it at once on a corrupted header. The rule and its exception are on
 | `FreeString` | an owned `string` | `axle_string_free(slot)`. Safe on a literal and on a zeroed null slot |
 | `WeakDec` | a non-owning `Weak<U>` | `axle_weak_decrement(slot)`, never a strong release |
 | `TraitObject(trait)` | a `dyn Trait` | the trait-object release, once per non-null slot |
+| `ValueDtor(struct)` | a struct whose fields hold storage | `<struct>::__dtor` on the slot's address. The walk steps by the struct's size and neither loads nor null-tests the slot |
 
 The cleanup reads the `[capacity | length]` header and recomputes the exact
 allocation size. It routes through `__axle_runtime_huge_free(base, n)`, which
@@ -181,6 +182,9 @@ Codegen loads the current value and skips a null slot, the same null skip the
 store lowers into a live block. This is one iteration of the element walk, without
 the loop.
 
+A `ValueDtor` slot is addressed, not loaded: the struct's destructor runs on the
+address the store is about to write, with no null skip to open.
+
 ### The two premises
 
 Releasing a slot before the store that refills it is safe only if two facts hold.
@@ -253,3 +257,11 @@ design, and sema's null discipline is what rules that case out.
 | item | state | where it would plug in |
 |---|---|---|
 | The two premises of the slot reclaim (the store does not read the released slot; the buffer was zeroed) are not checked where the reclaim is emitted | sema's contract. If broken, the IR stays well formed and the program reads freed memory | a verifier over the `ReclaimSlot` node in `hir_passes`, beside `element_reclaim` and the `unzeroed_alloc` element gate, that refuses a store whose source reads the slot |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The buffer release routes through `__axle_runtime_huge_free(base, n)`, which unmaps when `n` reaches the huge threshold and calls `free` otherwise | the runtime ignores `n` (`_size`, read only by the alloc-stats shim); it unmaps through the `mmap_registry` record of the block and calls `free` otherwise | wrong | `crates/4-runtime/axle_runtime/src/mem/heap/memory.rs` (`__axle_runtime_huge_free`) |
+| The `FreeArray` walk and `Free` of a `T[]` end in `emit_buffer_free`, and the cleanup always "recomputes the exact allocation size" | they end in `free_dynamic_array_buffer`, which always calls `__axle_runtime_huge_free`; the size is the recomputed total only under `ReleaseSize::Reported`, else constant zero. `emit_buffer_free` serves `DropArray`, a non-array `Free` and the no-storage fallback | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/array_free.rs` (`free_dynamic_array_buffer`, `freed_byte_size`); `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/free.rs` (`lower_free`) |
+| The release kinds table names only the free, the destructor and the walk | `FreeArray`, `DropArray` and `Free` of a `T[]` open a null guard before reading the header; `Free`, `DropOwnedObject` and `DropTraitObject` skip an operand that is an inlined field | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/free.rs` (`lower_drop_array_ptr`, `lower_free`); `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/array_free.rs` (`lower_free_array_ptr`) |

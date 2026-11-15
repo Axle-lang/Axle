@@ -2,10 +2,10 @@
 
 **What it is.** The generic reader that decides whether an `@name(...)` on a declaration is valid there and what values it states. **Why it matters.** One resolution walk feeds both the checker that reports refusals and the readers that use the values, so no reader can honour an annotation the checker refused.
 
-Whether an `@<name>(…)` written on a declaration means something there, and what.
-The engine knows shapes, never an annotation: Axle's table of annotations, its
-site type and the wording of every diagnostic live in sema
-(`hir_builder::annotation`).
+**This page covers** the engine (`crates/2-sema/axle_sema_kernel/src/annotation/`), its
+contract, and Axle's half of it (`hir_builder::annotation`): the table of
+annotations, the site type and the wording of every diagnostic. The engine
+knows shapes, never an annotation.
 
 ## The model
 
@@ -30,9 +30,9 @@ Written<'a, P>[] ──resolve(&Registry<S>, written, site)──┐
 | `Spec<S>` | one annotation: `name`, the `sites: &[S]` it concerns, the `ValueShape` of its value, a one-line `doc` |
 | `ValueShape` | `Marker` (no argument) · `OneOf(words)` (an axis: one bare word, a second different one contradicts it) · `Fields(fields)` (named, optional, non-empty strings, each once across every annotation of the name on the site) · `Free(Repeat)` (its own reader decodes the arguments; the engine judges name, site, and whether a second one is allowed — `Repeat::Once` refuses it, `Repeat::Accumulates` takes it) |
 | `Registry<S>` | the specs by name; built from the caller's table, `register` adds one more under the same rule (a taken name is refused — the door for an annotation defined outside the compiler); `suggest` answers an unknown name |
-| `Written<'a, P>` | an annotation as written, lowered by the caller: name, arguments (`Word` / `Text` / `Other`, optionally named), position `P` |
+| `Written<'a, P>` | an annotation as written, lowered by the caller: name, `WrittenArg`s (an optional field name and a `Literal` — `Word` / `Text` / `Other`), position `P` |
 | `resolve(&registry, &written, site)` | one walk → `Resolution { resolved, refusals }` |
-| `Resolved<'a>` | the values the site states, once each: `word(name)`, `field(name, field)`, `has(name)` |
+| `Resolved<'a>` | the values the site states, once each: `word(name)`, `field(name, field)`, `has(name)`, `value(name)` |
 | `Refusal<'a, P, S>` | one variant per way to fail a spec, carrying what a diagnostic needs |
 
 ## The contract
@@ -48,14 +48,19 @@ nothing in `Resolved`.
 closest known name by `edit_distance`.
 
 **First value stands.** A second, different word on an axis is
-`ConflictingWords`; a field written again (in the same or another annotation of
-the name) is `RepeatedField`; a second free annotation written `Repeat::Once`
-is `Repeated`. Either way the first value is the one `Resolved` holds; a
-shape-only reader such as `axle_ast::link_symbol` agrees with it on every
-program the refusals let through. A free
-annotation's reader cannot tell two values apart, so a repeat is refused unless
-the annotation declares its values add up (`@derive(Eq)` then `@derive(Hash)`):
-a second `@target` would otherwise be a predicate no reader sees.
+`ConflictingWords` (the same word twice is accepted); a field written again (in
+the same or another annotation of the name) is `RepeatedField`; a second free
+annotation written `Repeat::Once` is `Repeated`. Either way the first value is
+the one `Resolved` holds; a shape-only reader such as `axle_ast::link_symbol`
+agrees with it on every program the refusals let through.
+
+A free annotation's reader cannot tell two values apart, so a repeat is refused
+unless the annotation declares its values add up (`@derive(Eq)` then
+`@derive(Hash)`, `Repeat::Accumulates`): a second `@target` would otherwise be a
+predicate no reader sees.
+
+An annotation holding a repeated or empty field is refused whole: a valid
+sibling field written beside it states nothing either.
 
 ### Refusals and their codes
 
@@ -100,8 +105,9 @@ stdlib prediscovery and the editor's completion
 
 - **Natives.** A function or method that imports its symbol (`extern "C" fn
   …;`) is a `ForeignFunction` / `ForeignMethod`. A native has no body to read,
-  so `@wait` sits there and nowhere else; every annotation a method takes, a
-  native method takes too.
+  so the stdlib's `@wait` sits there and nowhere else (a body's waits are read
+  off the calls it makes); a native method takes every annotation a method
+  takes.
 - **`extern … from` blocks.** The block is a site of its own, `ExternBlock`,
   and takes `@target` alone: a selection said of every member is what a block
   means, while a binding (`@link`, `@wait`) names one declaration and would
@@ -125,10 +131,8 @@ divergence (`build_modules::wait_export`).
 
 The engine is the first half of an attribute model: what it resolves is read
 at lowering and not carried further. The contract admits the rest without
-changing — a `Resolved` carried on the HIR node instead of re-read, a `Free`
-annotation given a checked shape, and `Registry::register` opened to
-annotations a program declares — so every annotation, built-in or not, has one
-door and one validation.
+changing, so every annotation, built-in or not, has one door and one
+validation. The three extensions are in the table below.
 
 ## See also
 

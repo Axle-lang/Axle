@@ -166,3 +166,9 @@ object's key.
 | No sema pass produces `HirStmtKind::MutexDestroy`, so `axle_mutex_destroy` is never emitted at scope exit | Lowerer and runtime present, no producer | The scope-exit insertion in `memory/drop_insertion`, once a user `Mutex` type exists |
 | The `synchronized` operand is only proved confined when it is a bare local | Fields, indices and receivers always keep the monitor | A stamp for those operand shapes in `memory/monitor_exclusion.rs`, behind a proof that the object is not reachable from another context |
 | No user-facing `Mutex` type exists; the registry is reached only through `synchronized` | Not wired | The language's lock surface, once it lands; the `MutexDestroy` producer above follows it |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `axle_mutex_destroy` is "a defensive, idempotent removal of a registry entry" | Removes an entry only when its liveness count is zero; an entry still held is kept, and its holder's unlock evicts it | wrong | `crates/4-runtime/axle_runtime/src/concurrency/synchronized/entries.rs` (`axle_mutex_destroy`) |

@@ -110,7 +110,7 @@ src/
   code_actions.rs                            350
   code_actions_gen.rs                        388
   code_lens.rs                               221
-  conversions.rs                              51
+  conversions.rs                              57
   diagnostics.rs                             215
   dispatch.rs                                134
   doc_comments.rs                            205

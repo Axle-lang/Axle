@@ -1,5 +1,17 @@
 # FFI, marshalling, and exception dispatch
 
+**What this page covers.** One section per seam, in this order:
+
+| Section | Answers |
+|---|---|
+| `ffi/os_time.rs`, `os_sleep.rs`, `win32.rs` | the two clocks and the thread sleep |
+| `ffi/os_env.rs`, `ffi/process_env/` | the environment, for the runtime's own knobs and for the language |
+| `ffi/process_args/` | the command line |
+| `ffi/ffi.rs`, `ffi/marshal/` | the scalar entry points, printf wrappers and the string layout |
+| `ffi/fs_shims/` | the filesystem |
+| `exception/` | the throw slot, dispatch and the terminal traps |
+| `diag.rs`, `stackfmt.rs` | diagnostics that never allocate |
+
 **What.** The C-ABI boundary of the runtime: how a `string` and an exception cross
 it, and which shims serve the filesystem, the environment and the diagnostics.
 
@@ -8,10 +20,6 @@ the boundary is converted there, and an exception must not unwind into C.
 
 **How.** Each shim converts its arguments at the boundary. An exception is stashed
 and re-raised by the dispatcher on the Axle side.
-
-The C-ABI surface: how a `string` and an exception cross the boundary, the
-filesystem shims, class-table exception dispatch, and the diagnostic primitives
-every `extern "C"` entry point relies on.
 
 ## `ffi/os_time.rs`, `ffi/os_sleep.rs` and `ffi/win32.rs` — the two clocks, the thread sleep, and the Windows calls they share
 
@@ -38,7 +46,8 @@ names: `WaitForSingleObject`, `CloseHandle`, `GetStdHandle`, `WriteFile`, the
 Its importers are the thread seam (`concurrency/thread/os_sys_windows.rs`), the
 sleep's timer (`os_sleep.rs`), the platform locks
 (`concurrency/sync/platform/windows.rs`, which takes `INFINITE`), the
-diagnostic primitives (`diag.rs`) and the filesystem seam
+diagnostic primitives (`diag.rs`), the profiler's stop event
+(`profile/stop_event.rs`) and the filesystem seam
 (`ffi/fs_shims/sys_windows/ffi.rs`, which re-exports `CloseHandle` beside the
 calls only it makes); a call only one seam makes stays in that seam's own
 `extern` block.
@@ -76,10 +85,15 @@ keep right and a second origin for `nanoTime` to be anchored at.
 they are the same seam at the same ABI.
 
 **A sleep from a task parks the task, not the carrier.** `__axle_sleep` with a
-positive delay, called on a task's stack, awaits a timer
-(`wait::sleep_in_task`, the one task-side sleep) so the carrier keeps running
-the tasks it shares; only a plain frame, or a non-positive delay, blocks the
-thread on `os_sleep::sleep_millis`. A sleep therefore parks the calling frame,
+positive delay takes one of three routes by where it is called:
+
+| Caller | Route |
+|---|---|
+| a task's stack | awaits a timer (`wait::sleep_in_task`, the one task-side sleep), so the carrier keeps running the tasks it shares |
+| a plain frame whose thread carries tasks (a carrier, or a thread holding rows its loop can advance) | runs that loop until the deadline (`carrier::drive_until`), since the tasks it would hold may be what it waits for |
+| a plain frame with nothing to run | blocks the thread on `os_sleep::sleep_millis` |
+
+A non-positive delay is a no-op on all three. A sleep therefore parks the calling frame,
 which is why the stdlib's `sleep` is declared `@wait(parks)` and refused in an
 `async fn` (E0767).
 
@@ -337,11 +351,13 @@ follows.
 |---|---|---|
 | `axle_rt_path_kind` | 0/1/2 (nothing/file/dir) | Symlinks followed; sockets and devices report 0 |
 | `axle_rt_path_mtime_ms` | Epoch ms or −1 | Symlinks followed; a pre-epoch stamp clamps to 0 |
+| `axle_rt_chdir` | 0 or non-zero | Wide entry point on Windows: the narrow one renders the name through the ANSI code page |
 | `axle_rt_mkdir` / `axle_rt_mkdirs` | Status | `mkdir` fails on an existing directory, `mkdirs` tolerates one |
 | `axle_rt_remove_recursive` | 0 (success) or non-zero | Recursive delete; a missing *top-level* path is a failure, a child that vanished mid-walk is not |
 | `axle_rt_getcwd` / `axle_rt_exe_path` | Bytes written or a `PathRefusal` code | Out-buffer pair, no NUL |
+| `axle_rt_file_open(path, mode)` | A `FILE*`, or null | Binary mode, `mode` an `OpenMode` code (`rb`, `wb`, `ab`, `r+b`, `w+b`); a directory is refused in read mode too, and an unknown code refuses rather than picking a mode |
 
-Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once in `axle_stdlib/axle/ffi/runtime.axle`.
+Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once in `crates/5-stdlib/axle_stdlib/axle/ffi/runtime.axle`.
 
 **The layers.** `path.rs` is the conversion seam — every path becomes one
 bounded, NUL-terminated `CPath` on entry, extended and cut back in place so the
@@ -459,17 +475,21 @@ compiled caller polls the slot right after the call:
 
 | Symbol | Role |
 |---|---|
-| `axle_native_throw` | Throw from user code (dispatch by class vtable) |
-| `axle_unhandled_exception` | Unhandled exception (call `arena_free_all` before exit) |
+| `__axle_throw` | Arms the thread's slot with an exception object and its class id (`slot.rs`) |
+| `axle_has_exception` / `axle_take_exception` / `axle_current_exception_class_id` | The post-call poll and the read-and-clear of the slot (`slot.rs`) |
+| `axle_native_throw` | Raise by class *name*: the registry resolves the id, so a class minted in another module keeps its identity (`native_throw.rs`) |
+| `axle_exception_free` | Release of a caught exception object at the end of a catch handler (`free.rs`) |
+| `axle_unhandled_exception` | An exception reached `main` uncaught: report it, free the object, `arena_free_all`, exit 1 |
 
 **Trap helpers** (codegen-emitted, exit instead of unwind):
 
 | Helper | Emitted for | Argument | Role |
 |---|---|---|---|
 | `axle_panic_msg(msg)` | Size/overflow/divide-by-zero guards | Static NUL-terminated string | Print message and exit(1) |
-| `axle_panic_oob(index, len)` | Bounds guards on static arrays | Index and length | Print "index out of bounds" and exit(1) |
+| `axle_panic_oob(index, len)` | Array bounds guards | Index and length | Print `index {index} out of bounds for length {len}` and exit(1) |
+| `axle_panic_narrow(value, lo, hi, unsigned)` | `narrowChecked<T>(x)` when `x` is not a value `T` holds | The value, the target's window, and a reading word (bit 0 the value, bit 1 the window) saying which operands are unsigned | Print `cannot narrow {value} — the target holds {lo}..={hi}` and exit(1) |
 
-All three terminal paths (`axle_unhandled_exception` and the two traps) leave
+All four terminal paths (`axle_unhandled_exception` and the three traps) leave
 through **libc's `exit`**, not `std::process::exit`, for the reason
 `ffi/ffi.rs`'s own entry points give: the Rust one is reachable from the panic
 printer, so naming it is a link edge every compiled program follows — including

@@ -40,7 +40,7 @@ its module the way `mem::take` does, because the module is the only thing in the
 line that answers *where does this come from* — and `expect_int(v)` answered
 nothing, reading as a helper of whatever file called it.
 
-So the surface groups by job: `ir`, `regions`, `bounds`, `calls`, `downcast`,
+So the surface groups by job: `ir`, `regions`, `unwinding`, `bounds`, `calls`, `downcast`,
 `types`, `compare`, `widths`, `atomics`, `fp`, `word`, `prefetch`, `heap`, `annotate`,
 `module`, `machine`, `caches`, `dispatch`. A free function or a const takes its namespace —
 `downcast::expect_int(v)`, `types::int_type_of(ctx, kind)`,
@@ -271,9 +271,12 @@ and an ok block execution resumes in.
   nothing emitted, the builder untouched). It leaves the builder **inside** the
   abort block and hands back a `GuardSplit` receipt; `resume_after_guard`
   consumes it to reach the ok path, so no caller has to name that block itself.
-  A caller whose abort body is not one call takes this door.
+  A caller whose abort body is not one call takes this door. A block that
+  already ends is refused before either block is appended.
 - `FnBuilder::guard_condition(bad, GuardLabels, GuardAbort)` is that plus the
   one call-and-`unreachable` an abort that takes its arguments as data needs.
+  The abort call is checked against its callee before the split, so a refused
+  call leaves the function as it was.
 - `FnBuilder::guard_index(idx, len, …)` is `guard_condition` with the single
   unsigned compare an index needs: `uge` covers both ends, because a negative
   index sign-extended to the pointer width reads as a huge unsigned value.
@@ -338,6 +341,17 @@ condition a caller guarded — the narrowing window guard mints one for an
 integer range check with no GEP near it — so a token with no identity could be
 carried from there to an unrelated address and claim a bound nothing
 established. `element_addr` compares the two and refuses a mismatch.
+
+Each token also says **who vouches** for it: `InBounds::origin()` answers
+`Guarded` (the kernel emitted the compare, or saw it fold to constant false),
+`ConstChecked` (the kernel compared a constant with a constant) or `Asserted`
+(the caller's word, `assume_static`). What a token proves is an index against
+the *length its guard was given*. Nothing the kernel can check ties that length
+to the allocation the address is formed over: it sees SSA values, not
+allocation extents, and the base is commonly re-loaded between the guard and
+the GEP, so binding the proof to the base value would refuse correct code. The
+association between a length and its buffer is a fact sema stamps
+(`HirLenSource`), and the codegen site reads it.
 
 ## `word` — a word access into a byte buffer
 
@@ -663,6 +677,36 @@ entry-block alloca survives that without growing the frame once per iteration.
 and reaches the exit. `#[must_use]`, because an open loop that is never closed
 is a body with no way back.
 
+## `loop_skeleton` — the blocks a source loop runs through
+
+`LoopSkeleton::open` appends header, body, the optional update block and exit,
+in that order, and wires nothing. It is not a `CountedLoop`: there is no counter
+slot and no latch, because a `while`, a `do-while`, a `for` and a range loop each
+branch their own way. What they share is the order the blocks exist in; appended
+as each predecessor wants them, they would read in emission order, which dumps
+as a different loop. The door refuses an open on a terminated block, or on no
+function, before the first append, so a refused open leaves the function as it
+found it. `update: None` appends no block.
+
+## `unwind` — releasing an abrupt exit's debts down to a floor
+
+A back end keeps stacks of what an abrupt exit owes — a lock, a buffer, a
+`finally` body — and each exit leaves only the entries registered after its
+target scope. `Floor` is the depth snapshot; `Pending` holds the entries above
+it and releases them newest first. The walk is split from the stack because
+releasing needs the caller's whole context mutably and that context owns the
+stack: entries are lifted out first, `Pending::above` copying them and
+`Pending::detach_above` removing them, then released against the context.
+
+A detached set is the re-entrancy bound: while it runs, an exit emitted from
+inside an entry sees only what lies below the floor, so a `finally` that itself
+returns cannot release itself again. `reattach` puts the set back, on the error
+arm too. `Termination` is the policy as data: `Ignore` releases every entry,
+`StopWhen` ends the walk once the context reports the block ended, checked
+before each entry, because an entry that ended the block supersedes the rest.
+A floor at or past the length is an empty `Pending`; the first error ends the
+walk and is returned.
+
 ## `compare` — the relation, and how the operands are read
 
 LLVM packs two decisions into one token: `slt` and `ult` are the same relation
@@ -936,3 +980,13 @@ Every door this page describes was matched to a definition or to a kernel test. 
 |---|---|---|
 | Typed loads and stores that still pass a type beside a pointer | Left by design: the pointer comes from a HIR type computed at the site, from a `malloc` with no typed allocation, or from a language-fixed width (see `Addr`) | An `Addr` at the producing site, if one ever carries its type |
 | `Linkage::Other` as a request | Read-back only: a caller cannot ask for it, and it has no LLVM spelling of its own | Not planned |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The `[Types]` link targets `builder/repr.rs` | `Types` is defined in `builder/type_family.rs`; `repr.rs` does not define it | stale | `crates/3-codegen/axle_codegen_kernel/src/builder/type_family.rs`, `Types` |
+| `ensure_backends_for` is called by every door above (`pin_to_triple`, `pin_reloc_flags`, `records_pic`, `host_triple`) | Only `build_machine` calls it; the other doors never do | wrong | `crates/3-codegen/axle_codegen_kernel/src/target.rs`, `ensure_backends_for` and `build_machine` |
+| `abi_fn_type` turns an `abi::runtime_fn` row (`ParamTy` / `ReturnTy`) into the signature | It takes the kernel's own `AbiParam` / `AbiReturn`; the row is translated in codegen before the call | wrong | `crates/3-codegen/axle_codegen_kernel/src/builder/signature.rs`, `abi_fn_type`; `crates/3-codegen/axle_codegen/src/hir_codegen/ctx/runtime_decl.rs` |
+| `Cond::assume` has "two callers" that legitimately hold one | Its doc lists four grounds: a `bool` HIR expression through `lower_cond`, a runtime ABI answering `i1`, an LLVM intrinsic answering `i1` (mask reduce), a tagged nullable's present flag | missing | `crates/3-codegen/axle_codegen_kernel/src/builder/cond.rs`, `Cond::assume` |
+| `attributes/` is one file per question: `kind`, `effects`, `align`, `declare`, `call_site` | The folder also holds `alloc_kind.rs`, `vector_variant.rs` and `labels.rs`, which the page does not describe | missing | `crates/3-codegen/axle_codegen_kernel/src/attributes/mod.rs` |

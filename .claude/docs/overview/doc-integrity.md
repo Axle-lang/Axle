@@ -1,5 +1,10 @@
 # Doc integrity — what keeps this tree true
 
+**What this page covers.** The three parts of the apparatus that keeps
+`.claude/docs/` true: the **duty** (CONV-035), the **gate** (`axle_doccheck`,
+with the closed set each of its checks decides against) and the **measurement**
+(mesh and coverage).
+
 `.claude/docs/` is the design source of truth, which is a claim, not a
 property. A page is believed the way a compiler's own comments are believed —
 harder, in fact, because a reader opens the page instead of the source
@@ -52,7 +57,12 @@ checks: link, anchor, section, line-ref, path, symbol, module path, inventory
 Report: findings not allowed; a stale exception fails the run
 ```
 
-The last three are there for a reason the documentation trees do not need:
+A run also fails when it proved nothing (no page scanned, no reference checked,
+or an unpopulated universe or module tree): a clean report over nothing read is not a clean
+tree (`Report::is_clean`).
+
+The last three roots (the rules file, the crate markdown, the top-level pages)
+are there for a reason the documentation trees do not need:
 **nothing has to agree with them.** A page inside `.claude/docs` is
 cross-referenced by its siblings, so a claim that drifts tends to contradict
 one of them. [`CONVENTIONS.md`](../../rules/CONVENTIONS.md) is contradicted by
@@ -69,7 +79,7 @@ script that was never written.
 | `dead-section` | `§"Title"` names a section | the headings and bold lead-ins of the linked pages and of the page itself |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
-| `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
+| `unknown-symbol` | a name exists | `E0xxx` (`crates/2-sema/axle_sema/src/error/code.rs`), `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `HirExprKind::` / `HirStmtKind::` variants |
 | `unknown-module-path` | a Rust path into the workspace leads somewhere | every crate's module tree and the names each module defines |
 | `stale-inventory` | a `tree.md` describes the tree it counts | the files under the directories the page's registry declares |
 
@@ -142,7 +152,8 @@ stdlib module or the `target::` namespace a program reads (`text::parseI32`,
 `target::os`), and the relative heads `self::`, `super::`, `crate::` — the last
 because an Axle example in a comment writes `crate::config` too. A module whose
 names cannot all be read — one that expands an item macro, or re-exports a
-glob — is opaque, and every name is taken to exist in it. A placeholder is
+glob — is opaque, and a name ending the path is taken to exist in it
+(a segment in the middle of a path is still a module the tree knows). A placeholder is
 written `<class>::<method>`, which no head matches.
 
 Two false-positive shapes shaped the implementation, and both are pinned by
@@ -195,7 +206,7 @@ is the only state worth acting on.
 
 ## See also
 
-- [`pipeline.md`](pipeline.md) — the `tools/watchdogs/check_*.sh` suite, the
+- [`watchdogs.md`](watchdogs.md) — the `tools/watchdogs/check_*.sh` suite, the
   same apparatus applied to the code.
 - [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — CONV-035 and
   CONV-036 in full.
@@ -206,5 +217,5 @@ is the only state worth acting on.
 |---|---|---|
 | Mesh and coverage readings | Measured by `--full`, never gated; a zero is not enforced | A gate in `tools/watchdogs/` on `coverage` reaching zero missing |
 | Backticked open-set names (plain function names) | Deliberately unchecked | None: only closed namespaces are decided |
-| Opaque modules (item macros, glob re-exports) | Every name taken to exist | Expanding the reader in `modules.rs` |
+| Opaque modules (item macros, glob re-exports) | A name ending the path is taken to exist | Expanding the reader in `modules.rs` |
 | Generated output (the site's build directory, `target/`) | Absent from a CI checkout, so never cited | A generator that commits its output, if one is ever wanted |

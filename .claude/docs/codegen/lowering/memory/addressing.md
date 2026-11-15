@@ -100,6 +100,28 @@ be undefined behaviour rather than a trap, so a mismatch is not expressible.
 was computed through. The load or store at it cannot ask for a width the
 addressing did not use.
 
+### The order of the decisions in one index GEP
+
+`compute_index_gep` takes its decisions in a fixed order, and each row is the
+failure the order prevents.
+
+| Decision | Why | Without it |
+|---|---|---|
+| The index is widened to `i64` before the base is resolved | sema hoists a side-effectful index to its own statement, so the two orders are interchangeable; `i64` is the pointer-arithmetic width | the GEP stays at `i32`, IndVarSimplify keeps the induction `sext`ed, and SCEV and the vectoriser lose the loop |
+| The widening cast is cached per block, keyed on opcode and source id | `arr[i] + brr[i]` needs one extension | one redundant cast per access |
+| The base follows `plan.addressing`, not the receiver | the same `self.slots` is a copy to read from and a place to write to; a hint names a line a write will reach | a write to a copy, or a hint on a buffer the program never reads |
+| The guard is emitted before the GEP lookup | an `Elided` access would otherwise populate the cache | a later `Checked` access to the same GEP returns early and skips its trap |
+| The shape reads the same `len_source` as the guard | one field, one decision | a `Header` guard on an `[N x elem]` GEP is undefined behaviour |
+| A static array alone is addressed inline (`[0, i]`) | a dynamic `T[]` is an opaque pointer | `[0 x T] [0, i]` walks a zero-sized array into its neighbour |
+| A heap buffer with a constant count gets `[N x elem]` | LLVM then sees the typed shape | LoopVectorize turns a strided-store loop into an N-way scatter |
+| `types::array_type_of` refuses a count LLVM cannot carry | a truncated count marks later indexes `inbounds` | undefined behaviour instead of a trap |
+
+A hint's GEP carries no `inbounds`, so its cache key is separate from an
+`inbounds` GEP of the same base and index; sharing one would hand a hint the
+stronger claim it does not make. An `Unbounded` proof is labelled
+`LL_UNBOUNDED_INDEX_GEP`, so the one GEP without `inbounds` reads as a
+decision rather than an omission.
+
 ## Receiver storage — `mem/index/receiver.rs`
 
 `receiver_base_ptr` resolves the pointer the GEP is built on. The question is

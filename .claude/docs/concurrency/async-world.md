@@ -504,3 +504,9 @@ deliberately never spells it.
 | Release of a headerless or size-tracked `T[]` buffer in a coroutine frame when the coroutine is cancelled | Not released. Two statements release the field differently, so neither is filed, and the buffer leaks on cancel. The frame's array entry (`AsyncFrameArrayDrop`) covers the other buffers. | Reconcile the two release kinds for one field, selected in `release_nulling`. |
 | Release of a `dyn Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
 | Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| "Six sub-modules plus `mod`": `normalize`, `frame`, `rewrite`, `release_nulling`, `extract`, `segments` | There are seven: `frame_release.rs` (`FieldRelease`, `preferred`) is also a sibling, cited by the teardown section but absent from the list | missing | `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/frame_release.rs`, `FieldRelease` |

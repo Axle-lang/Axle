@@ -1,5 +1,9 @@
 # `runtime/lang` — root types
 
+**What this page covers.** The two circuits, what is wired and enforced between
+them, each root declaration, the failure-branch roots and the five derivable
+contract traits.
+
 **What.** The root types of the language: `Object`, the root of every reference
 type; `Exception`, the root of every throwable; `Closeable`, the marker for
 releasable resources; and the failure-branch roots and derivable contract traits
@@ -9,13 +13,19 @@ built on them.
 can check a `catch`, a `try` resource or a `@derive` without special cases per
 class.
 
-**How.** The roots are declared in `axle_runtime/axle/lang.axle`, and the
-failure subclasses that extend them live in `axle_stdlib/axle/lang/lang.axle`.
+**How.** The roots are declared in `crates/4-runtime/axle_runtime/axle/lang.axle`,
+and the failure subclasses that extend them live in
+`crates/5-stdlib/axle_stdlib/axle/lang/lang.axle`.
 The compiler reads the roots by name, so a rename has to move the reserved
 constants too.
 
-**File**: `axle_runtime/axle/lang.axle`.
-**Auto-imported**: yes, via `prelude.toml::[types]` and lazy synthesis at first reference — user code references these roots in `!` effect annotations / `catch` and declares its own `exception MyError { … }` without a `use`.
+**File**: `crates/4-runtime/axle_runtime/axle/lang.axle`.
+
+**Auto-imported**: yes. `Object` and `Exception` are rows of
+`crates/5-stdlib/axle_stdlib/axle/prelude.toml` `[types]`, and the derivable
+traits resolve by lazy synthesis at first reference. User code names these roots
+in `!` effect annotations and `catch`, and declares its own
+`exception MyError { … }`, without a `use`.
 
 ## Two circuits
 
@@ -36,7 +46,7 @@ Exception                             Object
 
 - **Field inheritance**: **wired** — a subclass inherits its base's fields and prepends them to its own (re-declared names dedupe, own shadows inherited). So every exception inherits `message` from `Exception`, and a subclass that also declares a `line` field ends up with `[message, line]`. `self.message` / `e.message` resolve on any subclass.
 - **Circuit separation**: **enforced** — a `base` edge never crosses between `HirTypeDef::Class` and `HirTypeDef::Exception`, in either direction (`hir_checks::exceptions::type_circuit`, E0001). The two lay their `__type_id` tag in different slots, so a crossed edge would have the same object's fields addressed one slot apart by its own methods and its base's. The check reads the stamped variant, so it sees a base synthesised from `stdlib_meta.bin` exactly as it sees a local one.
-- **Message slot**: **enforced** — an exception's physical field 0 is a `string` (`type_circuit`, E0001). The throw path reads it as the message and `free_exception` releases it as a string buffer, so `exception E { code : i32; message : string; }`, which puts the integer in that slot, is refused; declare `message` first or inherit it.
+- **Message slot**: **enforced** — an exception's physical field 0 is a `string` (`type_circuit`, E0001; factory `exception_message_slot`). The throw path reads it as the message and `free_exception` releases it as a string buffer, so `exception E { code : i32; message : string; }`, which puts the integer in that slot, is refused; declare `message` first or inherit it.
 - **Constructor inheritance**: **not wired** — a subclass needing a ctor declares one; it forwards the message to the base with `super(message)` as the first statement, then sets its own fields. A ctor never assigns `self.message` directly.
 - **Subclass `catch` dispatch**: **wired** — `catch e : Expected` matches `Expected` plus every exception whose base chain reaches it. Sema's `hir_analyses::subclass_closure` pass stamps `HirProgram::subclass_closure` (exception-only); codegen reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>` query (called from `hir_codegen/read/class/hierarchy.rs`), and the chain of `i32` compares is built in `hir_codegen/exceptions/dispatch.rs`, so `catch e : Exception` covers every subclass. This is a precomputed subclass-id closure, not LLVM-native EH (`invoke` / `landingpad`), which remains unused.
 
@@ -48,7 +58,7 @@ Root of every reference type. The `handle : i32` field is the layout marker code
 
 ### `exception Exception`
 
-The root of the throwable circuit, and the only declaration in the language that derives nothing — an `exception` with no `: Base` clause derives `Exception`, which this one cannot do without deriving itself. The parser skips the injection for exactly that self-reference (`declarations/structs/exception.rs`), which is what `HirTypeDef::Exception { base: None }` has always modelled.
+The root of the throwable circuit, and the only declaration in the language that derives nothing — an `exception` with no `: Base` clause derives `Exception`, which this one cannot do without deriving itself. The parser skips the injection for exactly that self-reference (`declarations/structs/exception.rs`), which is what `HirTypeDef::Exception { base: None }` models.
 
 Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : string`.
 
@@ -60,13 +70,19 @@ Every throwable descends from here, so `catch e : Exception` is the catch-all an
 
 Marker for resources that own a releasable handle (file descriptor, socket, mutex guard, …). Implementations promise that `close()` releases the resource and is idempotent.
 
-The promise is only keepable because a handle class has a **second**, separate release. Its instance *is* the address of a Rust `Box`, so handing the registry slot back reconstructs that box — the one operation in the surface that must happen exactly once, and the exact opposite of what this contract promises about `close()`. The two therefore have different names and different owners: `close()` gives the resource back and a program calls it as often as it likes; `__release` ([`naming::HANDLE_RELEASE_METHOD`](../../../crates/0-base/axle_hir/src/naming.rs)) gives the registration back, is named by no source, and is stamped once on the sole owner by `drop_insertion`. Collapsing them is what made a double `close()` heap corruption — the call the contract invited was the call that freed the box. `tools/watchdogs/check_handle_release_is_compiler_owned.sh` holds them apart in both directions.
+The promise is only keepable because a handle class has a **second**, separate release. Its instance *is* the address of a Rust `Box`, so handing the registry slot back reconstructs that box — the one operation in the surface that must happen exactly once, and the exact opposite of what this contract promises about `close()`. The two therefore have different names and different owners: `close()` gives the resource back and a program calls it as often as it likes; `__release` ([`naming::HANDLE_RELEASE_METHOD`](../../../crates/0-base/axle_hir/src/naming/handles.rs)) gives the registration back, is named by no source, and is stamped once on the sole owner by `drop_insertion`. Collapsing them is what made a double `close()` heap corruption — the call the contract invited was the call that freed the box. `tools/watchdogs/check_handle_release_is_compiler_owned.sh` holds them apart in both directions.
 
 Used by `try (r : T = init; …) { … }`: the lowering desugars the statement to `{ let r = init; defer r.close(); … body }`, so every implementer is a valid try-resource binding that auto-closes on scope exit.
 
 Method: `close() : void ! IOException` (the `!` effect annotation marks `close()` as able to throw `IOException`).
 
-Implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `FileInputStream`, `FileOutputStream`, `ByteArrayInputStream`, `ByteArrayOutputStream`, `UnboundedChannel`, `BoundedChannel`, `Socket`, `ServerSocket`, `Process`, `Pattern`. `trait Channel : Closeable` lifts the contract to every channel kind.
+Direct implementers: `File`, `BufferedReader`, `BufferedWriter`, `PrintWriter`, `Scanner`, `Socket`, `ServerSocket`, `SocketInputStream`, `SocketOutputStream`, `Process`, `Pattern`. Three traits lift the contract to a whole family:
+
+| Trait | Implementers |
+|---|---|
+| `InputStream : Closeable` | `FileInputStream`, `ByteArrayInputStream` |
+| `OutputStream : Closeable` | `FileOutputStream`, `ByteArrayOutputStream` |
+| `Channel : Closeable` | `UnboundedChannel`, `BoundedChannel` |
 
 Both names are **reserved by the language**, the way `AutoCloseable` is in Java: `closeable_check` (E0511) holds them as `axle_hir::naming::{CLOSEABLE_TRAIT_NAME, CLOSEABLE_RELEASE_METHOD}` and resolves the trait by name rather than being told which trait plays the part. A rename here that kept every `.axle` source consistent would leave that check finding nothing, in silence, so the test `the_reserved_closeable_contract_is_declared_as_written` (`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs`) pins this declaration against the two constants. See [`../sema/checks/closeable.md`](../sema/checks/closeable.md).
 

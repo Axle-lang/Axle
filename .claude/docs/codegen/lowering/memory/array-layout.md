@@ -47,7 +47,8 @@ runs. Runs are numbered (`.arr.const.<n>`) rather than named from their contents
 so two unequal runs never share a symbol.
 
 The fold is an optimisation, never a correctness gate. `const_array` declines an
-element kind it will not fold (a pointer, an array or a vector), and a composite
+element kind it will not fold (a pointer, an array or a vector) and a value that is
+not a constant of exactly the element type (an `i32` in an `i64` run), and a composite
 whose extent is not a literal at the site declines too. A declined literal falls
 through to the slot loop. The fold is the default shape because a literal such as
 `[0, 0, 2, 0x7d]` otherwise costs an address computation and a store per element,
@@ -132,3 +133,11 @@ through the buffer, so the three agree by construction.
 None recorded on this page. A pointer-shaped element is sized from the module's
 data layout rather than from sema, because sema routes it to the libc tier and
 records no size for it.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| An `[a, b, c]` literal carries a `debug_assert_eq!` that the stamped `[N x T]` length equals the element count | no such assertion exists; each slot index is checked by `InBounds::from_const_bound`, which refuses with a typed internal error | stale | `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/heap_init.rs` (`heap_array_init`, `InBounds::from_const_bound`) |
+| Codegen "does not classify the LLVM type" for the element size | `elem_size_bytes` tests the storage type with `as_pointer()` to pick the pointer-shaped path | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/layout.rs` (`elem_size_bytes`) |
+| The element alignment is the element's ABI alignment | `elem_alignment` also clamps it to `ALLOCATION_ALIGN`, since a buffer from `malloc` cannot back a wider claim | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/layout.rs` (`elem_alignment`) |

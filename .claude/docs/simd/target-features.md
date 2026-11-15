@@ -1,68 +1,107 @@
 # Target features — `SimdCapabilities` + `host_simd_capabilities`
 
-**What.** The SIMD lane widths the code a build emits can execute, as a small struct that sema reads when it plans a vector loop or checks a vector width.
+**What.** The SIMD lane widths the code a build emits can execute, as a small `SimdCapabilities` struct that sema reads when it plans a vector loop or checks a vector width, and that codegen reads when it picks between an inline instruction and a runtime kernel.
 
 **Why.** A `@vectorize(width: N)` request, and every lane count `auto_vectorize` picks, is valid only when the emitted functions run on a CPU that has that register width. The answer must follow the target being emitted, not the machine doing the compiling.
 
-**How.** The CPU name and feature string codegen stamps on each function are reduced to a `SimdCapabilities` value. Sema takes that value from the CLI.
+**How.** The CPU name and feature string codegen stamps on each function are reduced to one `SimdCapabilities` value. The CLI hands that value to sema, and codegen carries the same value in its options.
 
 ```text
 --target / --target-cpu / --target-features
           │
           ▼
- codegen: CPU name + feature string stamped on every function
-          │
-          ├─ named CPU:  SimdCapabilities::from_target(arch, cpu, features)
-          │              (two CPU-name tables, no LLVM query)
-          └─ raw string: SimdCapabilities::from_feature_string("+avx2,+fma")
+ Compiler::effective_cpu_attrs: CPU name + feature string
+ (explicit flags, else the host's under --target-cpu native, else the
+  target's portable baseline) — stamped on every function
           │
           ▼
- sema: AnalyzeOptions::simd_capabilities -> E0292 check, auto_vectorize lanes, FMA licence
+ Compiler::simd_capabilities
+   = SimdCapabilities::from_target(arch, cpu, features)
+          │
+          ├─► sema:    AnalyzeOptions::simd_capabilities
+          │            E0292 check, auto_vectorize lanes, FMA licence
+          └─► codegen: CodegenOptions::simd
+                       inline llvm.fma vs runtime kernel, vector-math widths
 ```
 
 ## Shape
 
 ```rust
 pub struct SimdCapabilities {
-    /// SSE2 baseline (x86-64) / NEON (AArch64) — 128-bit lane shapes
-    /// (`f32x4`, `i32x4`, …). True on every supported triple.
+    /// SSE2 baseline (x86-64) / NEON (AArch64) — 128-bit lane shapes.
     pub has_sse2_or_neon: bool,
     /// AVX2 — unlocks 256-bit lane shapes (`f32x8`, `i32x8`, …).
     pub has_avx2: bool,
     /// AVX-512F — unlocks 512-bit lane shapes (`f32x16`, `i32x16`, …).
-    /// Server / workstation x86_64 only.
     pub has_avx512f: bool,
-    /// FMA — fused multiply-add (`vfmadd*` family). `auto_vectorize`
-    /// reads it to decide whether `a * b + c` may be contracted into a
-    /// fused form; the `a.fma(b, c)` builtin lowerers do not consult it.
+    /// FMA — fused multiply-add (`vfmadd*` family).
     pub has_fma: bool,
 }
 ```
 
-`SimdCapabilities::baseline()` is the permissive default: `has_sse2_or_neon`
-set, nothing wider. `from_feature_string` parses an LLVM feature string such
-as `"+avx2,+fma"`. `max_lane_bits()` is the widest register and
-`max_f32_lanes()` the widest `f32` lane count; `supports_lane_width(n)` is the
-test sema applies to `@vectorize(width: N)`.
+| Member | Meaning |
+|---|---|
+| `baseline()` | the permissive default: `has_sse2_or_neon` set, nothing wider |
+| `from_target(arch, cpu, features)` | the capabilities of the code emitted for a CPU name plus feature string |
+| `from_feature_string("+avx2,+fma")` | parses a bare LLVM feature string |
+| `max_lane_bits()` | the widest register: 128, 256 or 512 |
+| `max_f32_lanes()` | the widest `f32` lane count: 4, 8 or 16 |
+| `supports_lane_width(n)` | the test sema applies to `@vectorize(width: N)` |
+
+Who reads `has_fma`:
+
+- `auto_vectorize` decides whether `a * b + c` may be contracted into a fused
+  form.
+- Codegen's `a.fma(b, c)` lowering (`RuntimeKernel::for_fma`) emits the inline
+  `llvm.fma` when the target has FMA, and the runtime-dispatched kernel only
+  for the shapes the runtime holds when it does not.
+
+## How the value is built
+
+`from_target` answers from the architecture, the CPU name and the feature
+string, without asking LLVM:
+
+1. **Starting set.** AArch64 always has NEON and FMA, whatever the CPU name. An
+   x86-64 CPU name is looked up in the two tables of `axle_common`, below.
+2. **Feature tokens.** The feature string is then applied on top, token by
+   token, later tokens winning as in LLVM. `+avx512f` also enables AVX2, and
+   `-avx2` also disables AVX-512F, the implication chain LLVM follows.
+
+An unknown CPU name answers the architecture's baseline by design: it
+under-vectorises and never licenses an instruction the target may lack.
+
+### CPU names and their tiers
+
+| CPU name | Table | Tier |
+|---|---|---|
+| names in `X86_AVX512_CPUS` (for example `x86-64-v4`, `skylake-avx512`) | `X86_AVX512_CPUS` | AVX2, FMA and AVX-512F |
+| names in `X86_AVX2_FMA_CPUS` (for example `x86-64-v3`, `haswell`) | `X86_AVX2_FMA_CPUS` | AVX2 and FMA |
+| any other name | none | `baseline()` |
+
+A default build names the target's portable baseline CPU (`x86-64-v2` on
+x86-64), which is in neither table, so it plans lanes for the 128-bit baseline.
 
 ## Host detection
 
 `axle_codegen::host_simd_capabilities()` answers for the machine the compiler
-runs on. It asks the kernel's `machine::host_cpu()` for the host CPU name and
-feature string, parses the feature string, and caches the result in a
-`OnceLock`, so repeated calls (the test suite, LSP keystrokes, multi-file
-builds) pay the LLVM query once per process.
+runs on. It asks the kernel's `machine::host_cpu()` for the host feature
+string, parses it with `from_feature_string`, and caches the result in a
+`OnceLock`, so the LLVM query is paid once per process.
 
-The host answer is the right one only for a host-tuned build. A build tunes for
-the host only when asked with `--target-cpu native`. Otherwise every function
-gets the portable CPU of the effective target, and sema must plan against that.
+No build path calls it: a build asks `Compiler::simd_capabilities`, which
+follows the emitted target. The host answer is the right one only for a
+host-tuned build, which happens only with `--target-cpu native` **and** a
+target that is the host; any other build gets the portable CPU of its
+effective target, and sema must plan against that. A consumer that does not
+emit code, the LSP, defaults to `baseline()` rather than paying for an LLVM
+initialisation.
 
 ## Sema usage
 
 `AnalyzeOptions::simd_capabilities` is an `Option<SimdCapabilities>`. The CLI
-fills it from `PipelineOptions::simd_capabilities`, which resolves the same
-`--target`, `--target-cpu` and `--target-features` that codegen stamps on the
-functions. The value gates the `vectorize_width_unsupported` rejection
+fills it from `PipelineOptions::simd_capabilities`, which builds the same
+compiler the emit path uses, so sema and codegen cannot disagree. The value
+gates the `vectorize_width_unsupported` rejection
 (`axle_sema::error::msg::simd`, **E0292**) and feeds `auto_vectorize`.
 
 `None` falls back to `SimdCapabilities::baseline()`. The LSP and the tests use
@@ -75,31 +114,16 @@ The lane widths follow the **emitted target**, not the build machine. A
 cross-compile to a narrower target therefore refuses an
 `@vectorize(width: N)` the target cannot run, even on a wide build host.
 
-`tests/samples/compile_pass/simd/auto_vectorize_lanes_follow_target.axle`
-and the IR guard `crates/6-tools/axle_cli/tests/integration/simd_capabilities_from_target_ir.rs`
+`tests/samples/compile_pass/simd/auto_vectorize_lanes_follow_target.axle` and
+the IR guard `crates/6-tools/axle_cli/tests/integration/simd_capabilities_from_target_ir.rs`
 hold this: the lane width sema plans is the one the target executes, not the
 one of the machine compiling.
-
-## CPU names and their tiers
-
-`from_target` answers a named CPU from two tables in `axle_common`, without
-asking LLVM. A feature string is read only when a raw `--target-features` is
-given.
-
-| CPU name | Table | Tier |
-|---|---|---|
-| names in `X86_AVX512_CPUS` (for example `x86-64-v4`, `skylake-avx512`) | `X86_AVX512_CPUS` | AVX2, FMA and AVX-512F |
-| names in `X86_AVX2_FMA_CPUS` | `X86_AVX2_FMA_CPUS` | AVX2 and FMA |
-| any other name | none | `baseline()` |
-
-A default build names no CPU, so it plans lanes for the portable baseline CPU
-of its target.
 
 ## Compile-time vs runtime
 
 `SimdCapabilities` is the **compile-time** view: what the emitted code is
-allowed to use, used by sema to plan lanes and gate annotations. The
-**runtime** view, what the host CPU executes, is
+allowed to use, read by sema to plan lanes and gate annotations and by codegen
+to choose its lowering. The **runtime** view, what the host CPU executes, is
 `axle_runtime::simd_dispatch::cpu_features::CpuLevel`. It is discovered at
 process startup from `cpuid` **and** the `XCR0` state the OS saves. A feature
 bit alone is not enough: an AVX instruction on a host whose OS has that state

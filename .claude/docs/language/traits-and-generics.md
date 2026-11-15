@@ -110,6 +110,9 @@ listed trait at parse time — field-by-field, so the methods stay correct as
 fields change. Derivable today: **`Eq`** (`equals`), **`Ord`** (`compareTo`),
 **`Hashable`** (`hashCode`), **`ToString`** (`toString`), **`Clone`**
 (`clone`). A collision with a hand-written method of the same name is rejected.
+A class's `clone()`, derived or written by hand, is also what `copy` calls to
+duplicate an object held by a struct
+([`classes-and-structs.md`](classes-and-structs.md)).
 
 ```axle
 @derive(Eq, Ord, Hashable)
@@ -162,3 +165,10 @@ class Point {
 | A class as an `impl` block target | Refused with E0784: a class carries its own `: Trait` clause. | An order-independent impl edge on the program, then the class path. |
 | `@derive` on a generic class | Refused at parse time. | The derive synthesisers would thread the class's type arguments through. |
 | A class stored in a trait-typed field, `own` and `shared` spellings included | Refused with E0709: the trait-typed field representation for a class implementer is not fully lowered. | The field storage in `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs`, once the class-implementer case lowers. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| A class in a trait-typed field, `own` and `shared` spellings included, is refused with E0709 | The `own` / `shared` field qualifier is refused at parse (`ERR_FIELD_OWNERSHIP_QUALIFIER`); E0709 (`trait_typed_field_unlowered`) covers only the class-implementer case | wrong | `crates/1-frontend/axle_parser/src/messages.rs` (`ERR_FIELD_OWNERSHIP_QUALIFIER`), `crates/2-sema/axle_sema/src/hir_checks/traits/trait_field_gate.rs` (`check`) |
+| `@derive` section lists only the collision refusal and the generic-class limit | `@derive` on an `exception` is refused at parse (`ERR_DERIVE_ON_EXCEPTION`), as are an unknown trait name and a non-identifier argument | missing | `crates/1-frontend/axle_parser/src/declarations/derive/mod.rs` (`expand_derives`) |

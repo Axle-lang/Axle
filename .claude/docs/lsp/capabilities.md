@@ -130,3 +130,11 @@ means it has no use case.
 | `workspace/symbol` over files outside any open project | Not indexed; needs a persistent index. | `workspace_symbols.rs` and the project model in `axle_project`. |
 | `$/cancelRequest` stopping in-flight work | Not checked by handlers: none runs long pure-Rust work today. | The request handlers in `requests.rs` and `requests_nav.rs`, if a long handler is added. |
 
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Rename: "Methods and fields are refused with a structured error." | Methods and fields are resolved and renamed; only stdlib- or generated-origin targets are refused. | wrong | `crates/6-tools/axle_lsp/src/rename.rs` (`refuse_if_synthetic`) |
+| References: "Methods and fields are not covered." | Method and field occurrences are collected. | wrong | `crates/6-tools/axle_lsp/src/references.rs` (`RefTarget::Method`, `RefTarget::Field`) |
+| Parameter-name hints: trait targets are "left alone". | Trait-method call arguments are labelled from the trait contract. | wrong | `crates/6-tools/axle_lsp/src/inlay_hints.rs` (`collect_trait_method_param_hints`) |
+

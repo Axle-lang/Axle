@@ -78,3 +78,9 @@ landed on the other side.
 ## Limits / Uncabled
 
 None recorded on this page. The size test is a property of the host by design.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The `tests/samples` corpus runs each gather program with the hint forced on, at every optimisation level | the corpus-wide `opt_floor_equivalence` runs each binary with no `AXLE_LLC_BYTES`; only the `gather_prefetch_opt` tests force the override, over five named gather samples at `-O0`, `-O1` and `-O2` (not every level) | wrong | `crates/6-tools/axle_cli/tests/gather_prefetch_opt.rs` (module comment on the corpus-wide harness) |

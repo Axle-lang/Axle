@@ -100,6 +100,7 @@ about who releases.
 | an owned value the frame obtained (an allocation, a call proven fresh, a `+` concatenation, an awaited result whose launch is proven to hand it over), declared in the launch's own block, never rebound, named by the launch once and never after it, and only borrowed in between — a `string` included | `Transferred(release)` | withholds its release | runs that release: an object's dtor + `free`, a `T[]`'s element walk + buffer free, a struct's destructor over a spilled copy, `axle_string_free` |
 | a fresh owned rvalue (`spawn f(new Obj())`, a fresh call result, a `+` concatenation) | `Transferred(release)` | — | runs the release |
 | either of the two rows above, when the target may return a value naming storage an argument owns (`fn child(h : Holder) : Node { return h.n; }` — a value result not proven to hand its caller ownership) | `Lent` | releases at its scope exit, after its own `await` | nothing — releasing the argument would release the field the task resolved to |
+| an `own` parameter of the launching function whose only appearance in the body is this launch, outside a loop (a `dyn Trait` one included) | `Transferred(release)` | withholds its release, as it does for any `own` parameter handed on | runs that release: an object's dtor + `free`, a `dyn Trait` value's tag dispatch (`HandedRelease::Trait`, the same `trait_drop::release` door a scope exit calls) |
 | a stdlib handle the frame names | `Abandoned` | stops closing it | nothing |
 | a value the target keeps (`own`, a parameter it stores, a constructor argument it parks), or anything else | `Lent` | unchanged | nothing |
 
@@ -109,6 +110,12 @@ Which way each refusal runs:
   the launch: the frame releases it at its scope exit, which is correct only
   when the task is awaited before then. Handing it over would need the use
   after the launch rejected, which the ownership check does not do.
+- **An `own` parameter used anywhere else in the body leaks.** The frame
+  withholds an `own` parameter handed to any launch, so a launch that is not its
+  only appearance (or sits in a loop) leaves the release with nobody: a leak,
+  never a second release. A parameter the function only borrows never reaches
+  the stamp, since the launch is refused (**E0509**,
+  `hir_checks/ownership/launch_borrow.rs`).
 - **`Abandoned` leaks** the handle's registry entry. A handle is an `i64`
   index any number of tasks may name and nothing counts them, so no release
   point is provably the last.
@@ -613,3 +620,11 @@ object twice.
 
 | item | state | where it would plug in |
 |---|---|---|
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Step 3 snippet calls `axle_task_spawn_releasing(@thunk, %args, kind, dtor)` with four arguments | The task door takes five: the reclaim function goes last, as the diagram and "A launch the door refuses" say | wrong | `crates/0-base/axle_common/src/abi/symbol.rs`, `TASK_SPAWN_RELEASING` |
+| "The two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds only the release pair" | Both thread entries also take the reclaim last, and the task door takes release pair plus reclaim | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn_door.rs`, `SpawnDoor::of` |
+| Common tail of the three thunk bodies is "`axle_spawn_args_free` + `ret`" after the value is settled | The block is unpacked and freed before the target runs; the tail is `HandedReleases::release` then `ret` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `emit_thunk` |

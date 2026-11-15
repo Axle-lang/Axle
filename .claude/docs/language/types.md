@@ -2,7 +2,7 @@
 
 Every type the user surface offers, how each is spelled, and which are value types versus reference types.
 
-**What it is.** The catalogue of types a program can write. **Why it matters.** Each type is either a *value* (copied on assignment, stored inline) or a *reference* (shared by address, released once), and the rules for conversion, nullability and arrays follow from that split. **How to read it.** Find the spelling in the sections below, then the rule that governs it.
+**What it is.** The catalogue of types a program can write. **Why it matters.** Each type is either a *value* (copied field by field on assignment, stored inline; a field that is itself a reference is copied as a reference, see [`classes-and-structs.md`](classes-and-structs.md#structs)) or a *reference* (shared by address, released once), and the rules for conversion, nullability and arrays follow from that split. **How to read it.** Find the spelling in the sections below, then the rule that governs it.
 
 ## Types
 
@@ -110,6 +110,18 @@ escape earlier in the literal makes the two coordinate spaces impossible to
 line up — `\n` is two bytes written and one byte decoded, and the parser holds
 only the decoded content — the hole takes the span of the whole literal, which
 is coarse and true rather than precise and wrong.
+
+**A hole holds one expression, whole.** The sub-parser reads one expression and
+then must stand at the end of the hole: `"${a b}"` is refused at `b`, because
+an expression parser stops where its expression ends and anything after it
+would leave the program unread.
+
+**An escape names a character or is refused.** A `char` literal accepts `\n`,
+`\t`, `\r`, `\\`, `\'`, `\"`, `\0` and `\u{…}`; any other escape is a lex error.
+A string keeps an escape it does not define as written (`"a\qb"` is four
+characters). In both, `\u{…}` must name a Unicode scalar value — a surrogate,
+a value past `10FFFF`, empty braces or a missing brace is a lex error, never a
+silent `?`.
 
 ### Methods on primitive values
 

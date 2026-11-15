@@ -29,7 +29,7 @@ struct / enum / coroutine frame                                             no s
 | `rtti_tag_const` | the number, as a constant of the declared width |
 
 `stamp_tag` (the write, `types/rtti_tag.rs`) and `tag_pointer` (the read,
-`expr/rtti.rs`) both go through them. The write sites are `alloc::heap::stamp_type_id`
+`expr/rtti.rs`) both go through them. The write sites are `alloc::heap::construct_into`
 (a direct `new`, through `construct_into`) and the spawn thunk in
 `concurrency/thunk.rs`. The read sites are `expr::rtti::type_check` and trait
 dispatch (`expr/trait_dispatch.rs`). Trait-typed owned values are released by the

@@ -2,7 +2,7 @@
 
 `class` is a reference type with inheritance and methods; `struct` is a value type. What each may declare, and how construction and dispatch differ.
 
-**Why two kinds.** A class has identity and lives on the heap or in an arena, so it can be shared and can inherit. A struct is a plain bundle of fields that is copied on assignment and laid out inline, which is the right shape for small data. **How to choose.** Use a `struct` for a value you pass around; use a `class` when you need a constructor, identity or inheritance.
+**Why two kinds.** A class has identity and lives on the heap or in an arena, so it can be shared and can inherit. A struct is a plain bundle of fields that is copied field by field on assignment and laid out inline, which is the right shape for small data (a field that is an array or an object is copied as a handle, see *Structs*). **How to choose.** Use a `struct` for a value you pass around; use a `class` when you need a constructor, identity or inheritance.
 
 ## Classes
 
@@ -141,9 +141,26 @@ let s : i32   = p.sum();                // instance method, value receiver
 p.shift(10);                            // `mut self` — the write is visible on `p`
 ```
 
-- **Value semantics.** Assigning a struct, passing it to a function, or
-  reading it into a derived literal **copies** every field. Mutating one
-  binding never affects another (`tests/samples/compile_pass/structs/value_copy_independence.axle`).
+- **Value semantics.** Assigning a struct, passing it to a function, returning
+  it, or reading it into a derived literal **copies** every field. For a
+  struct of plain data (numbers, `bool`, `char`, payload-free enums, `string`,
+  and structs of those: an *inert* value type, `HirProgram::is_inert_value_type`)
+  mutating one binding never affects another
+  (`tests/samples/compile_pass/structs/value_copy_independence.axle`).
+- **A struct that holds an array, an object or a `Shared<T>` is never copied in
+  silence.** `let b = a;` on one is **E0794**: the line would leave two values
+  naming one buffer. The author writes `let b = copy a;` (an independent value,
+  `a` stays readable) or `let b = own a;` (the value itself, `a` is dead). The
+  same holds for a store, a literal's member, a returned field and an argument
+  to an `own` parameter; a plain parameter is *lent* the struct, and storing it
+  is E0513
+  ([`../memory/ownership/aggregates.md`](../memory/ownership/aggregates.md),
+  `tests/samples/compile_pass/structs/copy_then_replace_field_keeps_the_source_readable.axle`).
+- **`copy` asks a class how its objects are duplicated.** A struct holding an
+  object is copied through the `clone(self)` the object's class declares, by
+  hand or with `@derive(Clone)`. A class that declares none has no copy, and
+  `copy` of the struct is **E0796**: `own` still hands it over
+  (`tests/samples/compile_pass/structs/copy_of_a_struct_holding_an_object_clones_it.axle`).
 - **A `mut` parameter is the exception.** `fn bump(mut p : Point)` takes the
   caller's own value by address, so a write through `p`, a whole-value
   `p = Point { … }` included, is what the caller reads back. The argument is a
@@ -225,6 +242,19 @@ p.shift(10);                            // `mut self` — the write is visible o
   origin, and the release bookkeeping refuses the claim rather than freeing what
   another owner frees. Two names on one value collapse onto one backing, so
   exactly one release is filed.
+
+  An array literal counts as allocated at the literal that holds it, whatever
+  its elements are: `Names { names: ["ada", "bob"] }` and
+  `Team { ps: [new P(1), new P(2)] }` own the array they are written over.
+
+  An **array** of such structs releases each element with it — a `Buf[]` walks
+  its slots before the buffer is freed, a `Buf[N]` in the frame runs one release
+  per slot, and a slot written a second time releases what it held
+  (`tests/samples/compile_pass/structs/array_of_structs_releases_each_slot.axle`,
+  `tests/samples/compile_pass/structs/array_literal_of_structs_releases_each_buffer.axle`).
+  The struct itself cannot declare `drop()`: its destructor is always the
+  synthesised one, which is what lets an unwritten, zeroed slot be torn down
+  safely.
 
   A field holding a **value** whose own type owns storage is released the same
   way, one level down: it has no binding of its own, so the outer teardown is
@@ -311,3 +341,10 @@ independence, nested field writes, whole-field replacement) plus
 | Item | State | Where it would plug in |
 |---|---|---|
 | `is` narrowing on a field read (`obj.f is T`) | not tracked: only `Local` and `Param` bindings are narrowed | a `TypeKey` for the field place, in `crates/2-sema/axle_sema/src/hir_builder/narrowing/type_scope.rs`, after a purity proof on the read |
+| `copy` of a struct holding an object whose class declares no `clone()`, a function value, a `Weak<T>` or a nullable struct | refused with E0796; `own a` is accepted for it (see [`aggregates.md`](../memory/ownership/aggregates.md)) | a duplicate per field shape in `hir_builder::expr::mem::value_gestures` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| "A class that sema proves has no subclass carries no tag", with the `is` lowering against a tagless class left **Unverified** | Tagless needs more than no subclass: the class must also be no trait implementer, never the receiver of an `is` check, and not a stdlib class. An `is` receiver is always tagged, so the unverified case cannot arise | wrong | `crates/2-sema/axle_sema/src/hir_analyses/layout/rtti_layout.rs` (`stamp_layouts`); `crates/3-codegen/axle_codegen/src/hir_codegen/expr/rtti.rs` (`type_check`); `.claude/docs/sema/analyses/lowering-stamps/layout-and-dispatch.md` |

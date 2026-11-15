@@ -30,7 +30,7 @@ property of the representation, not a flow fact, so no sema pass writes it.
 | `!tbaa` (flat leaf or struct path) | typed `load` / `store` | the `AccessBytes` verdict on the access (`AliasTag`); the struct layout | `hir_analyses::layout::access_bytes` for the verdict; codegen builds the struct node from the layout | `metadata/tbaa/` via `ProgramCodegen::load_with` / `store_with` |
 | `!range` (Bool, Char, length) | `typed_load` of a Bool or Char; the length load of a `T[]` header | the representation of the type; the non-negative header count | codegen, from the type representation | `metadata/range_md.rs::attach_for_hir_load`, `attach_int_range` |
 | `!nonnull` | a load of a statically non-null pointer | `HirFieldExpr.load_attrs.nonnull`, `HirLocal.load_nonnull` | sema, the nullability proof | `metadata/nonnull_md.rs` |
-| `!invariant.load` | a class-id load; the array length header | the header is write-once in the program | sema, `read::program::array_header_is_write_once` | `metadata/invariant_md.rs`, `mem/index/length.rs` |
+| `!invariant.load` | a class-id load | the tag is written at allocation and read by no one before | codegen, from the representation | `metadata/invariant_md.rs`, `expr/rtti.rs` |
 | `!invariant.group` | the hash-seed store and its loads | a single store in the prologue | codegen (`builtins/hash.rs`) | `metadata/invariant_md.rs` |
 | `!dereferenceable(N)` | a field-pointer load of a sized class | the class id; the ABI size | sema stamps the class; codegen reads `TargetData` | `metadata/dereferenceable_md.rs` |
 | `!align A` | a pointer-valued `typed_load` | `HirType::loaded_pointer_alignment` (`Shared` only) | sema, through the type classification | `metadata/align_md.rs` |
@@ -411,17 +411,33 @@ attribute (`LLVMCreateConstantRangeAttribute`), and
 
 ## `!invariant.load`
 
-`optimization/metadata/invariant_md.rs` — on loads of immutable objects:
+`optimization/metadata/invariant_md.rs` — on the RTTI class id only, which is
+written at allocation and read by no one before.
 
-- the RTTI class id (never mutated after allocation);
-- the dynamic-array length header, but only in a program where no allocation
-  supersedes another (`HirProgram::has_buffer_realloc`). A grow
-  (`mem/new_array.rs`) extends the block in place when the allocator can, and
-  rewrites the same header word. `mem/index/length.rs` therefore gates the attach
-  on `read::program::array_header_is_write_once`. See
-  [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md).
+The contract is not "written once". LangRef lets the optimiser assume the
+location holds the same value **at every point where it is dereferenceable**, and
+a heap block is dereferenceable from the moment the allocator returns it, before
+any initialising store. A word that is written *after* the allocation therefore
+breaks the contract on its first store, however rarely it is written.
 
-Vtable entries and immutable user fields are not emitted; see Limits / Uncabled.
+The dynamic-array length header is that word, so its load carries `!range` and no
+`!invariant.load` (`mem/index/length.rs`). With the claim attached, a
+zero-filling allocation (`calloc`) let LLVM answer the first length read from the
+allocator's zero and delete the header stores behind it; a grown buffer was then
+copied with a length of 0.
+
+Two ways to keep the hoisting were weighed and refused:
+
+| Option | Why not |
+|---|---|
+| `@llvm.invariant.start` on the header after its stores | LLVM reads it only for loads dominated by the call on the same pointer value, so a buffer behind a loop phi or a field gets nothing, and the range it declares must be ended before `free` and `realloc` hand the block on |
+| Keep the claim where no grow exists in the program | a length load names an address codegen cannot trace to its allocation, so the restriction cannot be decided at emission, and the zero-forwarding needs no grow at all |
+
+What the claim bought was a header load hoisted out of a loop. Without it the
+load is reloaded after any store LLVM cannot prove disjoint, so a counted loop
+over a buffer written in its own body keeps its guard; the way back is a fact
+stamped by sema per buffer, not a metadata claim. `@llvm.invariant.start` and
+`@llvm.invariant.end` stay unemitted.
 
 ## `!invariant.group`
 
@@ -572,7 +588,16 @@ the encoding instead, so there is no float instruction for a flag to relax
 | item | state | where it would plug in |
 |---|---|---|
 | Vtable entries as `!invariant.load` | not emitted; gated on virtual dispatch being wired | the trait-dispatch lowering in `expr/trait_dispatch.rs`, once a vtable load exists to annotate |
+| The array length header as `!invariant.load` | refused: the header is written after the allocation, which the contract forbids | a per-buffer fact from sema that the load is dominated by the header store |
 | Immutable user fields as `!invariant.load` | not emitted; needs a field non-reassignment and no-aliased-write proof, because a field slot is writable through a `Deref` lvalue or an aliased pointer | a sema escape/alias analysis that stamps the load site, read by `optimization/metadata/invariant_md.rs` |
 | Scoped `!noalias` | not built | a sema aliasing analysis that stamps the facts it rests on; the tree in `metadata/tbaa/` would carry the scope |
 | `!range` on enum tag loads, `!{iN 0, iN n_variants}`, which would make a tag-dispatch jump table bounded | not emitted; `attach_for_hir_load` covers only `bool` and `char` | an arm in `optimization/metadata/range_md.rs::attach_for_hir_load` for the enum tag shape, with the variant count read from the layout the tag belongs to |
 | `range(iN lo, iN hi)` call-site parameter attribute, the vehicle for a flow-sensitive bound | not reachable: a ConstantRange attribute the kernel's `AttrKind` does not expose | `axle_codegen_kernel::annotate::AttrKind`, then a call-argument stamp from `CallEffect::arg_range` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `assignment/{assign,inc_dec}` (writes) call `tbaa::field_tbaa_plan` | Neither calls it: `assign.rs` and `inc_dec.rs` go through `after_store.rs` (`attach_field_tbaa_store` / `attach_field_tbaa_load`), which is the only write-side caller | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/assignment/after_store.rs`, `attach_field_tbaa_store` |
+| `distinct` door "backs any other identity-pinned node (TBAA-struct hierarchy, access group)" | Only `!llvm.loop` uses it; the TBAA root and struct nodes are plain uniqued nodes and no access group is emitted | unwired | `crates/3-codegen/axle_codegen/src/hir_codegen/loops/metadata.rs`, `attach_loop_metadata` |
+| SSOT list of kind ids names no `KIND_INVARIANT_GROUP` | `llvm_md` holds it and `invariant_md` stamps the hash-seed group with it | missing | `crates/0-base/axle_common/src/abi/llvm_md.rs`, `KIND_INVARIANT_GROUP` |

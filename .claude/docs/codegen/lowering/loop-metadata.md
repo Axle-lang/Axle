@@ -97,3 +97,9 @@ user loops built by `HirLoopBuilder` and `for_of_range` receive one.
 |---|---|---|
 | `Inherit` loops carry no `!llvm.loop` property | by design: the directive is absent, so the loop gets LLVM's default | the `loop_unroll` heuristics in `hir_analyses::loops::loop_unroll` decide the directive; codegen does not change |
 | Compiler-written walks take no `!llvm.loop` property | the walks open a `CountedLoop`, which has no hint slot | a `VectorizeHint` on the kernel's `CountedLoop` latch, if a compiler-written walk ever needs one |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `LoopUnrollDirective::Disable` is "codegen-internal: a small-trip outer loop kept from being unrolled" | Sema stamps `Disable` itself, for a small `0..K` range over a heavy inner loop; only `VectorizeHint::UnrollDisable` is codegen-internal; `sema/analyses/lowering-stamps/loops-and-calls.md` lists `Disable` as sema-produced | contradiction | `crates/2-sema/axle_sema/src/hir_analyses/loops/loop_unroll/decide.rs`, `decide_for_with_induction` |

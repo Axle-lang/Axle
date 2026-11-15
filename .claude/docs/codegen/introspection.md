@@ -6,13 +6,15 @@
 
 **How.** The expression dispatcher notes the builder position before and after each node, and files the names that appeared under that node.
 
+**This page covers** the recorder (`crates/3-codegen/axle_codegen/src/attribution.rs`), where it observes, how nesting is resolved, the guarantee that it changes nothing, and the one consumer (`axle_why ir:`). The tools built on it are in [`../overview/introspection.md`](../overview/introspection.md).
+
 ## The gap it closes
 
-"Why does this instruction exist" had no answer. The compiler emits no debug
+An IR dump cannot say why an instruction exists. The compiler emits no debug
 info, and the label convention (`idx.bounds.cmp`) names a *kind* of lowering,
 not a node — two bounds checks in one function are indistinguishable by label.
-The decision journal says why a verdict was reached; nothing tied a verdict to
-the instructions it produced.
+The decision journal says why a verdict was reached; the attribution is what
+ties a verdict to the instructions it produced.
 
 ## The mechanism
 
@@ -44,10 +46,12 @@ span and its decisions.
 
 ### Where the observation happens
 
-The observation point is the expression dispatcher (`expr/dispatcher.rs`),
-which CONV-002 already declares as a router. `lower` notes the builder's
+The observation point is the expression dispatcher
+(`crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`), which
+CONV-002 already declares as a router. `lower` notes the builder's
 position, calls `lower_kind`, and reads what appeared. No lowerer is touched.
-The statement dispatcher (`stmt/dispatcher.rs`) does not call `note`, so a
+The statement dispatcher
+(`crates/3-codegen/axle_codegen/src/hir_codegen/stmt/dispatcher.rs`) does not call `note`, so a
 value emitted by a statement lowerer itself is filed only when an enclosing
 expression lowering ends in the same block.
 
@@ -91,9 +95,11 @@ One thread-local log, opt-in, refusing to nest.
 
 ## Boundary
 
-The `axle_why` introspection tool (`axle_mcp`, `introspect/why.rs`) resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
-(`compile_recording_attribution`). SSA names do not survive the LLVM pipeline,
-so a name read out of an `-O3` dump has no node to resolve to. The LLVM
+The `axle_why` introspection tool (`crates/7-dev/axle_mcp/src/introspect/why.rs`)
+resolves `ir:<ssa-name>`, and it compiles at `-O0` by construction
+(`compile_recording_attribution`). The recorder files the names the lowerers
+mint; the LLVM pipeline renames or removes values, so a name read out of an
+optimised dump may have no node to resolve to. The LLVM
 pipeline's own decisions are outside this record entirely — what is recorded is
 what *Axle* decided.
 
@@ -102,4 +108,4 @@ what *Axle* decided.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Values emitted by a statement lowerer outside any expression (its own alloca, branch or store plumbing) | Not filed: `note` is called only from the expression dispatcher | `stmt/dispatcher.rs`, calling `attribution::note` with the statement's node |
-| `why ir:` at `-O1` and above | Not supported: SSA names do not survive the optimiser | Lowering attribution at the optimised pipeline in `axle_codegen` |
+| `why ir:` at `-O1` and above | Not supported: the tool compiles at `-O0`, and the optimiser renames or removes values | Lowering attribution at the optimised pipeline in `axle_codegen` |

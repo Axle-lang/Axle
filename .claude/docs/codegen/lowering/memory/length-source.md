@@ -51,21 +51,16 @@ header anyway would let a precheck read a word off a buffer that carries none.
 
 ## The header load and `!invariant.load`
 
-The `Header` load carries `!invariant.load` only while the header is write-once.
-The metadata says the word at `ptr - 8` never changes. The `realloc` grow path
-(`mem/new_array.rs`, `__axle_runtime_buffer_realloc`) rewrites exactly that word,
-in place when the allocator can extend the block, and by moving it otherwise. With
-the metadata attached, LLVM could answer a post-grow guard from a pre-grow load,
-at an address the grow was entitled to move.
+The `Header` load carries `!range` and no `!invariant.load`. The metadata says
+the word at `ptr - 8` is unchanged wherever it is dereferenceable, and the
+allocator returns the block before the header is written. Claiming it let LLVM
+answer the first length read from a zero-filling allocation's zero and delete the
+header stores that follow, in every program, with or without a `realloc` grow.
+The full argument is in [`../../optimization/metadata.md`](../../optimization/metadata.md).
 
-So `load_dynamic_array_len` attaches the metadata only when
-`read::program::array_header_is_write_once` holds. That predicate reads
-`HirProgram::has_buffer_realloc`, which the realloc pass raises when a stamp
-lands, not when the pass runs. The question is asked of the whole program, not of
-the buffer, because a length load names an address codegen cannot trace back to
-the allocation that produced it. The two errors cost different amounts. One grow
-anywhere removes the metadata from every length load, which costs one reload per
-guard. The opposite error reads through a freed block.
+What stays is the representation's own fact: a count is never negative, so
+`load_dynamic_array_len` states `!range [0, i64::MAX)`. That is what lets the
+loop header's signed compare and the guard's unsigned one read as the same test.
 
 ## A folded copy that was guarded keeps its guard
 
@@ -108,7 +103,7 @@ element between `i8` and `i1`.
 | Which class after the local is known? | `hir_analyses/length/len_source.rs` |
 | Is the count still stable? | `hir_analyses/length/buf_count.rs` |
 | What does the guard compare against? | `mem/index/gep.rs`, `discharge_bounds` |
-| When does the header load carry `!invariant.load`? | `mem/index/length.rs`, `load_dynamic_array_len` |
+| What does the header load claim? | `mem/index/length.rs`, `load_dynamic_array_len` |
 | The realloc guard | `mem/realloc_guard.rs` |
 
 ## See also
@@ -122,4 +117,12 @@ element between `i8` and `i1`.
 
 | item | state | where it would plug in |
 |---|---|---|
-| The `Header` load is emitted with no `!invariant.load` whenever the program has any realloc stamp | the metadata is program-wide, so one grow costs every length load its hint | a per-buffer write-once fact, if a length load could be traced to its allocation |
+| The `Header` load is reloaded after any store LLVM cannot prove disjoint | it carries no `!invariant.load`, which the allocation-then-header-store order forbids | a per-buffer fact from sema that the load is dominated by the header store |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| "The completion writes the index surface only"; `.length` loads the header unless already `Const` | `FixedLengths` also stamps `Const` on `.length` of a frame-resident `new T[k]` or an array literal, and checked bulk copies are completed too | wrong | `crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs`, `FixedLengths` |
+| A re-bound local drops its count in `buf_count`, then the access is downgraded to `Header`; table row "Is the count still stable?" is `buf_count.rs` | `len_source` decides re-binding itself (`collect_binding_writes`) and runs before `buf_count`, which clears the raw count it reads | miswired | `crates/2-sema/axle_sema/src/hir_analyses/length/buf_count.rs`, `run` |
+| For `T[N]` / `new T[N]` locals "the count comes from `HirLocal::static_buf_count`" and codegen emits the typed GEP | `gep_shape` reads the access's `len_source` (`Const(n)`); only vector-builtin `IndexAccess::unchecked` reads the local's count | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/mem/index/gep.rs`, `gep_shape` |

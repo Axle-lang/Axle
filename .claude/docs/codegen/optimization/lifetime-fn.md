@@ -101,3 +101,9 @@ cannot skip those slots without re-deriving the fact in codegen.
 | item | state | where it would plug in |
 |---|---|---|
 | Lexical-scope lifetime markers (`start` at a binding's block entry, `end` at its block exit) | not built; every marker is function-scope | a HIR-side scope tracker in sema that stamps each binding's scope, read by the `intrinsics/lifetime.rs` emitters in place of the entry block |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The `AllocEscape` verdict is read by `ProgramCodegen::entry_slot` | `entry_slot` reads no escape stamp; it registers every alloca it is handed, so the no-escape rule rests on its callers | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/stack.rs` (`entry_slot`), `crates/2-sema/axle_sema/src/hir_passes/memory/escape/stamp.rs` (`EscapeStamper`) |

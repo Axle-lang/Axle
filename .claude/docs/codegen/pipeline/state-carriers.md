@@ -115,7 +115,8 @@ the `HirFunction` it names through `ProgramCodegen::current_fn()` /
 - `arena_cursor_slot: Option<Addr<'ctx>>` and `arena_chunk_slots` — entry-block
   allocas that hold the arena cursor and the active chunk's base and end, so
   `mem2reg` can promote them across a loop. Both are `None` until the first
-  arena mark creates them.
+  arena mark creates them, and every later mark of the function, a loop's
+  included, reads and rewinds the same cursor slot.
 - `entry_block: Option<Block<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
 - `prof_depth_slot: Option<Addr<'ctx>>` — the shadow-stack depth the profiler's
@@ -225,6 +226,10 @@ as a fault.
   only doors, and an out-of-step stack is an `Internal` error.
 - `cleanup_stack: Vec<Vec<Cleanup<'ctx>>>` — LLVM-side cleanups run
   on `return` / `throw` (e.g. mutex unlock).
+- Four of these stacks (`cleanup_stack`, `finally_stack`,
+  `caught_exception_owners`, `owned_ffi_strings`) are each swept above a depth
+  floor by the kernel's `unwinding::Pending`; the codegen side supplies only
+  the stack and the per-entry emission.
 - `finally_stack: Vec<HirBlock>` — active `finally` blocks, re-lowered
   on every exit path that leaves their construct (return, unwind,
   break/continue past the try). `LoopContext` and `TryScope` snapshot
@@ -383,3 +388,9 @@ exactly one place on `HirFunction` and codegen only reads it.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Cast CSE for truncations | Not cached: `CastOp` names only the widenings | `ctx/cache/cache_keys.rs` (`CastOp`) and the cast lowering in `expr/casts.rs` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `break` / `continue` order: finallies, owned-string frees, synchronized unlock, caught-exception frees, arena rewind, then the branch | Finallies, then the cleanup stack (synchronized unlock), then owned-FFI-string frees, then caught-exception frees, then the arena scope exit, then the branch; the unlock comes before the string frees, matching `cleanup::steps` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/break_continue.rs` (`unwind_to_loop_edge`) |

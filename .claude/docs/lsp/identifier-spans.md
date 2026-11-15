@@ -106,3 +106,9 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 | Vector builtins (`f32x4.splat(0.0)`) | `callee_span` is the whole call span, so the type and the operation are not coloured apart. | `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs`, when the identifier boundary is recorded at lowering. |
 | Type aliases in the outline and workspace symbols | Omitted by design, not a gap. | Not planned. |
 
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `HirTypeDef.span` is consumed through `type_def_span` by `goto.rs`, `document_symbols.rs`, `workspace_symbols.rs` and `type_nav.rs`. | Those four are not the full set: hover, rename, code lens and type hierarchy read it too. | missing | `crates/6-tools/axle_lsp/src/hover.rs` (`hover_declaration`), `crates/6-tools/axle_lsp/src/rename.rs` (`refuse_if_synthetic`), `crates/6-tools/axle_lsp/src/code_lens.rs`, `crates/6-tools/axle_lsp/src/type_hierarchy.rs` |
+

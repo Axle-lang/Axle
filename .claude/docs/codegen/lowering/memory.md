@@ -74,3 +74,9 @@ release ──► free / drop       the release shape sema stamped
 - [`../../memory/runtime/allocator-routing.md`](../../memory/runtime/allocator-routing.md) — runtime allocator design
 - [`../../memory/tiers/heap.md`](../../memory/tiers/heap.md) — tier semantics
 - [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — what sema stamps
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Limits row: an allocation still leaves a `try`'s withheld locals unreleased when the exception leaves the frame | a throwing constructor releases the locals live at `new C(…)`: `call_ctor` runs `emit_polled_unwind_check` on the allocation's unwind edge | contradiction (`exceptions.md`, `memory/allocation.md`) | `.claude/docs/codegen/lowering/exceptions.md` ("Unwind-edge cleanups"); `.claude/docs/codegen/lowering/memory/allocation.md` ("Common tail"); `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs` (`call_ctor`) |

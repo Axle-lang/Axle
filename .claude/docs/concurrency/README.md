@@ -9,8 +9,15 @@ both backings, and a handle can be stored and passed like any other value.
 **How.** Both mint into one `i64` handle space. Each OS thread runs its own
 cooperative event loop over the tasks it minted.
 
-Axle exposes two ways to start work that share a single `i64` handle space and
-a single handle type, `Future<T>`:
+**This page covers** the handle kinds and their verbs, the per-thread execution
+model and the carrier pool, which waits leave the carrier, the pipeline
+position, and the diagnostics. The sub-pages (table near the end) go one level
+deeper.
+
+## The three handles
+
+Two ways to start work share the `i64` handle space and the handle type
+`Future<T>`; a third, `Thread`, has a handle of its own:
 
 | Way to mint | Handle | Consuming verb | Peeking verb | Backed by |
 |---|---|---|---|---|
@@ -243,7 +250,8 @@ Because `sleep` and `Process.waitFor` park the calling frame, each is declared
 ### Accept loops
 
 E0721 / E0722 gate the **body of an `async fn`** only
-(`async_check::check` sets `in_async_body: f.is_async`). A loop
+(`crates/2-sema/axle_sema/src/hir_checks/concurrency/async_check/async_rules.rs`
+builds its walker with `in_async_body: f.is_async`). A loop
 containing an `await` in an ordinary function — `main` fanning in over
 an array of futures, say — compiles and runs: see the two `for` loops in
 `async_four_worlds.axle`.
@@ -294,8 +302,9 @@ HIR          — HirType::Future, HirExprKind::Spawn / CoroCreate /
   ↓             JoinCreate (await all) / AsyncBlock (sema-rejected stub, E0701)
 codegen      — spawn thunk + axle_task_spawn (stackful backing)
   ↓             axle_await (the one door) / axle_coro_create + resume fn (coroutine backing)
-runtime      — axle_runtime::{thread, carrier, task_table, coro_round,
-                coro_scheduler, io_poller, frame_pool, stack}
+runtime      — axle_runtime::{thread, carrier, carrier_registry, injector,
+                loan, inbox, task_table, coro_round, coro_scheduler,
+                io_poller, frame_pool, stack}
                 (module paths are flat via `#[path]`; the files live
                  under `src/concurrency/`)
 ```
@@ -321,7 +330,7 @@ Gating a handle's **type or use**, in any body:
 | Code | Trigger |
 |---|---|
 | E0728 | `await` of a non-`Future` operand |
-| E0729 | `spawn` / `await` / `t.timeout(ms)` / `Async::all` of a result type that cannot ride the `i64` handle ABI (`HirType::is_handle_portable`). A synchronous `Thread::run` / `Thread::create` entry's result never crosses a slot — the worker releases it when the entry owns it, and leaves it alone otherwise — so the gate does not apply to it; an `async fn` entry's result crosses its coroutine's own handle and is gated |
+| E0729 | `spawn` / `await` / `t.timeout(ms)` / `Async::all` of a result type that cannot ride the `i64` handle ABI (`HirType::is_handle_portable`). A synchronous `Thread::run` / `Thread::create` entry's result never crosses a slot — the worker releases it when the entry owns it, and leaves it alone otherwise — so the gate does not apply to it; an `async fn` entry's result crosses its coroutine's own handle and is gated. Also: a launch operand that holds a `Future<T>` handle anywhere inside it (`spawn f(h)`, `Thread::run(f, h)`), because a handle is a key into the table of the carrier that minted it |
 | E0719 | Wrong consumption verb (`await` on a thread handle, `.join()` on a `Future<T>` handle) |
 | E0510 | Double consumption of a `Future<T>` handle — a second `await t` or `t.timeout(ms)` (linear-use analysis) |
 | E0769 | A task's handle leaves the function that launched it — returned, stored outside its locals, put in a struct, handed to a callee that keeps it — while the task borrows a local that function keeps (an argument the launch left `Lent`). Full rule: [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md) |
@@ -342,3 +351,9 @@ full statement is in
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table are dropped with the table. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks, which need a block that has not run. |
 | Blocking file IO | There is no async verb for regular files. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the same route the socket natives use. |
 | Accept shapes inside an `async fn` with bounded live frames | Awaited recursion holds one live frame per served connection for the process lifetime, and the shipped coverage stops at `n = 50`. | An accept loop the coroutine machine can express without recursion, admitted past E0721. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Pipeline: codegen emits the spawn thunk with `axle_task_spawn` | Codegen launches every spawn through `axle_task_spawn_releasing` (`axle_task_spawn` is the no-release sibling nothing emits); `handle-space.md` says so | contradiction | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn_door.rs`, `.claude/docs/concurrency/handle-space.md` |

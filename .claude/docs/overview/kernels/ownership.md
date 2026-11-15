@@ -310,9 +310,15 @@ asked about: both owners' teardowns release it. `ownership::sharing` answers
 that question per **family**, the set of kinds whose instances share one
 representation (a class and its descendants, the implementers of one dynamic
 slot type), because one header has to serve every instance a slot can hold.
-The sema pass that files stores into this ledger is
-`hir_passes::memory::object_sharing`, described with the sema analyses in
-[`layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md).
+Two sema producers file into this ledger, each with its own notion of a family:
+
+| Producer | Family | A second holder is | What the verdict gates |
+|---|---|---|---|
+| `hir_passes::memory::object_sharing` ([`layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md)) | a class and its descendants | a store read out of another owning place | whether the family's objects carry a count |
+| `drop_insertion::fields::whole_values` ([`aggregates.md`](../../memory/ownership/aggregates.md#what-a-field-store-releases)) | one struct type | a struct value named a second time: neither built where it stands, handed over by a call, lent, nor moved | whether a store into one of the struct's fields may release what it displaces |
+
+The second has no count to add — a struct value has no header — so `Counted` there means only *not provably one
+holder*, and the field store declines.
 
 | Operation | Meaning |
 |---|---|
@@ -404,7 +410,7 @@ behaves: a **sequence of generations**, where a store ends the one it displaces
 and `rebind`s to the one it places, and the generation a place ends on is the
 container's teardown's. The generation a store ends gets exactly one of three
 filings on the function's one registry: a claim by a local still reading it, a
-`BeforeFieldStore` claim when the release is spliced before the store, or a
+`BeforeFieldStore` claim when the release of a snapshot is spliced after the store, or a
 `withhold` carrying the `Decline` that says why it is left alone. Because the
 reader's release and the reclaim are claims on one backing in one registry, the
 ceiling runs between them: both cannot be granted.
@@ -420,4 +426,17 @@ ceiling runs between them: both cannot be granted.
 | Item | State | Where it would plug in |
 |---|---|---|
 | A release decided but never emitted | Out of the ledger's sight: a backing that is `Claimed` or `Withheld` counts as decided, whether or not an exit then runs the release. | The exit frames (`ownership::exits`), which own the list each exit runs, and the allocation-balance marker on the run corpus. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `withhold_unaccounted(reason)` is the closing move of a walk that files as it goes | No production caller. Only kernel tests call it; the drop_insertion walk ends in `close` and never calls it | unwired | `crates/2-sema/axle_sema_kernel/src/ownership/resource.rs` `withhold_unaccounted`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` `FunctionRewriter` |
+| `ReleaseLedger::resource(name)` returns a `Resource` handle, "the shape a transition wants" | No production caller. drop_insertion files through `ReleaseLedger::claim` and `alias` directly | unwired | `crates/2-sema/axle_sema_kernel/src/ownership/resource.rs` `Resource`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release.rs` `file_release_with` |
+| `unaccounted_acquired()` is "the set a consumer should find empty" | The production check reads `Closed::acquired()`. `unaccounted_acquired` has no caller outside the kernel | unwired | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release_audit.rs` `unreleased`; `crates/2-sema/axle_sema_kernel/src/ownership/close.rs` `Closed` |
+| `unproven()` is the list a consumer reports as "why is this not released" | The production audit reads `Closed::unproven()`. `ReleaseLedger::unproven` has no caller outside the kernel | unwired | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/ledger/release_audit.rs` `report`; `crates/2-sema/axle_sema_kernel/src/ownership/close.rs` `Closed` |
+| drop_insertion closes every body it walks, "at `driver::run`" | The close (`Walker::close_releases`) sits in `FunctionRewriter::rewrite`, which `run` calls once per body; bodies with `carried_body` are skipped and never closed. The audit runs there too | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` `FunctionRewriter` |
+| The `ExitFrames` operation list (open, close, register, enter_loop, ...) | `ExitFrames::retract` removes entries from every open frame, and `drop_scope_entry` calls it. The list omits it | missing | `crates/2-sema/axle_sema_kernel/src/ownership/exits/frames.rs` `retract`; `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/stmt.rs` `drop_scope_entry` |
+| `ExitFault` names what the stack could not do: no frame open, serial not open, region not entered, frame closed under a region | Also `SerialsExhausted`, raised when every serial has been handed out | missing | `crates/2-sema/axle_sema_kernel/src/ownership/exits/fault.rs` `ExitFault` |
+| The second Reach (what a net-zero `Shared<T>` alias reads through) is named, but its use is not | `Walker::reads_through` widens an expression's reads by it, called from `walker_ops.rs` and `block_tail.rs`. `kept_at_exit` and `read_at_exit` close only the first (borrow alias) Reach and do not read it | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/net_zero_alias.rs` `reads_through` |
 

@@ -150,3 +150,9 @@ ones a reader of this page is most likely to go looking for:
 |---|---|---|
 | `check_platform_cross.sh` acceptance and rejection fixtures | Present: `fixtures/platform_cross/bin` is a `rustup`/`cargo` shim on `PATH` whose default toolchain has every cross target and whose pinned toolchain has none. `test_watchdogs.sh` runs the gate under it: a gate that probes rustup's default reaches the failing `cargo` shim, one that asks the build's toolchain reports SKIPPED. | — |
 | `report_large_files.sh` and `track_hardcoded_strings.sh` | Informational: they print and are not a CI gate. | Promoting either to a gate needs a fixture pair and a CI line. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| This table is the authoritative list of watchdogs | The lint rule keys `blocker-has-no-producer`, `runtime-attr-claim` and `handle-slot-list-arity` have no row here | missing | `crates/7-dev/axle_internal_lint/src/report.rs` · `Rule::key`, `blocker-has-no-producer`, `runtime-attr-claim`, `handle-slot-list-arity` |

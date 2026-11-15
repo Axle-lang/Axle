@@ -189,9 +189,10 @@ narrow widths `zext` to `i64` (so `u32(4000000000)` prints positive), `bool`
 The directive, not only the wrapper, decides how a slot renders: `%c` and `%b`
 share `axle_printf_d` with `%d` — a `char` is an `i32` code point and a `bool` an
 `i32` too at the ABI, so the value alone cannot say which rendering the program
-asked for. Sema refuses an argument whose type has none — `HirType::renders_in_print`
-mirrors `coerce_print_arg` — so a `struct` value is E0775 at the call rather
-than an internal error here. Full surface:
+asked for. Sema refuses an argument whose type has none — `HirType::print_rendering`
+returns `None` — and codegen matches only the `PrintRendering` that method returns,
+so a `struct` value is E0775 at the call rather than an internal error here. Full
+surface:
 [`../../../runtime/console.md`](../../../runtime/console.md).
 
 #### Bit intrinsic lowerings
@@ -382,8 +383,9 @@ An `arr[i].m(…)` call reaches `trait_dispatch::lower` unchanged — the receiv
 the loaded slot pointer, its `__type_id` selecting the row exactly as for any
 trait receiver.
 
-**Cleanup:** the literal is a stack `[N x ptr]` value owning nothing (class
-elements are dropped via their own locals); a boxed value element is
+**Cleanup:** the literal is a heap buffer whose per-slot walk releases each
+class element through its `__type_id` when sema proved the binding their sole
+owner; a boxed value element is
 conservatively leaked, the same escaping-box residual the docs record.
 
 #### Drift safeguard
@@ -414,3 +416,14 @@ and a receiver that did not lower to a pointer.
 | `HirExprKind::Lambda` and `AsyncBlock` | Internal-error stubs; sema refuses both with E0700 and E0701 | the sema check `unsupported_features.rs`, which would have to lower them |
 | `CastKind::Downcast` | Refused with `Unsupported` (no RTTI tag check) | `expr/casts.rs` and `expr/rtti.rs` |
 | `HirStmtKind::Defer` and `NestedItem::Type` | Internal-error stubs; sema's `drop_insertion` and the E0705 check own them | `stmt/dispatcher.rs` arms |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `lower_block` stops early on a terminator, "then evaluates `block.result`" | A terminated block returns `Ok` at once; `block.result` is lowered only when no statement terminated the block | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/dispatcher.rs`, `lower_block` |
+| Trait dispatch polls once after the merge with `exceptions::emit_post_call_unwind_check` (prose and diagram) | The merge calls `exceptions::emit_polled_unwind_check` with `effect.unwind_replay()`, the runtime-slot variant, which then delegates to `emit_post_call_unwind_check` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/trait_dispatch.rs`, `lower`; `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/post_call_check.rs`, `emit_polled_unwind_check` |
+| `expr::dispatcher` is one `match` router that emits no IR | `lower` wraps the router `lower_kind` and, when an attribution recorder is live, observes each node with `mark` and `note`; the page never names the split | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/dispatcher.rs`, `lower`, `lower_kind` |
+| The call sections describe only the Builtin, libm, atomic, primitive-method and TraitMethod paths | `lower_call` also routes `Constructor` (heap allocation), `Indirect` (`lower_indirect_call`), `VectorBuiltin`, the `offered_vector_math` branch of `Function`, and seals the block with `unreachable` when `effect.never_returns()` | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/calls.rs`, `lower_call` |
+| `stmt/cleanup.rs` holds StringFree, MutexDestroy, CancelFutureHandle, StackDtor | It also holds `lower_close_stdlib_handle`, the handler of the `CloseStdlibHandle` row in the table above | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/stmt/cleanup.rs`, `lower_close_stdlib_handle` |
+| Bit intrinsics are `cttz_iN` / `ctlz_iN` / `popcnt_iN`, width open | `BitIntrinsicRow::of` accepts only widths 32 and 64; the registered rows are `bitreverse`, `rotl` and `rotr` at 64 only, `bswap` at 32 and 64 | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/builtins/bits.rs`, `BitIntrinsicRow::of` |

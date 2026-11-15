@@ -115,3 +115,12 @@ Each crate carries its own README :
 |---|---|---|
 | GPU compute (`@gpu`, kernels, fat binary) | SPEC ONLY: no GPU code in `crates/` | A new backend under `crates/3-codegen/` and a runtime ABI in `crates/4-runtime/`, as specified in [`gpu/`](gpu/) |
 | Auto-vectorize and SIMD multi-version dispatch | PARTIAL: see [`simd/`](simd/) for the shipped subset | The `VectorOp` builtins in codegen and the runtime dispatch kernels, as described in [`simd/`](simd/) |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Per-crate table covers the 27 workspace crates | The table has 26 workspace rows; `axle_toolchain` is a member with its own README and no row | missing | `crates/6-tools/axle_toolchain/README.md`, `Cargo.toml` |
+| SIMD row: the `VectorOp` builtins and dispatch kernels are where it "would plug in" | Both already exist and are wired: codegen `vector_builtins`, runtime `simd_dispatch` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/mod.rs`, `crates/4-runtime/axle_runtime/src/simd_dispatch/mod.rs` |
+| Area table: `simd/` is "SIMD types + auto-vectorize (PARTIAL)" | `simd/README.md` STATUS: typed surface is shipped; only the sema auto-vectoriser is PARTIAL | contradiction (`simd/README.md`) | `.claude/docs/simd/README.md` |
+| Status convention: unshipped pages carry `> **STATUS** : SPEC ONLY` | `gpu/` pages carry no STATUS line; `gpu/README.md` uses a bare `SPEC ONLY — NOT IMPLEMENTED` blockquote | contradiction (`gpu/README.md`) | `.claude/docs/gpu/README.md` |

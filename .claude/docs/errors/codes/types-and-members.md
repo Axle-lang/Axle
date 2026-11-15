@@ -523,8 +523,9 @@ every path (E0777).
 - **Why:** every argument reaches the typed `axle_printf_*` family, which knows
   the scalar and pointer shapes only. Without the rule codegen stops with an
   internal error naming a `HirType`.
-- **Single source:** `HirType::renders_in_print` (in `axle_hir`) carries the set and
-  mirrors the codegen lowering in `hir_codegen/builtins/print/coerce.rs`.
+- **Single source:** `HirType::print_rendering` (in `axle_hir`) carries the set: this
+  refusal takes its `None`, and codegen's `coerce_print_arg` transcribes the
+  `PrintRendering` it returns.
 - **Raised by:** `hir_checks/types/print_args.rs`, a late check, because refusing
   during lowering would abort before the checks that report the real fault (a
   `for … of` over an integer, whose untyped binding was what reached the print).
@@ -588,7 +589,7 @@ extern "C" fn len32(s : string) : i32;   // E0778: strlen is already bound
 Enum declaration, construction and pattern diagnostics share the generic
 `E0001` code (named `SemanticError` factories in `error/msg/flow.rs`). They
 fire in `hir_builder/type_def/enum_.rs` (declaration), the variant-ctor
-lowering (`hir_builder/expr/dispatch/calls/path/free_function.rs`), and pattern
+lowering (`hir_builder/expr/dispatch/calls/path/enum_ctor.rs`), and pattern
 lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 
 | Factory | Trigger |
@@ -597,7 +598,7 @@ lowering and exhaustiveness (`hir_builder/expr/ctrl/match_expr/`).
 | `enum_discriminant_not_const` | a `= …` discriminant that isn't a constant integer fold |
 | `enum_discriminant_out_of_range` | a discriminant that doesn't fit the backing type |
 | `duplicate_enum_discriminant` | two variants resolve to the same tag (`` `{enum_name}::{variant}` reuses discriminant `{value}` ``) |
-| `enum_payload_unsupported` | a payload field other than a scalar or `string` (owning objects / arrays) |
+| `enum_payload_unsupported` | a payload field that is none of: a scalar, a payload-free enum, a `string`, an owning object, a `Shared<T>` / `Weak<T>`, a dynamic `T[]` |
 | `enum_ctor_arity` / `enum_ctor_arg_type` | wrong payload arg count / type at `E::V(…)` |
 | `variant_pattern_on_non_enum` | an `E::V` pattern against a non-enum scrutinee |
 | `unknown_enum_variant` | a variant name the enum doesn't declare |
@@ -639,3 +640,9 @@ Codes that are declared but cannot fire, or that are reserved.
 
 E0022 keeps its variant and wire spelling; the others are listed only in the
 `error/code.rs` header. No site in `crates/` raises any of them.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| E0007 is a "reserved slot, no variant" | the `error/code.rs` header and `catalogue.md` list E0007 as Retired, not Reserved | contradiction | `crates/2-sema/axle_sema/src/error/code.rs`; `.claude/docs/errors/catalogue.md` |

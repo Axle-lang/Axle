@@ -42,3 +42,12 @@ capture as an `async` lambda, so both stay gated by E0700 and E0701.
 | `async { … }` expression block | Rejected with E0701. | The same capture as the async lambda above. |
 | Nested `class` / `struct` / `enum` / `trait` in a function body | Rejected with E0705. Only a nested `fn` is lifted. | Sema's nested-item lifting, in `crates/2-sema/axle_sema/src/hir_builder/stmt/mod.rs`. |
 | `spawn` of a native function, of a stdlib handle-class method, of `new` on a handle class, or of a non-call target | Rejected with E0710, E0711, E0712 and E0713. | The spawn thunk in codegen's concurrency lowerers, which builds one shape of call. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Nested class, struct, enum or trait is refused by sema's nested-item lifting in `stmt/mod.rs` | The refusal and the nested-fn lifting live in `stmt/nested.rs` (`lower`, `lower_function`); `stmt/mod.rs` only dispatches the statement arm | wrong | `crates/2-sema/axle_sema/src/hir_builder/stmt/nested.rs` (`lower`) |
+| The spawn thunk in codegen's concurrency lowerers "builds one shape of call" | The thunk builder handles a plain call, a constructor sequence and a driven coroutine; sema refuses the other shapes before codegen | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs` (`build_thunk`) |
+| "The gate is `unsupported_features.rs`" for E0700 and E0705 | E0705 is raised by the statement lowering; the walk is only a backstop for a nested-type marker no lowering builds. A self-capturing or nested lambda is refused by `reject_capture`; the walk sees the async lambda only | miswired | `crates/2-sema/axle_sema/src/hir_checks/unsupported_features.rs`, `crates/2-sema/axle_sema/src/hir_builder/stmt/nested.rs` (`lower`), `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs` (`reject_capture`) |
+| E0700 `self` lambda row: sample "none located" | A compile-fail sample holds it, outside the `unsupported/` folder | stale | `tests/samples/compile_fail/functions/closure_capture_self.axle` |

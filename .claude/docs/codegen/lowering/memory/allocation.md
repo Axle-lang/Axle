@@ -134,3 +134,9 @@ direct `__dtor` call on the slot.
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../memory/tiers/heap.md`](../../../memory/tiers/heap.md) — tier semantics
 - [`../../../sema/analyses/lowering-stamps/allocation.md`](../../../sema/analyses/lowering-stamps/allocation.md) — the stamp that decides `HirAllocStrategy` and the tier, which this page's dispatch table transcribes
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The common tail runs zero-init, then the constructor; construct-in-place runs slot, zero-init, tag, constructor | `construct_into` lowers the constructor arguments first, before zero-init or the tag touch the storage, because an argument may read the bytes zero-init clears | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/heap.rs` (`construct_into`) |

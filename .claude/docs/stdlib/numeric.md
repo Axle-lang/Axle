@@ -94,6 +94,15 @@ What has no single natural receiver stays a free function, reached as `math::…
 | `f64Min()` / `f64Max()` | `() : f64` | the smallest positive normal, and the largest finite value |
 | `f64PositiveInfinity()` / `f64NegativeInfinity()` / `f64NotANumber()` | `() : f64` | the special values, not a value's answer |
 
+**An `f32` method computes in single precision.** Each transcendental of an `f32` (`sin`, `cos`,
+`tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log2`, `log10`, `pow`, `cbrt`)
+binds the `f`-suffixed libm routine (`sinf`, `powf`, …) declared in `std/ffi/libm`, not the `f64`
+method between two conversions. The result is the single-precision routine's, which can differ
+in its last bit from `(x as f64).sin() as f32`. The symbols are listed in
+`axle_common::abi::libm_symbol::ERRNO_ONLY`, so sema claims no memory effect for them and LLVM
+may merge or hoist the calls. `sqrt`, `floor`, `ceil`, `trunc` and `abs` still go through the
+`f64` method: the operation is exact, and LLVM narrows it back to one `f32` instruction.
+
 The bounds are free functions rather than constants because Axle has no type-associated constant to hold them (see Limits).
 
 They are free functions and not methods for a second reason. `a.min(b)` is the binary operation on two values, and a type's minimum is a different question that no particular value answers. A zero-argument `min` beside the binary one would be one word for two meanings. `math::i32Min()` cannot be mistaken for it, because a free function and a method are not reached the same way.

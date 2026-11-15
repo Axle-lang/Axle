@@ -1,6 +1,8 @@
 # Concurrency — dispatch, verbs, and async gates
 
-What may be spawned, which verb consumes which handle, handle portability, and the structural gates an `async fn` body must satisfy.
+**What this page covers.** What may be spawned, which verb consumes which handle,
+handle portability, a task that outlives a value its frame owns, and the
+structural gates an `async fn` body must satisfy.
 
 Axle has two ways to start work that runs later: `spawn` starts a stackful
 task on the carrier pool, and an `async fn` builds a coroutine that runs when a
@@ -23,7 +25,7 @@ Thread t     ──►  join()                       (platform thread, not a Fut
 
 ## Concurrency dispatch (E0710-E0713)
 
-Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into a spawn thunk.
+Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into a spawn thunk. The check is `crates/2-sema/axle_sema/src/hir_checks/unsupported_features.rs`; the factories are in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
@@ -59,7 +61,7 @@ single list of types that round-trip:
 
 | Round-trips | Has no defined transport |
 |---|---|
-| scalars, `Unit`, strings, raw `ptr`s, heap / shared / weak / borrowed / arena pointers, class values and stdlib handles, tuples and arrays | a SIMD vector, a function value, a range, a nullable, a nested `Future`, an unresolved type parameter |
+| scalars, `Unit`, strings, raw `ptr`s, heap / shared / weak / borrowed / arena pointers, class values, trait objects and stdlib handles, tuples and arrays | a SIMD vector, a function value, a range, a nullable, a nested `Future`, an unresolved type parameter |
 
 **It applies to a result that crosses a slot:**
 
@@ -180,7 +182,7 @@ the body. Each of these fires **only inside an `async fn` body**
 | E0721 | `await` (or `.timeout(ms)`) inside a `while` / `do-while` / `for` / `for-of` loop: the loop-and-dispatch machine cannot re-enter a structured loop | `` `await` inside a loop is not supported in an `async fn` `` | `error/msg/async_rules.rs` (`async_await_in_loop`) | `tests/samples/compile_fail/concurrency/async_await_in_loop.axle`, `tests/samples/compile_fail/concurrency/async_timeout_in_loop.axle` |
 | E0722 | `await` (or `.timeout(ms)`) inside `defer`, `synchronized`, or a `try` carrying a `finally`: the per-invocation cleanup would fire at every suspension | `` `await` inside a `{ctx}` block is not supported in an `async fn` `` | `error/msg/async_rules.rs` (`async_await_in_protected`) | `tests/samples/compile_fail/concurrency/async_await_in_try_finally.axle`, `tests/samples/compile_fail/concurrency/async_timeout_in_finally.axle` |
 | E0723 | `async fn main`: the entry point cannot be a lazily-pumped coroutine | `` `main` cannot be an `async fn` `` | `error/msg/async_rules.rs` (`async_main`) | `tests/samples/compile_fail/concurrency/async_main.axle` |
-| E0725 | Arena allocation in an `async fn` body: the arena resets at every exit, and a suspension is an exit | `arena allocation is not supported in an `async fn` body` | `error/msg/async_rules.rs` (`async_arena_alloc`) | `tests/samples/compile_fail/concurrency/arena_plus_await_transitively_is_e0767.axle` (also shows E0767 through a call) |
+| E0725 | Arena allocation in an `async fn` body: the arena resets at every exit, and a suspension is an exit | `arena allocation is not supported in an `async fn` body` | `error/msg/async_rules.rs` (`async_arena_alloc`) | none (a plain frame that allocates in the arena and awaits is E0767, shown by `tests/samples/compile_fail/concurrency/arena_plus_await_transitively_is_e0767.axle`); the unit test `test_async_check_arena_alloc_in_async_emits_e0725` holds this code |
 | E0726 | `async fn` without a suspension point: a one-state machine is a plain function paying coroutine overhead | `` `async fn` without a suspension point — the body never awaits `` | `error/msg/async_rules.rs` (`async_without_await`) | `tests/samples/compile_fail/concurrency/async_no_suspension.axle` |
 | E0767 | An `async fn` body reaches a frame that parks (see the next section) | see the seven factories below | `error/msg/async_rules.rs` | `tests/samples/compile_fail/concurrency/async_direct_call_to_suspending_fn.axle`, `tests/samples/compile_fail/concurrency/async_fn_enters_synchronized_is_e0767.axle` |
 

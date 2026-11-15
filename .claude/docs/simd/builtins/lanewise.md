@@ -6,12 +6,9 @@
 
 **How.** Each is an LLVM intrinsic or a target-free pattern that the x86 instruction selector recognises.
 
-This page covers nine operations that compute each lane from the matching
-lanes of their operands: `LaneMin`, `LaneMax`, `Abs`, `AddSaturating`,
-`SubSaturating`, `MulHigh`, `DotPairs`, `LeadingZeros`, `PopCount`. They are the
-arithmetic of fixed-point and integer kernels — a reciprocal multiply that
-keeps the high half, a colour transform's multiply-add, a clamp, the bit length
-of a coefficient.
+They are the arithmetic of fixed-point and integer kernels — a reciprocal
+multiply that keeps the high half, a colour transform's multiply-add, a clamp,
+the bit length of a coefficient.
 
 ## Common rules
 
@@ -23,8 +20,10 @@ of a coefficient.
   `popcount`) none (**E0715** otherwise).
 - The lane's signedness picks every reading: `smin` or `umin`, sign- or
   zero-extension, the signed or unsigned saturation bound.
-- Sema: `vector_builtins/lanewise.rs::build_lanewise`. Codegen:
-  `hir_codegen/vector_builtins/lanewise.rs`, routed op by op from
+- Sema: `vector_builtins/lanewise.rs::build_lanewise`, whose
+  `lane_kind_admits` holds the lane-kind rules. The operand count comes from
+  `VectorOp::lanewise_operands`, the one table sema and codegen both read.
+  Codegen: `hir_codegen/vector_builtins/lanewise.rs`, routed op by op from
   `vector_builtins/mod.rs::lower` — `LaneIntrinsic` for the seven that are one
   intrinsic, `lower_mul_high` and `lower_dot_pairs` for the two that are
   widening arithmetic.

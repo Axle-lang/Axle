@@ -146,11 +146,11 @@ declares them.
 ```
 src/
   diag.rs                                    184
-  embedded.rs                                 32
+  embedded.rs                                 33
   halt.rs                                     51
   hash.rs                                     91
   lazy_slot.rs                               109
-  lib.rs                                     433
+  lib.rs                                     437
   stackfmt.rs                                115
   strength_reduce.rs                         138
   test_support.rs                             18
@@ -312,15 +312,15 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5816  (38 fichiers)
+  ffi/                                      5812  (38 fichiers)
     contract_tests.rs                        146
     ffi.rs                                    97
-    os_env.rs                                294
+    os_env.rs                                284
     os_sleep.rs                              224
     os_time.rs                               298
     printf.rs                                367
     stdio_streams.rs                          83
-    win32.rs                                  59
+    win32.rs                                  74
     fs_shims/                               2355  (16 fichiers)
       abi.rs                                 193
       mod.rs                                 157
@@ -354,16 +354,16 @@ src/
       mod.rs                                  77
       sys_unix.rs                            158
       sys_windows.rs                         173
-    process_env/                             485  (2 fichiers)
+    process_env/                             476  (2 fichiers)
       abi.rs                                 153
-      mod.rs                                 332
+      mod.rs                                 323
   host/                                      865  (5 fichiers)
     cache_query.rs                           292
     cpu_count.rs                             260
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      3977  (19 fichiers)
+  mem/                                      3978  (19 fichiers)
     arena/                                  1423  (7 fichiers)
       bump.rs                                194
       chunk.rs                               123
@@ -385,8 +385,8 @@ src/
     shared/                                  539  (2 fichiers)
       refcount.rs                            191
       shared_obj.rs                          348
-    stats/                                   701  (2 fichiers)
-      alloc_stats.rs                         431
+    stats/                                   702  (2 fichiers)
+      alloc_stats.rs                         432
       alloc_track.rs                         270
   profile/                                   974  (8 fichiers)
     dump.rs                                  265
@@ -397,11 +397,12 @@ src/
     stop_event.rs                             65
     stop_signal.rs                            51
     tree.rs                                  158
-  simd_dispatch/                             718  (4 fichiers)
+  simd_dispatch/                             974  (5 fichiers)
     cpu_features.rs                          149
     fma.rs                                   220
-    mod.rs                                    83
+    mod.rs                                    85
     reduce.rs                                266
+    vmath.rs                                 254
   stress/                                    587  (5 fichiers)  [test]
     arena_reentrance_tests.rs                166
     mutex_contention_tests.rs                147

@@ -448,3 +448,13 @@ forced layer blanks are the author's too.
 | item | state | where it would plug in |
 |---|---|---|
 | A zero-init `T[N]` array constructor | rendered verbatim from the source slice; the element type is on the AST only as a synthesised default value | the array-constructor arm of `lower/exprs/`, once the element type is kept on the node |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Verbatim re-emission covers a zero-init `T[N]` and an `Error` node, the spellings the AST lost | `from_source.rs` also re-reads integer and float literals from their span (`int_lit`, `float_lit`), so a hex mask keeps its spelling; the page never names this | missing | `crates/6-tools/axle_fmt/src/lower/exprs/from_source.rs`, `int_lit` / `float_lit` |
+| The corpus pass checks every `.axle` file under the three roots "is formatted" | The test skips any file `format_source` declines (`let Ok(once) = ... else { continue; }`), so declined files are never checked | wrong | `crates/6-tools/axle_fmt/tests/preserves_the_program.rs`, `test_repo_corpus_keeps_every_declaration_and_reaches_a_fixed_point` |
+| The MCP `axle_fmt` tool answers "at the owning project's config" | An `inline` snippet has no owning project and uses `FmtConfig::default()`; only `file` input resolves through `config_for_project` | wrong | `crates/7-dev/axle_mcp/src/tools/handlers/fmt.rs`, `format` |
+| The comment section attributes the two-phase capture and `align_columns` pass to `lower_seq` | That two-phase pass lives in `lower_seq_spaced`; `lower_seq` only delegates to it | stale | `crates/6-tools/axle_fmt/src/lower/sequence.rs`, `lower_seq_spaced` |
+| `lower/verbatim.rs` "owns" the `trait` / `@derive` path and the directive regions | `verbatim.rs` only holds `verbatim_lines` and `verbatim_expr`; the trait / `@derive` choice is `is_verbatim_decl` in `lower/decls.rs`, the directive slice is `verbatim_item` in `lower/mod.rs` | wrong | `crates/6-tools/axle_fmt/src/lower/decls.rs`, `is_verbatim_decl` |
