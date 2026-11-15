@@ -11,7 +11,7 @@
 //!   nullable slot, deciding from the value's HIR type; [`expect_slot_shape`]
 //!   holds the boundary no source type reaches, the `return`.
 //! * **read back**: [`present_flag`] / [`extract_value`] feed the `== null`
-//!   compare ([`crate::hir_codegen::ops::cmp`]) and the `??` coalesce
+//!   compare ([`crate::hir_codegen::ops::cmp()`]) and the `??` coalesce
 //!   ([`crate::hir_codegen::expr`] control flow).
 //!
 //! Pointer-shaped inners (`String`, classes, traits, heap wrappers) keep the
@@ -253,3 +253,7 @@ pub(in crate::hir_codegen) fn test_and_value<'ctx>(
     };
     Ok((flag, value))
 }
+
+#[cfg(test)]
+#[path = "nullable_tests.rs"]
+mod tests;

@@ -2,9 +2,10 @@
 //!
 //! Owns node **identity**: LLVM's TBAA semantics compare metadata by
 //! pointer, not structure, so every leaf / access tag / struct node /
-//! field tag is memoised here and reused. The classification lives in
-//! [`super::class`]; the layout glue that builds a [`FieldTbaaPlan`] in
-//! [`super::plan`].
+//! field tag is memoised here and reused.
+//!
+//! The classification lives in [`super::class`]; the layout glue that builds a
+//! [`FieldTbaaPlan`] in [`super::plan`].
 
 use std::collections::HashMap;
 
@@ -69,9 +70,11 @@ pub(crate) struct TbaaTree<'ctx> {
     struct_nodes: HashMap<String, StructNode<'ctx>>,
     /// Field access tag per type name, then per field byte offset — the
     /// stable key a repeated access to the same field reuses (identity
-    /// memo). Nested rather than keyed on a `(String, u64)` pair so a
-    /// lookup borrows the name instead of cloning it: this runs once per
-    /// field access in the module, and a memo hit must cost nothing.
+    /// memo).
+    ///
+    /// Nested rather than keyed on a `(String, u64)` pair so a lookup borrows
+    /// the name instead of cloning it: this runs once per field access in the
+    /// module, and a memo hit must cost nothing.
     field_tags: HashMap<String, HashMap<u64, MdNode<'ctx>>>,
 }
 
@@ -213,8 +216,8 @@ impl<'ctx> TbaaTree<'ctx> {
         Ok(())
     }
 
-    /// Stamp `!tbaa` on a freshly built store, passed as the `Instruction` the
-    /// kernel's `store` answers with.
+    /// Stamp `!tbaa` on a freshly built store, passed as the [`Instruction`]
+    /// the kernel's `store` answers with.
     pub(in crate::hir_codegen) fn attach_store(
         &mut self,
         store_inst: Instruction<'ctx>,
@@ -231,10 +234,13 @@ impl<'ctx> TbaaTree<'ctx> {
     }
 
     /// Stamp the tag of `byte`, the buffer's one-byte element type, on a word
-    /// access into it (the load before any byte swap, or the store). Every
-    /// other access to those bytes carries the same tag, so the word aliases
-    /// them and nothing of another type. The kernel refuses a wider `byte`; one
-    /// with no alias class stays untagged.
+    /// access into it (the load before any byte swap, or the store).
+    ///
+    /// Every other access to those bytes carries the same tag, so the word
+    /// aliases them and nothing of another type.
+    ///
+    /// The kernel refuses a wider `byte`; one with no alias class stays
+    /// untagged.
     pub(in crate::hir_codegen) fn attach_byte_buffer_word(
         &mut self,
         access: Instruction<'ctx>,
@@ -256,10 +262,13 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Stamp the tag of `lane`, the buffer's element type, on a vector load or
     /// store of several of its elements — the tag every scalar access to one
     /// of them carries, so the vector aliases them and nothing of another
-    /// type. A byte lane goes through the word door: the access is `align 1`
+    /// type.
+    ///
+    /// A byte lane goes through the word door: the access is `align 1`
     /// and wider than a byte, the shape the plain door refuses as a
-    /// reinterpretation, while its bytes still hold the lane type. A lane with
-    /// no alias class is left untagged.
+    /// reinterpretation, while its bytes still hold the lane type.
+    ///
+    /// A lane with no alias class is left untagged.
     pub(in crate::hir_codegen) fn attach_lane_access(
         &mut self,
         access: Instruction<'ctx>,
@@ -278,7 +287,7 @@ impl<'ctx> TbaaTree<'ctx> {
     }
 
     /// Replace the flat `!tbaa` on a field load with its path-aware tag
-    /// (`attach_load` ran first through `typed_load`). No-op when
+    /// ([`Self::attach_load`] ran first through `typed_load`). No-op when
     /// `value` is not a Load result. `set_metadata` replaces the node of
     /// the same kind, so the load ends up carrying only the path tag.
     pub(in crate::hir_codegen) fn attach_field_load(
@@ -693,5 +702,309 @@ mod tests {
         assert_eq!(a0, a0_again, "one field of one type is one tag");
         assert_ne!(a0, a8, "two offsets are two tags");
         assert_ne!(a0, b0, "two types are two tags at the same offset");
+    }
+
+    /// A scalar tag names its own leaf as its base, so the leaf is the class LLVM
+    /// compares and two accesses of one class meet at it.
+    #[test]
+    fn test_scalar_tag_names_its_own_leaf_as_base() {
+        let context = Context::new();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+        let tag = tree.tag(AliasClass::F64);
+        let leaf = tree.leaf(AliasClass::F64);
+        assert_eq!(tag.base_node(), Some(leaf));
+    }
+
+    /// A declared access states the type it names, so its tag is that type's own.
+    #[test]
+    fn test_alias_tag_of_a_declared_access_states_its_type() {
+        let tag = AliasTag::of(AccessBytes::Declared);
+        assert_eq!(tag, AliasTag::FromType);
+        assert!(tag.states_the_bytes());
+    }
+
+    /// A reinterpreted access may be read under any type, so it states no tag: a tag
+    /// there would assert a disjointness that nothing proved.
+    #[test]
+    fn test_alias_tag_of_a_reinterpreted_access_states_nothing() {
+        let tag = AliasTag::of(AccessBytes::Reinterpreted);
+        assert_eq!(tag, AliasTag::None);
+        assert!(!tag.states_the_bytes());
+    }
+
+    /// A proven alignment is a fact about the address, so the access keeps the
+    /// alignment and gives up any claim about the bytes' type.
+    #[test]
+    fn test_alias_tag_of_an_aligned_reinterpretation_keeps_only_the_alignment() {
+        let tag = AliasTag::of(AccessBytes::ReinterpretedAligned(ProvenAlign::Eight));
+        assert_eq!(tag, AliasTag::Aligned(ProvenAlign::Eight));
+        assert!(!tag.states_the_bytes());
+    }
+
+    /// A value that is not a load has no `!tbaa` to replace: the door stamps nothing
+    /// and reports no error.
+    #[test]
+    fn test_attach_load_to_a_non_load_value_stamps_nothing() {
+        let context = Context::new();
+        let module = context.open_module("tbaa_non_load");
+        let builder = context.open_builder();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(i32_ty);
+        let f = module.declare_function("double_a_load", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let base = f.param(0).and_then(Value::as_pointer).expect("p0");
+
+        let loaded = builder.ir().load(i32_ty, base, "x").expect("load");
+        let doubled = builder.ir().int_add(loaded, loaded, "d").expect("add");
+        tree.attach_load(doubled.into(), &HirType::I32)
+            .expect("a non-load value is not an error");
+        builder.ir().ret(Some(doubled.into())).expect("ret");
+
+        assert!(
+            !module.ir_text().contains("!tbaa"),
+            "an add is not a load, so nothing may be tagged"
+        );
+    }
+
+    /// An unclassified value type has no alias class to state, so its load keeps the
+    /// untagged form the caller gave it.
+    #[test]
+    fn test_attach_load_of_an_unclassified_type_stamps_nothing() {
+        let context = Context::new();
+        let module = context.open_module("tbaa_unclassified_load");
+        let builder = context.open_builder();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(i32_ty);
+        let f = module.declare_function("read_unclassified", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let src = f.param(0).and_then(Value::as_pointer).expect("p0");
+
+        let loaded = builder.ir().load(i32_ty, src, "v").expect("load");
+        tree.attach_load(loaded.into(), &HirType::Error)
+            .expect("attach load tbaa");
+        builder.ir().ret(Some(loaded.into())).expect("ret");
+
+        assert!(
+            !module.ir_text().contains("!tbaa"),
+            "an unclassified type must leave the load untagged"
+        );
+    }
+
+    /// The store door refuses an unclassified type the same way the load door does.
+    #[test]
+    fn test_attach_store_of_an_unclassified_type_stamps_nothing() {
+        let context = Context::new();
+        let module = context.open_module("tbaa_unclassified_store");
+        let builder = context.open_builder();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new()
+            .and(ptr_ty)
+            .and(ptr_ty)
+            .fn_type_void(context.types());
+        let f = module.declare_function("copy_unclassified", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let src = f.param(0).and_then(Value::as_pointer).expect("p0");
+        let dst = f.param(1).and_then(Value::as_pointer).expect("p1");
+
+        let loaded = builder.ir().load(i32_ty, src, "v").expect("load");
+        let store = builder.ir().store(dst, loaded).expect("store");
+        tree.attach_store(store, &HirType::Error)
+            .expect("attach store tbaa");
+        builder.ir().ret(None).expect("ret");
+
+        assert!(
+            !module.ir_text().contains("!tbaa"),
+            "an unclassified type must leave the store untagged"
+        );
+    }
+
+    /// A field store carries the struct-path tag of its field, and the struct node is
+    /// named in the module, so LLVM can order a read of a sibling field around it.
+    #[test]
+    fn test_attach_field_store_names_the_struct_node_in_the_module() {
+        let context = Context::new();
+        let module = context.open_module("tbaa_field_store");
+        let builder = context.open_builder();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+
+        let fields = vec![
+            FieldDesc {
+                leaf: AliasClass::I32,
+                offset: 0,
+            },
+            FieldDesc {
+                leaf: AliasClass::I32,
+                offset: 4,
+            },
+        ];
+        let plan = FieldTbaaPlan::new("StoreProbe".to_string(), fields, AliasClass::I32, 4);
+
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let struct_ty = context
+            .types()
+            .struct_of(&[i32_ty.into(), i32_ty.into()], Packing::Padded);
+        let fn_ty = FnParams::new()
+            .and(ptr_ty)
+            .and(ptr_ty)
+            .fn_type_void(context.types());
+        let f = module.declare_function("write_second_field", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let src = f.param(0).and_then(Value::as_pointer).expect("p0");
+        let base = f.param(1).and_then(Value::as_pointer).expect("p1");
+
+        let loaded = builder.ir().load(i32_ty, src, "v").expect("load");
+        let field = builder
+            .ir()
+            .struct_gep(struct_ty, base, 1, "gy")
+            .expect("gep y");
+        let store = builder.ir().store(field.ptr(), loaded).expect("store");
+        tree.attach_field_store(store, &plan)
+            .expect("attach field store");
+        builder.ir().ret(None).expect("ret");
+
+        let ir = module.ir_text();
+        let struct_label = labels::ll_tbaa_struct_node("StoreProbe");
+        assert!(
+            ir.contains(struct_label.as_str()),
+            "the field store must reference the struct node; got:\n{ir}"
+        );
+        module
+            .verify()
+            .expect("module with path-aware store tbaa must verify");
+    }
+
+    /// A name already taken by another layout yields no path tag from the plan door,
+    /// and the caller keeps the flat tag it stamped.
+    #[test]
+    fn test_field_tag_for_a_name_taken_by_another_layout_is_none() {
+        let context = Context::new();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+        let first = FieldTbaaPlan::new(
+            "Taken".to_string(),
+            vec![FieldDesc {
+                leaf: AliasClass::I64,
+                offset: 0,
+            }],
+            AliasClass::I64,
+            0,
+        );
+        let second = FieldTbaaPlan::new(
+            "Taken".to_string(),
+            vec![FieldDesc {
+                leaf: AliasClass::Ptr,
+                offset: 0,
+            }],
+            AliasClass::Ptr,
+            0,
+        );
+        assert!(
+            tree.field_tag_for(&first).is_some(),
+            "the first layout claims the name"
+        );
+        assert!(
+            tree.field_tag_for(&second).is_none(),
+            "a second layout under the taken name must fall back to flat"
+        );
+    }
+
+    /// A word access into a byte buffer takes the byte type's tag, and the module
+    /// stays valid with it.
+    #[test]
+    fn test_attach_byte_buffer_word_on_a_byte_element_stamps_the_word() {
+        let context = Context::new();
+        let module = context.open_module("tbaa_byte_word");
+        let builder = context.open_builder();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+
+        let i64_ty = context.types().int(IntBits::B64);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type_void(context.types());
+        let f = module.declare_function("read_word", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let src = f.param(0).and_then(Value::as_pointer).expect("p0");
+
+        let word: Value = builder.ir().load(i64_ty, src, "w").expect("load").into();
+        let access = word.defining_load().expect("the word is a load");
+        tree.attach_byte_buffer_word(access, &HirType::I8)
+            .expect("a one-byte element is accepted");
+        builder.ir().ret(None).expect("ret");
+
+        assert!(
+            module.ir_text().contains("!tbaa"),
+            "a word access into a byte buffer must carry the byte tag"
+        );
+        module
+            .verify()
+            .expect("module with the byte-word tag must verify");
+    }
+
+    /// A word claims one byte per element, so a wider element type would tag bytes
+    /// the access does not own, and the door refuses it as an error.
+    #[test]
+    fn test_attach_byte_buffer_word_on_a_wide_element_is_refused() {
+        let context = Context::new();
+        let module = context.open_module("tbaa_byte_word_wide");
+        let builder = context.open_builder();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+
+        let i64_ty = context.types().int(IntBits::B64);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type_void(context.types());
+        let f = module.declare_function("read_word_wide", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let src = f.param(0).and_then(Value::as_pointer).expect("p0");
+
+        let word: Value = builder.ir().load(i64_ty, src, "w").expect("load").into();
+        let access = word.defining_load().expect("the word is a load");
+        let refused = tree.attach_byte_buffer_word(access, &HirType::I32);
+        assert!(
+            refused.is_err(),
+            "a four-byte element on a word must be refused, not stamped"
+        );
+    }
+
+    /// An element with no integer width has no byte count to claim, so the word stays
+    /// untagged rather than tagged with a guessed width.
+    #[test]
+    fn test_attach_byte_buffer_word_on_a_float_element_stamps_nothing() {
+        let context = Context::new();
+        let module = context.open_module("tbaa_byte_word_float");
+        let builder = context.open_builder();
+        let mut tree = TbaaTree::new(MdBuilder::new(&context));
+
+        let i64_ty = context.types().int(IntBits::B64);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type_void(context.types());
+        let f = module.declare_function("read_word_float", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let src = f.param(0).and_then(Value::as_pointer).expect("p0");
+
+        let word: Value = builder.ir().load(i64_ty, src, "w").expect("load").into();
+        let access = word.defining_load().expect("the word is a load");
+        tree.attach_byte_buffer_word(access, &HirType::F64)
+            .expect("a float element is not an error");
+        builder.ir().ret(None).expect("ret");
+
+        assert!(
+            !module.ir_text().contains("!tbaa"),
+            "a float element has no integer width to claim"
+        );
     }
 }

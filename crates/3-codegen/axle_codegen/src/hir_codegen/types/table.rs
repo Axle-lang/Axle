@@ -3,6 +3,7 @@
 //! A *shape* question (is a bare `User` a parameter carried by pointer, is a
 //! `T | null` carried as the tagged pair) is answered by the crate that owns the
 //! type and read here; this module only transcribes the verdict into a [`Repr`].
+//!
 //! `map` is exhaustive over [`HirType`], so an unmapped variant is a compile
 //! error.
 
@@ -20,7 +21,7 @@ use super::callable::AbiParam;
 use crate::error::{internal_err, msg, CodegenError};
 
 /// Mapper from [`HirType`] to LLVM [`Repr`], caching named user types
-/// (struct/class layouts) by `TypeId`.
+/// (struct/class layouts) by [`TypeId`].
 pub(crate) struct HirTypeMapper<'ctx> {
     pub(in crate::hir_codegen) types: Types<'ctx>,
     user_types: HashMap<TypeId, StructRepr<'ctx>>,
@@ -28,13 +29,13 @@ pub(crate) struct HirTypeMapper<'ctx> {
     /// (the raw pointer to a value the native side owns, see
     /// [`Self::wraps_handle_class`]), not a struct pointer.
     stdlib_handle_classes: HashSet<TypeId>,
-    /// Ids whose `HirTypeDef::param_abi_is_pointer` holds: a class, an exception
-    /// or a trait. Such a value is a reference handled by the address of its
-    /// storage everywhere (receivers, args, GEPs), so in *parameter* position a
-    /// bare `User(id)` lowers to an opaque pointer, never the struct by value.
-    /// Records keep their by-value ABI. The verdict is stated in the crate that
-    /// owns the type; only its answer lives here, since `map` has no program in
-    /// reach.
+    /// Ids whose [`HirTypeDef::param_abi_is_pointer`] holds: a class, an
+    /// exception or a trait. Such a value is a reference handled by the address
+    /// of its storage everywhere (receivers, args, GEPs), so in *parameter*
+    /// position a bare `User(id)` lowers to an opaque pointer, never the struct
+    /// by value. Records keep their by-value ABI. The verdict is stated in the
+    /// crate that owns the type; only its answer lives here, since `map` has no
+    /// program in reach.
     param_abi_pointer_ids: HashSet<TypeId>,
     /// `User` ids a `T | null` carries as the tagged `{ present, value }` pair.
     /// Raw `u32` because that is the set `HirProgram::tagged_nullable_user_ids`
@@ -141,6 +142,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     pub(in crate::hir_codegen) fn map(&self, ty: &HirType) -> Result<Repr<'ctx>, CodegenError> {
         let out: Repr<'ctx> = match ty {
             HirType::Bool => self.types.bool().into(),
+
             // LLVM integers have no signedness; it selects the instruction
             // (`udiv`/`sdiv`, `zext`/`sext`, `ult`/`slt`), not the type.
             HirType::I8 | HirType::U8 => self.types.int(IntBits::B8).into(),
@@ -151,6 +153,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             HirType::F64 => self.types.float(FloatBits::B64).into(),
             HirType::Char => self.types.int(IntBits::B32).into(),
             HirType::String => self.pointer_type().into(),
+
             // `i8` gives `Unit` a size-1 footprint distinct from LLVM's `void`.
             HirType::Unit => self.types.int(IntBits::B8).into(),
 
@@ -170,6 +173,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             HirType::Nullable(inner) if self.nullable_is_tagged(inner) => {
                 self.tagged_nullable_type(inner)?
             }
+
             // Every other pointer-shaped variant is an opaque pointer; a
             // `T | null` over one uses null.
             HirType::HeapOwned(_)
@@ -178,11 +182,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
             | HirType::ArenaRef(_, _)
             | HirType::Borrow(_)
             | HirType::Nullable(_) => self.pointer_type().into(),
+
             // `ptr` and `ptr<T>` both collapse to an opaque pointer; the element
             // type is a typing constraint only.
             HirType::Ptr(_) => self.pointer_type().into(),
 
             HirType::User(id) => self.user_value_type(*id)?,
+
             // The trait arguments are a typing fact, not a shape.
             HirType::TraitObject { trait_id, .. } => self.user_value_type(*trait_id)?,
             HirType::Array { elem, size } => self.array_type(elem, *size)?,
@@ -193,6 +199,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // A 64-bit handle minted by `axle_task_spawn` or `axle_coro_create`
             // and consumed by `axle_await`.
             HirType::Future(_) => self.types.int(IntBits::B64).into(),
+
             // A thin function value is the function's address; a fat one is the
             // `{ code, env }` pair.
             HirType::Function(sig) if sig.abi.is_thin() => self.pointer_type().into(),
@@ -202,6 +209,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // called (only monomorphised copies are); a size-1 placeholder lets
             // it emit.
             HirType::TypeParam(_) => self.types.int(IntBits::B8).into(),
+
             // Sema stops before handing codegen an `Error` placeholder.
             HirType::Error => return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN)),
         };
@@ -348,6 +356,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
 mod tests {
     use axle_codegen_kernel::calls::CallShape;
     use axle_codegen_kernel::ir::Context;
+    use axle_hir::TupleShape;
 
     use super::*;
     use crate::hir_codegen::types::FailShape;
@@ -453,5 +462,203 @@ mod tests {
             lanes: 4,
         };
         assert!(m.map(&bad).is_err());
+    }
+
+    /// The LLVM spelling of `ty` through a fresh mapper over `ctx`.
+    fn lowered(ctx: &Context, ty: &HirType) -> String {
+        HirTypeMapper::new(ctx.types())
+            .map(ty)
+            .expect("type lowers")
+            .to_string()
+    }
+
+    /// Signedness picks the instruction, never the type: `u32` and `i32` are one
+    /// LLVM width.
+    #[test]
+    fn test_map_unsigned_and_signed_share_one_llvm_width() {
+        let ctx = Context::new();
+        assert_eq!(lowered(&ctx, &HirType::U32), "i32");
+        assert_eq!(lowered(&ctx, &HirType::I32), "i32");
+    }
+
+    #[test]
+    fn test_map_char_is_a_32_bit_integer() {
+        let ctx = Context::new();
+        assert_eq!(lowered(&ctx, &HirType::Char), "i32");
+    }
+
+    /// `Unit` is a byte, distinct from LLVM's `void`, so a unit value has a footprint.
+    #[test]
+    fn test_map_unit_is_a_byte_not_void() {
+        let ctx = Context::new();
+        assert_eq!(lowered(&ctx, &HirType::Unit), "i8");
+    }
+
+    #[test]
+    fn test_map_string_is_one_opaque_pointer() {
+        let ctx = Context::new();
+        assert_eq!(lowered(&ctx, &HirType::String), "ptr");
+    }
+
+    #[test]
+    fn test_map_float_widths_are_float_and_double() {
+        let ctx = Context::new();
+        assert_eq!(lowered(&ctx, &HirType::F32), "float");
+        assert_eq!(lowered(&ctx, &HirType::F64), "double");
+    }
+
+    #[test]
+    fn test_map_static_array_is_an_inline_array_of_its_element() {
+        let ctx = Context::new();
+        let ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(4),
+        };
+        assert_eq!(lowered(&ctx, &ty), "[4 x i32]");
+    }
+
+    /// A dynamic array's slot holds the heap buffer's address, not an inline array.
+    #[test]
+    fn test_map_dynamic_array_is_a_pointer() {
+        let ctx = Context::new();
+        let ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        assert_eq!(lowered(&ctx, &ty), "ptr");
+    }
+
+    /// A `bool` element is stored as a byte so the array has a vectorisable layout,
+    /// while a bare `bool` stays `i1`.
+    #[test]
+    fn test_map_bool_array_element_is_stored_as_a_byte() {
+        let ctx = Context::new();
+        let ty = HirType::Array {
+            elem: Box::new(HirType::Bool),
+            size: ArraySize::Static(4),
+        };
+        assert_eq!(lowered(&ctx, &ty), "[4 x i8]");
+        assert_eq!(lowered(&ctx, &HirType::Bool), "i1");
+    }
+
+    #[test]
+    fn test_map_tuple_keeps_its_field_order() {
+        let ctx = Context::new();
+        let ty = HirType::Tuple(TupleShape::unlabelled(vec![HirType::I8, HirType::I64]));
+        assert_eq!(lowered(&ctx, &ty), "{ i8, i64 }");
+    }
+
+    /// A range is its start, its end and an inclusive flag, in that order.
+    #[test]
+    fn test_map_range_is_start_end_and_inclusive_flag() {
+        let ctx = Context::new();
+        let ty = HirType::Range(Box::new(HirType::I32));
+        assert_eq!(lowered(&ctx, &ty), "{ i32, i32, i1 }");
+    }
+
+    /// A `T | null` over a value primitive has no spare sentinel, so the presence
+    /// flag travels beside the value.
+    #[test]
+    fn test_map_nullable_value_primitive_is_a_tagged_pair() {
+        let ctx = Context::new();
+        let ty = HirType::Nullable(Box::new(HirType::I32));
+        assert_eq!(lowered(&ctx, &ty), "{ i1, i32 }");
+    }
+
+    /// A `T | null` over a pointer uses the null pointer itself and adds no flag.
+    #[test]
+    fn test_map_nullable_string_uses_the_null_pointer() {
+        let ctx = Context::new();
+        let ty = HirType::Nullable(Box::new(HirType::String));
+        assert_eq!(lowered(&ctx, &ty), "ptr");
+    }
+
+    /// A stdlib handle class is one `i64` however it is wrapped, since the native side
+    /// hands back a raw address; a pointer here would mismatch the return slot.
+    #[test]
+    fn test_map_handle_class_is_i64_through_every_wrapper() {
+        let ctx = Context::new();
+        let mut mapper = HirTypeMapper::new(ctx.types());
+        let mut handles = HashSet::new();
+        handles.insert(TypeId::new(3));
+        mapper.set_stdlib_handle_classes(&handles);
+        let wrapped = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(3))));
+        assert_eq!(mapper.map(&wrapped).expect("lowers").to_string(), "i64");
+        assert_eq!(
+            mapper
+                .map(&HirType::User(TypeId::new(3)))
+                .expect("lowers")
+                .to_string(),
+            "i64"
+        );
+    }
+
+    /// A user type with no registered layout is refused, never given a placeholder
+    /// width that would silently mis-size a value.
+    #[test]
+    fn test_map_unregistered_user_type_is_refused() {
+        let ctx = Context::new();
+        let mapper = HirTypeMapper::new(ctx.types());
+        assert!(mapper.map(&HirType::User(TypeId::new(5))).is_err());
+    }
+
+    #[test]
+    fn test_map_error_type_is_refused_not_lowered() {
+        let ctx = Context::new();
+        let mapper = HirTypeMapper::new(ctx.types());
+        assert!(mapper.map(&HirType::Error).is_err());
+    }
+
+    #[test]
+    fn test_map_future_is_a_64_bit_handle() {
+        let ctx = Context::new();
+        let ty = HirType::Future(Box::new(HirType::I32));
+        assert_eq!(lowered(&ctx, &ty), "i64");
+    }
+
+    /// Raw and owned pointers are both opaque pointers; the element type is typing only.
+    #[test]
+    fn test_map_pointer_shaped_types_are_opaque_pointers() {
+        let ctx = Context::new();
+        let raw = HirType::Ptr(Some(Box::new(HirType::I32)));
+        let owned = HirType::HeapOwned(Box::new(HirType::I32));
+        assert_eq!(lowered(&ctx, &raw), "ptr");
+        assert_eq!(lowered(&ctx, &owned), "ptr");
+    }
+
+    /// A by-address parameter is a pointer to the caller's storage whatever its type.
+    #[test]
+    fn test_param_abi_by_address_is_a_pointer_for_a_scalar() {
+        let ctx = Context::new();
+        let mapper = HirTypeMapper::new(ctx.types());
+        let ty = HirType::I32;
+        let param = AbiParam {
+            ty: &ty,
+            passing: ParamPassing::ByAddress,
+        };
+        assert_eq!(
+            mapper.param_abi_type(param).expect("lowers").to_string(),
+            "ptr"
+        );
+    }
+
+    /// A static array crosses the ABI as a pointer to its storage, not as an aggregate
+    /// copied per call.
+    #[test]
+    fn test_param_abi_static_array_is_a_pointer() {
+        let ctx = Context::new();
+        let mapper = HirTypeMapper::new(ctx.types());
+        let ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(4),
+        };
+        let param = AbiParam {
+            ty: &ty,
+            passing: ParamPassing::ByValue,
+        };
+        assert_eq!(
+            mapper.param_abi_type(param).expect("lowers").to_string(),
+            "ptr"
+        );
     }
 }

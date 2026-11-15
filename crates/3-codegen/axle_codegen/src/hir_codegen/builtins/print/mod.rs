@@ -10,7 +10,7 @@
 //!
 //! - [`lower`] — the per-call loop and the per-argument emission.
 //! - [`stream`] — which stream a call writes to and the line ending.
-//! - [`coerce`] — the per-`HirType` format spec and ABI coercion.
+//! - [`coerce`] — the per-rendering format spec and ABI coercion.
 
 mod coerce;
 mod lower;

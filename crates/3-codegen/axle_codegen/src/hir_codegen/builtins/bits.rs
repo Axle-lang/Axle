@@ -161,6 +161,7 @@ pub(super) fn lower_bit_intrinsic<'ctx, 'hir, const FAMILY: u8, const BITS: u32>
     match row.shape {
         // A funnel shift over the value twice: a different arity, a different body.
         OperandShape::FunnelRotate => row.lower_funnel_rotate(cg, args),
+
         // The unary shapes differ only in the trailing flag, so the shape
         // travels, not a `bool`; both are named so an added shape
         // is routed by hand.
@@ -169,11 +170,12 @@ pub(super) fn lower_bit_intrinsic<'ctx, 'hir, const FAMILY: u8, const BITS: u32>
 }
 
 impl<'ctx> BitIntrinsicRow<'ctx> {
-    /// Lower a rotate to a funnel shift: `rotl(x, n) = fshl(x, x, n)`, `rotr(x, n)
-    /// = fshr(x, x, n)`. The wrappers type the count `i32` and the intrinsic is
-    /// monomorphic, so the count is zero-extended to the value width. The shift
-    /// is taken modulo the bit width, reproducing the wrappers' `n & 63`
-    /// including `rotl(x, 64) == rotl(x, 0) == x`.
+    /// Lower a rotate to a funnel shift: `rotl(x, n) = fshl(x, x, n)`, `rotr(x,
+    /// n) = fshr(x, x, n)`. The wrappers type the count `i32` and the intrinsic
+    /// is monomorphic, so the count is zero-extended to the value width.
+    ///
+    /// The shift is taken modulo the bit width, reproducing the wrappers' `n &
+    /// 63` including `rotl(x, 64) == rotl(x, 0) == x`.
     fn lower_funnel_rotate<'hir>(
         &self,
         cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -242,11 +244,23 @@ impl<'ctx> BitIntrinsicRow<'ctx> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::abi::fn_name;
+    use axle_common::IntBits;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{
+        builtins, BuiltinId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+
     use axle_codegen_kernel::ir::Context;
     use axle_codegen_kernel::module::int_intrinsic_symbol;
 
     use super::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
-    use super::{BitIntrinsicRow, OperandShape};
+    use super::{lower_bit_intrinsic, BitIntrinsicRow, OperandShape};
+    use crate::error::CodegenError;
+    use crate::hir_codegen::{compile_hir_to_module, CodegenOptions, ProgramCodegen};
+    use crate::labels;
 
     /// The `(family, width)` pairs the registration rows in [`super::super`]
     /// name.
@@ -361,5 +375,251 @@ mod tests {
                 "family {family} is not one this table names — it must refuse, not default"
             );
         }
+    }
+
+    /// The value every IR test feeds a counting builtin.
+    const OPERAND: i128 = 8;
+    /// The value a rotate turns, and the count it turns it by.
+    const ROTATED: i128 = 5;
+    const ROTATE_BY: i128 = 3;
+    /// A width no bit intrinsic row names.
+    const UNNAMED_WIDTH: u32 = 16;
+    /// A family constant no row declares.
+    const UNNAMED_FAMILY: u8 = 7;
+
+    fn codegen<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        ProgramCodegen::new_with_opts(
+            context,
+            "bits_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen must build for an empty program")
+    }
+
+    fn int_lit(ty: HirType, value: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    fn builtin_call(name: &str, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
+        let id = builtins::id_for(name)
+            .expect("builtin name must resolve to an id")
+            .0;
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ret,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Builtin(BuiltinId::new(id)),
+                args,
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// `fn f() : ret { return call; }` as a one-function program.
+    fn program_returning(call: HirExpr, ret: HirType) -> HirProgram {
+        let mut hir = HirProgram::new();
+        hir.push_function(HirFunction {
+            name: "f".into(),
+            return_type: ret,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        });
+        hir
+    }
+
+    fn compile_ir(call: HirExpr, ret: HirType) -> String {
+        let hir = program_returning(call, ret);
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "bits").expect("bit builtin must compile");
+        module.verify().expect("bit builtin IR must verify");
+        module.ir_text()
+    }
+
+    /// Each family names its own intrinsic stem, so a swapped arm would read
+    /// the wrong instruction.
+    #[test]
+    fn test_family_of_names_each_familys_intrinsic_stem() {
+        let stems = [
+            (CTTZ, labels::LL_INTR_CTTZ),
+            (CTLZ, labels::LL_INTR_CTLZ),
+            (CTPOP, labels::LL_INTR_CTPOP),
+            (BITREVERSE, labels::LL_INTR_BITREVERSE),
+            (BSWAP, labels::LL_INTR_BSWAP),
+            (FSHL, labels::LL_INTR_FSHL),
+            (FSHR, labels::LL_INTR_FSHR),
+        ];
+        for (family, stem) in stems {
+            let named = BitIntrinsicRow::family_of(family).map(|(name, _)| name);
+            assert_eq!(named, Some(stem), "family {family}");
+        }
+    }
+
+    /// The width reaches the symbol, so one family at two widths is two intrinsics.
+    #[test]
+    fn test_one_family_at_two_widths_names_two_symbols() {
+        let ctx = Context::new();
+        let narrow = BitIntrinsicRow::of(&ctx, CTPOP, 32)
+            .expect("ctpop at i32 is a registered row")
+            .symbol;
+        let wide = BitIntrinsicRow::of(&ctx, CTPOP, 64)
+            .expect("ctpop at i64 is a registered row")
+            .symbol;
+        assert_ne!(narrow, wide);
+    }
+
+    /// The operand door refuses a value at another width than its row.
+    #[test]
+    fn test_operand_door_refuses_a_value_of_another_width() {
+        let ctx = Context::new();
+        let row = BitIntrinsicRow::of(&ctx, CTTZ, 64).expect("cttz at i64 is a registered row");
+        let narrow = ctx.types().int(IntBits::B32).const_zero();
+
+        let Err(err) = row.operand(narrow) else {
+            panic!("an i32 operand must not pass an i64 row");
+        };
+
+        assert!(matches!(err, CodegenError::Internal { .. }));
+    }
+
+    #[test]
+    fn test_operand_door_accepts_a_value_of_its_own_width() {
+        let ctx = Context::new();
+        let row = BitIntrinsicRow::of(&ctx, CTTZ, 64).expect("cttz at i64 is a registered row");
+        let wide = ctx.types().int(IntBits::B64).const_zero();
+        assert!(row.operand(wide).is_ok());
+    }
+
+    /// The table refuses a width it does not name before any argument is read.
+    #[test]
+    fn test_lower_bit_intrinsic_refuses_an_unnamed_width_before_reading_arguments() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = codegen(&context, &hir);
+
+        let Err(err) = lower_bit_intrinsic::<{ CTTZ }, UNNAMED_WIDTH>(&mut cg, &[]) else {
+            panic!("a width the table does not name must be refused");
+        };
+
+        assert!(matches!(err, CodegenError::Internal { .. }));
+    }
+
+    #[test]
+    fn test_lower_bit_intrinsic_refuses_an_unnamed_family() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = codegen(&context, &hir);
+
+        let Err(err) = lower_bit_intrinsic::<UNNAMED_FAMILY, 64>(&mut cg, &[]) else {
+            panic!("a family constant no row declares must be refused");
+        };
+
+        assert!(matches!(err, CodegenError::Internal { .. }));
+    }
+
+    /// `cttz` is passed `is_zero_poison` false, so `cttz(0)` is the bit width.
+    #[test]
+    fn test_cttz_i64_builtin_passes_a_false_poison_flag() {
+        let call = builtin_call(
+            fn_name::CTTZ_I64,
+            vec![int_lit(HirType::I64, OPERAND)],
+            HirType::I64,
+        );
+        let ir = compile_ir(call, HirType::I64);
+        let expected = format!("@llvm.cttz.i64(i64 {OPERAND}, i1 false)");
+        assert!(ir.contains(&expected), "IR was:\n{ir}");
+    }
+
+    #[test]
+    fn test_ctlz_i32_builtin_calls_the_32_bit_intrinsic() {
+        let call = builtin_call(
+            fn_name::CTLZ_I32,
+            vec![int_lit(HirType::I32, OPERAND)],
+            HirType::I32,
+        );
+        let ir = compile_ir(call, HirType::I32);
+        let expected = format!("@llvm.ctlz.i32(i32 {OPERAND}, i1 false)");
+        assert!(ir.contains(&expected), "IR was:\n{ir}");
+    }
+
+    /// `ctpop` takes no poison flag; a flag would be an arity LLVM accepts at
+    /// declaration and reads wrongly.
+    #[test]
+    fn test_popcnt_i64_builtin_has_no_poison_operand() {
+        let call = builtin_call(
+            fn_name::POPCNT_I64,
+            vec![int_lit(HirType::I64, OPERAND)],
+            HirType::I64,
+        );
+        let ir = compile_ir(call, HirType::I64);
+        let expected = format!("@llvm.ctpop.i64(i64 {OPERAND})");
+        assert!(ir.contains(&expected), "IR was:\n{ir}");
+    }
+
+    /// A rotate is a funnel shift over the value twice.
+    #[test]
+    fn test_rotl_i64_builtin_is_a_left_funnel_shift_of_the_value_twice() {
+        let call = builtin_call(
+            fn_name::ROTL_I64,
+            vec![
+                int_lit(HirType::I64, ROTATED),
+                int_lit(HirType::I32, ROTATE_BY),
+            ],
+            HirType::I64,
+        );
+        let ir = compile_ir(call, HirType::I64);
+        let expected = format!("@llvm.fshl.i64(i64 {ROTATED}, i64 {ROTATED}, i64 {ROTATE_BY})");
+        assert!(ir.contains(&expected), "IR was:\n{ir}");
+    }
+
+    #[test]
+    fn test_rotr_i64_builtin_is_a_right_funnel_shift_of_the_value_twice() {
+        let call = builtin_call(
+            fn_name::ROTR_I64,
+            vec![
+                int_lit(HirType::I64, ROTATED),
+                int_lit(HirType::I32, ROTATE_BY),
+            ],
+            HirType::I64,
+        );
+        let ir = compile_ir(call, HirType::I64);
+        let expected = format!("@llvm.fshr.i64(i64 {ROTATED}, i64 {ROTATED}, i64 {ROTATE_BY})");
+        assert!(ir.contains(&expected), "IR was:\n{ir}");
+    }
+
+    /// An operand at another width is refused, not widened: a zext would
+    /// inflate a leading-zero count.
+    #[test]
+    fn test_cttz_i64_builtin_refuses_an_i32_operand() {
+        let call = builtin_call(
+            fn_name::CTTZ_I64,
+            vec![int_lit(HirType::I32, OPERAND)],
+            HirType::I64,
+        );
+        let hir = program_returning(call, HirType::I64);
+        let ctx = Context::new();
+
+        let errs = compile_hir_to_module(&hir, &ctx, "bits_bad_width")
+            .expect_err("an i32 operand to an i64 intrinsic must be refused");
+
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "expected a typed internal error, got {errs:?}"
+        );
     }
 }

@@ -78,9 +78,10 @@ pub(super) fn lower_fma<'ctx, 'hir>(
 
 /// Emit `call llvm.fma.v<lanes>f<bits>(a, b, c)` against the inline
 /// intrinsic. Used as the fallback when no multi-versioned runtime
-/// kernel is registered for the shape. `inputs.shape.elem` is
-/// guaranteed `F32` or `F64` by the sema E0718 check; the caller
-/// (`lower_fma`) also rejects integer shapes before reaching here.
+/// kernel is registered for the shape.
+///
+/// `inputs.shape.elem` is guaranteed `F32` or `F64` by the sema E0718 check;
+/// the caller (`lower_fma`) also rejects integer shapes before reaching here.
 fn emit_llvm_fma<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
@@ -103,12 +104,13 @@ fn emit_llvm_fma<'ctx, 'hir>(
     Ok(product)
 }
 
-/// Emit a call to `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`.
-/// Allocates four `<lanes x elem>` slots on the entry block, spills
-/// the three input vectors, declares the runtime symbol lazily, and
-/// loads the result back. The alloca+spill is what the source-level
-/// `let v : f32x8 = …` already pays for; we just borrow its address
-/// instead of materialising a fresh memory roundtrip.
+/// Emit a call to `__axle_simd_fma_<elem>x<lanes>(a*, b*, c*, out*)`. Allocates
+/// four `<lanes x elem>` slots on the entry block, spills the three input
+/// vectors, declares the runtime symbol lazily, and loads the result back.
+///
+/// The alloca+spill is what the source-level `let v : f32x8 = …` already pays
+/// for; we just borrow its address instead of materialising a fresh memory
+/// roundtrip.
 fn emit_runtime_fma<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inputs: &FmaInputs<'ctx>,
@@ -356,6 +358,104 @@ mod tests {
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "expected a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// The trampoline takes three operands and writes one answer through memory.
+    const FMA_MEMORY_SLOTS: usize = 4;
+
+    fn fma_over(shape: VectorShape, args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shape.vec(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape,
+                    op: VectorOp::Fma,
+                },
+                args,
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn errors_of(shape: VectorShape, body: HirExpr) -> Vec<CodegenError> {
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_returning(shape, body));
+        let ctx = Context::new();
+        compile_hir_to_module(&hir, &ctx, "fma_refused")
+            .expect_err("a malformed fma must be refused")
+    }
+
+    /// An fma with two operands is refused before the missing one is read.
+    #[test]
+    fn test_lower_fma_with_two_operands_returns_internal_err() {
+        let shape = VectorShape::new(VectorElem::F32, 4);
+        let body = fma_over(
+            shape,
+            vec![
+                splat(shape, scalar_lit(VectorElem::F32, 1.0)),
+                splat(shape, scalar_lit(VectorElem::F32, 2.0)),
+            ],
+        );
+
+        let errs = errors_of(shape, body);
+
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "expected a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// `f64x4` is the other four-lane shape wired to the dispatched kernels.
+    #[test]
+    fn test_lower_fma_registered_f64x4_shape_calls_its_trampoline() {
+        let shape = VectorShape::new(VectorElem::F64, 4);
+        let ir = compile(shape, fma_call(shape), "fma_f64x4_runtime");
+        assert!(
+            ir.contains("call void @__axle_simd_fma_f64x4"),
+            "a registered f64x4 shape must call its trampoline:\n{ir}"
+        );
+    }
+
+    /// Each operand and the answer need an address, so the runtime path
+    /// allocates exactly that many slots, and they sit in the entry block.
+    #[test]
+    fn test_lower_fma_runtime_path_spills_through_four_entry_slots() {
+        let shape = VectorShape::new(VectorElem::F32, 4);
+        let ir = compile(shape, fma_call(shape), "fma_slots");
+        let slot = format!("alloca <{} x float>", shape.lanes);
+        assert_eq!(ir.matches(&slot).count(), FMA_MEMORY_SLOTS, "IR was:\n{ir}");
+    }
+
+    /// The trampoline takes each operand by address, so its declaration is four
+    /// pointers rather than three vectors and an answer.
+    #[test]
+    fn test_lower_fma_runtime_trampoline_is_declared_over_four_pointers() {
+        let shape = VectorShape::new(VectorElem::F32, 4);
+        let ir = compile(shape, fma_call(shape), "fma_decl");
+        assert!(
+            ir.contains("@__axle_simd_fma_f32x4(ptr, ptr, ptr, ptr)"),
+            "the trampoline must take four pointers:\n{ir}"
+        );
+    }
+
+    /// An FMA target fuses double-precision lanes in one instruction too, so the
+    /// f64 shape inlines the intrinsic.
+    #[test]
+    fn test_lower_fma_f64x2_on_an_fma_target_inlines_the_double_intrinsic() {
+        let shape = VectorShape::new(VectorElem::F64, 2);
+        let ir = compile_for_target(shape, fma_call(shape), with_fma());
+        assert!(
+            ir.contains("@llvm.fma.v2f64(<2 x double>"),
+            "an FMA target must inline the f64 intrinsic:\n{ir}"
+        );
+        assert!(
+            !ir.contains("__axle_simd_fma_"),
+            "no trampoline is wanted where the target already fuses:\n{ir}"
         );
     }
 }

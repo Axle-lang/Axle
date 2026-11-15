@@ -6,12 +6,15 @@
 //! downstream uses into constants once it discovers the pointed-to
 //! global.
 //!
-//! Wired sites:
+//! Wired site:
 //!
 //!   * **RTTI tag load** (`expr/rtti.rs`) — `__type_id` is written once
 //!     at allocation and never re-stored, so the tag fetch is invariant.
-//!   * **Array length load** (`mem/index/gep.rs`) — the length header is
-//!     fixed once at allocation.
+//!
+//! The dynamic-array length header is not a site, although it is written once:
+//! the contract is "unchanged wherever dereferenceable", and the header is
+//! written *after* the allocator returned the block, so the claim lets LLVM
+//! forward the allocator's zero over the header stores.
 //!
 //! The hash-seed globals use `!invariant.group` instead: they are stored once
 //! in `main`'s prologue, which is a write *after* the program starts. Denying

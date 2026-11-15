@@ -1,10 +1,9 @@
 //! Whole-program facts: the conditional prologues `main` must emit, the
 //! interning tables a leaf expression materialises from, the stamps parked on
-//! side tables keyed by node id, and the whole-program premises a piece of LLVM
-//! metadata rests on.
+//! side tables keyed by node id.
 //!
-//! Read by `emit_body`'s entry-point prologue, by the literal lowerers, by the
-//! unwind edge, and by the metadata attachers.
+//! Read by `emit_body`'s entry-point prologue, by the literal lowerers and by the
+//! unwind edge.
 
 use axle_hir::stmt::BranchPredictability;
 use axle_hir::{ColdArm, HirGlobal, HirNodeId, Interval};
@@ -50,25 +49,11 @@ pub(in crate::hir_codegen) fn needs_arena_ops(cg: &ProgramCodegen<'_, '_>) -> bo
     cg.hir.uses_arena
 }
 
-/// Whether a heap array's `[capacity | length]` header, once written, is never
-/// rewritten at that address: the premise `!invariant.load` asserts about a
-/// length load (`mem::index::length::load_dynamic_array_len`).
-///
-/// One superseding allocation breaks it: `hir_passes::idioms::realloc_idiom`
-/// stamps [`axle_hir::HirReallocSource`] and codegen grows the block through
-/// `realloc`, which extends **in place** when it can, so the header write
-/// rewrites a word an earlier load already read and LLVM may have reused. Asked
-/// of the whole program because a length load names an address codegen cannot
-/// trace to its allocation; one grow anywhere costs every length load its
-/// metadata ([`axle_hir::HirProgram::has_buffer_realloc`]).
-pub(in crate::hir_codegen) fn array_header_is_write_once(cg: &ProgramCodegen<'_, '_>) -> bool {
-    !cg.hir.has_buffer_realloc
-}
-
 /// Which arm of an `if` sema proved cold, keyed by the condition's node id.
 ///
-/// Stamped by `hir_analyses::cold_fn`. An absent key is `ColdArm::Neither` (no
-/// branch weight), so a missing stamp costs a layout hint, never correctness.
+/// Stamped by `hir_analyses::cold_fn`. An absent key is [`ColdArm::Neither`]
+/// (no branch weight), so a missing stamp costs a layout hint, never
+/// correctness.
 pub(in crate::hir_codegen) fn cold_if_arm(cg: &ProgramCodegen<'_, '_>, id: HirNodeId) -> ColdArm {
     cg.hir.cold_if_arms.get(&id).copied().unwrap_or_default()
 }
@@ -88,15 +73,16 @@ pub(in crate::hir_codegen) fn branch_predictability(
 
 /// The largest value sema proved an allocation's element count can take, keyed
 /// by the count expression's node id, or `None` when no finite ceiling was
-/// proved. Read by [`crate::hir_codegen::mem::array_size`] to decide whether the
+/// proved. Read by `crate::hir_codegen::mem::array_size` to decide whether the
 /// byte-size arithmetic can overflow.
 ///
 /// The ceiling is the upper end of the interval in `HirProgram::nonneg_values`,
-/// the entry that also answers `count >= 0`, so the two cannot drift. `None` (no
-/// entry, unbounded, `⊥`, or past `u64`) keeps the checked-arithmetic guard,
-/// costing two intrinsics and a branch, never a wrapped product. `⊥` says the
-/// node is unreachable, so reading it as a ceiling would drop the guard on a
-/// claim about no value at all.
+/// the entry that also answers `count >= 0`, so the two cannot drift.
+///
+/// `None` (no entry, unbounded, `⊥`, or past `u64`) keeps the
+/// checked-arithmetic guard, costing two intrinsics and a branch, never a
+/// wrapped product. `⊥` says the node is unreachable, so reading it as a
+/// ceiling would drop the guard on a claim about no value at all.
 pub(in crate::hir_codegen) fn proven_count_ceiling(
     cg: &ProgramCodegen<'_, '_>,
     id: HirNodeId,
@@ -116,9 +102,10 @@ pub(in crate::hir_codegen) fn proven_count_ceiling(
 /// Whether sema proved the value at `id` non-negative, the floor half of the
 /// interval [`proven_count_ceiling`] reads the ceiling from. Kept separate
 /// because the guards they discharge cover each other: the sign compare and the
-/// checked byte-size arithmetic must never both fall on one answer. Every
-/// non-answer is `false`; the arms stay named because an absent entry (nothing
-/// proven) and `⊥` (unreachable) are different claims.
+/// checked byte-size arithmetic must never both fall on one answer.
+///
+/// Every non-answer is `false`; the arms stay named because an absent entry
+/// (nothing proven) and `⊥` (unreachable) are different claims.
 pub(in crate::hir_codegen) fn count_is_nonneg(cg: &ProgramCodegen<'_, '_>, id: HirNodeId) -> bool {
     match cg.hir.nonneg_values.get(&id) {
         Some(Interval::Range { lo, .. }) => *lo >= 0,
@@ -148,3 +135,7 @@ pub(in crate::hir_codegen) fn global_const<'hir>(
 ) -> Option<&'hir HirGlobal> {
     cg.hir.globals.get(id as usize)
 }
+
+#[cfg(test)]
+#[path = "program_tests.rs"]
+mod tests;

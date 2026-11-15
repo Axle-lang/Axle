@@ -49,7 +49,7 @@
 //! Codegen *writes* a string header here and reads one in
 //! `builtins::strings::lower_string_byte_len`; both take their constants from
 //! `axle_common::limits`, and the runtime's `HEADER` is defined as
-//! `STRING_HEADER_SIZE`. The end-to-end lock is
+//! [`STRING_HEADER_SIZE`]. The end-to-end lock is
 //! `compile_pass/ownership/*_clones_its_string_*`, which reads the copy back
 //! through the *runtime's* `axle_string_byte_len`.
 //!
@@ -221,6 +221,7 @@ fn write_copy<'ctx, 'hir>(
         .types()
         .int(IntBits::B64)
         .const_bits(STRING_HEADER_SIZE, SignFill::Zeroed);
+
     // SAFETY: the allocation of `HEADER + len + 1` returned non-null on this
     // edge, so `base + HEADER` and `base + HEADER + len` are both inside that
     // one allocation — `byte_gep`'s in-allocation obligation. Byte-granular
@@ -239,6 +240,7 @@ fn write_copy<'ctx, 'hir>(
     // SAFETY: as above — `data + len` is the NUL slot inside the same
     // allocation, one byte before its end.
     let end = unsafe { cg.ir().byte_gep(data, len, labels::LL_STR_CLONE_END)? };
+
     // The trailing NUL keeps the payload usable as a C string, exactly as
     // `alloc_string_uninit` writes it.
     cg.ir()
@@ -454,6 +456,143 @@ mod tests {
         assert!(
             compile_clone_of(bad).is_err(),
             "__string_clone with a non-pointer source must error, not panic"
+        );
+    }
+
+    /// The IR line that defines `%name`, so an assertion reads one instruction
+    /// instead of searching the whole function.
+    fn defining_line<'a>(ir: &'a str, name: &str) -> &'a str {
+        let prefix = format!("%{name} = ");
+        ir.lines()
+            .find(|line| line.trim_start().starts_with(&prefix))
+            .unwrap_or_default()
+    }
+
+    /// The header records the masked length: a cloned literal's copy must be a
+    /// plain heap string of the length it holds, not of the tagged header word.
+    #[test]
+    fn test_string_clone_copy_stores_the_masked_length_into_the_header() {
+        let ir = compile_clone_of(param_source()).expect("the clone lowering must compile");
+        let store = format!(
+            "store i64 %{}, ptr %{}",
+            labels::LL_STR_CLONE_LEN,
+            labels::LL_STR_CLONE_BASE
+        );
+        assert!(
+            ir.contains(&store),
+            "the copy must store the masked length into the header — IR:\n{ir}"
+        );
+    }
+
+    /// The payload ceiling is the bound the allocator applies, so the sum with the
+    /// header and the terminator cannot wrap.
+    #[test]
+    fn test_string_clone_ceiling_is_the_allocator_payload_bound() {
+        let ir = compile_clone_of(param_source()).expect("the clone lowering must compile");
+        let ceiling = format!(
+            "%{} = icmp ule i64 %{}, {}",
+            labels::LL_STR_CLONE_FITS,
+            labels::LL_STR_CLONE_LEN,
+            limits::STRING_MAX_PAYLOAD_BYTES
+        );
+        assert!(
+            ir.contains(&ceiling),
+            "the ceiling must be the shared payload bound, unsigned — IR:\n{ir}"
+        );
+    }
+
+    /// The ceiling is tested before the sum is formed: an add ahead of the check
+    /// is the wrap the check exists to prevent.
+    #[test]
+    fn test_string_clone_ceiling_guard_precedes_the_allocation() {
+        let ir = compile_clone_of(param_source()).expect("the clone lowering must compile");
+        let guard = ir
+            .find(&format!("%{} = icmp", labels::LL_STR_CLONE_FITS))
+            .expect("the ceiling compare must be emitted");
+        let total = ir
+            .find(&format!("%{} = add", labels::LL_STR_CLONE_TOTAL))
+            .expect("the allocated total must be emitted");
+        assert!(
+            guard < total,
+            "the ceiling must guard the add, not follow it — IR:\n{ir}"
+        );
+    }
+
+    /// The payload starts one header past the allocation, so the copy never lands
+    /// on the length word.
+    #[test]
+    fn test_string_clone_payload_starts_one_header_past_the_base() {
+        let ir = compile_clone_of(param_source()).expect("the clone lowering must compile");
+        let data = defining_line(&ir, labels::LL_STR_CLONE_DATA);
+        assert!(
+            data.contains(&format!(
+                "ptr %{}, i64 {}",
+                labels::LL_STR_CLONE_BASE,
+                limits::STRING_HEADER_SIZE
+            )),
+            "the payload must sit one header past the base — line `{data}` — IR:\n{ir}"
+        );
+    }
+
+    /// The copy writes into the payload slot, not over the header.
+    #[test]
+    fn test_string_clone_memcpy_writes_the_payload_slot_from_the_source() {
+        let ir = compile_clone_of(param_source()).expect("the clone lowering must compile");
+        let copy = ir
+            .lines()
+            .find(|line| line.contains("call ") && line.contains("@llvm.memcpy"))
+            .unwrap_or_default();
+        assert!(
+            copy.contains(&format!("%{}", labels::LL_STR_CLONE_DATA)),
+            "the memcpy must write the payload slot — line `{copy}`"
+        );
+        assert!(
+            copy.contains(&format!("%{}", labels::LL_STR_CLONE_LEN)),
+            "the memcpy must copy the masked length — line `{copy}`"
+        );
+    }
+
+    /// The NUL slot is the byte just past the payload, which keeps the string a
+    /// valid C string.
+    #[test]
+    fn test_string_clone_nul_slot_is_the_byte_after_the_payload() {
+        let ir = compile_clone_of(param_source()).expect("the clone lowering must compile");
+        let end = defining_line(&ir, labels::LL_STR_CLONE_END);
+        assert!(
+            end.contains(&format!(
+                "ptr %{}, i64 %{}",
+                labels::LL_STR_CLONE_DATA,
+                labels::LL_STR_CLONE_LEN
+            )),
+            "the NUL slot must be payload plus length — line `{end}` — IR:\n{ir}"
+        );
+    }
+
+    /// The copied pointer and the shim's answer meet in one phi, the value the
+    /// caller reads.
+    #[test]
+    fn test_string_clone_result_joins_the_copy_and_the_shim_in_a_phi() {
+        let ir = compile_clone_of(param_source()).expect("the clone lowering must compile");
+        let phi = defining_line(&ir, labels::LL_STR_CLONE_PHI);
+        assert!(phi.contains("phi ptr"), "line `{phi}` — IR:\n{ir}");
+        assert!(
+            phi.contains(&format!("%{}", labels::LL_STR_CLONE_DATA)),
+            "the phi must carry the copied payload — line `{phi}`"
+        );
+        assert!(
+            phi.contains(&format!("%{}", labels::LL_STR_CLONE_CALL)),
+            "the phi must carry the shim's result — line `{phi}`"
+        );
+    }
+
+    /// A provably non-null source drops the null guard: the compare folds, so no
+    /// instruction under that name is emitted.
+    #[test]
+    fn test_string_clone_literal_source_folds_away_the_null_guard() {
+        let ir = compile_clone_of(literal()).expect("the clone lowering must compile");
+        assert!(
+            defining_line(&ir, labels::LL_STR_CLONE_GOT).is_empty(),
+            "a literal is never null, so its guard must fold — IR:\n{ir}"
         );
     }
 }

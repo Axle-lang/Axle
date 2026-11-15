@@ -1,4 +1,4 @@
-//! Facts stamped on a `HirFunction`, and the ABI / return shape they imply.
+//! Facts stamped on a [`HirFunction`], and the ABI / return shape they imply.
 //!
 //! Read by the pass-2 signature declaration, by the pass-3 parameter binding,
 //! by the call-site lowerers that need to know what the callee promises, and by
@@ -98,10 +98,11 @@ pub(in crate::hir_codegen) fn self_abi(f: &HirFunction) -> SelfAbiKind {
 /// native shim `__axle_stdlib_<module>_<C>_new(args)` allocates the handle and
 /// returns it. Every other shape passes its parameters through unchanged.
 ///
-/// This is the single answer both the declaration ([`crate::hir_codegen::functions::declare`])
-/// and the body's parameter binding ([`crate::hir_codegen::functions::bind_params`])
-/// read, so the LLVM slot a parameter binds to is derived from the same fact
-/// that decided whether the slot exists.
+/// This is the single answer both the declaration
+/// ([`crate::hir_codegen::functions::declare`]) and the body's parameter
+/// binding (`crate::hir_codegen::functions::bind_params`) read, so the LLVM
+/// slot a parameter binds to is derived from the same fact that decided whether
+/// the slot exists.
 ///
 /// A stamp claiming a stripped receiver on a parameterless function yields an
 /// empty slice rather than an out-of-range slice: the arity mismatch surfaces
@@ -324,4 +325,123 @@ pub(in crate::hir_codegen) fn termination<'hir>(
     id: FunctionId,
 ) -> Option<&'hir TerminationInfo> {
     cg.hir.termination.get(&id)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::{HirFunction, HirParameter, HirType, ParamId, SelfAbiKind, TypeId};
+
+    use super::{abi_params, async_frame, effective_return_type, return_type, tail_expr_returns};
+
+    fn param(name: &str) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(0),
+            name: name.into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }
+    }
+
+    fn function_with_params(params: Vec<HirParameter>, self_abi: SelfAbiKind) -> HirFunction {
+        HirFunction {
+            name: "f".into(),
+            params,
+            self_abi,
+            ..Default::default()
+        }
+    }
+
+    /// A synthesized receiver is in the HIR but has no LLVM slot, so the first
+    /// slot is the first real parameter.
+    #[test]
+    fn test_abi_params_synthesized_receiver_takes_no_slot() {
+        let f = function_with_params(
+            vec![param("self"), param("a")],
+            SelfAbiKind::SynthesizedNotPassed,
+        );
+        let slots = abi_params(&f);
+        assert_eq!(slots.len(), 1, "one slot for the one real parameter");
+        assert!(std::ptr::eq(&slots[0], &f.params[1]));
+    }
+
+    /// A pointer receiver is passed, so its slot stays: only the synthesized shape
+    /// strips a leading parameter.
+    #[test]
+    fn test_abi_params_pointer_receiver_keeps_every_slot() {
+        let f = function_with_params(vec![param("self"), param("a")], SelfAbiKind::Pointer);
+        assert_eq!(abi_params(&f).len(), 2);
+    }
+
+    /// A free function has no receiver, so every declared parameter is a slot.
+    #[test]
+    fn test_abi_params_free_function_keeps_every_slot() {
+        let f = function_with_params(vec![param("a"), param("b")], SelfAbiKind::None);
+        assert_eq!(abi_params(&f).len(), 2);
+    }
+
+    /// A stripped receiver on a function with no parameters yields no slots, not
+    /// an out-of-range slice.
+    #[test]
+    fn test_abi_params_synthesized_receiver_on_parameterless_function_is_empty() {
+        let f = function_with_params(Vec::new(), SelfAbiKind::SynthesizedNotPassed);
+        assert!(abi_params(&f).is_empty());
+    }
+
+    /// `void main` is promoted to `i32 main`: a `return` is brought to the
+    /// sema-resolved type, which is the promoted one.
+    #[test]
+    fn test_effective_return_type_reads_the_promoted_stamp() {
+        let f = HirFunction {
+            name: "main".into(),
+            return_type: HirType::Unit,
+            effective_return_type: HirType::I32,
+            ..Default::default()
+        };
+        assert!(matches!(effective_return_type(&f), HirType::I32));
+    }
+
+    /// The declared type is the one `return_type` names, and it is not replaced by
+    /// the promoted stamp.
+    #[test]
+    fn test_return_type_reads_the_declared_type_not_the_promoted_one() {
+        let f = HirFunction {
+            name: "main".into(),
+            return_type: HirType::Unit,
+            effective_return_type: HirType::I32,
+            ..Default::default()
+        };
+        assert!(matches!(return_type(&f), HirType::Unit));
+    }
+
+    /// An ordinary function is not an async resume machine.
+    #[test]
+    fn test_async_frame_of_an_ordinary_function_is_none() {
+        let f = HirFunction {
+            name: "f".into(),
+            ..Default::default()
+        };
+        assert!(async_frame(&f).is_none());
+    }
+
+    /// A resume machine's frame type is the one sema stamped on it.
+    #[test]
+    fn test_async_frame_reads_the_stamped_frame_type() {
+        let f = HirFunction {
+            name: "f".into(),
+            async_frame: Some(TypeId::new(3)),
+            ..Default::default()
+        };
+        assert_eq!(async_frame(&f), Some(TypeId::new(3)));
+    }
+
+    /// The implicit tail value is routed through a `return` only when sema says so.
+    #[test]
+    fn test_tail_expr_returns_reads_the_stamp() {
+        let f = HirFunction {
+            name: "f".into(),
+            tail_expr_returns: true,
+            ..Default::default()
+        };
+        assert!(tail_expr_returns(&f));
+    }
 }

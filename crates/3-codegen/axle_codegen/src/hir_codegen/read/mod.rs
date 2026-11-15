@@ -31,3 +31,6 @@ pub(in crate::hir_codegen) mod memory;
 pub(in crate::hir_codegen) mod parameter;
 pub(in crate::hir_codegen) mod place;
 pub(in crate::hir_codegen) mod program;
+
+#[cfg(test)]
+mod tests;

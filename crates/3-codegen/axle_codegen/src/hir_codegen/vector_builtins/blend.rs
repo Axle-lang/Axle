@@ -17,11 +17,12 @@ use crate::labels;
 
 /// `Tx<L>.select(mask, a, b)` — masked blend.
 ///
-/// `mask` is an `iNxL` vector where lane `i` is non-zero iff the
-/// result should take `a[i]`. We collapse it to `<L x i1>` via
-/// `icmp ne 0` then emit LLVM's `select`. Sema (E0716) is the line
-/// of defence on mask shape; we only sanity-check the LLVM result
-/// type matches `<lanes x elem>` since LLVM accepts a wide range of
+/// `mask` is an `iNxL` vector where lane `i` is non-zero iff the result should
+/// take `a[i]`. We collapse it to `<L x i1>` via `icmp ne 0` then emit LLVM's
+/// `select`.
+///
+/// Sema (E0716) is the line of defence on mask shape; we only sanity-check the
+/// LLVM result type matches `<lanes x elem>` since LLVM accepts a wide range of
 /// `select` shapes silently.
 pub(super) fn lower_select<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -93,8 +94,10 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
 /// `a.shuffle(b, indices)` / `a.shuffle(indices)` into another lane count —
 /// [`axle_hir::VectorOp::Permute`]. Args `[a, mask]` or `[a, b, mask]`; the
 /// mask is the constant `<lanes x i32>` sema built from the indices, and its
-/// length is the result's lane count. A one-source permute passes `a`'s own
-/// `undef` as the second operand, which sema's index bound never reaches.
+/// length is the result's lane count.
+///
+/// A one-source permute passes `a`'s own `undef` as the second operand, which
+/// sema's index bound never reaches.
 pub(super) fn lower_permute<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
@@ -129,11 +132,13 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, ParamId, VectorElem, VectorOp, VectorShape,
+        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, ParamId, VectorElem, VectorOp,
+        VectorShape,
     };
 
     use axle_codegen_kernel::ir::Context;
 
+    use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
@@ -346,6 +351,216 @@ mod tests {
         assert!(
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "expected a typed internal error, got {errs:?}"
+        );
+    }
+
+    fn op_call(ty: HirType, shape: VectorShape, op: VectorOp, args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            ty,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin { shape, op },
+                args,
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// The vector parameter `v`, read as the first operand of a blend.
+    fn vec_param(shape: VectorShape) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shape.vec(),
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    fn vec_param_def(shape: VectorShape) -> HirParameter {
+        HirParameter {
+            id: ParamId::new(0),
+            name: "v".into(),
+            ty: shape.vec(),
+            ..Default::default()
+        }
+    }
+
+    /// `fn f(params) : <body type> { return body; }` as a one-function program.
+    fn program_returning(body: HirExpr, params: Vec<HirParameter>) -> HirProgram {
+        let ret = body.ty.clone();
+        let mut hir = HirProgram::new();
+        hir.push_function(HirFunction {
+            name: "f".into(),
+            params,
+            return_type: ret,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(body)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        hir
+    }
+
+    fn compile_ir(body: HirExpr, params: Vec<HirParameter>) -> String {
+        let hir = program_returning(body, params);
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "blend").expect("blend must compile");
+        module.verify().expect("blend IR must verify");
+        module.ir_text()
+    }
+
+    fn errors_of(body: HirExpr) -> Vec<CodegenError> {
+        let hir = program_returning(body, vec![]);
+        let ctx = Context::new();
+        compile_hir_to_module(&hir, &ctx, "blend_refused")
+            .expect_err("a malformed blend must be refused")
+    }
+
+    fn is_internal(errs: &[CodegenError]) -> bool {
+        errs.iter()
+            .any(|e| matches!(e, CodegenError::Internal { .. }))
+    }
+
+    /// A zero mask selects no lane of the first operand, so the blend takes the
+    /// second operand in every lane.
+    #[test]
+    fn test_lower_select_zero_mask_takes_the_second_operand() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let body = op_call(
+            f32x4.vec(),
+            f32x4,
+            VectorOp::Select,
+            vec![
+                splat(f32x4.integer_mask(), i32_lit(0)),
+                splat(f32x4, f32_lit(1.0)),
+                splat(f32x4, f32_lit(2.0)),
+            ],
+        );
+        let ir = compile_ir(body, vec![]);
+        assert!(ir.contains("float 2.000000e+00"), "IR was:\n{ir}");
+        assert!(!ir.contains("float 1.000000e+00"), "IR was:\n{ir}");
+    }
+
+    /// An all-ones mask selects every lane of the first operand.
+    #[test]
+    fn test_lower_select_all_ones_mask_takes_the_first_operand() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let body = op_call(
+            f32x4.vec(),
+            f32x4,
+            VectorOp::Select,
+            vec![
+                splat(f32x4.integer_mask(), i32_lit(-1)),
+                splat(f32x4, f32_lit(1.0)),
+                splat(f32x4, f32_lit(2.0)),
+            ],
+        );
+        let ir = compile_ir(body, vec![]);
+        assert!(ir.contains("float 1.000000e+00"), "IR was:\n{ir}");
+        assert!(!ir.contains("float 2.000000e+00"), "IR was:\n{ir}");
+    }
+
+    #[test]
+    fn test_lower_select_with_two_operands_returns_internal_err() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let body = op_call(
+            f32x4.vec(),
+            f32x4,
+            VectorOp::Select,
+            vec![
+                splat(f32x4.integer_mask(), i32_lit(-1)),
+                splat(f32x4, f32_lit(1.0)),
+            ],
+        );
+        let errs = errors_of(body);
+        assert!(
+            is_internal(&errs),
+            "expected a typed internal error, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_lower_shuffle_with_one_operand_returns_internal_err() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let body = op_call(
+            f32x4.vec(),
+            f32x4,
+            VectorOp::Shuffle,
+            vec![splat(f32x4, f32_lit(9.0))],
+        );
+        let errs = errors_of(body);
+        assert!(
+            is_internal(&errs),
+            "expected a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// A permute's result has as many lanes as its mask, whatever the source's
+    /// lane count.
+    #[test]
+    fn test_lower_permute_narrows_to_its_mask_lane_count() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let f32x2 = VectorShape::new(VectorElem::F32, 2);
+        let mask = op_call(
+            f32x2.integer_mask().vec(),
+            f32x2.integer_mask(),
+            VectorOp::LiteralConstruct,
+            vec![i32_lit(3), i32_lit(1)],
+        );
+        let body = op_call(
+            f32x2.vec(),
+            f32x4,
+            VectorOp::Permute { lanes: 2 },
+            vec![vec_param(f32x4), mask],
+        );
+        let ir = compile_ir(body, vec![vec_param_def(f32x4)]);
+        assert!(ir.contains("<2 x i32> <i32 3, i32 1>"), "IR was:\n{ir}");
+        assert!(ir.contains("ret <2 x float>"), "IR was:\n{ir}");
+    }
+
+    /// With two sources, a mask index past the first source reads the second.
+    #[test]
+    fn test_lower_permute_two_sources_reads_the_second_operand() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let f32x2 = VectorShape::new(VectorElem::F32, 2);
+        let mask = op_call(
+            f32x2.integer_mask().vec(),
+            f32x2.integer_mask(),
+            VectorOp::LiteralConstruct,
+            vec![i32_lit(0), i32_lit(4)],
+        );
+        let body = op_call(
+            f32x2.vec(),
+            f32x4,
+            VectorOp::Permute { lanes: 2 },
+            vec![vec_param(f32x4), splat(f32x4, f32_lit(2.0)), mask],
+        );
+        let ir = compile_ir(body, vec![vec_param_def(f32x4)]);
+        assert!(
+            ir.contains("float 2.000000e+00"),
+            "the second source must reach the shuffle:\n{ir}"
+        );
+        assert!(ir.contains("<2 x i32> <i32 0, i32 4>"), "IR was:\n{ir}");
+    }
+
+    #[test]
+    fn test_lower_permute_with_one_operand_returns_internal_err() {
+        let f32x4 = VectorShape::new(VectorElem::F32, 4);
+        let f32x2 = VectorShape::new(VectorElem::F32, 2);
+        let body = op_call(
+            f32x2.vec(),
+            f32x4,
+            VectorOp::Permute { lanes: 2 },
+            vec![splat(f32x4, f32_lit(1.0))],
+        );
+        let errs = errors_of(body);
+        assert!(
+            is_internal(&errs),
             "expected a typed internal error, got {errs:?}"
         );
     }

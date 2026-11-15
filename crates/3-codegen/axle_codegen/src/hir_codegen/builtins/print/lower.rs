@@ -9,7 +9,7 @@ use axle_codegen_kernel::ir::Value;
 
 use super::coerce::coerce_print_arg;
 use super::stream::{LineEnding, PrintStream};
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -73,7 +73,13 @@ fn emit_print_arg<'ctx, 'hir>(
     stream: PrintStream,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
-    let coerced = coerce_print_arg(cg, value, &arg.ty)?;
+    // Sema refuses an argument with no rendering (E0775) before codegen runs,
+    // so a missing rendering here is a drift between the two.
+    let rendering = arg
+        .ty
+        .print_rendering()
+        .ok_or_else(|| internal_err(msg::print_unsupported_hir_type(&arg.ty)))?;
+    let coerced = coerce_print_arg(cg, value, rendering, &arg.ty)?;
     let (call_val, absent) = (coerced.value, coerced.absent);
     let spec = stream.spec_for(coerced.spec)?;
     // `intern_cstring` makes one private global per distinct string, so `"%d"`

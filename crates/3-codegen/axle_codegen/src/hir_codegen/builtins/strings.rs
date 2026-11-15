@@ -111,8 +111,8 @@ pub(super) fn lower_string_word32_at<'ctx, 'hir>(
         .into())
 }
 
-/// `string_len(s) : i64` — the O(1) length-header read: the `i64` at
-/// `ptr - STRING_HEADER_SIZE`, masked of `STRING_STATIC_LEN_TAG`, the high bit
+/// `string_byte_len(s) : i64` — the O(1) length-header read: the `i64` at
+/// `ptr - STRING_HEADER_SIZE`, masked of [`STRING_STATIC_LEN_TAG`], the high bit
 /// codegen sets on literal globals. Mirrors the runtime leaf
 /// `axle_string_byte_len`, which folds to the same `load` + `and`.
 ///
@@ -154,6 +154,7 @@ mod tests {
 
     use axle_codegen_kernel::ir::Context;
 
+    use crate::error::CodegenError;
     use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
@@ -293,5 +294,84 @@ mod tests {
             compile_hir_to_module(&hir, &ctx, "t").is_err(),
             "string_byte_at with a non-pointer receiver must error, not panic",
         );
+    }
+
+    /// The errors a call on a receiver of the wrong kind is refused with.
+    fn refusals_of(call: HirExpr, ret: HirType) -> Vec<CodegenError> {
+        let mut hir = HirProgram::new();
+        hir.push_function(HirFunction {
+            name: "f".into(),
+            return_type: ret,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())],
+                sp(),
+            ),
+            ..Default::default()
+        });
+        let ctx = Context::new();
+        compile_hir_to_module(&hir, &ctx, "t").expect_err("a non-pointer receiver must be refused")
+    }
+
+    /// The eight-byte read sits at an arbitrary offset, so its load carries
+    /// byte alignment rather than the word's natural one.
+    #[test]
+    fn test_string_word_at_loads_a_word_with_byte_alignment() {
+        let ir = compile_over_ab(
+            fn_name::STRING_WORD_AT,
+            vec![int_lit(HirType::I32, 1)],
+            HirType::I64,
+        );
+        assert!(ir.contains("load i64, ptr"), "IR was:\n{ir}");
+        assert!(ir.contains("align 1"), "IR was:\n{ir}");
+    }
+
+    /// The four-byte read zero-extends, so a set high bit stays a positive count.
+    #[test]
+    fn test_string_word32_at_zero_extends_its_four_byte_load() {
+        let ir = compile_over_ab(
+            fn_name::STRING_WORD32_AT,
+            vec![int_lit(HirType::I32, 1)],
+            HirType::I64,
+        );
+        assert!(ir.contains("load i32, ptr"), "IR was:\n{ir}");
+        assert!(ir.contains("zext i32"), "IR was:\n{ir}");
+        assert!(!ir.contains("sext i32"), "IR was:\n{ir}");
+    }
+
+    #[test]
+    fn test_string_word_at_non_pointer_receiver_is_refused() {
+        let call = call_builtin(
+            fn_name::STRING_WORD_AT,
+            vec![int_lit(HirType::I32, 7), int_lit(HirType::I32, 0)],
+            HirType::I64,
+        );
+        assert!(!refusals_of(call, HirType::I64).is_empty());
+    }
+
+    #[test]
+    fn test_string_word32_at_non_pointer_receiver_is_refused() {
+        let call = call_builtin(
+            fn_name::STRING_WORD32_AT,
+            vec![int_lit(HirType::I32, 7), int_lit(HirType::I32, 0)],
+            HirType::I64,
+        );
+        assert!(!refusals_of(call, HirType::I64).is_empty());
+    }
+
+    #[test]
+    fn test_string_byte_len_non_pointer_receiver_is_refused() {
+        let call = call_builtin(
+            fn_name::STRING_BYTE_LEN,
+            vec![int_lit(HirType::I32, 7)],
+            HirType::I64,
+        );
+        assert!(!refusals_of(call, HirType::I64).is_empty());
+    }
+
+    /// The length comes from the header, so no byte is compared to find a NUL.
+    #[test]
+    fn test_string_byte_len_reads_the_header_without_scanning_bytes() {
+        let ir = compile_over_ab(fn_name::STRING_BYTE_LEN, vec![], HirType::I64);
+        assert!(!ir.contains("icmp"), "IR was:\n{ir}");
     }
 }
