@@ -8,13 +8,30 @@
 
 use crate::LocalId;
 
+use super::member_keys::is_internal;
+
+/// What every ownership temporary starts with ([`own_argument_temp`],
+/// [`own_tail_temp`], [`own_discarded_temp`]). The `$` cannot appear in a
+/// source identifier, so the prefix names a local the author never wrote.
+pub const OWN_TEMP_PREFIX: &str = "own$";
+
+/// Whether `name` belongs to a local the compiler minted rather than one the
+/// author declared: an [`is_internal`] name (`__` or `$` prefixed) or an
+/// ownership temporary.
+///
+/// A check that reports on the author's bindings asks this, because a temporary
+/// has no declaration to blame and its release is filed by the pass that made it.
+pub fn is_compiler_temporary(name: &str) -> bool {
+    is_internal(name) || name.starts_with(OWN_TEMP_PREFIX)
+}
+
 /// Name of the local that carries an owned rvalue argument lifted ahead of the
 /// call it was passed to, so a release can be filed against it. The `$` cannot
 /// appear in a user identifier, so it never collides with a real local.
 ///
 /// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
 pub fn own_argument_temp(local: LocalId) -> String {
-    format!("own$arg${}", local.0)
+    format!("{OWN_TEMP_PREFIX}arg${}", local.0)
 }
 
 /// Name of the local that carries a block's value once its tail call's
@@ -23,7 +40,16 @@ pub fn own_argument_temp(local: LocalId) -> String {
 ///
 /// Example: `own_tail_temp(LocalId::new(4))` → `"own$tail$4"`.
 pub fn own_tail_temp(local: LocalId) -> String {
-    format!("own$tail${}", local.0)
+    format!("{OWN_TEMP_PREFIX}tail${}", local.0)
+}
+
+/// Name of the local that holds an owned value a statement computes and
+/// discards (`make();` for a `make` handing back a `Shared<T>`), so the
+/// scope exit releases it. Same `$` reasoning as [`own_argument_temp`].
+///
+/// Example: `own_discarded_temp(LocalId::new(4))` → `"own$discard$4"`.
+pub fn own_discarded_temp(local: LocalId) -> String {
+    format!("{OWN_TEMP_PREFIX}discard${}", local.0)
 }
 
 /// The function a heavy branch of `parent` is moved into so `parent` folds
@@ -132,4 +158,30 @@ pub fn fallback_field_label(index: u32) -> String {
 /// generated thunks, etc.). Format: `arg{i}`.
 pub fn synthetic_arg_name(i: usize) -> String {
     format!("arg{}", i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every temporary a pass can mint is recognised, and a name an author can
+    /// write is not.
+    #[test]
+    fn test_every_minted_temporary_is_a_compiler_temporary() {
+        let local = LocalId::new(4);
+        for name in [
+            own_argument_temp(local),
+            own_tail_temp(local),
+            own_discarded_temp(local),
+            return_temp_name(4),
+            string_temp_name(4),
+            async_await_temp_name(4),
+            owned_param_binding_name("xs"),
+        ] {
+            assert!(is_compiler_temporary(&name), "{name}");
+        }
+        assert!(!is_compiler_temporary("stream"));
+        assert!(!is_compiler_temporary("own"));
+        assert!(!is_compiler_temporary("owner"));
+    }
 }

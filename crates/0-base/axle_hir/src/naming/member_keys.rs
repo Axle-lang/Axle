@@ -66,9 +66,11 @@ pub fn ctor_of_indexed(class: &str, index: usize) -> String {
 /// member name. Handles both conventions: `"HashMap.put"` → `"put"`
 /// (instance/static method, `.` separator) and `"HashMap::__ctor"` →
 /// `"__ctor"` (ctor / dtor, `::` separator). A bare name is returned
-/// unchanged. The SSOT both the stdlib build (slot-name table) and
-/// user-side synthesis (method-slot remap) key on, so a generic class's
-/// internal `self.method(…)` calls resolve to the same slot on both sides.
+/// unchanged.
+///
+/// The SSOT both the stdlib build (slot-name table) and user-side synthesis
+/// (method-slot remap) key on, so a generic class's internal `self.method(…)`
+/// calls resolve to the same slot on both sides.
 pub fn short_method_name(full: &str) -> &str {
     if let Some((_, m)) = full.rsplit_once('.') {
         m
@@ -123,9 +125,10 @@ pub fn qualify(class: &str, member: &str) -> String {
 /// `::` rather than the method separator, because that is the spelling the
 /// surface uses to read one (`Config::MAX`), and it is what `ctor_of` /
 /// `dtor_of` already use for a member addressed through the class rather than
-/// through an instance. It cannot collide with a user global either: `::` is
-/// not a character an identifier may contain, so no top-level declaration can
-/// claim this key.
+/// through an instance.
+///
+/// It cannot collide with a user global either: `::` is not a character an
+/// identifier may contain, so no top-level declaration can claim this key.
 pub fn static_field_of(class: &str, field: &str) -> String {
     format!("{class}::{field}")
 }
@@ -160,6 +163,31 @@ pub fn trait_box_class(trait_name: &str, prim: &str) -> String {
 /// → `"__box$Doubler$i32$unbox$double"`.
 pub fn trait_box_shim(box_name: &str, method: &str) -> String {
     format!("{}$unbox${}", box_name, method)
+}
+
+/// Name of the function `copy` calls for a value of struct `type_name`. `slot`
+/// is the function's own index in the program, which keeps two crates that each
+/// declare a struct of one name apart.
+///
+/// Example: `value_copy_fn("Buf", 41)` → `"__copy$Buf$41"`.
+pub fn value_copy_fn(type_name: &str, slot: usize) -> String {
+    format!("{}copy${}${}", INTERNAL_PREFIX, type_name, slot)
+}
+
+/// Name of the function that duplicates an array whose elements are of type
+/// `type_name`, each needing a copy of its own; `slot` as in [`value_copy_fn`].
+///
+/// Example: `value_array_copy_fn("Buf", 43)` → `"__copy_each$Buf$43"`.
+pub fn value_array_copy_fn(type_name: &str, slot: usize) -> String {
+    format!("{}copy_each${}${}", INTERNAL_PREFIX, type_name, slot)
+}
+
+/// Name of the function `own` calls for a value of struct `type_name`; `slot`
+/// as in [`value_copy_fn`].
+///
+/// Example: `value_transfer_fn("Buf", 42)` → `"__own$Buf$42"`.
+pub fn value_transfer_fn(type_name: &str, slot: usize) -> String {
+    format!("{}own${}${}", INTERNAL_PREFIX, type_name, slot)
 }
 
 /// Separator used in LLVM symbol names for class methods (`"Class.method"`).

@@ -1,8 +1,8 @@
 //! The repair a refusal points at — what a reader would have to make true.
 //!
-//! [`Blocker`](super::Blocker) is the vocabulary a pass declines in; this is the
-//! answer derived from it, one imperative line per variant. The split keeps the
-//! enum a declaration a producer enumerates, and the answer a total function a
+//! [`Blocker`] is the vocabulary a pass declines in; this is the answer derived
+//! from it, one imperative line per variant. The split keeps the enum a
+//! declaration a producer enumerates, and the answer a total function a
 //! rendering surface calls.
 //!
 //! The `match` is exhaustive with no wildcard, so a variant added to the enum
@@ -236,6 +236,8 @@ impl Blocker {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     /// Two spaces in a row: what a sentence continued over a source line keeps
@@ -256,5 +258,118 @@ mod tests {
             let answer = blocker.what_would_unblock();
             assert!(!answer.contains(RUN_OF_SPACES), "{blocker:?}: {answer}");
         }
+    }
+
+    /// A refusal that is a choice or a dead end opens its answer with `nothing`,
+    /// so the reader does not go looking for a premise the pass never lacked.
+    #[test]
+    fn test_what_would_unblock_no_action_answers_open_with_nothing() {
+        let no_action = [
+            Blocker::ObligationNeverPosed,
+            Blocker::CastOutsideBoundedIndexSlot,
+            Blocker::BodyNotAnalysable,
+            Blocker::SplitOutOfItsCaller,
+            Blocker::HandleClassHasNoStorage,
+            Blocker::NothingToDo,
+            Blocker::ProvenButNothingWouldUseIt,
+            Blocker::SiblingPointerParameter,
+            Blocker::AccessAlreadyWalksInStep,
+            Blocker::TripCountBelowVectorFloor,
+            Blocker::LocalIdSpaceExhausted,
+        ];
+        for blocker in no_action {
+            let answer = blocker.what_would_unblock();
+            assert!(answer.starts_with("nothing"), "{blocker:?}: {answer}");
+        }
+    }
+
+    #[test]
+    fn test_what_would_unblock_divisor_not_proven_positive_asks_for_a_guard() {
+        assert_eq!(
+            Blocker::DivisorNotProvenPositive.what_would_unblock(),
+            "guard the divisor positive before the division"
+        );
+    }
+
+    #[test]
+    fn test_what_would_unblock_alias_repointed_asks_for_no_later_assignment() {
+        assert_eq!(
+            Blocker::AliasRepointed.what_would_unblock(),
+            "do not assign the alias after declaring it"
+        );
+    }
+
+    /// The accessor's fault guard is the one shape the opening can splice, so
+    /// the answer must name that exact condition.
+    #[test]
+    fn test_what_would_unblock_accessor_guard_shape_names_the_in_range_condition() {
+        assert_eq!(
+            Blocker::AccessorGuardNotTheExpectedShape.what_would_unblock(),
+            "shape the accessor's fault guard as `index < 0 || index >= length`"
+        );
+    }
+
+    #[test]
+    fn test_what_would_unblock_method_shape_names_the_call_the_rewrite_emits() {
+        assert_eq!(
+            Blocker::MethodShapeNotCallable.what_would_unblock(),
+            "match the shape the rewrite calls: `(self, slot, value)`, indexing with the slot"
+        );
+    }
+
+    /// A continuation line's indentation must be dropped, not kept, so the
+    /// joined answer reads as one sentence with single spaces.
+    #[test]
+    fn test_what_would_unblock_control_flow_answer_joins_its_lines_into_one_sentence() {
+        assert_eq!(
+            Blocker::ControlFlowNotModelled.what_would_unblock(),
+            "keep the access out of a `try` / `throw` / `defer` or an unmodelled loop, or accept the per-access guard"
+        );
+    }
+
+    #[test]
+    fn test_what_would_unblock_store_answer_joins_its_lines_into_one_sentence() {
+        assert_eq!(
+            Blocker::StoreNotProvenUnique.what_would_unblock(),
+            "store a fresh `new` object, or move it in with `own`; otherwise the class is counted and its last holder frees it"
+        );
+    }
+
+    #[test]
+    fn test_what_would_unblock_frozen_layout_answer_joins_its_lines_into_one_sentence() {
+        assert_eq!(
+            Blocker::ClassLayoutIsFrozen.what_would_unblock(),
+            "hold the object through a `Shared<T>` the program writes, or stop storing one instance in two places"
+        );
+    }
+
+    #[test]
+    fn test_what_would_unblock_trait_object_answer_joins_its_lines_into_one_sentence() {
+        assert_eq!(
+            Blocker::TraitObjectHasNoCountedRelease.what_would_unblock(),
+            "store a fresh or moved object in the `dyn` slot, or hold the object by its concrete class"
+        );
+    }
+
+    /// Refusals with different missing premises get different answers, so the
+    /// journal's repair line tells them apart.
+    #[test]
+    fn test_what_would_unblock_distinct_premises_get_distinct_answers() {
+        let answers: HashSet<&str> = [
+            Blocker::NoUpperRelation,
+            Blocker::IndexNotProvenNonNegative,
+            Blocker::DivisorNotProvenPositive,
+            Blocker::DivisorNotLoopInvariant,
+            Blocker::TripCountUnknown,
+            Blocker::LoopContainsCall,
+            Blocker::OpenWorld,
+            Blocker::CalleeIsExported,
+            Blocker::DeclaredCold,
+            Blocker::DeclaredNeverInline,
+        ]
+        .into_iter()
+        .map(Blocker::what_would_unblock)
+        .collect();
+        assert_eq!(answers.len(), 10);
     }
 }

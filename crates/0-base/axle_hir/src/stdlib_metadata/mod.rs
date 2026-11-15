@@ -1,10 +1,9 @@
 //! Serializable stdlib metadata — the payload of `stdlib_meta.bin`.
 //!
-//! Produced by the stdlib's build pipeline and embedded verbatim in
-//! `axle.exe` via `include_bytes!`. Sema reads it once at process
-//! start (through a `OnceLock`) to populate the prelude and expose
-//! stdlib symbols to user code without ever re-parsing an `.axle`
-//! file.
+//! Produced by the stdlib's build pipeline and embedded verbatim in `axle.exe`
+//! via `include_bytes!`. Sema reads it once at process start (through a
+//! [`OnceLock`]) to populate the prelude and expose stdlib symbols to user code
+//! without ever re-parsing an `.axle` file.
 //!
 //! Design rules:
 //!
@@ -23,14 +22,14 @@
 //!   compares it against [`CURRENT_SCHEMA_VERSION`] and refuses a
 //!   mismatch loudly with [`MetaDecodeError::SchemaMismatch`]: a
 //!   `axle.exe` with stale metadata is broken by construction. The
-//!   loaders ([`axle_cli`], [`axle_lsp`]) go through `decode_checked`;
+//!   loaders (`axle_cli`, `axle_lsp`) go through `decode_checked`;
 //!   plain [`StdlibMetadata::decode`] accepts any schema for tooling
 //!   that inspects an older blob deliberately.
 //!
 //! Internal split:
 //! - this file: lookups + `empty()` constructor + tests.
-//! - [`types`][]: every serializable data shape.
-//! - [`defaults`][]: [`StdlibMetadata::with_defaults`].
+//! - `types`: every serializable data shape.
+//! - `defaults`: [`StdlibMetadata::with_defaults`].
 
 mod defaults;
 mod queries;
@@ -51,7 +50,7 @@ pub use types::*;
 /// schema case is the one the build-vs-embed asymmetry produces.
 #[derive(Debug)]
 pub enum MetaDecodeError {
-    /// The bytes did not decode as a `StdlibMetadata` record.
+    /// The bytes did not decode as a [`StdlibMetadata`] record.
     Bincode(bincode::error::DecodeError),
     /// The blob decoded but carries a schema the running compiler does
     /// not understand. `found` is the blob's version, `expected` is
@@ -235,6 +234,7 @@ mod tests {
                     returns_borrowed_field: false,
                     returns_fresh_alloc: false,
                     kept_params: Vec::new(),
+                    param_ownership: Vec::new(),
                     wait: Wait::Returns,
                 }],
                 classes: vec![],
@@ -243,7 +243,9 @@ mod tests {
                     generic_params: vec![],
                     methods: vec![HirTraitMethodExport {
                         name: "run".into(),
+                        receiver: None,
                         params: vec![],
+                        param_ownership: vec![],
                         return_type: HirTypeRef::Void,
                         throws: vec![],
                         default_body: None,
@@ -354,6 +356,7 @@ mod tests {
                     returns_borrowed_field: false,
                     returns_fresh_alloc: false,
                     kept_params: Vec::new(),
+                    param_ownership: Vec::new(),
                     wait: Wait::Returns,
                 }],
                 classes: vec![],
@@ -438,6 +441,7 @@ mod tests {
                     ctor_param_names: vec![],
                     ctor_throws: vec![],
                     ctor_kept_params: vec![],
+                    ctor_param_ownership: Vec::new(),
                     ctor_doc: None,
                     generic_params: vec![],
                     method_docs: vec![],
@@ -466,6 +470,7 @@ mod tests {
                     ctor_param_names: vec![],
                     ctor_throws: vec![],
                     ctor_kept_params: vec![],
+                    ctor_param_ownership: Vec::new(),
                     ctor_doc: None,
                     generic_params: vec![],
                     method_docs: vec![],
@@ -635,6 +640,7 @@ mod tests {
                     returns_borrowed_field: false,
                     returns_fresh_alloc: false,
                     kept_params: Vec::new(),
+                    param_ownership: Vec::new(),
                     wait: Wait::Returns,
                 }],
                 ..Default::default()

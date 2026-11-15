@@ -1,4 +1,6 @@
-//! `HirTypeIdRewrite` — the shared exhaustive walker that rewrites every
+//! [`HirTypeIdRewrite`] — the shared exhaustive walker that rewrites every
+//! type id, function id and interned string a body embeds.
+
 use crate::expr::HirLValue;
 use crate::stmt::{ArrayElementCleanup, HirCatchClause, HirStmtKind};
 use crate::visitor::{self, HirVisitMut};
@@ -18,13 +20,14 @@ pub struct HirTypeIdRewrite<'a> {
     /// Fresh-node-id source — every visited expression is re-stamped so the
     /// cloned subtree owns a unique id range.
     pub ids: &'a mut NodeIdAllocator,
-    /// Retarget a raw `TypeId` (a ground class/enum id field).
+    /// Retarget a raw [`TypeId`] (a ground class/enum id field).
     pub map_tid: &'a dyn Fn(TypeId) -> TypeId,
-    /// Retarget a full `HirType` (may carry `TypeParam` / nested user ids).
+    /// Retarget a full [`HirType`] (may carry `TypeParam` / nested user ids).
     pub map_ty: &'a dyn Fn(&HirType) -> HirType,
-    /// Retarget a `FunctionId` (identity when the caller has no fn map).
+    /// Retarget a [`FunctionId`] (identity when the caller has no fn map).
     pub map_fid: &'a dyn Fn(FunctionId) -> FunctionId,
-    /// Retarget an interned `StringId` (identity when there is no string map).
+    /// Retarget an interned [`StringId`] (identity when there is no string
+    /// map).
     pub map_sid: &'a dyn Fn(StringId) -> StringId,
     /// Rewrite a surviving `match type`'s `Exact` arm patterns too.
     pub rewrite_match_arms: bool,
@@ -45,14 +48,15 @@ impl HirTypeIdRewrite<'_> {
         }
     }
 
-    /// Retarget the element-dtor class id an `ArrayElementCleanup` carries.
+    /// Retarget the element-dtor class id an [`ArrayElementCleanup`] carries.
     /// Shared by the `FreeArray` and `ReclaimSlot` statement arms — both
     /// embed the same cleanup, so both must remap it in lock-step.
     fn remap_array_cleanup(&self, cleanup: &mut ArrayElementCleanup) {
         match cleanup {
             ArrayElementCleanup::RefcountDec(Some(t), _)
             | ArrayElementCleanup::DtorThenFree(t)
-            | ArrayElementCleanup::TraitObject(t) => *t = self.tid(*t),
+            | ArrayElementCleanup::TraitObject(t)
+            | ArrayElementCleanup::ValueDtor(t) => *t = self.tid(*t),
             // `FreeString` carries no class id (a bare `string`); `WeakDec`
             // carries none either (a weak drop needs no dtor lookup).
             ArrayElementCleanup::RefcountDec(None, _)
@@ -98,6 +102,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         expr.id = self.ids.fresh();
         expr.ty = self.ty(&expr.ty);
+
         // Exhaustive (no `_`): the embedded annotations here are the ones the
         // descent walk can't reach (`expr.ty` above covers the node's own
         // type; sub-expressions ride `walk_hir_expr_mut`).
@@ -115,11 +120,13 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                 let remapped = a.ctor_fid.map(|fid| (self.map_fid)(fid));
                 a.set_ctor_fid(remapped);
             }
+
             // A prefetch annotates nothing: its address expression carries
             // whatever types it carries, and the descent walk reaches it.
             HirExprKind::Prefetch(_) => {}
             HirExprKind::StructInit(s) => s.ty = self.tid(s.ty),
             HirExprKind::NewArray(m) => m.elem = self.ty(&m.elem),
+
             // `unified_ty` can carry a `User` / `TypeParam` type; a stale
             // template id surviving monomorphisation into an instance body
             // is a silent miscompile, so both binary payloads retarget it.
@@ -128,6 +135,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             HirExprKind::EnumCtor { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirExprKind::ScopedPath { namespace, .. } => *namespace = self.tid(*namespace),
             HirExprKind::Cast(c) => c.to = self.ty(&c.to),
+
             // A measurement names the type it measures, so it is rewritten
             // like any other type-carrying node — a stale id here would
             // measure whichever type inherited the slot.
@@ -152,6 +160,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             }
             HirExprKind::RefcountInc { class_id, .. }
             | HirExprKind::RefcountDec { class_id, .. } => self.tid_opt(class_id),
+
             // The per-slot copy-inc class id must retarget on
             // monomorphisation — a stale template id would inc the wrong
             // class's refcount header (a silent double-free / leak).
@@ -160,14 +169,17 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                 cc.frame_type = self.tid(cc.frame_type);
                 cc.resume = (self.map_fid)(cc.resume);
             }
+
             // The join's element result type can carry a `User` / `TypeParam`
             // type — a stale template type surviving monomorphisation would
             // narrow a joined child result against the wrong class.
             HirExprKind::JoinCreate(jc) => jc.elem_result = self.ty(&jc.elem_result),
+
             // A function value references a top-level function by id — retarget
             // it when function ids are remapped (a stale id would call the
             // wrong function).
             HirExprKind::FnValue(fid) => *fid = (self.map_fid)(*fid),
+
             // A capturing closure references its hoisted body by id and
             // carries the captured field types — retarget both.
             HirExprKind::Closure(c) => {
@@ -176,6 +188,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                     capture.ty = self.ty(&capture.ty);
                 }
             }
+
             // Everything else embeds no type/id beyond `expr.ty` and its
             // sub-expressions.
             HirExprKind::IntLiteral(_)

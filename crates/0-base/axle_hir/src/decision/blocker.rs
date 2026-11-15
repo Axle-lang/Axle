@@ -1,12 +1,13 @@
 //! Why a pass **refused** — the mirror of [`Reason`](crate::Reason).
 //!
 //! `Reason` answers "under which rule does this fact hold". Nothing answered
-//! "which rule did this site fail". The two are not the same enumeration and
-//! must not be one: putting a `Reason` on a fact nobody proved would read as a
-//! proof, and `Reason::Conservative` — the only value available for an
-//! unproven fact — cannot distinguish *examined and refused* from *never
-//! examined*. That collapse is what makes "why didn't this optimise?" a
-//! source-reading exercise instead of a query.
+//! "which rule did this site fail".
+//!
+//! The two are not the same enumeration and must not be one: putting a `Reason`
+//! on a fact nobody proved would read as a proof, and `Reason::Conservative` —
+//! the only value available for an unproven fact — cannot distinguish *examined
+//! and refused* from *never examined*. That collapse is what makes "why didn't
+//! this optimise?" a source-reading exercise instead of a query.
 //!
 //! A blocker names the **missing premise**, never the symptom. "The bound was
 //! not proven" is a symptom; "the index was never proven non-negative" is the
@@ -336,4 +337,32 @@ pub enum Blocker {
     /// The binding the alias was read from is read from a position that hands
     /// its reference on — a call argument, a transition, a `return`, a `spawn`.
     AliasSourceReadByConsumer,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::Blocker;
+
+    /// A journal keeps one entry per refusal kind: a refusal recorded twice is
+    /// one line, and two different missing premises stay two lines.
+    #[test]
+    fn test_blocker_journal_set_keeps_one_entry_per_refusal_kind() {
+        let recorded = [
+            Blocker::ObligationNeverPosed,
+            Blocker::NoUpperRelation,
+            Blocker::ObligationNeverPosed,
+            Blocker::NoConvergence,
+        ];
+        let distinct: HashSet<Blocker> = recorded.into_iter().collect();
+        assert_eq!(distinct.len(), 3);
+    }
+
+    /// A pass gated out of the pipeline and a pass that ran and changed nothing
+    /// answer the schedule's question differently, so they never share a variant.
+    #[test]
+    fn test_blocker_gated_out_pass_is_not_nothing_to_do() {
+        assert_ne!(Blocker::PassGatedOut, Blocker::NothingToDo);
+    }
 }

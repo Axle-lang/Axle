@@ -43,13 +43,36 @@ pub enum AllocEscape {
     /// reach it, so this scope owes its release — and, when the promotion runs,
     /// it need not be on the heap at all.
     Confined,
+    /// The value dies with its frame, so the frame owes its release, but a
+    /// frame slot cannot hold it: a later iteration or a later value of the
+    /// local that holds it still reads it after a stack promotion would have
+    /// reused that storage, or the object runs a destructor at an overwrite the
+    /// slot's single teardown cannot honour.
+    ///
+    /// Told apart from [`Self::Escapes`] because the two answer the release
+    /// question oppositely: an escaping value is released by whoever it escaped
+    /// to, this one by nobody but its frame. Read as `Escapes`, every such
+    /// object leaked.
+    OutlivesItsSlot,
 }
 
 impl AllocEscape {
     /// `true` when the scope that allocated this value is the one that must
     /// release it.
     pub fn is_confined(self) -> bool {
-        matches!(self, AllocEscape::Confined)
+        match self {
+            AllocEscape::Confined | AllocEscape::OutlivesItsSlot => true,
+            AllocEscape::Unproven | AllocEscape::Escapes => false,
+        }
+    }
+
+    /// `true` when the value may live in a frame slot: it dies with its scope
+    /// and nothing reads it after the slot is reused.
+    pub fn is_stack_promotable(self) -> bool {
+        match self {
+            AllocEscape::Confined => true,
+            AllocEscape::Unproven | AllocEscape::Escapes | AllocEscape::OutlivesItsSlot => false,
+        }
     }
 
     /// `true` when nothing has answered for this site — a schedule fault, never
