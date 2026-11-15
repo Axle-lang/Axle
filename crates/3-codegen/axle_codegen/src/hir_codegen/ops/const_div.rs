@@ -3,11 +3,13 @@
 //! where the backend runs no strength reduction.
 //!
 //! The number theory (the magic-multiply constants) lives in L0 as
-//! `axle_common::strength_reduce::signed_magic_64`; the shared `mulhiₛ` IR shape
-//! is the kernel's `FnBuilder::mulhi_signed`. This module owns the LLVM sequence
-//! it drives and the constant-safety predicate the guard elision reads, and
-//! shares [`shift_and_signbit`] / [`magic_remainder`] with the loop-invariant
-//! runtime path in [`super::magic_div`]. Called from
+//! [`axle_common::strength_reduce::signed_magic_64`]; the shared `mulhiₛ` IR
+//! shape is the kernel's `FnBuilder::mulhi_signed`.
+//!
+//! This module owns the LLVM sequence it drives and the constant-safety
+//! predicate the guard elision reads, and shares [`shift_and_signbit`] /
+//! [`magic_remainder`] with the loop-invariant runtime path in
+//! [`super::magic_div`]. Called from
 //! [`crate::hir_codegen::ops::arith::arith_int`].
 
 use axle_common::{strength_reduce, IntBits};
@@ -160,27 +162,29 @@ fn magic_div_i64<'ctx, 'hir>(
 ) -> Result<Option<Int<'ctx>>, CodegenError> {
     let ConstDivision {
         op,
-        dividend: l,
-        divisor: c,
+        dividend,
+        divisor,
     } = division;
-    let ty = l.repr();
-    let (magic, s) = strength_reduce::signed_magic_64(c);
-    let m = ty.const_bits(magic as u64, SignFill::SignExtended);
-    let mut q = cg.ir().mulhi_signed(l, m, labels::LL_MAGIC_MULHI)?;
-    // The numerator correction is chosen at compile time from the `(c, magic)`
+    let ty = dividend.repr();
+    let (magic, shift) = strength_reduce::signed_magic_64(divisor);
+    let magic_const = ty.const_bits(magic as u64, SignFill::SignExtended);
+    let mut high_product = cg
+        .ir()
+        .mulhi_signed(dividend, magic_const, labels::LL_MAGIC_MULHI)?;
+    // The numerator correction is chosen at compile time from the `(divisor, magic)`
     // signs (`add` / `sub` / nothing, never a `mul`).
-    if c > 0 && magic < 0 {
-        q = cg.ir().int_add(q, l, labels::LL_ADD)?;
-    } else if c < 0 && magic > 0 {
-        q = cg.ir().int_sub(q, l, labels::LL_SUB)?;
+    if divisor > 0 && magic < 0 {
+        high_product = cg.ir().int_add(high_product, dividend, labels::LL_ADD)?;
+    } else if divisor < 0 && magic > 0 {
+        high_product = cg.ir().int_sub(high_product, dividend, labels::LL_SUB)?;
     }
-    let s_c = cg.ir().const_exact(ty, i128::from(s))?;
-    let quotient = shift_and_signbit(cg, q, s_c)?;
+    let shift_const = cg.ir().const_exact(ty, i128::from(shift))?;
+    let quotient = shift_and_signbit(cg, high_product, shift_const)?;
     let out = match op {
         ArithOp::Div => quotient,
         ArithOp::Mod => {
-            let d_c = ty.const_bits(c as u64, SignFill::SignExtended);
-            magic_remainder(cg, l, quotient, d_c)?
+            let divisor_const = ty.const_bits(divisor as u64, SignFill::SignExtended);
+            magic_remainder(cg, dividend, quotient, divisor_const)?
         }
         ArithOp::Add | ArithOp::Sub | ArithOp::Mul => return Ok(None),
     };
@@ -188,10 +192,13 @@ fn magic_div_i64<'ctx, 'hir>(
 }
 
 /// The shift + sign-bit tail shared by the constant-divisor and runtime paths:
-/// `q = (q_corrected >>ₛ shift); q + (q >>ᵤ 63)`. The sign-bit add (`+1` when
-/// the result is negative) converts the shift's floor-toward-`−∞` into
-/// division's round-toward-zero. `shift` is an `i64` SSA value: a constant on
-/// the const path, `axle_sdiv_magic`'s unpacked field on the runtime path.
+/// `q = (q_corrected >>ₛ shift); q + (q >>ᵤ 63)`.
+///
+/// The sign-bit add (`+1` when the result is negative) converts the shift's
+/// floor-toward-`−∞` into division's round-toward-zero.
+///
+/// `shift` is an `i64` SSA value: a constant on the const path,
+/// `axle_sdiv_magic`'s unpacked field on the runtime path.
 pub(in crate::hir_codegen) fn shift_and_signbit<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     q_corrected: Int<'ctx>,
@@ -261,3 +268,7 @@ pub(in crate::hir_codegen) fn is_const_signed_div_safe<'ctx>(l: Int<'ctx>, r: In
 pub(in crate::hir_codegen) fn is_const_unsigned_div_safe(r: Int) -> bool {
     matches!(r.sign_extended(), Some(rs) if rs != 0)
 }
+
+#[cfg(test)]
+#[path = "const_div_tests.rs"]
+mod tests;

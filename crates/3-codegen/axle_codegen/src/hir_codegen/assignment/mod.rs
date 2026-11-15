@@ -43,7 +43,8 @@ use crate::labels;
 ///
 /// The field is a `%T.Child` in the parent, so there is no pointer to store, and
 /// the gate that chose this field guarantees the assigned value is a fresh
-/// `new Child(…)`. Running the allocation pipeline's initialisation half over
+/// `new Child(…)`, and `field_inline` has cleared the finalizer an arena child
+/// would have registered, the parent's own teardown covering the sub-object. Running the allocation pipeline's initialisation half over
 /// the GEP makes the sub-object indistinguishable from the separate object it
 /// replaces.
 ///
@@ -62,9 +63,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
     let dest_addr = lvalue::field_place_ptr(cg, receiver, field)?;
     let site = match &value.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => allocation::AllocSite::new(a),
-        HirExprKind::ArenaAlloc(a) => {
-            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.replay(), a.ctor_fid)
-        }
+        HirExprKind::ArenaAlloc(a) => allocation::AllocSite::arena(a),
         _ => return Err(internal_err(msg::inlined_field_write_is_not_fresh(origin))),
     };
     allocation::construct_in_place(cg, dest_addr.ptr(), site)?;

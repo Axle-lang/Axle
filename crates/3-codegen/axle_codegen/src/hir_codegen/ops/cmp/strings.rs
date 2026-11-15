@@ -1,8 +1,8 @@
-//! String-content comparison lowering: `string == string` (`cmp_strings`), the
-//! null-guarded `string | null == string` (`cmp_string_nullable`), and the
-//! shared `__stringEquals` call (`string_equals`). All route through the
-//! pure-Axle `__stringEquals(a, b) : bool`; the `cmp` dispatcher picks this path
-//! when an operand is a `String` or a `Nullable<String>`.
+//! String-content comparison lowering: `string == string` ([`cmp_strings`]),
+//! the null-guarded `string | null == string` ([`cmp_string_nullable`]), and
+//! the shared `__stringEquals` call ([`string_equals`]). All route through the
+//! pure-Axle `__stringEquals(a, b) : bool`; the `cmp` dispatcher picks this
+//! path when an operand is a `String` or a `Nullable<String>`.
 
 use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
 use axle_hir::{CmpOp, HirType};
@@ -23,6 +23,7 @@ use crate::labels;
 /// Load-bearing invariant: both operands are **non-null** `AxleString`
 /// pointers. `__stringEquals` dereferences each operand immediately
 /// (`strByteLen(a)` in `text.axle`), so a null operand would crash the runtime.
+///
 /// Safety rests on sema's assignability: `cmp` routes here only when
 /// `unified_ty` is bare `String`, which sema stamps only for non-nullable
 /// operands (a `Nullable<String>` is not assignable to `String` without an
@@ -98,9 +99,11 @@ impl StringNullability {
 /// merges `false` on the absent edge, because `__stringEquals` dereferences both
 /// operands.
 ///
-/// `other` is always a non-null string. The match-arm lowerer calls this with a
-/// scrutinee whose nullability sema stamped on the pattern and a literal that is
-/// a static global; the guarded shape lives here, beside the call it protects.
+/// `other` is always a non-null string.
+///
+/// The match-arm lowerer calls this with a scrutinee whose nullability sema
+/// stamped on the pattern and a literal that is a static global; the guarded
+/// shape lives here, beside the call it protects.
 pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Value<'ctx>,
@@ -136,37 +139,66 @@ pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
 /// `string | null == string` / `!=`: content comparison where the nullable side
 /// may be a null pointer. `Some(i1)` when exactly one operand is
 /// `Nullable<String>` and the other a non-null `String`; `None` otherwise (the
-/// bare `null` literal is left to `cmp_pointers`). An absent operand is never
-/// equal to a concrete string, so the call is guarded behind a present check and
-/// the null path merges in "not equal".
+/// bare `null` literal is left to `cmp_pointers`).
+///
+/// An absent operand is never equal to a concrete string, so the call is
+/// guarded behind a present check and the null path merges in "not equal".
 pub(super) fn cmp_string_nullable<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
     operands: Operands<'ctx, '_>,
 ) -> Result<Option<Value<'ctx>>, CodegenError> {
     let Operands { lhs, rhs } = operands;
-    let is_nullable_string =
-        |t: &HirType| matches!(t, HirType::Nullable(inner) if matches!(**inner, HirType::String));
-    let (nptr, other) = if is_nullable_string(lhs.ty) && matches!(rhs.ty, HirType::String) {
-        (lhs.value, rhs.value)
-    } else if is_nullable_string(rhs.ty) && matches!(lhs.ty, HirType::String) {
-        (rhs.value, lhs.value)
-    } else {
-        return Ok(None);
+    let (maybe_null, present) = match (lhs.ty, rhs.ty) {
+        (HirType::Nullable(payload), HirType::String) if payload.is_string() => {
+            (lhs.value, rhs.value)
+        }
+        (HirType::String, HirType::Nullable(payload)) if payload.is_string() => {
+            (rhs.value, lhs.value)
+        }
+        _ => return Ok(None),
     };
-    // Sema's `is_ordered` rejects `<` on strings, so only equality reaches here.
-    let negated = match op {
-        CmpOp::Eq => false,
-        CmpOp::NotEq => true,
+    // Sema's `is_ordered` rejects `<` on strings, so only equality reaches here;
+    // the question is settled before anything is emitted.
+    let question = match op {
+        CmpOp::Eq => EqualityQuestion::Equal,
+        CmpOp::NotEq => EqualityQuestion::Different,
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => return Ok(None),
     };
     // Shared with the match-arm lowerer, so one guarded shape protects every
     // `__stringEquals` reachable from a nullable.
-    let equal = string_equals_maybe_null(cg, nptr, other, StringNullability::MaybeNull)?;
-    let res = if negated {
-        cg.ir().cond_not(equal, labels::LL_LNOT)?
-    } else {
-        equal
+    let equal = string_equals_maybe_null(cg, maybe_null, present, StringNullability::MaybeNull)?;
+    let answer = match question {
+        EqualityQuestion::Equal => equal,
+        EqualityQuestion::Different => cg.ir().cond_not(equal, labels::LL_LNOT)?,
     };
-    Ok(Some(res.into()))
+    Ok(Some(answer.into()))
+}
+
+/// What a string equality asks of the one content comparison it emits.
+enum EqualityQuestion {
+    /// `==`: the comparison's own answer.
+    Equal,
+    /// `!=`: its negation.
+    Different,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stamp saying the value may be null must select the guarded shape, since
+    /// the unguarded one dereferences null inside `__stringEquals`; a stamp
+    /// saying it is live selects the bare call, which a guard would only slow.
+    #[test]
+    fn test_string_nullability_from_stamp_follows_the_stamp() {
+        assert_eq!(
+            StringNullability::from_stamp(true),
+            StringNullability::MaybeNull
+        );
+        assert_eq!(
+            StringNullability::from_stamp(false),
+            StringNullability::NonNull
+        );
+    }
 }

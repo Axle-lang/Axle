@@ -39,22 +39,16 @@ pub(in crate::hir_codegen) fn logic<'ctx, 'hir>(
     // A diverging rhs (`flag && { return }`) never reaches the merge and owes no
     // φ incoming; the region reads that from the builder.
     let r = cg.lower_cond(rhs)?;
-    let bool_ty = cg.ir().bool_type().into();
-    Ok(guard.seal(
-        &cg.ir(),
-        bool_ty,
-        r.into(),
-        shortcircuit.into(),
-        labels::LL_LOGIC_PHI,
-    )?)
+    let joined = guard.seal_cond(&cg.ir(), r, shortcircuit, labels::LL_LOGIC_PHI)?;
+    Ok(joined.into())
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType, LogicOp,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirType, LogicOp, ParamId,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -163,5 +157,67 @@ mod tests {
         hir.push_function(f);
         let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         m.verify().unwrap();
+    }
+
+    /// Builds `fn f(a : bool, b : bool) : bool { return a <op> b; }` over two
+    /// parameters, so the operands cannot be folded, and returns its IR.
+    fn logic_over_params_ir(op: LogicOp) -> String {
+        let param = |i: u32| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Bool,
+                HirExprKind::Param(ParamId::new(i)),
+            )
+        };
+        let logic = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
+                op,
+                lhs: Box::new(param(0)),
+                rhs: Box::new(param(1)),
+            }),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(Some(logic)), Span::dummy());
+        let mut f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Bool,
+            body: HirBlock::new(vec![ret], Span::dummy()),
+            ..Default::default()
+        };
+        for (i, name) in ["a", "b"].iter().enumerate() {
+            f.params.push(HirParameter {
+                id: ParamId::new(i as u32),
+                name: (*name).into(),
+                ty: HirType::Bool,
+                ..Default::default()
+            });
+        }
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::new();
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+        m.ir_text()
+    }
+
+    /// `&&` skips its right operand when the left is false, so the φ takes `false` on
+    /// that edge. A `true` there would make `false && x` answer true.
+    #[test]
+    fn test_logic_and_merge_phi_takes_false_on_the_short_circuit_edge() {
+        let ir = logic_over_params_ir(LogicOp::And);
+        assert!(ir.contains("[ false, %entry ]"), "IR was:\n{ir}");
+        assert!(!ir.contains("[ true, %entry ]"), "IR was:\n{ir}");
+    }
+
+    /// `||` skips its right operand when the left is true, so the φ takes `true` on
+    /// that edge.
+    #[test]
+    fn test_logic_or_merge_phi_takes_true_on_the_short_circuit_edge() {
+        let ir = logic_over_params_ir(LogicOp::Or);
+        assert!(ir.contains("[ true, %entry ]"), "IR was:\n{ir}");
+        assert!(!ir.contains("[ false, %entry ]"), "IR was:\n{ir}");
     }
 }

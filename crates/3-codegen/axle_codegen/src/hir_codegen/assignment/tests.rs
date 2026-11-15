@@ -1506,3 +1506,311 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
          — IR was:\n{ir}",
     );
 }
+
+/// A statement that evaluates `kind` as an expression of type `ty`.
+fn expr_stmt(ty: HirType, kind: HirExprKind) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::Expression(HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)),
+        Span::dummy(),
+    )
+}
+
+/// `x` as a read of the first parameter, of type `ty`.
+fn param_ref(ty: &HirType) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ty.clone(),
+        HirExprKind::Param(ParamId::new(0)),
+    )
+}
+
+/// `fn name(x : param_ty) : ret_ty { body }`. The parameter keeps its default
+/// `Alloca` slot, so a write to it lands in a real alloca.
+fn param_fn(name: &str, param_ty: HirType, ret_ty: HirType, body: Vec<HirStmt>) -> HirFunction {
+    HirFunction {
+        name: name.into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "x".into(),
+            ty: param_ty,
+            ..Default::default()
+        }],
+        return_type: ret_ty.clone(),
+        effective_return_type: ret_ty,
+        body: HirBlock::new(body, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    }
+}
+
+/// `fn name(arr : i32[4]) : void { body }`.
+fn array_param_fn(name: &str, body: Vec<HirStmt>) -> HirFunction {
+    param_fn(name, inline_array_4(), HirType::Unit, body)
+}
+
+/// `fn probe_index() : i32 { return 0; }`, the callee whose call count shows how
+/// often an lvalue evaluated its index expression.
+fn probe_index_fn() -> HirFunction {
+    HirFunction {
+        name: "probe_index".into(),
+        return_type: HirType::I32,
+        effective_return_type: HirType::I32,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(int(0))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    }
+}
+
+/// `probe_index()` as an index expression.
+fn probe_index_call(callee: axle_hir::FunctionId) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Call(axle_hir::HirCallExpr {
+            target: axle_hir::HirCallTarget::Function(callee),
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect: axle_hir::CallEffect::default(),
+        }),
+    )
+}
+
+/// Lowers `hir` and returns the verified IR text.
+fn verified_ir(hir: &HirProgram) -> String {
+    let ctx = Context::new();
+    let m = compile_hir_to_module(hir, &ctx, "t").expect("must compile");
+    m.verify().expect("valid IR");
+    m.ir_text()
+}
+
+/// The compound target is the parameter, so the operation reads a value that is
+/// not a known constant and the instruction survives lowering.
+fn compound_on_i32_param_ir(op: CompoundOp) -> String {
+    let body = vec![expr_stmt(
+        HirType::I32,
+        HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op,
+            target: HirLValue::Param(ParamId::new(0)),
+            value: Box::new(int(1)),
+        }),
+    )];
+    let mut hir = HirProgram::new();
+    hir.push_function(param_fn("f", HirType::I32, HirType::Unit, body));
+    verified_ir(&hir)
+}
+
+/// `arr[probe_index()] += 1` must call `probe_index` once: the compound path
+/// resolves its target through one `lvalue_ptr`, so the read and the write share
+/// one element address. A second resolution would evaluate the index again.
+#[test]
+fn test_compound_index_target_evaluates_its_index_call_once() {
+    let mut hir = HirProgram::new();
+    let callee = hir.push_function(probe_index_fn());
+    let target = HirLValue::Index {
+        receiver: Box::new(param_ref(&inline_array_4())),
+        idx: Box::new(probe_index_call(callee)),
+        idx_signedness: IndexSignedness::default(),
+        check: BoundsCheckPolicy::Elided,
+        len_source: HirLenSource::Const(4),
+        bytes: AccessBytes::default(),
+    };
+    let body = vec![expr_stmt(
+        HirType::I32,
+        HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op: CompoundOp::Arith(ArithOp::Add),
+            target,
+            value: Box::new(int(1)),
+        }),
+    )];
+    hir.push_function(array_param_fn("f", body));
+    let ir = verified_ir(&hir);
+    let calls = ir
+        .lines()
+        .filter(|line| line.contains("call") && line.contains("@probe_index("))
+        .count();
+    assert_eq!(calls, 1, "the index must be evaluated once — IR was:\n{ir}");
+}
+
+/// `arr[probe_index()]++` resolves its target once for the same reason as the
+/// compound form: the increment's load and store name one element.
+#[test]
+fn test_post_inc_index_target_evaluates_its_index_call_once() {
+    let mut hir = HirProgram::new();
+    let callee = hir.push_function(probe_index_fn());
+    let target = HirLValue::Index {
+        receiver: Box::new(param_ref(&inline_array_4())),
+        idx: Box::new(probe_index_call(callee)),
+        idx_signedness: IndexSignedness::default(),
+        check: BoundsCheckPolicy::Elided,
+        len_source: HirLenSource::Const(4),
+        bytes: AccessBytes::default(),
+    };
+    let body = vec![expr_stmt(
+        HirType::I32,
+        HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            target,
+            op: IncDecOp::PostInc,
+        }),
+    )];
+    hir.push_function(array_param_fn("f", body));
+    let ir = verified_ir(&hir);
+    let calls = ir
+        .lines()
+        .filter(|line| line.contains("call") && line.contains("@probe_index("))
+        .count();
+    assert_eq!(calls, 1, "the index must be evaluated once — IR was:\n{ir}");
+}
+
+/// `--x` steps the value down, so the latch emits `sub`. A mutation that picked
+/// the increment's operator for the decrement would leave `add` in its place.
+#[test]
+fn test_pre_dec_param_emits_sub_and_no_add() {
+    let body = vec![expr_stmt(
+        HirType::I32,
+        HirExprKind::IncDec(axle_hir::HirIncDecExpr {
+            target: HirLValue::Param(ParamId::new(0)),
+            op: IncDecOp::PreDec,
+        }),
+    )];
+    let mut hir = HirProgram::new();
+    hir.push_function(param_fn("f", HirType::I32, HirType::Unit, body));
+    let ir = verified_ir(&hir);
+    assert!(ir.contains("sub i32"), "--x must subtract — IR was:\n{ir}");
+    assert!(!ir.contains("add i32"), "--x must not add — IR was:\n{ir}");
+}
+
+/// `x >>= 1` on a signed slot shifts arithmetically, the same instruction
+/// `x >> 1` selects for the same type.
+#[test]
+fn test_compound_shift_right_on_signed_slot_emits_ashr() {
+    let ir = compound_on_i32_param_ir(CompoundOp::Bit(BitOp::Shr));
+    assert!(ir.contains("ashr i32"), "IR was:\n{ir}");
+    assert!(!ir.contains("lshr i32"), "IR was:\n{ir}");
+}
+
+/// `x >>>= 1` is the logical shift whatever the slot's signedness, so it picks
+/// `lshr` even on an `i32` slot.
+#[test]
+fn test_compound_unsigned_shift_on_signed_slot_emits_lshr() {
+    let ir = compound_on_i32_param_ir(CompoundOp::Bit(BitOp::Ushr));
+    assert!(ir.contains("lshr i32"), "IR was:\n{ir}");
+    assert!(!ir.contains("ashr i32"), "IR was:\n{ir}");
+}
+
+/// `x /= 2` on a `u32` slot divides unsigned: the operator reads the target's
+/// signedness, not a fixed `sdiv`.
+#[test]
+fn test_compound_div_on_unsigned_slot_emits_udiv_not_sdiv() {
+    let rhs = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::U32,
+        HirExprKind::IntLiteral(3),
+    );
+    let body = vec![expr_stmt(
+        HirType::U32,
+        HirExprKind::Compound(axle_hir::HirCompoundExpr {
+            op: CompoundOp::Arith(ArithOp::Div),
+            target: HirLValue::Param(ParamId::new(0)),
+            value: Box::new(rhs),
+        }),
+    )];
+    let mut hir = HirProgram::new();
+    hir.push_function(param_fn("f", HirType::U32, HirType::Unit, body));
+    let ir = verified_ir(&hir);
+    assert!(ir.contains("udiv i32"), "IR was:\n{ir}");
+    assert!(!ir.contains("sdiv"), "IR was:\n{ir}");
+}
+
+/// `*p = 7` on a `*i64` stores eight bytes: the store's width is the pointee's,
+/// read off the operand's own pointer type.
+#[test]
+fn test_deref_store_writes_the_pointee_width() {
+    let ptr_ty = HirType::Ptr(Some(Box::new(HirType::I64)));
+    let value = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::IntLiteral(7),
+    );
+    let body = vec![expr_stmt(
+        HirType::I64,
+        HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target: HirLValue::Deref(Box::new(param_ref(&ptr_ty))),
+            value: Box::new(value),
+        }),
+    )];
+    let mut hir = HirProgram::new();
+    hir.push_function(param_fn("f", ptr_ty, HirType::Unit, body));
+    let ir = verified_ir(&hir);
+    assert!(
+        ir.contains("store i64 7"),
+        "a store through `*p` must write the pointee's i64 — IR was:\n{ir}"
+    );
+}
+
+/// `&*p` is `p`: the operand already is the address, so the lowering returns the
+/// incoming pointer rather than loading the pointee through it.
+#[test]
+fn test_addr_of_deref_returns_the_pointer_without_reloading_it() {
+    let ptr_ty = HirType::Ptr(Some(Box::new(HirType::I32)));
+    let deref = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I32,
+        HirExprKind::Deref(Box::new(param_ref(&ptr_ty))),
+    );
+    let addr = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        ptr_ty.clone(),
+        HirExprKind::AddrOf(Box::new(deref)),
+    );
+    let body = vec![HirStmt::new(HirStmtKind::Return(Some(addr)), Span::dummy())];
+    let mut f = param_fn("f", ptr_ty.clone(), ptr_ty, body);
+    // A Direct parameter is read as its incoming value, with no reload from a slot.
+    f.params[0].slot_class = SlotClass::Direct;
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ir = verified_ir(&hir);
+    assert!(ir.contains("ret ptr %"), "IR was:\n{ir}");
+    assert!(
+        !ir.contains("load ptr"),
+        "`&*p` must not load through `p` — IR was:\n{ir}"
+    );
+}
+
+/// `x = 9` on a by-value parameter writes its own alloca, the slot the body's
+/// later reads go through, rather than a temporary.
+#[test]
+fn test_assign_to_by_value_param_stores_into_its_alloca() {
+    let body = vec![
+        expr_stmt(
+            HirType::I32,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: HirLValue::Param(ParamId::new(0)),
+                value: Box::new(int(9)),
+            }),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(param_ref(&HirType::I32))),
+            Span::dummy(),
+        ),
+    ];
+    let mut hir = HirProgram::new();
+    hir.push_function(param_fn("f", HirType::I32, HirType::I32, body));
+    let ir = verified_ir(&hir);
+    assert!(ir.contains("alloca i32"), "IR was:\n{ir}");
+    assert!(
+        ir.contains("store i32 9"),
+        "the assignment must store 9 into the parameter's slot — IR was:\n{ir}"
+    );
+}

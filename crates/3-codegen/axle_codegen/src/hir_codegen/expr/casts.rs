@@ -1,6 +1,6 @@
 //! HIR `Cast` expression lowering.
 //!
-//! The `CastKind` carried by the HIR names the LLVM instruction to emit; sema
+//! The [`CastKind`] carried by the HIR names the LLVM instruction to emit; sema
 //! already classified the (source, target) pair.
 
 use axle_common::limits::ARRAY_HEADER_SIZE;
@@ -28,7 +28,7 @@ pub(super) struct Conversion<'ctx> {
     pub(super) signedness: ScalarSignedness,
 }
 
-/// Lowers a `Cast` by the sema-stamped `CastKind`.
+/// Lowers a `Cast` by the sema-stamped [`CastKind`].
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     c: &HirCastExpr,
@@ -46,6 +46,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // `u8` from arriving negative. Truncation is signedness-invariant.
         CastKind::IntWidening => width_match(cg, conversion),
         CastKind::IntTruncation => narrow(cg, conversion, c.narrowing_fit.value),
+
         // The same conversion, with the claim it carries checked.
         CastKind::CheckedIntNarrowing => {
             let types = NarrowTypes {
@@ -59,9 +60,11 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::FloatWidening => fpext(cg, v, target_ty),
         CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
+
         // `ptr → extern "C" (…) => R`: both sides are one opaque LLVM pointer.
         // The cast exists for the type change and the `unsafe` gate.
         CastKind::PtrToFn => Ok(v),
+
         // `enum → int`: unwrap the single-field `{ tag }` wrapper, then
         // reconcile the tag width with the target int.
         CastKind::EnumToInt => {
@@ -76,16 +79,20 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             )
             .map(Into::into)
         }
+
         // The child's LLVM struct layout is a prefix of the parent's by
         // construction.
         CastKind::Upcast => Ok(v),
+
         // A downcast needs a runtime type check (TypeId tag slot, tag-equality
         // check, ClassCastException); refusing it keeps a mismatched layout from
         // silently returning garbage.
         CastKind::Downcast => Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
+
         // `T → T | null` at a call boundary: lifts the value into the nullable
         // representation the parameter declares.
         CastKind::NullableWrap => nullable::lift_into_slot(cg, to, &c.expr.ty, v),
+
         // `T | null → T` after a proven-non-null narrowing: extracts the payload
         // of a tagged struct; a pointer-shaped nullable is already its payload.
         CastKind::NullableUnwrap => match v.as_struct() {
@@ -151,6 +158,7 @@ fn narrow<'ctx, 'hir>(
 
 /// Reconciles an int value's width against the target through the single
 /// [`ProgramCodegen::match_int_width`], where the `zext` / `sext` choice is made.
+///
 /// `IntWidening` and `IntTruncation` both route here: the helper takes the
 /// extension from the stamped signedness and the direction from the width pair,
 /// so a mis-classified `IntTruncation` on an equal-width pair degrades to an
@@ -196,11 +204,12 @@ fn int_to_float<'ctx, 'hir>(
 }
 
 /// Float → int via the **saturating** intrinsic `@llvm.fptosi.sat.iN.fM` (or
-/// `fptoui.sat`): out-of-range inputs clamp to the target bounds and NaN maps to
-/// `0`, so the conversion is total, never poison. That lets one spelling serve
-/// `x as i32` and the stdlib's named roundings (`Math::round`, `truncToInt`,
-/// `floorToInt`, `ceilToInt`), which differ only in how they round the *value*
-/// before it is made to fit.
+/// `fptoui.sat`): out-of-range inputs clamp to the target bounds and NaN maps
+/// to `0`, so the conversion is total, never poison.
+///
+/// That lets one spelling serve `x as i32` and the stdlib's named roundings
+/// (`Math::round`, `truncToInt`, `floorToInt`, `ceilToInt`), which differ only
+/// in how they round the *value* before it is made to fit.
 fn float_to_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     conversion: Conversion<'ctx>,
@@ -285,11 +294,13 @@ fn reinterpret<'ctx, 'hir>(
         if target_ty.as_pointer().is_some() {
             return Ok(v);
         }
+
         // `ptrtoint`, for `unsafe` pointer arithmetic (`(p as i64 + i*4) as ptr<T>`).
         if let Some(it) = target_ty.as_int() {
             return Ok(cg.ir().ptr_to_int(p, it, labels::LL_PTR_TO_INT)?.into());
         }
     }
+
     // `inttoptr`, the other half of that roundtrip.
     if let (Some(iv), Some(pt)) = (v.as_int(), target_ty.as_pointer()) {
         return Ok(cg.ir().int_to_ptr(iv, pt, labels::LL_INT_TO_PTR)?.into());
@@ -305,7 +316,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         CastKind, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, ScalarSignedness,
+        HirStmt, HirStmtKind, HirType, HirTypeDef, NarrowingFit, ParamId, ScalarSignedness,
+        Stamped,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -793,5 +805,189 @@ mod tests {
             ir.contains("store i32 5, ptr %enum.tag.ptr") && ir.contains("ret i32 %enum.tag"),
             "EnumToInt on E::A must store discriminant 5 and return the unwrapped tag — IR:\n{ir}"
         );
+    }
+
+    /// [`compile_cast_of_param`] with the operand signedness and the narrowing fit
+    /// chosen by the caller, since those stamps pick the instruction and its flags.
+    fn compile_cast_with(
+        from: HirType,
+        to: HirType,
+        kind: CastKind,
+        signedness: ScalarSignedness,
+        narrowing_fit: Stamped<NarrowingFit>,
+    ) -> String {
+        let src = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            from.clone(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            to.clone(),
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness,
+                expr: Box::new(src),
+                to: to.clone(),
+                kind,
+                narrowing_fit,
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "n".into(),
+                ty: from,
+                ..Default::default()
+            }],
+            return_type: to,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("cast must compile");
+        module.verify().expect("emitted IR must verify");
+        module.ir_text()
+    }
+
+    /// A float to a signed integer saturates through the signed intrinsic. The
+    /// unsigned one would clamp a negative input to zero rather than to the target's
+    /// minimum.
+    #[test]
+    fn test_float_to_int_signed_target_uses_fptosi_sat() {
+        let ir = compile_cast_of_param(HirType::F64, HirType::I32, CastKind::FloatToInt);
+        assert!(ir.contains("@llvm.fptosi.sat.i32.f64"), "IR was:\n{ir}");
+        assert!(!ir.contains("fptoui"), "IR was:\n{ir}");
+    }
+
+    /// A float to an unsigned integer saturates through the unsigned intrinsic.
+    #[test]
+    fn test_float_to_int_unsigned_target_uses_fptoui_sat() {
+        let ir = compile_cast_with(
+            HirType::F64,
+            HirType::U32,
+            CastKind::FloatToInt,
+            ScalarSignedness::Unsigned,
+            Stamped::conservative(NarrowingFit::Unknown),
+        );
+        assert!(ir.contains("@llvm.fptoui.sat.i32.f64"), "IR was:\n{ir}");
+        assert!(!ir.contains("llvm.fptosi"), "IR was:\n{ir}");
+    }
+
+    /// A truncation whose operand sema proved fits the target carries `nsw`, which is
+    /// the one claim the signed reading of the narrowing makes.
+    #[test]
+    fn test_narrowing_with_a_signed_fit_carries_nsw() {
+        let ir = compile_cast_with(
+            HirType::I64,
+            HirType::I32,
+            CastKind::IntTruncation,
+            ScalarSignedness::Signed,
+            Stamped::conservative(NarrowingFit::SignedValue),
+        );
+        assert!(
+            ir.contains("trunc nsw i64 %load.param.0 to i32"),
+            "IR was:\n{ir}"
+        );
+    }
+
+    /// Without a proven fit a truncation is the plain wrap, with no flag claimed.
+    #[test]
+    fn test_narrowing_without_a_fit_carries_no_flag() {
+        let ir = compile_cast_with(
+            HirType::I64,
+            HirType::I32,
+            CastKind::IntTruncation,
+            ScalarSignedness::Signed,
+            Stamped::conservative(NarrowingFit::Unknown),
+        );
+        assert!(
+            ir.contains("trunc i64 %load.param.0 to i32"),
+            "IR was:\n{ir}"
+        );
+        assert!(!ir.contains("nsw"), "IR was:\n{ir}");
+    }
+
+    /// An unsigned byte widened to a 32-bit integer zero-extends: its high bit is data,
+    /// not a sign.
+    #[test]
+    fn test_int_widening_of_unsigned_byte_zero_extends() {
+        let ir = compile_cast_with(
+            HirType::U8,
+            HirType::I32,
+            CastKind::IntWidening,
+            ScalarSignedness::Unsigned,
+            Stamped::conservative(NarrowingFit::Unknown),
+        );
+        assert!(ir.contains("zext i8 %load.param.0 to i32"), "IR was:\n{ir}");
+        assert!(!ir.contains("sext"), "IR was:\n{ir}");
+    }
+
+    /// An enum with an unsigned byte backing and a discriminant whose high bit is set
+    /// widens to `i32` by zero-extension; a sign extension would turn 200 into a
+    /// negative number.
+    #[test]
+    fn test_enum_to_int_unsigned_backing_zero_extends_the_tag() {
+        const HIGH_BIT_DISCRIMINANT: i64 = 200;
+        let mut hir = HirProgram::new();
+        let e_id = hir.add_type(HirTypeDef::Enum {
+            name: "E".into(),
+            backing: HirType::U8,
+            implements: Vec::new(),
+            methods: Vec::new(),
+            variants: vec![axle_hir::HirEnumVariant {
+                name: "A".into(),
+                fields: vec![],
+                discriminant: HIGH_BIT_DISCRIMINANT,
+                span: Span::dummy(),
+            }],
+            span: Span::dummy(),
+        });
+        let ctor = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(e_id),
+            HirExprKind::EnumCtor {
+                enum_ty: e_id,
+                variant_index: 0,
+                discriminant: HIGH_BIT_DISCRIMINANT,
+                payload: vec![],
+            },
+        );
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                signedness: ScalarSignedness::Unsigned,
+                expr: Box::new(ctor),
+                to: HirType::I32,
+                kind: CastKind::EnumToInt,
+                narrowing_fit: Default::default(),
+            }),
+        );
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        hir.push_function(f);
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("EnumToInt must compile");
+        module.verify().expect("emitted IR must verify");
+        let ir = module.ir_text();
+        assert!(ir.contains("zext i8 "), "IR was:\n{ir}");
+        assert!(!ir.contains("sext i8"), "IR was:\n{ir}");
     }
 }

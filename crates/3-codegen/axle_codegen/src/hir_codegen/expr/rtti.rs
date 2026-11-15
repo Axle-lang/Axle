@@ -3,7 +3,8 @@
 //! A class that needs one carries a hidden `__type_id` slot (declared by
 //! `decl_types::declare_all`, placed and valued by `rtti_tag`). Allocation sites
 //! stamp it with the class's **runtime tag** before the constructor runs
-//! (`heap::stamp_type_id` for a direct `new`; the spawn ctor thunk on a worker).
+//! (`heap::construct_into` for a direct `new`; the spawn ctor thunk on a worker).
+//!
 //! `rtti_tag` mints the number for the stamp and for this check alike, so the two
 //! cannot spell one class differently, and derives it from the class's name
 //! rather than its `TypeId` because the object may have been built by another
@@ -26,7 +27,7 @@
 //!   An empty descendant list therefore accepts `C` alone, which errs towards
 //!   rejecting a subclass that should have matched rather than admitting one
 //!   that should not. `HirProgram::subclass_closure` is a different set (filled
-//!   for `HirTypeDef::Exception` carriers only) and cannot stand in.
+//!   for [`HirTypeDef::Exception`] carriers only) and cannot stand in.
 //!
 //! The receiver reaches the slot through `rtti_tag`: `tag_slot_ptr` for a
 //! class-typed receiver, `header_tag_ptr` for a trait-typed one.
