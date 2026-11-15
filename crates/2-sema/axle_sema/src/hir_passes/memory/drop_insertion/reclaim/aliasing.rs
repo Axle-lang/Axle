@@ -25,7 +25,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 /// sema admits only a by-value scalar or a `Shared<T>` (E0731 refuses every
 /// other owned type). Neither is a reclaim candidate — a scalar owns nothing,
 /// and `Shared` is balanced rather than released once
-/// (`is_reclaimable_local_ty`) — so no captured local can be freed under a live
+/// (`ReclaimableTypes::admits`) — so no captured local can be freed under a live
 /// closure. An `EnvCapture` reads the environment inside the hoisted body,
 /// where the captures are that function's own locals.
 pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) -> Vec<&'e HirExpr> {

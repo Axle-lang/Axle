@@ -16,11 +16,25 @@
 //! for a fresh allocation, a call or `null`; a conditional that may yield an
 //! alias is left alone, which leaks instead of double-freeing).
 //!
+//! A store into a `Shared<T>` **field** (`h.cur = v`) displaces a count the same
+//! way: every value reaching such a field arrives with a count of its own
+//! (`refcount_balance` raises an alias, a fresh value brings one), so the field
+//! holds one and the store must release it. It is snapshotted and released the
+//! same way. Two shapes are left alone, each a leak rather than a release of
+//! something unknown: a receiver that cannot be read twice without acting (an
+//! index, a call), and a store the field-store rule (`FieldStoreRule`) reads as
+//! a slot's first fill — a constructor's own fields and those of a container
+//! `ctor_inline` spliced into the body, which hold no value before it.
+//!
 //! Entry: the author's body, with `refcount_balance` already run. Exit: every
 //! qualifying store is followed by the release of the reference it displaced.
 
-use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
-use axle_hir_facts::ownership::rc::{classify_init, RcInitSource};
+use axle_hir::{
+    CastKind, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirStmt, HirType, LocalId, NodeBuilder,
+};
+use axle_hir_facts::ownership::rc::{
+    branch_owns_its_count, classify_init, is_inc_balanced_shared, RcInitSource,
+};
 
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -36,13 +50,14 @@ impl Walker<'_> {
             .local_tys
             .get(&local)
             .is_some_and(|ty| ty.is_strong_refcounted());
-        let fresh = matches!(
+        let fresh_leaf = matches!(
             assign.value.kind,
             HirExprKind::SharedAlloc(_) | HirExprKind::Call(_) | HirExprKind::NullLiteral
         ) && matches!(
             classify_init(&assign.value, &self.local_tys),
             RcInitSource::SoleOwner
         );
+        let fresh = fresh_leaf || branch_owns_its_count(&assign.value, &self.local_tys);
         let owes_release = self
             .exits
             .entries()
@@ -68,6 +83,76 @@ impl Walker<'_> {
         self.handle_stmt(store, out);
         let release = self.mk_dec_stmt(superseded, span);
         out.push(release);
+    }
+
+    /// A read of the strong `Shared<T>` field `expr` overwrites, when it is a
+    /// store whose displaced count this walk can release.
+    pub(in super::super) fn superseded_shared_field(&self, expr: &HirExpr) -> Option<HirExpr> {
+        let HirExprKind::Assign(assign) = &expr.kind else {
+            return None;
+        };
+        let HirLValue::Field {
+            receiver,
+            index,
+            origin,
+            ..
+        } = &assign.target
+        else {
+            return None;
+        };
+        // A `null` store carries the literal's type; the store's own type is the
+        // field's.
+        let field_ty = if is_inc_balanced_shared(&assign.value.ty) {
+            &assign.value.ty
+        } else {
+            &expr.ty
+        };
+        let holds_a_count = is_inc_balanced_shared(field_ty);
+        let readable_again = peel_payload_view(receiver).is_binding_place();
+        // The one door that knows whether the slot holds a value yet: a
+        // constructor's own fields, and those of a container `ctor_inline`
+        // spliced here, are filled before they are ever displaced.
+        let straight_line = self.exits.depth() == 1;
+        let displaces_a_value = self
+            .field_stores
+            .displaced_by(receiver, *origin, *index, straight_line)
+            .is_ok();
+        if !holds_a_count || !readable_again || !displaces_a_value {
+            return None;
+        }
+        let read = HirExprKind::Field(HirFieldExpr::new(receiver.clone(), *index, *origin));
+        // Read as `T | null` whatever the field declares: a slot no store has
+        // filled yet holds the zero `zero_init` left (a derived class's
+        // reference field nobody assigns), so the snapshot must neither be
+        // loaded as non-null nor released without a null guard.
+        let snapshot_ty = match field_ty {
+            HirType::Nullable(_) => field_ty.clone(),
+            _ => HirType::Nullable(Box::new(field_ty.clone())),
+        };
+        Some(HirExpr::new(expr.id, expr.span, snapshot_ty, read))
+    }
+
+    /// `h.f = v;` → `let old = h.f; h.f = v; dec(old);`.
+    pub(in super::super) fn release_superseded_shared_field(
+        &mut self,
+        held: HirExpr,
+        store: HirStmt,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let span = store.span;
+        let superseded = self.snapshot_into_temp(held, span, out);
+        self.handle_stmt(store, out);
+        let release = self.mk_dec_stmt(superseded, span);
+        out.push(release);
+    }
+}
+
+/// The handle under a `Shared<T>` payload view (`b.item` reads `b as Box2`),
+/// or `expr` itself: the view adds no step a second read could repeat.
+fn peel_payload_view(expr: &HirExpr) -> &HirExpr {
+    match &expr.kind {
+        HirExprKind::Cast(cast) if matches!(cast.kind, CastKind::SharedPayload) => &cast.expr,
+        _ => expr,
     }
 }
 

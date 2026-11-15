@@ -5,27 +5,27 @@
 //! whose out-state flows into `node`) plus a per-node [`NodeEffect`] — which
 //! candidate locals it defines fresh (`Unique`) or aliases out (`Aliased`),
 //! and whether it is a `s = <fresh>` reclaim-candidate store. Each leaf
-//! statement and each `if`/`while` condition is one node; nested blocks
-//! recurse, `if` wires both arms to a merge, `while` adds a body→header back
-//! edge.
+//! statement and each branch or loop test is one node; nested blocks recurse,
+//! `if` wires both arms to a merge, a loop adds a body→header back edge, and
+//! `break` / `continue` jump to the loop's exit and header.
 //!
-//! Conservative by construction: the builder models only linear code, `if`,
-//! `while`, and nested blocks. Any other control-flow statement, or a
-//! candidate local inside intra-expression control flow (ternary / `??` /
-//! value-position block / short-circuit — where a shallow leaf scan could
-//! not be exact), returns `None`, and the caller falls back to the
-//! flow-insensitive floor.
+//! Conservative by construction: the builder models linear code, `if`, the
+//! four loop forms, `break` / `continue`, bulk array statements and nested
+//! blocks. `try` / `catch`, `synchronized`, `defer`, a cleanup statement, a
+//! `for` update that touches a candidate, or a candidate local inside
+//! intra-expression control flow (ternary / `??` / value-position block /
+//! short-circuit — where a shallow leaf scan could not be exact) returns
+//! `None`, and the caller falls back to the flow-insensitive floor.
 //!
 //! The wiring is [`axle_hir_facts::cfg::descent`]; this module supplies the
 //! per-node effect and the refusal set. What it refuses is narrower than what
 //! the descent can wire, deliberately — see [`build_cfg`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind,
-    LocalId,
+    HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind, LocalId,
 };
 
 use axle_hir_facts::cfg::descent::{descend, Descend, Part};
@@ -33,7 +33,25 @@ use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
-use super::aliasing::aliased_operands;
+use super::flow_escapes::{candidate_in_complex_expr, EscapeWalk};
+
+/// The values and stores that leave a slot uniquely owned although they are not
+/// an allocation expression: a call whose callee hands its result over, and an
+/// `x = c` that is the last word on a block-local `c`.
+#[derive(Default)]
+pub(super) struct HandOvers {
+    /// The ids of the owning calls, as an initialiser or a stored value.
+    pub(super) fresh_values: HashSet<HirNodeId>,
+    /// The ids of the stores that move a block-local's value into their target.
+    pub(super) transfers: HashSet<HirNodeId>,
+}
+
+impl HandOvers {
+    /// `true` when `value` leaves the slot it lands in the sole owner.
+    fn is_fresh(&self, value: &HirExpr) -> bool {
+        is_fresh_owned_alloc(value) || self.fresh_values.contains(&value.id)
+    }
+}
 
 /// What a CFG node does to the slot lattice, plus whether it is a
 /// reclaim-candidate store.
@@ -73,23 +91,27 @@ pub(super) struct NodeEffect {
 /// per-node lattice effect and says which statements it can reason about, and
 /// the shared driver does the wiring.
 ///
-/// The refusal set is seven statement forms, narrower than the descent wires.
-/// Two reasons, and only the second is about caution. Widening it would change
-/// which functions get a flow-sensitive answer at all, which is a decision to
-/// take on its own with its own measurements rather than as a side effect of
-/// sharing a walker. And `try`/`catch` must be refused outright: this pass
-/// climbs towards `Aliased`, and the descent wires a handler reachable from the
-/// try's entry and from nothing inside it, so reading that graph would answer
-/// "the protected block aliased nothing" and emit a reclaim on a live value.
+/// What it admits is narrower than what the descent wires (`Effects::admits`).
+/// `try`/`catch` must be refused outright: this pass climbs towards `Aliased`,
+/// and the descent wires a handler reachable from the try's entry and from
+/// nothing inside it, so reading that graph would answer "the protected block
+/// aliased nothing" and emit a reclaim on a live value. An edge the descent
+/// adds that the program lacks (a `do`/`while` read header-first) is safe the
+/// other way round: it only joins one more state, and a join can only climb.
 pub(super) fn build_cfg(
     f: &HirFunction,
     cand_index: &HashMap<LocalId, usize>,
     facts: &OwnershipFacts,
+    hand_overs: &HandOvers,
 ) -> Option<BuiltCfg<NodeEffect>> {
     if candidate_in_complex_expr(&f.body, cand_index) {
         return None;
     }
-    let mut effects = Effects { cand_index, facts };
+    let mut effects = Effects {
+        cand_index,
+        facts,
+        hand_overs,
+    };
     descend(&f.body, &mut effects)
 }
 
@@ -97,6 +119,7 @@ pub(super) fn build_cfg(
 struct Effects<'a> {
     cand_index: &'a HashMap<LocalId, usize>,
     facts: &'a OwnershipFacts,
+    hand_overs: &'a HandOvers,
 }
 
 impl Descend for Effects<'_> {
@@ -122,19 +145,52 @@ impl Descend for Effects<'_> {
         }
     }
 
-    /// The seven forms this pass models. Everything else bails the function to
-    /// the flow-insensitive floor, which keeps every live value alive.
+    /// The forms this pass models. Everything else bails the function to the
+    /// flow-insensitive floor, which keeps every live value alive.
     fn admits(&mut self, stmt: &HirStmt) -> bool {
-        matches!(
-            stmt.kind,
+        match &stmt.kind {
             HirStmtKind::VariableDecl(_)
-                | HirStmtKind::Expression(_)
-                | HirStmtKind::Return(_)
-                | HirStmtKind::Throw(_)
-                | HirStmtKind::If(_)
-                | HirStmtKind::While(_)
-                | HirStmtKind::Block(_)
-        )
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            // A bulk copy or fill reads and writes through its buffers and
+            // re-points no slot.
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_) => true,
+            // `continue` jumps to the header and skips the update's node, so an
+            // update that touches a candidate would lose the edge it runs on.
+            HirStmtKind::ForLoop(f) => f
+                .update
+                .as_ref()
+                .is_none_or(|update| !self.mentions_candidate(update)),
+            HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => false,
+        }
     }
 }
 
@@ -152,7 +208,7 @@ impl Effects<'_> {
             HirStmtKind::VariableDecl(decl) => {
                 if let Some(init) = decl.init.as_ref() {
                     if let Some(&c) = self.cand_index.get(&decl.local) {
-                        if is_fresh_owned_alloc(init) {
+                        if self.hand_overs.is_fresh(init) {
                             defs.push(c);
                         }
                     }
@@ -174,7 +230,40 @@ impl Effects<'_> {
                 self.note_top(&throw.value, &mut escapes);
                 self.collect_escapes(&throw.value, &mut escapes);
             }
-            _ => {}
+            // Admitted leaves that re-point no slot and hand no value out.
+            HirStmtKind::Return(None)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_) => {}
+            // Never a leaf here: control flow gets nodes of its own, and the
+            // rest is refused by `admits` before the descent reaches it.
+            HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => {}
         }
         NodeEffect {
             defs,
@@ -202,7 +291,9 @@ impl Effects<'_> {
                     // the value it overwrites, and whether *that* is safe is
                     // the slot's state on entry.
                     store = Some((c, e.id));
-                    if is_fresh_owned_alloc(&a.value) {
+                    if self.hand_overs.is_fresh(&a.value)
+                        || self.hand_overs.transfers.contains(&e.id)
+                    {
                         defs.push(c);
                     } else {
                         // The slot now holds a value this store did not
@@ -241,9 +332,13 @@ impl Effects<'_> {
         }
     }
 
-    /// The effect of an `if`/`while` condition: only its value escapes.
+    /// The effect of a branch or loop test, a `for` update or a `for-of`
+    /// iterable: what it aliases out, and the whole value when it is a bare
+    /// candidate. Only an iterable can be one, and the loop holds it for its
+    /// whole run, so a store into it inside the body must not free it.
     fn cond_effect(&self, cond: &HirExpr) -> NodeEffect {
         let mut escapes = Vec::new();
+        self.note_top(cond, &mut escapes);
         self.collect_escapes(cond, &mut escapes);
         NodeEffect {
             defs: Vec::new(),
@@ -251,6 +346,13 @@ impl Effects<'_> {
             aliases_after: Vec::new(),
             store: None,
         }
+    }
+
+    /// `true` when `expr` reads or rebinds a candidate anywhere inside it.
+    fn mentions_candidate(&self, expr: &HirExpr) -> bool {
+        expr.locals_mentioned()
+            .iter()
+            .any(|id| self.cand_index.contains_key(id))
     }
 
     /// Collect candidate indices whose value escapes (is aliased out) within
@@ -266,106 +368,4 @@ impl Effects<'_> {
         };
         c.visit_expr(expr);
     }
-}
-
-/// Collects candidate locals escaping out of an expression subtree via a
-/// nested aliasing position (an lvalue store value, an `own`-arg, an
-/// aggregate operand).
-struct EscapeWalk<'a> {
-    cand_index: &'a HashMap<LocalId, usize>,
-    facts: &'a OwnershipFacts,
-    out: &'a mut Vec<usize>,
-    /// Nesting depth inside a `spawn` operand. Every candidate read at
-    /// depth `> 0` escapes: the thread holds the pointer for its whole
-    /// lifetime whatever convention the callee declares, so the slot is no
-    /// longer uniquely owned after the spawn. The flow-insensitive twin
-    /// (`local_reclaim::Scan`) applies the same rule; the two stages of one
-    /// mechanism must not disagree.
-    in_spawn: u32,
-}
-
-impl EscapeWalk<'_> {
-    fn note(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            if let Some(&c) = self.cand_index.get(&id) {
-                self.out.push(c);
-            }
-        }
-    }
-}
-
-impl HirVisit for EscapeWalk<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.in_spawn > 0 {
-            self.note(expr);
-        }
-        // A candidate moved into an aliasing position is not uniquely owned
-        // after the store.
-        for operand in aliased_operands(expr, self.facts) {
-            self.note(operand);
-        }
-        // `spawn f(s)` hands `s` to a thread that outlives the spawning
-        // frame's next statement, whatever `f`'s parameter convention says,
-        // so the whole operand is walked at spawn depth.
-        if matches!(expr.kind, HirExprKind::Spawn(_)) {
-            self.in_spawn += 1;
-            walk_hir_expr(self, expr);
-            self.in_spawn -= 1;
-        } else {
-            walk_hir_expr(self, expr);
-        }
-    }
-}
-
-/// `true` when a candidate local appears inside intra-expression control
-/// flow (a ternary / null-coalesce / value-position block / short-circuit /
-/// match operand), where a per-node leaf scan could misjudge whether an
-/// escape or definition actually happens. The function then bails to the
-/// floor.
-fn candidate_in_complex_expr(body: &HirBlock, cand_index: &HashMap<LocalId, usize>) -> bool {
-    struct Probe<'a> {
-        cand_index: &'a HashMap<LocalId, usize>,
-        in_complex: u32,
-        hit: bool,
-    }
-    impl Probe<'_> {
-        fn note_candidate(&mut self, expr: &HirExpr) {
-            if let HirExprKind::Local(id) = expr.kind {
-                if self.cand_index.contains_key(&id) {
-                    self.hit = true;
-                }
-            }
-        }
-    }
-    impl HirVisit for Probe<'_> {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            let complex = matches!(
-                expr.kind,
-                HirExprKind::Ternary(_)
-                    | HirExprKind::NullCoalesce(_)
-                    | HirExprKind::LogicBinary(_)
-                    | HirExprKind::Block(_)
-                    | HirExprKind::AsyncBlock(_)
-                    | HirExprKind::Match(_)
-                    | HirExprKind::MatchType(_)
-            );
-            if self.in_complex > 0 {
-                self.note_candidate(expr);
-            }
-            if complex {
-                self.in_complex += 1;
-                walk_hir_expr(self, expr);
-                self.in_complex -= 1;
-            } else {
-                walk_hir_expr(self, expr);
-            }
-        }
-    }
-    let mut p = Probe {
-        cand_index,
-        in_complex: 0,
-        hit: false,
-    };
-    walk_hir_block(&mut p, body);
-    p.hit
 }
