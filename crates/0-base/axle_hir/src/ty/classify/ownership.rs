@@ -79,6 +79,7 @@ impl HirType {
     pub fn enum_payload_drop(&self) -> EnumPayloadDrop {
         match self {
             HirType::String => EnumPayloadDrop::StringFree,
+
             // An owning object pointer carries a heap allocation (and a
             // possible destructor); a boxed non-class `HeapOwned` is not a
             // representable payload, so only `HeapOwned<User>` qualifies.
@@ -89,11 +90,13 @@ impl HirType {
                     EnumPayloadDrop::None
                 }
             }
+
             // A `Shared<T>` / `Weak<T>` payload owns a refcount edge the enum's
             // `DropEnumPayload` releases (strong `RefcountDec` / `WeakDec`); the
             // matching construct-time inc is raised by `refcount_balance`.
             HirType::HeapShared(_) => EnumPayloadDrop::SharedDec,
             HirType::HeapWeak(_) => EnumPayloadDrop::WeakDec,
+
             // A dynamic `T[]` payload owns its heap buffer (and, for an owning
             // element type, its per-slot resources); the enum's `DropEnumPayload`
             // frees it from the raw union pointer. A static `T[N]` is inline and
@@ -130,6 +133,7 @@ impl HirType {
             | HirType::Error => EnumPayloadDrop::None,
         }
     }
+
     /// `true` when a value of this type is a reference a borrow of it would
     /// share — the shape E0513 keeps from escaping its owner, and the one
     /// `param_ref_attrs` may stamp `nocapture` on. Primitives, `string`,
@@ -242,6 +246,7 @@ impl HirType {
         matches!(self, HirType::HeapWeak(_))
             || matches!(self, HirType::Nullable(inner) if matches!(inner.as_ref(), HirType::HeapWeak(_)))
     }
+
     /// `true` for types a user `drop ...` may release: the owning /
     /// borrowing pointer variants, a **dynamic** `T[]` (lowered as
     /// `new T[n]`), and the raw `ptr` type (libc bindings).
@@ -253,7 +258,7 @@ impl HirType {
     /// chunk it was bumped from.
     ///
     /// `HeapWeak<T>` is deliberately excluded — and this is why the set
-    /// is enumerated here rather than delegating to [`is_pointer_like`],
+    /// is enumerated here rather than delegating to [`Self::is_pointer_like`],
     /// which *does* include it. A weak reference does not own the block:
     /// it aliases a `HeapShared` allocation whose lifetime is governed by
     /// the strong refcount (released by `axle_shared_free` when the
@@ -315,6 +320,59 @@ impl HirType {
             | HirType::Error => false,
         }
     }
+
+    /// `true` when a value of this type is, or lays out inside itself, a
+    /// `User` value: bare, under a nullable, in a tuple or in a fixed-size
+    /// array. A copy of such a value copies that `User` value with it, which
+    /// is what a reader looking for a second name of a struct has to follow.
+    /// A dynamic array is a handle to its elements and answers `false`.
+    pub fn may_carry_a_struct_value(&self) -> bool {
+        match self {
+            HirType::User(_) => true,
+            HirType::Nullable(inner) => inner.may_carry_a_struct_value(),
+            HirType::Tuple(shape) => shape.elems.iter().any(HirType::may_carry_a_struct_value),
+            HirType::Array {
+                elem,
+                size: ArraySize::Static(_),
+            } => elem.may_carry_a_struct_value(),
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::TraitObject { .. }
+            | HirType::TypeParam(_)
+            | HirType::Error => false,
+        }
+    }
+
+    /// `true` when a value of this type may hand on a pointer it was built
+    /// from: it names heap storage, or it is a `User` value (a struct, an enum
+    /// or a class-by-value) whose fields this predicate does not look through.
+    pub fn can_carry_storage(&self) -> bool {
+        self.names_heap_storage() || matches!(self, HirType::User(_))
+    }
+
     /// `true` when a binding of this type **names heap storage** somebody has
     /// to release: an owned object, a string, or a dynamic array's buffer.
     ///
@@ -326,13 +384,6 @@ impl HirType {
     /// promoted to inline storage is a stamp on the binding, not a property
     /// of the type — [`crate::HirLocal::owns_heap_storage`] is the answer
     /// that folds the two.
-    /// `true` when a value of this type may hand on a pointer it was built
-    /// from: it names heap storage, or it is a `User` value (a struct, an enum
-    /// or a class-by-value) whose fields this predicate does not look through.
-    pub fn can_carry_storage(&self) -> bool {
-        self.names_heap_storage() || matches!(self, HirType::User(_))
-    }
-
     pub fn names_heap_storage(&self) -> bool {
         match self {
             HirType::Nullable(inner) => inner.names_heap_storage(),
@@ -366,5 +417,208 @@ impl HirType {
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::ArenaId;
+
+    const CLASS: TypeId = TypeId::new(3);
+    const STATIC_LEN: u64 = 2;
+
+    fn boxed(ty: HirType) -> Box<HirType> {
+        Box::new(ty)
+    }
+
+    #[test]
+    fn test_is_escapable_ref_nullable_follows_its_inner() {
+        let owned_nullable = HirType::Nullable(boxed(HirType::HeapOwned(boxed(HirType::I32))));
+        assert!(owned_nullable.is_escapable_ref());
+        assert!(
+            HirType::Nullable(boxed(HirType::Nullable(boxed(HirType::User(CLASS)))))
+                .is_escapable_ref()
+        );
+        assert!(!HirType::Nullable(boxed(HirType::I32)).is_escapable_ref());
+    }
+
+    #[test]
+    fn test_is_escapable_ref_owning_and_borrowed_shapes_escape() {
+        for ty in [
+            HirType::HeapOwned(boxed(HirType::I32)),
+            HirType::HeapShared(boxed(HirType::I32)),
+            HirType::HeapWeak(boxed(HirType::I32)),
+            HirType::Borrow(boxed(HirType::I32)),
+            HirType::ArenaRef(boxed(HirType::I32), ArenaId::new(0)),
+            HirType::User(CLASS),
+            HirType::TraitObject {
+                trait_id: CLASS,
+                args: Vec::new(),
+            },
+        ] {
+            assert!(
+                ty.is_escapable_ref(),
+                "{ty:?} must be an escapable reference"
+            );
+        }
+    }
+
+    /// A dynamic array is deliberately not a second-class borrow, and a closure
+    /// or a handle is governed by capture ownership: none of these may be
+    /// reported as an escapable reference.
+    #[test]
+    fn test_is_escapable_ref_values_arrays_and_handles_do_not_escape() {
+        for ty in [
+            HirType::I32,
+            HirType::String,
+            HirType::Array {
+                elem: boxed(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirType::Tuple(vec![HirType::I32].into()),
+            HirType::Future(boxed(HirType::I32)),
+            HirType::Ptr(None),
+            HirType::TypeParam(0),
+        ] {
+            assert!(
+                !ty.is_escapable_ref(),
+                "{ty:?} must not be an escapable reference"
+            );
+        }
+    }
+
+    #[test]
+    fn test_is_strong_refcounted_shared_and_nullable_shared_only() {
+        assert!(HirType::HeapShared(boxed(HirType::I32)).is_strong_refcounted());
+        assert!(
+            HirType::Nullable(boxed(HirType::HeapShared(boxed(HirType::I32))))
+                .is_strong_refcounted()
+        );
+        for ty in [
+            HirType::HeapWeak(boxed(HirType::I32)),
+            HirType::Nullable(boxed(HirType::HeapWeak(boxed(HirType::I32)))),
+            HirType::HeapOwned(boxed(HirType::I32)),
+            HirType::Nullable(boxed(HirType::HeapOwned(boxed(HirType::I32)))),
+            HirType::Nullable(boxed(HirType::I32)),
+        ] {
+            assert!(
+                !ty.is_strong_refcounted(),
+                "{ty:?} must not take a strong decrement"
+            );
+        }
+    }
+
+    #[test]
+    fn test_is_weak_handle_weak_and_nullable_weak_only() {
+        assert!(HirType::HeapWeak(boxed(HirType::I32)).is_weak_handle());
+        assert!(HirType::Nullable(boxed(HirType::HeapWeak(boxed(HirType::I32)))).is_weak_handle());
+        for ty in [
+            HirType::HeapShared(boxed(HirType::I32)),
+            HirType::Nullable(boxed(HirType::HeapShared(boxed(HirType::I32)))),
+            HirType::Nullable(boxed(HirType::I32)),
+        ] {
+            assert!(!ty.is_weak_handle(), "{ty:?} is not a weak handle");
+        }
+    }
+
+    /// A struct value is copied with the `User` value it carries, so every
+    /// position that lays a struct out inside the type must answer `true`.
+    #[test]
+    fn test_may_carry_a_struct_value_under_nullable_tuple_and_static_array() {
+        for ty in [
+            HirType::User(CLASS),
+            HirType::Nullable(boxed(HirType::User(CLASS))),
+            HirType::Tuple(vec![HirType::I32, HirType::User(CLASS)].into()),
+            HirType::Array {
+                elem: boxed(HirType::User(CLASS)),
+                size: ArraySize::Static(STATIC_LEN),
+            },
+        ] {
+            assert!(
+                ty.may_carry_a_struct_value(),
+                "{ty:?} carries a struct value"
+            );
+        }
+    }
+
+    /// A dynamic array and an owning pointer hold a pointer to their elements or
+    /// their object, not the struct itself, so neither carries a struct value.
+    #[test]
+    fn test_may_carry_a_struct_value_pointers_and_tuples_without_a_struct_answer_false() {
+        for ty in [
+            HirType::Array {
+                elem: boxed(HirType::User(CLASS)),
+                size: ArraySize::Dynamic,
+            },
+            HirType::HeapOwned(boxed(HirType::User(CLASS))),
+            HirType::Tuple(vec![HirType::I32, HirType::String].into()),
+            HirType::Tuple(Vec::new().into()),
+        ] {
+            assert!(
+                !ty.may_carry_a_struct_value(),
+                "{ty:?} carries no struct value"
+            );
+        }
+    }
+
+    #[test]
+    fn test_can_carry_storage_user_and_owned_buffers_only() {
+        for ty in [
+            HirType::User(CLASS),
+            HirType::HeapOwned(boxed(HirType::I32)),
+            HirType::String,
+            HirType::Array {
+                elem: boxed(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirType::Nullable(boxed(HirType::String)),
+        ] {
+            assert!(ty.can_carry_storage(), "{ty:?} can carry storage");
+        }
+        for ty in [
+            HirType::I32,
+            HirType::HeapShared(boxed(HirType::I32)),
+            HirType::HeapWeak(boxed(HirType::I32)),
+            HirType::Borrow(boxed(HirType::I32)),
+            HirType::Array {
+                elem: boxed(HirType::I32),
+                size: ArraySize::Static(STATIC_LEN),
+            },
+        ] {
+            assert!(!ty.can_carry_storage(), "{ty:?} cannot carry storage");
+        }
+    }
+
+    #[test]
+    fn test_names_heap_storage_nullable_reads_through_its_inner() {
+        assert!(HirType::Nullable(boxed(HirType::String)).names_heap_storage());
+        let nested_owned = HirType::HeapOwned(boxed(HirType::I32));
+        assert!(
+            HirType::Nullable(boxed(HirType::Nullable(boxed(nested_owned)))).names_heap_storage()
+        );
+        for ty in [
+            HirType::Nullable(boxed(HirType::I32)),
+            HirType::Nullable(boxed(HirType::User(CLASS))),
+            HirType::Nullable(boxed(HirType::HeapShared(boxed(HirType::I32)))),
+        ] {
+            assert!(!ty.names_heap_storage(), "{ty:?} names no heap storage");
+        }
+    }
+
+    /// A dynamic array names its buffer; a static array is inline in its parent
+    /// and names nothing on the heap.
+    #[test]
+    fn test_names_heap_storage_dynamic_array_yes_static_array_no() {
+        let dynamic = HirType::Array {
+            elem: boxed(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let fixed = HirType::Array {
+            elem: boxed(HirType::I32),
+            size: ArraySize::Static(STATIC_LEN),
+        };
+        assert!(dynamic.names_heap_storage());
+        assert!(!fixed.names_heap_storage());
     }
 }

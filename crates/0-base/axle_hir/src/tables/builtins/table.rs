@@ -22,6 +22,20 @@ pub enum Arity {
     Variadic,
 }
 
+/// What a builtin does with the arguments it is handed.
+///
+/// Stated on every row, never defaulted by omission: a row that keeps an
+/// argument the table calls lent is a use-after-free in every placement that
+/// trusts a loan (`OwnershipFacts::lends_arg`) and a double free in every
+/// release that trusts a borrow (`OwnershipFacts::retains_arg`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArgumentUse {
+    /// The builtin reads its arguments and hands none of them on.
+    Lends,
+    /// The builtin may hold an argument past the call.
+    Keeps,
+}
+
 /// The memory / ownership effect of a builtin — the SSOT three sema
 /// analyses read instead of concluding "no builtin stores or retains"
 /// from the bare `HirCallTarget::Builtin(_)` spelling.
@@ -32,14 +46,13 @@ pub enum Arity {
 /// array-realloc invisible to loop-bounds hoisting) and a retaining
 /// builtin would be assumed to borrow (its argument freed per iteration →
 /// use-after-free). Declaring the effect per builtin makes adding one a
-/// forced decision: the field is non-optional, so a new [`BUILTINS`] entry
-/// must state whether it writes caller-visible memory and whether it
-/// retains an argument.
+/// forced decision: both fields are non-optional, so a new [`BUILTINS`] entry
+/// must state whether it writes caller-visible memory and whether it keeps
+/// an argument.
 ///
-/// Both flags default (via [`BuiltinEffect::PURE`]) to the *optimistic*
-/// value, the effect of a pure-compute or stdout-only primitive; the word
-/// stores (`setU32BE` and its family) are the rows that declare a write. The
-/// query helpers ([`builtin_writes_caller_memory`],
+/// [`BuiltinEffect::PURE`] is the effect of a pure-compute or stdout-only
+/// primitive; the word stores (`setU32BE` and its family) are the rows that
+/// declare a write. The query helpers ([`builtin_writes_caller_memory`],
 /// [`builtin_retains_arg`]) return the *pessimistic* value for an id past
 /// the table, so an out-of-range lookup never under-approximates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,21 +66,26 @@ pub struct BuiltinEffect {
     /// `loop_bounds_hoist::scan::runs_user_code` (a writing builtin could
     /// reallocate a hoisted array).
     pub writes_caller_memory: bool,
-    /// `true` when the builtin takes ownership of / retains one of its
-    /// arguments beyond the call. `false` for every builtin that only
-    /// borrows its arguments. Read by
+    /// Whether the builtin keeps an argument beyond the call. Read by
     /// `ffi_string_ownership::facts::arg_is_moved` — a retaining builtin's
-    /// `string` argument must not be freed per loop iteration.
-    pub retains_arg: bool,
+    /// `string` argument must not be freed per loop iteration — and, through
+    /// `OwnershipFacts::holders_of`, by every loan: `lends_arg`, the frame
+    /// confinement of a buffer and the loop arena scope.
+    pub arguments: ArgumentUse,
 }
 
 impl BuiltinEffect {
     /// The pure-compute / stdout-only effect: writes no caller-visible
-    /// memory, retains no argument.
+    /// memory, lends every argument.
     pub const PURE: Self = Self {
         writes_caller_memory: false,
-        retains_arg: false,
+        arguments: ArgumentUse::Lends,
     };
+
+    /// Whether the builtin may hold an argument beyond the call.
+    pub const fn keeps_an_argument(self) -> bool {
+        matches!(self.arguments, ArgumentUse::Keeps)
+    }
 }
 
 /// One builtin's declarative surface: its reserved dispatch name, its
@@ -250,9 +268,9 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         name: fn_name::STRING_CLONE,
         arity: Arity::Exact(1),
         ret: Some(HirType::String),
-        // `retains_arg` is load-bearing: a container's element acquisition
-        // clones *because* it must not retain the caller's buffer, so `true`
-        // would tell `arg_is_moved` to suppress the caller's own release.
+        // Lending is load-bearing: a container's element acquisition clones
+        // *because* it must not retain the caller's buffer, so `Keeps` would
+        // tell `arg_is_moved` to suppress the caller's own release.
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
@@ -341,7 +359,7 @@ const fn word_row(index: usize) -> BuiltinSpec {
             ret: None,
             effect: BuiltinEffect {
                 writes_caller_memory: true,
-                retains_arg: false,
+                arguments: ArgumentUse::Lends,
             },
             bare_prelude: false,
         },

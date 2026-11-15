@@ -15,20 +15,20 @@
 //! # Module layout
 //!
 //! - [`ids`] — typed newtypes for every domain
-//!   (`TypeId`, `FunctionId`, `LocalId`, `ParamId`, `HirNodeId`,
-//!   `ArenaId`, `StringId`, `MethodId`, `BuiltinId`, `ImportId`,
-//!   `LambdaId`). `NodeId`/`SourceId` live in `axle_common`.
-//! - `ops` — operator enums partitioned by family (`ArithOp`,
-//!   `CmpOp`, `LogicOp`, `BitOp`, `UnaryOp`, `CastKind`).
-//! - [`ty`] — `HirType` and its helpers (`ArraySize`,
-//!   `FunctionSig`).
-//! - [`expr`] — `HirExpr`, `HirExprKind`, `HirLValue`,
-//!   `HirCallTarget`, `HirMatchArm`, `HirFieldInit`, `IncDecOp`.
-//! - [`stmt`] — `HirStmt`, `HirStmtKind`, `HirBlock`, plus ancillary
-//!   `HirCatchClause` / `HirForPattern` / `NestedItemRef`.
-//! - [`pattern`] — `HirPattern`, the match-arm pattern model.
-//! - [`program`] — `HirProgram` top-level container plus
-//!   `HirFunction`, `HirParameter`, `HirLocal`, `HirLambda`,
+//!   ([`TypeId`], [`FunctionId`], [`LocalId`], [`ParamId`], [`HirNodeId`],
+//!   [`ArenaId`], [`StringId`], [`MethodId`], [`BuiltinId`], [`ImportId`],
+//!   [`LambdaId`]). `NodeId`/`SourceId` live in `axle_common`.
+//! - `ops` — operator enums partitioned by family ([`ArithOp`],
+//!   [`CmpOp`], [`LogicOp`], [`BitOp`], [`UnaryOp`], [`CastKind`]).
+//! - [`ty`] — [`HirType`] and its helpers ([`ArraySize`],
+//!   [`FunctionSig`]).
+//! - [`expr`] — [`HirExpr`], [`HirExprKind`], [`HirLValue`],
+//!   [`HirCallTarget`], [`HirMatchArm`], [`HirFieldInit`], [`IncDecOp`].
+//! - [`stmt`] — [`HirStmt`], [`HirStmtKind`], [`HirBlock`], plus ancillary
+//!   [`HirCatchClause`] / [`HirForPattern`] / [`NestedItemRef`].
+//! - [`pattern`] — [`HirPattern`], the match-arm pattern model.
+//! - [`program`] — [`HirProgram`] top-level container plus
+//!   [`HirFunction`], [`HirParameter`], [`HirLocal`], [`HirLambda`],
 //!   `HirField`, `HirTypeDef`, `HirTraitMethod`,
 //!   `HirEnumVariant`.
 //! - [`analysis`] — result shapes for the sema analyses
@@ -41,8 +41,8 @@
 //!   `synchronized` parks it), exhaustive over each kind so a new form cannot
 //!   read as non-parking in silence.
 //! - [`verdict`] — the total enums a node **carries** for a decision sema makes
-//!   and codegen transcribes (`DivGuard`, `CtorDisposition`, `ClassOrigin`,
-//!   `PointerNullability`, …), each with a documented conservative `Default`. A
+//!   and codegen transcribes ([`DivGuard`], [`CtorDisposition`], [`ClassOrigin`],
+//!   [`PointerNullability`], …), each with a documented conservative `Default`. A
 //!   verdict rides on the node it is about, which is what distinguishes it from
 //!   a fact `axle_hir_facts` *derives* by walking the program.
 //! - `stamp` — `Stamped<T>`: a fact plus the pass and rule that proved it, so
@@ -56,14 +56,14 @@
 //! Helper bases (grouped by responsibility, re-exported at the crate root
 //! so `axle_hir::<module>::…` paths stay stable):
 //!
-//! - [`visitor`] — the traversal machinery: `HirVisit` / `HirVisitMut`
+//! - [`visitor`] — the traversal machinery: [`HirVisit`] / [`HirVisitMut`]
 //!   traits with exhaustive `walk_hir_*` defaults.
 //! - [`build`] — HIR construction: the [`NodeBuilder`] fresh-node maker.
 //! - [`query`] — read-only derivations that walk / interrogate the HIR:
 //!   `local_collect` (read/write sets), `probes` (subtree shape probes),
 //!   `control_flow` (predicates over `HirStmt`), `array_fill` (memset-shape
-//!   predicate), `indices` (`TypeIndices`), `span_index` (LSP span lookup).
-//! - [`tables`] — static lookup tables: `builtins` (`BuiltinId` → name),
+//!   predicate), `indices` ([`TypeIndices`]), `span_index` (LSP span lookup).
+//! - [`tables`] — static lookup tables: `builtins` ([`BuiltinId`] → name),
 //!   `primitive_methods` (primitive-type method table), `intrinsics`
 //!   (faithful libm symbol → `@llvm` intrinsic).
 //!
@@ -90,7 +90,8 @@ pub mod visitor;
 // Module re-exports keep the `axle_hir::<module>::…` paths stable after
 // the `query/` + `tables/` grouping, so external consumers are untouched.
 pub use query::{array_fill, control_flow, span_index};
-pub use tables::{builtin_properties, builtins, intrinsics, primitive_methods};
+pub use tables::vector_math::{VectorLane, VectorMath};
+pub use tables::{builtin_properties, builtins, intrinsics, primitive_methods, vector_math};
 
 // === Re-exports: new HIR ===
 pub use build::{
@@ -101,7 +102,7 @@ pub use build::{
 pub use expr::{
     AccessBytes, AllocationShape, ArgHandover, BoundsCheckPolicy, CallEffect, CallReturn, Capture,
     CaptureMode, CaptureSource, ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds,
-    CountSource, EnvTier, ExprWrite, FoldedRoundTrip, HandedRelease, HirAllocation,
+    CountSource, EnvTier, ExprWrite, FieldWrite, FoldedRoundTrip, HandedRelease, HirAllocation,
     HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
     HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
     HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
@@ -128,7 +129,7 @@ pub use program::{
     HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
     HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram,
     HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs, ParamPassing,
+    IntrinsicLowering, MapUpsertOps, NodeIdAllocator, OwnedChild, ParamAbiAttrs, ParamPassing,
     ParamRcConvention, Reach, SlotClass, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, UpsertRole,
     Wait, WhenMethod,
 };
@@ -152,8 +153,8 @@ pub use stmt::{
 };
 pub use ty::nullable;
 pub use ty::{
-    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, RecordPacking,
-    TupleLabels, TupleShape,
+    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr,
+    PrintRendering, RecordPacking, TupleLabels, TupleShape,
 };
 pub use verdict::{
     AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, ClassSharing, CtorDisposition,

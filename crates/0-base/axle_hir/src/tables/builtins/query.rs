@@ -72,7 +72,7 @@ pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
 /// The SSOT replacing the `HirCallTarget::Builtin(_) => false` spelling test
 /// in `ffi_string_ownership::facts::arg_is_moved`.
 pub fn builtin_retains_arg(id: BuiltinId) -> bool {
-    effect_for(id).is_none_or(|e| e.retains_arg)
+    effect_for(id).is_none_or(BuiltinEffect::keeps_an_argument)
 }
 
 /// The word intrinsic builtin `id` performs, or `None` when it is not one.

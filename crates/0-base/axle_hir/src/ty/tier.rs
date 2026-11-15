@@ -8,7 +8,7 @@
 //! - **On the producing expression** — each `HirExprKind::*Alloc`
 //!   variant pins the tier of a fresh allocation site
 //!   (`StackAlloc` / `ArenaAlloc` / `HeapAlloc` / `SharedAlloc`).
-//! - **On the carried type** — wrapper variants on `HirType`
+//! - **On the carried type** — wrapper variants on [`HirType`]
 //!   record where an existing value lives once it has crossed
 //!   a binding boundary (`HeapOwned<T>`, `HeapShared<T>`,
 //!   `ArenaRef<T, …>`). `Borrow<T>` is not a storage pin — a
@@ -158,8 +158,9 @@ impl HirExpr {
     }
 
     /// Stamp the constructor an allocation runs when lowering resolved none at
-    /// the site: a class's only constructor, or its nearest ancestor's. Does
-    /// nothing on any other expression, so the caller asks
+    /// the site: a class's only constructor, or its nearest ancestor's.
+    ///
+    /// Does nothing on any other expression, so the caller asks
     /// [`Self::allocation_ctor_type`] first and that enumeration, which has no
     /// wildcard, stays the one list of what an allocation is.
     pub fn settle_allocation_ctor(&mut self, ctor: FunctionId) {
@@ -188,7 +189,7 @@ impl HirExpr {
     /// Mutable counterpart of [`Self::allocation_args`], for a rewrite of the
     /// arguments a constructor receives.
     ///
-    /// Enumerated with **no wildcard**, like [`Self::as_allocation`] it must
+    /// Enumerated with **no wildcard**, like `Self::as_allocation` it must
     /// agree with: a fifth tier answers here or fails to compile.
     pub fn allocation_args_mut(&mut self) -> Option<&mut Vec<HirExpr>> {
         match &mut self.kind {
@@ -331,7 +332,7 @@ mod tests {
 
     use super::*;
     use crate::expr::{HirAllocation, HirArenaAllocation};
-    use crate::ids::ArenaId;
+    use crate::ids::{ArenaId, FunctionId};
     use crate::{HirAllocStrategy, HirNodeId, TypeId};
 
     fn dummy_alloc(kind_ctor: impl Fn(HirAllocation) -> HirExprKind) -> HirExpr {
@@ -425,9 +426,144 @@ mod tests {
                 unwind: Default::default(),
                 finalizer: None,
                 ctor_fid: None,
+                ctor: Default::default(),
             }),
         );
         assert_eq!(arena.alloc_tier(), Some(Tier::Arena));
         assert_eq!(arena.allocation_ctor_type(), Some(TypeId::new(0)));
+    }
+
+    /// Any value serves as the argument fixture; the test only needs to read it back
+    /// as the same literal it was built from.
+    const ARG_VALUE: i128 = 7;
+    /// Two arguments, so that replacing the list and extending it are told apart.
+    const ARG_COUNT: usize = 2;
+    const CTOR: u32 = 5;
+
+    fn int_arg() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 0),
+            HirType::I32,
+            HirExprKind::IntLiteral(ARG_VALUE),
+        )
+    }
+
+    fn arena_alloc() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 0),
+            HirType::Unit,
+            HirExprKind::ArenaAlloc(HirArenaAllocation {
+                ty: TypeId::new(0),
+                args: vec![],
+                arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::default(),
+                unwind: Default::default(),
+                finalizer: None,
+                ctor_fid: None,
+                ctor: Default::default(),
+            }),
+        )
+    }
+
+    fn every_allocation_tier() -> Vec<HirExpr> {
+        vec![
+            dummy_alloc(HirExprKind::StackAlloc),
+            dummy_alloc(HirExprKind::HeapAlloc),
+            dummy_alloc(HirExprKind::SharedAlloc),
+            arena_alloc(),
+        ]
+    }
+
+    #[test]
+    fn test_allocation_ctor_fid_is_none_until_settled() {
+        let mut alloc = dummy_alloc(HirExprKind::StackAlloc);
+        assert_eq!(alloc.allocation_ctor_fid(), None);
+        alloc.settle_allocation_ctor(FunctionId::new(CTOR));
+        assert_eq!(alloc.allocation_ctor_fid(), Some(FunctionId::new(CTOR)));
+    }
+
+    /// A site on any tier runs a constructor, so settling must reach every tier, the
+    /// arena one included.
+    #[test]
+    fn test_settle_allocation_ctor_stamps_every_allocation_tier() {
+        for mut alloc in every_allocation_tier() {
+            alloc.settle_allocation_ctor(FunctionId::new(CTOR));
+            assert_eq!(alloc.allocation_ctor_fid(), Some(FunctionId::new(CTOR)));
+        }
+    }
+
+    #[test]
+    fn test_settle_allocation_ctor_leaves_a_non_allocation_unchanged() {
+        let mut expr = int_arg();
+        expr.settle_allocation_ctor(FunctionId::new(CTOR));
+        assert!(matches!(expr.kind, HirExprKind::IntLiteral(ARG_VALUE)));
+        assert_eq!(expr.allocation_ctor_fid(), None);
+    }
+
+    #[test]
+    fn test_allocation_args_mut_extends_the_arguments_on_every_tier() {
+        for mut alloc in every_allocation_tier() {
+            let args = alloc
+                .allocation_args_mut()
+                .expect("an allocation exposes its arguments");
+            args.push(int_arg());
+            args.push(int_arg());
+            assert_eq!(
+                alloc.allocation_args().map(<[HirExpr]>::len),
+                Some(ARG_COUNT)
+            );
+        }
+    }
+
+    #[test]
+    fn test_allocation_args_is_empty_for_an_argless_allocation() {
+        let alloc = dummy_alloc(HirExprKind::HeapAlloc);
+        assert_eq!(
+            alloc.allocation_args().map(<[HirExpr]>::is_empty),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn test_allocation_args_and_ctor_type_are_none_for_a_non_allocation() {
+        let mut expr = int_arg();
+        assert!(expr.allocation_args().is_none());
+        assert!(expr.allocation_args_mut().is_none());
+        assert_eq!(expr.allocation_ctor_type(), None);
+    }
+
+    /// `Prefetch` wraps an allocation but addresses storage that already exists, so it
+    /// must not take the inner allocation's tier, constructor or arguments.
+    #[test]
+    fn test_alloc_tier_prefetch_wrapping_an_allocation_is_not_an_allocation() {
+        let prefetch = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 0),
+            HirType::Unit,
+            HirExprKind::Prefetch(Box::new(dummy_alloc(HirExprKind::HeapAlloc))),
+        );
+        assert_eq!(prefetch.alloc_tier(), None);
+        assert_eq!(prefetch.allocation_ctor_type(), None);
+        assert!(prefetch.allocation_args().is_none());
+    }
+
+    #[test]
+    fn test_type_tier_arena_ref_pins_arena_and_nullable_wrapper_does_not() {
+        let arena = HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0));
+        assert_eq!(arena.type_tier(), Some(Tier::Arena));
+        let nullable_owned =
+            HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
+        assert_eq!(nullable_owned.type_tier(), None);
+        assert_eq!(HirType::HeapWeak(Box::new(HirType::I32)).type_tier(), None);
+    }
+
+    /// The tier a type names is its outermost wrapper; an inner shape does not
+    /// override it.
+    #[test]
+    fn test_type_tier_reads_the_outermost_wrapper_only() {
+        let nested = HirType::HeapOwned(Box::new(HirType::HeapShared(Box::new(HirType::I32))));
+        assert_eq!(nested.type_tier(), Some(Tier::Heap));
     }
 }

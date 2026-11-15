@@ -77,7 +77,7 @@ impl HirType {
     /// fact, and two lists answering it are two chances to disagree — here the
     /// disagreement is a `udiv` where the program meant `sdiv`, which is a
     /// wrong answer with no diagnostic. A new variant still has to be
-    /// classified, because `int_kind` is the exhaustive match.
+    /// classified, because [`Self::int_kind`] is the exhaustive match.
     ///
     /// A `Vec` answers for its lane: `u32x16` is unsigned exactly as `u32` is,
     /// and the lane is what picks `lshr` over `ashr` on a vector `>>`. The
@@ -100,7 +100,7 @@ impl HirType {
     /// `true` for any machine-integer primitive.
     ///
     /// Derived from [`int_kind`](Self::int_kind) rather than enumerated a
-    /// second time, so the exhaustiveness lives in one place: a new `HirType`
+    /// second time, so the exhaustiveness lives in one place: a new [`HirType`]
     /// variant breaks compilation until someone says which machine integer it
     /// is, or that it is none. Two lists could answer differently, and a silent
     /// `false` for an integer-shaped variant corrupts `const_fold` and
@@ -232,6 +232,7 @@ impl HirType {
             | HirType::Error => false,
         }
     }
+
     /// Scalar types passed by value with no aliasing potential —
     /// integers, floats, chars, booleans, `Unit`, and the `Error`
     /// sentinel. A callee receiving one of these cannot reach a
@@ -280,18 +281,19 @@ impl HirType {
     /// pointer (null pointer = sentinel) and return `false`; so does `Unit`
     /// (`Nullable<Unit>` is the bare `null` literal's floor, never stored).
     ///
-    /// **This is not the whole representation question.** A value *type* —
-    /// a `struct` or an `enum` — is equally unable to spare a null and is
-    /// equally tagged, but it is spelled `User(id)` exactly like a class,
-    /// and telling the two apart needs the type *definition*, which a
-    /// `HirType` cannot reach. The full verdict therefore lives on the
-    /// program-aware sibling `HirTypeMapper::is_tagged_nullable_inner`
-    /// (codegen) and its sema mirror in `param_abi_attrs`; this predicate
-    /// answers the half a `HirType` alone can: the primitives and the aggregates
-    /// whose type says they are inline.
+    /// **This is not the whole representation question.** A value *type* — a
+    /// `struct` or an `enum` — is equally unable to spare a null and is equally
+    /// tagged, but it is spelled `User(id)` exactly like a class, and telling
+    /// the two apart needs the type *definition*, which a [`HirType`] cannot
+    /// reach. The full verdict therefore lives on the program-aware sibling
+    /// `HirTypeMapper::is_tagged_nullable_inner` (codegen) and its sema mirror
+    /// in `param_abi_attrs`; this predicate answers the half a [`HirType`]
+    /// alone can: the primitives and the aggregates whose type says they are
+    /// inline.
     ///
-    /// Defined via [`is_numeric`](Self::is_numeric) so a future numeric
-    /// scalar is classified at that single enumerated site.
+    /// Defined via [`is_value_primitive`](Self::is_value_primitive) and
+    /// [`is_inline_aggregate`](Self::is_inline_aggregate), so each shape is
+    /// classified at one enumerated site.
     pub fn is_tagged_nullable_inner(&self) -> bool {
         self.is_value_primitive() || self.is_inline_aggregate()
     }
@@ -312,6 +314,7 @@ impl HirType {
                 | HirType::Vec { .. }
         )
     }
+
     /// `true` while the front end has not settled what this type is:
     /// the `Unit` a literal carries before its slot is known, and the
     /// `Error` a failed resolution leaves behind.
@@ -340,5 +343,232 @@ impl HirType {
     /// scalar is classified at that single enumerated site.
     pub fn is_value_primitive(&self) -> bool {
         self.is_numeric() || matches!(self, HirType::Bool | HirType::Char)
+    }
+
+    /// `true` when a value of this type cannot name storage some other value
+    /// owns: a primitive, or `void`. The answer to "may this call's result be a
+    /// view of one of its arguments or of a field".
+    pub fn names_no_storage(&self) -> bool {
+        self.is_value_primitive() || matches!(self, HirType::Unit)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::TypeId;
+    use crate::ty::{FnAbi, FunctionSig};
+
+    const CLASS: TypeId = TypeId::new(3);
+    const STATIC_LEN: u64 = 2;
+
+    fn boxed(ty: HirType) -> Box<HirType> {
+        Box::new(ty)
+    }
+
+    fn unit_function() -> HirType {
+        HirType::Function(FunctionSig {
+            params: Vec::new(),
+            return_type: boxed(HirType::Unit),
+            is_async: false,
+            is_variadic: false,
+            abi: FnAbi::Axle,
+        })
+    }
+
+    #[test]
+    fn test_int_kind_maps_each_machine_integer_to_its_width_and_sign() {
+        assert_eq!(HirType::I8.int_kind(), Some(IntKind::I8));
+        assert_eq!(HirType::I16.int_kind(), Some(IntKind::I16));
+        assert_eq!(HirType::I32.int_kind(), Some(IntKind::I32));
+        assert_eq!(HirType::I64.int_kind(), Some(IntKind::I64));
+        assert_eq!(HirType::U8.int_kind(), Some(IntKind::U8));
+        assert_eq!(HirType::U16.int_kind(), Some(IntKind::U16));
+        assert_eq!(HirType::U32.int_kind(), Some(IntKind::U32));
+        assert_eq!(HirType::U64.int_kind(), Some(IntKind::U64));
+    }
+
+    #[test]
+    fn test_int_kind_non_integer_shapes_have_no_machine_width() {
+        for ty in [
+            HirType::Bool,
+            HirType::Char,
+            HirType::F32,
+            HirType::F64,
+            HirType::Unit,
+            HirType::String,
+            HirType::Nullable(boxed(HirType::I32)),
+            HirType::Vec {
+                elem: boxed(HirType::I32),
+                lanes: 4,
+            },
+        ] {
+            assert_eq!(ty.int_kind(), None, "{ty:?} is not a machine integer");
+        }
+    }
+
+    #[test]
+    fn test_is_float_only_for_f32_and_f64() {
+        assert!(HirType::F32.is_float());
+        assert!(HirType::F64.is_float());
+        for ty in [
+            HirType::I64,
+            HirType::Bool,
+            HirType::Char,
+            HirType::Nullable(boxed(HirType::F64)),
+            HirType::Vec {
+                elem: boxed(HirType::F32),
+                lanes: 4,
+            },
+        ] {
+            assert!(!ty.is_float(), "{ty:?} is not a float");
+        }
+    }
+
+    #[test]
+    fn test_is_numeric_admits_integers_and_floats_refuses_bool_and_char() {
+        for ty in [HirType::I32, HirType::U64, HirType::F32] {
+            assert!(ty.is_numeric(), "{ty:?} is numeric");
+        }
+        for ty in [
+            HirType::Bool,
+            HirType::Char,
+            HirType::Unit,
+            HirType::Nullable(boxed(HirType::I32)),
+        ] {
+            assert!(!ty.is_numeric(), "{ty:?} is not numeric");
+        }
+    }
+
+    #[test]
+    fn test_is_bool_only_for_bool() {
+        assert!(HirType::Bool.is_bool());
+        for ty in [
+            HirType::I8,
+            HirType::U8,
+            HirType::Char,
+            HirType::Unit,
+            HirType::Nullable(boxed(HirType::Bool)),
+        ] {
+            assert!(!ty.is_bool(), "{ty:?} is not bool");
+        }
+    }
+
+    #[test]
+    fn test_is_string_only_for_string() {
+        assert!(HirType::String.is_string());
+        for ty in [
+            HirType::HeapOwned(boxed(HirType::String)),
+            HirType::Nullable(boxed(HirType::String)),
+            HirType::Char,
+            HirType::Unit,
+        ] {
+            assert!(!ty.is_string(), "{ty:?} is not string");
+        }
+    }
+
+    /// `Unit` and `Error` are by-value at an ABI boundary but are not value
+    /// primitives, so the two predicates must keep answering differently for them.
+    #[test]
+    fn test_is_by_value_scalar_admits_scalars_unit_and_error() {
+        for ty in [
+            HirType::I8,
+            HirType::U64,
+            HirType::F32,
+            HirType::Bool,
+            HirType::Char,
+            HirType::Unit,
+            HirType::Error,
+        ] {
+            assert!(ty.is_by_value_scalar(), "{ty:?} crosses by value");
+        }
+        for ty in [
+            HirType::String,
+            HirType::Nullable(boxed(HirType::I32)),
+            HirType::Ptr(None),
+            HirType::Tuple(vec![HirType::I32].into()),
+            HirType::Range(boxed(HirType::I32)),
+        ] {
+            assert!(!ty.is_by_value_scalar(), "{ty:?} is not a by-value scalar");
+        }
+    }
+
+    #[test]
+    fn test_is_value_primitive_numeric_bool_and_char_only() {
+        for ty in [HirType::I32, HirType::F64, HirType::Bool, HirType::Char] {
+            assert!(ty.is_value_primitive(), "{ty:?} is a value primitive");
+        }
+        for ty in [
+            HirType::Unit,
+            HirType::Error,
+            HirType::String,
+            HirType::Nullable(boxed(HirType::I32)),
+            HirType::Vec {
+                elem: boxed(HirType::I32),
+                lanes: 4,
+            },
+        ] {
+            assert!(!ty.is_value_primitive(), "{ty:?} is not a value primitive");
+        }
+    }
+
+    #[test]
+    fn test_is_deferred_only_for_unit_and_error() {
+        assert!(HirType::Unit.is_deferred());
+        assert!(HirType::Error.is_deferred());
+        for ty in [
+            HirType::I32,
+            HirType::Bool,
+            HirType::String,
+            HirType::Nullable(boxed(HirType::Unit)),
+        ] {
+            assert!(!ty.is_deferred(), "{ty:?} is settled");
+        }
+    }
+
+    /// A SIMD vector and a function value are inline aggregates with no spare
+    /// bit pattern, so a `T | null` over them needs the present flag.
+    #[test]
+    fn test_is_tagged_nullable_inner_simd_vector_and_function_are_tagged() {
+        let vector = HirType::Vec {
+            elem: boxed(HirType::F32),
+            lanes: 8,
+        };
+        assert!(vector.is_tagged_nullable_inner());
+        assert!(unit_function().is_tagged_nullable_inner());
+        let dynamic = HirType::Array {
+            elem: boxed(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        assert!(!dynamic.is_tagged_nullable_inner());
+    }
+
+    #[test]
+    fn test_is_inline_aggregate_tuple_static_array_function_and_vector() {
+        for ty in [
+            HirType::Tuple(vec![HirType::I32].into()),
+            HirType::Array {
+                elem: boxed(HirType::I32),
+                size: ArraySize::Static(STATIC_LEN),
+            },
+            unit_function(),
+            HirType::Vec {
+                elem: boxed(HirType::I32),
+                lanes: 4,
+            },
+        ] {
+            assert!(ty.is_inline_aggregate(), "{ty:?} is inline");
+        }
+        for ty in [
+            HirType::Array {
+                elem: boxed(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirType::String,
+            HirType::User(CLASS),
+            HirType::Nullable(boxed(HirType::Tuple(Vec::new().into()))),
+        ] {
+            assert!(!ty.is_inline_aggregate(), "{ty:?} is not inline");
+        }
     }
 }
