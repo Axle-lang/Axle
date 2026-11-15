@@ -1,10 +1,11 @@
 //! What a transfer charges the place it took its value from.
 //!
-//! A transfer is charged at the **place the value came from**: the binding for a
-//! bare place, the field for a field read. A binding is gone afterwards; only the
-//! field is, so the object and its other fields stay usable. This is the
-//! accumulating half of the walker's per-node side-effects — `f(arg)`,
-//! `new Class(arg)`, `place = value` — and the read side lives in
+//! A transfer is charged at the **place the value came from**: the binding for
+//! a bare place, the field for a field read. A binding is gone afterwards; only
+//! the field is, so the object and its other fields stay usable.
+//!
+//! This is the accumulating half of the walker's per-node side-effects —
+//! `f(arg)`, `new Class(arg)`, `place = value` — and the read side lives in
 //! [`super::diagnostics`].
 //!
 //! The E0502 binder case is here too, because it is a transfer the field charge
@@ -17,7 +18,6 @@ use axle_diagnostics::Span;
 use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef};
 
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
-use axle_hir_facts::place::alias::peel_transparent;
 use axle_hir_facts::place::root::root_binding_of_expr;
 
 use super::diagnostics::{field_path_of, key_of, root_of, FieldPath};
@@ -39,6 +39,7 @@ pub(super) fn apply_call_consume(
     span: Span,
     state: &mut State,
 ) {
+    let mut charged = ChargedByThisSite::default();
     for (i, arg) in c.args.iter().enumerate() {
         let Some(source) = transfer_source(arg) else {
             continue;
@@ -47,7 +48,7 @@ pub(super) fn apply_call_consume(
             reject_borrow_transfer(t, source.root(), span, state);
         }
         if t.facts.consumes_arg(&c.target, i) {
-            apply_transfer(
+            charged.transfer(
                 t,
                 source,
                 TransferSite {
@@ -69,6 +70,7 @@ pub(super) fn apply_alloc_consume(
     span: Span,
     state: &mut State,
 ) {
+    let mut charged = ChargedByThisSite::default();
     for arg in t.facts.allocation_ctor_args(alloc) {
         let Some(source) = transfer_source(arg.value) else {
             continue;
@@ -77,7 +79,7 @@ pub(super) fn apply_alloc_consume(
             reject_borrow_transfer(t, source.root(), span, state);
         }
         if arg.consumes() {
-            apply_transfer(
+            charged.transfer(
                 t,
                 source,
                 TransferSite {
@@ -99,9 +101,12 @@ pub(super) fn apply_alloc_consume(
 /// teardown frees — a silent miscompile. A field source (`w2.w = h.buf`) is the
 /// same transfer one step out: the store vacates the field.
 ///
+///
 /// The verdict is [`OwnershipFacts::store_consumes`], the rung the call path
-/// reads. No borrow-transfer counterpart: a *borrowed* value stored into a field
-/// is `borrow_escape`'s refusal (E0513), so this shape adds only the later read.
+/// reads.
+///
+/// No borrow-transfer counterpart: a *borrowed* value stored into a field is
+/// `borrow_escape`'s refusal (E0513), so this shape adds only the later read.
 ///
 /// [`OwnershipFacts::store_consumes`]: axle_hir_facts::ownership::retention::OwnershipFacts::store_consumes
 pub(super) fn apply_store_consume(
@@ -137,6 +142,7 @@ pub(super) fn apply_store_consume(
 /// is what a transferred **binding** reports. `value` is the operand read from
 /// and is what a transferred **field** reports, so the diagnostic is about the
 /// value that went, not the allocation that received it.
+#[derive(Clone, Copy)]
 struct TransferSite {
     at: Span,
     value: Span,
@@ -177,8 +183,12 @@ impl TransferSource {
 /// A global, a scoped path, `self` or a tuple slot leaves the transfer uncharged
 /// here; a transfer out of a field of `self` is refused at its write
 /// (`ownership::receiver_move`, E0765).
+///
+/// The place is read through the casts that keep its object: sema widens an
+/// argument into a parent-class or nullable parameter with a cast, and the
+/// binding under it is the one that gives the object up.
 fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
-    let place = value.as_place()?;
+    let place = value.peel_object_casts().as_place()?;
     match place {
         PlaceRef::Local(_) | PlaceRef::Param(_) => key_of(place).map(TransferSource::Binding),
         PlaceRef::Field(f) | PlaceRef::SafeField(f) => {
@@ -197,8 +207,47 @@ fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
     }
 }
 
-/// Charge the transfer to the place it came from, and report the one misuse
-/// the call path cannot: a value handed on twice.
+/// The bindings one call or allocation has already taken, so a second argument
+/// naming the same binding is a second transfer of it.
+///
+/// Every argument is read against the state the site was entered with, before
+/// any transfer is charged, so `pair(b, b)` reads `b` live twice and the read
+/// walk reports nothing. The second hand-over is the misuse, and only the site
+/// knows it happened in the same breath: a binding consumed by an *earlier* site
+/// is reported at its read, once, and charging it again would say it twice.
+#[derive(Default)]
+struct ChargedByThisSite {
+    keys: Vec<BindingKey>,
+}
+
+impl ChargedByThisSite {
+    /// Charge `source`, or report it when this site already took the same
+    /// binding.
+    fn transfer(
+        &mut self,
+        t: &mut Tracker<'_>,
+        source: TransferSource,
+        site: TransferSite,
+        state: &mut State,
+    ) {
+        let TransferSource::Binding(key) = source else {
+            apply_transfer(t, source, site, state);
+            return;
+        };
+        if self.keys.contains(&key) {
+            let name = t.name_of(key);
+            t.errors
+                .push(SemanticError::use_after_consume(&name, site.value));
+            return;
+        }
+        apply_transfer(t, TransferSource::Binding(key), site, state);
+        if matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at) {
+            self.keys.push(key);
+        }
+    }
+}
+
+/// Charge the transfer to the place it came from.
 fn apply_transfer(
     t: &mut Tracker<'_>,
     source: TransferSource,
@@ -207,19 +256,17 @@ fn apply_transfer(
 ) {
     match source {
         TransferSource::Binding(key) => consume_binding(t, key, site.at, state),
-        TransferSource::Field(path) => charge_field(t, path.place, site.value, state),
+        TransferSource::Field(path) => charge_field(path.place, site.value, state),
         TransferSource::UnkeyedField(_) => {}
     }
 }
 
 /// Charge a field whose value left, at the span of the transfer that took it.
 ///
-/// A field already charged is a second transfer, reported rather than charged
-/// again; the first span stays.
-fn charge_field(t: &mut Tracker<'_>, place: BindingKey, span: Span, state: &mut State) {
+/// A field already charged stays charged with the first span: the second
+/// transfer reads it, and that read is where the walk has already reported it.
+fn charge_field(place: BindingKey, span: Span, state: &mut State) {
     if matches!(state.get(place), Some(BindingState::Consumed { .. })) {
-        let name = t.name_of(place);
-        t.errors.push(SemanticError::use_after_consume(&name, span));
         return;
     }
     state.set(place, BindingState::Consumed { at: span });
@@ -276,17 +323,18 @@ pub(super) fn charge_scrutinee_owned_binder(
 ///
 /// Flow-sensitive, where the stamp on the local is function-wide: the moving
 /// match itself reads the scrutinee *before* the move, and only an arm that
-/// hands a stamped binder on performs it. Every later read of the local — a
-/// second `match`, a pass by value, an argument — then meets `Consumed` and is
-/// refused, because the slot behind the value's tag holds null and the binder's
-/// new owner already released it.
+/// hands a stamped binder on performs it.
+///
+/// Every later read of the local — a second `match`, a pass by value, an
+/// argument — then meets `Consumed` and is refused, because the slot behind the
+/// value's tag holds null and the binder's new owner already released it.
 pub(super) fn note_scrutinee_payload_move(
     t: &Tracker<'_>,
     m: &HirMatch,
     span: Span,
     state: &mut State,
 ) {
-    let HirExprKind::Local(id) = &peel_transparent(&m.scrutinee).kind else {
+    let HirExprKind::Local(id) = &m.scrutinee.peel_transparent().kind else {
         return;
     };
     if !t.scrutinee_owned_binders.scrutinee_moved(*id) {
@@ -306,16 +354,15 @@ pub(super) fn note_scrutinee_payload_move(
 /// The caller's binding does not survive the call — whether the callee declared
 /// `own` or the body took possession without declaring it.
 ///
-/// A binding already reported dead is left as it is: one misuse, one diagnostic.
+/// A binding already dead is left as it is. Handing it on a second time reads
+/// it, and the read of every argument, constructor operand and stored value is
+/// walked before its transfer is charged, so the use after the move has been
+/// reported there, at the value: one misuse, one diagnostic.
 fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut State) {
     if charge_scrutinee_owned_binder(t, key, span, state) {
         return;
     }
     match state.get(key) {
-        Some(BindingState::Consumed { .. }) => {
-            let name = t.name_of(key);
-            t.errors.push(SemanticError::use_after_consume(&name, span));
-        }
         Some(BindingState::LiveOwned) => {
             state.set(key, BindingState::Consumed { at: span });
         }
@@ -325,7 +372,8 @@ fn consume_binding(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut
         None if t.scrutinee_owned_binders.is_binder(key) => {
             state.set(key, BindingState::Consumed { at: span });
         }
-        Some(BindingState::LiveBorrow)
+        Some(BindingState::Consumed { .. })
+        | Some(BindingState::LiveBorrow)
         | Some(BindingState::Dropped { .. })
         | Some(BindingState::MaybeDropped { .. })
         | Some(BindingState::MaybeConsumed { .. })

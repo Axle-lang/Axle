@@ -1,15 +1,17 @@
 //! Lattice state for the flow-sensitive ownership tracker.
 //!
-//! Defines the binding key (a typed `Local(N)` / `Param(N)` enum),
-//! the per-binding `BindingState`, the per-fn `State` map, the
-//! lattice `meet` for branch joins, and the `seed_params` helper
-//! that produces the entry state from a function's parameter list.
+//! Defines the binding key (a typed `Local(N)` / `Param(N)` enum), the
+//! per-binding [`BindingState`], the per-fn [`State`] map, the lattice `meet`
+//! for branch joins, and the [`seed_params`] helper that produces the entry
+//! state from a function's parameter list.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
+use axle_hir::HirParameter;
 
+use super::dependents::Dependents;
 use super::field_chain::FieldChain;
 use crate::error::SemanticError;
 
@@ -119,11 +121,11 @@ pub(super) enum BindingState {
 /// The per-binding algebra: what two branches meeting on one binding
 /// answer.
 ///
-/// Stated as a join, the operation is **total by construction**: every pair
-/// has an answer, so there is no unreachable pair to assert about. Each arm
+/// Stated as a join, the operation is **total by construction**: every pair has
+/// an answer, so there is no unreachable pair to assert about. Each arm
 /// destructures the span it keeps from its own pattern, so no arm invents a
-/// state for an impossible `None` — and the tempting one (`LiveBorrow`)
-/// resurrects a consumed binding.
+/// state for an impossible `None` — and the tempting one
+/// ([`BindingState::LiveBorrow`]) resurrects a consumed binding.
 ///
 /// **Commutative and associative**, both checked exhaustively: the walker folds
 /// a branch's arms in no stated order and the fixpoint compares rounds with
@@ -131,12 +133,13 @@ pub(super) enum BindingState {
 /// carries that property — see [`earliest`].
 ///
 /// The order runs from most to least permission, and it is a **diamond** rather
-/// than a chain: `LiveOwned` at the bottom (the binding is the writer's),
-/// `LiveBorrow` and `Consumed` above it and incomparable with each other — one
-/// weakens the claim, the other ends it — their join `MaybeConsumed`, and
-/// `Dropped` at the top. A join therefore only ever weakens: no arm below
-/// answers with a state more permissive than either arm it met, and none
-/// resurrects a binding a path consumed.
+/// than a chain: [`BindingState::LiveOwned`] at the bottom (the binding is the
+/// writer's), [`BindingState::LiveBorrow`] and [`BindingState::Consumed`] above
+/// it and incomparable with each other — one weakens the claim, the other ends
+/// it — their join [`BindingState::MaybeConsumed`], and
+/// [`BindingState::Dropped`] at the top. A join therefore only ever weakens: no
+/// arm below answers with a state more permissive than either arm it met, and
+/// none resurrects a binding a path consumed.
 impl BindingState {
     fn join(&self, other: &Self) -> Self {
         use BindingState::*;
@@ -242,6 +245,8 @@ fn order_key(s: Span) -> (SourceId, u32, u32, u8, Option<SyntheticReason>) {
 #[derive(Default, Clone, PartialEq, Eq)]
 pub(super) struct State {
     binds: HashMap<BindingKey, BindingState>,
+    /// The names that read storage another name releases.
+    pub(super) dependents: Dependents,
 }
 
 impl State {
@@ -277,6 +282,7 @@ impl State {
     pub(super) fn forget_local_keys(&mut self, locals: &[u32]) {
         self.binds
             .retain(|key, _| !key.is_local_or_field_of(locals));
+        self.dependents.forget_locals(locals);
     }
 
     /// Drop the fields charged on `root` — a rebind puts a whole new object
@@ -314,7 +320,11 @@ impl State {
     /// it.
     pub(super) fn forget_fields_inside(&mut self, root: BindingRoot, outer: &FieldChain) {
         self.binds.retain(|key, _| {
-            !matches!(key, BindingKey::Field { root: r, chain } if *r == root && chain.is_strictly_inside(outer))
+            !matches!(
+                key,
+                BindingKey::Field { root: r, chain }
+                    if *r == root && chain.is_strictly_inside(outer)
+            )
         });
     }
 
@@ -354,7 +364,7 @@ impl State {
 
     /// Branch join over every key present on either side.
     ///
-    /// The per-binding algebra is [`BindingState`]'s [`Lattice`]; what stays
+    /// The per-binding algebra is [`BindingState`]'s `join`; what stays
     /// here is the **policy on absence**, and it is the reason this domain does
     /// not ride the kernel's `MapLattice`.
     ///
@@ -384,6 +394,7 @@ impl State {
             };
             out.set(k, merged);
         }
+        out.dependents = self.dependents.union(&other.dependents);
         out
     }
 }
@@ -391,7 +402,7 @@ impl State {
 /// Produce the entry state for a function from its parameter
 /// ownership annotations. `Owned` → `LiveOwned`; `Mutable` /
 /// `Borrowed` → `LiveBorrow`.
-pub(super) fn seed_params(params: &[axle_hir::HirParameter], state: &mut State) {
+pub(super) fn seed_params(params: &[HirParameter], state: &mut State) {
     for p in params {
         let s = match p.ownership {
             OwnershipKind::Owned => BindingState::LiveOwned,
@@ -428,8 +439,354 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::SourceSpan;
+    use axle_hir::{
+        AccessBytes, HirExpr, HirExprKind, HirFieldExpr, HirNodeId, HirParameter, HirType,
+        LoadAbiAttrs, LocalId, ParamId, TypeId,
+    };
 
     use super::*;
+
+    fn local_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            at(0),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    /// The key of field `index` read out of local `local`.
+    fn field_key(local: u32, index: u32) -> BindingKey {
+        let (root, chain) = FieldChain::of(&local_expr(local), TypeId::new(1), index)
+            .expect("a one-step field chain on a local is keyed");
+        BindingKey::Field { root, chain }
+    }
+
+    fn element_key(local: u32, index: i128) -> BindingKey {
+        BindingKey::Element {
+            root: BindingRoot::Local(local),
+            index,
+        }
+    }
+
+    /// A join of two readable-or-consumed states must answer the same whichever
+    /// side the consumed span sits on, so the pair is checked both ways.
+    #[test]
+    fn test_join_of_a_maybe_dropped_and_a_consume_keeps_the_drop_span() {
+        let dropped_on_some_paths = BindingState::MaybeDropped { at: at(7) };
+        let consumed = BindingState::Consumed { at: at(1) };
+        assert_eq!(
+            dropped_on_some_paths.join(&consumed),
+            BindingState::MaybeDropped { at: at(7) }
+        );
+        assert_eq!(
+            consumed.join(&dropped_on_some_paths),
+            BindingState::MaybeDropped { at: at(7) }
+        );
+    }
+
+    /// The report names the first move: a `MaybeConsumed` joined with a later
+    /// `Consumed` keeps the earlier span whichever operand carries it.
+    #[test]
+    fn test_join_of_a_maybe_consumed_with_a_later_consume_keeps_the_earlier_span() {
+        let maybe = BindingState::MaybeConsumed { at: at(20) };
+        let later = BindingState::Consumed { at: at(3) };
+        assert_eq!(
+            maybe.join(&later),
+            BindingState::MaybeConsumed { at: at(3) }
+        );
+        assert_eq!(
+            later.join(&maybe),
+            BindingState::MaybeConsumed { at: at(3) }
+        );
+    }
+
+    /// A `MaybeConsumed` binding still carries the move on one path; a borrow or
+    /// an owned view on the other must not resurrect it as readable.
+    #[test]
+    fn test_join_of_a_maybe_consumed_with_a_live_view_stays_maybe_consumed() {
+        let maybe = BindingState::MaybeConsumed { at: at(2) };
+        for live in [BindingState::LiveOwned, BindingState::LiveBorrow] {
+            assert_eq!(
+                maybe.join(&live),
+                BindingState::MaybeConsumed { at: at(2) },
+                "{live:?} joined into a maybe-consumed binding"
+            );
+            assert_eq!(live.join(&maybe), BindingState::MaybeConsumed { at: at(2) });
+        }
+    }
+
+    /// Two drops on different paths keep the earlier drop, so the diagnostic
+    /// names the release that happened first.
+    #[test]
+    fn test_join_of_a_maybe_dropped_with_a_drop_keeps_the_earliest_drop() {
+        let maybe = BindingState::MaybeDropped { at: at(9) };
+        let drop = BindingState::Dropped { at: at(4) };
+        assert_eq!(maybe.join(&drop), BindingState::MaybeDropped { at: at(4) });
+        assert_eq!(drop.join(&maybe), BindingState::MaybeDropped { at: at(4) });
+    }
+
+    /// A binding dropped on one arm and consumed on the other is released on
+    /// both paths; the meet keeps the drop, not the move, as the state.
+    #[test]
+    fn test_meet_of_a_consume_and_a_drop_on_the_two_arms_is_dropped() {
+        let key = BindingKey::Local(0);
+        let mut then_arm = State::default();
+        then_arm.set(key, BindingState::Consumed { at: at(10) });
+        let mut else_arm = State::default();
+        else_arm.set(key, BindingState::Dropped { at: at(5) });
+        assert_eq!(
+            then_arm.meet(&else_arm).get(key),
+            Some(BindingState::Dropped { at: at(5) })
+        );
+    }
+
+    /// A scope's own locals and the fields read out of them leave the state at a
+    /// loop or branch join; a parameter and a sibling local stay.
+    #[test]
+    fn test_forget_local_keys_drops_a_local_and_its_fields_only() {
+        let mut state = State::default();
+        state.set(BindingKey::Local(0), BindingState::LiveOwned);
+        state.set(BindingKey::Local(1), BindingState::LiveOwned);
+        state.set(BindingKey::Param(0), BindingState::LiveBorrow);
+        state.set(field_key(0, 2), BindingState::LiveOwned);
+        state.set(field_key(1, 2), BindingState::LiveOwned);
+        state.set(element_key(0, 3), BindingState::LiveOwned);
+        state.forget_local_keys(&[0]);
+        assert_eq!(state.get(BindingKey::Local(0)), None);
+        assert_eq!(state.get(field_key(0, 2)), None);
+        assert_eq!(state.get(element_key(0, 3)), None);
+        assert_eq!(
+            state.get(BindingKey::Local(1)),
+            Some(BindingState::LiveOwned)
+        );
+        assert_eq!(
+            state.get(BindingKey::Param(0)),
+            Some(BindingState::LiveBorrow)
+        );
+        assert_eq!(state.get(field_key(1, 2)), Some(BindingState::LiveOwned));
+    }
+
+    /// A rebind replaces the whole object, so the fields of the old one go, while
+    /// the binding itself and its array slots stay.
+    #[test]
+    fn test_forget_field_keys_drops_the_fields_of_one_root_only() {
+        let mut state = State::default();
+        state.set(BindingKey::Local(0), BindingState::Consumed { at: at(1) });
+        state.set(field_key(0, 2), BindingState::Consumed { at: at(2) });
+        state.set(field_key(1, 2), BindingState::Consumed { at: at(3) });
+        state.set(element_key(0, 3), BindingState::Consumed { at: at(4) });
+        state.forget_field_keys(BindingRoot::Local(0));
+        assert_eq!(state.get(field_key(0, 2)), None);
+        assert_eq!(
+            state.get(field_key(1, 2)),
+            Some(BindingState::Consumed { at: at(3) })
+        );
+        assert_eq!(
+            state.get(BindingKey::Local(0)),
+            Some(BindingState::Consumed { at: at(1) })
+        );
+        assert_eq!(
+            state.get(element_key(0, 3)),
+            Some(BindingState::Consumed { at: at(4) })
+        );
+    }
+
+    /// Replacing an array drops its slot states; the fields of the same root and
+    /// the root itself are not slots.
+    #[test]
+    fn test_forget_element_keys_drops_the_slots_of_one_root_only() {
+        let mut state = State::default();
+        state.set(BindingKey::Local(0), BindingState::LiveOwned);
+        state.set(field_key(0, 2), BindingState::LiveOwned);
+        state.set(element_key(0, 3), BindingState::Dropped { at: at(4) });
+        state.set(element_key(1, 3), BindingState::Dropped { at: at(5) });
+        state.forget_element_keys(BindingRoot::Local(0));
+        assert_eq!(state.get(element_key(0, 3)), None);
+        assert_eq!(
+            state.get(element_key(1, 3)),
+            Some(BindingState::Dropped { at: at(5) })
+        );
+        assert_eq!(state.get(field_key(0, 2)), Some(BindingState::LiveOwned));
+        assert_eq!(
+            state.get(BindingKey::Local(0)),
+            Some(BindingState::LiveOwned)
+        );
+    }
+
+    /// A callee given the whole object may have refilled a field it had released
+    /// by hand, so those places are forgotten. A field still charged for a
+    /// transfer stays, because the object still releases it.
+    #[test]
+    fn test_forget_dropped_places_keeps_the_charged_fields_of_the_root() {
+        let mut state = State::default();
+        state.set(field_key(0, 2), BindingState::Dropped { at: at(1) });
+        state.set(field_key(0, 3), BindingState::Consumed { at: at(2) });
+        state.set(element_key(0, 1), BindingState::Dropped { at: at(3) });
+        state.set(field_key(1, 2), BindingState::Dropped { at: at(4) });
+        state.set(BindingKey::Local(0), BindingState::Dropped { at: at(5) });
+        state.forget_dropped_places(BindingRoot::Local(0));
+        assert_eq!(state.get(field_key(0, 2)), None);
+        assert_eq!(state.get(element_key(0, 1)), None);
+        assert_eq!(
+            state.get(field_key(0, 3)),
+            Some(BindingState::Consumed { at: at(2) })
+        );
+        assert_eq!(
+            state.get(field_key(1, 2)),
+            Some(BindingState::Dropped { at: at(4) })
+        );
+        assert_eq!(
+            state.get(BindingKey::Local(0)),
+            Some(BindingState::Dropped { at: at(5) })
+        );
+    }
+
+    /// A store to `h.a` puts a new object there, so the fields read inside the old
+    /// `h.a` leave with it. The field `h.a` itself and its sibling stay.
+    #[test]
+    fn test_forget_fields_inside_drops_the_fields_under_the_stored_path_only() {
+        let (_, outer) = FieldChain::of(&local_expr(0), TypeId::new(1), 2)
+            .expect("a one-step field chain on a local is keyed");
+        let inner_receiver = HirExpr::new(
+            HirNodeId::new(0),
+            at(0),
+            HirType::I32,
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(local_expr(0)),
+                index: 2,
+                origin: TypeId::new(1),
+                load_attrs: LoadAbiAttrs::default(),
+                bytes: AccessBytes::default(),
+            }),
+        );
+        let (root, inner) = FieldChain::of(&inner_receiver, TypeId::new(2), 5)
+            .expect("a two-step field chain on a local is keyed");
+        let mut state = State::default();
+        state.set(field_key(0, 2), BindingState::LiveOwned);
+        state.set(
+            BindingKey::Field { root, chain: inner },
+            BindingState::Consumed { at: at(4) },
+        );
+        state.set(field_key(0, 3), BindingState::Consumed { at: at(6) });
+        state.forget_fields_inside(BindingRoot::Local(0), &outer);
+        assert_eq!(state.get(BindingKey::Field { root, chain: inner }), None);
+        assert_eq!(state.get(field_key(0, 2)), Some(BindingState::LiveOwned));
+        assert_eq!(
+            state.get(field_key(0, 3)),
+            Some(BindingState::Consumed { at: at(6) })
+        );
+    }
+
+    /// The function exit reports each charged field once, so the charges are
+    /// cleared there; a live field and a whole binding are not charges.
+    #[test]
+    fn test_forget_charged_fields_clears_the_charges_and_nothing_else() {
+        let mut state = State::default();
+        state.set(field_key(0, 2), BindingState::Consumed { at: at(10) });
+        state.set(field_key(0, 3), BindingState::MaybeConsumed { at: at(20) });
+        state.set(field_key(0, 4), BindingState::LiveOwned);
+        state.set(BindingKey::Local(0), BindingState::Consumed { at: at(50) });
+        state.forget_charged_fields();
+        assert_eq!(state.get(field_key(0, 2)), None);
+        assert_eq!(state.get(field_key(0, 3)), None);
+        assert_eq!(state.get(field_key(0, 4)), Some(BindingState::LiveOwned));
+        assert_eq!(
+            state.get(BindingKey::Local(0)),
+            Some(BindingState::Consumed { at: at(50) })
+        );
+    }
+
+    /// The charged fields are the ones a double release can come from: a consumed
+    /// or maybe-consumed field, never a dropped one, a slot, or a whole binding.
+    #[test]
+    fn test_charged_fields_reports_consumed_fields_and_no_other_place() {
+        let mut state = State::default();
+        state.set(field_key(0, 2), BindingState::Consumed { at: at(10) });
+        state.set(field_key(0, 3), BindingState::MaybeConsumed { at: at(20) });
+        state.set(field_key(0, 4), BindingState::Dropped { at: at(30) });
+        state.set(element_key(0, 1), BindingState::Consumed { at: at(40) });
+        state.set(BindingKey::Local(0), BindingState::Consumed { at: at(50) });
+        let mut charged: Vec<Span> = state.charged_fields().map(|(_, span)| span).collect();
+        charged.sort_by_key(|span| span.start());
+        assert_eq!(charged, vec![at(10), at(20)]);
+    }
+
+    /// Scope-exit releases are owed by whole bindings only; a field or a slot is
+    /// released through its object, so it is not in this list.
+    #[test]
+    fn test_whole_bindings_lists_locals_and_params_and_no_field_or_slot() {
+        let mut state = State::default();
+        state.set(BindingKey::Local(0), BindingState::LiveOwned);
+        state.set(BindingKey::Param(0), BindingState::LiveBorrow);
+        state.set(field_key(0, 2), BindingState::LiveOwned);
+        state.set(element_key(0, 1), BindingState::LiveOwned);
+        let keys: Vec<BindingKey> = state.whole_bindings().map(|(key, _)| key).collect();
+        assert_eq!(keys.len(), 2);
+        assert!(keys.contains(&BindingKey::Local(0)));
+        assert!(keys.contains(&BindingKey::Param(0)));
+    }
+
+    /// An owned parameter starts live and owned; a mutable or borrowed one starts
+    /// as a borrow, which is what makes a later `own` hand-over refusable.
+    #[test]
+    fn test_seed_params_gives_owned_params_a_live_owner_and_the_rest_a_borrow() {
+        let param = |id: u32, ownership: OwnershipKind| HirParameter {
+            id: ParamId::new(id),
+            name: "p".into(),
+            ty: HirType::I32,
+            ownership,
+            span: at(0),
+            ..Default::default()
+        };
+        let params = vec![
+            param(0, OwnershipKind::Owned),
+            param(1, OwnershipKind::Mutable),
+            param(2, OwnershipKind::Borrowed),
+        ];
+        let mut state = State::default();
+        seed_params(&params, &mut state);
+        assert_eq!(
+            state.get(BindingKey::Param(0)),
+            Some(BindingState::LiveOwned)
+        );
+        assert_eq!(
+            state.get(BindingKey::Param(1)),
+            Some(BindingState::LiveBorrow)
+        );
+        assert_eq!(
+            state.get(BindingKey::Param(2)),
+            Some(BindingState::LiveBorrow)
+        );
+    }
+
+    /// Two reports of one misuse at one span collapse to one; a third at another
+    /// span survives, so the dedupe cannot swallow a second site.
+    #[test]
+    fn test_dedupe_errors_collapses_identical_reports_and_keeps_a_distinct_span() {
+        let mut errors = vec![
+            SemanticError::no_main_function(at(0)),
+            SemanticError::no_main_function(at(0)),
+            SemanticError::no_main_function(at(5)),
+        ];
+        dedupe_errors_from(&mut errors, 0);
+        assert_eq!(errors.len(), 2);
+        assert_eq!(errors[1].span, at(5));
+    }
+
+    /// Only the diagnostics the walk of one function produced are deduplicated:
+    /// the prefix an earlier function left in the sink is not touched.
+    #[test]
+    fn test_dedupe_errors_from_leaves_the_prefix_before_the_mark_alone() {
+        let mut errors = vec![
+            SemanticError::no_main_function(at(9)),
+            SemanticError::no_main_function(at(0)),
+            SemanticError::no_main_function(at(0)),
+        ];
+        dedupe_errors_from(&mut errors, 1);
+        assert_eq!(errors.len(), 2);
+        assert_eq!(errors[0].span, at(9));
+    }
 
     fn at(start: u32) -> Span {
         Span::new(start, start + 1)

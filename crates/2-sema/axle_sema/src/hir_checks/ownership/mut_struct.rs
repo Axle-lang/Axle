@@ -6,7 +6,9 @@
 //! `async fn` owns them in its frame, an `extern "C"` function receives a
 //! record by value, a lambda is called through a signature that carries no
 //! passing, and a spawned task runs on a copy the launching frame may not
-//! outlive. `param_passing` keeps the by-value convention for all of them, so
+//! outlive.
+//!
+//! `param_passing` keeps the by-value convention for all of them, so
 //! the body would write a copy and the caller's value would stay as it was,
 //! with nothing said.
 //!
@@ -20,8 +22,8 @@
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    naming, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirParameter,
-    HirProgram, HirType,
+    HirCallExpr, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirParameter, HirProgram,
+    HirType,
 };
 
 use crate::error::SemanticError;
@@ -117,10 +119,7 @@ impl MutStructContract<'_> {
         call: &'a HirCallExpr,
     ) -> impl Iterator<Item = (&'a HirParameter, &'a HirExpr)> {
         self.program
-            .callee_params(&call.target)
-            .iter()
-            .zip(&call.args)
-            .filter(|(param, _)| param.name != naming::SELF_PARAM_NAME)
+            .bound_value_arguments(call)
             .filter(|(param, _)| self.is_mut_struct(param))
     }
 
@@ -160,5 +159,92 @@ impl HirVisit for CallSites<'_, '_> {
             self.check_launch(&spawn.call, expr);
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+/// Source-level checks of the `mut` struct rule: the refusal first, then the
+/// accepted shapes beside it, so the acceptances cannot pass on a program that
+/// never reached this check.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const MUT_STRUCT_IN_A_CONSTRUCTOR: &str = r#"
+struct P { x : i32; }
+
+class Holder {
+    v : i32;
+    constructor(mut p : P) { p.x = 9; self.v = p.x; }
+}
+
+fn main() : i32 {
+    let mut a = P { x : 1 };
+    let h : Holder = new Holder(a);
+    return a.x;
+}
+"#;
+
+    const MUT_STRUCT_IN_A_FREE_FUNCTION: &str = r#"
+struct P { x : i32; }
+
+fn bump(mut p : P) : void {
+    p.x = p.x + 1;
+}
+
+fn main() : i32 {
+    let mut a = P { x : 1 };
+    bump(a);
+    return a.x;
+}
+"#;
+
+    const BY_VALUE_STRUCT_IN_A_CONSTRUCTOR: &str = r#"
+struct P { x : i32; }
+
+class Holder {
+    pub(file) v : i32;
+    constructor(p : P) { self.v = p.x; }
+}
+
+fn main() : i32 {
+    let a = P { x : 1 };
+    let h : Holder = new Holder(a);
+    return h.v;
+}
+"#;
+
+    /// The constructor writes its copy and the caller's `a` stays as it was, so
+    /// every diagnostic the source draws is the no-caller-storage one.
+    #[test]
+    fn test_mut_struct_param_of_a_constructor_is_refused_as_e0793() {
+        let codes = refusals(MUT_STRUCT_IN_A_CONSTRUCTOR);
+        assert!(!codes.is_empty(), "the constructor must be refused");
+        assert!(
+            codes.iter().all(|code| *code == ErrorCode::E0793),
+            "{codes:?}"
+        );
+    }
+
+    /// A free function is handed its caller's storage, so the same `mut` struct
+    /// parameter that a constructor refuses is accepted here.
+    #[test]
+    fn test_mut_struct_param_of_a_free_function_is_accepted() {
+        assert!(
+            accepts(MUT_STRUCT_IN_A_FREE_FUNCTION),
+            "{:?}",
+            refusals(MUT_STRUCT_IN_A_FREE_FUNCTION)
+        );
+    }
+
+    /// The by-value struct a constructor takes is a copy by design; only the
+    /// `mut` form is the caller's storage the constructor cannot write.
+    #[test]
+    fn test_struct_param_by_value_in_a_constructor_is_accepted() {
+        assert!(
+            accepts(BY_VALUE_STRUCT_IN_A_CONSTRUCTOR),
+            "{:?}",
+            refusals(BY_VALUE_STRUCT_IN_A_CONSTRUCTOR)
+        );
     }
 }

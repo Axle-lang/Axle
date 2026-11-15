@@ -14,19 +14,22 @@
 //! owning field read out of one. (`spawn` capture is E0509, upstream.)
 //!
 //! A value-position conditional (`cond ? a : b`, `match`, `if`, `??`, a value
-//! block) is destructured into its branches, each a return position, so a
-//! borrow laundered through one is caught.
+//! block) is destructured into its branches, each a return position judged on
+//! its own, so a borrow laundered through one is caught and a `Shared<T>`
+//! handle in a branch is co-owned like a plain `return`.
 //!
 //! Two exemptions: the receiver `self` is never a borrow here (returning it for
 //! chaining is sound, the caller owns it), and only **reference-typed** borrows
 //! are tracked (`borrowed i32` or `string` is copied).
 //!
 //! The owning-field rule is the sharp edge: `p.x : i32` is a copy, but
-//! `p.store` is the object `p`'s owner releases, so **storing** it gains a second
-//! owner and is refused as the borrow is. **Returning** one is the getter shape
-//! the receiver exemption admits (`drop_insertion` answers at the caller), and a
-//! `Shared<T>` / `Weak<T>` field, or a `Shared<T>` returned whole
-//! (`refcount_balance` increments it), is co-owned.
+//! `p.store` is the object `p`'s owner releases, so **storing** it gains a
+//! second owner and is refused as the borrow is.
+//!
+//! **Returning** one is the getter shape the receiver exemption admits
+//! (`drop_insertion` answers at the caller), and a `Shared<T>` / `Weak<T>`
+//! field, or a `Shared<T>` returned whole (`refcount_balance` increments it),
+//! is co-owned.
 //!
 //! Conservative edges: interior address-of (`return &p.field`) is not modelled
 //! (`&expr` is `unsafe`-gated, E0707); the flat alias tracking assumes
@@ -92,7 +95,9 @@ pub(crate) fn check_function(
         borrow_locals: HashMap::new(),
         errors,
     };
-    // A body tail lives in `block.result`, not a `Return`, so the walk would not see it as an escape position.
+
+    // A body tail lives in `block.result`, not a `Return`, so the walk would
+    // not see it as an escape position.
     if let Some(tail) = &f.body.result {
         visitor.flag_returned_value(tail);
     }
@@ -213,30 +218,24 @@ impl BorrowEscapeVisitor<'_> {
         self.errors.push(error);
     }
 
-    /// Flag a borrow escaping through a return position. A value-position
-    /// conditional or block makes each value-out sub-expression a return
-    /// position: [`escape::for_each_value_out`] recurses, including the
-    /// value-`Block` tail that `ControlFlowRef::for_each_branch` omits, which
-    /// closes the block-bodied `match` arm escape.
-    fn flag_if_returned(&mut self, expr: &HirExpr) {
-        if escape::for_each_value_out(expr, |sub| self.flag_if_returned(sub)) {
+    /// The return entry. A value-position conditional or block makes each
+    /// value-out sub-expression a return position ([`escape::for_each_value_out`]
+    /// recurses, the value-`Block` tail that `ControlFlowRef::for_each_branch`
+    /// omits included), and each leaf is judged on its own: a `Shared<T>`
+    /// parameter or local handed back whole is co-owned, because
+    /// `refcount_balance` raises a count for every arm of a branching strong
+    /// reference a `return` owns, so only a leaf that is a bare borrow is refused.
+    fn flag_returned_value(&mut self, expr: &HirExpr) {
+        if escape::for_each_value_out(expr, |leaf| self.flag_returned_value(leaf)) {
             return;
         }
-        self.flag_if_borrow(expr, "returned", Position::Return);
-    }
-
-    /// The return entry: a `Shared<T>` handed back whole is co-owned
-    /// (`refcount_balance` increments it), so it does not escape. A conditional
-    /// over such bindings gets no increment and stays refused through
-    /// [`Self::flag_if_returned`].
-    fn flag_returned_value(&mut self, expr: &HirExpr) {
         let co_owned = expr.ty.is_strong_refcounted()
             && matches!(
                 expr.as_place(),
                 Some(PlaceRef::Param(_) | PlaceRef::Local(_))
             );
         if !co_owned {
-            self.flag_if_returned(expr);
+            self.flag_if_borrow(expr, "returned", Position::Return);
         }
     }
 }
@@ -250,7 +249,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                     self.borrow_locals.insert(decl.local.0, carried);
                 }
             }
-            // Through `flag_if_returned` so each branch of a conditional is caught.
+            // Through `flag_returned_value` so each branch of a conditional is caught.
             HirStmtKind::Return(Some(e)) => self.flag_returned_value(e),
             _ => {}
         }
@@ -271,6 +270,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                     self.flag_if_borrow(&a.value, via, Position::Store);
                 }
             }
+
             // `r = p;` aliases the borrow; `r = <non-borrow>` clears the stale alias.
             if let HirLValue::Local(id) = &a.target {
                 match self.carried(&a.value) {
@@ -283,6 +283,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 }
             }
         }
+
         // A compound store escapes like a plain one; into a bare local it stays in-frame.
         if let HirExprKind::Compound(c) = &expr.kind {
             if let Some(via) = escape::classify_escape(&c.target).diagnostic_via() {
@@ -303,6 +304,7 @@ mod tests {
 
     use super::*;
     use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
 
     const BOX_TY: TypeId = TypeId::new(1);
 
@@ -383,7 +385,7 @@ mod tests {
     }
 
     /// `fn f(b: Box) : Box { return b; }` — the explicit-return path stays
-    /// covered after routing through `flag_if_returned`.
+    /// covered after routing through `flag_returned_value`.
     #[test]
     fn test_return_borrow_statement_emits_e0513() {
         let ret = HirStmt::new(HirStmtKind::Return(Some(read_borrow_param())), sp());
@@ -416,6 +418,71 @@ mod tests {
         assert!(
             !has_e0513(&errors),
             "a returned Shared param is co-owned; got {errors:?}"
+        );
+    }
+
+    /// `Shared<Box>` read of the borrow parameter `b` (id 0).
+    fn read_shared_param() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapShared(Box::new(HirType::User(BOX_TY))),
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    /// `fn f(b: Shared<Box>) : Shared<Box> { <ternary over b> }`, the ternary
+    /// returned or left as the body's tail.
+    fn shared_ternary_fn(as_tail: bool) -> HirFunction {
+        let shared = HirType::HeapShared(Box::new(HirType::User(BOX_TY)));
+        let ternary = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            shared.clone(),
+            HirExprKind::Ternary(HirConditional {
+                cond: Box::new(read_borrow_param()),
+                then_expr: Box::new(read_shared_param()),
+                else_expr: Box::new(read_shared_param()),
+            }),
+        );
+        let mut f = if as_tail {
+            borrow_fn(vec![], Some(ternary))
+        } else {
+            let ret = HirStmt::new(HirStmtKind::Return(Some(ternary)), sp());
+            borrow_fn(vec![ret], None)
+        };
+        f.params[0].ty = shared.clone();
+        f.return_type = shared;
+        f
+    }
+
+    /// A counted handle chosen by a conditional is co-owned leaf by leaf, as a
+    /// plain `return b;` is: `refcount_balance` raises every arm.
+    #[test]
+    fn test_return_shared_param_via_ternary_is_clean() {
+        let mut errors = Vec::new();
+        check_function(
+            &program_with_box_class(),
+            &shared_ternary_fn(false),
+            &mut errors,
+        );
+        assert!(
+            !has_e0513(&errors),
+            "a returned conditional over Shared params is co-owned; got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_return_shared_param_via_ternary_tail_is_clean() {
+        let mut errors = Vec::new();
+        check_function(
+            &program_with_box_class(),
+            &shared_ternary_fn(true),
+            &mut errors,
+        );
+        assert!(
+            !has_e0513(&errors),
+            "a tail conditional over Shared params is co-owned; got {errors:?}"
         );
     }
 
@@ -557,5 +624,131 @@ mod tests {
             !has_e0513(&errors),
             "storing a borrow into a bare local stays in-frame; got {errors:?}"
         );
+    }
+
+    /// Lowers `source` and returns its E0513 diagnostics. The check is read
+    /// in isolation: a fixture that the ownership flow refuses for another
+    /// reason still answers the escape question.
+    fn source_escapes(source: &str) -> Vec<SemanticError> {
+        analyze_code_recovering(source)
+            .1
+            .into_iter()
+            .filter(|e| e.code == ErrorCode::E0513)
+            .collect()
+    }
+
+    /// Byte offset of the first `needle` in `source`, in the form a span reports.
+    fn offset(source: &str, needle: &str) -> u32 {
+        source
+            .find(needle)
+            .expect("the fixture contains the needle") as u32
+    }
+
+    const BOX_CLASS: &str = r#"class Box {
+    pub(file) n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+"#;
+
+    /// The escape is reached through an `if` arm, so the walk must descend
+    /// into the branch to see the `return`.
+    #[test]
+    fn test_borrow_escape_return_inside_an_if_arm_refused_at_the_borrow() {
+        let source = format!(
+            "{BOX_CLASS}fn pick(b : Box, c : bool) : Box {{\n    if (c) {{ return b; }}\n    return new Box(1);\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        let errors = source_escapes(&source);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].span.start(), offset(&source, "b; }"));
+    }
+
+    /// A `return` inside a loop body is an escape position like any other.
+    #[test]
+    fn test_borrow_escape_return_inside_a_for_body_refused_once() {
+        let source = format!(
+            "{BOX_CLASS}fn pick(b : Box) : Box {{\n    for (i of 0..2) {{\n        return b;\n    }}\n    return new Box(1);\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert_eq!(source_escapes(&source).len(), 1);
+    }
+
+    /// An alias created inside a loop body is tracked from that point, so its
+    /// return inside the same body escapes.
+    #[test]
+    fn test_borrow_escape_alias_made_in_a_loop_body_and_returned_refused_once() {
+        let source = format!(
+            "{BOX_CLASS}fn pick(b : Box) : Box {{\n    for (i of 0..2) {{\n        let r = b;\n        if (i > 0) {{ return r; }}\n    }}\n    return new Box(1);\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert_eq!(source_escapes(&source).len(), 1);
+    }
+
+    /// `r = new Box(…)` gives the local a value it owns, which drops the alias,
+    /// so returning it is not an escape of the borrow.
+    #[test]
+    fn test_borrow_escape_alias_overwritten_with_an_owned_value_is_clean() {
+        let source = format!(
+            "{BOX_CLASS}fn pick(b : Box) : Box {{\n    let mut r = b;\n    r = new Box(2);\n    return r;\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert!(source_escapes(&source).is_empty());
+    }
+
+    /// `own` moves the argument in, so returning it leaves nothing borrowed.
+    #[test]
+    fn test_borrow_escape_own_parameter_returned_through_an_alias_is_clean() {
+        let source = format!(
+            "{BOX_CLASS}fn pick(own b : Box) : Box {{\n    let r = b;\n    return r;\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert!(source_escapes(&source).is_empty());
+    }
+
+    /// A struct owning nothing is copied on return, so a borrowed one is not a
+    /// reference the caller could outlive.
+    #[test]
+    fn test_borrow_escape_inert_struct_parameter_returned_is_clean() {
+        let source = r#"struct Pt { pub x : i32; pub y : i32; }
+fn same(p : Pt) : Pt {
+    return p;
+}
+fn main() : i32 { return 0; }
+"#;
+        assert!(source_escapes(source).is_empty());
+    }
+
+    /// Returning an owning field of a borrowed receiver-like parameter is the
+    /// getter shape, which the return position admits; only a store is refused.
+    #[test]
+    fn test_borrow_escape_owned_field_of_a_borrow_returned_is_clean() {
+        let source = format!(
+            "{BOX_CLASS}class Holder {{\n    pub(file) item : Box;\n    constructor(own it : Box) {{ self.item = it; }}\n}}\nfn get(h : Holder) : Box {{\n    return h.item;\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert!(source_escapes(&source).is_empty());
+    }
+
+    /// The alias is followed into a constructor's field store, the same door
+    /// as storing the parameter directly.
+    #[test]
+    fn test_borrow_escape_alias_stored_into_a_constructor_field_refused_once() {
+        let source = format!(
+            "{BOX_CLASS}class Holder {{\n    pub(file) item : Box;\n    constructor(it : Box) {{\n        let r = it;\n        self.item = r;\n    }}\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert_eq!(source_escapes(&source).len(), 1);
+    }
+
+    /// Reading a scalar field out of a borrow copies the scalar; no reference
+    /// leaves the call.
+    #[test]
+    fn test_borrow_escape_scalar_field_copied_out_of_an_alias_is_clean() {
+        let source = format!(
+            "{BOX_CLASS}fn peek(b : Box, c : bool) : i32 {{\n    let r = b;\n    if (c) {{ return r.n; }}\n    return 0;\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert!(source_escapes(&source).is_empty());
+    }
+
+    /// A comparison of two borrows yields a bool, which carries no borrow.
+    #[test]
+    fn test_borrow_escape_comparison_of_two_borrows_is_clean() {
+        let source = format!(
+            "{BOX_CLASS}fn same(b : Box, c : Box) : bool {{\n    return b == c;\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert!(source_escapes(&source).is_empty());
     }
 }

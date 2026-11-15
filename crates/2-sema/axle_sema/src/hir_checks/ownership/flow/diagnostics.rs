@@ -15,7 +15,6 @@ use axle_hir::{
     HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, LocalId, PlaceRef, TypeId,
 };
 
-use axle_hir_facts::place::alias::peel_transparent;
 use axle_hir_facts::place::root::RootBinding;
 
 use super::field_chain::FieldChain;
@@ -67,6 +66,9 @@ pub(super) fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, s
         BindingState::MaybeDropped { .. } => {
             let name = t.name_of(key);
             t.errors.push(SemanticError::conditional_drop(&name, span));
+            // The read is the misuse the exit would report a second time, at
+            // the first `drop`.
+            t.reported_partial_drops.insert(key);
         }
     }
 }
@@ -86,10 +88,11 @@ pub(super) fn check_field_readable(
 }
 
 /// `target = …` — rebind the lvalue to `LiveOwned`. A Local / Param assignment
-/// restores liveness and drops the fields the old object had charged. A **field**
-/// write stops the field being the place a moved value left, so an object
-/// refilled field by field stays whole. An Index / Deref write mutates through a
-/// pointer into a place outliving the binding and restores nothing.
+/// restores liveness and drops the fields the old object had charged.
+///
+/// A **field** write stops the field being the place a moved value left, so an
+/// object refilled field by field stays whole. An Index / Deref write mutates
+/// through a pointer into a place outliving the binding and restores nothing.
 pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     match lv {
         HirLValue::Local(id) => {
@@ -129,6 +132,7 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 state.set(path.place, BindingState::LiveOwned);
             }
         }
+
         // A store into a slot refills it. A variable index may have refilled
         // any slot of the array, so every slot state of that root is forgotten:
         // the side that errs is a missed diagnostic, never a refused program.
@@ -142,6 +146,7 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 }
             }
         }
+
         // A write through a pointer restores no binding's liveness.
         HirLValue::Deref(_) | HirLValue::Error => {}
     }
@@ -150,7 +155,7 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
 /// The binding an array expression is held in, when it is a bare local or
 /// parameter.
 pub(super) fn element_root_of(array: &HirExpr) -> Option<BindingRoot> {
-    match peel_transparent(array).as_place()? {
+    match array.peel_transparent().as_place()? {
         PlaceRef::Local(id) => Some(BindingRoot::Local(id.0)),
         PlaceRef::Param(id) => Some(BindingRoot::Param(id.0)),
         PlaceRef::Global(_)
@@ -203,8 +208,10 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
 ///
 /// The root answers the `own`-from-borrow test. The place answers every
 /// transition, since a field carries its own liveness; charging the root would
-/// refuse an object refilled field by field. The place is the whole chain
-/// ([`FieldChain`]), so `a.b.buf` and `a.c.buf` differ.
+/// refuse an object refilled field by field.
+///
+/// The place is the whole chain ([`FieldChain`]), so `a.b.buf` and `a.c.buf`
+/// differ.
 #[derive(Clone, Copy)]
 pub(super) struct FieldPath {
     pub(super) root: BindingRoot,

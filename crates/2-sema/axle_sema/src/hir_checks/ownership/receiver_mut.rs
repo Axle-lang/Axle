@@ -1,31 +1,44 @@
 //! **E0283** — a read-only parameter is written or mutated.
 //!
-//! A `self` receiver, and a **struct** parameter, declared without `mut` / `own`
-//! is a read-only borrow: the body may read it but may not **write** a field
-//! or an element through it, nor **call a `mut self` / `own self` method** on
-//! it (which would mutate it transitively), nor **hand it to a `mut` struct
-//! parameter** of a callee (which writes the struct it is handed).
+//! A `self` receiver, and any parameter, declared without `mut` / `own` is a
+//! read-only borrow: the body may read it but may not **write** a field or an
+//! element through it, nor **call a `mut self` / `own self` method** on it
+//! (which would mutate it transitively), nor **hand it to a `mut` parameter**
+//! of a callee (which writes what it is handed).
 //!
-//! Only a struct is checked among the ordinary parameters, because only there
-//! is the write lost: a struct is passed by value, so the write lands in a copy
-//! and the caller sees nothing. A class or an array is an address, the write
-//! reaches the caller's object and does what it says.
+//! The rule is the same whatever the type, so a signature answers "can this
+//! call change my value?" without the reader opening the type's declaration.
+//! What the write would have done differs: through a struct it lands in a
+//! copy the caller never sees, through a class, an array or a `Shared<T>` it
+//! reaches the caller's object unannounced. Both are refused.
+//!
+//! A local that names the parameter's storage is the parameter: `let d = c;
+//! d.n = 0;`, `let inner = c.cell; inner.bump();` and a cursor walked along the
+//! parameter's links are each a write through `c`. Which locals those are is
+//! [`StorageNames`]'s answer, shared with every other rule that is about one
+//! binding's storage. A call result is followed too: `let d = c.cell();` is `c`'s
+//! object when `cell` hands back `self` or a field of it, as
+//! [`ResultSources`] reads off the callee, and a callee nothing can be said of
+//! is read as handing back any argument that can name storage.
 //!
 //! Reassigning an ordinary parameter as a whole (`n = n + 1`) is not a write
 //! through it: the parameter is a local slot in its own body. The receiver has
 //! no such form, `self = …` is refused.
 //!
 //! Constructors and destructors carry an implicitly mutable receiver and are
-//! never checked here (their injected receiver is `OwnershipKind::Mutable`).
-//! The rule reads each parameter's declared `OwnershipKind`, stamped by
+//! never checked here (their injected receiver is [`OwnershipKind::Mutable`]).
+//!
+//! The rule reads each parameter's declared [`OwnershipKind`], stamped by
 //! `hir_builder::function::builder` from the `mut` / `own` spelling.
 
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    naming, CalleeReceiver, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
-    HirLValue, HirParameter, HirProgram, HirType,
+    CalleeReceiver, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
+    HirParameter, HirProgram,
 };
+use axle_hir_facts::place::result_sources::ResultSources;
+use axle_hir_facts::place::storage_names::{StorageName, StorageNames};
 
 use crate::error::SemanticError;
 
@@ -33,6 +46,7 @@ use crate::error::SemanticError;
 /// (the receiver included).
 pub(crate) fn check_function(
     program: &HirProgram,
+    sources: &ResultSources,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
@@ -46,6 +60,7 @@ pub(crate) fn check_function(
         return;
     }
     let receiver = f.receiver_param();
+    let names = StorageNames::of_function_following(program, f, sources);
     for param in &f.params {
         if param.ownership != OwnershipKind::Borrowed {
             continue;
@@ -55,26 +70,20 @@ pub(crate) fn check_function(
         } else {
             ParamRole::Ordinary
         };
-        if role == ParamRole::Ordinary && !is_struct_value(program, &param.ty) {
+        // A raw pointer is memory the program manages by hand: it carries no
+        // contract a prefix could state, and `unsafe` is what announces it.
+        if role == ParamRole::Ordinary && param.ty.is_raw_pointer() {
             continue;
         }
         let mut checker = ReadOnlyChecker {
             program,
+            names: &names,
             param,
             role,
             in_function: &f.name,
             errors,
         };
         checker.visit_block(&f.body);
-    }
-}
-
-/// Whether `ty` is a `struct` held by value, the one ordinary parameter whose
-/// write is lost on the way back.
-fn is_struct_value(program: &HirProgram, ty: &HirType) -> bool {
-    match ty {
-        HirType::User(id) => program.is_struct_type(*id),
-        _ => false,
     }
 }
 
@@ -90,6 +99,8 @@ enum ParamRole {
 
 struct ReadOnlyChecker<'a> {
     program: &'a HirProgram,
+    /// Which locals may be the storage of a parameter, for the whole body.
+    names: &'a StorageNames<'a>,
     param: &'a HirParameter,
     role: ParamRole,
     in_function: &'a str,
@@ -120,7 +131,7 @@ impl HirVisit for ReadOnlyChecker<'_> {
                         self.report_call(callee.method, expr);
                     }
                 }
-                if self.lends_param_to_a_mut_struct(call) {
+                if self.lends_param_to_a_mut_parameter(call) {
                     self.report_lend(expr);
                 }
             }
@@ -158,20 +169,14 @@ impl ReadOnlyChecker<'_> {
         self.errors.push(error);
     }
 
-    /// Whether `call` binds the parameter to a `mut` struct parameter of its
-    /// callee, the receiver aside (a `mut self` call is reported on its own).
-    /// The callee writes the struct it is handed, and a read-only struct
-    /// parameter is a copy: the write would stop in this frame.
-    fn lends_param_to_a_mut_struct(&self, call: &HirCallExpr) -> bool {
+    /// Whether `call` binds the parameter to a `mut` parameter of its callee,
+    /// the receiver aside (a `mut self` call is reported on its own). The
+    /// callee writes what it is handed, which this function promised only to
+    /// read.
+    fn lends_param_to_a_mut_parameter(&self, call: &HirCallExpr) -> bool {
         self.program
-            .callee_params(&call.target)
-            .iter()
-            .zip(&call.args)
-            .filter(|(callee_param, _)| callee_param.name != naming::SELF_PARAM_NAME)
-            .filter(|(callee_param, _)| {
-                callee_param.ownership == OwnershipKind::Mutable
-                    && is_struct_value(self.program, &callee_param.ty)
-            })
+            .bound_value_arguments(call)
+            .filter(|(callee_param, _)| callee_param.ownership == OwnershipKind::Mutable)
             .any(|(_, argument)| self.expr_roots_at_param(argument))
     }
 
@@ -197,19 +202,125 @@ impl ReadOnlyChecker<'_> {
         }
     }
 
-    /// Whether an expression is (a projection of) the parameter. The explicit
-    /// `self` keyword lowers to `SelfExpr`; the implicit bare-field form and
-    /// every ordinary parameter root at `Param(id)`.
+    /// Whether an expression is the parameter, a projection of it, or a local
+    /// that may name its storage. The explicit `self` keyword lowers to
+    /// `SelfExpr`; the implicit bare-field form and every ordinary parameter
+    /// root at `Param(id)`.
     fn expr_roots_at_param(&self, e: &HirExpr) -> bool {
-        match &e.kind {
-            HirExprKind::SelfExpr => self.role == ParamRole::Receiver,
-            HirExprKind::Param(id) => id.0 == self.param.id.0,
-            HirExprKind::Field(f) => self.expr_roots_at_param(&f.receiver),
-            HirExprKind::Index(i) => self.expr_roots_at_param(&i.receiver),
-            HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => {
-                self.expr_roots_at_param(inner)
-            }
-            _ => false,
+        self.names.reaches(e, |root| self.is_the_parameter(root))
+    }
+
+    /// Whether `root` is the binding this check guards.
+    fn is_the_parameter(&self, root: StorageName) -> bool {
+        match root {
+            StorageName::Param(id) => id.0 == self.param.id.0,
+            StorageName::SelfValue => self.role == ParamRole::Receiver,
+            StorageName::Local(_) => false,
         }
+    }
+}
+
+/// Source-level tests: each program goes through the real front end. Every
+/// refusal is paired with an acceptance over a near-identical program, so a
+/// check that refuses every call result turns the acceptance red and one that
+/// follows none turns the refusal red.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const CLASSES: &str = r#"
+class Node {
+    pub n : i32;
+    constructor() { self.n = 1; }
+    pub fn cell(self) : Node { return self; }
+    pub fn fresh(self) : Node {
+        let mut r = new Node();
+        r.n = self.n;
+        return r;
+    }
+    pub fn count(self) : i32 { return self.n; }
+    pub fn bump(mut self) : void { self.n = self.n + 1; }
+}
+class Wrap {
+    pub inner : Node;
+    constructor(own inner : Node) { self.inner = inner; }
+    pub fn get(self) : Node { return self.inner; }
+    pub fn deeper(self) : Node { return self.get(); }
+}
+fn pick(o : Wrap) : Node { return o.inner; }
+"#;
+
+    fn assert_refused_as_e0283(functions: &str) {
+        let source = format!("{CLASSES}\n{functions}\nfn main() : i32 {{ return 0; }}\n");
+        let codes = refusals(&source);
+        assert!(!codes.is_empty(), "the source must be refused");
+        assert!(
+            codes.iter().all(|code| *code == ErrorCode::E0283),
+            "{codes:?}"
+        );
+    }
+
+    fn assert_accepted(functions: &str) {
+        let source = format!("{CLASSES}\n{functions}\nfn main() : i32 {{ return 0; }}\n");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    #[test]
+    fn test_write_through_a_getter_result_returning_self_is_e0283() {
+        assert_refused_as_e0283(
+            "fn w(h : Node) : i32 { let mut d = h.cell(); d.n = 0; return h.n; }",
+        );
+    }
+
+    #[test]
+    fn test_write_through_a_getter_result_returning_a_field_is_e0283() {
+        assert_refused_as_e0283("fn w(o : Wrap) : i32 { let mut d = o.get(); d.n = 0; return 0; }");
+    }
+
+    #[test]
+    fn test_write_through_a_chain_of_getters_is_e0283() {
+        assert_refused_as_e0283(
+            "fn w(o : Wrap) : i32 { let mut d = o.deeper(); d.n = 0; return 0; }",
+        );
+    }
+
+    #[test]
+    fn test_write_through_a_free_function_result_is_e0283() {
+        assert_refused_as_e0283("fn w(o : Wrap) : i32 { let mut d = pick(o); d.n = 0; return 0; }");
+    }
+
+    #[test]
+    fn test_write_through_a_getter_result_without_a_binding_is_e0283() {
+        assert_refused_as_e0283("fn w(h : Node) : i32 { h.cell().n = 0; return 0; }");
+    }
+
+    #[test]
+    fn test_mutating_call_on_a_getter_result_is_e0283() {
+        assert_refused_as_e0283(
+            "fn w(h : Node) : i32 { let mut d = h.cell(); d.bump(); return 0; }",
+        );
+    }
+
+    #[test]
+    fn test_getter_result_returning_a_fresh_object_is_writable() {
+        assert_accepted("fn w(h : Node) : i32 { let mut d = h.fresh(); d.n = 0; return h.n; }");
+    }
+
+    #[test]
+    fn test_getter_result_returning_a_scalar_is_readable() {
+        assert_accepted("fn w(h : Node) : i32 { let n = h.count(); return n; }");
+    }
+
+    #[test]
+    fn test_getter_result_of_a_mut_parameter_is_writable() {
+        assert_accepted("fn w(mut h : Node) : i32 { let mut d = h.cell(); d.n = 0; return h.n; }");
+    }
+
+    #[test]
+    fn test_getter_result_of_another_object_is_writable() {
+        assert_accepted(
+            "fn w(h : Node, mut other : Wrap) : i32 { let mut d = other.get(); d.n = h.n; return 0; }",
+        );
     }
 }

@@ -11,12 +11,12 @@
 //! written instead.
 //!
 //! Which transfers count is not decided here: the three verdicts are
-//! [`OwnershipFacts`]'s — `consumes_arg` for a call,
-//! `allocation_ctor_args` for a constructor, `store_consumes` for a
-//! store into a place that outlives the binding — the ones the flow tracker
-//! applies, so the two rules agree on what moved. A `Shared<T>` handed on is
-//! co-ownership, never a sole transfer, and
-//! never reaches here.
+//! [`OwnershipFacts`]'s — [`OwnershipFacts::consumes_arg`] for a call,
+//! [`OwnershipFacts::allocation_ctor_args`] for a constructor,
+//! [`OwnershipFacts::store_consumes`] for a store into a place that outlives
+//! the binding — the ones the flow tracker applies, so the two rules agree on
+//! what moved. A `Shared<T>` handed on is co-ownership, never a sole transfer,
+//! and never reaches here.
 //!
 //! A local bound to such a field (`let s = self.store;`, `s = self.store;`, or
 //! `let t = s;` from one that is) names the same object without owning it —
@@ -36,10 +36,13 @@
 //! the teardown is withheld, or the buffer would be freed twice. When the class
 //! runs a user-written `drop()` (itself or through a base), withholding the
 //! teardown skips that `drop()`, and running it after the move would read a
-//! field that is gone. Neither is acceptable, so the return is refused. A class
-//! whose teardown is synthesised only (or absent) has nothing to skip and may
-//! return a field. The same aliases and the same "sole-owned type" verdict as
-//! the transfers above decide what counts as a field of `self` being moved.
+//! field that is gone. Neither is acceptable, so the return is refused.
+//!
+//! A class whose teardown is synthesised only (or absent) has nothing to skip
+//! and may return a field.
+//!
+//! The same aliases and the same "sole-owned type" verdict as the transfers
+//! above decide what counts as a field of `self` being moved.
 //!
 //! [`OwnershipFacts`]: axle_hir_facts::ownership::retention::OwnershipFacts
 
@@ -227,5 +230,105 @@ impl HirVisit for ReceiverMove<'_> {
                 self.rebind(*id, Some(&a.value));
             }
         }
+    }
+}
+
+/// Source-level refusals of the receiver rules, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const OWN_SELF_RETURNS_FIELD_OF_CLASS_WITH_DROP: &str = r#"
+class Handle {
+    pub(file) buf : i32[];
+    constructor() {
+        self.buf = new i32[2];
+        self.buf[0] = 5;
+    }
+    drop() {
+        println("closing");
+    }
+    pub fn take(own self) : i32[] {
+        return self.buf;
+    }
+}
+fn main() : i32 {
+    let h = new Handle();
+    let b = h.take();
+    return b[0];
+}
+"#;
+
+    /// Without a user `drop()` the teardown the move withholds has nothing to
+    /// skip, so the same return is legal.
+    const OWN_SELF_RETURNS_FIELD_OF_CLASS_WITHOUT_DROP: &str = r#"
+class Handle {
+    pub(file) buf : i32[];
+    constructor() {
+        self.buf = new i32[2];
+        self.buf[0] = 5;
+    }
+    pub fn take(own self) : i32[] {
+        return self.buf;
+    }
+}
+fn main() : i32 {
+    let h = new Handle();
+    let b = h.take();
+    return b[0];
+}
+"#;
+
+    const FIELD_HANDED_TO_AN_OWN_PARAMETER_IN_A_CONSTRUCTOR: &str = r#"
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = new i32[4096];
+    }
+}
+class Holder {
+    store : Store,
+    constructor(own s : Store) {
+        self.store = s;
+    }
+}
+class Owner {
+    pub store : Store,
+    holder : Holder,
+    constructor() {
+        self.store = new Store();
+        self.holder = new Holder(self.store);
+    }
+}
+fn main() : i32 {
+    let o : Owner = new Owner();
+    return 0;
+}
+"#;
+
+    #[test]
+    fn test_receiver_move_own_self_returning_a_field_of_a_class_with_drop_is_e0788() {
+        assert_eq!(
+            refusals(OWN_SELF_RETURNS_FIELD_OF_CLASS_WITH_DROP),
+            vec![ErrorCode::E0788]
+        );
+    }
+
+    #[test]
+    fn test_receiver_move_own_self_returning_a_field_of_a_class_without_drop_is_accepted() {
+        assert!(
+            accepts(OWN_SELF_RETURNS_FIELD_OF_CLASS_WITHOUT_DROP),
+            "{:?}",
+            refusals(OWN_SELF_RETURNS_FIELD_OF_CLASS_WITHOUT_DROP)
+        );
+    }
+
+    #[test]
+    fn test_receiver_move_field_handed_to_an_own_parameter_in_a_constructor_is_e0765() {
+        assert_eq!(
+            refusals(FIELD_HANDED_TO_AN_OWN_PARAMETER_IN_A_CONSTRUCTOR),
+            vec![ErrorCode::E0765]
+        );
     }
 }
