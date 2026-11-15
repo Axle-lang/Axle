@@ -1,5 +1,5 @@
 //! The names and reasons a release is filed under — the vocabulary
-//! [`super::release`]'s filing door takes and the ledger stores.
+//! `super::release`'s filing door takes and the ledger stores.
 //!
 //! Split from the door so the door stays about *filing*: join, state an
 //! origin, claim, register. These are the labels that operation and its
@@ -31,8 +31,8 @@ pub(in super::super::super) enum Backed {
     /// collapse onto — the ledger grants it a release of a buffer the caller
     /// also releases.
     Param(ParamId),
-    /// A field of a container reached through a simple place (`self.f`,
-    /// `x.f`) — the `(root, field-index)` pair
+    /// A field of a container reached through a simple place (`self.f`, `x.f`)
+    /// — the `(root, field-index)` pair
     /// [`projection_field_key`](crate::hir_passes::memory::drop_insertion::program::collectors::projection_field_key)
     /// resolves.
     Field(PlaceRoot, u32),
@@ -59,7 +59,7 @@ pub(in super::super::super) enum Withheld {
     /// A stdlib handle whose registry index the body read out as a bare `i64`
     /// (`inp.rawHandle()`). Past that call the index has a holder this pass
     /// cannot name, so the scope hands nothing back — see
-    /// `program::collectors::collect_handle_index_escapes`.
+    /// [`axle_hir_facts::ownership::released_elsewhere`].
     HandleIndexEscaped,
     /// Consumed by an `own ↔ Shared<T>` transition (`share x` /
     /// `unshare s`), whose lowering reclaims the operand.

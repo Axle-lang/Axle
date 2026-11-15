@@ -5,11 +5,13 @@
 //! Four facts about a body — which bindings it moves out, which it frees by
 //! hand, which an `own ↔ Shared` transition consumes, which handle's registry
 //! index it reads out as a number — plus one about its signature: every
-//! parameter the caller still owns. Read off the source and
-//! handed straight to [`axle_sema_kernel::ownership::ReleaseLedger`], which is
-//! what makes withholding order-independent: a claim filed later on a withheld
-//! backing comes back [`axle_sema_kernel::ownership::Claim::Withheld`], so no
-//! walker needs a skip test of its own.
+//! parameter the caller still owns.
+//!
+//! Read off the source and handed straight to
+//! [`axle_sema_kernel::ownership::ReleaseLedger`], which is what makes
+//! withholding order-independent: a claim filed later on a withheld backing
+//! comes back [`axle_sema_kernel::ownership::Claim::Withheld`], so no walker
+//! needs a skip test of its own.
 //!
 //! # Entry / exit invariants
 //!
@@ -21,15 +23,13 @@ use std::collections::HashSet;
 
 use axle_hir::{HirFunction, LocalId};
 
+use axle_hir_facts::ownership::released_elsewhere::ReleasedElsewhere;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::ownership::ReleaseLedger;
 
 use super::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::SurrenderedScrutinees;
-use crate::hir_passes::memory::drop_insertion::program::collectors::{
-    collect_explicit_freed, collect_handle_index_escapes, collect_transition_consumed,
-};
 
 /// The locals whose release this body performs somewhere other than a scope
 /// exit — or does not perform at all — each with the reason: a `free` written
@@ -46,22 +46,22 @@ pub(in super::super) fn withheld_by_name(
     facts: &OwnershipFacts,
     raw_index_fns: &HashSet<u32>,
 ) -> Vec<(LocalId, Withheld)> {
-    let by_hand = collect_explicit_freed(&f.body).into_iter();
+    let elsewhere = ReleasedElsewhere::of_body(&f.body, facts, raw_index_fns);
+    let named = |locals: HashSet<LocalId>, reason: Withheld| {
+        locals.into_iter().map(move |local| (local, reason))
+    };
     moved_out
         .iter()
-        .copied()
-        .map(|l| (l, Withheld::MovedOut))
-        .chain(by_hand.map(|l| (l, Withheld::ReleasedByHand)))
-        .chain(
-            collect_transition_consumed(&f.body)
-                .into_iter()
-                .map(|l| (l, Withheld::TransitionConsumed)),
-        )
-        .chain(
-            collect_handle_index_escapes(&f.body, facts, raw_index_fns)
-                .into_iter()
-                .map(|l| (l, Withheld::HandleIndexEscaped)),
-        )
+        .map(|local| (*local, Withheld::MovedOut))
+        .chain(named(
+            elsewhere.freed_by_deferred_body,
+            Withheld::ReleasedByHand,
+        ))
+        .chain(named(
+            elsewhere.consumed_by_transition,
+            Withheld::TransitionConsumed,
+        ))
+        .chain(named(elsewhere.index_escaped, Withheld::HandleIndexEscaped))
         .collect()
 }
 
@@ -75,9 +75,11 @@ pub(in super::super) fn withheld_by_name(
 ///
 /// * **moved out** — passed as an `own` argument, stored into an outliving
 ///   place, spawned. The new holder releases it;
-/// * **explicitly released** — `drop local`, or a handle the author
-///   `drop local`. A `close()` is not one of them: it releases the
-///   resource, never the registration, which the compiler owns and stamps;
+/// * **released inside a deferred body** — a `drop local` written in a `defer` or
+///   a `finally`, which runs at several exits (a `drop` anywhere else retracts
+///   the release where it stands, `Walker::free_stmt`). A `close()` is not one
+///   of them: it releases the resource, never the registration, which the
+///   compiler owns and stamps;
 /// * **index escaped** — a handle whose `rawHandle()` this body read. The
 ///   number it answered has a holder no name in the HIR reaches, so the scope
 ///   releases nothing;

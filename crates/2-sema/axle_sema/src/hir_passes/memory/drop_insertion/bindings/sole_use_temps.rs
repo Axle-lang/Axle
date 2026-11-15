@@ -4,10 +4,12 @@
 //! whether a struct literal was built from storage this body obtained, and by
 //! `program::returns_fresh` when the literal is what a function returns — one
 //! answer for the two, or a returned struct is released by a caller its callee
-//! never handed it to. Nothing hands a producer straight to its owning field:
-//! lowering parks it first (`let t = concat(a, b);` or `let t = name(i);`, then
-//! `S { t: t }`), so the field reads a local. A class's constructor *assigns*
-//! and carries the producer; a struct literal meets the question always.
+//! never handed it to.
+//!
+//! Nothing hands a producer straight to its owning field: lowering parks it
+//! first (`let t = concat(a, b);` or `let t = name(i);`, then `S { t: t }`), so
+//! the field reads a local. A class's constructor *assigns* and carries the
+//! producer; a struct literal meets the question always.
 //!
 //! The producer is a concatenation or a call proven to mint its `string` —
 //! the same producers `materialize_temps` parks and the field-ownership scan
@@ -35,11 +37,14 @@ use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 /// The `string` locals of one function that a literal may take the value of.
 #[derive(Default)]
-pub(in crate::hir_passes) struct SoleUseTemps {
+pub(in crate::hir_passes) struct SoleUseTemps<'a> {
     ids: HashSet<u32>,
+    /// The type definitions a literal's fields are read against. Absent, no
+    /// `User` field is vouched for and each one is asked for a provenance.
+    types: Option<&'a OwnershipFacts>,
 }
 
-impl SoleUseTemps {
+impl<'a> SoleUseTemps<'a> {
     /// Scan `f` for them: a `string` binding whose initialiser is a fresh
     /// owned allocation — or a call `strings` proves mints one — and which the
     /// body reads exactly once.
@@ -49,9 +54,9 @@ impl SoleUseTemps {
     /// storage no expression in it mentions.
     pub(in crate::hir_passes) fn of(
         f: &HirFunction,
-        ownership: &OwnershipFacts,
+        ownership: &'a OwnershipFacts,
         strings: &OwnedStringProducers,
-    ) -> SoleUseTemps {
+    ) -> SoleUseTemps<'a> {
         let mut scan = Scan {
             ownership,
             strings,
@@ -66,13 +71,19 @@ impl SoleUseTemps {
                 .copied()
                 .filter(|id| scan.reads.get(id).copied() == Some(1))
                 .collect(),
+            types: Some(ownership),
         }
     }
 }
 
-impl FreshTemps for SoleUseTemps {
+impl FreshTemps for SoleUseTemps<'_> {
     fn is_sole_use_fresh(&self, local: u32) -> bool {
         self.ids.contains(&local)
+    }
+
+    fn owns_nothing(&self, ty: &HirType) -> bool {
+        self.types
+            .is_some_and(|types| types.store_holds_nothing(ty))
     }
 }
 

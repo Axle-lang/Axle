@@ -478,4 +478,36 @@ mod tests {
     fn clause(ids: &[TypeId]) -> HirCatchClause {
         clause_of(&ids.iter().map(|id| HirType::User(*id)).collect::<Vec<_>>())
     }
+
+    /// The presence of a `finally` block is what `Finally::of` reads, nothing else.
+    #[test]
+    fn test_finally_of_is_present_exactly_when_a_block_is_given() {
+        let block = HirBlock::new(Vec::new(), axle_diagnostics::Span::dummy());
+        assert_eq!(Finally::of(Some(&block)), Finally::Present);
+        assert_eq!(Finally::of(None), Finally::Absent);
+    }
+
+    /// A clause on a class in the middle of a base chain receives a class below
+    /// it: the walk up the chain must not stop at the first level.
+    #[test]
+    fn test_floor_for_a_clause_on_a_middle_ancestor_receives_a_deeper_class() {
+        let frames = [frame(2, &[2])];
+        assert_eq!(floor_for(&frames, &raising(&[4]), &ladder(5)), 2);
+    }
+
+    /// An unreadable raise under a `try` that accepts only other classes keeps the
+    /// floor, because the unknown site may be one the clause receives.
+    #[test]
+    fn test_floor_for_an_unknown_raise_under_a_narrow_try_keeps_its_floor() {
+        assert_eq!(floor_for(&[frame(2, &[7])], &Raised::Unknown, &flat(12)), 2);
+    }
+
+    /// A declared base is received by a clause on a middle level of its chain: a
+    /// callee may raise any class below the base, and the clause sits above some
+    /// of them.
+    #[test]
+    fn test_floor_for_a_declared_class_under_a_clause_on_a_middle_level_keeps_the_floor() {
+        let frames = [frame(2, &[2])];
+        assert_eq!(floor_for(&frames, &declaring(&[4]), &ladder(5)), 2);
+    }
 }

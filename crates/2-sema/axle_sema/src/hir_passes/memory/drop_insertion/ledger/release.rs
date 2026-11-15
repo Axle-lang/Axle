@@ -8,15 +8,17 @@
 //! scope exit is the only release that backing gets.
 //!
 //! The scope stack is a *maintained* structure over the same fact — the ledger
-//! reports a revoked filing rather than reaching into it — so every operation that
-//! can revoke one ends in [`Walker::honour`], which takes the displaced name off
-//! the stack. `Displaced` is `#[must_use]` so forgetting is a compile error:
-//! without it `let b = a; drop b;` frees one buffer twice.
+//! reports a revoked filing rather than reaching into it — so every operation
+//! that can revoke one ends in [`Walker::honour`], which takes the displaced
+//! name off the stack. [`Displaced`] is `#[must_use]` so forgetting is a
+//! compile error: without it `let b = a; drop b;` frees one buffer twice.
 //!
-//! [`ReleaseLedger`] states the collapse rule once: a release is filed against the
-//! **backing**, aliases collapse onto it, and a second filing is refused rather
-//! than created — one rule where a set per shape needed a pairwise collision rule
-//! written in prose, one consultation short of correct the day a shape was added.
+//! `ReleaseLedger` states the collapse rule once: a release is filed against
+//! the **backing**, aliases collapse onto it, and a second filing is refused
+//! rather than created — one rule where a set per shape needed a pairwise
+//! collision rule written in prose, one consultation short of correct the day a
+//! shape was added.
+//!
 //! The names filed against and the reasons withheld under live in [`vocab`];
 //! here is the release each backing owes and the one door it is filed through.
 //!
@@ -81,10 +83,10 @@ pub(in super::super) struct FieldReaders {
 /// The ledger grants a release only on a backing whose [`Origin`] somebody
 /// stated, and the two ways this pass can answer that are different questions:
 ///
-/// * [`Derived`](Self::Derived) — read it off the binding's initialiser
+/// * [`Self::Derived`] — read it off the binding's initialiser
 ///   ([`Walker::acquisition_of`]): a fresh allocation, a call proven to hand
 ///   storage over, a field whose container owns it.
-/// * [`Acquired`](Self::Acquired) — this body **moved** the storage out of a
+/// * [`Self::Acquired`] — this body **moved** the storage out of a
 ///   place it already owns, so the bind has no initialiser to read. A `match`
 ///   payload binder taking the scrutinee's union field is the case.
 ///
@@ -120,7 +122,8 @@ pub(in super::super) enum ReleasePlan {
     /// The shape `emit_dec` reads off the binding's type: a dynamic `T[]`
     /// (`FreeArray`), a `Weak<T>` (`WeakDec`), a handle class
     /// (`CloseStdlibHandle`), an owning enum (`DropEnumPayload`), an owned
-    /// object (`DropOwnedObject`).
+    /// object (`DropOwnedObject`), the struct elements of a `T[N]` in the
+    /// frame (one `StackDtor` per slot).
     ByType,
     /// The value a field store displaces, released right before that store
     /// (`field_store`). Emitted where it is decided, so no scope exit reads it.
@@ -351,8 +354,10 @@ impl Walker<'_> {
 
     /// The env-teardown layout of a `DropClosureEnv` binding — the field types
     /// codegen GEPs and the co-owned `Shared<T>` fields it decrements before
-    /// freeing the buffer. Cloned, so the emit site can keep mutating the
-    /// walker while it builds the statement.
+    /// freeing the buffer.
+    ///
+    /// Cloned, so the emit site can keep mutating the walker while it builds
+    /// the statement.
     pub(in super::super) fn closure_env_layout(&self, local: LocalId) -> Option<ClosureEnvDrop> {
         match self.release_plan(local) {
             Some(ReleasePlan::ClosureEnv(layout)) => Some(layout.clone()),
@@ -434,5 +439,320 @@ impl Walker<'_> {
             .values()
             .find(|group| group.locals.iter().any(|r| r.local == local))
             .and_then(|group| group.slot.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+    use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId, TypeId};
+
+    use super::*;
+    use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};
+
+    /// The class a stack-promoted value in these tests is an instance of.
+    const STACK_CLASS: u32 = 3;
+
+    /// The local a release statement frees, `None` for any other statement.
+    fn released_by(stmt: &HirStmt) -> Option<LocalId> {
+        match &stmt.kind {
+            HirStmtKind::FreeArray { ptr, .. } | HirStmtKind::DropArray { ptr, .. } => {
+                match &ptr.kind {
+                    HirExprKind::Local(local) => Some(*local),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Every local a release statement anywhere in a body frees, in emission
+    /// order. A tally of releases cannot tell two buffers freed once each from one
+    /// buffer freed twice, so the tests below count per local.
+    #[derive(Default)]
+    struct ReleasedLocals {
+        locals: Vec<LocalId>,
+    }
+
+    impl HirVisit for ReleasedLocals {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            self.locals.extend(released_by(stmt));
+            walk_hir_stmt(self, stmt);
+        }
+    }
+
+    fn released_locals(f: &HirFunction) -> Vec<LocalId> {
+        let mut released = ReleasedLocals::default();
+        released.visit_block(&f.body);
+        released.locals
+    }
+
+    /// How many release statements in `f` free one of `names`.
+    fn releases_of(f: &HirFunction, names: &[LocalId]) -> usize {
+        released_locals(f)
+            .iter()
+            .filter(|local| names.contains(*local))
+            .count()
+    }
+
+    /// Whether a statement directly in the body's own list frees `local`. A
+    /// release inside a loop body is not in that list.
+    fn released_at_top_level(f: &HirFunction, local: LocalId) -> bool {
+        f.body
+            .stmts
+            .iter()
+            .any(|stmt| released_by(stmt) == Some(local))
+    }
+
+    fn function_named<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
+        program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the fixture declares the function")
+    }
+
+    fn local_named(f: &HirFunction, name: &str) -> LocalId {
+        f.locals
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.id)
+            .expect("the fixture declares the local")
+    }
+
+    /// A binding filed through the acquired door holds the plan it was filed
+    /// with, which is what codegen and the buffer readers see.
+    #[test]
+    fn test_release_plan_of_an_acquired_binding_is_the_plan_filed() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        w.file_release_acquired(LocalId::new(0), ReleasePlan::ByType);
+        assert_eq!(w.release_plan(LocalId::new(0)), Some(&ReleasePlan::ByType));
+    }
+
+    /// A second name joining a backing that already has its release does not
+    /// take a plan of its own: the first filing is the one the backing owes.
+    #[test]
+    fn test_release_second_filing_on_an_aliased_name_keeps_the_first_plan() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        w.file_release_acquired(LocalId::new(0), ReleasePlan::ByType);
+        assert!(w.join_backing(LocalId::new(1), Some(&local_operand(0))));
+        w.file_release_acquired(LocalId::new(1), ReleasePlan::Container);
+        assert_eq!(w.release_plan(LocalId::new(1)), Some(&ReleasePlan::ByType));
+    }
+
+    /// A stack-dtor plan answers only for the binding it was filed against.
+    #[test]
+    fn test_stack_dtor_class_answers_only_for_a_stack_dtor_plan() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        w.file_release_acquired(
+            LocalId::new(0),
+            ReleasePlan::StackDtor(TypeId::new(STACK_CLASS)),
+        );
+        assert!(w.stack_dtor_class(LocalId::new(0)) == Some(TypeId::new(STACK_CLASS)));
+        assert!(w.stack_dtor_class(LocalId::new(1)).is_none());
+    }
+
+    /// A closure-env plan carries its layout to the emit site; a binding with no
+    /// plan has none.
+    #[test]
+    fn test_closure_env_layout_answers_only_for_a_closure_env_plan() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        w.file_release_acquired(
+            LocalId::new(0),
+            ReleasePlan::ClosureEnv(ClosureEnvDrop::default()),
+        );
+        assert!(w.closure_env_layout(LocalId::new(0)).is_some());
+        assert!(w.closure_env_layout(LocalId::new(1)).is_none());
+    }
+
+    /// A field store's displaced value is released once per backing: the second
+    /// claim on the same storage is refused, so the store cannot free it twice.
+    #[test]
+    fn test_displaced_field_value_is_released_once_per_backing() {
+        let mut fx = Fixture::new();
+        let mut w = fx.walker();
+        assert!(w.file_displaced_field_value(Backed::Local(LocalId::new(0))));
+        assert!(!w.file_displaced_field_value(Backed::Local(LocalId::new(0))));
+    }
+
+    /// `let b = a; let c = b;` names one buffer three ways, and exactly one of the
+    /// names owes its release: each later name collapses onto the backing and its
+    /// claim comes back held.
+    #[test]
+    fn test_release_an_alias_chain_of_one_buffer_releases_it_once() {
+        let source = r#"
+fn chain() : i32 {
+    let a : i8[] = new i8[4];
+    let b : i8[] = a;
+    let c : i8[] = b;
+    return c[0] as i32;
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let chain = function_named(&program, "chain");
+        let names = [
+            local_named(chain, "a"),
+            local_named(chain, "b"),
+            local_named(chain, "c"),
+        ];
+        assert_eq!(
+            releases_of(chain, &names),
+            1,
+            "one buffer, three names, one release"
+        );
+    }
+
+    /// A borrowed parameter's buffer belongs to the caller, so a local that
+    /// aliases it releases nothing either.
+    #[test]
+    fn test_release_an_alias_of_a_borrowed_parameter_releases_nothing() {
+        let source = r#"
+fn view(xs : i8[]) : i32 {
+    let b : i8[] = xs;
+    return b[0] as i32;
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let view = function_named(&program, "view");
+        let b = local_named(view, "b");
+        assert_eq!(
+            releases_of(view, &[b]),
+            0,
+            "the caller keeps the buffer it passed in"
+        );
+    }
+
+    /// An explicit `drop` through an alias frees the buffer, and the scope exit
+    /// then has nothing left to release for either name.
+    #[test]
+    fn test_release_an_explicit_drop_of_an_alias_frees_once() {
+        let source = r#"
+fn dropped() : i32 {
+    let a : i8[] = new i8[4];
+    let mut b : i8[] = a;
+    drop b;
+    return 0;
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let dropped = function_named(&program, "dropped");
+        let names = [local_named(dropped, "a"), local_named(dropped, "b")];
+        assert_eq!(
+            releases_of(dropped, &names),
+            1,
+            "the explicit drop is the one release of the buffer"
+        );
+    }
+
+    /// A buffer returned by a call is owned by the caller, and an alias of it
+    /// collapses onto that ownership: one release for the two names, none in the
+    /// callee that built and returned it.
+    #[test]
+    fn test_release_an_alias_of_a_call_result_releases_it_once() {
+        let source = r#"
+fn make() : i64[] {
+    let mut buf : i64[] = new i64[4];
+    buf[0] = 9;
+    return buf;
+}
+
+fn main() : i32 {
+    let b : i64[] = make();
+    let a : i64[] = b;
+    return a[0] as i32;
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let main = function_named(&program, "main");
+        let make = function_named(&program, "make");
+        let names = [local_named(main, "a"), local_named(main, "b")];
+        assert_eq!(releases_of(main, &names), 1);
+        assert_eq!(
+            releases_of(make, &[local_named(make, "buf")]),
+            0,
+            "the returned buffer is handed to the caller, not freed by the callee"
+        );
+    }
+
+    /// A heap buffer declared in a loop body is released by that body, once per
+    /// iteration, and not by the enclosing function's own list. The alias keeps
+    /// it on the heap: a buffer only indexed would be bumped in the arena and
+    /// reclaimed by the iteration's rewind.
+    #[test]
+    fn test_release_a_buffer_declared_in_a_loop_is_released_in_the_loop_body() {
+        let source = r#"
+fn loopy(n : i32) : i32 {
+    let mut total : i32 = 0;
+    for (i of 0..n) {
+        let mut a : i8[] = new i8[n + 4];
+        a[0] = i as i8;
+        let pinned : i8[] = a;
+        total = total + (a[0] as i32);
+    }
+    return total;
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let loopy = function_named(&program, "loopy");
+        let a = local_named(loopy, "a");
+        assert_eq!(releases_of(loopy, &[a]), 1);
+        assert!(
+            !released_at_top_level(loopy, a),
+            "the release belongs to the loop body, not to the function's list"
+        );
+    }
+
+    /// Each exit that leaves the function with the buffer still in scope releases
+    /// it on its own path: the early `return` and the closing one. The alias
+    /// names the buffer as a whole value, which keeps it on the heap with a
+    /// release; a buffer only indexed would live in the frame's arena.
+    #[test]
+    fn test_release_an_early_return_releases_the_buffer_on_its_own_path() {
+        let source = r#"
+fn early(n : i32) : i32 {
+    let mut a : i8[] = new i8[n + 4];
+    a[0] = 1 as i8;
+    let pinned : i8[] = a;
+    if (n > 0) {
+        return 1;
+    }
+    return 0;
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let early = function_named(&program, "early");
+        let a = local_named(early, "a");
+        assert_eq!(
+            releases_of(early, &[a]),
+            2,
+            "one release on the early return, one on the closing return"
+        );
+    }
+
+    /// A `break` leaves the loop body, so the buffer is released at the `break`
+    /// and nothing is appended after it, where it would be unreachable and free
+    /// the buffer a second time.
+    #[test]
+    fn test_release_a_buffer_before_a_break_is_not_released_again_after_it() {
+        let source = r#"
+fn brk(n : i32) : i32 {
+    let i : i32 = 0;
+    while (i < n) {
+        let mut a : i8[] = new i8[n + 4];
+        a[0] = 1 as i8;
+        let pinned : i8[] = a;
+        break;
+    }
+    return 0;
+}
+"#;
+        let program = crate::tests::analyze_code_uninlined(source);
+        let brk = function_named(&program, "brk");
+        let a = local_named(brk, "a");
+        assert_eq!(releases_of(brk, &[a]), 1);
     }
 }

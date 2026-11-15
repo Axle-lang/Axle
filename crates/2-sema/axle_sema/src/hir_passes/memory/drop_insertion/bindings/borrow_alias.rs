@@ -16,7 +16,6 @@
 //! until the callee's return is *proven* fresh (`program::returns_fresh`) or
 //! the escape itself is refused. Every other conservatism in this pass errs in
 //! that direction; the one it replaces did not.
-
 //!
 //! A `match` states the same relation without a `let`. A pattern binder is a
 //! projection of the scrutinee: `Slot::Full(g)` reads the payload out of the
@@ -88,13 +87,17 @@ pub(in super::super) fn of_pattern_binders(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirMatchArm, HirNodeId, HirPattern, HirType};
+    use axle_hir::{
+        HirIfStmt, HirMatchArm, HirNodeId, HirPattern, HirStmt, HirStmtKind, HirType, TypeId,
+    };
 
     use super::*;
 
     const SCRUTINEE: LocalId = LocalId::new(0);
     const READER: LocalId = LocalId::new(1);
     const OWNER: LocalId = LocalId::new(2);
+    const OTHER_SCRUTINEE: LocalId = LocalId::new(3);
+    const NESTED_SCRUTINEE: LocalId = LocalId::new(4);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -142,5 +145,142 @@ mod tests {
     fn test_of_pattern_binders_says_nothing_of_a_computed_scrutinee() {
         let body = body_matching(HirExprKind::IntLiteral(7));
         assert!(of_pattern_binders(&body, &HashSet::new()).is_empty());
+    }
+
+    /// `match <scrutinee> { <arm> }` as an expression.
+    fn match_on(scrutinee: LocalId, arms: Vec<HirMatchArm>) -> HirExpr {
+        expr(HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(expr(HirExprKind::Local(scrutinee))),
+            arms,
+        }))
+    }
+
+    fn arm_matching(pattern: HirPattern) -> HirMatchArm {
+        HirMatchArm {
+            pattern,
+            guard: None,
+            body: expr(HirExprKind::IntLiteral(0)),
+            span: Span::dummy(),
+        }
+    }
+
+    /// A payload binder of variant 0 of an enum, as a `match` arm states it.
+    fn enum_payload(binder: LocalId) -> HirPattern {
+        HirPattern::EnumVariant {
+            enum_ty: TypeId::new(0),
+            variant_index: 0,
+            discriminant: 0,
+            bindings: vec![(0, binder)],
+        }
+    }
+
+    fn statement_of(value: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(value), Span::dummy())
+    }
+
+    /// A binder inside an enum payload reads the scrutinee's storage just as a
+    /// bare binder does, so it names the scrutinee.
+    #[test]
+    fn test_of_pattern_binders_an_enum_payload_binder_reaches_the_scrutinee() {
+        let mut body = HirBlock::new(Vec::new(), Span::dummy());
+        body.result = Some(Box::new(match_on(
+            SCRUTINEE,
+            vec![arm_matching(enum_payload(READER))],
+        )));
+        let reach = of_pattern_binders(&body, &HashSet::new());
+        assert_eq!(
+            reach.closure_of([READER]),
+            HashSet::from([READER, SCRUTINEE])
+        );
+    }
+
+    /// A binder that is the scrutinee itself names nothing: a name is not its own
+    /// alias, and an edge onto itself would hold an entry no exit can act on.
+    #[test]
+    fn test_of_pattern_binders_a_binder_of_the_scrutinee_itself_records_nothing() {
+        let mut body = HirBlock::new(Vec::new(), Span::dummy());
+        body.result = Some(Box::new(match_on(
+            SCRUTINEE,
+            vec![arm_matching(HirPattern::Binding(SCRUTINEE))],
+        )));
+        assert!(of_pattern_binders(&body, &HashSet::new()).is_empty());
+    }
+
+    /// Two matches over two scrutinees: each binder names the scrutinee of its own
+    /// match, and never the other one.
+    #[test]
+    fn test_of_pattern_binders_each_match_reaches_only_its_own_scrutinee() {
+        let mut body = HirBlock::new(
+            vec![statement_of(match_on(
+                SCRUTINEE,
+                vec![arm_matching(HirPattern::Binding(READER))],
+            ))],
+            Span::dummy(),
+        );
+        body.result = Some(Box::new(match_on(
+            OTHER_SCRUTINEE,
+            vec![arm_matching(HirPattern::Binding(OWNER))],
+        )));
+        let reach = of_pattern_binders(&body, &HashSet::new());
+        assert_eq!(
+            reach.closure_of([READER]),
+            HashSet::from([READER, SCRUTINEE])
+        );
+        assert_eq!(
+            reach.closure_of([OWNER]),
+            HashSet::from([OWNER, OTHER_SCRUTINEE])
+        );
+    }
+
+    /// A `match` nested in an arm body is a match of its own, and its binders
+    /// name its scrutinee.
+    #[test]
+    fn test_of_pattern_binders_a_match_nested_in_an_arm_body_is_read_too() {
+        let nested = match_on(
+            NESTED_SCRUTINEE,
+            vec![arm_matching(HirPattern::Binding(READER))],
+        );
+        let outer_arm = HirMatchArm {
+            pattern: HirPattern::Wildcard,
+            guard: None,
+            body: nested,
+            span: Span::dummy(),
+        };
+        let mut body = HirBlock::new(Vec::new(), Span::dummy());
+        body.result = Some(Box::new(match_on(SCRUTINEE, vec![outer_arm])));
+        assert_eq!(
+            of_pattern_binders(&body, &HashSet::new()).closure_of([READER]),
+            HashSet::from([READER, NESTED_SCRUTINEE])
+        );
+    }
+
+    /// A `match` inside a statement-position `if` is walked, so its binder is read.
+    #[test]
+    fn test_of_pattern_binders_a_match_inside_a_statement_if_is_read() {
+        let condition = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let branch = HirIfStmt {
+            condition,
+            then_block: HirBlock::new(
+                vec![statement_of(match_on(
+                    SCRUTINEE,
+                    vec![arm_matching(HirPattern::Binding(READER))],
+                ))],
+                Span::dummy(),
+            ),
+            else_arm: None,
+        };
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::If(branch), Span::dummy())],
+            Span::dummy(),
+        );
+        assert_eq!(
+            of_pattern_binders(&body, &HashSet::new()).closure_of([READER]),
+            HashSet::from([READER, SCRUTINEE])
+        );
     }
 }

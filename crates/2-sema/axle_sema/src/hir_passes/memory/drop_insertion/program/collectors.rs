@@ -8,7 +8,7 @@
 //! rather than about this body alone, and `walk::exit_retention` the one that
 //! reasons about what an exit hands out.
 //!
-//! The peelers at the bottom — [`peel_to_backed`], [`peel_to_local`],
+//! The peelers at the bottom — [`peel_to_backed`], [`HirExpr::peel_to_local`],
 //! [`init_reads_projection`] — are not collectors: they answer *which place*
 //! an expression names, and they live beside the collectors because the
 //! collectors and the ledger have to answer that question the same way. One
@@ -17,14 +17,9 @@
 
 use std::collections::HashSet;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef, LocalId, ParamId,
-    TypeId,
-};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{HirExpr, HirExprKind, HirProgram, HirTypeDef, LocalId, ParamId, TypeId};
 
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias;
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer, so a field read parked in a local and the store that
 /// later displaces its value (`field_store`) name one place, never two.
@@ -37,8 +32,10 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
 /// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
 /// `DropEnumPayload`. A scalar-only / payload-free enum has nothing to drop,
-/// so it is excluded. Keyed off [`axle_hir::HirType::enum_payload_owns_resource`],
-/// the same predicate the declaration gate and the codegen drop lowering read.
+/// so it is excluded.
+///
+/// Keyed off [`axle_hir::HirType::enum_payload_owns_resource`], the same
+/// predicate the declaration gate and the codegen drop lowering read.
 pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
     program
         .types
@@ -62,123 +59,6 @@ pub(in super::super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
     axle_hir::collect_local_reads(expr)
 }
 
-/// Collect every local that is the direct operand of an `own ↔
-/// Shared<T>` transition (`ShareOwned` / `TryUnwrapShared`). The
-/// transition lowering frees / drops that operand itself, so the
-/// cleanup walker must skip its scope-exit release to avoid a
-/// double-free.
-pub(in super::super) fn collect_transition_consumed(body: &HirBlock) -> HashSet<LocalId> {
-    let mut v = TransitionConsumedCollector::default();
-    v.visit_block(body);
-    v.consumed
-}
-
-/// Collect every local released by an explicit `drop local` statement.
-/// `walk::stmt` does not consume `HirStmtKind::Free`, so a binding the
-/// user frees by hand must be skipped by the scope-exit array drop —
-/// registering it too would double-free.
-pub(in super::super) fn collect_explicit_freed(body: &HirBlock) -> HashSet<LocalId> {
-    let mut v = ExplicitFreeCollector::default();
-    v.visit_block(body);
-    v.freed
-}
-
-/// Collect every handle local whose registry index this body reads out as a
-/// bare `i64` (`inp.rawHandle()`).
-///
-/// Past that call the index is a number, and nothing in the HIR follows a
-/// number: `new Wire(inp.rawHandle(), false)` outlives `inp`'s scope and reads
-/// through the slot after it. So the scope releases nothing — the index has an
-/// owner this pass cannot name, which is the same verdict a move out gets and
-/// for the same reason.
-///
-/// Which way it errs: towards leaking. A handle whose index merely *passes*
-/// through an integer and is never stored keeps its slot to the end of the
-/// program, where releasing it under a live reader hands the same `i64` back
-/// twice — `handles::release` reconstructs a `Box`, so that is a double free.
-///
-/// The method is named rather than shaped — `raw_index_fns` is keyed off
-/// [`axle_hir::naming::HANDLE_RAW_INDEX_METHOD`] — because the operation is
-/// defined by what it does to ownership and not by any signature, exactly as
-/// the release method is.
-pub(in super::super) fn collect_handle_index_escapes(
-    body: &HirBlock,
-    facts: &OwnershipFacts,
-    raw_index_fns: &HashSet<u32>,
-) -> HashSet<LocalId> {
-    let mut v = HandleIndexEscapeCollector {
-        escaped: HashSet::new(),
-        facts,
-        raw_index_fns,
-    };
-    v.visit_block(body);
-    v.escaped
-}
-
-struct HandleIndexEscapeCollector<'a> {
-    escaped: HashSet<LocalId>,
-    facts: &'a OwnershipFacts,
-    raw_index_fns: &'a HashSet<u32>,
-}
-
-impl HirVisit for HandleIndexEscapeCollector<'_> {
-    fn visit_expr_post(&mut self, expr: &HirExpr) {
-        let HirExprKind::Call(c) = &expr.kind else {
-            return;
-        };
-        let reads_the_index = self
-            .facts
-            .resolve(&c.target)
-            .is_some_and(|fid| self.raw_index_fns.contains(&fid));
-        if !reads_the_index {
-            return;
-        }
-        // The receiver is the first argument. Only a local is collected: a
-        // borrowed parameter is withheld already (`Withheld::CallerOwned`),
-        // and an `own` one reaches the walk through the entry binding
-        // `own_params` mints, which is a local like any other.
-        if let Some(local) = c.args.first().and_then(peel_to_local) {
-            self.escaped.insert(local);
-        }
-    }
-}
-
-#[derive(Default)]
-struct TransitionConsumedCollector {
-    consumed: HashSet<LocalId>,
-}
-
-impl HirVisit for TransitionConsumedCollector {
-    fn visit_expr_post(&mut self, expr: &HirExpr) {
-        let transition = match &expr.kind {
-            HirExprKind::ShareOwned(inner) => Some(inner.as_ref()),
-            HirExprKind::TryUnwrapShared(u) => Some(u.inner.as_ref()),
-            _ => None,
-        };
-        if let Some(id) = transition.and_then(peel_to_local) {
-            self.consumed.insert(id);
-        }
-    }
-}
-
-#[derive(Default)]
-struct ExplicitFreeCollector {
-    freed: HashSet<LocalId>,
-}
-
-impl HirVisit for ExplicitFreeCollector {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // The same peeler the release itself uses ([`peel_to_local`]): a spelling it
-        // sees through (`*&x`) is the same release, so it must be withheld the same.
-        if let HirStmtKind::Free(e) = &stmt.kind {
-            if let Some(id) = peel_to_local(e) {
-                self.freed.insert(id);
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
 /// The **name** an expression ultimately reads, when it names one
 /// (`a = c`, `a = xs`, `a = self`, `a = c as T`, `a = *&c`, `a = { …; c }`).
 /// Anything else — an allocation, a call, a field read — returns `None`.
@@ -187,13 +67,15 @@ impl HirVisit for ExplicitFreeCollector {
 /// allocated by the caller, and whether this scope may release it is a fact the
 /// caller's convention settles — but only if the parameter has a name for that
 /// fact to be filed against. Without one, `let b = xs` reaches nothing to
-/// collapse onto, the ledger reads `b` as a fresh owner, and the buffer would be
-/// freed once here and once by the caller. `self` is a parameter too, which is why the
-/// receiver id is threaded in rather than the `SelfExpr` arm answering `None`;
-/// [`axle_hir_facts::ownership::param::capture::place_root`] resolves the same two
-/// spellings to the same two names.
+/// collapse onto, the ledger reads `b` as a fresh owner, and the buffer would
+/// be freed once here and once by the caller.
 ///
-/// The wrapper set is [`alias::peel_transparent`], shared with the two
+/// `self` is a parameter too, which is why the receiver id is threaded in
+/// rather than the `SelfExpr` arm answering `None`;
+/// [`axle_hir_facts::ownership::param::capture::place_root`] resolves the same
+/// two spellings to the same two names.
+///
+/// The wrapper set is [`HirExpr::peel_transparent`], shared with the two
 /// sibling classifiers below so all three answer over the same notion of
 /// "the same place". Missing a wrapper here makes an aliasing binding look
 /// like a fresh owner and registers a second teardown on one allocation.
@@ -201,7 +83,7 @@ pub(in super::super) fn peel_to_backed(
     expr: &HirExpr,
     self_param: Option<ParamId>,
 ) -> Option<Backed> {
-    match &alias::peel_transparent(expr).kind {
+    match &expr.peel_transparent().kind {
         HirExprKind::Local(id) => Some(Backed::Local(*id)),
         HirExprKind::Param(id) => Some(Backed::Param(*id)),
         HirExprKind::SelfExpr => self_param.map(Backed::Param),
@@ -209,17 +91,6 @@ pub(in super::super) fn peel_to_backed(
     }
 }
 
-/// [`peel_to_backed`] narrowed to a local — the question a consumer keyed by
-/// `LocalId` asks. One peeler underneath, so the wrapper set cannot differ
-/// between "which name is this" and "which local is this".
-pub(in super::super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
-    match peel_to_backed(expr, None) {
-        Some(Backed::Local(id)) => Some(id),
-        _ => None,
-    }
-}
-
-/// `true` when `expr` reads a value **out of a container** through a
 /// field or element projection (peeling `Cast`), e.g. `obj.buf` or
 /// `arr[i]`. Such a read copies a pointer to storage the container owns,
 /// not storage the binding owns: a class's `T[]` / `Weak<T>` field is
@@ -231,11 +102,11 @@ pub(in super::super) fn peel_to_local(expr: &HirExpr) -> Option<LocalId> {
 /// owner). Does NOT peel through `Local`: a bare `let b = a` re-bind is the
 /// `peel_to_local` alias path, handled separately. The transparent wrappers
 /// around the projection (`*&obj.buf`, `{ …; obj.buf }`) are stripped by
-/// [`alias::peel_transparent`] first, so the projection is recognised through
+/// [`HirExpr::peel_transparent`] first, so the projection is recognised through
 /// them too.
 pub(in super::super) fn init_reads_projection(expr: &HirExpr) -> bool {
     matches!(
-        alias::peel_transparent(expr).kind,
+        expr.peel_transparent().kind,
         HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_)
     )
 }
@@ -269,7 +140,7 @@ impl HirVisit for AssignPairs {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let (Some(target), Some(src)) =
-                (assign.target.as_local(), peel_to_local(&assign.value))
+                (assign.target.as_local(), assign.value.peel_to_local())
             {
                 self.pairs.push(AssignedName {
                     at: expr.id,
@@ -365,11 +236,11 @@ mod peel_tests {
     #[test]
     fn test_peel_to_local_narrows_away_a_parameter() {
         assert_eq!(
-            peel_to_local(&ex(HirExprKind::Param(ParamId::new(0)))),
+            (ex(HirExprKind::Param(ParamId::new(0)))).peel_to_local(),
             None
         );
         assert_eq!(
-            peel_to_local(&ex(HirExprKind::Local(LocalId::new(5)))),
+            (ex(HirExprKind::Local(LocalId::new(5)))).peel_to_local(),
             Some(LocalId::new(5))
         );
     }

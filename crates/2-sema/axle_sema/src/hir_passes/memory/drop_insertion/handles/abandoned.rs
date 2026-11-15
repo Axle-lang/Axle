@@ -9,7 +9,7 @@
 //! Two sets are read off the body before the walk rewrites it:
 //!
 //! - the handles **no** path reads, from the walk E0769 already runs
-//!   ([`handles_unread_at_exit`]) under the **must** polarity
+//!   ([`handle_flow::handles_unread_at_exit`]) under the **must** polarity
 //!   ([`Unread::EveryPath`]). A cancel is emitted once at a scope exit every
 //!   reaching path shares, so it may name only a handle no path reads — a handle
 //!   one path hands on is that path's owner's. A **declared** copy
@@ -98,11 +98,13 @@ impl HandleMove for HirExpr {
 }
 
 /// A hand-over is exactly one store. The store clears the local, so a second
-/// store reached on the same path would put the cleared value into its place and
-/// lose the handle; and a handle nothing stores is not handed over at all, so it
-/// stays the must-polarity walk's to cancel rather than this pass's. Telling
-/// exclusive branches from sequential stores is not attempted; two stores leave
-/// the handle to the older rule, which cancels only a handle no path reads.
+/// store reached on the same path would put the cleared value into its place
+/// and lose the handle; and a handle nothing stores is not handed over at all,
+/// so it stays the must-polarity walk's to cancel rather than this pass's.
+///
+/// Telling exclusive branches from sequential stores is not attempted; two
+/// stores leave the handle to the older rule, which cancels only a handle no
+/// path reads.
 const STORES_OF_A_HAND_OVER: usize = 1;
 
 /// What a scan of one body found about the launch handles it stores into places.
@@ -129,11 +131,13 @@ impl HandleStoreScan {
     /// and read **only** by statement-position stores into a place, with the
     /// number of stores of each.
     ///
-    /// The count is the contract with the walk: every store counted here must be
-    /// one the walk clears the local after, and the walk checks the two agree. A
-    /// store in a position the walk never rewrites — a `defer` body, an async
-    /// block — or one whose block value is read, which the walk leaves in place,
-    /// is read as an ordinary use, which disqualifies the local.
+    /// The count is the contract with the walk: every store counted here must
+    /// be one the walk clears the local after, and the walk checks the two
+    /// agree.
+    ///
+    /// A store in a position the walk never rewrites — a `defer` body, an async
+    /// block — or one whose block value is read, which the walk leaves in
+    /// place, is read as an ordinary use, which disqualifies the local.
     pub(super) fn stores_by_handle(f: &HirFunction) -> HashMap<LocalId, usize> {
         let mut scan = Self::default();
         if f.body_yields_value() {
@@ -779,5 +783,78 @@ fn main() : i32 {{ return 0; }}
             !HandleStoreScan::stores_by_handle(&f).contains_key(&HANDLE),
             "a store in a value-position arm is a read, not a hand-over"
         );
+    }
+
+    /// A launched handle no path reads is abandoned at the exit, and the frame
+    /// owes its cancel.
+    #[test]
+    fn test_abandoned_future_handle_never_read_is_cancelled() {
+        let program = analysed(
+            "fn idle() : i32 {
+    let g : Future<i32> = spawn work();
+    return 0;
+}",
+        );
+        let report = HandleReport {
+            function: function(&program, "idle"),
+        };
+        assert_eq!(report.cancelled(), vec!["g".to_string()]);
+    }
+
+    /// A handle stored straight into a field is handed over at that store, which
+    /// clears the local so the walk does not hand the cleared value on.
+    #[test]
+    fn test_handle_store_straight_line_hand_over_is_cleared() {
+        let program = analysed(
+            "fn give() : Box {
+    let mut b : Box = new Box();
+    let g : Future<i32> = spawn work();
+    b.f = g;
+    return b;
+}",
+        );
+        let report = HandleReport {
+            function: function(&program, "give"),
+        };
+        assert_eq!(report.cleared(), vec!["g".to_string()]);
+    }
+
+    /// Two stores of one handle are not one hand-over: the second would put the
+    /// cleared value into its place, so the handle is left to the older rule and
+    /// no clearing is emitted for it.
+    #[test]
+    fn test_handle_store_two_stores_leave_the_handle_uncleared() {
+        let program = analysed(
+            "fn twice() : Box {
+    let mut b : Box = new Box();
+    let g : Future<i32> = spawn work();
+    b.f = g;
+    b.f = g;
+    return b;
+}",
+        );
+        let report = HandleReport {
+            function: function(&program, "twice"),
+        };
+        assert!(report.cleared().is_empty(), "{:?}", report.cleared());
+    }
+
+    /// A handle copied into a second name and then parked is read through the copy,
+    /// so the store does not count as a hand-over of the original handle.
+    #[test]
+    fn test_handle_store_copy_then_park_is_not_cleared() {
+        let program = analysed(
+            "fn copyThenPark() : Box {
+    let mut b : Box = new Box();
+    let g : Future<i32> = spawn work();
+    let h : Future<i32> = g;
+    b.f = h;
+    return b;
+}",
+        );
+        let report = HandleReport {
+            function: function(&program, "copyThenPark"),
+        };
+        assert!(report.cleared().is_empty(), "{:?}", report.cleared());
     }
 }

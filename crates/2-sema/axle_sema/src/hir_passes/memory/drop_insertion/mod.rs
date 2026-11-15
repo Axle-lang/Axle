@@ -8,13 +8,15 @@
 //!
 //! ## The mutation window
 //!
-//! Two phases, and the order between them is the point. First, under a **shared**
-//! borrow of the whole program, the tables no single body can answer for itself:
-//! the destructor registry, callee argument ownership, which functions return a
-//! fresh owned object or a fresh heap-env closure, which fields are
-//! single-owner. Then, under a **mutable** borrow, one pass over the functions
-//! that inserts cleanup, reading those tables and never recomputing them. Every
-//! table a body reads is frozen before the first body is rewritten.
+//! Two phases, and the order between them is the point. First, under a
+//! **shared** borrow of the whole program, the tables no single body can answer
+//! for itself: the destructor registry, callee argument ownership, which
+//! functions return a fresh owned object or a fresh heap-env closure, which
+//! fields are single-owner.
+//!
+//! Then, under a **mutable** borrow, one pass over the functions that inserts
+//! cleanup, reading those tables and never recomputing them. Every table a body
+//! reads is frozen before the first body is rewritten.
 //!
 //! ## Subsystem order
 //!
@@ -71,6 +73,8 @@ mod walk;
 
 #[cfg(test)]
 mod awaited_tests;
+#[cfg(test)]
+mod exit_paths_tests;
 #[cfg(test)]
 mod exit_scene;
 #[cfg(test)]

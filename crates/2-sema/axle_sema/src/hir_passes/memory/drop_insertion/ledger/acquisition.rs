@@ -8,26 +8,34 @@
 //! has one answer for a dynamic `T[]`, an owned object, a `Weak<T>` slot, an
 //! owning enum value and a handle alike.
 //!
-//! Acquired: an allocation made here (`is_fresh_owned_alloc` — a stack or arena
-//! `new`, a `Shared` recovery, a `downgrade`, an enum constructor, a closure
-//! literal, an awaited result whose launch is proven to hand it over); a call
-//! proven to hand back solely-owned storage (the `returns_fresh` verdict, or a
-//! native minting a stdlib handle no shim can hand back borrowed —
-//! `stdlib_opaque_returns`); an `own` parameter's entry binding. A projection out of a container is **held** — the container releases
-//! it, a name here claims it only to say so. Everything else (a borrowed
-//! parameter, a global, a call nothing proves) originates nothing, so the claim
-//! comes back unproven, erring towards leaking.
+//! Acquired: an allocation made here ([`is_fresh_owned_alloc`] — a stack or
+//! arena `new`, a `Shared` recovery, a `downgrade`, an enum constructor, a
+//! closure literal, an awaited result whose launch is proven to hand it over);
+//! a call proven to hand back solely-owned storage (the `returns_fresh`
+//! verdict, or a native minting a stdlib handle no shim can hand back
+//! borrowed — `stdlib_opaque_returns`); an `own` parameter's entry binding.
+//!
+//! A projection out of a container is **held** — the container releases it,
+//! a name here claims it only to say so.
+//!
+//! Everything else (a borrowed parameter, a global, a call nothing proves)
+//! originates nothing, so the claim comes back unproven, erring towards
+//! leaking.
 //!
 //! Entry: the initialiser as the author wrote it, transparent wrappers included.
 //! Exit: an [`Acquisition`], or `None`.
 
-use axle_hir::{HirExpr, HirExprKind, HirStmtKind, HirType, LocalId};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, LocalId};
 
-use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_alloc_with};
-use axle_hir_facts::place::alias::peel_transparent;
+use axle_hir_facts::ownership::literal_block::block_tail_binding_init;
+use axle_hir_facts::ownership::reclaim::{
+    is_fresh_owned_alloc, is_fresh_owned_alloc_with, FreshTemps,
+};
 use axle_sema_kernel::ownership::Origin;
 
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::program::collectors::peel_to_backed;
+use crate::hir_passes::memory::drop_insertion::walk::branch_owner::BranchOwnership;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// How this body came to hold the storage a binding reaches.
@@ -53,6 +61,25 @@ impl Acquisition {
             }
             Acquisition::Container => Origin::Held,
         }
+    }
+}
+
+impl FreshTemps for Walker<'_> {
+    fn is_sole_use_fresh(&self, local: u32) -> bool {
+        self.sole_use_temps.is_sole_use_fresh(local)
+    }
+
+    fn owns_nothing(&self, ty: &HirType) -> bool {
+        self.sole_use_temps.owns_nothing(ty)
+    }
+
+    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
+        CalleeReturns {
+            facts: self.exit_retention.facts,
+            proven: self.returns_owned_fresh,
+            dispatch: self.trait_dispatch,
+        }
+        .hands_over(target)
     }
 }
 
@@ -98,16 +125,26 @@ impl Walker<'_> {
 
     /// [`Self::acquisition_of`] asked of a value with no name to it.
     fn acquisition_of_value(&self, init: &HirExpr) -> Option<Acquisition> {
-        let leaf = peel_transparent(init);
+        let leaf = init.peel_transparent();
         if is_fresh_owned_alloc(leaf) {
             return Some(Acquisition::Allocated);
         }
+
         // `peel_transparent` reduces a block to its tail, which answers only
         // when the tail is the value: when it is a *name* the block declared —
         // an array literal binding its buffer to a temp — provenance stops one
         // link short, so follow that binding, declared here only.
-        if let Some(inner) = Self::block_tail_binding_init(init) {
+        if let Some(inner) = block_tail_binding_init(init) {
             return self.acquisition_of_value(inner);
+        }
+        // A branch is this body's when every arm is, and the arms answer one
+        // by one: a stack object beside a heap one is the case no single
+        // release serves.
+        if leaf.is_branching_value() {
+            return match self.branch_ownership(leaf) {
+                BranchOwnership::Heap | BranchOwnership::Stack(_) => Some(Acquisition::Allocated),
+                BranchOwnership::Unowned => None,
+            };
         }
         match &leaf.kind {
             // A stack or arena `new` is an allocation this frame made; the
@@ -120,6 +157,7 @@ impl Walker<'_> {
             | HirExprKind::Downgrade(_)
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::Closure(_) => Some(Acquisition::Allocated),
+
             // A settled task's value is this body's only when its launch is
             // proven to hand it over; an alias stays its real owner's.
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => self
@@ -139,6 +177,7 @@ impl Walker<'_> {
                     None
                 }
             }
+
             // A struct literal written here: `is_fresh_owned_alloc` decides —
             // a literal whose owning fields were all allocated at it is storage
             // this body obtained, one handed a buffer from elsewhere is not.
@@ -148,55 +187,10 @@ impl Walker<'_> {
                 // producer in one before a literal takes it over, so the field
                 // reads a local and the expression alone cannot say the buffer
                 // was fresh.
-                is_fresh_owned_alloc_with(leaf, &self.sole_use_temps)
-                    .then_some(Acquisition::Allocated)
+                is_fresh_owned_alloc_with(leaf, self).then_some(Acquisition::Allocated)
             }
             _ => None,
         }
-    }
-
-    /// The initialiser a value-position block's tail resolves to, following the
-    /// block's **own** bindings.
-    ///
-    /// A block yields a name, and that name may be one hop from the value or
-    /// several: an array literal binds the buffer, fills it, rebinds it and
-    /// yields the rebinding. Each hop is a `let` the block itself declared, so
-    /// each is a name whose value this block produced — following them is the
-    /// same question asked one level in, not a claim on anything outside.
-    ///
-    /// The walk stops at the first initialiser that is not one of those hops,
-    /// and that expression is the answer. A name the block did **not** declare
-    /// ends it with `None`: this body's provenance for such a name is whatever
-    /// its own declaration stated, and reading it here would claim storage
-    /// through a tail that merely mentions it.
-    ///
-    /// Bounded by the statement count, so a cycle — which sema does not build,
-    /// and which nothing here should hang on — terminates instead of spinning.
-    fn block_tail_binding_init(init: &HirExpr) -> Option<&HirExpr> {
-        let HirExprKind::Block(block) = &init.kind else {
-            return None;
-        };
-        let decl_init = |id: &axle_hir::LocalId| {
-            block.stmts.iter().find_map(|s| match &s.kind {
-                HirStmtKind::VariableDecl(d) if d.local == *id => d.init.as_ref(),
-                _ => None,
-            })
-        };
-        let mut cursor = decl_init(match &peel_transparent(block.result.as_deref()?).kind {
-            HirExprKind::Local(id) => id,
-            _ => return None,
-        })?;
-        for _ in 0..block.stmts.len() {
-            let leaf = peel_transparent(cursor);
-            let HirExprKind::Local(id) = &leaf.kind else {
-                return Some(cursor);
-            };
-            match decl_init(id) {
-                Some(next) => cursor = next,
-                None => return None,
-            }
-        }
-        None
     }
 
     /// `true` when `target` is a bodiless shim handing back a stdlib handle
@@ -222,5 +216,118 @@ impl Walker<'_> {
             .is_some_and(|fid| {
                 self.native_fns.contains(&fid) && !self.opaque_returns.contains(&fid)
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AccessBytes, CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+        HirFieldExpr, HirNodeId, HirType, LocalId, TypeId,
+    };
+
+    use super::*;
+    use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// `local.field`, a read out of a container: the container releases what it
+    /// reads, so the read is not this body's to free.
+    fn field_read_of(local: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(local_operand(local)),
+                index: 0,
+                origin: TypeId::new(1),
+                load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    /// A call to function 0 that no table proves hands storage over.
+    fn unproven_call() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    /// A field read is a container's storage, which the container releases, so
+    /// it files as held and never as acquired by this body.
+    #[test]
+    fn test_acquisition_of_a_field_read_is_a_container_read() {
+        let mut fx = Fixture::new();
+        let w = fx.walker();
+        assert_eq!(
+            w.acquisition_of(LocalId::new(0), Some(&field_read_of(1))),
+            Some(Acquisition::Container)
+        );
+    }
+
+    /// `let b = a` names storage another local reaches; it originates nothing
+    /// by itself, so the claim on `b` must come from the backing `a` holds.
+    #[test]
+    fn test_acquisition_of_a_bare_local_read_is_none() {
+        let mut fx = Fixture::new();
+        let w = fx.walker();
+        assert_eq!(
+            w.acquisition_of(LocalId::new(0), Some(&local_operand(1))),
+            None
+        );
+    }
+
+    /// A call nothing proves hands back storage of unknown owner, so the binding
+    /// it initialises acquires nothing and its release is left alone.
+    #[test]
+    fn test_acquisition_of_an_unproven_call_is_none() {
+        let mut fx = Fixture::new();
+        let w = fx.walker();
+        assert_eq!(
+            w.acquisition_of(LocalId::new(0), Some(&unproven_call())),
+            None
+        );
+    }
+
+    /// A container read files as held: the release door reads that origin to
+    /// decide the read is not a release this body owes.
+    #[test]
+    fn test_acquisition_origin_of_a_container_read_is_held() {
+        assert!(matches!(Acquisition::Container.origin(), Origin::Held));
+    }
+
+    /// An `own` parameter's entry binding is storage the caller transferred, so
+    /// its origin is acquired and this body releases it.
+    #[test]
+    fn test_acquisition_origin_of_a_transferred_parameter_is_acquired() {
+        assert!(matches!(
+            Acquisition::Transferred.origin(),
+            Origin::Acquired
+        ));
+    }
+
+    /// A call the proof says hands storage over is acquired by the caller.
+    #[test]
+    fn test_acquisition_origin_of_a_fresh_call_is_acquired() {
+        assert!(matches!(Acquisition::FreshCall.origin(), Origin::Acquired));
+    }
+
+    /// An allocation evaluated here is this body's storage, acquired.
+    #[test]
+    fn test_acquisition_origin_of_an_allocation_is_acquired() {
+        assert!(matches!(Acquisition::Allocated.origin(), Origin::Acquired));
     }
 }

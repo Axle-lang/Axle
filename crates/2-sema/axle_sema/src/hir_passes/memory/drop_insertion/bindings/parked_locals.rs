@@ -9,7 +9,8 @@
 //!
 //! Entry: a function body and the callee fact "keeps its argument". Exit: the
 //! locals and parameters named anywhere but as the plain operand of a `return`,
-//! the base of an index, a field access or a `.length`, a `let` that only renames
+//! the base of an index, a field access or a `.length`, a base of a bulk array
+//! statement (the loop it replaced indexed it), a `let` that only renames
 //! them, or an argument the callee provably does not keep. A rename joins its two
 //! names to one verdict, so a buffer parked through a second name is parked.
 //!
@@ -110,6 +111,24 @@ impl Scan<'_> {
         }
     }
 
+    /// A bulk array statement is the loop `dst[i] = src[i]` folded into one
+    /// node: its buffers are index receivers there, so a bare name in that
+    /// position reads elements and parks nothing. Any other shape in a base
+    /// position, and every value operand, is read as usual.
+    fn visit_bulk_array(&mut self, stmt: &HirStmt) {
+        let Some(operands) = stmt.kind.bulk_array_operands() else {
+            return walk_hir_stmt(self, stmt);
+        };
+        for base in operands.bases {
+            if Name::of(base).is_none() {
+                self.visit_expr(base);
+            }
+        }
+        for value in operands.values {
+            self.visit_expr(value);
+        }
+    }
+
     /// A rename joins its two names: they hold one block, so parking either parks
     /// both. Repeated until nothing joins, so a chain of renames settles.
     fn settle_renames(&mut self) {
@@ -141,6 +160,9 @@ impl HirVisit for Scan<'_> {
                 }),
                 None => walk_hir_stmt(self, stmt),
             },
+            HirStmtKind::ArrayFill(_) | HirStmtKind::ArrayCopy(_) | HirStmtKind::ArrayMove(_) => {
+                self.visit_bulk_array(stmt)
+            }
             _ => walk_hir_stmt(self, stmt),
         }
     }
@@ -199,14 +221,15 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CallEffect, FunctionId, HirAssignExpr, HirCallExpr, HirNodeId, HirType, HirVariableDecl,
-        TypeId,
+        ArrayBulkMode, BulkBounds, CallEffect, FunctionId, HirArrayCopyStmt, HirAssignExpr,
+        HirCallExpr, HirNodeId, HirRangeBinary, HirType, HirVariableDecl, TypeId,
     };
 
     use super::*;
 
     const BUFFER: LocalId = LocalId::new(0);
     const ALIAS: LocalId = LocalId::new(1);
+    const SECOND_ALIAS: LocalId = LocalId::new(2);
     const OWNED: ParamId = ParamId::new(0);
 
     fn sp() -> Span {
@@ -379,5 +402,136 @@ mod tests {
         );
         assert!(found.contains_param(OWNED));
         assert!(found.contains(ALIAS));
+    }
+
+    /// `<local>.field`: a value read out of the name, which is not the name.
+    fn field_of(local: LocalId) -> HirExpr {
+        expr(HirExprKind::Field(axle_hir::HirFieldExpr {
+            receiver: Box::new(read(local)),
+            index: 0,
+            origin: TypeId::new(1),
+            load_attrs: Default::default(),
+            bytes: Default::default(),
+        }))
+    }
+
+    /// Storing a field's value parks that value, and the local it was read from
+    /// stays unparked.
+    #[test]
+    fn test_parked_locals_a_field_read_of_a_local_does_not_park_it() {
+        let found = parked(
+            vec![store_value_in_field(field_of(BUFFER)), returns(BUFFER)],
+            false,
+        );
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A block returned by its tail hands back the tail, so the tail is not parked.
+    #[test]
+    fn test_parked_locals_a_block_tail_returned_by_name_is_not_parked() {
+        let block = expr(HirExprKind::Block(Box::new(HirBlock::with_result(
+            Vec::new(),
+            read(BUFFER),
+            sp(),
+        ))));
+        let found = parked(vec![statement(HirStmtKind::Return(Some(block)))], true);
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A block in statement position is an intermediate value, so its tail is read
+    /// as a name and parks it.
+    #[test]
+    fn test_parked_locals_a_nested_block_tail_is_read_as_a_name() {
+        let block = expr(HirExprKind::Block(Box::new(HirBlock::with_result(
+            Vec::new(),
+            read(BUFFER),
+            sp(),
+        ))));
+        let found = parked(
+            vec![statement(HirStmtKind::Expression(block)), returns(BUFFER)],
+            false,
+        );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// A chain of renames settles through every link: the parked end of the chain
+    /// parks each name before it, back to the origin.
+    #[test]
+    fn test_parked_locals_a_chain_of_renames_parks_the_origin_at_its_end() {
+        let found = parked(
+            vec![
+                declare(ALIAS, read(BUFFER)),
+                declare(SECOND_ALIAS, read(ALIAS)),
+                store_in_field(SECOND_ALIAS),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(found.contains(SECOND_ALIAS));
+        assert!(found.contains(ALIAS));
+        assert!(found.contains(BUFFER));
+    }
+
+    /// A parameter passed to a callee that keeps nothing is not parked.
+    #[test]
+    fn test_parked_locals_a_param_passed_to_a_borrowing_callee_is_not_parked() {
+        let pass = statement(HirStmtKind::Expression(call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![read_param(OWNED)],
+        )));
+        assert!(!parked(vec![pass], false).contains_param(OWNED));
+    }
+
+    /// A field read passed to a callee that keeps its argument parks the field's
+    /// value, not the local the field was read from.
+    #[test]
+    fn test_parked_locals_a_field_read_passed_to_a_keeping_callee_does_not_park_the_local() {
+        let pass = statement(HirStmtKind::Expression(call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![field_of(BUFFER)],
+        )));
+        let found = parked(vec![pass, returns(BUFFER)], true);
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// `dst[0..n] = src[0..n]`, the statement `array_idioms` leaves behind.
+    fn bulk_copy(dst: LocalId, src: LocalId) -> HirStmt {
+        statement(HirStmtKind::ArrayCopy(HirArrayCopyStmt {
+            dst: read(dst),
+            src: read(src),
+            elem_ty: HirType::I8,
+            range: HirRangeBinary {
+                lo: Box::new(expr(HirExprKind::Error)),
+                hi: Box::new(expr(HirExprKind::Error)),
+                inclusive: false,
+                signedness: Default::default(),
+            },
+            lower_mode: ArrayBulkMode::RuntimeIntrinsic,
+            bounds: BulkBounds::Proven,
+        }))
+    }
+
+    /// The copy loop's buffers are index receivers there: folded into a bulk
+    /// statement they still read elements and park nothing.
+    #[test]
+    fn test_parked_locals_a_bulk_copy_base_is_not_parked() {
+        let found = parked(vec![bulk_copy(BUFFER, ALIAS), returns(BUFFER)], false);
+        assert!(!found.contains(BUFFER));
+        assert!(!found.contains(ALIAS));
+    }
+
+    /// Control: the same buffer stored in a field after the copy is parked, so
+    /// the bulk statement is not what clears it.
+    #[test]
+    fn test_parked_locals_a_bulk_copy_destination_stored_afterwards_is_parked() {
+        let found = parked(
+            vec![
+                bulk_copy(BUFFER, ALIAS),
+                store_in_field(BUFFER),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(found.contains(BUFFER));
     }
 }
