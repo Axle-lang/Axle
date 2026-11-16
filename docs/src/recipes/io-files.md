@@ -31,7 +31,8 @@ move and how you want to see it:
               (bytes)           (wraps it)       (flushed by close)
 ```
 
-Every stream class is `Closeable`. Pair every open with a `defer close()`.
+Every stream class is `Closeable`. Pair every open with a `defer close()`, or
+declare it as a `try (f : T = …) { … }` resource.
 There is no whole-file `File.readAll` or `writeAll`: reach for
 `Path::readText` and `writeText` for small files, and stream the bytes for
 large ones.
@@ -460,9 +461,32 @@ fn leak(path : string) : i32 ! IOException, FileNotFoundException {
 }
 ```
 
-You cannot actually forget: a `Closeable` resource with no visible `close()`
-on a path is rejected at compile time with **E0511**, not leaked at run time.
-Pair the open with a `defer close()`:
+You cannot actually forget: a `Closeable` resource that some path leaves open
+is rejected at compile time with **E0511**, not leaked at run time. The check
+follows every path that ends the resource's life: each `return`, each `break` /
+`continue` that leaves the block declaring it, and the end of that block. A
+`close()` on one branch, or inside a loop that may run zero times, does not
+cover the other path:
+
+```axle
+use std::io::FileInputStream;
+
+fn firstByte(path : string, skip : bool) : i32 ! IOException, FileNotFoundException {
+    let input : FileInputStream = new FileInputStream(path);
+    if (skip) {
+        return -1;                       // ✗ E0511 — `input` is still open on this path
+    }
+    let b : i32 = input.read();
+    input.close();
+    return b;
+}
+
+fn main() : i32 ! IOException, FileNotFoundException {
+    return firstByte("data.bin", false);
+}
+```
+
+Pair the open with a `defer close()`, which closes at every exit of its block:
 
 ```axle
 use std::io::FileInputStream;
@@ -473,6 +497,28 @@ fn ok(path : string) : i32 ! IOException, FileNotFoundException {
     return input.read();
 }
 ```
+
+When the resource lives for one block, `try (…)` declares and closes it in one
+place, the early `return` inside it included:
+
+```axle
+use std::io::FileInputStream;
+
+fn firstByte(path : string, skip : bool) : i32 ! IOException, FileNotFoundException {
+    try (input : FileInputStream = new FileInputStream(path)) {
+        if (skip) {
+            return -1;
+        }
+        return input.read();
+    }
+}
+```
+
+Handing the resource on also ends your duty: `return input` gives it to the
+caller, and passing it to a parameter declared `own` gives it to the callee,
+which must then close it on every path. A throw is not a path the check
+follows, so a `close()` written after a call that may throw is accepted; a
+`defer` or `try (…)` is what closes it on that path as well.
 
 The whole-file helpers `Path::readText` and `writeText` close their own handle,
 so they need no `defer`.

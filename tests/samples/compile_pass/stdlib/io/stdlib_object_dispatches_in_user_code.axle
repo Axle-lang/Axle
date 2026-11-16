@@ -46,19 +46,35 @@ fn main() : i32 {
     let text : string = "hello world";
     let mut i : i32 = 0;
     while (i < text.length) {
-        out.write(text.charAt(i) as i32) catch e { return 91; };
+        // A failing step leaves the function, so it closes what is open first.
+        out.write(text.charAt(i) as i32) catch e {
+            out.close() catch closing { return 91; };
+            return 91;
+        };
         i = i + 1;
     }
     out.close() catch e { return 92; };
 
     let f : File = new File(path);
     // `openRead` runs in the stdlib's unit and returns the object it built.
-    let src : InputStream = f.openRead() catch e { return 93; };
+    let src : InputStream = f.openRead() catch e {
+        f.close() catch closing { return 93; };
+        return 93;
+    };
 
-    let n : i32 = drain(src) catch e { return 94; };
+    let n : i32 = drain(src) catch e {
+        f.close() catch closing { return 94; };
+        return 94;
+    };
 
-    src.close() catch e { return 95; };
-    f.delete() catch e { return 96; };
+    src.close() catch e {
+        f.close() catch closing { return 95; };
+        return 95;
+    };
+    f.delete() catch e {
+        f.close() catch closing { return 96; };
+        return 96;
+    };
     f.close() catch e { return 97; };
     return n;
 }

@@ -108,7 +108,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 
 | Folder | Checks |
 |---|---|
-| `ownership/` | with `flow/`; `closeable_check` E0511 (`Closeable` local without `close()`) |
+| `ownership/` | with `flow/`; `closeable_check` E0511 (`Closeable` local left open on some path) |
 | `exceptions/` | `exception_check` E0005; `type_circuit` E0001 (class/exception circuit separation violation; an exception whose first field is not a `string`) |
 | `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734; `handle_origins` (the launch tracer `async_check` and `exception_check` share) |
 | `traits/` | `trait_conformance` E0026/E0029/E0030; `trait_field_gate` E0709; `trait_handle_dispatch` E0610. `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows` |

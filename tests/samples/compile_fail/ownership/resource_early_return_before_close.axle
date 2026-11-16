@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0511
+// The straight-line path closes the resource; the early `return` leaves before
+// reaching the `close()`. A resource is closed when every exit closes it, and
+// this one has two exits.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn useOrBail(bail : bool) : i32 ! IOException {
+    let p : Pipe = new Pipe(3);
+    if (bail) {
+        return 1;
+    }
+    p.close();
+    return 0;
+}
+
+fn main() : i32 ! IOException {
+    return useOrBail(false);
+}

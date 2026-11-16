@@ -1,9 +1,14 @@
-//! Resource local-leak check (**E0511**).
+//! Resource leak check (**E0511**), path-sensitive.
 //!
-//! A local whose declared type implements [`CLOSEABLE_TRAIT_NAME`] owns
+//! A binding whose declared type implements [`CLOSEABLE_TRAIT_NAME`] owns
 //! something that must be released — a file descriptor, a socket, a mutex
-//! guard. [`CLOSEABLE_RELEASE_METHOD`] is the release; a function that creates
-//! such a local and never calls it leaks the resource.
+//! guard. `CLOSEABLE_RELEASE_METHOD` is the release. The resource must be
+//! released on **every path** where its owner's life ends: each `return`, each
+//! `break` / `continue` that leaves the block declaring it, and the end of that
+//! block. A release on one branch, or inside a loop that may run zero times, is
+//! a leak on the other path. The recommended forms are
+//! `try (f : T = init) { … }`, which closes at every exit of the block, and
+//! `defer f.close();`.
 //!
 //! Both names are **reserved by the language**, so this file holds them rather
 //! than discovering them. A runtime rename that kept the stdlib consistent
@@ -15,46 +20,50 @@
 //! `tests/samples/compile_fail/ownership/resource_local_not_released.axle`
 //! pins both.
 //!
-//! Conservative: any visible release call, or a `return local` (ownership
-//! transfer), clears the local.
+//! What counts as releasing is the `release` submodule: `close()`, a `defer` /
+//! `try (…)` close (spliced into every exit by `drop_insertion` before this
+//! check reads the body), `return local`, an `own` parameter, a constructor's
+//! `own` parameter, a store into a field, a slot or a struct literal. The walk
+//! is the `flow` submodule, over the lattice of the `resource` one.
 //!
-//! A **stdlib handle class with a registered teardown** is not tracked:
-//! `drop_insertion` stamps one scope-exit `CloseStdlibHandle` on the sole owner
-//! and collapses every alias onto it. The skip is keyed on the registered
-//! teardown, not on being a handle class: one *without* a release is left
-//! un-torn-down on purpose (a leak, never a double free) and is the case to
-//! report.
+//! Tracked: a local declared by `let` / `const`, and an `own` parameter, whose
+//! duty the caller handed over. A **stdlib handle class with a registered
+//! teardown** is not tracked: `drop_insertion` stamps one scope-exit
+//! `CloseStdlibHandle` on the sole owner and collapses every alias onto it. The
+//! skip is keyed on the registered teardown, not on being a handle class: one
+//! *without* a release is left un-torn-down on purpose (a leak, never a double
+//! free) and is the case to report. A counted handle (`Shared<T>`, `Weak<T>`)
+//! is not tracked either: its release is a refcount the compiler balances.
+//! Nor is a local bound to a call whose result is a view of one of its
+//! arguments (`let r = self.pick();` over an accessor returning a field): the
+//! storage belongs to whoever owns the field, and a call that hands back a
+//! fresh object (`make()`) is still tracked. A pattern binding (a `for … of`
+//! variable, a `match` or `catch` binder) names storage another owner keeps.
 //!
-//! Parameters are never tracked: the caller keeps the duty to release. Nor is a
-//! local bound to a call whose result is a view of one of its arguments
-//! (`let r = self.pick();` over an accessor returning a field): the storage
-//! belongs to whoever owns the field, and a call that hands back a fresh object
-//! (`make()`) is still tracked.
-//!
-//! Out of scope, silently: **branch-aware analysis** (a release on one branch
-//! clears the local; `ownership::flow` would sharpen it) and **a resource stored
-//! in a struct field or a global** (only locals are tracked).
+//! Not modelled: **an exception path**. A `throw` ends its path without a
+//! verdict, and a `close()` written after a call that may throw is accepted;
+//! `try (…)` is the form that covers it.
+
+mod flow;
+mod release;
+mod resource;
 
 use std::collections::{HashMap, HashSet};
 
-use axle_common::abi;
-use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_common::OwnershipKind;
+use axle_hir::naming::{self, CLOSEABLE_TRAIT_NAME};
+use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, visitor, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-    HirStmt, HirStmtKind, HirTypeDef, LocalId, TypeId,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, TypeId,
 };
 use axle_hir_facts::place::result_sources::ResultSources;
 
+use self::flow::Walk;
+use self::release::ReleaseRules;
+use self::resource::{Resource, Tracked};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-
-/// Diagnostic span paired with the binding name — kept in declaration
-/// order so the final emission produces stable output.
-struct Tracked {
-    name: String,
-    span: axle_diagnostics::Span,
-}
 
 /// Run the Closeable-leak check on every user function.
 ///
@@ -71,13 +80,132 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // Absent unless some class named it or brought it in transitively.
         return;
     };
-    // Built after the early exits: most programs never reach it. The schedule
+    // Built after the early exits: most programs never reach them. The schedule
     // runs this row on `(program, errors)` alone, so it cannot share the table
     // `ownership::check` builds.
     let sources = ResultSources::of_program(program);
-    harness::for_each_user_function(program, errors, |f, errors| {
-        check_function(program, &sources, closeable_id, f, errors);
-    });
+    let constructors = program.ctor_fid_by_class();
+    let pass = ProgramCheck {
+        program,
+        sources: &sources,
+        constructors: &constructors,
+        closeable_id,
+    };
+    harness::for_each_user_function(program, errors, |f, errors| pass.function(f, errors));
+}
+
+/// The bindings of one function that owe a release.
+struct OwedResources {
+    /// Declaration order, so the diagnostics come out stable.
+    order: Vec<Resource>,
+    owed: HashMap<Resource, Tracked>,
+}
+
+/// What the check reads of the program while it visits each function.
+struct ProgramCheck<'a> {
+    program: &'a HirProgram,
+    sources: &'a ResultSources,
+    constructors: &'a HashMap<TypeId, FunctionId>,
+    closeable_id: TypeId,
+}
+
+impl ProgramCheck<'_> {
+    /// Whether a binding of type `ty` owns a resource this check holds to a
+    /// release.
+    fn owes_release(&self, ty: &HirType) -> bool {
+        if ty.is_strong_refcounted() || ty.is_weak_handle() {
+            return false;
+        }
+        let Some(class) = ty.peel_class_id() else {
+            return false;
+        };
+        // The compiler already emits the release of a handle class with a
+        // registered teardown; see the module doc.
+        self.program.stdlib_handle_teardown(class).is_none()
+            && self.program.class_implements(class, self.closeable_id)
+    }
+
+    /// The bindings of `f` that owe a release, in declaration order: locals
+    /// first, then `own` parameters.
+    fn owed_resources(&self, f: &HirFunction) -> OwedResources {
+        let mut order = Vec::new();
+        let mut owed = HashMap::new();
+        for l in &f.locals {
+            // A local the compiler minted has no binding of the author's to
+            // close: `expr catch e` desugars to one the author cannot name, and
+            // an inline `new Wrapper(new Stream())` parks its stream in an
+            // ownership temporary that `drop_insertion` releases at scope exit.
+            if naming::is_compiler_temporary(&l.name) || !self.owes_release(&l.ty) {
+                continue;
+            }
+            let resource = Resource::Local(l.id);
+            order.push(resource);
+            owed.insert(
+                resource,
+                Tracked {
+                    name: l.name.clone(),
+                    span: l.span,
+                },
+            );
+        }
+        for p in &f.params {
+            let takes_the_duty =
+                p.ownership == OwnershipKind::Owned && p.name != naming::SELF_PARAM_NAME;
+            if !takes_the_duty || !self.owes_release(&p.ty) {
+                continue;
+            }
+            let resource = Resource::Param(p.id);
+            order.push(resource);
+            owed.insert(
+                resource,
+                Tracked {
+                    name: p.name.clone(),
+                    span: p.span,
+                },
+            );
+        }
+        OwedResources { order, owed }
+    }
+
+    fn function(&self, f: &HirFunction, errors: &mut Vec<SemanticError>) {
+        let OwedResources {
+            mut order,
+            mut owed,
+        } = self.owed_resources(f);
+        if owed.is_empty() {
+            return;
+        }
+        let views = ViewBindings::of_body(self.program, self.sources, &f.body);
+        owed.retain(|resource, _| match resource {
+            Resource::Local(local) => !views.locals.contains(local),
+            Resource::Param(_) => true,
+        });
+        order.retain(|resource| owed.contains_key(resource));
+        if owed.is_empty() {
+            return;
+        }
+        let parameters: Vec<Resource> = order
+            .iter()
+            .copied()
+            .filter(|resource| matches!(resource, Resource::Param(_)))
+            .collect();
+        let rules = ReleaseRules {
+            program: self.program,
+            constructors: self.constructors,
+        };
+        let unreleased = Walk::over(rules, &owed).unreleased_in(&parameters, &f.body);
+        for resource in order {
+            if !unreleased.contains(&resource) {
+                continue;
+            }
+            if let Some(tracked) = owed.get(&resource) {
+                errors.push(SemanticError::closeable_not_closed(
+                    &tracked.name,
+                    tracked.span,
+                ));
+            }
+        }
+    }
 }
 
 /// The locals a function binds to a call whose result is a view of one of the
@@ -118,7 +246,7 @@ impl HirVisit for ViewBindings<'_> {
                 }
             }
         }
-        visitor::walk_hir_stmt(self, stmt);
+        walk_hir_stmt(self, stmt);
     }
 }
 
@@ -130,171 +258,15 @@ fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
     })
 }
 
-fn check_function(
-    program: &HirProgram,
-    sources: &ResultSources,
-    closeable_id: TypeId,
-    f: &HirFunction,
-    errors: &mut Vec<SemanticError>,
-) {
-    let mut tracked: HashMap<LocalId, Tracked> = HashMap::new();
-    for l in &f.locals {
-        // A local the compiler minted has no binding of the author's to close:
-        // `expr catch e` desugars to one the author cannot name, and an inline
-        // `new Wrapper(new Stream())` parks its stream in an ownership temporary
-        // that `drop_insertion` releases at scope exit.
-        if naming::is_compiler_temporary(&l.name) {
-            continue;
-        }
-        if let Some(class) = l.ty.peel_class_id() {
-            // The compiler already emits the release; see the module doc for why
-            // this is keyed on the registered teardown.
-            if program.stdlib_handle_teardown(class).is_some() {
-                continue;
-            }
-            if program.class_implements(class, closeable_id) {
-                tracked.insert(
-                    l.id,
-                    Tracked {
-                        name: l.name.clone(),
-                        span: l.span,
-                    },
-                );
-            }
-        }
-    }
-    if tracked.is_empty() {
-        return;
-    }
-    let views = ViewBindings::of_body(program, sources, &f.body);
-    tracked.retain(|id, _| !views.locals.contains(id));
-    if tracked.is_empty() {
-        return;
-    }
-    let mut visitor = CloseableVisitor {
-        program,
-        tracked: &tracked,
-        closed: Default::default(),
-    };
-    walk_hir_block(&mut visitor, &f.body);
-
-    // An implicit tail-return transfers the resource like `return f;` but lives
-    // in `f.body.result`, which the walker never routes through the
-    // `Return`-clearing `visit_stmt`. Only the function's own result counts.
-    if let Some(result) = &f.body.result {
-        visitor.release_if_tracked(result);
-    }
-    let closed = visitor.closed;
-
-    // `f.locals` is source-ordered, so the output is stable.
-    for l in &f.locals {
-        if let Some(t) = tracked.get(&l.id) {
-            if !closed.contains(&l.id) {
-                errors.push(SemanticError::closeable_not_closed(&t.name, t.span));
-            }
-        }
-    }
-}
-
-struct CloseableVisitor<'a> {
-    program: &'a HirProgram,
-    tracked: &'a HashMap<LocalId, Tracked>,
-    closed: HashSet<LocalId>,
-}
-
-impl<'a> CloseableVisitor<'a> {
-    /// Clears the tracked local `expr` reads, through casts: the resource is
-    /// handed to the caller, so the release is no longer this function's duty.
-    fn release_if_tracked(&mut self, expr: &HirExpr) {
-        if let Some(local_id) = expr.peel_casts().reads_local() {
-            if self.tracked.contains_key(&local_id) {
-                self.closed.insert(local_id);
-            }
-        }
-    }
-
-    fn observe_call(&mut self, call: &axle_hir::HirCallExpr) {
-        let HirCallTarget::Method { class, method } = &call.target else {
-            return;
-        };
-        let Some(receiver) = call.args.first() else {
-            return;
-        };
-        let Some(local_id) = receiver.peel_casts().reads_local() else {
-            return;
-        };
-        if !self.tracked.contains_key(&local_id) {
-            return;
-        }
-        // Match against the name the trait's own contract gave the release.
-        let Some(fn_def) = self.program.resolve_method(*class, *method) else {
-            return;
-        };
-        if method_name_is(&fn_def.name, CLOSEABLE_RELEASE_METHOD) {
-            self.closed.insert(local_id);
-        }
-    }
-}
-
-/// Whether the method name names `member` ([`CLOSEABLE_RELEASE_METHOD`]) in any
-/// form a body carries: the dotted `Class.member`, the bare source spelling, or
-/// a compiler-mangled `__axle_stdlib_..._member`.
-///
-/// Never a *suffix* of an author's name: reading `force_close` as the
-/// contract's `close` would whiten a genuine leak, the worst direction for this
-/// check. The `'_'` reading is admitted only under the [`abi`] mangling prefix,
-/// which no author writes.
-fn method_name_is(qualified: &str, member: &str) -> bool {
-    match qualified.rsplit_once(naming::LLVM_SEP) {
-        // Dotted user form: the segment after the separator is exact.
-        Some((_, m)) => m == member,
-        // Bare spelling, or the FFI-mangled form entitled to the trailing segment.
-        None => {
-            qualified == member
-                || (is_ffi_mangled(qualified)
-                    && qualified.rsplit_once('_').is_some_and(|(_, m)| m == member))
-        }
-    }
-}
-
-/// Whether `name` came from the FFI mangler (the three `__axle_*_` families of
-/// [`abi`]). Read off the prefix constants, not a `__` test: an author's
-/// `__close` must not get the trailing-segment reading.
-fn is_ffi_mangled(name: &str) -> bool {
-    [
-        abi::stdlib_symbol::PREFIX,
-        abi::runtime_symbol::PREFIX,
-        abi::crate_symbol::PREFIX,
-    ]
-    .iter()
-    .any(|p| name.starts_with(p))
-}
-
-impl<'a> HirVisit for CloseableVisitor<'a> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // `return local` transfers ownership; still recurse into the expression.
-        if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            self.release_if_tracked(e);
-        }
-        visitor::walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Call(c) = &expr.kind {
-            self.observe_call(c);
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_common::abi::stdlib_symbol;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirCallExpr, HirField, HirFunction, HirFunctionKind, HirLocal,
-        HirNodeId, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef,
-        MethodId, ParamId, SlotClass, TypeId, Visibility,
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirField, HirFunction, HirFunctionKind,
+        HirLocal, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType,
+        HirTypeDef, HirVariableDecl, MethodId, ParamId, SlotClass, TypeId, Visibility,
     };
 
     use super::*;
@@ -302,6 +274,36 @@ mod tests {
 
     fn sp() -> Span {
         Span::new(0, 1)
+    }
+
+    /// The `let` that declares `local` with a value, ahead of the statements a
+    /// test supplies: the walk starts a resource's life at its declaration.
+    fn declaration_of(local: &HirLocal) -> HirStmt {
+        let value = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            local.ty.clone(),
+            HirExprKind::NullLiteral,
+        );
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: local.id,
+                name: local.name.clone(),
+                ty: local.ty.clone(),
+                init: Some(value),
+                mutability: Mutability::Immutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// The declaration of every local, then `body_stmts`.
+    fn body_declaring(locals: &[HirLocal], body_stmts: Vec<HirStmt>) -> Vec<HirStmt> {
+        locals
+            .iter()
+            .map(declaration_of)
+            .chain(body_stmts)
+            .collect()
     }
 
     /// Build a program with:
@@ -377,7 +379,7 @@ mod tests {
             id: FunctionId::new(1),
             name: "f".into(),
             kind: HirFunctionKind::Free,
-            body: HirBlock::new(body_stmts, sp()),
+            body: HirBlock::new(body_declaring(&locals, body_stmts), sp()),
             locals,
             span: sp(),
             ..Default::default()
@@ -595,7 +597,7 @@ mod tests {
             id: FunctionId::new(1),
             name: "f".into(),
             kind: HirFunctionKind::Free,
-            body: HirBlock::new(body_stmts, sp()),
+            body: HirBlock::new(body_declaring(&locals, body_stmts), sp()),
             locals,
             span: sp(),
             ..Default::default()
@@ -844,7 +846,6 @@ fn leak_file() : i32 {
     /// The release runs on one path only: when `c` is false the resource leaves
     /// the function open. The rule must not accept a close that a branch may skip.
     #[test]
-    #[ignore = "a close on one branch only is accepted"]
     fn test_closeable_check_release_on_one_branch_only_is_e0511() {
         const RELEASE_ON_ONE_BRANCH: &str = r#"
 class Pipe : Closeable {
@@ -866,7 +867,6 @@ fn use_pipe(c : bool) : void ! IOException {
     /// The loop body may run zero times, so a release inside it does not close the
     /// resource on every path.
     #[test]
-    #[ignore = "a close inside a loop only is accepted"]
     fn test_closeable_check_release_inside_a_loop_only_is_e0511() {
         const RELEASE_IN_LOOP: &str = r#"
 class Pipe : Closeable {
@@ -911,7 +911,6 @@ fn rebind() : void {
     /// A return on one path transfers the resource there; the fall-through path
     /// past the `if` still holds it and must be reported.
     #[test]
-    #[ignore = "a return on one path clears the tracking of the whole body"]
     fn test_closeable_check_return_on_one_path_only_is_e0511() {
         const RETURN_ON_ONE_PATH: &str = r#"
 class Pipe : Closeable {
@@ -1024,5 +1023,221 @@ fn open() : Pipe {
             "{:?}",
             refusals(RETURNED_BY_NAME)
         );
+    }
+
+    /// The resource every path-sensitive case below declares.
+    const PIPE_CLASS: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+"#;
+
+    /// `PIPE_CLASS` followed by `functions`.
+    fn with_pipe(functions: &str) -> String {
+        format!("{PIPE_CLASS}{functions}")
+    }
+
+    /// A `defer` registered inside an `if` runs when that block ends, so the path
+    /// that skips the block never closes the resource.
+    #[test]
+    fn test_closeable_check_defer_inside_an_if_is_e0511() {
+        let source = with_pipe(
+            r#"
+fn use_pipe(c : bool) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    if (c) {
+        defer p.close();
+    }
+}
+"#,
+        );
+        assert_eq!(refusals(&source), vec![ErrorCode::E0511]);
+    }
+
+    /// An early `return` leaves the resource open on that path although the
+    /// straight-line path closes it.
+    #[test]
+    fn test_closeable_check_return_before_the_close_is_e0511() {
+        let source = with_pipe(
+            r#"
+fn use_pipe(c : bool) : i32 ! IOException {
+    let p : Pipe = new Pipe(3);
+    if (c) { return 1; }
+    p.close();
+    return 0;
+}
+"#,
+        );
+        assert_eq!(refusals(&source), vec![ErrorCode::E0511]);
+    }
+
+    /// An `own` parameter is the callee's to close, on every path.
+    #[test]
+    fn test_closeable_check_own_parameter_closed_on_one_path_is_e0511() {
+        let source = with_pipe(
+            r#"
+fn consume(own p : Pipe, c : bool) : void ! IOException {
+    if (c) { p.close(); }
+}
+"#,
+        );
+        assert_eq!(refusals(&source), vec![ErrorCode::E0511]);
+    }
+
+    /// The control of the refusal above: closed on both arms.
+    #[test]
+    fn test_closeable_check_release_in_both_arms_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn use_pipe(c : bool) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    if (c) { p.close(); } else { p.close(); }
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// A `defer` at the top of the body closes at each of the two returns.
+    #[test]
+    fn test_closeable_check_top_level_defer_before_two_returns_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn use_pipe(c : bool) : i32 ! IOException {
+    let p : Pipe = new Pipe(3);
+    defer p.close();
+    if (c) { return 1; }
+    return 0;
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// `try (…)` closes at every exit of its block, the early `return` included.
+    #[test]
+    fn test_closeable_check_try_resource_with_an_early_return_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn use_pipe(c : bool) : i32 ! IOException {
+    try (p : Pipe = new Pipe(3)) {
+        if (c) { return 1; }
+    }
+    return 0;
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// Handing the resource to a callee that takes it by `own` moves the duty.
+    #[test]
+    fn test_closeable_check_resource_handed_to_an_owning_callee_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn consume(own p : Pipe) : void ! IOException {
+    p.close();
+}
+fn hand_over() : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    consume(p);
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// A resource returned to the caller is closed by the caller.
+    #[test]
+    fn test_closeable_check_resource_returned_to_a_closing_caller_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn open() : Pipe {
+    let p : Pipe = new Pipe(3);
+    return p;
+}
+fn caller() : void ! IOException {
+    let p : Pipe = open();
+    p.close();
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// A loop that only a `break` leaves has no zero-iteration path: the close
+    /// before the `break` is the one that reaches the code after it.
+    #[test]
+    fn test_closeable_check_close_before_the_break_of_an_endless_loop_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn use_pipe(n : i32) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    let mut i : i32 = 0;
+    while (true) {
+        if (i > n) {
+            p.close();
+            break;
+        }
+        i = i + 1;
+    }
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// A `finally` runs at every exit of its `try`, the `return` inside included.
+    #[test]
+    fn test_closeable_check_close_in_a_finally_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn use_pipe(c : bool) : i32 ! IOException {
+    let p : Pipe = new Pipe(3);
+    try {
+        if (c) { return 1; }
+    } finally {
+        p.close();
+    }
+    return 0;
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// Storing the resource into a field hands the duty to the object, which
+    /// closes it in its own `close()`.
+    #[test]
+    fn test_closeable_check_resource_stored_into_a_field_is_accepted() {
+        let source = with_pipe(
+            r#"
+class Holder {
+    p : Pipe;
+    constructor(own p : Pipe) { self.p = p; }
+}
+fn keep() : Holder {
+    let p : Pipe = new Pipe(3);
+    return new Holder(p);
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// A counted handle is released by its reference count, not by `close()`.
+    #[test]
+    fn test_closeable_check_shared_handle_is_not_tracked() {
+        let source = with_pipe(
+            r#"
+fn share_pipe() : void {
+    let p : Shared<Pipe> = share new Pipe(3);
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
     }
 }

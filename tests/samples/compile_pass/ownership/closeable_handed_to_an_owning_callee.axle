@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// Passing a resource to a parameter declared `own` moves the duty to close it to
+// the callee. The caller has nothing left to close; the callee closes it on every
+// path.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    pub fn id(self) : i64 {
+        return self.fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn consume(own p : Pipe) : i64 ! IOException {
+    let seen : i64 = p.id();
+    p.close();
+    return seen;
+}
+
+fn main() : i32 ! IOException {
+    let p : Pipe = new Pipe(11);
+    if (consume(p) != 11) { return 1; }
+    return 0;
+}

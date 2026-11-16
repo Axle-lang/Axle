@@ -168,7 +168,7 @@ the live spelling of the old "consumed twice" rule.
 | E0504 | An `own` argument is transferred from a binding the caller only borrowed, or an `own self` method is called through a `Shared<T>` handle | `Cannot transfer ownership of '{name}' to an `own` parameter — the caller only borrowed it` | `error/msg/ownership.rs` (`own_from_borrow`), `hir_builder/expr/dispatch/calls/method/shared_receiver.rs` | `compile_fail/ownership/own_from_borrow.axle` |
 | E0505 | A conditional consume: one branch consumed the binding, another reached past it, and a later read merges them. A loop header whose test reads a binding some turn consumed reaches the read in both states, so the same code reports it | `Use of '{name}' after a conditional consume — one branch consumed it, another did not` | `error/msg/ownership.rs` (`conditional_consume`) | `compile_fail/ownership/conditional_consume.axle`, `compile_fail/ownership/loop_condition_consumes_its_binding.axle` |
 | E0506 | A use after free: a read through a binding after `drop x` dropped it | `Use of '{name}' after drop — the binding was released earlier on this path` (`{name}` is the place as written: `h.buf`, `a[0]`) | `error/msg/ownership.rs` (`use_after_drop`) | `compile_fail/use_after_free.axle`, `compile_fail/memory/drop_on_one_path_only.axle`, `compile_fail/ownership/loop_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/edge_do_while_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/catch_reads_a_binding_the_try_freed.axle`, `compile_fail/ownership/{drop_then_read_a_let_alias,drop_an_alias_then_read_the_original,drop_then_read_an_assignment_alias,drop_then_read_a_field_object,drop_then_read_a_getter_result}.axle` |
-| E0511 | A local of a `Closeable`-implementing class goes out of scope with no visible `close()` | `Resource '{name}' implements `Closeable` but no `close()` call is visible on this path` | `hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
+| E0511 | A `Closeable` local, or an `own` parameter, that some path ends without closing or handing on | `Resource '{name}' implements `Closeable` but no `close()` call is visible on this path` | `hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
 | E0513 | A reference-typed `borrowed` or `mut` binding escapes its owner: returned, stored into a field, an array element or through a pointer. An owning field read out of a borrowed object and stored in one of those places is refused the same way | `Borrowed reference '{name}' may not escape its owner: it is {via} here, …`; `'{field}' is owned by a borrowed object, and it is {via} here` | `hir_checks/ownership/borrow_escape.rs` (`borrow_escapes_owner`, `owned_field_of_borrow_escapes`) | `compile_fail/ownership/borrow_escape_compound.axle`, `compile_fail/ownership/let_alias_of_borrow_returned.axle`, `compile_fail/oop/trait_typed_field.axle` |
 | E0514 | `drop p` where `p` is a parameter the callee only borrowed | `Cannot drop '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`drop_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
 | E0765 | A field of `self` is handed to a new owner while `self` keeps it | `` `{field}` is handed to a new owner here, and `self` still owns it `` | `hir_checks/ownership/receiver_move.rs` (`move_out_of_receiver`) | `compile_fail/ownership/receiver_field_handed_to_own.axle`, `compile_fail/ownership/receiver_field_moved_through_a_local.axle` |
@@ -213,9 +213,14 @@ parameter to `borrowed`.
 
 **E0506.** A binding, a field or an array slot read after `drop` has no storage; so has every other name for the same storage — `let b = a;`, `b = a;`, a field object read out of the dropped owner and the result of a getter that hands the dropped object back. A second `drop` of the same place is refused the same way. A `drop` that covers some paths only (`if (c) { drop a; }`) is refused too, where the binding leaves its scope: the `drop` withdraws the automatic release on every path, so the other path would leak. Release conditionally through a `T | null` local set to `null`.
 
-**E0511.** A `Closeable` local that goes out of scope unclosed leaks its handle.
-Call `close()` before the binding leaves scope, or pass it to a function that
-closes it. A method named `close` on an unrelated class does not count.
+**E0511.** A `Closeable` local that some path ends unclosed leaks its handle: a
+`return`, a `break` / `continue` that leaves its block, or the end of the block
+all count, and a `close()` on one branch or inside a loop that may run zero times
+does not cover the other path. Declare it with `try (f : T = init) { … }`, or
+write `defer f.close();` right after the declaration; returning it, passing it to
+an `own` parameter or storing it into a field hands the duty on. An `own`
+parameter is held to the same rule inside the callee. A method named `close` on
+an unrelated class does not count. A throw is not a path the check follows.
 
 **E0513.** A `borrowed` or `mut` reference is valid only for the call that lent
 it. Storing it anywhere that outlives the call is the escape the check refuses.
@@ -339,5 +344,4 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 |---|---|---|---|
 | E0295 is "Not a slot" (bounds section and Limits table) | The `error/code.rs` header and the catalogue list E0295 as reserved, and the wire list has no entry for it | contradiction (`.claude/docs/errors/catalogue.md`) | `crates/2-sema/axle_sema/src/error/code.rs` (module header) |
 | E0502 row: only a field read out of an object | A `match` binder handed on while the scrutinee still releases its payload is also E0502 | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/transfers.rs` (`charge_scrutinee_owned_binder`) |
-| E0511 row: no `close()` visible on this path | The check accepts a `close()` anywhere in the body, so a close on one branch only passes | wrong | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) |
 | E0506 row lists `use_after_drop` only | `conditional_drop` also mints E0506, for a `drop` covering some paths only | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/tracker.rs` (`report_partial_drops`) |

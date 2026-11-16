@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0511
+// An `own` parameter hands the callee the duty to close the resource, on every
+// path. `consume` closes it only when `release` is true, so the other path ends
+// the parameter's life with the resource open. The caller is not at fault: it
+// handed the resource over.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn consume(own p : Pipe, release : bool) : void ! IOException {
+    if (release) {
+        p.close();
+    }
+}
+
+fn main() : i32 ! IOException {
+    let p : Pipe = new Pipe(3);
+    consume(p, true);
+    return 0;
+}

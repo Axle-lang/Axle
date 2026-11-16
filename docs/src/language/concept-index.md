@@ -164,7 +164,7 @@ section covers it.
 | `E0293`–`E0294` | Bounds analysis | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0501`–`E0506` | Ownership flow lattice (use-after-move, double move, use after free) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0509`–`E0510` | Concurrency (`spawn` borrow, a handle consumed twice) | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0511` | `Closeable` local without `close()` | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0511` | `Closeable` local left open on some path | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0517` | `for … of` iterable that is not a range, an array, or an iteration protocol | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0740` | A constructor may leave a non-nullable heap field unassigned, or a class with such a field has no constructor | [Structs & value semantics](./tour.md#structs--value-semantics) |
 | `E0743`–`E0744` | `Struct { … }` literal omitting a field, or naming one twice | [Reading compiler errors](../errors/errors.md#code-ranges) |

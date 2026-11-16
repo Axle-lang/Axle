@@ -18,14 +18,16 @@ fn main() : i32 ! IOException, FileNotFoundException {
     bw.writeLine("beta");
     bw.close();
 
-    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
-    if (!br.readLine().equals("alpha")) { return 1; }
-    if (!br.readLine().equals("beta")) { return 2; }
-    br.close();
+    // The reader closes at every exit of its block, the early returns included,
+    // and before the file below is deleted.
+    try (br : BufferedReader = new BufferedReader(new FileInputStream(path))) {
+        if (!br.readLine().equals("alpha")) { return 1; }
+        if (!br.readLine().equals("beta")) { return 2; }
+    }
 
-    let f : File = new File(path);
-    if (!f.exists()) { return 3; }
-    f.delete();
-    f.close();
+    try (f : File = new File(path)) {
+        if (!f.exists()) { return 3; }
+        f.delete();
+    }
     return 0;
 }

@@ -1300,6 +1300,12 @@ declaration order — on the normal path and on an uncaught throw — so a
 manually paired `let` + `defer` and the with-resources form lower to the
 same thing. The resource's type must declare `close()`.
 
+For a type that implements `Closeable`, the compiler holds the program to this:
+the resource must be closed on **every** path that ends its life (each `return`,
+each `break` / `continue` leaving its block, the end of its block), or the
+function is refused with `E0511`. A hand-written `close()` that only one branch
+reaches does not count; the two forms above close at every exit.
+
 A `catch` / `finally` tail may follow, as on a bare `try`. The resources
 close **before** the `catch` runs and before the `finally`, which is the
 order Java gives the same spelling:

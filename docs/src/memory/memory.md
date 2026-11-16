@@ -627,7 +627,9 @@ Both resources need their own `defer`. `BufferedReader` and
 `FileInputStream` each satisfy `Closeable` independently, and wrapping
 one in the other does not transfer the obligation — omit the second and
 sema rejects the function with **E0511**, naming the binding it cannot
-see a `close()` for.
+see a `close()` for on every path. A `defer` is how every path gets one:
+a `close()` written by hand has to be on each `return`, and in each arm of a
+branch.
 
 ---
 

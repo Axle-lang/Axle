@@ -13,6 +13,20 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`E0511` is checked on every path.** A `Closeable` resource must be closed wherever its
+  owner's life ends: each `return`, each `break` / `continue` that leaves the block declaring it,
+  and the end of that block. A `close()` that only one branch reaches, or that sits inside a loop
+  that may run zero times, no longer satisfies the rule, and a `return` before the `close()` is
+  refused. An `own` parameter of a `Closeable` type is held to the same rule inside the callee.
+  Handing the resource on still counts: `return f`, passing it to an `own` parameter, or storing
+  it into a field. A throw is not followed, and a `Shared<T>` is not tracked.
+
+  Migration: declare the resource with `try (f : File = new File(path)) { … }`, which closes at
+  every exit of its block, or write `defer f.close();` right after the declaration. A `defer`
+  closes when its block ends, so keep it in the block that declares the resource.
+
 ### Changed
 
 - **`min` / `max` bound an index.** `let a = (x + k).min(w - 1).max(0);` on `i32` or `i64`

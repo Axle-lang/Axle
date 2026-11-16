@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// A resource is closed when every path that ends its life closes it. Both arms
+// of the `if` call `close()`, so the single binding is closed whichever way the
+// condition goes.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    pub fn id(self) : i64 {
+        return self.fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn describe(flag : bool) : i64 ! IOException {
+    let p : Pipe = new Pipe(7);
+    let seen : i64 = p.id();
+    if (flag) {
+        p.close();
+    } else {
+        p.close();
+    }
+    return seen;
+}
+
+fn main() : i32 ! IOException {
+    if (describe(true) != 7) { return 1; }
+    if (describe(false) != 7) { return 2; }
+    return 0;
+}

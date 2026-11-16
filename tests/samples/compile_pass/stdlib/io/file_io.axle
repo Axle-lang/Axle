@@ -31,14 +31,14 @@ fn main() : i32 ! IOException, FileNotFoundException {
     bw.write("hello stdlib");
     bw.close();
 
-    let f : File = new File(path);
-    if (!f.exists()) { return 1; }
-    if (f.length() != 12) { return 2; }
-    if (!readBack(path).equals("hello stdlib")) {
-        return 3;
+    try (f : File = new File(path)) {
+        if (!f.exists()) { return 1; }
+        if (f.length() != 12) { return 2; }
+        if (!readBack(path).equals("hello stdlib")) {
+            return 3;
+        }
+        f.delete();
+        if (f.exists()) { return 4; }
     }
-    f.delete();
-    if (f.exists()) { return 4; }
-    f.close();
     return 0;
 }

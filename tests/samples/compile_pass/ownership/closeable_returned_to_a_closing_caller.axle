@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// `return p` hands the resource to the caller, which owes the `close()`. The
+// function that opened it is clean, and so is the one that closes what it was
+// handed.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    pub fn id(self) : i64 {
+        return self.fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn open(fd : i64) : Pipe {
+    let p : Pipe = new Pipe(fd);
+    return p;
+}
+
+fn main() : i32 ! IOException {
+    let p : Pipe = open(13);
+    let seen : i64 = p.id();
+    p.close();
+    if (seen != 13) { return 1; }
+    return 0;
+}

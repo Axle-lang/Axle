@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0511
+// A resource must be closed on every path that ends its life. The `if` closes it
+// when `release` is true; when it is false the function returns with the
+// resource still open, so the single `close()` call the function contains does
+// not satisfy the rule.
+//
+// `try (p : Pipe = …) { … }` or a `defer p.close();` right after the declaration
+// closes on both paths.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn leakyBranch(release : bool) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    if (release) {
+        p.close();
+    }
+}
+
+fn main() : i32 ! IOException {
+    leakyBranch(true);
+    return 0;
+}

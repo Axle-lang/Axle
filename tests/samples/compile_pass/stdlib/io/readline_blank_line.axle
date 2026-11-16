@@ -19,12 +19,12 @@ fn main() : i32 ! IOException, FileNotFoundException {
     bw.writeLine("x");
     bw.close();
 
-    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
-    // The blank line must come back as an empty string, not a crash.
-    let first : string = br.readLine();
-    if (!first.isEmpty()) { return 1; }
-    let second : string = br.readLine();
-    if (!second.equals("x")) { return 2; }
-    br.close();
+    try (br : BufferedReader = new BufferedReader(new FileInputStream(path))) {
+        // The blank line must come back as an empty string, not a crash.
+        let first : string = br.readLine();
+        if (!first.isEmpty()) { return 1; }
+        let second : string = br.readLine();
+        if (!second.equals("x")) { return 2; }
+    }
     return 0;
 }

@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0511
+// A `defer` runs when the block that registered it exits. Written inside the
+// `if`, it closes the resource at the end of that block only: when `release` is
+// false the block never runs and the resource stays open.
+//
+// The `defer` belongs beside the declaration, one level up.
+class Pipe : Closeable {
+    fd : i64;
+
+    constructor(fd : i64) {
+        self.fd = fd;
+    }
+
+    fn close(self) : void ! IOException {
+    }
+}
+
+fn deferInsideBranch(release : bool) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    if (release) {
+        defer p.close();
+    }
+}
+
+fn main() : i32 ! IOException {
+    deferInsideBranch(true);
+    return 0;
+}

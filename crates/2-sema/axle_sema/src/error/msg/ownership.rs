@@ -147,7 +147,9 @@ impl SemanticError {
     def_error!(
         closeable_not_closed(name: &str) = E0511,
         "Resource '{name}' implements `Closeable` but no `close()` call is visible on this path",
-        hint = "Call `{name}.close()` before the binding leaves scope, or pass it to a function that consumes and closes it."
+        hint = "Close '{name}' on every path that ends its life: declare it with `try ({name} : T = …) {{ … }}`, \
+                or write `defer {name}.close();` right after the declaration. \
+                Handing it on (`return {name}`, an `own` parameter) moves the duty to the receiver."
     );
 
     def_error!(
