@@ -78,6 +78,25 @@ out a pointer the shared object owns, which takes no count, and keeps `o`. A
 block tail and a `let` returning the handle itself are not covered, because no
 count is proven paid there, so they keep the object as before.
 
+### A constructor argument
+
+`return new T(a, b)` and `let t = new T(a, b); return t;` ask the constructor
+that site runs, argument by argument
+(`OwnershipFacts::allocation_ctor_args`), the same rule the escape analysis reads.
+
+| The argument | At the exit |
+|---|---|
+| a scalar, or a buffer of scalars, that the constructor keeps nowhere | released: the object holds no pointer to it |
+| one the constructor stores or declares `own`, or one of an unresolved constructor | kept |
+| a function value | kept: a callee may store it past the frame |
+| anything that can reach other storage (an array of objects, an object, a `string`) | kept |
+| a strong `Shared<T>` handle | released, as in the table above |
+
+The fourth row does not read the retention fact. A stored parameter is followed
+by that fact, a stored element or field of one is not (`self.first = nodes[0]`),
+so releasing `nodes` would free what the returned object points at. It errs
+towards a leak.
+
 ## The order of one batch
 
 Every emitter of an exit batch goes through `Walker::batch`

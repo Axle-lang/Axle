@@ -738,6 +738,100 @@ fn main() : i32 {
     );
 }
 
+/// The program the constructor-argument tests share: `Tree` only reads its
+/// buffer argument, and `make` hands the new object out.
+const READ_ONLY_CONSTRUCTOR_ARGUMENT: &str = r#"
+class Tree {
+    pub lo : i64[];
+    constructor(bounds : i64[], count : i32) {
+        self.lo = new i64[count as i64];
+        for (i of 0..count) { self.lo[i] = bounds[i]; }
+    }
+}
+fn make(n : i32) : Tree {
+    let mut bounds : i64[] = new i64[n as i64];
+    return new Tree(bounds, n);
+}
+fn main() : i32 {
+    let mut keep : i32 = 0;
+    for (t of 0..10) { let tr : Tree = make(64); keep = keep + tr.lo.length as i32; }
+    return keep - 640;
+}
+"#;
+
+/// **A constructor that only reads its argument does not keep it alive.**
+/// `return new Tree(bounds, n)` holds every argument local out of the exit's
+/// release unless the constructor's own retention says it lets the argument go.
+#[test]
+fn test_alloc_stats_returned_object_releases_a_read_only_constructor_argument() {
+    let (allocs, frees) = tally_at(
+        READ_ONLY_CONSTRUCTOR_ARGUMENT,
+        "ctor_read_only_arg_returned",
+        OptLevel::O0,
+    );
+    assert!(allocs >= 30, "three per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "the buffer the constructor only read is released at the exit"
+    );
+}
+
+/// The same object bound to a local and then returned takes the same door.
+#[test]
+fn test_alloc_stats_bound_object_releases_a_read_only_constructor_argument() {
+    let source = READ_ONLY_CONSTRUCTOR_ARGUMENT.replace(
+        "return new Tree(bounds, n);",
+        "let t : Tree = new Tree(bounds, n);\n    return t;",
+    );
+    let (allocs, frees) = tally_at(&source, "ctor_read_only_arg_bound", OptLevel::O0);
+    assert!(allocs >= 30, "three per iteration, got {allocs}");
+    assert_eq!(
+        frees, allocs,
+        "the buffer the constructor only read is released at the exit"
+    );
+}
+
+/// **A constructor that copies an element out of its argument keeps the array.**
+/// `self.first = nodes[0]` points the returned object into storage `nodes`
+/// owns, so releasing `nodes` at the exit would free what the object holds. The
+/// program must run to a clean exit; whether the array is released is a leak
+/// question, never a safety one.
+#[test]
+fn test_alloc_stats_constructor_storing_an_element_does_not_free_it_under_the_object() {
+    const STORES_AN_ELEMENT: &str = r#"
+class Node {
+    pub v : i64;
+    constructor(v : i64) { self.v = v; }
+}
+class Holder {
+    pub first : Node;
+    constructor(nodes : Node[]) { self.first = nodes[0]; }
+}
+fn make() : Holder {
+    let mut nodes : Node[] = new Node[2];
+    nodes[0] = new Node(5);
+    return new Holder(nodes);
+}
+fn main() : i32 {
+    let mut keep : i64 = 0;
+    for (t of 0..10) {
+        let h : Holder = make();
+        keep = keep + h.first.v;
+    }
+    return (keep - 50) as i32;
+}
+"#;
+    let (allocs, frees) = tally_at(STORES_AN_ELEMENT, "ctor_stores_element", OptLevel::O0);
+    assert!(
+        allocs >= 1,
+        "the objects are real allocations, got {allocs}"
+    );
+    assert!(
+        frees <= allocs,
+        "never a release more than an allocation: {frees} of {allocs}"
+    );
+}
+
 /// **A call that throws into a `try` of the same frame releases what the `try`
 /// body declared.** The body never reaches its own scope exit, so the edge from
 /// the call into the dispatch is the only place left to run those releases —
