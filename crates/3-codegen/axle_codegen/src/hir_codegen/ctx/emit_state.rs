@@ -125,8 +125,6 @@ pub(crate) struct BindingState<'ctx> {
     /// write (`arena_inline::refill_chunk_slots` owns those points) rather than
     /// flushed before one. `None` until the mark creates them.
     pub(crate) arena_chunk_slots: Option<ChunkSlots<'ctx>>,
-    /// Dominance reference for the function-wide heap-pointer cache.
-    pub(crate) entry_block: Option<Block<'ctx>>,
     /// The shadow-stack depth the profiler's exit hook unwinds to; `None`
     /// outside a profiling build. A slot rather than a threaded value because
     /// the exits are emitted from several places that share no path.

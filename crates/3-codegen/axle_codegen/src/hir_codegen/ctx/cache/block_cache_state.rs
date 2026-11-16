@@ -12,9 +12,9 @@
 //!
 //! Entry: a fresh [`BlockCaches`] is empty and its `load_cache_block` sentinel
 //! is `None`, so the first lookup rotates before it can serve anything. Exit:
-//! every cached value names an instruction of the function being emitted, in a
-//! block that dominates its use — the promise `record_heap_ptr_dominator_stable`
-//! documents and the registry enforces.
+//! every cached value names an instruction of the function being emitted, in
+//! the block that reads it or, for the function-scoped host cache size, in the
+//! entry block — the promise the registry's rotation enforces.
 
 use std::collections::HashMap;
 
@@ -57,14 +57,13 @@ pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block load cache for `Local` reads.
     pub(crate) local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>,
     /// Per-basic-block heap-pointer cache for indexed reads of
-    /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`.
+    /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`. Never
+    /// wider than a block: a slot re-bound on a loop path holds, in a later
+    /// block, a pointer the declaration's does not dominate in value.
     pub(crate) heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>,
     /// The block the block-scoped caches are valid for; a builder move to
     /// another block invalidates them.
     pub(crate) load_cache_block: Option<Block<'ctx>>,
-    /// Function-scoped heap-pointer cache for entries defined in
-    /// the function's entry BB (so they dominate every use site).
-    pub(crate) heap_ptr_cache_fn: FnScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>,
     /// Host cache size, emitted once in the entry block — `mem::prefetch`.
     pub(crate) llc_bytes: FnScoped<Option<Int<'ctx>>>,
     /// Per-basic-block GEP CSE cache.
@@ -109,7 +108,6 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             local_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             heap_ptr_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             load_cache_block: None,
-            heap_ptr_cache_fn: FnScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             llc_bytes: FnScoped(None),
             gep_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             gep_value_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
@@ -150,7 +148,6 @@ impl<'ctx> BlockCaches<'ctx> {
             .add(&mut self.arith_cache)
             .add(&mut self.cast_cache)
             .add(&mut self.pending_local_stores)
-            .add(&mut self.heap_ptr_cache_fn)
             .add(&mut self.llc_bytes);
         set
     }

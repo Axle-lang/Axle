@@ -6,8 +6,8 @@
 //!   a per-block entry may name a value recorded in a block that does not
 //!   dominate its use.
 //! - [`BlockCacheRegistry::clear_for_alias_leaking_call`] on a call that may
-//!   write through an alias, or `realloc` a buffer behind one, where even a
-//!   dominator-stable pointer is suspect.
+//!   write through an alias, or `realloc` a buffer behind one, where the
+//!   function-scoped entries are suspect too.
 //!
 //! Forgetting to flush would surface as a silent miscompile in branchy code.
 //!
@@ -39,13 +39,13 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
     }
 
     /// Drop every per-block cache entry, leaving the function-scoped ones —
-    /// their entries are dominator-stable.
+    /// their entries are the entry block's.
     pub(in crate::hir_codegen) fn rotate_for_new_block(&mut self) {
         self.state.caches.scoped().rotate_for_new_block();
     }
 
     /// Both scopes — see the module doc for why an alias-leaking call reaches
-    /// past the dominator-stable ones.
+    /// past the function-scoped ones.
     pub(in crate::hir_codegen) fn clear_for_alias_leaking_call(&mut self) {
         self.state.caches.scoped().clear_all();
     }
@@ -73,11 +73,10 @@ mod tests {
     /// How many caches [`seed_every_cache`] fills — every one `BlockCaches`
     /// holds. Compared against `ScopedCacheSet::registered`, so the seeding
     /// and the registration cannot drift apart without a failure.
-    const SEEDED_CACHE_COUNT: usize = 10;
+    const SEEDED_CACHE_COUNT: usize = 9;
 
-    /// How many of those survive a block rotation: the function-scoped
-    /// heap-pointer cache and the host cache size.
-    const FN_SCOPED_CACHE_COUNT: usize = 2;
+    /// How many of those survive a block rotation: the host cache size.
+    const FN_SCOPED_CACHE_COUNT: usize = 1;
 
     /// Real values to seed the caches with. The maps hold addresses, values
     /// and instructions, so a meaningful seed needs a live module — which is
@@ -154,12 +153,8 @@ mod tests {
             seed.value,
         );
         state.caches.pending_local_stores.insert(0, seed.store);
-        state
-            .caches
-            .heap_ptr_cache_fn
-            .insert(HeapPtrSlot::Param(0), seed.ptr);
-        // The host cache size is function-scoped like `heap_ptr_cache_fn`; an
-        // `Option` rather than a map, and counted like every other cache.
+        // The host cache size is function-scoped; an `Option` rather than a
+        // map, and counted like every other cache.
         *state.caches.llc_bytes = Some(seed.size);
     }
 
@@ -189,11 +184,11 @@ mod tests {
             state.caches.scoped().live_entries(),
             FN_SCOPED_CACHE_COUNT,
             "rotate_for_new_block must empty the block-scoped caches and leave \
-             the function-scoped ones — their entries are dominator-stable"
+             the function-scoped ones — their entries are the entry block's"
         );
         assert!(
-            !state.caches.heap_ptr_cache_fn.is_empty(),
-            "the function-scoped heap-pointer cache is the one that must survive"
+            state.caches.llc_bytes.is_some(),
+            "the function-scoped host cache size is the one that must survive"
         );
     }
 

@@ -128,11 +128,13 @@ fn store_initialiser<'ctx, 'hir>(
     let store_inst = cg.typed_store(slot, v, ty)?;
 
     // A slot holding the buffer's *address* caches the SSA pointer so the first
-    // `arr[i]` skips the load; the shared `slot_holds_buffer_pointer` predicate
-    // keeps this in step with `cached_heap_pointer_payload`. Dominator-stable.
+    // `arr[i]` of this block skips the load; the shared `slot_holds_buffer_pointer`
+    // predicate keeps this in step with `cached_heap_pointer_payload`. The entry
+    // is this block's only: a later block may sit on a loop path that re-binds
+    // the slot, and its reads are emitted before the store that does.
     if ty.slot_holds_buffer_pointer() {
         if let Some(p) = v.as_pointer() {
-            cg.record_heap_ptr_dominator_stable(HeapPtrSlot::Local(local.0), p);
+            cg.record_heap_ptr(HeapPtrSlot::Local(local.0), p);
         }
     }
 

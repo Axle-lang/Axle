@@ -11,7 +11,7 @@
 //! lookup. The ones with a body of their own say why.
 
 use axle_codegen_kernel::caches::SsaIdentity;
-use axle_codegen_kernel::ir::{Block, Pointer, Value};
+use axle_codegen_kernel::ir::{Pointer, Value};
 
 use super::cache_keys;
 use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
@@ -97,24 +97,23 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.record_in(gep.ssa_id(), value, |c| &mut c.field_load_cache);
     }
 
-    /// The heap-buffer pointer behind `slot`. The function-scoped cache goes
-    /// first: its entries dominate every block, so they hold whatever the
-    /// current one.
+    /// The heap-buffer pointer behind `slot`, loaded or stored earlier in this
+    /// block.
+    ///
+    /// Block-scoped on purpose, a declaration's pointer included: a pointer
+    /// whose def dominates a later block is still not that block's value of
+    /// the slot when a store on a loop path re-binds it, and the block's reads
+    /// are emitted before that store is. The slot is reloaded once per block,
+    /// which mem2reg folds away wherever it is redundant.
     pub(in crate::hir_codegen) fn cached_heap_ptr(
         &mut self,
         slot: HeapPtrSlot,
     ) -> Option<Pointer<'ctx>> {
-        if let Some(p) = self.state.caches.heap_ptr_cache_fn.get(&slot).copied() {
-            return Some(p);
-        }
-        if self.rotate_caches_for_current_block() {
-            return None;
-        }
-        self.state.caches.heap_ptr_cache.get(&slot).copied()
+        self.cached_in(&slot, |c| &c.heap_ptr_cache)
     }
 
-    /// Per-block update, after a lazy `load ptr, ptr %slot` at an arbitrary
-    /// access site: its block may not dominate later uses.
+    /// Per-block update, after a `load ptr, ptr %slot` at an access site or the
+    /// store a declaration makes.
     pub(in crate::hir_codegen) fn record_heap_ptr(
         &mut self,
         slot: HeapPtrSlot,
@@ -123,35 +122,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.record_in(slot, value, |c| &mut c.heap_ptr_cache);
     }
 
-    /// Update for a **dominator-stable** pointer: its def dominates every later
-    /// use of `slot`, which the caller must hold (`lower_variable_decl` does: a
-    /// `let` dominates the uses sema's scoping allows). The value lands in both
-    /// caches, so later blocks hit without reloading the alloca. A
-    /// re-assignment invalidates through `invalidate_heap_ptr` and an
-    /// alias-leaking call through `clear_local_load_cache`.
-    pub(in crate::hir_codegen) fn record_heap_ptr_dominator_stable(
-        &mut self,
-        slot: HeapPtrSlot,
-        value: Pointer<'ctx>,
-    ) {
-        // Record time has no use sites to check; the def belonging to another
-        // function is the one condition a codegen bug breaks.
-        debug_assert!(
-            dominator_stable_def_in_current_fn(value, self.state.bindings.entry_block),
-            "record_heap_ptr_dominator_stable: value's def block is not in the \
-             function being emitted — a conditional-reload pointer must use \
-             record_heap_ptr (per-block) instead of the fn-scoped variant"
-        );
-        self.rotate_caches_for_current_block();
-        self.state.caches.heap_ptr_cache.insert(slot, value);
-        self.state.caches.heap_ptr_cache_fn.insert(slot, value);
-    }
-
     /// Drop the buffer pointer of `slot` after `local = otherArr`: the next
     /// access must reload.
     pub(in crate::hir_codegen) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
         self.state.caches.heap_ptr_cache.remove(&slot);
-        self.state.caches.heap_ptr_cache_fn.remove(&slot);
     }
 
     /// The GEP already emitted in this block for the same key.
@@ -168,23 +142,5 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: Pointer<'ctx>,
     ) {
         self.record_in(key, value, |c| &mut c.gep_cache);
-    }
-}
-
-/// Witness for [`ProgramCodegen::record_heap_ptr_dominator_stable`]: the value
-/// must belong to the function owning `entry_block`. Assumed valid when it has
-/// no defining instruction (a parameter, global or constant dominates every
-/// block) or a block is detached; it only rejects a def provably in another
-/// function.
-fn dominator_stable_def_in_current_fn<'a>(
-    value: Pointer<'a>,
-    entry_block: Option<Block<'a>>,
-) -> bool {
-    let (Some(inst), Some(entry)) = (value.instruction(), entry_block) else {
-        return true;
-    };
-    match (inst.block().and_then(|bb| bb.parent()), entry.parent()) {
-        (Some(def_fn), Some(entry_fn)) => def_fn == entry_fn,
-        _ => true,
     }
 }

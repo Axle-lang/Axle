@@ -11,13 +11,19 @@
 //! Three programs cover the three ways a program reaches a header: no grow at
 //! all, a folded `realloc` grow, and a hand-written grow that reads its own
 //! length. The last also runs at `-O2`, where the miscompile lived.
+//!
+//! A fourth asks *which* header a length read reaches: a buffer re-bound inside
+//! its own loop must be read through the slot's current pointer in every block
+//! the declaration does not share, never through the allocation that first
+//! filled the slot — the growth freed that one.
 
 use std::fs;
 
-use axle_codegen::OptLevel;
+use axle_codegen::{labels, OptLevel};
 use axle_common::abi::symbol;
 
 use super::alloc_stats::build_source_and_run_at;
+use super::ir_text::function_body;
 use super::support::{call_needle, emit_ir_raw, workspace_root};
 
 /// No allocation in this program supersedes another.
@@ -30,6 +36,22 @@ const FOLDED_GROW: &str = "tests/samples/compile_pass/optimize/realloc_growth.ax
 /// that returned a zero length at `-O2`.
 const READS_OWN_LENGTH: &str =
     "tests/samples/compile_pass/arrays/array_header_written_after_alloc_grows_at_every_level.axle";
+
+/// A buffer the loop re-binds under a guard (`buf = bigger`), the growth folded
+/// into a `realloc` that frees the first buffer. Its `.length` reads all sit in
+/// the loop's guard and after the loop, in blocks the declaration does not share.
+const REBOUND_IN_LOOP: &str =
+    "tests/samples/compile_pass/memory/grow_loop_behind_a_guard_releases_every_replaced_buffer.axle";
+
+/// The base pointer of every length-header GEP in `body`, by its SSA name.
+fn length_header_bases(body: &str) -> Vec<&str> {
+    body.lines()
+        .map(str::trim)
+        .filter(|l| l.contains(labels::LL_IDX_LEN_GEP) && l.contains("= getelementptr"))
+        .filter_map(|l| l.split("ptr %").nth(1))
+        .filter_map(|operand| operand.split(',').next())
+        .collect()
+}
 
 /// The loads of a dynamic array's length header, keyed on the label codegen
 /// gives them so a `!invariant.load` on another load (an RTTI tag, which is
@@ -91,6 +113,30 @@ fn test_a_buffer_grown_by_reading_its_own_length_claims_no_header_invariance() {
     for level in [OptLevel::O0, OptLevel::O2] {
         assert_no_length_load_claims_invariance(READS_OWN_LENGTH, level);
     }
+}
+
+/// The loop's guard reads `buf.length` after `buf = bigger` freed the first
+/// buffer: a pointer cached past the declaring block read the freed header, and
+/// the program answered differently from one run to the next.
+#[test]
+fn test_a_buffer_rebound_in_its_loop_reads_its_length_through_the_slot() {
+    let ir = emit_ir_raw(&workspace_root().join(REBOUND_IN_LOOP), OptLevel::O0)
+        .expect("the rebound sample compiles");
+    let grow = function_body(&ir, "grow");
+    let bases = length_header_bases(grow);
+    assert!(
+        bases.len() >= 2,
+        "`grow` reads its length in the loop and after it, or this guards nothing:\n{grow}"
+    );
+    let through_the_allocation: Vec<&&str> = bases
+        .iter()
+        .filter(|base| base.starts_with(labels::LL_ARR_HDR_USER_GEP))
+        .collect();
+    assert!(
+        through_the_allocation.is_empty(),
+        "a length header is read through the allocation that first filled the slot, \
+         in a block the declaration does not share:\n{grow}"
+    );
 }
 
 #[test]

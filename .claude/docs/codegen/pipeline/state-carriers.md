@@ -264,11 +264,15 @@ invalidation and the test fails on a number. `ScopedCacheSet::registered` pins t
 the seeding in the tests fills exactly what the registration carries.
 
 - `local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>` — `Local` reads.
-- `heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>`.
+- `heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>` — the
+  buffer pointer behind a slot, a declaration's included. Never function-wide:
+  a pointer whose def dominates a later block is not that block's value of the
+  slot when a store on a loop path re-binds it, and the block's reads are
+  emitted before that store is. A `let mut buf = new i8[64]` grown by
+  `buf = bigger` inside its loop read the first buffer's header, freed by the
+  growth, from every later iteration.
 - `load_cache_block: Option<Block<'ctx>>` — current-BB marker for
   invalidation. Not a cache, which is why it carries no scope wrapper.
-- `heap_ptr_cache_fn: FnScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>` —
-  entry-BB defines, so it rides the whole function.
 - `llc_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,
   asked once per function.
 - `gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>` — GEP CSE.
@@ -326,8 +330,7 @@ wrappers' and not a list this function keeps.
 (`cg.clear_local_load_cache()` after a call that could `realloc` or write
 through an aliased pointer) — reaches `clear_for_alias_leaking_call()`, which
 asks the same set for **both** scopes: a callee may have moved a buffer behind
-a pointer whose def dominates every later block, so even `heap_ptr_cache_fn`
-and `llc_bytes` go.
+any pointer the block still holds, and `llc_bytes` goes with the rest.
 
 ### The two doors a cache is reached through
 
@@ -346,13 +349,11 @@ changes what memory holds, so the value caches go and the address ones stay.
 | `ctx/cache/cache_api.rs` | the mechanism, plus the value caches — a local load, an arith result, a cast, a pending store |
 | `ctx/cache/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
 
-Five accessors in the address half carry a body of their own and say why:
+Three accessors in the address half carry a body of their own and say why:
 `record_gep_value` invalidates every other entry (a store through one SSA GEP
 may alias another), `invalidate_all_gep_values` drops the whole forwarding pair
-on a `Field` / `Deref` write, `cached_heap_ptr` consults the fn-scoped cache
-*before* any rotation, since its entries dominate every block, and
-`record_heap_ptr_dominator_stable` / `invalidate_heap_ptr` write both scopes at
-once.
+on a `Field` / `Deref` write, and `invalidate_heap_ptr` drops one slot's
+pointer after `local = otherArr` without a rotation.
 
 An element store into an inline `T[N]` (one `HirLValue::inline_index_root`
 names) reaches two more doors, because the bytes it writes sit inside a slot or

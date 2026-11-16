@@ -92,8 +92,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Drop every cached load, after a call (the callee may write through an
-    /// alias) and on `&local`. Heap-pointer entries go too, the function-scoped
-    /// ones included: a callee that saw `&arr` could `realloc` the buffer.
+    /// alias) and on `&local`. Heap-pointer entries go too: a callee that saw
+    /// `&arr` could `realloc` the buffer.
     pub(in crate::hir_codegen) fn clear_local_load_cache(&mut self) {
         block_caches::BlockCacheRegistry::new(&mut self.state).clear_for_alias_leaking_call();
     }
@@ -101,9 +101,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Narrower [`Self::clear_local_load_cache`] for a write through a known
     /// buffer (memset / memcpy idioms): the buffer pointer's identity is
     /// unchanged, only its contents, so the value caches go and the pointer
-    /// caches (`heap_ptr_cache`, `heap_ptr_cache_fn`) stay. Otherwise a
-    /// zero-fill loop would wipe the pointer entry `var_decl` primed and force
-    /// a reload of the slot at every later index site.
+    /// cache (`heap_ptr_cache`) stays. Otherwise a zero-fill loop would wipe
+    /// the pointer entry `var_decl` primed and force a reload of the slot at
+    /// every later index site of the block.
     pub(in crate::hir_codegen) fn invalidate_loads_through_buffer(&mut self) {
         self.state.caches.local_load_cache.clear();
         self.state.caches.gep_value_cache.clear();
