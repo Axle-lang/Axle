@@ -14,7 +14,7 @@ use axle_hir::{
     naming, FunctionId, HirFunction, HirProgram, HirType, HirTypeDef, PassId, Reason, Stamped,
     TypeId, TypeIndices,
 };
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::callee_returns::TraitDispatch;
@@ -22,19 +22,25 @@ use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
 use super::collectors::collect_owning_enums;
 use super::program_tables::ProgramTables;
 use super::returns_fresh::{self, ReturnedStorage};
+use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
+use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
+use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
+    ElementProofInputs, FieldElementOwners,
+};
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::{
     OwnedArrayInputs, OwnedArrayProducers,
 };
-use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
+use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
 
 /// Every table [`ProgramTables`] lends out, and the owner of what they borrow.
 pub(in super::super) struct ProgramFacts {
-    ownership: OwnershipFacts,
+    /// The owned-string snapshot, which holds the callee argument-ownership
+    /// facts every other table here was derived under.
+    string_facts: OwnedStringFacts,
     strings: OwnedStringProducers,
     fresh_arrays: FreshArrayProducers,
     callees: CalleeVerdicts,
@@ -51,6 +57,10 @@ pub(in super::super) struct ProgramFacts {
     /// A struct local's teardown takes the local's address, where a class local
     /// holds a pointer.
     struct_values: HashSet<TypeId>,
+    /// The structs that carry a teardown. A local of one is reclaimable: the
+    /// local is the storage, so a re-assignment overwrites its fields and what
+    /// they held loses its last name at that store.
+    value_destructors: HashSet<TypeId>,
     /// Every type that names a trait. The drop classifier needs it to tell a
     /// `dyn Trait` value — whose concrete class, and therefore whose
     /// destructor, is known only at run time — from a class reference carrying
@@ -91,9 +101,10 @@ impl ProgramFacts {
                 .map(|f| f.id.0)
                 .collect()
         };
-        let ownership = OwnershipFacts::build(program);
+        let string_facts = OwnedStringFacts::build(program);
+        let ownership = string_facts.ownership();
         let trait_dispatch = TraitDispatch::of(program);
-        let returns_owned_fresh = returns_fresh::compute(program, &ownership, &trait_dispatch);
+        let returns_owned_fresh = returns_fresh::compute(program, ownership, &trait_dispatch);
         let destructors: HashSet<TypeId> = TypeIndices::compute(program)
             .destructors
             .keys()
@@ -105,6 +116,13 @@ impl ProgramFacts {
             .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
             .map(|(id, _)| *id)
             .collect();
+        let struct_values: HashSet<TypeId> = program
+            .types
+            .iter()
+            .filter(|(_, def)| matches!(def, HirTypeDef::Struct { .. }))
+            .map(|(id, _)| *id)
+            .collect();
+        let value_destructors = struct_values.intersection(&destructors).copied().collect();
         let strings = OwnedStringProducers::build(program);
         let handle_classes = program.stdlib_handle_classes.clone();
         let callees = CalleeVerdicts::new(
@@ -112,17 +130,18 @@ impl ProgramFacts {
             returns_fresh::sole_owner_fids(&returns_owned_fresh),
         );
         let results = ResultProofs {
-            ownership: &ownership,
+            ownership,
             strings: &strings,
             callees: &callees,
         };
+
         // After `returns_fresh` (its element proof reads that verdict) and before
         // any body is rewritten: whether a call's result can enter the element
         // proof, and whether an exit may prune its operands.
         let owned_arrays = OwnedArrayProducers::compute(
             program,
             OwnedArrayInputs {
-                facts: &ownership,
+                facts: ownership,
                 returns_fresh: &returns_owned_fresh,
                 trait_dispatch: &trait_dispatch,
                 has_dtor: &destructors,
@@ -132,35 +151,39 @@ impl ProgramFacts {
                 results,
             },
         );
+
+        // Before any body is rewritten: whether a field is single-owner, and
+        // whether its element slots can be released at an overwrite, are asked
+        // of the stores the author wrote.
+        let clean_move_ins = CleanMoveIns::of(program, ownership);
+        let field_plan = FieldPlan::build(FieldPlanInputs {
+            program,
+            ownership,
+            returns_owned_fresh: &returns_owned_fresh,
+            dispatch: &trait_dispatch,
+            clean_move_ins: &clean_move_ins,
+            owned_strings: &owned_string_fields(program, &string_facts),
+        });
+        let element_fields = FieldElementOwners::of(
+            ElementProofInputs {
+                program,
+                ownership,
+                returns_fresh: &returns_owned_fresh,
+                dispatch: &trait_dispatch,
+                clean_move_ins: &clean_move_ins,
+            },
+            &destructors,
+        );
         Self {
-            // Before any body is rewritten: whether a field is single-owner is
-            // asked of the stores the author wrote.
-            field_plan: FieldPlan::build(
-                program,
-                &ownership,
-                &returns_owned_fresh,
-                &trait_dispatch,
-            ),
-            // The same rule, one question deeper: whether a field's element
-            // slots can be released at an overwrite. Also asked of the source.
-            element_fields: FieldElementOwners::of(
-                program,
-                &ownership,
-                &returns_owned_fresh,
-                &destructors,
-                &trait_dispatch,
-            ),
+            field_plan,
+            element_fields,
             strings,
             fresh_arrays: FreshArrayProducers::of(program),
             callees,
             destructors,
             owning_enums: collect_owning_enums(program),
-            struct_values: program
-                .types
-                .iter()
-                .filter(|(_, def)| matches!(def, HirTypeDef::Struct { .. }))
-                .map(|(id, _)| *id)
-                .collect(),
+            struct_values,
+            value_destructors,
             trait_ids,
             handle_classes,
             trait_dispatch,
@@ -168,6 +191,7 @@ impl ProgramFacts {
             owned_arrays,
             native_fns: function_ids(&|f| f.is_native),
             opaque_returns: program.stdlib_opaque_returns.iter().map(|f| f.0).collect(),
+
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.
             raw_index_fns: function_ids(&|f| f.member_name() == naming::HANDLE_RAW_INDEX_METHOD),
@@ -177,7 +201,7 @@ impl ProgramFacts {
                 .map(|f| Raised::from_declared(&f.throws))
                 .collect(),
             returns_owned_fresh,
-            ownership,
+            string_facts,
         }
     }
 
@@ -217,11 +241,12 @@ impl ProgramFacts {
             destructors: &self.destructors,
             owning_enums: &self.owning_enums,
             struct_values: &self.struct_values,
+            value_destructors: &self.value_destructors,
             trait_ids: &self.trait_ids,
             handle_classes: &self.handle_classes,
             trait_dispatch: &self.trait_dispatch,
             exit_retention: ExitRetention {
-                facts: &self.ownership,
+                facts: self.string_facts.ownership(),
                 strings: &self.strings,
                 fresh_arrays: &self.fresh_arrays,
                 owned_arrays: &self.owned_arrays,
@@ -236,10 +261,14 @@ impl ProgramFacts {
             types,
             handle_teardowns,
             results: ResultProofs {
-                ownership: &self.ownership,
+                ownership: self.string_facts.ownership(),
                 strings: &self.strings,
                 callees: &self.callees,
             },
         }
     }
 }
+
+#[cfg(test)]
+#[path = "program_facts_tests.rs"]
+mod tests;

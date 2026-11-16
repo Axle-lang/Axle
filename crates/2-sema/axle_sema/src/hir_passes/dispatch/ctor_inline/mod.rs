@@ -3,9 +3,11 @@
 //! A pre-check transform that splices `C`'s constructor body in at a
 //! `let p = new C(...)` site, turning its `self.field = new Child(..)` stores
 //! into local-receiver stores the escape / arena promotion already handles —
-//! no new promotion analysis, no IPO clone. Entry: after `synth_dtor`, before
-//! `escape_promote`, never post-check (a post-escape inline is invisible to arena
-//! promotion, so the child would stay on the heap).
+//! no new promotion analysis, no IPO clone.
+//!
+//! Entry: after `synth_dtor`, before `escape_promote`, never post-check (a
+//! post-escape inline is invisible to arena promotion, so the child would stay
+//! on the heap).
 //!
 //! # The gate
 //!
@@ -71,7 +73,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 /// Phase A — the set of constructors whose class is safe to inline and whose
-/// owned graph is arena-promotable, keyed by the constructor's `FunctionId`.
+/// owned graph is arena-promotable, keyed by the constructor's [`FunctionId`].
 ///
 /// Keyed by the ctor, not the class: a class may declare several constructors,
 /// and a site runs exactly one of them. Keying by class and gating on arity
@@ -149,9 +151,10 @@ fn base_less_class_fields(def: &HirTypeDef) -> Option<&[axle_hir::HirField]> {
 /// `true` when `ctor`'s body is a straight line of `self.field = rhs`,
 /// one per field, covering every field, with every owned-heap field
 /// initialised by a `new LeafChild(pure args)` and every POD field by a
-/// pure leaf. The last init is commonly the block's tail expression
-/// (an `Assign` whose unit value the void ctor discards) rather than a
-/// statement — both count.
+/// pure leaf.
+///
+/// The last init is commonly the block's tail expression (an `Assign` whose
+/// unit value the void ctor discards) rather than a statement — both count.
 fn ctor_is_inlinable(
     ctor: &HirFunction,
     class: TypeId,
@@ -261,7 +264,7 @@ fn is_self_receiver(expr: &HirExpr, self_param: ParamId) -> bool {
 /// arena promotion: an owned-heap field must be a `new LeafChild(pure
 /// args)`; a POD field a pure leaf.
 fn rhs_is_field_init_ok(field_ty: &HirType, value: &HirExpr, has_dtor: &HashSet<TypeId>) -> bool {
-    match owned_heap_child(field_ty) {
+    match field_ty.owned_object_class() {
         Some(child) => {
             let (alloc_ty, args) = match &value.kind {
                 HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => (a.ty, &a.args),
@@ -278,19 +281,9 @@ fn rhs_is_field_init_ok(field_ty: &HirType, value: &HirExpr, has_dtor: &HashSet<
     }
 }
 
-/// The class id of a `HeapOwned<class>` object field (`None` for a POD /
-/// buffer / shared / borrow field). Mirrors
-/// `escape::arena::frame_escape::classify::is_heap_owned_object`.
-fn owned_heap_child(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::HeapOwned(inner) => inner.peel_class_id(),
-        _ => None,
-    }
-}
-
 /// Phase C — the splicing walk. Overriding `visit_block` (rather than
 /// hand-rolling a statement walk) keeps the descent on the exhaustive
-/// `HirVisitMut` machinery, so a new block-bearing statement kind is
+/// [`HirVisitMut`] machinery, so a new block-bearing statement kind is
 /// covered automatically.
 struct Splicer<'a> {
     eligible: &'a HashMap<FunctionId, EligibleCtor>,
@@ -330,6 +323,7 @@ impl Splicer<'_> {
             HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => a,
             _ => return None,
         };
+
         // Snapshot the ctor plan, dropping the `self.eligible` borrow
         // before `self.ids` is used by substitution. The site runs the
         // constructor sema resolved and stamped on it — a class may declare
@@ -341,6 +335,7 @@ impl Splicer<'_> {
             }
             (ec.self_param, ec.body.clone())
         };
+
         // Pure args only: a param used ≠1 times would duplicate or drop a
         // side effect on substitution.
         if !alloc.args.iter().all(HirExpr::is_pure_arith_leaf) {
@@ -353,6 +348,7 @@ impl Splicer<'_> {
         }
         .splice_body(&body, self.ids);
         alloc.args.clear();
+
         // The site's own record of what happened to its constructor. Written in
         // the same step as the splice, so an allocation whose body was inlined
         // cannot be found claiming it still owes the call.
@@ -695,5 +691,165 @@ mod tests {
         };
         assert_eq!(a.ctor, CtorDisposition::InlinedAtSite);
         assert!(a.args.is_empty(), "ctor args are emptied on inline");
+    }
+
+    /// The source the full-pipeline constructor tests share. `Pair` owns two
+    /// `Wrap` leaves and a count; `COUNT_INIT` is the one field init a case
+    /// varies, `MAIN_BODY` the caller's body.
+    const PAIR_TEMPLATE: &str = "
+fn twice(x : i32) : i32 { let y : i32 = x * 2; return y; }
+class Wrap {
+    pub(file) v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+class Pair {
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
+    pub(file) n : i32;
+    constructor(x : i32, y : i32) {
+        self.a = new Wrap(x);
+        self.b = new Wrap(y);
+        self.n = COUNT_INIT;
+    }
+}
+fn main() : i32 {
+    MAIN_BODY
+}
+";
+
+    fn pair_program(count_init: &str, main_body: &str) -> HirProgram {
+        let source = PAIR_TEMPLATE
+            .replace("COUNT_INIT", count_init)
+            .replace("MAIN_BODY", main_body);
+        crate::tests::analyze_code(&source).expect("the fixture compiles")
+    }
+
+    /// The allocation the first `let` of `function` binds, when it allocates.
+    fn first_let_alloc<'p>(program: &'p HirProgram, function: &str) -> Option<&'p HirAllocation> {
+        let f = crate::tests::user_fn(program, function);
+        f.body.stmts.iter().find_map(|s| match &s.kind {
+            HirStmtKind::VariableDecl(d) => match d.init.as_ref().map(|e| &e.kind) {
+                Some(HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a)) => Some(a),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// The positive twin of the declines below: a straight-line constructor
+    /// whose arguments are pure leaves and whose children are leaves is spliced.
+    #[test]
+    fn test_pipeline_pair_with_pure_arguments_is_inlined_at_its_site() {
+        let program = pair_program("y + 1", "let p : Pair = new Pair(1, 2); return p.n;");
+        let a = first_let_alloc(&program, "main").expect("main binds an allocation");
+        assert_eq!(
+            a.ctor,
+            CtorDisposition::InlinedAtSite,
+            "the straight-line constructor is spliced"
+        );
+        assert!(a.args.is_empty(), "the spliced site drops its arguments");
+    }
+
+    /// A call among the arguments would be evaluated once per parameter read,
+    /// so the site keeps its constructor call.
+    #[test]
+    fn test_pipeline_pair_with_call_argument_keeps_the_constructor_call() {
+        let program = pair_program("y + 1", "let p : Pair = new Pair(twice(1), 2); return p.n;");
+        let a = first_let_alloc(&program, "main").expect("main binds an allocation");
+        assert_eq!(a.ctor, CtorDisposition::Invoked, "the call is not spliced");
+        assert_eq!(a.args.len(), 2, "the arguments stay on the call");
+    }
+
+    /// A `Wrap` that owns a `Leaf` has a destructor, so a `Pair` that stores
+    /// one would release a child its splice never frees: the site is refused.
+    #[test]
+    fn test_pipeline_child_with_a_destructor_refuses_the_container_splice() {
+        let source = "
+class Leaf {
+    pub(file) v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+class Wrap {
+    pub(file) inner : Leaf;
+    constructor(v : i32) { self.inner = new Leaf(v); }
+}
+class Pair {
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
+    constructor(x : i32, y : i32) {
+        self.a = new Wrap(x);
+        self.b = new Wrap(y);
+    }
+}
+fn main() : i32 {
+    let _p : Pair = new Pair(1, 2);
+    return 0;
+}
+";
+        let program = crate::tests::analyze_code(source).expect("the fixture compiles");
+        let a = first_let_alloc(&program, "main").expect("main binds an allocation");
+        assert_eq!(a.ctor, CtorDisposition::Invoked, "the child owns a release");
+    }
+
+    /// A POD field initialised by a call is not a pure leaf, so the
+    /// constructor is not a straight line of leaf stores and is not spliced.
+    #[test]
+    fn test_pipeline_pod_field_initialised_by_a_call_keeps_the_constructor_call() {
+        let program = pair_program("twice(y)", "let p : Pair = new Pair(1, 2); return p.n;");
+        let a = first_let_alloc(&program, "main").expect("main binds an allocation");
+        assert_eq!(a.ctor, CtorDisposition::Invoked, "the count is not a leaf");
+    }
+
+    /// The same constructor with its count initialised by a pure leaf is the
+    /// positive twin of the decline above.
+    #[test]
+    fn test_pipeline_pod_field_initialised_by_a_leaf_is_inlined() {
+        let program = pair_program("y + 1", "let p : Pair = new Pair(1, 2); return p.n;");
+        let a = first_let_alloc(&program, "main").expect("main binds an allocation");
+        assert_eq!(a.ctor, CtorDisposition::InlinedAtSite);
+    }
+
+    /// A second run over an already-spliced site finds its arguments empty and
+    /// splices nothing: the statement count after the pipeline's own run and
+    /// after this one agree.
+    #[test]
+    fn test_run_second_pass_over_a_spliced_site_adds_no_statements() {
+        let mut program = pair_program("y + 1", "let p : Pair = new Pair(1, 2); return p.n;");
+        let before = crate::tests::user_fn(&program, "main").body.stmts.len();
+        run(&mut program);
+        let after = crate::tests::user_fn(&program, "main").body.stmts.len();
+        assert_eq!(before, after, "the constructor body is not spliced twice");
+    }
+
+    /// A constructor body with a `let` between its field stores is not a
+    /// straight line of field inits, and the splice would drop that binding.
+    #[test]
+    fn test_pipeline_constructor_with_a_let_between_its_stores_keeps_the_call() {
+        let source = "
+class Wrap {
+    pub(file) v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+class Pair {
+    pub(file) a : Wrap;
+    pub(file) b : Wrap;
+    constructor(x : i32, y : i32) {
+        self.a = new Wrap(x);
+        let t : i32 = y;
+        self.b = new Wrap(t);
+    }
+}
+fn main() : i32 {
+    let p : Pair = new Pair(1, 2);
+    return p.a.v;
+}
+";
+        let program = crate::tests::analyze_code(source).expect("the fixture compiles");
+        let a = first_let_alloc(&program, "main").expect("main binds an allocation");
+        assert_eq!(
+            a.ctor,
+            CtorDisposition::Invoked,
+            "a let is not a field init"
+        );
     }
 }

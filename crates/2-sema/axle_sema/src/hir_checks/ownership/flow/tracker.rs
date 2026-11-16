@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir::{naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::result_sources::ResultSources;
 
 use super::binders::ScrutineeOwnedBinders;
 use super::element_views::plain_binding;
@@ -79,6 +80,12 @@ pub(super) struct Tracker<'a> {
     /// Bindings already reported as partially dropped, so one binding is one
     /// diagnostic however many exits it reaches.
     pub(super) reported_partial_drops: HashSet<BindingKey>,
+    /// What each callee's result may name of its arguments, so a binding made
+    /// from a call is a name for the storage it hands back.
+    pub(super) sources: &'a ResultSources,
+    /// The bindings whose release frees what their type names — the only ones
+    /// that state or receive a dependency edge.
+    pub(super) owning_bindings: HashSet<BindingKey>,
 }
 
 impl<'a> Tracker<'a> {

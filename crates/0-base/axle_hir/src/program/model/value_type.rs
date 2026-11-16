@@ -21,7 +21,7 @@ use std::collections::HashSet;
 
 use crate::ids::TypeId;
 use crate::program::{HirProgram, HirTypeDef};
-use crate::ty::HirType;
+use crate::ty::{ArraySize, HirType};
 
 impl HirProgram {
     /// `true` when `id` names a **value** type — a `struct` or an `enum`.
@@ -221,6 +221,7 @@ impl HirProgram {
         if !self.is_value_type(id) {
             return false;
         }
+
         // A type reached twice on one path is a cycle, unreachable in a
         // well-formed program (a struct cannot contain itself by value). Answering
         // "owns something" rather than recursing keeps a malformed one from hanging
@@ -228,6 +229,7 @@ impl HirProgram {
         if !visiting.insert(id.0) {
             return false;
         }
+
         // A **reservation** has no fields and no variants, so every fold below
         // would answer "owns nothing" by vacuity — the one direction this
         // predicate's own doc calls a double free. Not resolved yet means not
@@ -245,6 +247,7 @@ impl HirProgram {
                     .iter()
                     .all(|t| self.field_type_is_inert(t, visiting))
             }),
+
             // A reference type is not a value type, and `is_value_type`
             // above already refused it — enumerated rather than waved
             // through so a new type-def variant must be classified here
@@ -256,6 +259,88 @@ impl HirProgram {
         };
         visiting.remove(&id.0);
         inert
+    }
+
+    /// Every struct a value of type `ty` lays out by value: the struct `ty`
+    /// names — bare, under a nullable, or inside a tuple or a fixed-size array —
+    /// and, recursively, each struct nested in it.
+    ///
+    /// A copy of such a value copies the handle every field of those structs
+    /// holds, so a second name for the value is a second name for each of
+    /// them. A class, an enum and a scalar answer empty: a class copy is the
+    /// same object, and neither of the others holds a struct by value.
+    pub fn structs_laid_out_in(&self, ty: &HirType) -> Vec<TypeId> {
+        let mut structs = Vec::new();
+        let mut visiting = HashSet::new();
+        self.collect_structs_laid_out_in(ty, &mut visiting, &mut structs);
+        structs
+    }
+
+    fn collect_structs_laid_out_in(
+        &self,
+        ty: &HirType,
+        visiting: &mut HashSet<u32>,
+        structs: &mut Vec<TypeId>,
+    ) {
+        let id = match ty {
+            HirType::User(id) => id,
+            HirType::Nullable(inner) => {
+                return self.collect_structs_laid_out_in(inner, visiting, structs);
+            }
+            HirType::Tuple(shape) => {
+                for elem in &shape.elems {
+                    self.collect_structs_laid_out_in(elem, visiting, structs);
+                }
+                return;
+            }
+            HirType::Array {
+                elem,
+                size: ArraySize::Static(_),
+            } => return self.collect_structs_laid_out_in(elem, visiting, structs),
+            // A handle, a number or a reference: nothing laid out by value.
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::ArenaRef(..)
+            | HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Ptr(_)
+            | HirType::Array { .. }
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::TraitObject { .. }
+            | HirType::TypeParam(_)
+            | HirType::Error => return,
+        };
+        // A type reached twice on one path is a cycle a well-formed program
+        // cannot spell; stopping keeps a malformed one from hanging the compiler.
+        if !visiting.insert(id.0) {
+            return;
+        }
+        if let Some(HirTypeDef::Struct { fields, .. }) = self.resolved_def(*id) {
+            if !structs.contains(id) {
+                structs.push(*id);
+            }
+            for field in fields {
+                self.collect_structs_laid_out_in(&field.ty, visiting, structs);
+            }
+        }
+        visiting.remove(&id.0);
     }
 
     /// One field's verdict: a nested value type recurses, anything that
@@ -280,7 +365,8 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::program::DeclaredKind;
+    use crate::program::{DeclaredKind, HirEnumVariant, HirField};
+    use crate::stdlib_metadata::Visibility;
 
     /// A reservation carries its **kind** — that is what a lowering-time rule
     /// asks it, and answering "struct" for every declaration made a cast off a
@@ -335,6 +421,36 @@ mod tests {
         assert!(p.is_tag_only_enum(id), "no variant carries a field");
     }
 
+    /// A struct value lays out itself and every struct nested in it; a class,
+    /// a scalar and a dynamic array of structs lay out none.
+    #[test]
+    fn test_structs_laid_out_in_reaches_nested_structs_and_stops_at_a_handle() {
+        let mut p = HirProgram::new();
+        let inner = p.push_type(struct_def("Inner", vec![field(HirType::I32)]));
+        let outer = p.push_type(struct_def(
+            "Outer",
+            vec![field(HirType::I32), field(HirType::User(inner))],
+        ));
+        let class = p.reserve_type(DeclaredKind::Class, "Obj", Span::dummy());
+
+        assert_eq!(
+            p.structs_laid_out_in(&HirType::User(outer)),
+            vec![outer, inner]
+        );
+        let pair = HirType::Tuple(crate::TupleShape::unlabelled(vec![
+            HirType::I32,
+            HirType::User(inner),
+        ]));
+        assert_eq!(p.structs_laid_out_in(&pair), vec![inner]);
+        let buffer = HirType::Array {
+            elem: Box::new(HirType::User(inner)),
+            size: ArraySize::Dynamic,
+        };
+        assert!(p.structs_laid_out_in(&buffer).is_empty());
+        assert!(p.structs_laid_out_in(&HirType::I32).is_empty());
+        assert!(p.structs_laid_out_in(&HirType::User(class)).is_empty());
+    }
+
     /// A stdlib handle class lowers to an `i64`: nothing reads *through* it, so
     /// a pattern listing its fields must be refused, and a plain class stays an
     /// address.
@@ -347,5 +463,290 @@ mod tests {
         assert!(!p.is_pointer_represented(&HirType::User(handle)));
         assert!(!p.is_pointer_represented(&HirType::Nullable(Box::new(HirType::User(handle)))));
         assert!(p.is_pointer_represented(&HirType::User(plain)));
+    }
+
+    fn field(ty: HirType) -> HirField {
+        HirField {
+            name: "f".to_string(),
+            ty,
+            span: Span::dummy(),
+            visibility: Visibility::Public,
+        }
+    }
+
+    fn struct_def(name: &str, fields: Vec<HirField>) -> HirTypeDef {
+        HirTypeDef::Struct {
+            name: name.to_string(),
+            fields,
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        }
+    }
+
+    fn enum_def(variants: Vec<HirEnumVariant>) -> HirTypeDef {
+        HirTypeDef::Enum {
+            name: "E".to_string(),
+            backing: HirType::I32,
+            variants,
+            implements: Vec::new(),
+            methods: Vec::new(),
+            span: Span::dummy(),
+        }
+    }
+
+    fn variant(fields: Vec<HirType>) -> HirEnumVariant {
+        HirEnumVariant {
+            name: "V".to_string(),
+            fields,
+            discriminant: 0,
+            span: Span::dummy(),
+        }
+    }
+
+    fn nullable(ty: HirType) -> HirType {
+        HirType::Nullable(Box::new(ty))
+    }
+
+    /// Only a `struct` and an `enum` copy at every assignment. A class, an
+    /// alias and an id no program holds are not value types.
+    #[test]
+    fn test_is_value_type_holds_for_struct_and_enum_only() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(struct_def("S", Vec::new()));
+        let e = p.push_type(enum_def(Vec::new()));
+        let c = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
+        let a = p.push_type(HirTypeDef::Alias {
+            name: "A".to_string(),
+            target: HirType::I32,
+            span: Span::dummy(),
+        });
+        assert!(p.is_value_type(s));
+        assert!(p.is_value_type(e));
+        assert!(!p.is_value_type(c));
+        assert!(!p.is_value_type(a));
+        assert!(!p.is_value_type(TypeId::new(99)));
+    }
+
+    #[test]
+    fn test_is_struct_type_holds_for_a_struct_and_not_an_enum() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(struct_def("S", Vec::new()));
+        let e = p.push_type(enum_def(Vec::new()));
+        assert!(p.is_struct_type(s));
+        assert!(!p.is_struct_type(e));
+    }
+
+    /// A bare value is a struct or an enum under any number of nullable layers;
+    /// a nullable class, a nullable string and a scalar are not.
+    #[test]
+    fn test_is_bare_value_type_sees_through_every_nullable_layer() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(struct_def("S", Vec::new()));
+        let e = p.push_type(enum_def(Vec::new()));
+        let c = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
+        assert!(p.is_bare_value_type(&HirType::User(s)));
+        assert!(p.is_bare_value_type(&nullable(nullable(HirType::User(e)))));
+        assert!(!p.is_bare_value_type(&HirType::User(c)));
+        assert!(!p.is_bare_value_type(&nullable(HirType::String)));
+        assert!(!p.is_bare_value_type(&HirType::I32));
+    }
+
+    /// An address an operation reads through: the owning and shared wrappers,
+    /// a class and a nullable of either. A struct, an enum and a scalar are
+    /// values, whatever their nullable wrapping.
+    #[test]
+    fn test_is_pointer_represented_for_addresses_and_not_for_values() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(struct_def("S", Vec::new()));
+        let e = p.push_type(enum_def(Vec::new()));
+        let c = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
+        assert!(p.is_pointer_represented(&HirType::HeapOwned(Box::new(HirType::I32))));
+        assert!(p.is_pointer_represented(&HirType::HeapShared(Box::new(HirType::I32))));
+        assert!(p.is_pointer_represented(&HirType::Borrow(Box::new(HirType::I32))));
+        assert!(p.is_pointer_represented(&HirType::User(c)));
+        assert!(p.is_pointer_represented(&nullable(HirType::User(c))));
+        assert!(!p.is_pointer_represented(&HirType::User(s)));
+        assert!(!p.is_pointer_represented(&nullable(HirType::User(s))));
+        assert!(!p.is_pointer_represented(&HirType::User(e)));
+        assert!(!p.is_pointer_represented(&HirType::String));
+        assert!(!p.is_pointer_represented(&HirType::I32));
+    }
+
+    /// The set a codegen type mapper reads in place of the program: every value
+    /// type is tagged under a nullable, and a class is not.
+    #[test]
+    fn test_tagged_nullable_user_ids_holds_the_value_types_only() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(struct_def("S", Vec::new()));
+        let e = p.push_type(enum_def(Vec::new()));
+        let c = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
+        let tagged = p.tagged_nullable_user_ids();
+        assert!(tagged.contains(&s.0));
+        assert!(tagged.contains(&e.0));
+        assert!(!tagged.contains(&c.0));
+        assert_eq!(tagged.len(), 2);
+    }
+
+    /// A named integer is an enum no variant of which carries a field. One field
+    /// on any variant makes it a payload enum with a release to emit, and a
+    /// struct is never a tag-only enum.
+    #[test]
+    fn test_is_tag_only_enum_refuses_an_enum_with_a_payload_field() {
+        let mut p = HirProgram::new();
+        let tags = p.push_type(enum_def(vec![variant(Vec::new()), variant(Vec::new())]));
+        let payload = p.push_type(enum_def(vec![
+            variant(Vec::new()),
+            variant(vec![HirType::String]),
+        ]));
+        let s = p.push_type(struct_def("S", Vec::new()));
+        assert!(p.is_tag_only_enum(tags));
+        assert!(!p.is_tag_only_enum(payload));
+        assert!(!p.is_tag_only_enum(s));
+    }
+
+    /// The payloads the tag-keyed teardown can release: a scalar, a string, an
+    /// owning object, a shared handle, a dynamic array and a tag-only enum.
+    #[test]
+    fn test_is_supported_enum_payload_accepts_scalars_owners_and_tag_only_enums() {
+        let mut p = HirProgram::new();
+        let tags = p.push_type(enum_def(vec![variant(Vec::new())]));
+        let class = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
+        assert!(p.is_supported_enum_payload(&HirType::I32));
+        assert!(p.is_supported_enum_payload(&HirType::Bool));
+        assert!(p.is_supported_enum_payload(&HirType::String));
+        assert!(p.is_supported_enum_payload(&HirType::HeapOwned(Box::new(HirType::User(class)))));
+        assert!(p.is_supported_enum_payload(&HirType::HeapShared(Box::new(HirType::User(class)))));
+        assert!(p.is_supported_enum_payload(&HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        }));
+        assert!(p.is_supported_enum_payload(&HirType::User(tags)));
+    }
+
+    /// A static array, a tuple and a struct are refused: releasing one would need
+    /// a teardown no lowering emits, so the value would leak rather than free.
+    #[test]
+    fn test_is_supported_enum_payload_refuses_a_static_array_a_tuple_and_a_struct() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(struct_def("S", Vec::new()));
+        assert!(!p.is_supported_enum_payload(&HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(4),
+        }));
+        assert!(
+            !p.is_supported_enum_payload(&HirType::Tuple(crate::TupleShape::unlabelled(vec![
+                HirType::I32,
+                HirType::I32
+            ])))
+        );
+        assert!(!p.is_supported_enum_payload(&HirType::User(s)));
+    }
+
+    /// The nullable form answers like the bare value; a class is not a value
+    /// type that owns nothing, and a scalar is not one either.
+    #[test]
+    fn test_is_inert_value_ty_sees_through_a_nullable_inert_struct() {
+        let mut p = HirProgram::new();
+        let inert = p.push_type(struct_def("Plain", vec![field(HirType::I32)]));
+        let c = p.reserve_type(DeclaredKind::Class, "C", Span::dummy());
+        assert!(p.is_inert_value_ty(&nullable(HirType::User(inert))));
+        assert!(!p.is_inert_value_ty(&HirType::User(c)));
+        assert!(!p.is_inert_value_ty(&HirType::I32));
+    }
+
+    /// Scalar fields, a static array and a nested inert struct own nothing, so a
+    /// copy of the outer struct releases nothing.
+    #[test]
+    fn test_is_inert_value_type_holds_for_scalar_fields_and_a_nested_inert_struct() {
+        let mut p = HirProgram::new();
+        let inner = p.push_type(struct_def("Inner", vec![field(HirType::I64)]));
+        let outer = p.push_type(struct_def(
+            "Outer",
+            vec![
+                field(HirType::I32),
+                field(HirType::User(inner)),
+                field(HirType::Array {
+                    elem: Box::new(HirType::I32),
+                    size: ArraySize::Static(4),
+                }),
+            ],
+        ));
+        assert!(p.is_inert_value_type(inner));
+        assert!(p.is_inert_value_type(outer));
+    }
+
+    /// A string held one struct down still makes the outer value own a resource:
+    /// the check recurses through nested structs rather than reading one level.
+    #[test]
+    fn test_is_inert_value_type_refuses_a_string_held_by_a_nested_struct() {
+        let mut p = HirProgram::new();
+        let inner = p.push_type(struct_def("Inner", vec![field(HirType::String)]));
+        let outer = p.push_type(struct_def(
+            "Outer",
+            vec![field(HirType::I32), field(HirType::User(inner))],
+        ));
+        assert!(!p.is_inert_value_type(inner));
+        assert!(!p.is_inert_value_type(outer));
+    }
+
+    /// An enum is inert only when every variant's payload is. One shared handle
+    /// in any variant makes the whole enum own a resource.
+    #[test]
+    fn test_is_inert_value_type_judges_an_enum_by_every_variant_payload() {
+        let mut p = HirProgram::new();
+        let plain = p.push_type(enum_def(vec![variant(vec![HirType::I32])]));
+        let owning = p.push_type(enum_def(vec![
+            variant(Vec::new()),
+            variant(vec![HirType::HeapShared(Box::new(HirType::I32))]),
+        ]));
+        assert!(p.is_inert_value_type(plain));
+        assert!(!p.is_inert_value_type(owning));
+    }
+
+    /// A struct holding itself by value is malformed. The walk must answer
+    /// "owns something" rather than recurse without end.
+    #[test]
+    fn test_is_inert_value_type_refuses_a_struct_that_contains_itself() {
+        let mut p = HirProgram::new();
+        let s = p.reserve_type(DeclaredKind::Struct, "S", Span::dummy());
+        p.set_type(s, struct_def("S", vec![field(HirType::User(s))]));
+        assert!(!p.is_inert_value_type(s));
+    }
+
+    /// A struct reached through two fields is listed once, so the handle set a
+    /// copy must duplicate is not double counted.
+    #[test]
+    fn test_structs_laid_out_in_lists_a_struct_reached_twice_once() {
+        let mut p = HirProgram::new();
+        let inner = p.push_type(struct_def("Inner", vec![field(HirType::I32)]));
+        let outer = p.push_type(struct_def(
+            "Outer",
+            vec![field(HirType::User(inner)), field(HirType::User(inner))],
+        ));
+        assert_eq!(
+            p.structs_laid_out_in(&HirType::User(outer)),
+            vec![outer, inner]
+        );
+    }
+
+    /// A nullable struct and a static array of structs both lay the struct out by
+    /// value, so both reach it.
+    #[test]
+    fn test_structs_laid_out_in_reaches_a_struct_under_nullable_and_a_static_array() {
+        let mut p = HirProgram::new();
+        let inner = p.push_type(struct_def("Inner", vec![field(HirType::I32)]));
+        assert_eq!(
+            p.structs_laid_out_in(&nullable(HirType::User(inner))),
+            vec![inner]
+        );
+        let fixed = HirType::Array {
+            elem: Box::new(HirType::User(inner)),
+            size: ArraySize::Static(2),
+        };
+        assert_eq!(p.structs_laid_out_in(&fixed), vec![inner]);
     }
 }

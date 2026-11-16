@@ -4,7 +4,7 @@
 // `n <= a.length`, proves `i < a.length` at the update, so the guard it
 // otherwise carries is elided. The elision must land on the real update node:
 // a guard written on a copy of the update is written nowhere the HIR holds.
-fn clear(a : i32[], n : i64) : i64 {
+fn clear(mut a : i32[], n : i64) : i64 {
     let mut count : i64 = 0;
     if (n <= a.length) {
         for (let mut i : i64 = 0; i + 1 < n; a[i] = 0) {

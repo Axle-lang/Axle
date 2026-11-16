@@ -4,16 +4,17 @@
 //! scalar takes ([`super::arith`]), generic over
 //! [`IntOperand`](super::IntOperand) so one opcode table serves both. A
 //! comparison cannot be, because the two answer different things — a scalar
-//! compare is a [`Cond`], one truth a branch may test, and a lane-wise one is
-//! a mask with an `i1` per lane that no branch accepts. Two doors say that;
-//! one generic door would have to hide it behind an associated type nobody
-//! reads.
+//! compare is a [`Cond`](super::Cond), one truth a branch may test, and a
+//! lane-wise one is a mask with an `i1` per lane that no branch accepts. Two
+//! doors say that; one generic door would have to hide it behind an associated
+//! type nobody reads.
 //!
 //! The rest is what has no scalar counterpart at all: writing a lane, reading
 //! one, and permuting two bundles into a third.
 
+use super::operand_guard::LANE_TYPE_MISMATCH;
 use super::sealed::Wraps;
-use super::{FloatCmp, FnBuilder, Int, IntCmp, IrResult, Value, Vector};
+use super::{FloatCmp, FnBuilder, Int, IntCmp, IrError, IrResult, Value, Vector};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Lane-wise integer compare — one `i1` per lane.
@@ -46,9 +47,15 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         index: Int<'ctx>,
         name: &str,
     ) -> IrResult<Vector<'ctx>> {
-        self.emit(|b| {
-            b.build_insert_element(vector.llvm(), element.into().llvm(), index.llvm(), name)
-        })
+        let element = element.into();
+        let lane = vector.llvm().get_type().get_element_type();
+        if element.llvm().get_type() != lane {
+            return Err(IrError::shape_detail(
+                LANE_TYPE_MISMATCH,
+                format!("{} into a lane of {lane}", element.llvm().get_type()),
+            ));
+        }
+        self.emit(|b| b.build_insert_element(vector.llvm(), element.llvm(), index.llvm(), name))
     }
 
     /// Lane `index` of `vector` (`extractelement`).

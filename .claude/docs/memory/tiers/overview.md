@@ -154,3 +154,10 @@ which reads the claim itself.
 | A type's own alignment above 16 bytes | Not honoured by any tier. Emitted code claims at most 16 about an address it did not place on the stack. | A change to every allocator and every matching free, not to the claim cap. |
 | `new T[n]` in the arena | Not an arena candidate. A dynamic array is heap-tier, or a frame slot when its count is constant, its elements are plain scalars and only its own frame reaches it. | The promoter's kind filter in `hir_passes/memory/escape/`. |
 | `new T[k]` frame slot for a buffer handed to a callee | Not placed in the frame: a buffer named beyond indexing stays heap, though a borrowing callee could not keep it. | A per-callee retention proof in `hir_passes/memory/escape/frame_confinement.rs`, as `collect_escaped_block` already does for `HeapAlloc`. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Limits row: `new T[n]` in the arena is "not an arena candidate" | A frame-confined plain-scalar buffer that no frame slot takes is `ArenaBump`, rewound by the function or the loop; the page contradicts the arena and dynamic-array pages | contradiction | `crates/0-base/axle_hir/src/expr/new_array.rs` (`HirNewArray::lives_in_arena`); see `arena.md` and `dynamic-arrays.md` |
+| `new T[n]` is "the heap by default, and a frame slot" for a confined constant-count buffer | `decide_new_array` also routes to `ArenaBump`, and the Arena row of the tiers table names objects only | stale | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`) |

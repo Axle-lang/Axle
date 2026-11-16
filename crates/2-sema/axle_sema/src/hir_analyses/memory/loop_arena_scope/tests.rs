@@ -12,7 +12,7 @@ use axle_hir::{
     HirVariableDecl, HirWhileStmt, LocalId, TypeId,
 };
 
-use super::origin::expr_is_arena;
+use super::origin::ArenaOrigins;
 use super::*;
 
 fn sp() -> Span {
@@ -33,6 +33,7 @@ fn mk_arena_alloc() -> HirExpr {
             unwind: Default::default(),
             finalizer: None,
             ctor_fid: None,
+            ctor: Default::default(),
         }),
         HirType::ArenaRef(Box::new(HirType::Unit), ArenaId::new(0)),
     )
@@ -51,7 +52,7 @@ fn make_fn(body: HirBlock) -> HirFunction {
 /// yields an arena value; classifying it as non-arena lets the ref slip
 /// the `Assign` gate and outlive the per-iteration reset.
 #[test]
-fn test_expr_is_arena_tuple_access_of_an_arena_base_is_arena() {
+fn test_names_arena_storage_tuple_access_of_an_arena_base_is_arena() {
     let mut arena_locals = HashSet::new();
     arena_locals.insert(LocalId::new(3));
     let base = mk_expr(HirExprKind::Local(LocalId::new(3)), HirType::Unit);
@@ -62,13 +63,13 @@ fn test_expr_is_arena_tuple_access_of_an_arena_base_is_arena() {
         },
         HirType::Unit,
     );
-    assert!(expr_is_arena(&access, &arena_locals));
+    assert!(ArenaOrigins::holding(arena_locals).names_arena_storage(&access));
 }
 
 /// The same shape over a binding that is not arena-backed answers `false`
 /// — the classifier keys on the origin set, not on the node spelling.
 #[test]
-fn test_expr_is_arena_tuple_access_of_a_plain_base_is_not_arena() {
+fn test_names_arena_storage_tuple_access_of_a_plain_base_is_not_arena() {
     let base = mk_expr(HirExprKind::Local(LocalId::new(3)), HirType::Unit);
     let access = mk_expr(
         HirExprKind::TupleAccess {
@@ -77,7 +78,7 @@ fn test_expr_is_arena_tuple_access_of_a_plain_base_is_not_arena() {
         },
         HirType::Unit,
     );
-    assert!(!expr_is_arena(&access, &HashSet::new()));
+    assert!(!ArenaOrigins::holding(HashSet::new()).names_arena_storage(&access));
 }
 
 #[test]
@@ -222,12 +223,12 @@ fn test_for_of_arena_alloc_assigned_to_outer_local_disqualifies() {
     );
 }
 
+/// Outer body holds a nested while whose body has an `ArenaAlloc`. The inner
+/// loop's iterations all run inside one outer iteration, so its mark lies above
+/// the outer's: whether or not it rewinds per iteration, the outer's rewind
+/// reclaims what it leaves, and both loops qualify.
 #[test]
-fn nested_loop_with_arena_alloc_disqualifies_outer() {
-    // Outer body holds a nested while whose body has an `ArenaAlloc`. The outer
-    // cannot prove the nested loop stays `meta.arena_per_iteration = true`; if it
-    // does, any outer-body local storing an inner-arena ref would dangle inside the
-    // outer iteration. The conservative rule rejects the outer.
+fn test_nested_loop_with_arena_alloc_lets_both_loops_qualify() {
     let inner_decl = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local: LocalId::new(1),
@@ -276,9 +277,13 @@ fn nested_loop_with_arena_alloc_disqualifies_outer() {
         panic!("expected While")
     };
     assert!(
-        !w.meta.arena_per_iteration,
-        "outer must not qualify when a nested loop body carries ArenaAlloc"
+        w.meta.arena_per_iteration,
+        "an inner loop's arena storage dies within the outer iteration"
     );
+    let HirStmtKind::While(inner) = &w.body.stmts[1].kind else {
+        panic!("expected the nested While")
+    };
+    assert!(inner.meta.arena_per_iteration);
 }
 
 #[test]
@@ -403,10 +408,11 @@ fn arena_ref_embedded_in_enum_payload_assigned_to_outer_disqualifies() {
     );
 }
 
+/// `while (cond) { let p = arena T(); return; }` — the return leaves through
+/// the function's exit rewind, which reclaims the iteration's storage, and it
+/// carries no value that could name `p`.
 #[test]
-fn return_in_body_disqualifies() {
-    // `while (cond) { let p = arena T(); return }` — the
-    // return escapes the function carrying live arena state.
+fn test_return_without_a_value_in_body_qualifies() {
     let decl = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local: LocalId::new(0),
@@ -435,7 +441,7 @@ fn return_in_body_disqualifies() {
     let HirStmtKind::While(w) = &prog.functions[0].body.stmts[0].kind else {
         panic!("expected While")
     };
-    assert!(!w.meta.arena_per_iteration);
+    assert!(w.meta.arena_per_iteration);
 }
 
 #[test]
@@ -455,6 +461,7 @@ fn auto_promoted_arena_smuggled_to_outer_local_disqualifies() {
             unwind: Default::default(),
             finalizer: None,
             ctor_fid: None,
+            ctor: Default::default(),
         }),
         heap_ty.clone(),
     );
@@ -515,9 +522,9 @@ fn auto_promoted_arena_smuggled_to_outer_local_disqualifies() {
     );
 }
 
-/// `while (cond) { let p = arena T(); sink(p); }` — an arena value
-/// passed as a call argument disqualifies: the callee might retain
-/// the pointer past the per-iteration `axle_arena_reset_to_mark`.
+/// `while (cond) { let p = arena T(); f(p); }` where `f` declares no
+/// parameter at that position — nothing proves the callee lends it, so it may
+/// retain the pointer past the per-iteration `axle_arena_reset_to_mark`.
 /// Exercises `Checker::visit_expr`'s `HirExprKind::Call` arm.
 #[test]
 fn test_arena_alloc_passed_as_call_arg_disqualifies() {
@@ -570,12 +577,11 @@ fn test_arena_alloc_passed_as_call_arg_disqualifies() {
     );
 }
 
-/// `while (cond) { let p = arena T(); throw Err; }` — a `throw` in the
-/// body escapes the function carrying live arena state, exactly like
-/// `return` — must disqualify. Exercises the `HirStmtKind::Throw` arm
-/// of `Checker::visit_stmt`.
+/// `while (cond) { let p = arena T(); throw e; }` with `e` no arena value —
+/// the unwind runs the function's exit rewind, as a throwing call already
+/// does, so the thrown value is the only question and it names nothing here.
 #[test]
-fn test_throw_in_body_disqualifies() {
+fn test_throw_of_a_non_arena_value_qualifies() {
     let decl = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local: LocalId::new(0),
@@ -613,8 +619,8 @@ fn test_throw_in_body_disqualifies() {
         panic!("expected While")
     };
     assert!(
-        !w.meta.arena_per_iteration,
-        "a throw in the body must disqualify"
+        w.meta.arena_per_iteration,
+        "a throw carrying no arena value leaves through the exit rewind"
     );
 }
 

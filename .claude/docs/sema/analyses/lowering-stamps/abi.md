@@ -156,6 +156,9 @@ when it traces to a closed list of trusted producers: a fresh allocation,
 another proven local, a `Cast` of one, or a runtime branch whose every arm
 qualifies. A call result or a parameter read leaves the binding unproven.
 
+The producers, the proof and the parameter slots it covers:
+[`../../transforms/local-nullability.md`](../../transforms/local-nullability.md).
+
 ```text
 field load:   HirFieldExpr.load_attrs ──▶ mem/field.rs::field ──▶ !nonnull, !dereferenceable(N)
 local load:   HirLocal.load_nonnull   ──▶ read/local.rs       ──▶ !nonnull

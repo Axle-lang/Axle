@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A method taking `own self` that moves nothing out of the object still tears it
 // down, so the user-written `drop()` runs once. A class with no `drop()` may
 // return a field of a consumed receiver: its teardown has nothing observable to

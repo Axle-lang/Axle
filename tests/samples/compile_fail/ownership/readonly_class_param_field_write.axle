@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0283
+// A class parameter is the caller's object. A write through it reaches the
+// caller, so the signature has to say so: without `mut` the parameter is read
+// only, as a struct parameter is.
+class Counter {
+    pub n : i32;
+    constructor() { self.n = 0; }
+}
+
+fn reset(c : Counter) : void {
+    c.n = 99;   // E0283: declare `mut c` to write the caller's object
+}
+
+fn main() : i32 {
+    let c = new Counter();
+    reset(c);
+    return c.n;
+}

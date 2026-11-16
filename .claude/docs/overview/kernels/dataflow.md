@@ -11,6 +11,7 @@ what is the answer shaped as?
    ├─ a set reached along edges ─────────▶ propagate · propagate_bounded · propagate_joined
    ├─ a state per CFG node, least, fwd ──▶ solve_forward · forward_dataflow[_converged|_widened]
    ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
+   ├─ the same, each verdict an "all of" ─▶ conjunctive::Requirements
    ├─ a state folded round by round ─────▶ iterate_to_fixpoint
    └─ which nodes lie on a cycle ────────▶ nodes_on_cycle
 ```
@@ -20,13 +21,14 @@ what is the answer shaped as?
 | Engine | Solves | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|---|
 | `grow_fixpoint` | least fixpoint of a membership predicate | at most `candidates.len()` productive rounds, whatever the predicate | `admits` monotone, so the result does not depend on order | `memory::returns_owned_string`, `relational::dataflow::nonneg` |
-| `propagate` / `propagate_bounded` | reachability over an edge relation | each node enqueued once, `O(nodes + edges)`; no budget to exhaust | the successor relation names ids of the universe (`propagate` does not filter them; `propagate_bounded` drops them) | `propagate`: `idioms::upsert_idiom::slot_preserving`, `layout::field_inline::gate`, `relational::graph::extract`, `relational::graph::cfg`; `propagate_bounded`: `memory::escape::seal` |
+| `propagate` / `propagate_bounded` | reachability over an edge relation | each node enqueued once, `O(nodes + edges)`; no budget to exhaust | the successor relation names ids of the universe (`propagate` does not filter them; `propagate_bounded` drops them) | `propagate`: `idioms::upsert_idiom::slot_preserving`, `layout::field_inline::gate`, `relational::graph::extract`, `relational::graph::cfg`; `propagate_bounded`: `memory::escape::seal`, `hir_passes::reach::reached` |
 | `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves; height bound | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_hir_facts::ownership::param::store_away` |
 | `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes · (height + 1) + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters`; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
 | `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
+| `conjunctive::Requirements` | largest self-consistent subset when a candidate holds iff everything it needs holds | one propagation from the refuted nodes, `O(nodes + edges)`; a need outside the universe refutes its node | every need of a node is posted: an omitted edge lets a node hold unchecked | `hir_passes::nullability` (`body_reading`, `param_nullability`) |
 | `assume_verify_loop_invariants` | greatest fixpoint: assume at header, verify at back edge | at most `n + 1` solves; the active set strictly shrinks | `solve` returns `n` verdicts and is monotone in the assumed set | `bounds::relational::interproc::whole_program::fixpoint` |
 | `nodes_on_cycle` | nodes lying on a directed cycle | one iterative DFS per node, `O(V · (V + E))` | the caller keeps indices in range (an out-of-range index is followed nowhere) | `hir_analyses::shared::call_graph::recursive_functions` |
 
@@ -219,6 +221,28 @@ whole-program tier.
 
 These engines exist for facts that are mutually inductive with no base case, which
 a least fixpoint from "nothing proven" can never bootstrap.
+
+### `conjunctive::Requirements` — when the verdict is a conjunction
+
+The round drivers ask every candidate again each round, because the verdict is
+opaque to them. When a candidate holds exactly when **all** the candidates it
+needs hold, the dependencies are edges the caller can post.
+
+The greatest fixpoint is then the complement of what the refuted nodes reach
+along the *needed-by* edges (`dataflow/conjunctive.rs`):
+
+```
+ refuted ──needed by──▶ falls ──needed by──▶ falls      everything else holds
+```
+
+| Case | Answer |
+|---|---|
+| a cycle nothing refutes | stands whole: mutually backed facts are kept |
+| a need outside the universe | refutes the node: nobody can establish it |
+| a refutation or an edge on an unknown node | changes nothing |
+
+Guard: the exhaustive comparison against `refine_greatest_fixpoint` over every
+four-node system, in the module's tests.
 
 ## Soundness responsibility split
 

@@ -8,8 +8,9 @@
 //! reassigned into it escapes, transitively through alias chains**.
 //!
 //! That reconciliation is one rule, and it lives here once. The stack stage
-//! ([`super::collector`]) and the arena stage ([`super::arena::frame_escape`]) each
-//! feed it their own seeds and edges and read the closed allocation set back.
+//! ([`super::collector`]) and the arena stage (`super::arena::frame_escape`)
+//! each feed it their own seeds and edges and read the closed allocation set
+//! back.
 //!
 //! Entry invariant: the caller's walk is finished, so the edge list is
 //! complete. Exit invariant: the returned set is closed under the edges — a
@@ -65,10 +66,12 @@ pub(super) struct SealPlan<'a> {
 /// newly marked. Conditioning the origin on a fresh insertion loses it
 /// whenever the slot was already escaping for another reason, and the
 /// allocation it holds is then promoted while a live pointer to it survives
-/// the frame. Which way that runs: escaping an origin the program could have
-/// kept promotable costs an allocation tier (a heap block where an arena or
-/// stack block would have done); failing to escape one that does leak out is
-/// a use-after-free.
+/// the frame.
+///
+/// Which way that runs: escaping an origin the program could have kept
+/// promotable costs an allocation tier (a heap block where an arena or stack
+/// block would have done); failing to escape one that does leak out is a
+/// use-after-free.
 pub(super) fn seal(plan: SealPlan<'_>) -> HashSet<HirNodeId> {
     let SealPlan {
         escaped_locals,
@@ -84,8 +87,8 @@ pub(super) fn seal(plan: SealPlan<'_>) -> HashSet<HirNodeId> {
             ReassignSource::Origin(node) => idx.edge(from, Node::Alloc(*node)),
             ReassignSource::Alias(source) => {
                 idx.edge(from, Node::Slot(*source));
-                if let Some(origin) = origins.lookup_local(*source) {
-                    idx.edge(from, Node::Alloc(origin));
+                for origin in origins.origins_of_local(*source) {
+                    idx.edge(from, Node::Alloc(*origin));
                 }
             }
         }
@@ -306,5 +309,77 @@ mod tests {
             origins: &origins,
         });
         assert_eq!(escaped, HashSet::from([HirNodeId::new(7)]));
+    }
+
+    /// A value stored into an escaping slot is the allocation that escapes, even
+    /// when the store is a fresh `new T()` and the slot has no `let` origin.
+    #[test]
+    fn test_seal_fresh_store_into_an_escaping_slot_escapes_its_allocation() {
+        let origins = origins_of(Vec::new());
+        let reassigns = vec![(LocalId::new(1), ReassignSource::Origin(HirNodeId::new(20)))];
+        let escaped = seal(SealPlan {
+            escaped_locals: HashSet::from([LocalId::new(1)]),
+            escaped_allocs: HashSet::new(),
+            reassigns: &reassigns,
+            origins: &origins,
+        });
+        assert_eq!(escaped, HashSet::from([HirNodeId::new(20)]));
+    }
+
+    /// The edges run from the receiving slot to its source, not the other way: an
+    /// escaping alias source does not drag the slot that copied it into escape.
+    /// A reversed edge would instead escape the source's own origin here.
+    #[test]
+    fn test_seal_escape_does_not_flow_from_a_source_back_to_its_copy() {
+        let origins = origins_of(vec![decl(0, 10), decl(1, 11)]);
+        let reassigns = vec![(LocalId::new(1), ReassignSource::Alias(LocalId::new(0)))];
+        let escaped = seal(SealPlan {
+            escaped_locals: HashSet::from([LocalId::new(0)]),
+            escaped_allocs: HashSet::new(),
+            reassigns: &reassigns,
+            origins: &origins,
+        });
+        assert!(
+            escaped.is_empty(),
+            "only the receiving slot's targets may escape; got {escaped:?}"
+        );
+    }
+
+    /// An allocation at the far end of a three-slot alias chain escapes, reached
+    /// through the reassignment edges alone.
+    #[test]
+    fn test_seal_chain_ending_in_a_fresh_store_escapes_that_allocation() {
+        let origins = origins_of(vec![decl(0, 40)]);
+        let reassigns = vec![
+            (LocalId::new(1), ReassignSource::Alias(LocalId::new(0))),
+            (LocalId::new(2), ReassignSource::Alias(LocalId::new(1))),
+            (LocalId::new(0), ReassignSource::Origin(HirNodeId::new(41))),
+        ];
+        let escaped = seal(SealPlan {
+            escaped_locals: HashSet::from([LocalId::new(2)]),
+            escaped_allocs: HashSet::new(),
+            reassigns: &reassigns,
+            origins: &origins,
+        });
+        assert!(escaped.contains(&HirNodeId::new(41)));
+        assert!(escaped.contains(&HirNodeId::new(40)));
+    }
+
+    /// Allocations the walk already proved escaping are kept alongside the ones
+    /// the fixpoint reaches, not replaced by them.
+    #[test]
+    fn test_seal_keeps_a_pre_escaped_alloc_beside_the_reached_ones() {
+        let origins = origins_of(Vec::new());
+        let reassigns = vec![(LocalId::new(1), ReassignSource::Origin(HirNodeId::new(20)))];
+        let escaped = seal(SealPlan {
+            escaped_locals: HashSet::from([LocalId::new(1)]),
+            escaped_allocs: HashSet::from([HirNodeId::new(7)]),
+            reassigns: &reassigns,
+            origins: &origins,
+        });
+        assert_eq!(
+            escaped,
+            HashSet::from([HirNodeId::new(7), HirNodeId::new(20)])
+        );
     }
 }

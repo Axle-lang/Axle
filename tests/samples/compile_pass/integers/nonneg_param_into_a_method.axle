@@ -34,7 +34,7 @@ class Sink {
     }
 }
 
-fn feed(sink : Sink, s : i64, ks : i64) : i64 {
+fn feed(mut sink : Sink, s : i64, ks : i64) : i64 {
     let mut a : i64 = 0;
     let mut i : i64 = 0;
     while (i < 3) {

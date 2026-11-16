@@ -6,6 +6,7 @@
 //! in [`super::lower`].
 
 use axle_codegen_kernel::ir::Block;
+use axle_codegen_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
 
 use super::plan::RangeLoopPlan;
 use crate::error::CodegenError;
@@ -22,7 +23,7 @@ pub(super) struct RangeBlocks<'ctx> {
 }
 
 impl<'ctx> RangeBlocks<'ctx> {
-    /// Append them.
+    /// Append them, through [`LoopSkeleton`].
     ///
     /// The dedicated update block is appended **only** when the body can
     /// `continue` to it. Without an outer `continue` the increment folds into
@@ -34,14 +35,22 @@ impl<'ctx> RangeBlocks<'ctx> {
         cg: &ProgramCodegen<'ctx, '_>,
         plan: &RangeLoopPlan<'_>,
     ) -> Result<Self, CodegenError> {
-        let function = cg.current_function()?;
+        let skeleton = LoopSkeleton::open(
+            &cg.ir(),
+            LoopSkeletonLabels {
+                header: labels::LL_FOR_HEADER,
+                body: labels::LL_FOR_BODY,
+                update: plan
+                    .body_has_outer_continue
+                    .then_some(labels::LL_FOR_UPDATE),
+                exit: labels::LL_FOR_EXIT,
+            },
+        )?;
         Ok(Self {
-            header: cg.ir().append_in(function, labels::LL_FOR_HEADER),
-            body: cg.ir().append_in(function, labels::LL_FOR_BODY),
-            update: plan
-                .body_has_outer_continue
-                .then(|| cg.ir().append_in(function, labels::LL_FOR_UPDATE)),
-            exit: cg.ir().append_in(function, labels::LL_FOR_EXIT),
+            header: skeleton.header,
+            body: skeleton.body,
+            update: skeleton.update,
+            exit: skeleton.exit,
         })
     }
 

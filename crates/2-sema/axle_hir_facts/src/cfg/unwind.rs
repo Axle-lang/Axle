@@ -423,6 +423,7 @@ mod tests {
                 unwind: Default::default(),
                 finalizer: None,
                 ctor_fid: None,
+                ctor: Default::default(),
             })),
             expr(HirExprKind::Await(HirAwait {
                 future: operand(),

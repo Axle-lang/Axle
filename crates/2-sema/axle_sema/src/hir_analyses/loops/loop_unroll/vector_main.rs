@@ -3,7 +3,7 @@
 //! The rewrite has two output shapes, and both are a body of exactly one
 //! statement:
 //!
-//! * **element-wise** — a `VectorOp::Store` writing the vectorised right-hand
+//! * **element-wise** — a [`VectorOp::Store`] writing the vectorised right-hand
 //!   side. Nothing else in the language lowers to that: a source-level SIMD
 //!   store is an expression inside a larger body, so a C-style `for` whose whole
 //!   body is one vector store is the rewrite's own output.
@@ -52,8 +52,8 @@ pub(super) fn is_vector_main_body(body: &HirBlock) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        CallEffect, HirCallExpr, HirExpr, HirNodeId, HirStmt, HirType, LocalId, VectorElem,
-        VectorShape,
+        AccessBytes, CallEffect, FunctionId, HirAssignExpr, HirCallExpr, HirExpr, HirLenSource,
+        HirNodeId, HirStmt, HirType, LocalId, VectorElem, VectorShape,
     };
 
     use super::*;
@@ -172,6 +172,92 @@ mod tests {
             vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
             Span::dummy(),
         );
+        assert!(!is_vector_main_body(&body));
+    }
+
+    /// A tail value makes the body more than the rewrite's one statement, even
+    /// when that statement is the vector store itself.
+    #[test]
+    fn test_is_vector_main_body_with_a_tail_value_is_rejected() {
+        let mut body = body_of(vec![HirStmt::new(
+            HirStmtKind::Expression(vector_call(VectorOp::Store)),
+            Span::dummy(),
+        )]);
+        body.result = Some(Box::new(HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        )));
+        assert!(!is_vector_main_body(&body));
+    }
+
+    /// A vector value written into an element is an element store, not the
+    /// reduction fold: only an assignment to a whole local is the fold.
+    #[test]
+    fn test_is_vector_main_body_vector_store_through_an_index_is_rejected() {
+        let vec_ty = HirType::Vec {
+            elem: Box::new(HirType::I32),
+            lanes: 8,
+        };
+        let receiver = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let index_store = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            vec_ty.clone(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Index {
+                    receiver: Box::new(receiver),
+                    idx: Box::new(HirExpr::new(
+                        HirNodeId::new(3),
+                        Span::dummy(),
+                        HirType::I64,
+                        HirExprKind::IntLiteral(0),
+                    )),
+                    idx_signedness: Default::default(),
+                    check: Default::default(),
+                    len_source: HirLenSource::Unknown,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(2),
+                    Span::dummy(),
+                    vec_ty,
+                    HirExprKind::Local(LocalId::new(2)),
+                )),
+            }),
+        );
+        let body = body_of(vec![HirStmt::new(
+            HirStmtKind::Expression(index_store),
+            Span::dummy(),
+        )]);
+        assert!(!is_vector_main_body(&body));
+    }
+
+    /// A single call to an ordinary function is not a vector builtin, so a body
+    /// holding only that call is not the rewrite's output.
+    #[test]
+    fn test_is_vector_main_body_call_to_a_plain_function_is_rejected() {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        );
+        let body = body_of(vec![HirStmt::new(
+            HirStmtKind::Expression(call),
+            Span::dummy(),
+        )]);
         assert!(!is_vector_main_body(&body));
     }
 }

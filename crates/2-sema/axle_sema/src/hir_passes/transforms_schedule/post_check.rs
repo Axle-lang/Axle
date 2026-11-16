@@ -55,7 +55,7 @@ pub(super) fn post_check_schedule(
             requires: &["inline_trivial"],
             gate: |t, _| t.const_fold,
             body: RowBody::WithInputs(|p, i| {
-                const_fold::fold_program_preserving_allocations(p, i.lets)
+                const_fold::fold_program(p, i.lets, AllocationOperands::Keep)
             }),
         }
         .into_entry(),

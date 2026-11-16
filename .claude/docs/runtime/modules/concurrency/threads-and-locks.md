@@ -400,3 +400,9 @@ enum is what makes the failure a caller's problem rather than a diagnostic.
 - [`limits.md`](limits.md): the carrier count and the offload pool sizing.
 - [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md): the arena a parked task releases at teardown.
 - [`../concurrency.md`](../concurrency.md): the index.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The `synchronized` registry is `[Mutex<ShardMap>; MUTEX_SHARD_COUNT]` | The registry holds `[Mutex<Shard>; MUTEX_SHARD_COUNT]`; no `ShardMap` type is declared there | stale | `crates/4-runtime/axle_runtime/src/concurrency/synchronized/registry.rs` (`Registry`, `Shard`) |

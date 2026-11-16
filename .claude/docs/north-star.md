@@ -35,7 +35,8 @@ Each status reads as follows:
 | Third-party bridge | `extension X : Tr wraps C` | **Design-only.** The keyword is not in the lexer. |
 | Externally extensible contract | `open trait` | **Design-only.** `open` is not a keyword. |
 | Closures | `(x) => expr` lambdas | **Shipped** for the non-async surface. See the closures paragraph below. |
-| Collections of owned or `Shared` elements | `ArrayList<Shared<T>>`, `own` elements | **In progress.** `Shared<class>` passes the ABI gate. The borrow and refcount discipline and the element teardown are not finished. |
+| Collections of `Shared` elements | `ArrayList<Shared<T>>`, `HashMap<K, Shared<V>>`, `HashSet<Shared<T>>` | **Shipped** — the collection co-owns each element: a public-mutator store increments the count and the synthesised destructor decrements each live slot. |
+| Collections of by-value owned elements | `ArrayList<Job>` over a class with a destructor or an owned heap field, `own` elements | **Design-only.** E0604 refuses a by-value owned class element. The per-element teardown and the move-only reader surface are not built. A `string` element works (owned by the instance, copied at the call site). |
 
 ### Closures, in one paragraph
 
@@ -46,7 +47,8 @@ hoisted to a top-level function and becomes a first-class function value
 `{ code, env }` pair that codegen builds in `hir_codegen::closures`). The
 lowering lives in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`.
 An `async` lambda, a lambda that references `self`, or a nested capturing
-closure is rejected with **E0700**. A capture that writes back is rejected with
+closure is rejected with **E0700**. A capture of an owning or non-scalar value
+is rejected with **E0731**. A capture that writes back is rejected with
 **E0733**. A capturing closure that crosses a `spawn` or lives across an
 `await` is rejected with **E0734**.
 
@@ -63,7 +65,7 @@ closure is rejected with **E0700**. A capture that writes back is rejected with
 
 These constructs are agreed in design and do not compile on this branch:
 `extension`, `open trait`, a real `dyn` fat-pointer dispatch, an `async`
-lambda, the `where` clause, and collections of owned or `Shared` elements.
+lambda, the `where` clause, and collections of by-value owned class elements.
 Each one, with the reason it is blocked, is listed in
 [Limits / Uncabled](#limits--uncabled) below.
 
@@ -77,4 +79,12 @@ Each one, with the reason it is blocked, is listed in
 | Postfix `!` capture into a `Result`-like value (`expr!`) | Reserved surface. The parser rejects a trailing `!` with a signposted message (`ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED`). No `Result<T, E>` or `Option<T>` value type is synthesised. | Parser postfix expressions, then a carrier type in sema. |
 | `async (params) => body` lambda | Design-only. Rejected with E0700. | Async lowering, which needs the same closure capture as an `async` block. |
 | `where` clause, `where T: … { … }` conditional method group | Design-only. The `when` block is the shipped form. | Sema generics bounds, beside the `<T: A + B>` check (E0601). |
-| `ArrayList<Shared<T>>`, `own` elements in collections | In progress. The element refcount discipline and the element teardown are open. Owned heap class elements are gated by E0604. | `stdlib_class/instantiate` element ownership and the stdlib collection bodies. |
+| `ArrayList<Job>` and `own` elements: a by-value owned class element in a stdlib collection | Design-only. A class with a destructor or an owned heap field is refused by E0604; the per-element teardown and the move-only readers are open. `Shared<T>` elements are the shipped route. | `crates/2-sema/axle_sema/src/hir_builder/stdlib_class/instantiate/` element ownership and the stdlib collection bodies. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Closures paragraph and Limits row: an `async (params) => body` lambda is "rejected with E0700" | The parser sets `is_async: false` on every lambda, and an `async` not followed by `{` is a parse error, so E0700 has no producer for this form | wrong | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`), `crates/1-frontend/axle_parser/src/expressions/prefix.rs` (`parse_async_block_expr`) |
+| Limits row: a primitive, struct or enum "reaching a trait is boxed" | Coercion boxes a struct or enum only when every field is a copy-safe scalar; a `string` and resource-owning values are never boxed | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/traits/trait_box/mod.rs` (`classify`, `is_copy_safe_value`) |
+| Closures paragraph: "The lowering lives in `lambda.rs`" | The E0700, E0731 and E0733 refusals are decided in `reject_capture` in `lambda_capture.rs`; E0734 is a separate concurrency pass | missing | `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs` (`reject_capture`), `crates/2-sema/axle_sema/src/hir_checks/concurrency/closure_capture.rs` |

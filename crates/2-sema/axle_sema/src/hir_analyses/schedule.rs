@@ -244,9 +244,10 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             flips = rtti_layout
         ),
         // Class fields stored inline in their parent; absent means a pointer.
-        analysis!(
+        rewrite!(
             "field_inline",
             field_inline::run,
+            destroys = FactSet::NONE,
             requires = &["rtti_layout"],
             flips = field_inline
         ),

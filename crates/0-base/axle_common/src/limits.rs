@@ -304,6 +304,12 @@ pub const SHARED_ALLOC_ALIGN: usize = 16;
 /// and every matching free, not to this number.
 pub const ALLOCATION_ALIGN: u32 = 16;
 
+/// Alignment of an arena chunk's base and of every standalone block the arena
+/// serves: the most an arena bump may round its cursor to. The runtime lays its
+/// chunks out at it and codegen emits `!(ARENA_ALIGN - 1)` as the bump mask, so
+/// the two read one number.
+pub const ARENA_ALIGN: u64 = ALLOCATION_ALIGN as u64;
+
 /// Alignment an array element may claim when its LLVM type cannot be named: the
 /// byte alignment every address has, so the claim is true of any buffer.
 pub const UNNAMED_ELEMENT_ALIGN: u32 = 1;

@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0029
+// A call through a trait-typed receiver trusts the contract's conventions while
+// the class body runs. The contract lends `b`; an implementation that declares
+// `own b` would release it at its own exit, and the caller, which still owns
+// it, would read and release it again — a use-after-free and a double release.
+// The implementation is therefore not a signature match and is refused.
+class Box {
+    pub value : i32 = 1;
+}
+
+trait Sink {
+    fn put(self, b : Box) : void;
+}
+
+class Eater : Sink {
+    pub fn put(self, own b : Box) : void {
+        println(b.value);
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -805,6 +805,7 @@ fn test_rewrite_retargets_arena_alloc_ty() {
             unwind: Default::default(),
             finalizer: None,
             ctor_fid: None,
+            ctor: Default::default(),
         }),
     );
     let mut ids = NodeIdAllocator::new(0);

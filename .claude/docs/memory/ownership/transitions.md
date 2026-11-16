@@ -26,6 +26,11 @@ names the transition, so no pass after sema learns a new shape.
 | `downgrade s` | `Downgrade` | `ownership_verbs::transition` |
 | `upgrade w` | `UpgradeWeak` | `ownership_verbs::transition` |
 
+Two more prefix words are written over a **struct** and are not transitions between `own` and `Shared<T>`:
+`copy a` builds a second value and `own a` hands the value over. They lower to calls rather than to a node of their
+own ([`value-gestures.md`](../../sema/lowering/value-gestures.md)); `copy` is contextual like the four below, and
+`own` is the reserved word the parameter prefix already uses.
+
 `share`, `unshare`, `downgrade` and `upgrade` are **contextual**: the parser reads
 one as a verb only when the next token starts an operand (a name, `new`,
 `self` or `ptr`), so `upgrade(x)`, `upgrade.n`, `upgrade[0]` and a bare `upgrade` stay
@@ -98,7 +103,7 @@ above carry E0766, raised before either variant is built.
 
 | Variant | Effect on the operand |
 |---|---|
-| `ShareOwned`, `share x` | Walked as a read, then the binding becomes `Consumed`. `collect_transition_consumed` withholds it from `drop_insertion`'s release ledger, so no scope-exit cleanup is filed against it, including the strong-count decrement that a plain move would have left in place. A later read on the same path is **E0501**. |
+| `ShareOwned`, `share x` | Walked as a read, then the binding becomes `Consumed`. `ReleasedElsewhere::consumed_by_transition` withholds it from `drop_insertion`'s release ledger, so no scope-exit cleanup is filed against it, including the strong-count decrement that a plain move would have left in place. A later read on the same path is **E0501**. |
 | `TryUnwrapShared`, `unshare s` | Walked as a read, then **`Consumed`**. The speculative decrement is the drop of this handle's reference, so `s` is gone on both branches and a later read is **E0501**. |
 
 Both transitions consume their operand. `hir_passes::drop_insertion` collects
@@ -204,6 +209,12 @@ teardown releases it.
   release would be suppressed and the buffer would leak.
 - All four tiers answer alike. The question is what the constructor does with
   the argument, not where the object it builds lives.
+- An argument the constructor only **reads** is lent, as to a function: a
+  temporary handed there (`new Holder(new Tag())`, `new Holder(make())`) has no
+  other name, so `own_arg_temps` binds it and `drop_insertion` releases it at
+  the caller's scope exit. The same question settles both halves, asked of the
+  resolved constructor: `allocation_ctor_args(..).retains()` names the argument
+  the object keeps, and an `own` parameter counts as kept.
 - A strong-counted argument is **co-owned, not moved**. The field store raises a
   `RefcountInc`, and the source keeps its own scope-exit decrement, balanced
   against the teardown's. This is the same exclusion that an `EnumCtor` payload
@@ -243,6 +254,11 @@ What the store does to the source is read from the value's type
 
 Only `Sole` moves the binding. The ownership walk then reports any later read as
 E0501.
+
+The last row is why a struct holding an array or an object is never copied by a
+bare read: `Retained` keeps the source readable, so two bindings would name one
+resource. The line is refused (E0794) and the author writes `copy` or `own`
+([`aggregates.md`](aggregates.md), *What `let b = a;` does*).
 
 Two drivers reach the verdict, each needed for a shape the other cannot see:
 
@@ -286,3 +302,11 @@ than releasing it twice.
 | `share` and `unshare` of a non-class payload | Refused by `shared_transition_non_class`. | The same array-aware copy as above. |
 | An owned `string` field that the caller's value is parked in | The store reads as `Retained`, so no diagnostic reports that the caller must not keep it. A missing diagnostic, never a wrong one. | A per-field ownership fact read by `Keep::of_stored_type`. |
 | Field charges deeper than the chain bound, and fields reached through an array element | Not charged, so no E0502 is raised for them. | `MAX_FIELD_CHAIN` and `field_chain.rs`. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The code that answers for a projection argument (`new C(h.buf)`) "was not located" (the Unverified note) | `transfer_source` reads a field read through `field_path_of`, charging the field path, or `UnkeyedField` (the root) when the chain is not keyed. The note is stale | stale | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/transfers.rs` (`transfer_source`); `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/field_chain.rs` (`MAX_FIELD_CHAIN`) |
+| `HirExprKind::TryUnwrapShared(Box<HirExpr>)` | The payload is `Box<HirTryUnwrap>`: the operand plus a `nullability` stamp that drives the null-check elision | stale | `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`unshare`); `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/transitions.rs` (`emit_try_unwrap`) |
+| `ctor_inline` splices any constructor that is a straight line of `self.field = rhs` | The gate is narrower: a base-less class with a synthesised destructor, every field written once, owned fields by `new Leaf(pure args)` of a destructor-free class, plain fields by a pure leaf | missing | `crates/2-sema/axle_sema/src/hir_passes/dispatch/ctor_inline/mod.rs` (`ctor_is_inlinable`, `rhs_is_field_init_ok`) |

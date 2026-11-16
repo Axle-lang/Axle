@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0283
+// A getter that returns a field of its receiver names storage the receiver
+// owns. The object it hands back is written through the caller's own graph.
+class Node {
+    pub n : i32;
+
+    constructor() { self.n = 1; }
+}
+
+class Wrap {
+    pub inner : Node;
+
+    constructor(own inner : Node) { self.inner = inner; }
+
+    pub fn get(self) : Node { return self.inner; }
+}
+
+fn reset(o : Wrap) : i32 {
+    let mut d = o.get();
+    d.n = 0;               // E0283: `d` is `o.inner`
+    return 0;
+}
+
+fn main() : i32 {
+    let o = new Wrap(new Node());
+    return reset(o);
+}

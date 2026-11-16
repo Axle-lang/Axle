@@ -1,11 +1,10 @@
 //! Code generation error types.
 //!
-//! [`CodegenError`] is the canonical enum every codegen helper
-//! returns through `Result<_, CodegenError>` (or
-//! `Result<_, Vec<CodegenError>>` at the program-driver
-//! boundary). Constructor helpers (`llvm_err`, `emit_err`,
-//! `internal_err`, `unsupported`) keep call sites free of the
-//! struct-init noise.
+//! [`CodegenError`] is the canonical enum every codegen helper returns through
+//! `Result<_, CodegenError>` (or `Result<_, Vec<CodegenError>>` at the
+//! program-driver boundary). Constructor helpers ([`llvm_err`], [`emit_err`],
+//! [`internal_err`], [`unsupported`]) keep call sites free of the struct-init
+//! noise.
 //!
 //! Diagnostic message templates live in the [`msg`] sub-module
 //! and are split by topic — see `msg/mod.rs` for the index.
@@ -43,11 +42,12 @@ pub enum CodegenError {
 
     /// One of the Axle staticlibs a binary links (`binary::lib_lookup`'s
     /// `ARCHIVES`) was not found in any searched location. Surfaced as a
-    /// dedicated variant — and detected before the LLVM module is
-    /// produced — so the user never sees a misleading
-    /// `LLVM error: …` prefix for a missing-file problem. `searched`
-    /// carries every path tried, in order, because the usual cause is a
-    /// tree where the archive exists under a layout the search does not
+    /// dedicated variant — and detected before the LLVM module is produced — so
+    /// the user never sees a misleading `LLVM error: …` prefix for a
+    /// missing-file problem.
+    ///
+    /// `searched` carries every path tried, in order, because the usual cause
+    /// is a tree where the archive exists under a layout the search does not
     /// cover.
     #[error(
         "{lib_name} not found.\n\
@@ -58,10 +58,12 @@ pub enum CodegenError {
     RuntimeLibNotFound { lib_name: String, searched: String },
 
     /// The Windows system libraries an image links (`binary::system_libs`)
-    /// were not found. They ship with neither Axle nor Windows, so this is
-    /// the first thing a machine without Visual Studio meets, and it is
-    /// reported as a missing toolchain with the two ways out instead of as a
-    /// linker failure about a file the user never named.
+    /// were not found.
+    ///
+    /// They ship with neither Axle nor Windows, so this is the first thing a
+    /// machine without Visual Studio meets, and it is reported as a missing
+    /// toolchain with the two ways out instead of as a linker failure about a
+    /// file the user never named.
     #[error(
         "Windows system libraries not found: {missing}.\n\
              Looked in: {searched}\n\
@@ -79,6 +81,7 @@ impl CodegenError {
     /// either module-wide (`LlvmError`, `EmitError`, `RuntimeLibNotFound`,
     /// `SystemLibsNotFound`)
     /// or about a shape rather than a place (`Internal`, `Unsupported`).
+    ///
     /// The accessor exists so the printers do not have to know that — both
     /// `axle_cli`'s `print_codegen_errors` and `axle_mcp`'s `from_codegen`
     /// ask, and fall back to a header-only report. Giving `Internal` a span
@@ -97,7 +100,8 @@ impl CodegenError {
     }
 }
 
-/// Helper to create a `CodegenError::LlvmError` without inline `.to_string()`.
+/// Helper to create a [`CodegenError::LlvmError`] without inline
+/// `.to_string()`.
 ///
 /// Reduces boilerplate in `.map_err(|_| llvm_err("message"))` patterns.
 pub fn llvm_err(message: impl Into<String>) -> CodegenError {
@@ -114,7 +118,8 @@ pub fn llvm_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
     vec![llvm_err(message)]
 }
 
-/// Helper to create a `CodegenError::EmitError` without inline `.to_string()`.
+/// Helper to create a [`CodegenError::EmitError`] without inline
+/// `.to_string()`.
 ///
 /// Reduces boilerplate in `.map_err(|_| emit_err("message"))` patterns.
 pub fn emit_err(message: impl Into<String>) -> CodegenError {
@@ -123,7 +128,7 @@ pub fn emit_err(message: impl Into<String>) -> CodegenError {
     }
 }
 
-/// Helper to create a `CodegenError::Internal` without inline struct syntax.
+/// Helper to create a [`CodegenError::Internal`] without inline struct syntax.
 ///
 /// Reduces boilerplate in `.map_err(|_| internal_err("message"))` patterns.
 pub fn internal_err(message: impl Into<String>) -> CodegenError {
@@ -132,11 +137,10 @@ pub fn internal_err(message: impl Into<String>) -> CodegenError {
     }
 }
 
-/// Helper to create a `CodegenError::Unsupported` without inline struct
-/// syntax. Mirrors [`internal_err`] / [`llvm_err`] / [`emit_err`] — the
-/// codegen uses this to signal features the HIR accepts but the
-/// backend has not yet lowered (e.g. `try/catch`, lambda capture,
-/// `Range<T>`).
+/// Helper to create a [`CodegenError::Unsupported`] without inline struct
+/// syntax. Mirrors [`internal_err`] / [`llvm_err`] / [`emit_err`] — the codegen
+/// uses this to signal features the HIR accepts but the backend has not yet
+/// lowered (e.g. `try/catch`, lambda capture, `Range<T>`).
 pub fn unsupported(feature: impl Into<String>) -> CodegenError {
     CodegenError::Unsupported {
         feature: feature.into(),
@@ -148,12 +152,14 @@ impl From<IrError> for CodegenError {
         match e {
             // LLVM's own refusal keeps its `LlvmError` mapping.
             IrError::Builder(message) => CodegenError::LlvmError { message },
+
             // A structural violation the kernel refused to assemble is a
             // sema↔codegen contract breach → a typed internal error.
             IrError::Shape { invariant, detail } => match detail {
                 Some(d) => internal_err(msg::ir_shape_violation_detailed(invariant, &d)),
                 None => internal_err(msg::ir_shape_violation(invariant)),
             },
+
             // A call the kernel is not defined on — same typed internal error,
             // because both are a compiler fault the user can do nothing about,
             // but the message carries the argument so the report names the call
@@ -226,5 +232,115 @@ mod tests {
     fn test_from_builder_error_produces_llvm_error_variant() {
         let e: CodegenError = IrError::Builder("the builder is not positioned".into()).into();
         assert!(matches!(e, CodegenError::LlvmError { .. }));
+    }
+
+    /// Codegen errors name no source place: `span` and `hint` answer `None` for
+    /// every variant, which is what the two printers rely on to fall back to a
+    /// header-only report. A variant that started answering `Some` would be
+    /// read as a located error whose location the codegen never had.
+    #[test]
+    fn test_span_and_hint_are_absent_for_every_variant() {
+        let variants = [
+            CodegenError::LlvmError {
+                message: "m".to_string(),
+            },
+            CodegenError::EmitError {
+                message: "m".to_string(),
+            },
+            CodegenError::Unsupported {
+                feature: "f".to_string(),
+            },
+            CodegenError::Internal {
+                message: "m".to_string(),
+            },
+            CodegenError::RuntimeLibNotFound {
+                lib_name: "libaxle_runtime.a".to_string(),
+                searched: "/opt/lib".to_string(),
+            },
+            CodegenError::SystemLibsNotFound {
+                missing: "ucrt.lib".to_string(),
+                searched: "/sdk".to_string(),
+            },
+        ];
+        for variant in &variants {
+            assert!(variant.span().is_none(), "{variant}");
+            assert!(variant.hint().is_none(), "{variant}");
+        }
+    }
+
+    /// The missing-archive message names the library and every path searched,
+    /// because the usual cause is an archive sitting under a layout the search
+    /// does not cover, and the list is the only clue the user gets.
+    #[test]
+    fn test_runtime_lib_not_found_names_the_library_and_every_searched_path() {
+        let e = CodegenError::RuntimeLibNotFound {
+            lib_name: "libaxle_runtime.a".to_string(),
+            searched: "/opt/axle/lib\n/home/u/lib".to_string(),
+        };
+        let text = e.to_string();
+        assert!(text.contains("libaxle_runtime.a not found."), "got: {text}");
+        assert!(text.contains("/opt/axle/lib\n/home/u/lib"), "got: {text}");
+        assert!(text.contains("AXLE_LIB_DIR"), "got: {text}");
+    }
+
+    /// The missing system-library report names what is absent, where it looked,
+    /// and the variable that overrides the location; without the last one the
+    /// user has no way out but to reinstall.
+    #[test]
+    fn test_system_libs_not_found_names_the_missing_libraries_and_the_override() {
+        let e = CodegenError::SystemLibsNotFound {
+            missing: "ucrt.lib".to_string(),
+            searched: "/sdk/lib".to_string(),
+        };
+        let text = e.to_string();
+        assert!(
+            text.contains("Windows system libraries not found: ucrt.lib."),
+            "got: {text}"
+        );
+        assert!(text.contains("Looked in: /sdk/lib"), "got: {text}");
+        assert!(text.contains("AXLE_SYSROOT"), "got: {text}");
+    }
+
+    /// A structural IR violation with no datum becomes the internal error whose
+    /// text is the invariant alone: a sema↔codegen drift, not an LLVM refusal.
+    #[test]
+    fn test_ir_shape_violation_without_detail_becomes_internal_error() {
+        let e: CodegenError = IrError::Shape {
+            invariant: "phi arity",
+            detail: None,
+        }
+        .into();
+        assert!(matches!(e, CodegenError::Internal { .. }));
+        assert_eq!(
+            e.to_string(),
+            "Internal codegen error: IR-assembly invariant violated: phi arity \
+             — sema↔codegen contract breach"
+        );
+    }
+
+    /// The datum the kernel held at the refusal is parenthesised after the
+    /// invariant; dropping it would leave the reader with the category and no
+    /// symbol or slot to look for.
+    #[test]
+    fn test_ir_shape_violation_with_detail_carries_the_detail() {
+        let e: CodegenError = IrError::Shape {
+            invariant: "phi arity",
+            detail: Some("symbol foo".to_string()),
+        }
+        .into();
+        let text = e.to_string();
+        assert!(matches!(e, CodegenError::Internal { .. }));
+        assert!(text.contains("phi arity (symbol foo)"), "got: {text}");
+    }
+
+    /// A call the kernel refused before any IR existed is a compiler fault, but
+    /// its message must carry the argument the caller passed: the fix lives at
+    /// the call site, and only the value names it.
+    #[test]
+    fn test_illegal_argument_becomes_internal_error_carrying_what_and_got() {
+        let e: CodegenError = IrError::illegal_argument("gep index", "-1").into();
+        let text = e.to_string();
+        assert!(matches!(e, CodegenError::Internal { .. }));
+        assert!(text.contains("gep index (-1)"), "got: {text}");
     }
 }

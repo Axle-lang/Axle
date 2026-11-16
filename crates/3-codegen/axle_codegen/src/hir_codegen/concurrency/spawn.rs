@@ -7,7 +7,7 @@
 //! `SpawnResult`. Each argument's handover ([`super::handover`]) is
 //! raised here and released in the worker.
 //!
-//! The worker-side entry lives in [`super::thunk`]; `resolve_target` builds
+//! The worker-side entry lives in [`super::thunk`]; [`resolve_target`] builds
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
 use axle_hir::{
@@ -29,12 +29,11 @@ use crate::hir_codegen::exceptions::emit_polled_unwind_check;
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::{read, ProgramCodegen};
 
-/// What the thunk actually invokes. Plain function calls and
-/// methods both route through `SpawnKind::Function` because the
-/// receiver — when present — is already encoded as `args[0]` per
-/// the method-call HIR contract; `spawn new Class(args)` needs an
-/// allocate-then-ctor sequence that only `SpawnKind::Constructor`
-/// carries enough information to emit.
+/// What the thunk actually invokes. Plain function calls and methods both route
+/// through [`SpawnKind::Function`] because the receiver — when present — is
+/// already encoded as `args[0]` per the method-call HIR contract; `spawn new
+/// Class(args)` needs an allocate-then-ctor sequence that only
+/// [`SpawnKind::Constructor`] carries enough information to emit.
 pub(super) enum SpawnKind<'ctx> {
     /// Direct call to a top-level user function or class method.
     /// Methods carry the receiver as `args[0]` so the thunk's
@@ -396,4 +395,142 @@ pub(super) fn lower_spawn_args<'ctx, 'hir>(
         out.push(cg.lower_expr(a)?);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::IntBits;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{
+        ArgHandover, HirExpr, HirExprKind, HirNodeId, HirProgram, HirSpawn, HirType, SpawnRuntime,
+    };
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::CodegenOptions;
+
+    /// A `ProgramCodegen` over an empty program, positioned in a `void` probe entry.
+    fn probe_cg<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+    ) -> ProgramCodegen<'ctx, 'hir> {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "spawn_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
+        let probe = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let entry = cg.ir().append_in(probe, "entry");
+        cg.ir().position(entry);
+        cg
+    }
+
+    /// Each argument's handover, value, type and LLVM shape stay together, in the
+    /// argument's order: the frame and the worker read the same pairing.
+    #[test]
+    fn test_spawn_args_plan_handed_pairs_each_argument_with_its_handover_and_value() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = probe_cg(&context, &hir);
+        let exprs = [
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(3),
+            ),
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::String,
+                HirExprKind::NullLiteral,
+            ),
+        ];
+        let lent = ArgHandover::Lent;
+        let abandoned = ArgHandover::Abandoned;
+        let i32_repr: Repr = cg.types().int(IntBits::B32).into();
+        let ptr_repr: Repr = cg.pointer_type().into();
+        let plan = SpawnArgsPlan {
+            arg_exprs: &exprs,
+            arg_llvm_tys: vec![i32_repr, ptr_repr],
+            handover: vec![&lent, &abandoned],
+        };
+        let scalar: Value = cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B32), 3)
+            .expect("an i32 constant must build")
+            .into();
+        let pointer: Value = cg.pointer_type().const_null().into();
+        let values = [scalar, pointer];
+
+        let handed = plan.handed(&values);
+
+        assert_eq!(handed.len(), 2, "one handed argument per spawn argument");
+        assert!(
+            matches!(handed[0].handover, ArgHandover::Lent),
+            "the first argument keeps its own handover"
+        );
+        assert!(
+            matches!(handed[1].handover, ArgHandover::Abandoned),
+            "the second argument keeps its own handover, not the first's"
+        );
+        assert_eq!(
+            handed[0]
+                .value
+                .as_int()
+                .and_then(|value| value.zero_extended()),
+            Some(3),
+            "each argument is paired with its own value"
+        );
+        assert!(
+            matches!(handed[1].ty, HirType::String),
+            "each argument carries its own HIR type"
+        );
+        assert_eq!(
+            handed[0].repr, i32_repr,
+            "each argument carries its own LLVM shape"
+        );
+        assert_eq!(
+            handed[1].repr, ptr_repr,
+            "each argument carries its own LLVM shape"
+        );
+    }
+
+    /// A spawn operand that is not a call is a bypassed sema check (E0710–E0713 are
+    /// the refusals that should have fired), so codegen names it as an internal error.
+    #[test]
+    fn test_resolve_target_refuses_every_spawn_operand_that_is_not_a_call() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = probe_cg(&context, &hir);
+        let operands = [
+            HirExprKind::IntLiteral(1),
+            HirExprKind::NullLiteral,
+            HirExprKind::SelfExpr,
+        ];
+
+        for kind in operands {
+            let operand = HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind);
+            let spawn = HirSpawn::launch(Box::new(operand), SpawnRuntime::Task);
+
+            match resolve_target(&cg, &spawn).err() {
+                Some(CodegenError::Internal { message }) => assert_eq!(
+                    message,
+                    msg::SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA,
+                    "a non-call operand must name the sema check that should have refused it"
+                ),
+                other => panic!("expected an internal refusal, got {other:?}"),
+            }
+        }
+    }
 }

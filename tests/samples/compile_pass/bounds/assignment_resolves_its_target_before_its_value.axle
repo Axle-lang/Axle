@@ -23,7 +23,7 @@
 //   2 — a compound `+=` did
 //   3 — the reads afterwards disagreed with the stores
 
-fn bump(cell : i32[]) : i32 {
+fn bump(mut cell : i32[]) : i32 {
     cell[0] = 1;
     return 5;
 }

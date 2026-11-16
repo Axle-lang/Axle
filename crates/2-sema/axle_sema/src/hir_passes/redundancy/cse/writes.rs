@@ -12,11 +12,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{
-    record_binding_write, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, LocalId, ParamId,
-};
+use axle_hir::{record_binding_write, HirBlock, HirExpr, HirStmt, LocalId, ParamId};
 
 use axle_hir_facts::place::addr_taken::AddressTaken;
+
+use crate::hir_passes::write_effects::{AddressOf, MemoryWriteFinder};
 
 /// Locals / params a position gates against — a value reading any of these
 /// is not stable there, so it is never CSE'd at that position.
@@ -119,46 +119,13 @@ fn stmt_binding_writes(stmt: &HirStmt) -> BlockWrites {
 
 /// `true` when `stmt`'s subtree can write memory an escaped pointer might
 /// route to an address-taken binding: a store through a place
-/// (`obj.f = …` / `arr[i] = …` / `*p = …`), a call (which may write through
-/// any pointer it was handed, or a global), or an allocation (its
-/// constructor runs arbitrary code). CSE holds no purity facts, so every
-/// call counts — the cost of a false positive is a missed merge, never a
-/// stale value.
+/// (`obj.f = …` / `arr[i] = …` / `*p = …`), a bulk array statement, a release,
+/// a call (which may write through any pointer it was handed, or a global), or
+/// an allocation (its constructor runs arbitrary code). CSE holds no purity
+/// facts, so every call counts — the cost of a false positive is a missed merge,
+/// never a stale value. The classification is shared with LICM
+/// ([`crate::hir_passes::write_effects`]).
 fn stmt_writes_memory(stmt: &HirStmt) -> bool {
-    struct MemWrite {
-        found: bool,
-    }
-    impl MemWrite {
-        fn is_place(lvalue: &HirLValue) -> bool {
-            matches!(
-                lvalue,
-                HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-            )
-        }
-    }
-    impl HirVisit for MemWrite {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if self.found {
-                return;
-            }
-            self.found = match &e.kind {
-                HirExprKind::Assign(a) => Self::is_place(&a.target),
-                HirExprKind::Compound(c) => Self::is_place(&c.target),
-                HirExprKind::IncDec(d) => Self::is_place(&d.target),
-                HirExprKind::Call(_)
-                | HirExprKind::HeapAlloc(_)
-                | HirExprKind::StackAlloc(_)
-                | HirExprKind::ArenaAlloc(_)
-                | HirExprKind::SharedAlloc(_) => true,
-                _ => false,
-            };
-            if self.found {
-                return;
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut m = MemWrite { found: false };
-    m.visit_stmt(stmt);
-    m.found
+    let no_call_is_quiet = |_: &HirExpr| false;
+    MemoryWriteFinder::searching(&no_call_is_quiet, AddressOf::Ignored).in_stmt(stmt)
 }

@@ -38,5 +38,5 @@ pub(crate) fn run(program: &mut HirProgram) {
     };
 
     stamp::stamp_atomicity(program, &thread_local, &escape_causes);
-    program.thread_local_shared_classes = thread_local;
+    program.set_thread_local_shared_classes(thread_local);
 }

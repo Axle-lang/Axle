@@ -405,3 +405,326 @@ fn test_every_fault_renders_a_message() {
         );
     }
 }
+
+// ── frames: a refused operation changes nothing ──────────────────────────
+
+#[test]
+fn test_close_a_second_time_is_refused_and_pops_nothing() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "a");
+    assert_eq!(frames.close(), Ok(vec!["a"]));
+    assert_eq!(frames.close(), Err(ExitFault::NoOpenFrame));
+    assert_eq!(frames.depth(), 0);
+}
+
+#[test]
+fn test_register_after_the_inner_block_closes_files_into_the_outer_block() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    open(&mut frames);
+    assert_eq!(frames.close(), Ok(Vec::new()));
+    register(&mut frames, "late");
+    assert_eq!(frames.innermost_entries(), Some(&["late"][..]));
+    assert_eq!(frames.close(), Ok(vec!["late"]));
+}
+
+#[test]
+fn test_register_in_a_block_reopened_at_the_same_depth_does_not_reach_the_old_serial() {
+    let mut frames = Frames::new();
+    let first = open(&mut frames);
+    frames.close().expect("the frame closes");
+    let sibling = open(&mut frames);
+    assert_eq!(
+        frames.register_in(first, "stale"),
+        Err(ExitFault::FrameNotOpen { frame: first })
+    );
+    assert!(frames.is_open(sibling));
+    assert!(frames.is_empty(), "the sibling took nothing");
+}
+
+#[test]
+fn test_closing_an_inner_block_leaves_the_outer_open_under_its_own_serial() {
+    let mut frames = Frames::new();
+    let outer = open(&mut frames);
+    let inner = open(&mut frames);
+    assert_eq!(frames.innermost(), Some(inner));
+    frames.close().expect("the inner frame closes");
+    assert!(frames.is_open(outer));
+    assert!(
+        !frames.is_open(inner),
+        "the closed block answers to no serial"
+    );
+    assert_eq!(frames.innermost(), Some(outer));
+}
+
+#[test]
+fn test_is_open_is_false_for_the_reserved_serial_even_with_frames_open() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    assert!(!frames.is_open(FrameSerial::NONE_OPEN));
+    assert_ne!(frames.innermost(), Some(FrameSerial::NONE_OPEN));
+}
+
+#[test]
+fn test_innermost_of_a_stack_with_no_frame_open_is_none() {
+    let mut frames = Frames::new();
+    assert_eq!(frames.innermost(), None);
+    assert_eq!(frames.innermost_entries(), None);
+    open(&mut frames);
+    frames.close().expect("the frame closes");
+    assert_eq!(
+        frames.innermost(),
+        None,
+        "a closed stack has no innermost block"
+    );
+}
+
+#[test]
+fn test_innermost_entries_read_the_outer_frame_once_the_inner_one_closes() {
+    let mut frames = two_nested_blocks();
+    assert_eq!(frames.innermost_entries(), Some(&["c"][..]));
+    frames.close().expect("the inner frame closes");
+    assert_eq!(frames.innermost_entries(), Some(&["a", "b"][..]));
+}
+
+#[test]
+fn test_is_empty_is_about_owed_entries_and_not_about_open_frames() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    assert!(frames.is_empty(), "an open frame owing nothing is empty");
+    assert_eq!(frames.depth(), 1);
+    assert!(!frames.is_settled(), "but the frame is still open");
+}
+
+#[test]
+fn test_retract_removes_entries_without_leaving_any_region_or_frame() {
+    let mut frames = two_nested_handlers(CAUGHT);
+    assert_eq!(frames.retract(|entry| *entry == "inner_body"), 1);
+    assert_eq!(frames.depth(), 3, "retraction closes no block");
+    assert!(frames.is_under_handler(), "retraction leaves no handler");
+    assert_eq!(frames.leave_handler(), Ok(CAUGHT));
+}
+
+#[test]
+fn test_close_after_a_retraction_hands_back_only_the_surviving_entries() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "x");
+    register(&mut frames, "y");
+    frames.retract(|entry| *entry == "x");
+    assert_eq!(frames.close(), Ok(vec!["y"]));
+}
+
+// ── regions: the innermost one answers, and leaving is single-use ───────
+
+#[test]
+fn test_leave_handler_hands_back_the_innermost_receiver_first() {
+    let mut frames = two_nested_handlers(UNCAUGHT);
+    assert_eq!(frames.leave_handler(), Ok(UNCAUGHT));
+    assert_eq!(frames.leave_handler(), Ok(CAUGHT));
+    assert!(!frames.is_under_handler());
+}
+
+#[test]
+fn test_leave_handler_a_second_time_is_refused() {
+    let mut frames = Frames::new();
+    frames.enter_handler(CAUGHT);
+    assert_eq!(frames.leave_handler(), Ok(CAUGHT));
+    assert_eq!(
+        frames.leave_handler(),
+        Err(ExitFault::RegionNotEntered {
+            region: Region::Handler
+        })
+    );
+}
+
+#[test]
+fn test_raising_after_a_handler_is_left_releases_its_frames_as_if_it_never_existed() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "a");
+    frames.enter_handler(CAUGHT);
+    open(&mut frames);
+    register(&mut frames, "b");
+    frames.close().expect("the inner frame closes");
+    frames.leave_handler().expect("the handler is left");
+    assert_eq!(
+        frames.raising(|_| true),
+        Raise {
+            released: vec!["a"],
+            withheld: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn test_a_handler_entered_over_no_frame_of_its_own_releases_nothing_on_its_edge() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "before");
+    frames.enter_handler(CAUGHT);
+    assert_eq!(
+        frames.raising(|receives| *receives == CAUGHT),
+        Raise {
+            released: Vec::new(),
+            withheld: vec![vec!["before"]],
+        }
+    );
+}
+
+#[test]
+fn test_raising_into_a_single_handler_owes_the_frames_outside_it_on_its_own_level() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "before");
+    frames.enter_handler(CAUGHT);
+    open(&mut frames);
+    register(&mut frames, "body");
+    assert_eq!(
+        frames.raising(|receives| *receives == CAUGHT),
+        Raise {
+            released: vec!["body"],
+            withheld: vec![vec!["before"]],
+        }
+    );
+}
+
+#[test]
+fn test_leaving_loop_runs_the_frames_its_body_opened_across_a_handler_inside_it() {
+    let mut frames = Frames::new();
+    frames.enter_loop();
+    open(&mut frames);
+    register(&mut frames, "a");
+    frames.enter_handler(CAUGHT);
+    open(&mut frames);
+    register(&mut frames, "b");
+    assert_eq!(frames.leaving_loop(), Ok(vec!["b", "a"]));
+}
+
+#[test]
+fn test_leaving_loop_entered_over_a_frame_runs_nothing_of_that_frame() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "before_loop");
+    frames.enter_loop();
+    assert_eq!(frames.leaving_loop(), Ok(Vec::new()));
+}
+
+#[test]
+fn test_leaving_body_inside_a_loop_still_runs_the_frames_outside_it() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "outer");
+    frames.enter_loop();
+    open(&mut frames);
+    register(&mut frames, "inner");
+    assert_eq!(frames.leaving_body(), vec!["inner", "outer"]);
+}
+
+#[test]
+fn test_close_is_refused_while_the_innermost_of_two_nested_loops_is_still_entered() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    frames.enter_loop();
+    open(&mut frames);
+    frames.enter_loop();
+    assert_eq!(
+        frames.close(),
+        Err(ExitFault::RegionOutlivesFrame {
+            region: Region::Loop,
+            floor: 2,
+            depth: 1,
+        })
+    );
+    assert_eq!(frames.depth(), 2, "the refused close popped nothing");
+}
+
+#[test]
+fn test_a_loop_entered_before_a_frame_does_not_block_closing_that_frame() {
+    let mut frames = Frames::new();
+    frames.enter_loop();
+    open(&mut frames);
+    register(&mut frames, "body");
+    assert_eq!(frames.close(), Ok(vec!["body"]));
+    assert!(
+        frames.leave_loop().is_ok(),
+        "the loop is still entered and leaves cleanly"
+    );
+}
+
+// ── messages and depth ────────────────────────────────────────────────
+
+#[test]
+fn test_region_outlives_frame_fault_reports_its_floor_and_its_depth() {
+    let fault = ExitFault::RegionOutlivesFrame {
+        region: Region::Loop,
+        floor: 2,
+        depth: 1,
+    };
+    let text = fault.to_string();
+    assert!(text.contains("depth 2"), "{text}");
+    assert!(text.contains("(depth 1)"), "{text}");
+}
+
+#[test]
+fn test_each_region_renders_its_own_kind() {
+    assert_eq!(Region::Loop.to_string(), "a loop");
+    assert_eq!(Region::Handler.to_string(), "a handler");
+}
+
+#[test]
+fn test_a_deep_nest_of_handlers_and_frames_names_every_frame_once_on_the_receiving_edge() {
+    const DEPTH: usize = 64;
+    let mut frames: ExitFrames<usize, bool> = ExitFrames::new();
+    for level in 0..DEPTH {
+        frames.enter_handler(level == 0);
+        frames.open().expect("a serial is available");
+        frames.register(level).expect("a frame is open");
+    }
+    let raise = frames.raising(|receives| *receives);
+    assert_eq!(
+        raise.released.len(),
+        DEPTH,
+        "every frame is on the receiving edge"
+    );
+    assert_eq!(
+        raise.released.first(),
+        Some(&(DEPTH - 1)),
+        "the innermost frame runs first"
+    );
+    assert_eq!(
+        raise.withheld.len(),
+        DEPTH,
+        "one level per enclosing handler"
+    );
+    assert!(
+        raise.withheld.iter().all(Vec::is_empty),
+        "the outer handlers sit above the receiving one and owe nothing"
+    );
+}
+
+/// An open frame encloses the ones opened after it and itself, never the
+/// reverse, and a closed or foreign serial is enclosed by nothing.
+#[test]
+fn test_encloses_orders_open_frames_by_nesting() {
+    let mut frames = Frames::new();
+    let outer = open(&mut frames);
+    let inner = open(&mut frames);
+
+    assert!(frames.encloses(outer, inner));
+    assert!(frames.encloses(outer, outer));
+    assert!(!frames.encloses(inner, outer), "the inner block ends first");
+}
+
+#[test]
+fn test_encloses_refuses_a_closed_or_unopened_frame() {
+    let mut frames = Frames::new();
+    let outer = open(&mut frames);
+    let inner = open(&mut frames);
+    frames.close().expect("the inner frame is open");
+
+    assert!(!frames.encloses(outer, inner), "a closed block is nowhere");
+    assert!(!frames.encloses(inner, outer));
+    assert!(!frames.encloses(outer, FrameSerial::NONE_OPEN));
+}

@@ -357,6 +357,28 @@ mod tests {
     }
 
     #[test]
+    fn test_string_interpolation_hole_with_trailing_token_is_refused() {
+        let tokens = tokenize("\"${a b}\"").expect("Lexer failed");
+        let err = Parser::new(tokens)
+            .parse_expression()
+            .expect_err("a hole holding more than one expression must error");
+        assert!(
+            err.message
+                .contains("after the expression in a `${…}` hole"),
+            "got: {}",
+            err.message
+        );
+    }
+
+    #[test]
+    fn test_string_interpolation_single_expression_hole_parses() {
+        let tokens = tokenize("\"${a + b}\"").expect("Lexer failed");
+        Parser::new(tokens)
+            .parse_expression()
+            .expect("one expression filling the hole is accepted");
+    }
+
+    #[test]
     fn postfix_bang_on_identifier_is_rejected_as_capture() {
         // A trailing `!` is the reserved capture-into-Result surface; it
         // must report the signposted message, not a generic parse error.

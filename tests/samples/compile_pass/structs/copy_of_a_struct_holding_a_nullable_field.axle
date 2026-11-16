@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A field that may be null is copied under a test: null stays null, and a
+// buffer or an object that is there gets a duplicate of its own.
+//
+// exit codes:
+//   1 — a null field came out of the copy holding something
+//   2 — a buffer that was there came out null
+//   3 — an object that was there came out null
+//   4 — the copy and its source name one object
+
+class Cell {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    pub fn clone(self) : Cell { return new Cell(self.v); }
+}
+
+struct Opt {
+    pub data : i32[] | null;
+    pub cell : Cell | null;
+    pub n    : i32;
+}
+
+fn main() : i32 {
+    let full = Opt { data: [1, 2, 3], cell: new Cell(4), n: 3 };
+    let empty = Opt { data: null, cell: null, n: 0 };
+
+    let e = copy empty;
+    if (e.data != null || e.cell != null) { return 1; }
+
+    let f = copy full;
+    let data = f.data;
+    if (data == null) { return 2; }
+    let cell = f.cell;
+    if (cell == null) { return 3; }
+    cell.v = 9;
+    let kept = full.cell;
+    if (kept == null || kept.v != 4) { return 4; }
+    return 0;
+}

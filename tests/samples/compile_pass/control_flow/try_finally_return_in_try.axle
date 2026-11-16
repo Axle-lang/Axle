@@ -11,7 +11,7 @@ class Box {
     }
 }
 
-fn run(b : Box) : i32 {
+fn run(mut b : Box) : i32 {
     try {
         return 5;
     } finally {

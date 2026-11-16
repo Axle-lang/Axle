@@ -3,8 +3,10 @@
 //!
 //! Built from the caller's table of built-in [`Spec`]s; [`Registry::register`]
 //! adds one more under the same rules — the door for an annotation defined
-//! outside the compiler. Names are unique: a second annotation under a taken
-//! name is refused rather than shadowing the first.
+//! outside the compiler.
+//!
+//! Names are unique: a second annotation under a taken name is refused rather
+//! than shadowing the first.
 
 use axle_common::edit_distance;
 
@@ -165,5 +167,35 @@ mod tests {
             Some(Suggestion::Name("float"))
         );
         assert_eq!(registry().suggest("completely_unrelated"), None);
+    }
+
+    /// A table naming one annotation twice is refused as a whole, and the error
+    /// names the annotation that was repeated.
+    #[test]
+    fn test_new_refuses_a_table_that_names_an_annotation_twice() {
+        let doubled = [TABLE[0], TABLE[1], TABLE[0]];
+        assert_eq!(
+            Registry::new(&doubled).err(),
+            Some(AlreadyRegistered { name: "float" })
+        );
+    }
+
+    #[test]
+    fn test_register_adds_an_annotation_that_lookup_and_iteration_then_see() {
+        let mut registry = registry();
+        let pure = Spec {
+            name: "pure",
+            sites: &[Site::Function],
+            value: ValueShape::Marker,
+            doc: "",
+        };
+        assert_eq!(registry.register(pure), Ok(()));
+        assert_eq!(registry.spec("pure"), Some(&pure));
+        let names: Vec<&str> = registry.specs().map(|spec| spec.name).collect();
+        assert_eq!(
+            names,
+            vec!["float", "link", "pure"],
+            "in registration order"
+        );
     }
 }

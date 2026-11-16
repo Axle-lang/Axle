@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0283
+// A nested object is part of the parameter's storage.
+
+class Inner {
+    pub n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+}
+
+class Outer {
+    pub inner : Inner;
+
+    constructor() {
+        self.inner = new Inner();
+    }
+}
+
+fn reset(o : Outer) : void {
+    o.inner.n = 5;
+}
+
+fn main() : i32 {
+    let o = new Outer();
+    reset(o);
+    return o.inner.n;
+}

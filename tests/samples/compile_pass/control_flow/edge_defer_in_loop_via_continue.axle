@@ -24,7 +24,7 @@ class Box {
     }
 }
 
-fn sweep(b : Box) : i32 {
+fn sweep(mut b : Box) : i32 {
     let mut seen : i32 = 0;
     for (i of 0..5) {
         seen = seen + 1;

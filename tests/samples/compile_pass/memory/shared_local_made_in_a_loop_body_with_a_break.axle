@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// `break` leaves the turn's handle to the cleanup of the body.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let mut i : i32 = 0;
+    while (true) {
+        let s : Shared<Node> = share new Node(i, log);
+        i = i + 1;
+        if (i == 3) {
+            break;
+        }
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 3) {
+        return 1;
+    }
+    return 0;
+}

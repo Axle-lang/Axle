@@ -8,6 +8,10 @@ use crate::builder::{Cond, FnBuilder, Instruction, IrResult, Repr, Value};
 use crate::diamond::{BranchOutcome, Diamond};
 use crate::ir::Block;
 
+/// The refusal of an open on a block that already ends: reported before any block of the
+/// region is appended, so a refused open leaves the function as it found it.
+const OPEN_ON_TERMINATED_BLOCK: &str = "a conditional branch opened on an already-terminated block";
+
 /// The three blocks a [`CondBranch`] appends, named.
 ///
 /// A struct rather than three positionals of one type: nothing at a call site
@@ -57,13 +61,14 @@ impl<'ctx> CondBranch<'ctx> {
     /// the builder in the `then` arm.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function, or when the
-    /// current block already has a terminator.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits
+    /// in no function, or when the current block already has a terminator.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
         cond: Cond<'ctx>,
         labels: CondBranchLabels<'_>,
     ) -> IrResult<Self> {
+        fb.require_open_block(OPEN_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let then = fb.append_in(function, labels.then);
         let els = fb.append_in(function, labels.els);
@@ -119,10 +124,11 @@ impl<'ctx> CondBranchElse<'ctx> {
     /// not stored.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the `then` arm reached the join with no value —
-    /// the φ would have one incoming against two predecessors, which `verify()`
-    /// rejects far from the arm that skipped it. Otherwise propagates the
-    /// branch's error and [`Diamond::seal`]'s.
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the `then` arm
+    /// reached the join with no value — the φ would have one incoming against
+    /// two predecessors, which `verify()` rejects far from the arm that
+    /// skipped it. Otherwise propagates the branch's error and
+    /// `Diamond::seal`'s.
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,

@@ -64,9 +64,10 @@ ALLOWLIST=(
     # Tail-call detection: intentionally partial (only the constructs
     # that can host a tail position).
     'crates/2-sema/axle_sema/src/hir_analyses/effects/tail_call.rs'
-    # Per-loop arena-scope: threads a per-scope visible-locals set,
-    # cloning it per loop body.
-    'crates/2-sema/axle_sema/src/hir_analyses/memory/loop_arena_scope/annotate.rs'
+    # Per-loop arena-scope: threads the visible-locals set, cloned per loop
+    # body, and hands each loop to its two readers — one skeleton both ride,
+    # so a loop that only one of them reached cannot exist.
+    'crates/2-sema/axle_sema/src/hir_analyses/memory/loop_arena_scope/scopes.rs'
     # Arena-origin collectors: `collect_block_decls` deliberately stops at
     # loop bodies — a local declared inside a nested loop cannot be the
     # lvalue of an assignment in the outer body, and descending would
@@ -105,6 +106,10 @@ ALLOWLIST=(
     # every statement kind to decide whether a field release is visible,
     # and descends nothing.
     'crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/release_nulling.rs'
+    # Flow-sensitive local reclaim: the descent is `axle_hir_facts::cfg::descent`;
+    # the two matches name which statement forms the pass admits and what a
+    # leaf does to the slot lattice, and descend nothing.
+    'crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_cfg.rs'
 )
 
 # One list, one regions pass, one scan. The scan is a brace-depth walk over

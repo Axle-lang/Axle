@@ -280,3 +280,10 @@ escape, and the block then emits its body alone.
 | `@vectorize` on a protocol `for … of` | Rejected with E0292. | The loop is a `while` over method calls. |
 | `for … of` over a map's entries | A `HashMap` iterates its keys; the value is `get(key)`. | A tuple-returning `elementAt` on the map. |
 
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Control flow, `for … of`: "Everything else is **E0517**: a `string`, a `T \| null`, … The first and last are iterated by index over `0..items.length`." | Reads as if the compiler iterates them by index. It does not: both are refused, and the hint only tells the author to write the `for (i of 0..items.length)` loop by hand. Also disagrees with this page's Limits row on strings | wrong | `crates/2-sema/axle_sema/src/error/msg/flow.rs` (`for_of_non_range_iterable`) |
+| `for … of` accepts "a range (`0..n`, `0..=n`)" | A range held in a variable is refused (E0517, `for_of_range_not_written_in_place`); the range must be written in the loop header. Not in this page's Limits | missing | `crates/2-sema/axle_sema/src/hir_builder/stmt/loops.rs`; `tests/samples/compile_fail/loops/for_of_range_in_variable.axle` |
+

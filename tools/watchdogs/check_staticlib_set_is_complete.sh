@@ -81,7 +81,10 @@ while IFS= read -r rel; do
         line="${hit#*:}"
         named=0
         for stem in "${STEMS[@]}"; do
-            if printf '%s\n' "$line" | grep -Eq -- "(^|[[:space:]])-p[[:space:]]+${stem}([^A-Za-z0-9_]|$)"; then
+            # A here-string, never a pipe into `grep -q`: under `pipefail` a
+            # producer still writing when grep has matched and left takes
+            # SIGPIPE, and the pipeline then reports the archive missing.
+            if grep -Eq -- "(^|[[:space:]])-p[[:space:]]+${stem}([^A-Za-z0-9_]|$)" <<<"$line"; then
                 named=$((named + 1))
             fi
         done
@@ -121,12 +124,16 @@ copy_violations=""
 while IFS= read -r rel; do
     named=0
     missing=""
+    # Prose does not ship. A profile comment naming two archives, or a
+    # header paragraph naming three, would otherwise be counted as a
+    # shipping list and make this gate cry wolf on a file that publishes
+    # nothing — which is how a gate gets switched off. Stripped once, then
+    # read through a here-string: the same `grep -q` SIGPIPE race as above,
+    # which is how a complete manifest was reported two archives short on a
+    # loaded runner.
+    stripped="$(strip_comments "$ROOT/$rel")"
     for stem in "${STEMS[@]}"; do
-        # Prose does not ship. A profile comment naming two archives, or a
-        # header paragraph naming three, would otherwise be counted as a
-        # shipping list and make this gate cry wolf on a file that publishes
-        # nothing — which is how a gate gets switched off.
-        if strip_comments "$ROOT/$rel"             | grep -Eq -- "(lib${stem}\.a|${stem}\.lib)([^A-Za-z0-9_]|$)"; then
+        if grep -Eq -- "(lib${stem}\.a|${stem}\.lib)([^A-Za-z0-9_]|$)" <<<"$stripped"; then
             named=$((named + 1))
         else
             missing="${missing} ${stem}"

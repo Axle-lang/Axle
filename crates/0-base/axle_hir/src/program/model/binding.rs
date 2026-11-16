@@ -1,8 +1,9 @@
-//! Parameter / local binding types — `HirParameter`, `HirLocal`,
-//! `SlotClass`, `ParamAbiAttrs`. These describe **how a binding
+//! Parameter / local binding types — [`HirParameter`], [`HirLocal`],
+//! [`SlotClass`], [`ParamAbiAttrs`]. These describe **how a binding
 //! lives** (SSA register vs. entry-block alloca) and **what LLVM
-//! attributes are stamped on it** (nonnull, noundef). The actual
-//! decisions are made by sema passes; codegen consumes the
+//! attributes are stamped on it** (nonnull, noundef).
+//!
+//! The actual decisions are made by sema passes; codegen consumes the
 //! annotated fields without re-deriving them.
 
 use axle_common::OwnershipKind;
@@ -42,6 +43,7 @@ pub enum SlotClass {
 /// Orthogonal to [`OwnershipKind::Owned`] on purpose: promoting a collection
 /// parameter to `own` would perturb `moved_out::collect_moved_out` and
 /// `ffi_string_ownership`, which key off `Owned` for their own dispositions.
+///
 /// This bare signal is stamped by the per-instantiation reclaim rewrite and
 /// read by two consumers: the E0501 consume site
 /// (`hir_checks::ownership::flow::transfers`), which transitions the
@@ -76,16 +78,19 @@ pub struct HirParameter {
     pub ownership: OwnershipKind,
     pub span: Span,
     /// Whether passing an argument here moves it into a move-in owned
-    /// container slot (consuming the source). Stamped by the reclaim
-    /// rewrite, read only by the E0501 consume site. See [`ContainerMove`].
+    /// container slot (consuming the source).
+    ///
+    /// Stamped by the reclaim rewrite, read only by the E0501 consume site. See
+    /// [`ContainerMove`].
     #[serde(default)]
     pub container_move: ContainerMove,
     /// The refcount calling convention for a strong-refcounted `Shared<T>`
     /// argument — `Consumes` (the sound default: the callee may co-own it) or
     /// `Borrows` (proven non-retaining + caller-dominated, so the net-zero
-    /// refcount pair is elided). Stamped by `hir_passes::param_rc_convention`,
-    /// read by `refcount_balance` and the codegen refcount emitter. See
-    /// [`ParamRcConvention`].
+    /// refcount pair is elided).
+    ///
+    /// Stamped by `hir_passes::param_rc_convention`, read by `refcount_balance`
+    /// and the codegen refcount emitter. See [`ParamRcConvention`].
     #[serde(default)]
     pub rc_convention: ParamRcConvention,
     /// What the body does with the argument past the call, for a declaration
@@ -97,6 +102,7 @@ pub struct HirParameter {
     /// Whether the argument can be null its type denies: `NonNull` when every
     /// call site hands a value its frame proves, stamped by
     /// `hir_passes::local_nullability` and read wherever a local's stamp is.
+    ///
     /// Not persisted — it is a proof over one program's call sites, and the
     /// `MaybeNull` default withholds it until a compilation makes it.
     #[serde(skip)]
@@ -151,11 +157,14 @@ pub struct ParamAbiAttrs {
     /// (`p.f = …`, `p[i] = …`, `*p = …`, `p.f++`, an `ArrayFill`/`Copy`
     /// into `p`) **and** the parameter's pointer never escapes (never
     /// passed to a call, stored, returned, or address-taken — an escaped
-    /// copy could be written through an alias). Conservative by
-    /// construction: any use it cannot prove read-only leaves the bit
-    /// `false`. Never derived from `OwnershipKind::Borrowed`, which is
-    /// not enforced read-only — `self` is `Borrowed` yet a method writes
-    /// `this.field`. Codegen applies it only on pointer-shaped slots.
+    /// copy could be written through an alias).
+    ///
+    /// Conservative by construction: any use it cannot prove read-only leaves
+    /// the bit `false`.
+    ///
+    /// Never derived from [`OwnershipKind::Borrowed`], which is not enforced
+    /// read-only — `self` is `Borrowed` yet a method writes `this.field`.
+    /// Codegen applies it only on pointer-shaped slots.
     #[serde(default)]
     pub readonly: bool,
     /// LLVM `nocapture` — the function does not capture this pointer
@@ -165,9 +174,10 @@ pub struct ParamAbiAttrs {
     /// memory / an aggregate, passed to a call, spawned, captured by a
     /// closure, or address-taken) **and** its type is an escapable-ref
     /// shape (`HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` /
-    /// `ArenaRef` / `User` / their `Nullable`). `Array` / `Function` /
-    /// `Future` / `Ptr` are excluded — the attribute would
-    /// misstate their capture semantics. Conservative: any unmodelled
+    /// `ArenaRef` / `User` / their `Nullable`).
+    ///
+    /// `Array` / `Function` / `Future` / `Ptr` are excluded — the attribute
+    /// would misstate their capture semantics. Conservative: any unmodelled
     /// escape route leaves the bit `false`. Codegen applies it only on
     /// pointer-shaped slots.
     #[serde(default)]
@@ -196,15 +206,14 @@ pub struct HirLocal {
     pub name: String,
     pub ty: HirType,
     pub span: Span,
-    /// Storage class decided by sema's `slot_class::run` pass. The
-    /// pass downgrades locals from the default `Alloca` to `Direct`
-    /// when their body has no `Assign` / `Compound` / `IncDec`
-    /// targeting them and no `&local` operator anywhere in the
-    /// function body. A `Direct` local holds the init's SSA value
-    /// straight in `EmitState::locals` — codegen skips the
-    /// `alloca`/`store`/`load` chain that mem2reg would have
-    /// collapsed at `-O1+`, mirroring the existing
-    /// `HirParameter::slot_class` behaviour for read-only params.
+    /// Storage class decided by sema's `slot_class::run` pass. The pass
+    /// downgrades locals from the default `Alloca` to `Direct` when their body
+    /// has no `Assign` / `Compound` / `IncDec` targeting them and no `&local`
+    /// operator anywhere in the function body. A `Direct` local holds the
+    /// init's SSA value straight in `EmitState::locals` — codegen skips the
+    /// `alloca`/`store`/`load` chain that mem2reg would have collapsed at
+    /// `-O1+`, mirroring the existing [`HirParameter::slot_class`] behaviour
+    /// for read-only params.
     pub slot_class: SlotClass,
     /// `true` when this local owns an `AxleString` returned from a
     /// `#[axle_native]` shim. Codegen emits `axle_string_free` at
@@ -243,12 +252,12 @@ pub struct HirLocal {
     /// `hir_analyses::load_abi_attrs` (mirror of the field-load
     /// `HirFieldExpr.load_attrs.nonnull`).
     pub load_nonnull: bool,
-    /// Whether the binding can hold a null its type denies: a `Shared<T>` local
-    /// bound from an unwritten `new Shared<T>[n]` slot needs the refcount
-    /// null guard and must not load with `!nonnull`. Stamped by
+    /// Whether the binding can hold a null its type denies: a `Shared<T>`
+    /// local bound from an unwritten `new Shared<T>[n]` slot needs the
+    /// refcount null guard and must not load with `!nonnull`. Stamped by
     /// `hir_passes::local_nullability`, read through
-    /// [`PointerNullability::of_operand_with`]; the `MaybeNull` default costs a
-    /// guard where a wrong `NonNull` would cost a fault.
+    /// [`PointerNullability::of_operand_with`]; the `MaybeNull` default costs
+    /// a guard where a wrong `NonNull` would cost a fault.
     #[serde(default)]
     pub nullability: PointerNullability,
     /// `true` when this binding's strong-refcount pair is **net-zero**: it
@@ -396,11 +405,11 @@ impl UpsertRole {
 
 /// The five roles resolved against one container type's method table.
 ///
-/// [`MethodId`](crate::ids::MethodId) rather than
-/// [`FunctionId`](crate::ids::FunctionId) because both jobs want the slot: a
-/// `HirCallTarget::Method` names one, so the pair is recognised by comparing
-/// slots and the replacement is emitted from them. A `FunctionId` would have to
-/// be resolved on the way in and resolved back on the way out, for nothing.
+/// [`MethodId`] rather than [`FunctionId`](crate::ids::FunctionId) because both
+/// jobs want the slot: a `HirCallTarget::Method` names one, so the pair is
+/// recognised by comparing slots and the replacement is emitted from them. A
+/// `FunctionId` would have to be resolved on the way in and resolved back on
+/// the way out, for nothing.
 ///
 /// Two are matched — a [`UpsertRole::Lookup`] call followed by an
 /// [`UpsertRole::Insert`] call is the pair the pass rewrites — and three are
@@ -433,5 +442,76 @@ mod tests {
             "an unanchored local must read as synthetic"
         );
         assert!(!span.is_source(), "and must not point at a source byte");
+    }
+
+    /// Each `@upsert` word names exactly one role. A swapped arm would fuse a
+    /// lookup into a store, so every word is pinned to its own variant.
+    #[test]
+    fn test_upsert_role_from_word_decodes_each_word_to_its_role() {
+        assert_eq!(UpsertRole::from_word("lookup"), Some(UpsertRole::Lookup));
+        assert_eq!(UpsertRole::from_word("insert"), Some(UpsertRole::Insert));
+        assert_eq!(UpsertRole::from_word("probe"), Some(UpsertRole::Probe));
+        assert_eq!(
+            UpsertRole::from_word("slot_read"),
+            Some(UpsertRole::SlotRead)
+        );
+        assert_eq!(
+            UpsertRole::from_word("slot_write"),
+            Some(UpsertRole::SlotWrite)
+        );
+    }
+
+    /// The words are matched whole and exactly: a near miss, a hyphenated form
+    /// or a method's own camel-case spelling is no role, so the container is
+    /// left alone rather than fused on a guess.
+    #[test]
+    fn test_upsert_role_from_word_refuses_a_near_miss_and_a_method_name() {
+        assert_eq!(UpsertRole::from_word("Lookup"), None);
+        assert_eq!(UpsertRole::from_word("lookups"), None);
+        assert_eq!(UpsertRole::from_word("slot-read"), None);
+        assert_eq!(UpsertRole::from_word("getOrDefault"), None);
+        assert_eq!(UpsertRole::from_word(""), None);
+    }
+
+    /// A parameter that has not been stamped moves nothing into a container,
+    /// so the E0501 consume site never fires on an unexamined argument.
+    #[test]
+    fn test_default_container_move_consumes_nothing() {
+        assert_eq!(ContainerMove::default(), ContainerMove::None);
+    }
+
+    /// The conservative storage class is the entry-block alloca: an un-run
+    /// `slot_class` pass keeps a binding addressable rather than register-only.
+    #[test]
+    fn test_default_slot_class_is_alloca() {
+        assert_eq!(SlotClass::default(), SlotClass::Alloca);
+    }
+
+    /// No LLVM attribute is asserted on a parameter nobody has analysed, so a
+    /// missed pass costs an optimisation and never a wrong `nonnull` or `noalias`.
+    #[test]
+    fn test_default_param_abi_attrs_assert_no_attribute() {
+        let attrs = ParamAbiAttrs::default();
+        assert!(!attrs.nonnull);
+        assert!(!attrs.noundef);
+        assert!(!attrs.noalias);
+        assert!(!attrs.readonly);
+        assert!(!attrs.nocapture);
+        assert!(!attrs.writeonly);
+    }
+
+    /// A freshly built local carries no stamp: no FFI-string free, no frame
+    /// reclaim, no net-zero refcount pair, no payload handover.
+    #[test]
+    fn test_default_local_carries_no_stamped_fact() {
+        let local = HirLocal::default();
+        assert_eq!(local.slot_class, SlotClass::Alloca);
+        assert!(!local.owns_ffi_string);
+        assert!(!local.frame_reclaims_owned_graph);
+        assert!(!local.load_nonnull);
+        assert!(!local.refcount_pair_is_net_zero);
+        assert!(!local.binder_owns_payload);
+        assert!(!local.payload_moved_out);
+        assert_eq!(local.static_buf_count, None);
     }
 }

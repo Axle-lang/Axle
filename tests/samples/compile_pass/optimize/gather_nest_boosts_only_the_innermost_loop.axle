@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 32
+// A histogram loop inside an outer loop. The scattered read sits in the inner
+// body, and the outer body holds it too, one level up. Only the inner loop
+// overlaps its index-then-load chains when it is copied: copying the outer one
+// copies a whole inner loop, and both factors would multiply.
+// `gather_unroll_boost_ir.rs` reads which loops carry the raised factor; this
+// half proves the nest still counts correctly.
+//
+// seq[i] = (i * 7) & 3 cycles 0, 3, 2, 1, and the nest visits each of the 64
+// slots 16 times, so every bucket receives 256 and the sum of two is 512.
+
+fn main() : i32 {
+    let mut seq : i32[64] = i32[64];
+    for (i of 0..64) {
+        seq[i] = (i * 7) & 3;
+    }
+
+    let mut counts : i32[4] = i32[4];
+    for (row of 0..32) {
+        for (col of 0..32) {
+            let at : i32 = (row * 32 + col) & 63;
+            counts[seq[at]] = counts[seq[at]] + 1;
+        }
+    }
+
+    return (counts[0] + counts[3]) / 16;
+}

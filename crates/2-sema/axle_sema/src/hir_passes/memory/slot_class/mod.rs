@@ -7,13 +7,15 @@
 //! mutated or has its address taken — both facts the HIR walkers
 //! already know how to extract.
 //!
-//! Locals follow the same rules as parameters: a `let x = expr;`
-//! whose body never reassigns `x` and never takes `&x` is a
-//! write-once binding, and the init's SSA value can replace every
-//! read of `x` directly. With no `Assign(Local(x), …)` anywhere in
-//! the function, dominance is automatic — sema's scoping rejects
-//! use-before-decl, so the decl's def site dominates every later
-//! read regardless of intervening control flow (loops, branches).
+//! Locals follow the same rules as parameters: a `let x = expr;` whose body
+//! never reassigns `x` and never takes `&x` is a write-once binding, and the
+//! init's SSA value can replace every read of `x` directly.
+//!
+//! With no `Assign(Local(x), …)` anywhere in the function, dominance is
+//! automatic — sema's scoping rejects use-before-decl, so the decl's def site
+//! dominates every later read regardless of intervening control flow (loops,
+//! branches).
+//!
 //! Mutated locals stay on the alloca path; the existing
 //! `local_load_cache` already collapses straight-line reloads at
 //! -O0 and mem2reg cleans the rest at -O1+.
@@ -31,9 +33,9 @@ use axle_hir::{HirFunction, HirLambda, HirProgram, ParamPassing, SlotClass};
 
 use mutation_visitor::MutationVisitor;
 
-/// Walk every function and lambda body, downgrade params and
-/// locals that are **not** mutated and **not** address-taken from
-/// the default `SlotClass::Alloca` to `SlotClass::Direct`.
+/// Walk every function and lambda body, downgrade params and locals that are
+/// **not** mutated and **not** address-taken from the default
+/// [`SlotClass::Alloca`] to [`SlotClass::Direct`].
 ///
 /// The default-`Alloca` choice from
 /// `HirParameter::slot_class` / `HirLocal::slot_class` `Default`
@@ -312,6 +314,298 @@ mod tests {
         let assign_stmt = HirStmt::new(HirStmtKind::Expression(assign_expr), Span::dummy());
         let body = HirBlock::new(vec![decl, assign_stmt], Span::dummy());
         let mut f = dummy_fn(body);
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            name: "x".into(),
+            ty: HirType::I32,
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        annotate_function(&mut f);
+        assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// `return x;` over parameter 0, the read-only body the cases below share.
+    fn returns_param_zero() -> HirBlock {
+        HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Param(ParamId::new(0)),
+                ))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        )
+    }
+
+    /// A by-address parameter is read through the caller's storage, so it keeps
+    /// its slot even when the body only reads it: the read-only twin of the
+    /// `read_only_param_is_downgraded_to_direct` case.
+    #[test]
+    fn test_annotate_by_address_param_read_only_stays_alloca() {
+        let mut f = dummy_fn(returns_param_zero());
+        f.params[0].set_passing(ParamPassing::ByAddress);
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// An array is addressed by GEP, so it needs memory even when nothing writes
+    /// it. Its scalar twin is `read_only_local_is_downgraded_to_direct`.
+    #[test]
+    fn test_annotate_array_local_read_only_stays_alloca() {
+        use axle_hir::{HirLocal, LocalId};
+        let mut f = dummy_fn(HirBlock::new(Vec::new(), Span::dummy()));
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            name: "a".into(),
+            ty: HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Static(4),
+            },
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        annotate_function(&mut f);
+        assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// `x++` writes the local's own slot, so the local is not a write-once value.
+    #[test]
+    fn test_annotate_incremented_local_stays_alloca() {
+        use axle_hir::{HirIncDecExpr, HirLocal, IncDecOp, LocalId};
+        let bump = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IncDec(HirIncDecExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                op: IncDecOp::PreInc,
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(bump), Span::dummy())],
+            Span::dummy(),
+        );
+        let mut f = dummy_fn(body);
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            name: "x".into(),
+            ty: HirType::I32,
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        annotate_function(&mut f);
+        assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// `&x` hands out an address into the local's slot, so the slot must stay
+    /// addressable even though the local is never assigned.
+    #[test]
+    fn test_annotate_address_taken_local_stays_alloca() {
+        use axle_hir::{HirLocal, LocalId};
+        let addr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::AddrOf(Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(LocalId::new(0)),
+            ))),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(addr), Span::dummy())],
+            Span::dummy(),
+        );
+        let mut f = dummy_fn(body);
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            name: "x".into(),
+            ty: HirType::I32,
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        annotate_function(&mut f);
+        assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// `<receiver>.field#0 = 1;` as one statement, the write the two field cases
+    /// differ on only by the receiver's type.
+    fn field_store(receiver: HirExpr, origin: axle_hir::TypeId) -> HirStmt {
+        let target = HirLValue::Field {
+            receiver: Box::new(receiver),
+            index: 0,
+            origin,
+            bytes: AccessBytes::default(),
+        };
+        let value = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())
+    }
+
+    /// A field write through a by-value struct parameter writes the parameter's
+    /// own bytes, so the parameter must keep its memory.
+    #[test]
+    fn test_annotate_field_write_through_a_struct_param_stays_alloca() {
+        use axle_hir::TypeId;
+        let point = TypeId::new(0);
+        let receiver = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(point),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let mut f = dummy_fn(HirBlock::new(
+            vec![field_store(receiver, point)],
+            Span::dummy(),
+        ));
+        f.params[0].ty = HirType::User(point);
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// A field write through a `HeapOwned` local writes the object it points at;
+    /// the local's slot holds only the pointer, so it stays a direct value.
+    #[test]
+    fn test_annotate_field_write_through_a_heap_owned_local_stays_direct() {
+        use axle_hir::{HirLocal, LocalId, TypeId};
+        let node = TypeId::new(0);
+        let receiver = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::heap_owned_class(node),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let mut f = dummy_fn(HirBlock::new(
+            vec![field_store(receiver, node)],
+            Span::dummy(),
+        ));
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            name: "o".into(),
+            ty: HirType::heap_owned_class(node),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        annotate_function(&mut f);
+        assert_eq!(f.locals[0].slot_class, SlotClass::Direct);
+    }
+
+    /// `x++` on a parameter writes its slot, so the parameter keeps the memory a
+    /// write needs.
+    #[test]
+    fn test_annotate_incremented_param_stays_alloca() {
+        use axle_hir::{HirIncDecExpr, IncDecOp};
+        let bump = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IncDec(HirIncDecExpr {
+                target: HirLValue::Param(ParamId::new(0)),
+                op: IncDecOp::PreInc,
+            }),
+        );
+        let mut f = dummy_fn(HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(bump), Span::dummy())],
+            Span::dummy(),
+        ));
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// `x = 1` inside an `if` body is still a write to the parameter: the walk
+    /// descends into nested blocks, so a conditional write is not missed.
+    #[test]
+    fn test_annotate_param_assigned_in_a_nested_block_stays_alloca() {
+        use axle_hir::HirIfStmt;
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Param(ParamId::new(0)),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(7),
+                )),
+            }),
+        );
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                ),
+                then_block: HirBlock::new(
+                    vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
+                    Span::dummy(),
+                ),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        );
+        let mut f = dummy_fn(HirBlock::new(vec![branch], Span::dummy()));
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// The local twin of the case above: a local written only inside a nested
+    /// block is not write-once, so it keeps its slot.
+    #[test]
+    fn test_annotate_local_assigned_in_a_nested_block_stays_alloca() {
+        use axle_hir::{HirIfStmt, HirLocal, LocalId};
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(7),
+                )),
+            }),
+        );
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                ),
+                then_block: HirBlock::new(
+                    vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
+                    Span::dummy(),
+                ),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        );
+        let mut f = dummy_fn(HirBlock::new(vec![branch], Span::dummy()));
         f.locals.push(HirLocal {
             id: LocalId::new(0),
             name: "x".into(),

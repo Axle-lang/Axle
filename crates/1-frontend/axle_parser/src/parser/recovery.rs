@@ -42,9 +42,9 @@ impl Parser {
 
     /// Synchronize after a top-level error by advancing until the next
     /// token that can start a declaration. The set spans every
-    /// declaration head — `fn` / `class` / `struct` / `interface` /
+    /// declaration head — `fn` / `class` / `struct` / `trait` /
     /// `enum` / `type` / `use` plus the leading modifiers (`pub`,
-    /// `extern`, `async`, `abstract`, `inline`) and an `@` annotation —
+    /// `extern`, `async`) and an `@` annotation —
     /// so a bad declaration is skipped without also dropping the
     /// well-formed siblings that follow it. `const` / `let` keep their
     /// place for a top-level variable declaration.

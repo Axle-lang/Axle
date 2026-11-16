@@ -111,6 +111,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
         HirStmtKind::Return(opt) => {
             if let Some(e) = opt {
                 let iv = eval(ctx, &mut env, e, mode);
+
                 // The returned value is a *role* a consumer asks about, and it
                 // reaches the summary producer only if recorded here. Recorded
                 // **unfiltered** by type so the set is exactly `query::return_sites`'s:
@@ -164,6 +165,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
             let _ = exec_stmt(ctx, inner, env.clone(), RangeMode::Measure);
             env
         }
+
         // A reclaim reads the slot the store beside it writes: an index site,
         // compiler-inserted or not, so its index needs an interval like any
         // other.
@@ -171,6 +173,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
             eval(ctx, &mut env, place, mode);
             env
         }
+
         // The statement after a jump is not reached from it, so passing the env
         // on only widens what follows — sound; the target gets the state.
         HirStmtKind::Break => {
@@ -181,6 +184,7 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: RangeMode) 
             record_jump(ctx, Jump::Continue, &env);
             env
         }
+
         // Compiler-inserted releases carry no index site of their own and
         // write no tracked scalar local — pass the env through unchanged.
         HirStmtKind::Free(_)
@@ -212,8 +216,12 @@ fn exec_while(ctx: &RangeCtx, w: &mut HirWhileStmt, env: Env, mode: RangeMode) -
         loop_guard::file(c, first_test, &e, &mut w.condition, s);
         eval(c, &mut e, &mut w.condition, s);
         // The body runs only when the guard holds, so refine the env by it
-        // (`while (j < N)` ⇒ the body sees `j <= N-1`).
-        narrow_true(c, &mut e, &w.condition);
+        // (`while (j < N)` ⇒ the body sees `j <= N-1`) — unless the guard
+        // writes, in which case a bound read after its own write was not the
+        // bound compared against.
+        if condition_is_write_free(&w.condition) {
+            narrow_true(c, &mut e, &w.condition);
+        }
         exec_loop_body(c, || exec_block(c, &mut w.body, e, s))
     })
 }
@@ -238,7 +246,9 @@ fn exec_for_loop(ctx: &RangeCtx, fl: &mut HirForLoopStmt, mut env: Env, mode: Ra
         let mut e = e;
         if let Some(cond) = &mut fl.condition {
             eval(c, &mut e, cond, s);
-            narrow_true(c, &mut e, cond);
+            if condition_is_write_free(cond) {
+                narrow_true(c, &mut e, cond);
+            }
         }
         let mut body = exec_loop_body(c, || exec_block(c, &mut fl.body, e, s));
         // A `continue` reaches the update, so the update reads the joined state.

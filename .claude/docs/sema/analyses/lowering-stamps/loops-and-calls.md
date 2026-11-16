@@ -24,10 +24,22 @@ tail_expr            ──▶ HirFunction.tail_expr_returns ──▶ functions
 
 | Stamp | Field | Writer pass | Reader (codegen) | Meaning |
 |---|---|---|---|---|
-| `loop_unroll` | `HirLoopMeta.unroll_directive: LoopUnrollDirective` | `hir_analyses::loops::loop_unroll` | `loops::vectorize_hint_from_directive` | how the loop is unrolled or vectorised |
-| `loop_arena_scope` | `HirLoopMeta.arena_per_iteration`, `HirLoopMeta.arena_finalizers_per_iteration` | `hir_analyses::memory::loop_arena_scope` | `loops::HirLoopBuilder::with_arena_scope`, `ctx::emit_state::LoopContext` | each iteration rewinds the arena at its exits |
+| `loop_unroll` | `HirLoopMeta.unroll_directive: LoopUnrollDirective` | `hir_analyses::loops::loop_unroll`, refined by `hir_analyses::loops::short_trip` | `loops::vectorize_hint_from_directive` | how the loop is unrolled or vectorised |
+| `loop_arena_scope` | `HirLoopMeta.arena_per_iteration`, `HirLoopMeta.arena_finalizers_per_iteration` | `hir_analyses::memory::loop_arena_scope` | `loops::HirLoopBuilder::with_arena_scope` (`while`, `do-while`, C-style `for`); `IterationScope` in `loops/range/body.rs` (`for-of` over a range); both park the mark on `ctx::emit_state::LoopContext` | each iteration rewinds the arena at its exits |
 | `unpredictable_branch` | `HirProgram.unpredictable_branches: HashSet<HirNodeId>`, keyed by the `if`'s condition node, read as `BranchPredictability` | `hir_analyses::loops::unpredictable_branch` | `stmt::if_stmt::attach_hints` | the branch's outcome follows loaded data; keep it a conditional move |
 | `tail_expr` | `HirFunction.tail_expr_returns: bool` | `hir_analyses::effects::tail_expr` | `functions::emit_body::lower_body` | the implicit tail value is routed into a real `ret` |
+
+Where each pass sits in the analyses table
+(`crates/2-sema/axle_sema/src/hir_analyses/schedule.rs`):
+
+| Pass | Tier | Requires | Placement |
+|---|---|---|---|
+| `loop_arena_scope` | mandatory | none | after `alloc_routing`, before `trip_count` |
+| `trip_count` | mandatory | none | before `loop_unroll`, which reads its stamp |
+| `loop_unroll` | mandatory | `trip_count` | after `loop_arena_scope` |
+| `main_signature` then `tail_expr` | mandatory | `tail_expr` requires `main_signature` | after the bounds and fault rows |
+| `short_trip` | optional | `loop_unroll`, `nonneg_params` | after `nonneg_params`, which fills the intervals it reads |
+| `unpredictable_branch` | optional | `accessor_coalesce`, `narrowing_roundtrip` | after the rewriters, so it sees the final conditions |
 
 ## `loop_unroll`
 
@@ -45,15 +57,20 @@ variants are:
 | `Source(hint)` | the author's `@vectorize` / `@unroll` | the source annotation is present; it always wins |
 | `Disable` | `llvm.loop.unroll.disable` | a small `0..K` range wraps a heavy inner loop |
 | `Boost(n)` | `llvm.loop.unroll.count = n` | a gather loop (random access) or a vector main loop earns the boost |
-| `NoVectorize` | `llvm.loop.vectorize.enable = false` | the trip count is provably below the vector floor, the loop is a strided scatter, or `short_trip` bounded a counting `while` from its guard intervals (see below) |
+| `NoVectorize` | `llvm.loop.vectorize.enable = false` | the trip count is provably below the vector floor, the loop is a strided scatter (`while`, `do-while` and C-style `for` only), or `short_trip` bounded a counting `while` from its guard intervals (see below) |
 
-The rules run in order and stop at the first yes. For a `for-of`:
+The rules run in order and stop at the first yes
+(`hir_analyses/loops/loop_unroll/decide.rs`). For a `for-of`:
 
 1. the source annotation;
 2. a small `0..K` range over a heavy inner loop, which is `Disable`;
 3. a trip count below the vector floor, which is `NoVectorize`;
 4. a non-affine indexed read in a cheap, call-free body, which is `Boost`;
 5. otherwise `Inherit`.
+
+The nest test precedes the short test because a short outer loop around a heavy
+inner one is also "too short to vectorise", and answering that first would
+leave the outer unroll the cap exists to stop.
 
 For a `while`, `do-while` or C-style `for` there is no induction local, so the
 random-access boost never applies. The rules are the annotation, the trip-count
@@ -77,7 +94,8 @@ trip-count check, a vector body, a reduction and a scalar epilogue.
 
 `hir_analyses::loops::short_trip` closes that gap after the fact. It is an optional
 (`Optimise`) row placed after `nonneg_params`, because `loop_unroll` is mandatory and
-may not depend on the optional passes that produce the intervals.
+may not depend on the optional passes that produce the intervals. It visits `while`
+loops only.
 
 - **What the range engine records.** For every `while` whose guard is a pure integer
   comparison, `hir_analyses::range` files `HirProgram::loop_guard_ranges[guard node]`: the
@@ -112,16 +130,16 @@ may not depend on the optional passes that produce the intervals.
 
 A non-affine read earns `Boost(RANDOM_ACCESS_UNROLL_FACTOR)` only if the body also
 passes the `body_earns_boost` gate
-(`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_unroll/boost_cost.rs`):
+(`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_unroll/boost_cost.rs`).
 
-- **No call site.** A call is a sequencing point the extra copies cannot overlap,
-  and every copy duplicates it. A table built from a libm routine
-  (`t[i] = x.pow(2.4)`) is the typical loss. SIMD vector builtins are inline
-  instructions and do not count.
-- **Cost at most `RANDOM_ACCESS_BOOST_BODY_COST_MAX`.** Cost is the number of
-  statements plus expressions in the body, nested loops included. In a large body the
-  index-then-load chain is a small share of what is copied, so the factor only grows
-  the code. Inlining clones such loops, which multiplies it.
+| The body holds | Why the boost is refused |
+|---|---|
+| a loop, at any depth | The inner loop is copied whole and still runs its iterations one after the other, so no chain overlaps. Every level of a nest would take the factor, and the factors multiply: the innermost body is copied `factor` to the power of the depth |
+| a call site | A call is a sequencing point the extra copies cannot overlap, and every copy duplicates it. A table built from a libm routine (`t[i] = x.pow(2.4)`) is the typical loss. SIMD vector builtins are inline instructions and do not count |
+| more than `RANDOM_ACCESS_BOOST_BODY_COST_MAX` nodes | Cost is the number of statements plus expressions in the body. In a large body the index-then-load chain is a small share of what is copied, so the factor only grows the code. Inlining clones such loops, which multiplies it |
+
+So in a nest the boost lands on the innermost loop alone, the one that holds the
+read directly.
 
 Which way "conservative" runs:
 
@@ -135,7 +153,8 @@ Which way "conservative" runs:
 
 The boost is held by
 [`gather_unroll_boost_ir.rs`](../../../../../crates/6-tools/axle_cli/tests/integration/gather_unroll_boost_ir.rs):
-a small gather loop keeps `llvm.loop.unroll.count`, and a large-body loop has none.
+a small gather loop keeps `llvm.loop.unroll.count`, a large-body loop has none, and
+in a nest exactly the inner loop carries it.
 
 ## `loop_arena_scope`
 
@@ -147,27 +166,47 @@ every exit of the body: a bare cursor rewind on the common path, with a call to
 footprint stays bounded by one iteration. See
 [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md).
 
-The pass also stamps `arena_finalizers_per_iteration` in the same breath. That flag
-is implied by `arena_per_iteration` and never independent of it: a rewind that
-recycles storage must also run the teardowns registered in that storage.
+The pass also stamps `arena_finalizers_per_iteration` in the same breath
+(`ScopeStamper::enter_loop`). That flag is implied by `arena_per_iteration` and never
+independent of it: a rewind that recycles storage must also run the teardowns
+registered in that storage. Codegen takes the two together
+(`with_arena_scope(per_iteration, finalizers)`) for the same reason.
 
-**The qualification rule.** A body qualifies when all of these hold:
+**The qualification rule** is `loop_arena_scope::IterationArena::of`. A body
+qualifies when both hold:
 
-1. it contains at least one `ArenaAlloc`, since otherwise the wrap is wasted IR;
-2. it contains no `return` and no `throw`, since either exits the function carrying
-   live arena state, and the reset must wait for the function exit;
-3. no arena value escapes the iteration. An escape is an assignment to a local
-   declared outside the body, a call argument, an aggregate, a borrow, or a cast.
+1. it bumps arena storage at least once — an `ArenaAlloc`, or a `new T[n]` routed
+   `ArenaBump` — at any depth, nested loops included, since otherwise the wrap is
+   wasted IR;
+2. no arena value escapes the iteration. An escape is the value of a `return` or a
+   `throw`, an assignment to anything but a local the body declares, an argument at
+   a call position that does not lend it (`OwnershipFacts::lends_arg`), a launch
+   operand or a coroutine argument, a read from an `async` block, an aggregate, a
+   borrow, or a cast.
 
-Bodies that fail the rule keep `arena_per_iteration = false`. The function-exit rewind
-still bounds total memory, just not per iteration.
+A `return` or `throw` carrying no arena value leaves through the function's exit
+chain, which rewinds below every iteration mark, so it does not disqualify. A
+nested loop runs inside one turn, and the outer loop's rewind reclaims whatever it
+keeps. Bodies that fail the rule keep `arena_per_iteration = false`; the
+function-exit rewind still bounds total memory, just not per iteration.
+
+**One question, two readers.** The descent that reaches the loops is
+`walk_iteration_scopes`, which follows statements only. The escape pass runs the
+same descent and the same rule before `drop_insertion`, reading every allocation
+that may still reach the arena (`ArenaStorage::Placeable`), to decide whether a
+`new T[n]` declared in a loop body may be bumped there. That reading refuses every
+body the stamped one refuses, so the loop holding such a buffer is a loop this
+pass stamps. See
+[`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md#scratch-buffers--new-tn-in-the-arena).
 
 **An arena value is detected by origin, not by type.** Auto-promotion
 (`escape::arena::promote`) rewrites a `HeapAlloc` to an `ArenaAlloc` but keeps the
 original `HeapOwned<T>` annotation. A type-only test is therefore blind to every
 auto-promoted value, which is the dominant case. A value is arena when it flows from
-an `ArenaAlloc` node (directly, or through a `Cast`, `Local`, `Field`, `Index`,
-`Deref` or `AddrOf` chain), or when it carries the explicit `HirType::ArenaRef` type.
+an arena allocation (directly, or through a `Cast`, `Local`, `Field`, `Index`,
+`Deref` or `AddrOf` chain, or a reassigned local), or when it carries the explicit
+`HirType::ArenaRef` type. `ArenaOrigins` solves the body's arena locals as a
+reachability over its bindings, on the kernel's `axle_sema_kernel::dataflow::propagate`.
 Without the origin gate, a value smuggled to an outer local would be freed by the
 per-iteration reset and then read on the next iteration: a use-after-free.
 
@@ -175,7 +214,8 @@ per-iteration reset and then read on the next iteration: a use-after-free.
 
 Stamps the condition of every loop-resident `if` that
 `HirIfStmt::is_unpredictable_select` accepts, so codegen can tag its branch with
-LLVM's `!unpredictable`. The row is optional: unrun, no `if` is tagged.
+LLVM's `!unpredictable`. The row is optional: unrun, no `if` is tagged. The pass
+covers every user function and every lambda body.
 
 **The accepted shape**, all of it required:
 
@@ -238,7 +278,8 @@ of `fn main() : void { … }` remains a statement, not a return value.
 
 Codegen's `lower_body` reads the field and chooses the tail-return path or the
 fall-through default-return path. It does not re-derive the choice from `body.result`
-and the two return types.
+and the two return types. A `true` stamp over a body with no `result` is a sema/codegen
+disagreement and surfaces as a typed internal error, not a panic.
 
 ## See also
 
@@ -252,3 +293,9 @@ and the two return types.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Random-access detector inside some expression shapes | a read under a `StructInit` field or an allocation-count sub-expression is not seen, so the boost is missed. The detector's walk is conservative, so this under-detects and never over-detects | `hir_analyses::loops::loop_unroll::random_access`, in its expression walk |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `IterationScope` for a `for-of` over a range is in `loops/range/body.rs` | `IterationScope` is declared in `loops/emit.rs`; the range path reads the stamp into `RangeLoopPlan` and `body.rs` only builds the scope in `emit_range_body` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/loops/emit.rs`, `IterationScope` |

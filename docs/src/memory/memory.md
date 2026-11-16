@@ -373,8 +373,14 @@ contract is what lets escape analysis work:
   and `new Holder(mine)` give `mine`'s buffer to the object, whose
   teardown frees it, so reading `mine` afterwards is a compile-time
   error (**E0501**) — read it back through the object instead. A
-  `Shared<T>` or `string` stored the same way is co-owned, and a
-  value type is copied: neither takes the caller's binding.
+  `Shared<T>` or `string` stored the same way is co-owned, and an
+  enum or a struct of plain data is copied: neither takes the caller's
+  binding.
+
+A **struct** that holds an array, an object or a `Shared<T>` adds one
+gesture at the call: an `own` parameter is passed `keep(copy a)` or
+`keep(own a)`, so the line says whether the caller keeps its value. See
+[Structs: `copy` and `own`](./structs-copy-and-own.md).
 
 `Shared<T>` is a **type wrapper**, not a prefix — it has a real
 runtime cost (atomic refcount, 16-byte header) and composes with
@@ -431,6 +437,11 @@ These properties hold for every program; no user opt-in.
   (about four billion live references to one object) is the symptom of
   a bug, never a useful program state. The count never saturates; the
   increment that would overflow stops the process instead.
+- **What a struct holds is released with it.** A struct variable
+  releases each array, string and object in its fields when it goes out
+  of scope, a field you overwrite releases what it held, and an array of
+  structs releases every element before the array itself. See
+  [Structs: `copy` and `own`](./structs-copy-and-own.md#who-releases-what-a-struct-holds).
 - **Out-of-memory aborts the process**, with one exception described
   in [Limits / Uncabled](#limits--uncabled). An object, array, or
   `Shared<T>` allocation that the system refuses ends the program with
@@ -564,6 +575,8 @@ nothing.
 **What `drop` does not do.** It cannot release on one path only and let the
 other path's scope exit take over: a local dropped inside an `if` is not
 released when the condition is false. Drop it on every path, or not at all.
+A `return` written *before* the `drop` is fine: that exit still releases the
+buffer, and the `drop` releases it for the exits after.
 
 **Releasing on one path: `x = null`.** A variable that may be released early
 says so in its type. A `T | null` owns what it holds while it is not null, and
@@ -676,6 +689,8 @@ linked below.
 - [Memory placement](../optimisations/memory-placement.md) — the
   same model seen through the optimisation lens: why the heap is the
   last resort, in the census of everything the compiler optimises.
+- [Structs: `copy` and `own`](./structs-copy-and-own.md) — how a
+  struct value changes hands, and who releases what it holds.
 - [`Shared<T>` reference counting](./shared.md) — the one opt-in
   memory model.
 - [Conventions → When to use which storage tier](../language/conventions.md#when-to-use-which-storage-tier)

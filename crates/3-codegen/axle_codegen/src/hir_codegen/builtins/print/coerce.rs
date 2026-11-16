@@ -1,17 +1,17 @@
 //! The format spec and ABI coercion `print` applies to one argument.
 //!
-//! Entry: a lowered value and its HIR type. Exit: a [`PrintArg`] whose value
-//! has the shape the spec's wrapper takes (sub-i32 ints widened to i32, `f32`
-//! promoted to `f64`, pointers `ptrtoint`ed to i64 so the variadic boundary
-//! stays well-defined). The `(fmt, wrapper)` pair is
-//! `axle_common::abi::printf_spec`'s.
+//! Entry: a lowered value, the [`PrintRendering`] sema settled for its type,
+//! and that type. Exit: a [`PrintArg`] whose value has the shape the spec's
+//! wrapper takes (sub-i32 ints widened to i32, `f32` promoted to `f64`,
+//! pointers `ptrtoint`ed to i64 so the variadic boundary stays well-defined).
+//! The `(fmt, wrapper)` pair is `axle_common::abi::printf_spec`'s.
 
 use axle_common::abi::printf_spec::{
     PrintfSpec, PRINTF_B_SPEC, PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC,
     PRINTF_LU_SPEC, PRINTF_S_SPEC,
 };
 use axle_common::IntBits;
-use axle_hir::HirType;
+use axle_hir::{HirType, PrintRendering};
 
 use axle_codegen_kernel::compare::{IntCmp, Signedness};
 use axle_codegen_kernel::downcast;
@@ -43,17 +43,23 @@ impl<'ctx> PrintArg<'ctx> {
     }
 }
 
-/// Pick the [`PrintfSpec`] for `ty` and coerce `value` to its wrapper's shape.
+/// Pick the [`PrintfSpec`] for `rendering` and coerce `value` to its wrapper's
+/// shape.
+///
+/// `ty` is the type `rendering` was computed from. It answers the one question a
+/// rendering cannot: whether a `T | null` over a program-defined `User` is
+/// tagged, which only the codegen type mapper can tell from its definition.
 pub(super) fn coerce_print_arg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Value<'ctx>,
+    rendering: PrintRendering,
     ty: &HirType,
 ) -> Result<PrintArg<'ctx>, CodegenError> {
-    match ty {
+    match rendering {
         // `%b` over the `axle_printf_d` wrapper `%c` also uses: a `bool` is an
         // `i1` widened to the wrapper's `i32`; the directive renders it as
         // `true` / `false`.
-        HirType::Bool => {
+        PrintRendering::Bool => {
             let widened = Widening {
                 target: IntBits::B32,
                 signedness: Signedness::Unsigned,
@@ -62,7 +68,7 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
             .apply_to_value(cg, value)?;
             Ok(PrintArg::present(&PRINTF_B_SPEC, widened))
         }
-        HirType::I8 | HirType::I16 | HirType::I32 => {
+        PrintRendering::SignedNarrow => {
             let widened = Widening {
                 target: IntBits::B32,
                 signedness: Signedness::Signed,
@@ -71,14 +77,14 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
             .apply_to_value(cg, value)?;
             Ok(PrintArg::present(&PRINTF_D_SPEC, widened))
         }
-        HirType::I64 => Ok(PrintArg::present(&PRINTF_LD_SPEC, value)),
+        PrintRendering::I64 => Ok(PrintArg::present(&PRINTF_LD_SPEC, value)),
         // Same 64 bits as `i64`, a different runtime entry point: `%ld` would
         // print every value above `i64::MAX` as negative.
-        HirType::U64 => Ok(PrintArg::present(&PRINTF_LU_SPEC, value)),
+        PrintRendering::U64 => Ok(PrintArg::present(&PRINTF_LU_SPEC, value)),
         // The narrow unsigned widths **zero**-extend, to `i64` rather than
         // `i32`: `u32(4000000000)` is not an `i32`, and every `u8`/`u16`/`u32`
         // is exactly an `i64`.
-        HirType::U8 | HirType::U16 | HirType::U32 => {
+        PrintRendering::UnsignedNarrow => {
             let widened = Widening {
                 target: IntBits::B64,
                 signedness: Signedness::Unsigned,
@@ -87,38 +93,23 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
             .apply_to_value(cg, value)?;
             Ok(PrintArg::present(&PRINTF_LD_SPEC, widened))
         }
-        HirType::F32 => {
+        PrintRendering::F32 => {
             let promoted = fpext_to_f64(cg, value)?;
             Ok(PrintArg::present(&PRINTF_F_SPEC, promoted))
         }
-        HirType::F64 => Ok(PrintArg::present(&PRINTF_F_SPEC, value)),
-        HirType::Char => Ok(PrintArg::present(&PRINTF_CHAR_SPEC, value)),
-        HirType::String => Ok(PrintArg::present(&PRINTF_S_SPEC, value)),
+        PrintRendering::F64 => Ok(PrintArg::present(&PRINTF_F_SPEC, value)),
+        PrintRendering::Char => Ok(PrintArg::present(&PRINTF_CHAR_SPEC, value)),
+        PrintRendering::String => Ok(PrintArg::present(&PRINTF_S_SPEC, value)),
         // Class instances and borrows go through `ptrtoint` so the typed
         // wrapper receives an i64.
-        HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_)
-        | HirType::Borrow(_) => {
+        PrintRendering::Address => {
             let address = ptr_to_i64(cg, value)?;
             Ok(PrintArg::present(&PRINTF_LD_SPEC, address))
         }
-        HirType::Nullable(inner) => coerce_nullable(cg, value, inner),
-        // Enumerated so a new `HirType` forces a print-spec decision; each of
-        // these reaches `print` only through a sema / codegen drift.
-        HirType::Unit
-        | HirType::ArenaRef(..)
-        | HirType::Ptr(_)
-        | HirType::Array { .. }
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Future(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::User(_)
-        | HirType::TraitObject { .. }
-        | HirType::TypeParam(_)
-        | HirType::Error => Err(internal_err(msg::print_unsupported_hir_type(ty))),
+        PrintRendering::Nullable(payload) => coerce_nullable(cg, value, *payload, ty),
+        // Sema accepts these before their rendering is settled, so a deferred
+        // rendering reaching codegen means sema and codegen disagree.
+        PrintRendering::Deferred => Err(internal_err(msg::print_unsupported_hir_type(ty))),
     }
 }
 
@@ -133,8 +124,10 @@ pub(super) fn coerce_print_arg<'ctx, 'hir>(
 fn coerce_nullable<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Value<'ctx>,
-    inner: &HirType,
+    inner_rendering: PrintRendering,
+    nullable_ty: &HirType,
 ) -> Result<PrintArg<'ctx>, CodegenError> {
+    let inner = nullable_ty.peel_nullable();
     let (absent, payload) = if nullable::is_tagged_nullable_inner(cg, inner) {
         let present = nullable::present_flag(cg, value)?
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
@@ -155,7 +148,7 @@ fn coerce_nullable<'ctx, 'hir>(
         (is_null, value)
     };
 
-    let coerced = coerce_print_arg(cg, payload, inner)?;
+    let coerced = coerce_print_arg(cg, payload, inner_rendering, inner)?;
 
     // An absent payload was never written; passing zero keeps undef from
     // crossing the call boundary (the `null` format ignores it either way).

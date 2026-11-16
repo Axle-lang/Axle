@@ -1281,3 +1281,95 @@ fn test_window_standing_of_an_empty_window_proves_and_rejects_nothing() {
         WindowStanding::Unknown
     );
 }
+
+#[test]
+fn test_discharge_a_zero_hop_budget_still_proves_from_the_intervals() {
+    // Both halves are interval facts, so no difference walk is needed and a zero
+    // hop budget must not refuse them.
+    let mut intervals = Intervals::new();
+    ivl(&mut intervals, 1, 0, 4);
+    let o = Obligation {
+        index: Index::plain(1),
+        bound: Bound::Const(5),
+    };
+    assert!(discharge(
+        &o,
+        Stores {
+            intervals: &intervals,
+            diffs: &Dbc::new()
+        },
+        0
+    ));
+}
+
+#[test]
+fn test_discharge_a_length_one_relational_hop_away_is_out_of_reach_at_a_zero_budget() {
+    let mut diffs = Dbc::new();
+    edge(&mut diffs, 1, 2, -1); // i − len ≤ −1
+    let mut intervals = Intervals::new();
+    ivl(&mut intervals, 1, 0, POS_INF); // i ≥ 0
+    let o = Obligation {
+        index: Index::plain(1),
+        bound: Bound::Key(2),
+    };
+    let stores = Stores {
+        intervals: &intervals,
+        diffs: &diffs,
+    };
+    assert!(!discharge(&o, stores, 0), "reaching len takes a hop");
+    assert!(discharge(&o, stores, 1));
+}
+
+#[test]
+fn test_discharge_a_constant_bound_at_the_sentinel_is_never_cleared() {
+    // `n − 1` at `n = i128::MIN` must saturate to the sentinel, which no index
+    // clears; a wrapping subtraction would clear every index.
+    let mut intervals = Intervals::new();
+    ivl(&mut intervals, 1, 0, 0);
+    let o = Obligation {
+        index: Index::plain(1),
+        bound: Bound::Const(NEG_INF),
+    };
+    assert!(!discharge(
+        &o,
+        Stores {
+            intervals: &intervals,
+            diffs: &Dbc::new()
+        },
+        HOPS
+    ));
+}
+
+#[test]
+fn test_add_of_a_term_bound_is_unbounded_when_either_addend_is() {
+    assert_eq!(add(POS_INF, -5), POS_INF);
+    assert_eq!(add(-5, POS_INF), POS_INF);
+    assert_eq!(add(3, 4), 7);
+}
+
+#[test]
+fn test_sub_saturates_at_the_sentinels_instead_of_wrapping() {
+    assert_eq!(sub(NEG_INF, 1), NEG_INF);
+    assert_eq!(sub(POS_INF, -1), POS_INF);
+    assert_eq!(sub(5, 3), 2);
+}
+
+#[test]
+fn test_index_offset_carries_no_shift_and_plain_carries_no_offset() {
+    assert_eq!(
+        Index::offset(3, -2),
+        Index {
+            base: 3,
+            shift: None,
+            off: -2
+        }
+    );
+    assert_eq!(
+        Index::plain(3),
+        Index {
+            base: 3,
+            shift: None,
+            off: 0
+        }
+    );
+}

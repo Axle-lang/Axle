@@ -130,12 +130,12 @@ fn use_it(v : i64) : i64 {
 
 /// A child rewritten after construction, whose class holds nothing to release.
 ///
-/// Accepted, and the pair below is why: with no destructor there is no teardown
-/// for an overwrite to skip and nothing for it to leak, so constructing over the
-/// sub-object is exactly a field overwrite. Today's pointer field *does* leak
-/// the displaced child here, so inlining is the stricter behaviour.
+/// Refused: the overwrite reads the displaced child into a snapshot so it can
+/// free it once the new one is stored, and a field read used as a value is an
+/// address the inlined sub-object could not honour — the release would free an
+/// interior pointer of the parent.
 #[test]
-fn test_field_inline_accepts_a_rewritten_child_that_owns_nothing() {
+fn test_field_inline_refuses_a_rewritten_child_whose_displaced_value_is_released() {
     const REWRITTEN: &str = r#"
 class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
 class Holder {
@@ -149,12 +149,14 @@ fn use_it(v : i64) : i64 {
     return h.a.value;
 }
 "#;
-    assert!(inlined(REWRITTEN, "Holder", 0));
+    assert!(
+        !inlined(REWRITTEN, "Holder", 0),
+        "the displaced child is read into a snapshot that is later freed"
+    );
 }
 
-/// The same shape, with a child that owns something. Now an overwrite would
-/// skip the teardown the pointer field performs, so the child is refused — the
-/// destructor clause is what separates this from the test above.
+/// A child that owns something: an overwrite would skip the teardown the
+/// pointer field performs, so the child is refused even with no rewrite.
 #[test]
 fn test_field_inline_refuses_a_child_with_a_destructor() {
     const OWNS: &str = r#"

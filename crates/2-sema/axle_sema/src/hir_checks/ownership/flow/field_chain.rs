@@ -97,7 +97,7 @@ impl FieldChain {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{AccessBytes, HirFieldExpr, HirNodeId, HirType, LoadAbiAttrs, LocalId};
+    use axle_hir::{AccessBytes, HirFieldExpr, HirNodeId, HirType, LoadAbiAttrs, LocalId, ParamId};
 
     use super::*;
 
@@ -143,5 +143,52 @@ mod tests {
             receiver = field(receiver, 1, i);
         }
         assert!(FieldChain::of(&receiver, TypeId::new(1), 0).is_none());
+    }
+
+    /// The steps come back root-first: `local.1.0` then `.5` reads field 0 of
+    /// owner 1 before field 5 of owner 2. A reversed chain would key a different
+    /// place for the same path.
+    #[test]
+    fn test_field_chain_steps_run_from_the_root_outward() {
+        let (_, chain) = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), 5)
+            .expect("a two-step chain on a local is keyed");
+        let steps: Vec<FieldStep> = chain.steps().collect();
+        assert_eq!(
+            steps,
+            vec![
+                FieldStep {
+                    owner: TypeId::new(1),
+                    index: 0,
+                },
+                FieldStep {
+                    owner: TypeId::new(2),
+                    index: 5,
+                },
+            ]
+        );
+    }
+
+    /// A chain is rooted at the binding it starts from, a parameter or a local,
+    /// and the root is what the lattice keys the whole place by.
+    #[test]
+    fn test_field_chain_read_out_of_a_parameter_or_a_local_is_rooted_there() {
+        let parameter = node(HirExprKind::Param(ParamId::new(4)));
+        let (param_root, _) =
+            FieldChain::of(&parameter, TypeId::new(1), 0).expect("a field of a parameter is keyed");
+        let (local_root, _) = FieldChain::of(&field(local(3), 1, 0), TypeId::new(2), 5)
+            .expect("a field of a local is keyed");
+        assert_eq!(param_root, BindingRoot::Param(4));
+        assert_eq!(local_root, BindingRoot::Local(3));
+    }
+
+    /// `a.b` is inside `a` only when the chain of `a` is its prefix. Two chains of
+    /// the same length over different owners are unrelated places in both
+    /// directions.
+    #[test]
+    fn test_field_chain_inside_test_requires_the_outer_path_as_its_prefix() {
+        let (_, inner) = FieldChain::of(&field(local(0), 1, 0), TypeId::new(2), 5).unwrap();
+        let (_, other) = FieldChain::of(&local(0), TypeId::new(9), 3).unwrap();
+        assert!(!inner.is_strictly_inside(&other));
+        assert!(!other.is_strictly_inside(&inner));
     }
 }

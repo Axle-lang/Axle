@@ -54,12 +54,16 @@ pub(super) fn signature_matches(
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
     // The contract's call hands each argument over in the way its own parameter
     // says, so a body that takes it another way — an address where the call
-    // passes a value — would read a pointer out of an aggregate.
+    // passes a value — would read a pointer out of an aggregate. And it hands
+    // it over under the contract's ownership: a body that releases a borrow, or
+    // keeps an `own` argument it was handed, breaks the caller's release plan.
     let params_ok = user_params
         .iter()
         .zip(contract.params.iter())
         .all(|(got, want)| {
-            got.passing == want.passing && iface.admits(&want.ty, &got.ty, &self_ty)
+            got.passing == want.passing
+                && got.ownership.honours(want.ownership)
+                && iface.admits(&want.ty, &got.ty, &self_ty)
         });
     params_ok && iface.admits(&contract.return_type, &func.return_type, &self_ty)
 }

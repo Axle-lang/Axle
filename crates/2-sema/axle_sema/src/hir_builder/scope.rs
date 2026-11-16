@@ -1,10 +1,11 @@
 //! Lexical scope for name resolution during AST→HIR conversion.
 //!
-//! Every identifier lookup must resolve to a typed [`HirExprKind`]
-//! variant (`Local`, `Param`, `Call`, …). The name→symbol frame stack is
-//! the kernel's [`ScopeStack`]: `push` on block entry, `pop` on exit,
-//! `declare` to add a binding, `lookup` to walk frames innermost →
-//! outermost. The kernel owns the mechanism — the frame stack, the
+//! Every identifier lookup must resolve to a typed `HirExprKind`
+//! variant (`Local`, `Param`, `Call`, …).
+//!
+//! The name→symbol frame stack is the kernel's [`ScopeStack`]: `push` on block
+//! entry, `pop` on exit, `declare` to add a binding, `lookup` to walk frames
+//! innermost → outermost. The kernel owns the mechanism — the frame stack, the
 //! shadowing search, the root frame that a stray `pop` can never drain.
 //!
 //! On top of that stack this type keeps four id-keyed reverse indices
@@ -56,12 +57,11 @@ pub(crate) struct ScopeEnv {
     names: ScopeStack<String, Symbol>,
     /// `LocalId.0 → HirType` reverse index for O(1)
     /// [`type_of_local`](Self::type_of_local). Populated on
-    /// [`declare`](Self::declare); never purged within a function —
-    /// a fresh `ScopeEnv` is built per function body (the `FunctionCtx`
-    /// is replaced en bloc by `begin_function`), so no in-place clear
-    /// is needed. Local ids are minted from a monotonic per-function
-    /// counter, so shadowing a binding doesn't collide here — a
-    /// "new x" gets a fresh `LocalId`.
+    /// [`declare`](Self::declare); never purged within a function — a fresh
+    /// `ScopeEnv` is built per function body (the `FunctionCtx` is replaced en
+    /// bloc by `begin_function`), so no in-place clear is needed. Local ids are
+    /// minted from a monotonic per-function counter, so shadowing a binding
+    /// doesn't collide here — a "new x" gets a fresh [`LocalId`].
     local_types: HashMap<u32, HirType>,
     /// `ParamId.0 → HirType` reverse index. Same design as
     /// `local_types`.
@@ -99,7 +99,7 @@ impl ScopeEnv {
     /// / `local_mut` / `param_mut` rev-indices — local ids are
     /// monotonic, so a popped frame's ids can never be re-resolved under
     /// a new binding; keeping them simplifies the id-keyed accessors
-    /// without changing observable behaviour. The whole `ScopeEnv` is
+    /// without changing observable behaviour. The whole [`ScopeEnv`] is
     /// rebuilt per function body (`FunctionCtx::fresh`), so no
     /// cross-function purge is needed here.
     pub(crate) fn pop(&mut self) {
@@ -168,8 +168,10 @@ impl ScopeEnv {
     /// Reverse-lookup a local's source name by walking the in-scope
     /// bindings innermost → outermost. Linear in the number of live
     /// bindings — used only on the `Const`-root diagnostic path, so the
-    /// cost is irrelevant. Local ids are unique per function, so the
-    /// first (and only) match is the live binding.
+    /// cost is irrelevant.
+    ///
+    /// Local ids are unique per function, so the first (and only) match is
+    /// the live binding.
     pub(crate) fn find_local_name(&self, id: LocalId) -> Option<String> {
         self.names.iter().find_map(|(name, sym)| match &sym.kind {
             SymbolKind::Local(lid) if lid.0 == id.0 => Some(name.clone()),
@@ -205,6 +207,77 @@ mod tests {
             ty,
             mutability,
         }
+    }
+
+    // A block's bindings end at its closing brace: the name is unknown after it.
+    #[test]
+    fn test_binding_declared_in_a_block_is_unknown_after_the_block_e0002() {
+        let (_program, errors) = crate::tests::analyze_code_recovering(
+            "fn main() : i32 { { let y : i32 = 2; } return y; }",
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0002),
+            "{errors:?}"
+        );
+    }
+
+    // The outer binding is restored when the inner block closes, so its value is still in scope.
+    #[test]
+    fn test_outer_binding_is_readable_after_an_inner_shadow_closes_silently() {
+        let (_program, errors) = crate::tests::analyze_code_recovering(
+            "fn main() : i32 { let x : i32 = 1; { let x : i32 = 2; } return x; }",
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn test_same_frame_redeclaration_of_a_local_is_e0003() {
+        let (_program, errors) = crate::tests::analyze_code_recovering(
+            "fn main() : void { let x : i32 = 1; let x : i32 = 2; }",
+        );
+        let duplicates = errors
+            .iter()
+            .filter(|e| e.code == crate::error::ErrorCode::E0003)
+            .count();
+        assert_eq!(duplicates, 1, "{errors:?}");
+    }
+
+    #[test]
+    fn test_repeated_parameter_name_is_e0003() {
+        let (_program, errors) = crate::tests::analyze_code_recovering(
+            "fn dup(x : i32, x : i32) : i32 { return x; } fn main() : void { }",
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.code == crate::error::ErrorCode::E0003),
+            "{errors:?}"
+        );
+    }
+
+    // A tuple destructuring is a binding like any other, so it may shadow in a nested block.
+    #[test]
+    fn test_tuple_destructuring_shadows_an_outer_name_in_a_block_silently() {
+        let (_program, errors) = crate::tests::analyze_code_recovering(
+            "fn main() : i32 { let q : i32 = 1; { let (q, r) = (2, 3); } return q; }",
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    // A top-level function outranks the prelude builtin of the same name, so the
+    // user body is the one the call reaches.
+    #[test]
+    fn test_user_function_named_like_a_prelude_builtin_is_kept_as_a_user_function() {
+        let (program, errors) = crate::tests::analyze_code_recovering(
+            "fn println(x : i32) : i32 { return x * 2; } fn main() : i32 { return println(21); }",
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            program.iter_user_functions().any(|f| f.name == "println"),
+            "the user `println` must survive lowering"
+        );
     }
 
     #[test]

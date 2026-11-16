@@ -103,3 +103,10 @@ of the design that have no route in the code yet.
 - [`coroutines-and-blocking.md`](coroutines-and-blocking.md): the offload pool and the blocking door.
 - [`stackful-tasks.md`](stackful-tasks.md): the stack reservation a task may outgrow.
 - [`../concurrency.md`](../concurrency.md): the index.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| An idle carrier marks itself waiting for work after a last look at the injector (`park_for_work`) | `park_for_work` marks the carrier waiting first, then runs `has_work_for_me`. The order is mark, then look. Contradicts `injector-and-loans.md` | wrong | `crates/4-runtime/axle_runtime/src/concurrency/coro/idle_park.rs` (`park_for_work`) |
+| An owned `T[]` frame field gets no descriptor entry: no release kind exists for it | `AsyncFrameArrayDrop` carries the array release, and the descriptor names `ASYNC_DROP_ARRAY` with a codegen-emitted destructor. The `AsyncDropKind` list itself (String, Shared, Owned) is accurate | stale | `crates/0-base/axle_hir/src/program/model/async_drop.rs` (`AsyncFrameArrayDrop`); `crates/4-runtime/axle_runtime/src/concurrency/thread/spawn_args.rs` (`teardown_coro_frame`) |

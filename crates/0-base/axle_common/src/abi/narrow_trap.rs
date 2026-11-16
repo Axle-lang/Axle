@@ -18,7 +18,10 @@
 /// prevent (CONV-015 / CONV-016). The wrapped `i64` is the ABI, unwrapped once
 /// at each boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Readings(i64);
+pub struct Readings {
+    /// The fourth trap word, as the ABI carries it.
+    word: i64,
+}
 
 /// How one side of the trap, the value or the window, is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,27 +48,29 @@ impl Readings {
             Reading::Unsigned => WINDOW_IS_UNSIGNED,
             Reading::Signed => 0,
         };
-        Self(value_bit | window_bit)
+        Self {
+            word: value_bit | window_bit,
+        }
     }
 
     /// The word as the trap's fourth argument.
     pub fn word(self) -> i64 {
-        self.0
+        self.word
     }
 
     /// The reading carried by a word the trap was called with.
     pub fn from_word(word: i64) -> Self {
-        Self(word)
+        Self { word }
     }
 
     /// Whether the value word is a `u64`.
     pub fn value_is_unsigned(self) -> bool {
-        self.0 & VALUE_IS_UNSIGNED != 0
+        self.word & VALUE_IS_UNSIGNED != 0
     }
 
     /// Whether the window's bounds are `u64`s.
     pub fn window_is_unsigned(self) -> bool {
-        self.0 & WINDOW_IS_UNSIGNED != 0
+        self.word & WINDOW_IS_UNSIGNED != 0
     }
 }
 

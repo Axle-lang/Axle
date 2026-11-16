@@ -22,8 +22,10 @@
 //! unassigned; the safety of an owned / refcounted `T` (zero-init slot,
 //! no scope-exit drop of a never-assigned slot) rests entirely on the
 //! reused var-decl + try/catch machinery — this desugaring adds no
-//! memory management of its own. Any change that drops the separate
-//! `let` (e.g. a direct init) must preserve that guarantee.
+//! memory management of its own.
+//!
+//! Any change that drops the separate `let` (e.g. a direct init) must preserve
+//! that guarantee.
 
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{AxleType, Expression as AstExpression, Mutability};
@@ -110,6 +112,7 @@ pub(crate) fn catch_expr(
         let hb = block::convert(ctx, handler);
         finalize_handler(ctx, hb, tmp, &result_ty, span)
     });
+
     // Free the caught object at scope exit only if the binding does not escape
     // the handler (see `hir_builder::stmt::exceptions::lower_catch`).
     let binding_owned = !axle_hir::value_escapes_block(&handler_block, exc_local);
@@ -306,5 +309,74 @@ mod tests {
             "a terminating handler must not require a value, got {:?}",
             ctx.errors
         );
+    }
+}
+
+/// Source-level `expr catch e { handler }` cases: the handler's value is typed
+/// against the guarded call's type, and a handler that neither yields nor exits
+/// is refused. Written against the whole front end, so the value the handler
+/// produces is checked by the same path a user program takes.
+#[cfg(test)]
+mod source_catch_tests {
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
+
+    /// A function that throws on one input and returns on the other, so the
+    /// guarded call is a real protected call.
+    const THROWING_READ: &str = r#"exception ConfigError : ParseException {
+    constructor(message : string) {
+        super(message);
+    }
+}
+fn readRaw(fail : bool) : i32 ! ConfigError {
+    if (fail) {
+        throw ConfigError("bad input");
+    }
+    return 7;
+}
+"#;
+
+    fn with_reader(main_source: &str) -> String {
+        format!("{}{}", THROWING_READ, main_source)
+    }
+
+    fn assert_refused_with_message(source: &str, fragment: &str) {
+        let errs = analyze_code(source).expect_err("the fixture must be refused");
+        assert!(
+            errs.iter()
+                .any(|e| e.code == ErrorCode::E0001 && e.message.contains(fragment)),
+            "expected E0001 with a message containing {fragment:?}, got {errs:?}"
+        );
+    }
+
+    /// A handler whose value is `string` cannot stand in for the `i32` the
+    /// guarded call produces. The message names the handler's type, which tells
+    /// this refusal apart from the no-value one.
+    #[test]
+    fn test_catch_handler_value_of_another_type_is_refused() {
+        assert_refused_with_message(
+            &with_reader(
+                "fn main() : i32 { let a : i32 = readRaw(true) catch e { \"oops\"; }; return a; }",
+            ),
+            "yields `string`",
+        );
+    }
+
+    #[test]
+    fn test_catch_handler_that_neither_yields_nor_exits_is_refused() {
+        assert_refused_with_message(
+            &with_reader("fn main() : i32 { let a : i32 = readRaw(true) catch e { }; return a; }"),
+            "neither produces a value nor exits",
+        );
+    }
+
+    #[test]
+    fn test_catch_handler_yielding_the_guarded_type_is_accepted() {
+        let source = with_reader(
+            "fn main() : i32 { let a : i32 = readRaw(true) catch e { 99; }; return a; }",
+        );
+        if let Err(errs) = analyze_code(&source) {
+            panic!("a handler yielding the guarded type must be accepted, got {errs:?}");
+        }
     }
 }

@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A Shared handle returned by a call made for effect as the last statement of a while or do-while body is released on every pass.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Item {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn make(v : i32, log : Shared<Log>) : Shared<Item> {
+    return share new Item(v, log);
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let mut i : i32 = 0;
+    while (i < 2) {
+        i = i + 1;
+        make(i, log);
+    }
+    let mut j : i32 = 0;
+    do {
+        j = j + 1;
+        make(j, log);
+    } while (j < 3);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 5) {
+        return 1;
+    }
+    return 0;
+}

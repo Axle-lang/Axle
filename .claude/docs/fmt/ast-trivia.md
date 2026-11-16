@@ -102,3 +102,9 @@ removes the byte scanners without touching a single node the compiler walks.
 
 - [`README.md`](README.md) — the formatter and the extents it consumes
 - [`../frontend/README.md`](../frontend/README.md) — the front end that carries them
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The lexer already visits comments to skip them, and Phase 2 would record each one into a trivia stream | `///` runs are not skipped: the lexer already emits them as `Token::DocComment`, so Phase 2 must read that token instead of recording the comment a second time | missing | `crates/1-frontend/axle_lexer/src/token.rs`, `Token::DocComment` |

@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0795
+// `own` leaves its source dead, and only a variable can be dead: a field
+// handed on would stay inside a value that still releases it.
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+struct Outer {
+    pub inner : Buf;
+    pub k     : i32;
+}
+
+fn main() : i32 {
+    let o = Outer { inner: Buf { buf: [1], n: 0 }, k: 2 };
+    let b = own o.inner;
+    return b.n;
+}

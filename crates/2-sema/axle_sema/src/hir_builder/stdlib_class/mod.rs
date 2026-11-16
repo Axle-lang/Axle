@@ -52,6 +52,7 @@ pub(in crate::hir_builder) use instantiate::{
     monomorphise_free_fn_call,
     rebind_kind_class,
     remap_signature_ids,
+    settle_awaited_elements,
     try_instantiate,
     // Renamed on export: `instance_type_name` says *whose* name it is at the
     // call site, where a bare `type_name` would read as any type's.

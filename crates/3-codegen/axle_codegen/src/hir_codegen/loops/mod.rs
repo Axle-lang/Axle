@@ -226,9 +226,9 @@ pub(super) fn lower_do_while<'ctx, 'hir>(
         .build(&dw.body)
 }
 
-/// Converts the sema-stamped `LoopUnrollDirective` into the hint
-/// `HirLoopBuilder::with_vectorize_hint` takes. `NoVectorize` maps to `Disable`,
-/// so a shape proven counter-productive is not auto-vectorised.
+/// Converts the sema-stamped [`LoopUnrollDirective`] into the hint
+/// [`HirLoopBuilder::with_vectorize_hint`] takes. `NoVectorize` maps to
+/// `Disable`, so a shape proven counter-productive is not auto-vectorised.
 pub(in crate::hir_codegen) fn vectorize_hint_from_directive(
     directive: axle_hir::LoopUnrollDirective,
 ) -> Option<axle_common::VectorizeHint> {
@@ -273,7 +273,9 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
 ///
 /// `Range` is the only iterable type that reaches codegen: sema desugars arrays
 /// and iteration-protocol classes into a `Range` loop and refuses the rest with
-/// E0517. The other arms are spelled out rather than folded into a `_` so that a
+/// E0517.
+///
+/// The other arms are spelled out rather than folded into a `_` so that a
 /// new iterable type breaks this build until its lowering is written, and they
 /// answer with a typed internal error.
 pub(super) fn lower_for_of<'ctx, 'hir>(
@@ -345,3 +347,7 @@ mod metadata;
 mod precheck;
 mod range;
 pub(super) use idiom::{lower_array_copy, lower_array_fill, lower_array_move};
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

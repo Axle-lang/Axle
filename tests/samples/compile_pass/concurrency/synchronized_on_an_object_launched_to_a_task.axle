@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
+// A monitor on an object that a task also locks must keep its lock. `main`
+// launches `bump` on its own counter and keeps locking it, so the counter is
+// reachable from the task: the exclusion is observable, and the two loops below
+// must not lose an increment.
+//
+// The lock surviving is what `tests/integration/synchronized_monitor_ir.rs`
+// reads off the IR of `main`; the exit code is the second witness.
+//
+// exit codes:
+//  1 — an increment was lost: the two bodies did not exclude each other
+
+class Counter {
+    pub(file) n : i32;
+
+    constructor() {
+        self.n = 0;
+    }
+}
+
+fn bump(mut c : Counter) : i32 {
+    let mut i : i32 = 0;
+    while (i < 1000) {
+        synchronized (c) {
+            c.n = c.n + 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut c : Counter = new Counter();
+    let f : Future<i32> = spawn bump(c);
+    let mut i : i32 = 0;
+    while (i < 1000) {
+        synchronized (c) {
+            c.n = c.n + 1;
+        }
+        i = i + 1;
+    }
+    let done : i32 = await f;
+    if (c.n != 2000 || done != 0) {
+        return 1;
+    }
+    return 0;
+}

@@ -14,9 +14,10 @@
 //! arms, which the build still checks).
 
 use super::{
-    HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr, HirIndexExpr, HirLogicBinary, HirMatch,
-    HirMatchType, HirNullCoalesce, HirRangeBinary, HirUnaryExpr,
+    HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary,
+    HirCompoundExpr, HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirIncDecExpr,
+    HirIndexExpr, HirLogicBinary, HirMatch, HirMatchType, HirNullCoalesce, HirRangeBinary,
+    HirUnaryExpr,
 };
 use crate::ids::{GlobalId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
@@ -199,8 +200,9 @@ impl ControlFlowRef<'_> {
     /// Invoke `f` on every sub-expression that becomes the value through a
     /// runtime branch choice — the `Match` arms, the `MatchType` arms, the
     /// `Ternary` branches, the `??` operands. These are the positions a value flows
-    /// out of, so an escape / arena analysis must treat each as an escape
-    /// point. A `Block`'s tail result is *not* reported here; it is handled
+    /// out of: the conditional's value is whichever of them ran, so an escape /
+    /// arena analysis marks every one of them when the conditional itself reaches
+    /// an escape position, and none of them when it does not. A `Block`'s tail result is *not* reported here; it is handled
     /// at the block level by the walkers. The argument is already a
     /// `ControlFlowRef`, so there is nothing to project away — the caller
     /// projected once via [`HirExpr::as_control_flow`].
@@ -268,6 +270,48 @@ impl HirExpr {
             _ => None,
         }
     }
+
+    /// The [`ObjectAllocRef`] view when `self` constructs one object through
+    /// `new`, in whichever tier sema routed it; `None` otherwise.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn as_object_alloc(&self) -> Option<ObjectAllocRef<'_>> {
+        match &self.kind {
+            HirExprKind::HeapAlloc(a) => Some(ObjectAllocRef::Heap(a)),
+            HirExprKind::StackAlloc(a) => Some(ObjectAllocRef::Stack(a)),
+            HirExprKind::SharedAlloc(a) => Some(ObjectAllocRef::Shared(a)),
+            HirExprKind::ArenaAlloc(a) => Some(ObjectAllocRef::Arena(a)),
+            _ => None,
+        }
+    }
+
+    /// The elements of an array literal (`[a, b, c]`), in either of its two
+    /// forms, the fixed-size value and the headered `T[]` buffer; `None` for
+    /// any other expression. A spread (`ArrayConcat`) is not a literal: its
+    /// length is the sum of its operands', known only at run time.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn as_array_literal(&self) -> Option<&[HirExpr]> {
+        match &self.kind {
+            HirExprKind::ArrayInit(elements) | HirExprKind::HeapArrayInit { elements, .. } => {
+                Some(elements)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Borrowed view of a `new T(..)` object construction, one variant per tier,
+/// the family projected by [`HirExpr::as_object_alloc`]. Exhaustive over the
+/// four allocation variants, so a consumer never lists the tiers itself.
+#[derive(Debug, Clone, Copy)]
+pub enum ObjectAllocRef<'a> {
+    /// `HeapAlloc` — an owned object on the heap.
+    Heap(&'a HirAllocation),
+    /// `StackAlloc` — an object promoted to the frame.
+    Stack(&'a HirAllocation),
+    /// `SharedAlloc` — a refcounted `Shared<T>` object.
+    Shared(&'a HirAllocation),
+    /// `ArenaAlloc` — an object bumped from the frame's arena.
+    Arena(&'a HirArenaAllocation),
 }
 
 /// Borrowed view of an operator expression — the family projected by

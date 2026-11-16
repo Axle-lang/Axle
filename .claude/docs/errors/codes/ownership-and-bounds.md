@@ -26,6 +26,41 @@ The codes group by the mistake a user makes:
 | E0281 | A `mut` parameter is never mutated | `` `mut` parameter '{name}' is never mutated; drop the `mut` qualifier `` | `hir_checks/ownership/mutate.rs`, `error/msg/ownership.rs` (`mut_param_never_mutated`) | `compile_fail/ownership/mut_param_never_mutated.axle` |
 | E0283 | A read-only `self` receiver or struct parameter is written through, or a `mut self` / `own self` method is called on it | `Cannot mutate through a read-only `self` receiver in `{in_method}`` and `Cannot write through the read-only parameter `{name}` in `{in_function}`` (write), with call-form factories (`receiver_readonly_call`, `param_readonly_call`) | `hir_checks/ownership/receiver_mut.rs`, `error/msg/ownership.rs` | `compile_fail/oop/self_readonly_write.axle`, `compile_fail/functions/param_readonly_struct_field_write.axle` |
 
+**E0283 holds for every parameter type.** `fn reset(c : Counter) { c.n = 0; }`
+on a class, `fn fill(xs : i32[]) { xs[0] = 1; }` on an array and
+`fn poke(s : Shared<Cell>) { s.v = 1; }` are refused like the struct form: the
+signature says the call cannot change the argument. Held by
+`compile_fail/ownership/readonly_class_param_field_write.axle`,
+`readonly_array_param_element_write.axle` and
+`readonly_shared_param_field_write.axle`.
+
+**E0283 follows the storage, not the spelling.** A local that may be the
+parameter's storage is the parameter: `let d = c; d.n = 0;`, an object read out
+of a field (`let inner = h.cell; inner.bump();`), a cursor walked along the
+parameter's links, a `for` variable over its array and a `match` binder reading
+it each write through it, and each is refused. Which locals those are is
+`axle_hir_facts::place::storage_names::StorageNames`, recorded over the whole
+body, so a rebinding in a loop is seen before the write that precedes it.
+The relation never forgets a rebinding, so `d = c.cell; d = new Cell(1);
+d.n = 0;` is refused too: bind the fresh object to a new local. A struct copy
+and a scalar read are not aliases. A call result is followed: `let d = c.cell();`
+is `c`'s object when `cell` returns `self`, a field of it or an element, through
+any chain of getters and free functions
+(`axle_hir_facts::place::result_sources::ResultSources`), and a callee the
+program cannot name is read as returning any argument that can hold storage. A
+getter that builds a new object or returns a scalar names nothing, so its result
+is writable. Held by
+`readonly_param_alias_through_a_getter_returning_self.axle`,
+`readonly_param_alias_through_a_getter_returning_a_field.axle`,
+`readonly_param_alias_through_a_getter_chain.axle` and
+`readonly_param_written_through_an_unbound_getter_result.axle`, with the accepted
+counterpart `compile_pass/ownership/readonly_param_getter_result_is_a_fresh_object.axle`. Also held by
+`compile_fail/ownership/readonly_class_param_alias_field_write.axle`,
+`readonly_class_param_field_alias_calls_mut_method.axle`,
+`readonly_array_param_alias_element_write.axle` and
+`readonly_class_param_alias_through_a_loop_cursor.axle`; the accepted
+counterpart is `compile_pass/ownership/readonly_param_copy_of_a_scalar_is_written_freely.axle`.
+
 **E0283 also covers a lend:** `fn relay(p : P) { set(p); }` with `fn set(mut p : P)`
 hands a read-only copy to a callee that writes the struct it is given
 (`readonly_param_lent_to_mut`, held by
@@ -70,6 +105,31 @@ copy and the caller's value would stay as it was, with nothing said.
 **Fix:** take the struct by value and return the new one, or move the write
 into a function called on the caller's own value.
 
+## A struct copied or handed over in writing (E0794-E0796)
+
+| Code | Meaning | Emitted by | Held by sample |
+|---|---|---|---|
+| E0794 | A struct that holds an array, an object or a `Shared<T>`, read whole out of a place into a second place with neither `copy` nor `own` written | `hir_builder/expr/mem/value_gestures/contract.rs`, `error/msg/ownership.rs` (`struct_copy_unwritten`) | `compile_fail/structs/let_of_a_struct_holding_a_buffer_needs_a_gesture.axle`, `compile_fail/structs/store_of_a_struct_holding_a_buffer_needs_a_gesture.axle`, `compile_fail/structs/return_of_a_struct_field_needs_a_gesture.axle`, `compile_fail/structs/own_parameter_needs_a_gesture_from_the_caller.axle` |
+| E0795 | A gesture with no meaning: an operand that is not a struct, an `own` of a field or an element, a `copy` or an `own` written for a parameter that only reads | `hir_builder/expr/mem/value_gestures/lower.rs` and `contract.rs`, `error/msg/ownership.rs` (`value_gesture_on_non_struct`, `own_of_a_projection`, `value_gesture_for_a_lent_parameter`) | `compile_fail/structs/copy_of_a_value_that_is_not_a_struct.axle`, `compile_fail/structs/own_of_a_struct_field.axle`, `compile_fail/structs/copy_for_a_parameter_that_only_reads.axle` |
+| E0796 | A `copy` of a struct holding a field nothing duplicates | `hir_builder/expr/mem/value_gestures/copy_source.rs` (`CopySource::refused`, reached when `functions.rs` writes the copy's body), `error/msg/ownership.rs` (`value_has_no_copy`) | `compile_fail/structs/copy_of_a_struct_holding_an_object.axle` |
+
+E0796 names the field and its type, and its hint names the way out a class has: declaring `clone()`. The other
+held samples are `compile_fail/structs/let_of_a_struct_holding_a_buffer_needs_a_gesture.axle` (E0794),
+`compile_fail/structs/copy_for_a_parameter_that_only_reads.axle` and
+`compile_fail/structs/own_of_a_struct_field.axle` (E0795). The mechanism is on
+[`value-gestures.md`](../../sema/lowering/value-gestures.md).
+
+All three are raised while lowering, at two moments. E0795 is raised where the
+gesture or the call is lowered: what it needs (the operand's type, the
+parameter's prefix) is known there. E0794 and E0796 wait for the step that runs
+once the crate's declarations are lowered (`value_gestures::settle`): whether a
+struct holds a resource, and whether each field has a duplicate, are facts of
+its fields, which a body above the declaration cannot read. A read after `own a` is
+E0501, from the flow lattice
+(`compile_fail/structs/read_of_a_struct_after_own.axle`). The rule and its
+lowering are in
+[`../../memory/ownership/aggregates.md`](../../memory/ownership/aggregates.md).
+
 ## Bounds (E0293-E0294)
 
 Both codes are proven at compile time. The bounds pass
@@ -107,7 +167,7 @@ the live spelling of the old "consumed twice" rule.
 | E0502 | A field's value is handed to a new owner while the object it was read out of still releases that field at teardown | `` `{place}` is handed to a new owner here, and the object it was read out of still releases it at teardown `` | `error/msg/ownership.rs` (`field_transferred_while_owned`) | `compile_fail/ownership/field_handed_on_inside_a_loop_body.axle`, `compile_fail/ownership/field_handed_on_inside_a_scoped_block.axle`, `compile_fail/ownership/field_handed_on_in_an_arm_that_returns.axle`, `compile_fail/ownership/field_handed_on_then_its_sibling_refilled.axle`, `compile_fail/ownership/field_handed_on_while_its_object_still_releases_it.axle` |
 | E0504 | An `own` argument is transferred from a binding the caller only borrowed, or an `own self` method is called through a `Shared<T>` handle | `Cannot transfer ownership of '{name}' to an `own` parameter — the caller only borrowed it` | `error/msg/ownership.rs` (`own_from_borrow`), `hir_builder/expr/dispatch/calls/method/shared_receiver.rs` | `compile_fail/ownership/own_from_borrow.axle` |
 | E0505 | A conditional consume: one branch consumed the binding, another reached past it, and a later read merges them. A loop header whose test reads a binding some turn consumed reaches the read in both states, so the same code reports it | `Use of '{name}' after a conditional consume — one branch consumed it, another did not` | `error/msg/ownership.rs` (`conditional_consume`) | `compile_fail/ownership/conditional_consume.axle`, `compile_fail/ownership/loop_condition_consumes_its_binding.axle` |
-| E0506 | A use after free: a read through a binding after `drop x` dropped it | `Use of '{name}' after drop — the binding was released earlier on this path` (`{name}` is the place as written: `h.buf`, `a[0]`) | `error/msg/ownership.rs` (`use_after_drop`) | `compile_fail/use_after_free.axle`, `compile_fail/memory/drop_on_one_path_only.axle`, `compile_fail/ownership/loop_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/edge_do_while_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/catch_reads_a_binding_the_try_freed.axle` |
+| E0506 | A use after free: a read through a binding after `drop x` dropped it | `Use of '{name}' after drop — the binding was released earlier on this path` (`{name}` is the place as written: `h.buf`, `a[0]`) | `error/msg/ownership.rs` (`use_after_drop`) | `compile_fail/use_after_free.axle`, `compile_fail/memory/drop_on_one_path_only.axle`, `compile_fail/ownership/loop_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/edge_do_while_condition_reads_a_binding_the_body_freed.axle`, `compile_fail/ownership/catch_reads_a_binding_the_try_freed.axle`, `compile_fail/ownership/{drop_then_read_a_let_alias,drop_an_alias_then_read_the_original,drop_then_read_an_assignment_alias,drop_then_read_a_field_object,drop_then_read_a_getter_result}.axle` |
 | E0511 | A local of a `Closeable`-implementing class goes out of scope with no visible `close()` | `Resource '{name}' implements `Closeable` but no `close()` call is visible on this path` | `hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) | `compile_fail/ownership/resource_local_not_released.axle` |
 | E0513 | A reference-typed `borrowed` or `mut` binding escapes its owner: returned, stored into a field, an array element or through a pointer. An owning field read out of a borrowed object and stored in one of those places is refused the same way | `Borrowed reference '{name}' may not escape its owner: it is {via} here, …`; `'{field}' is owned by a borrowed object, and it is {via} here` | `hir_checks/ownership/borrow_escape.rs` (`borrow_escapes_owner`, `owned_field_of_borrow_escapes`) | `compile_fail/ownership/borrow_escape_compound.axle`, `compile_fail/ownership/let_alias_of_borrow_returned.axle`, `compile_fail/oop/trait_typed_field.axle` |
 | E0514 | `drop p` where `p` is a parameter the callee only borrowed | `Cannot drop '{name}' — the parameter is borrowed, so the caller still owns the buffer and releases it too` | `hir_checks/ownership/flow/walk/stmt.rs` (`drop_of_borrowed_param`) | `compile_fail/memory/free_of_a_borrowed_parameter.axle` (passing twin: `compile_pass/memory/free_of_an_owned_parameter.axle`) |
@@ -151,7 +211,7 @@ Fix: give the new owner a copy, or move the object rather than one of its fields
 only borrowed the buffer cannot give it away. Fix: pass the owner, or change the
 parameter to `borrowed`.
 
-**E0506.** A binding, a field or an array slot read after `drop` has no storage; a second `drop` of the same place is refused the same way. A `drop` that covers some paths only (`if (c) { drop a; }`) is refused too, where the binding leaves its scope: the `drop` withdraws the automatic release on every path, so the other path would leak. Release conditionally through a `T | null` local set to `null`.
+**E0506.** A binding, a field or an array slot read after `drop` has no storage; so has every other name for the same storage — `let b = a;`, `b = a;`, a field object read out of the dropped owner and the result of a getter that hands the dropped object back. A second `drop` of the same place is refused the same way. A `drop` that covers some paths only (`if (c) { drop a; }`) is refused too, where the binding leaves its scope: the `drop` withdraws the automatic release on every path, so the other path would leak. Release conditionally through a `T | null` local set to `null`.
 
 **E0511.** A `Closeable` local that goes out of scope unclosed leaks its handle.
 Call `close()` before the binding leaves scope, or pass it to a function that
@@ -201,11 +261,15 @@ The transition shapes that are refused today, E0031, E0034 and E0039, are on the
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0509 | A `spawn` argument captures the address of a caller-local. The spawned task runs on its own stack and can outlive the caller's frame | `` `spawn` argument borrows caller-local '{name}' — the spawned task runs on its own stack and can outlive this frame `` | `error/msg/concurrency.rs` (`spawn_borrows_caller_local`), `hir_builder/expr/dispatch/concurrency.rs` (`check_spawn_borrow_capture`) | `compile_fail/concurrency/spawn_of_a_struct_method_borrows_the_receiver_is_e0509.axle` |
+| E0509 | A launch argument the task cannot keep alive: the address of a caller-local, or an object the launching function only borrows (a non-`own` parameter, the borrowed receiver, a field of either, a local bound to one). The task can outlive the call that lent it | `` `spawn` argument borrows caller-local '{name}' — the spawned task runs on its own stack and can outlive this frame `` (address); `` `{name}` is only borrowed here, and a thread or task launched with it keeps reading it after the call that lent it has ended `` (object) | `error/msg/concurrency.rs` (`spawn_borrows_caller_local`, `launch_argument_borrowed`), `hir_builder/expr/dispatch/concurrency.rs` (`check_spawn_borrow_capture`), `hir_checks/ownership/launch_borrow.rs` | `compile_fail/concurrency/spawn_of_a_struct_method_borrows_the_receiver_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_param_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_field_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_nested_borrowed_field_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_receiver_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_local_aliasing_a_borrowed_field_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_trait_param_is_e0509.axle`, `compile_fail/concurrency/thread_run_of_a_borrowed_param_is_e0509.axle`, `compile_fail/concurrency/thread_create_of_a_borrowed_param_is_e0509.axle` |
 | E0510 | A `Future<T>` handle is consumed a second time. A handle is one-shot: a second `await f` or `f.timeout(ms)` | `'{name}' is consumed a second time — a `Future<T>` handle is one-shot` | `hir_analyses/shared/handle_flow/walk.rs` (`await_consumed_future`), driven by `hir_checks/concurrency/double_await.rs` | `compile_fail/concurrency/await_consumed_future.axle`, `compile_fail/concurrency/await_all_twice.axle`, `compile_fail/concurrency/double_await_after_a_draining_call.axle` |
 
-**E0509 fix:** pass the value, not its address, or join the task before the local
-goes out of scope. A method receiver is a caller-local too.
+**E0509 fix:** pass the value, not its address. For a borrowed object, hold it as a
+`Shared<T>` (the task keeps a count of its own) or take it `own` (the task becomes
+its only owner and releases it when it ends). A method receiver is a caller-local
+too. A scalar, a `string`, a struct value, a `Shared<T>` / `Weak<T>` and a stdlib
+handle are copied or counted and are not refused; a field of an object the
+function itself owns is not refused either.
 
 **E0510 fix:** bind the result once, `let v = await f;`, and reuse `v`. The
 linear-use walker that enforces this also tracks a stored `Future<T[]>` joined
@@ -268,3 +332,12 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 - [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
 - [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
 - [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| E0295 is "Not a slot" (bounds section and Limits table) | The `error/code.rs` header and the catalogue list E0295 as reserved, and the wire list has no entry for it | contradiction (`.claude/docs/errors/catalogue.md`) | `crates/2-sema/axle_sema/src/error/code.rs` (module header) |
+| E0502 row: only a field read out of an object | A `match` binder handed on while the scrutinee still releases its payload is also E0502 | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/transfers.rs` (`charge_scrutinee_owned_binder`) |
+| E0511 row: no `close()` visible on this path | The check accepts a `close()` anywhere in the body, so a close on one branch only passes | wrong | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs` (`closeable_not_closed`) |
+| E0506 row lists `use_after_drop` only | `conditional_drop` also mints E0506, for a `drop` covering some paths only | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/tracker.rs` (`report_partial_drops`) |

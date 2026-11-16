@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// Control: a spliced container that is returned to its caller leaves the frame,
+// so it stays on the allocator with its destructor and so do its children. A
+// child bumped in the arena beside it would dangle once the callee's rewind ran,
+// and the destructor would free it.
+//
+// Every round builds a container in `build`, reads both children in the caller
+// and lets the caller release the whole graph, so a child that escaped the
+// release shows as a leak and a child released twice as a bad exit.
+class Leaf {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub left : Leaf;
+    pub right : Leaf;
+    pub tag : i32;
+
+    constructor(t : i32) {
+        self.left = new Leaf(t);
+        self.right = new Leaf(t + 1);
+        self.tag = t;
+    }
+}
+
+fn build(n : i32) : Pair {
+    let p = new Pair(n);
+    return p;
+}
+
+fn main() : i32 {
+    let mut total = 0;
+    for (i of 0..4) {
+        let q = build(i);
+        total = total + q.left.v + q.right.v + q.tag;
+    }
+    // Each round adds i + (i + 1) + i = 3i + 1: 1 + 4 + 7 + 10 = 22.
+    return total - 22;
+}

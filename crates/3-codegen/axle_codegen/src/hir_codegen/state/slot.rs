@@ -151,4 +151,57 @@ mod tests {
             Err(CodegenError::Internal { .. })
         ));
     }
+
+    /// A read-only parameter is the incoming SSA value, so reading it emits no load.
+    #[test]
+    fn test_param_slot_direct_read_emits_no_load() {
+        let ctx = Context::new();
+        let module = ctx.open_module(labels::LL_TEST_MODULE);
+        let void_fn = module.declare_function(
+            labels::LL_TEST_FN,
+            FnParams::new().fn_type_void(ctx.types()),
+            None,
+        );
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(void_fn, labels::LL_ENTRY_BB));
+        let value = ctx
+            .types()
+            .int(IntBits::B32)
+            .const_bits(42, SignFill::Zeroed);
+        let slot = ParamSlot::Direct(value.into());
+        let read = slot
+            .read(ir, labels::LL_TEST_LOCAL)
+            .expect("a direct parameter reads");
+        assert_eq!(read.repr(), ctx.types().int(IntBits::B32).into());
+        assert!(
+            !module.ir_text().contains("load"),
+            "a direct parameter must not be loaded from anywhere"
+        );
+    }
+
+    /// A mutated parameter lives in its alloca, so reading it loads from the slot.
+    #[test]
+    fn test_param_slot_alloca_read_loads_from_the_slot() {
+        let ctx = Context::new();
+        let module = ctx.open_module(labels::LL_TEST_MODULE);
+        let void_fn = module.declare_function(
+            labels::LL_TEST_FN,
+            FnParams::new().fn_type_void(ctx.types()),
+            None,
+        );
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(void_fn, labels::LL_ENTRY_BB));
+        let alloca = ir
+            .alloca_in_entry(ctx.types().int(IntBits::B32), labels::LL_TEST_LOCAL)
+            .unwrap();
+        let slot = ParamSlot::Alloca(Addr::assume(alloca, ctx.types().int(IntBits::B32)));
+        slot.read(ir, labels::LL_TEST_LOCAL)
+            .expect("an alloca parameter reads");
+        assert!(
+            module.ir_text().contains("load i32"),
+            "an alloca-backed parameter is read through a load of its slot"
+        );
+    }
 }

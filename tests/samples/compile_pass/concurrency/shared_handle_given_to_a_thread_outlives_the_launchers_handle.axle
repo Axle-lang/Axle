@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// The thread holds its own count: the launcher may let go before the join and
+// the thread still reads a live block.
+
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Cell {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+fn work(c : Shared<Cell>, out : AtomicI32) : void {
+    out.set(c.n);
+}
+
+fn start(out : AtomicI32) : Thread ! IllegalStateException {
+    let s : Shared<Cell> = share new Cell(7);
+    return Thread::run(work, s, out);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let out : AtomicI32 = new AtomicI32(0);
+    let t : Thread = start(out);
+    t.join();
+    if (out.get() != 7) {
+        return 1;
+    }
+    return 0;
+}

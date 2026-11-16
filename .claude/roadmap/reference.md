@@ -481,7 +481,7 @@ locaux mintés par cse/licm/branch_outline.*
 | `unwind_cleanups` + `withheld` | nœud porteur | drop_insertion::unwind (V) — décline `carried_body` (§433) | codegen unwind edge | vide = fuite sur chemin levant |
 | `nonneg_values` / `loop_guard_ranges` / `discharged_faults` / `tail_call_sites` / `cold_if_arms` / `unpredictable_branches` | **tables latérales clé `HirNodeId`** | range / nonneg_params / relational / tail_call / cold_fn / unpredictable_branch (A) | array_count_check_downgrade, assume_utility, short_trip, fault_lower, call_effects, codegen | absent = conservateur |
 | `subclass_closure` / `trait_dispatch_rows` / `rtti_layout` / `field_inline` / `field_layout` / `thread_locality` | tables program clé TypeId | la chaîne `requires` complète (A) | codegen dispatch/rtti/layout | conservateur |
-| `uses_arena` / `uses_hash_key` / `uses_exceptions` / `has_buffer_realloc` | program, scalaires | arena_usage, hash_key_usage (A, dernier), builders | prologue `main` de codegen | conservateur sauf `has_buffer_realloc` |
+| `uses_arena` / `uses_hash_key` / `uses_exceptions` | program, scalaires | arena_usage, hash_key_usage (A, dernier), builders | prologue `main` de codegen | conservateur |
 
 Les trous de contrat trouvés sur cette table vivent en §449–§456
 (`refactor.md`) et §433 (`bugs.md`).

@@ -446,6 +446,8 @@ object with a `defer … close()`.
 
 Four words move a value between owned, shared and weak. Each is a prefix, like
 `drop` and `return`: no parentheses, and nothing hidden behind a method name.
+(Two more prefixes, `copy` and `own`, say what happens to a **struct** that
+changes hands: see [Structs: `copy` and `own`](./structs-copy-and-own.md).)
 
 | Write | Meaning | Consumes its operand? | Result |
 |---|---|---|---|

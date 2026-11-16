@@ -310,7 +310,7 @@ class Counter {
     }
 }
 
-fn worker(c : Shared<Counter>) : i32 {
+fn worker(mut c : Shared<Counter>) : i32 {
     synchronized (c) { c.value = c.value + 1; }
     return 0;
 }

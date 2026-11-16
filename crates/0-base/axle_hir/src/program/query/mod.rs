@@ -11,6 +11,7 @@ pub mod call_resolve;
 pub mod class_queries;
 pub mod function_scan;
 pub mod hierarchy;
+pub mod launch_storage;
 pub mod queries;
 pub mod spelled_names;
 pub mod trait_queries;

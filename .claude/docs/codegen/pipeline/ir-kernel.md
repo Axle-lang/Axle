@@ -91,6 +91,7 @@ without a terminator.
 | `GuardChain` | a chain of tests: a failure falls to the next test's block, only the last reaches `miss`, every hit shares one block, and one φ folds the answer | `expr/match_pattern.rs` (the or-pattern, whose later sub-patterns must not run after an earlier match) |
 | `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/{inc,dec}.rs`, `mem/{field,reclaim_slot}.rs`, `ops/atomic.rs`, `concurrency/discard.rs` |
 | `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join_narrow.rs` |
+| `LoopSkeleton` | the header / body / optional update / exit blocks of a source loop, appended in source order with no edge wired | `loops/emit.rs` (`LoopBlocks`), `loops/range/blocks.rs` (`RangeBlocks`) |
 | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown) |
 | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
 | `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations); each opens under `emit_under_fresh_state` |
@@ -176,3 +177,10 @@ builder it emits through, and the `types::Types` family its type mapper reads.
 - [`dispatch.md`](dispatch.md) — the dispatchers whose lowerers call these doors
 - [`../types/type-mapping.md`](../types/type-mapping.md) — the `Repr` values the doors take
 - `crates/3-codegen/axle_codegen_kernel/README.md` — the kernel's own contract (R-09, `tools/watchdogs/check_l0_purity.sh`)
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Codegen reaches `slot_in_entry` through the one canonical wrapper `ProgramCodegen::entry_slot` | `entry_slot` calls `alloca_in_entry` and builds the `Addr` itself; arena, join, handover and thunk lowerers call `slot_in_entry` directly, so those slots carry no lifetime marker | miswired | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/stack.rs` (`entry_slot`), `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/arena_inline.rs`, `crates/3-codegen/axle_codegen_kernel/src/builder/memory.rs` (`slot_in_entry`) |
+| Region "Who takes it" lists name the sites of `TagSwitch`, `NullGuard` and `SynthFn` | The lists are incomplete: `TagSwitch` is also used by `alloc/trait_drop.rs` and `exceptions/exit_release.rs`; `NullGuard` by `alloc/trait_drop.rs`; `SynthFn` by `concurrency/array_drop.rs`, `handed_release.rs` and `refused_launch.rs` | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/alloc/trait_drop.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/exceptions/exit_release.rs`, `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/refused_launch.rs` |

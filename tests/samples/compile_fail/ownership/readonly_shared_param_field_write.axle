@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0283
+// A `Shared<T>` parameter is one more holder of the object. Writing the object
+// through it is still a write the other holders see, and asks for `mut`.
+class Cell {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn poke(s : Shared<Cell>) : void {
+    s.v = 5;   // E0283: declare `mut s`
+}
+
+fn main() : i32 {
+    let s = share new Cell(1);
+    poke(s);
+    return s.v;
+}

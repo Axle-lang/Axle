@@ -49,7 +49,7 @@
 //! ([`axle_hir::HirNewArray::lives_in_frame`]) is never re-bound — the
 //! premise `IndexOnlyLocals` carries — so its length is always `k`: its count
 //! joins the table whether or not lowering stamped one, and `.length` on it is
-//! completed the same way ([`FrameLengths`]). Together they leave no header
+//! completed the same way ([`FixedLengths`]). Together they leave no header
 //! load for the slot, whose header is written at the allocation site.
 //!
 //! The `rebound` set guards both paths anyway, and `run` asserts in debug
@@ -57,6 +57,15 @@
 //! break therefore reads as a header load in release builds and as a failed
 //! assertion in a test build, never as the first buffer's count on the
 //! second.
+//!
+//! ## Array literals
+//!
+//! A local declared by a literal (`let a = [1, 2, 3, 4]`) holds that many
+//! elements for as long as it names the first buffer, under the same premise a
+//! declaring count rests on: no builtin changes an array's length in place, so
+//! only a re-binding (or an address taken, which may lead to one) can give the
+//! local another buffer. Its count joins both tables, and the `rebound` set
+//! downgrades it exactly as it downgrades a `new T[k]`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -75,22 +84,24 @@ use axle_hir::{
 /// carried / async body reaches codegen like any other.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
-        let frame = FrameBufferCounts::of(&f.body);
+        let declared = DeclaredCounts::of(&f.body);
         let rebound = collect_binding_writes(&f.body).locals;
         // A frame-resident buffer is never re-bound: one in both tables is a
         // premise break, not a decision to make here.
         debug_assert!(
-            frame.counts.keys().all(|local| !rebound.contains(local)),
+            declared.frame.keys().all(|local| !rebound.contains(local)),
             "a frame-resident buffer's count is its fixed length, yet the body re-binds it"
         );
+        let fixed = declared.fixed();
         let mut buf_counts: HashMap<LocalId, u64> = f
             .locals
             .iter()
             .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
             .collect();
         // A frame-resident buffer's count is its initialiser's literal even when
-        // lowering stamped none (a count that only became a literal after it).
-        buf_counts.extend(&frame.counts);
+        // lowering stamped none (a count that only became a literal after it),
+        // and an array literal's is its element count.
+        buf_counts.extend(&fixed);
         if buf_counts.is_empty() {
             // Skipping is correct — no buffer here whose count this pass could
             // complete — but silence is the wrong report: "it never had a site" and
@@ -111,35 +122,52 @@ pub(crate) fn run(program: &mut HirProgram) {
             rebound: rebound.clone(),
         };
         pass.visit_block(&mut f.body);
-        FrameLengths {
-            counts: &frame.counts,
+        FixedLengths {
+            counts: &fixed,
             rebound: &rebound,
         }
         .visit_block(&mut f.body);
     }
 }
 
-/// The locals a body declares with a `new T[k]` that the frame holds, with
-/// their `k`.
+/// The element counts a body's declarations fix: a `new T[k]` the frame holds,
+/// with its `k`, and an array literal, with its element count.
 #[derive(Default)]
-struct FrameBufferCounts {
-    counts: HashMap<LocalId, u64>,
+struct DeclaredCounts {
+    /// The frame-resident buffers, which the body never re-binds.
+    frame: HashMap<LocalId, u64>,
+    /// The array literals, which a re-binding takes away from their count.
+    literal: HashMap<LocalId, u64>,
 }
 
-impl FrameBufferCounts {
+impl DeclaredCounts {
     fn of(body: &HirBlock) -> Self {
         let mut found = Self::default();
         found.visit_block(body);
         found
     }
+
+    /// Every count a declaration fixes, whichever kind declared it.
+    fn fixed(&self) -> HashMap<LocalId, u64> {
+        self.frame
+            .iter()
+            .chain(&self.literal)
+            .map(|(local, count)| (*local, *count))
+            .collect()
+    }
 }
 
-impl HirVisit for FrameBufferCounts {
+impl HirVisit for DeclaredCounts {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if let Some(HirExprKind::NewArray(buffer)) = decl.init.as_ref().map(|i| &i.kind) {
-                if let Some(count) = buffer.frame_slots() {
-                    self.counts.insert(decl.local, count);
+            if let Some(init) = decl.init.as_ref() {
+                if let HirExprKind::NewArray(buffer) = &init.kind {
+                    if let Some(count) = buffer.frame_slots() {
+                        self.frame.insert(decl.local, count);
+                    }
+                }
+                if let Some(count) = init.array_literal_len() {
+                    self.literal.insert(decl.local, count);
                 }
             }
         }
@@ -147,23 +175,24 @@ impl HirVisit for FrameBufferCounts {
     }
 }
 
-/// States the length of `.length` on a frame-resident buffer as its constant.
+/// States the length of `.length` on a buffer whose declaration fixes it as
+/// that constant.
 ///
 /// [`Complete`] reaches only the receivers of an element access, and a
 /// `.length` is typed `Header` at lowering. A header read of a frame slot is not
 /// safe to leave: the slot is shared by every iteration of an enclosing loop and
-/// its header is written at the allocation site, so a load carrying
-/// `!invariant.load` may be hoisted above that store and read an unwritten slot.
-/// A constant length leaves no header load to hoist.
+/// its header is rewritten at the allocation site on every
+/// iteration, so a header load is ordered against a store that runs again. A
+/// constant length leaves no header load to order, for a literal as well.
 ///
 /// A re-bound local keeps the header: the count belongs to the buffer it
 /// declared. The same premise [`Complete::buffer_len`] reads.
-struct FrameLengths<'a> {
+struct FixedLengths<'a> {
     counts: &'a HashMap<LocalId, u64>,
     rebound: &'a HashSet<LocalId>,
 }
 
-impl HirVisitMut for FrameLengths<'_> {
+impl HirVisitMut for FixedLengths<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::ArrayLen(len) = &mut expr.kind {
             if let HirExprKind::Local(id) = &len.receiver.kind {

@@ -12,9 +12,10 @@
 //!
 //! Entry: the body is untouched, so every appearance of a local is one the
 //! author wrote. Exit: a local in the set has a *new* owner that releases it;
-//! a local absent from it does not. **Conservative towards leaking**: an
-//! unknown callee counts as a move, which at worst leaves the value unreleased
-//! — never released twice.
+//! a local absent from it does not.
+//!
+//! **Conservative towards leaking**: an unknown callee counts as a move, which
+//! at worst leaves the value unreleased — never released twice.
 
 use std::collections::{HashMap, HashSet};
 
@@ -143,18 +144,7 @@ impl MovedOutCollector<'_> {
     fn result_may_borrow_arguments(&self, call: &HirExpr) -> bool {
         result_may_borrow_arguments(&call.ty, self.results.launched_hands_over(call))
     }
-}
 
-impl MovedOutCollector<'_> {
-    /// Note the arguments of a `new Class(args)` site that the constructor
-    /// keeps past the call.
-    ///
-    /// A strong-refcounted argument is **co-owned, not moved**: storing it in
-    /// a field raises a `RefcountInc` (`refcount_balance`) and the source
-    /// local keeps its own scope-exit dec, balanced against the object's
-    /// teardown dec. Marking it moved would suppress the source dec and leak
-    /// the block — the same exclusion the `EnumCtor` payload arm makes, and
-    /// for the same reason.
     /// Will something release what this object keeps?
     ///
     /// Moving an argument out hands its release to the object's teardown, so
@@ -175,6 +165,15 @@ impl MovedOutCollector<'_> {
             .is_none_or(|l| !self.teardown.rebound_locals.contains(&l))
     }
 
+    /// Note the arguments of a `new Class(args)` site that the constructor
+    /// keeps past the call.
+    ///
+    /// A strong-refcounted argument is **co-owned, not moved**: storing it in
+    /// a field raises a `RefcountInc` (`refcount_balance`) and the source
+    /// local keeps its own scope-exit dec, balanced against the object's
+    /// teardown dec. Marking it moved would suppress the source dec and leak
+    /// the block — the same exclusion the `EnumCtor` payload arm makes, and
+    /// for the same reason.
     fn note_ctor_args(&mut self, alloc: &HirExpr) {
         let Some(class) = alloc.allocation_ctor_type() else {
             return;
@@ -231,21 +230,23 @@ impl HirVisit for MovedOutCollector<'_> {
             HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(c) => {
                 for (i, a) in c.args.iter().enumerate() {
-                    if let HirExprKind::Local(id) = a.kind {
+                    if let Some(id) = a.peel_to_local() {
                         if self.call_keeps_arg(expr, &c.target, i, &a.ty) {
                             self.moved.insert(id);
                         }
                     }
                 }
             }
+
             // `new Class(args)` at any tier: a value parameter parked in a field
             // outlives the call, so a scope-exit free of the source would
             // double-free — the `own`-argument rule, independent of where the
             // object lives.
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
-            | HirExprKind::SharedAlloc(_) => self.note_ctor_args(expr),
-            HirExprKind::ArenaAlloc(_) => self.note_ctor_args(expr),
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::ArenaAlloc(_) => self.note_ctor_args(expr),
+
             // An argument handed to the task (or left open for it) is the
             // worker's to release; codegen reads the same stamp.
             HirExprKind::Spawn(spawn) => {
@@ -260,6 +261,7 @@ impl HirVisit for MovedOutCollector<'_> {
                     }
                 }
             }
+
             // A local moved into an enum payload is owned by the enum value and
             // released by its `DropEnumPayload`; the escape pass keeps it
             // heap-resident, so a scope-exit free of the source would
@@ -278,6 +280,7 @@ impl HirVisit for MovedOutCollector<'_> {
                     }
                 }
             }
+
             // A local stored into a place that outlives the binding (a field,
             // an array slot, through a pointer) is owned by that location; the
             // escape pass keeps it heap-resident, so a scope-exit free here too
@@ -288,10 +291,15 @@ impl HirVisit for MovedOutCollector<'_> {
                     HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
                 ) =>
             {
-                if let HirExprKind::Local(id) = a.value.kind {
+                // Seen through the wrappers that name the same storage: a buffer
+                // stored into a `T | null` field arrives as `a as T | null`, and
+                // reading only a bare local left the scope releasing storage the
+                // field's owner releases too.
+                if let Some(id) = a.value.peel_to_local() {
                     self.moved.insert(id);
                 }
             }
+
             // Not an ownership-transferring position for a source local, so a
             // scope-exit free stays correct. Enumerated (not `_`) so a new
             // variant that moves a local outliving its binding breaks this
@@ -367,12 +375,49 @@ impl HirVisit for MovedOutCollector<'_> {
 }
 
 #[cfg(test)]
-mod ctor_arg_tests {
-    use axle_hir::TypeIndices;
+mod support {
+    use axle_hir::{HirFunction, HirProgram, TypeIndices};
     use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
     use super::*;
     use crate::hir_analyses::memory::launch_result::CalleeVerdicts;
+
+    /// `collect_moved_out` over one function, with the teardown facts resolved
+    /// from the program exactly as `run` resolves them.
+    pub(super) fn moved_out_of(
+        program: &HirProgram,
+        f: &HirFunction,
+        facts: &OwnershipFacts,
+    ) -> HashSet<LocalId> {
+        let destructors: HashSet<TypeId> = TypeIndices::compute(program)
+            .destructors
+            .keys()
+            .copied()
+            .collect();
+        let rebound_locals = axle_hir::collect_binding_writes(&f.body).locals;
+        let strings = OwnedStringProducers::build(program);
+        let callees = CalleeVerdicts::new(program, HashSet::new());
+        collect_moved_out(
+            &f.body,
+            facts,
+            ResultProofs {
+                ownership: facts,
+                strings: &strings,
+                callees: &callees,
+            },
+            TeardownFacts {
+                destructors: &destructors,
+                rebound_locals: &rebound_locals,
+                handle_classes: &program.stdlib_handle_teardowns,
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod ctor_arg_tests {
+    use super::support::moved_out_of;
+    use super::*;
     use crate::tests;
 
     /// The source of `tests/samples/compile_pass/memory/
@@ -533,35 +578,166 @@ fn main() : i32 {
             "no teardown runs for a rebound object, so neither buffer is moved"
         );
     }
+}
 
-    /// `collect_moved_out` over one function, with the teardown facts resolved
-    /// from the program exactly as `run` resolves them.
-    fn moved_out_of(
-        program: &axle_hir::HirProgram,
-        f: &axle_hir::HirFunction,
-        facts: &OwnershipFacts,
-    ) -> HashSet<LocalId> {
-        let destructors: HashSet<TypeId> = TypeIndices::compute(program)
-            .destructors
-            .keys()
-            .copied()
-            .collect();
-        let rebound_locals = axle_hir::collect_binding_writes(&f.body).locals;
-        let strings = OwnedStringProducers::build(program);
-        let callees = CalleeVerdicts::new(program, HashSet::new());
-        collect_moved_out(
-            &f.body,
-            facts,
-            ResultProofs {
-                ownership: facts,
-                strings: &strings,
-                callees: &callees,
-            },
-            TeardownFacts {
-                destructors: &destructors,
-                rebound_locals: &rebound_locals,
-                handle_classes: &program.stdlib_handle_teardowns,
-            },
-        )
+#[cfg(test)]
+mod call_site_tests {
+    use super::support::moved_out_of;
+    use super::*;
+    use crate::tests;
+
+    /// The names of the locals of `function` in `source` that the move collector
+    /// gives away, in the function's own local order.
+    fn moved_out_names(source: &str, function: &str) -> Vec<String> {
+        let program = tests::analyze_code_uninlined(source);
+        let facts = OwnershipFacts::build(&program);
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture declares the function");
+        let moved = moved_out_of(&program, f, &facts);
+        f.locals
+            .iter()
+            .filter(|local| moved.contains(&local.id))
+            .map(|local| local.name.clone())
+            .collect()
+    }
+
+    /// An `own` parameter takes the buffer its caller passed, so the caller's
+    /// release is given up and the local is in the moved set.
+    #[test]
+    fn test_collect_moved_out_moves_a_local_passed_to_an_own_parameter() {
+        let names = moved_out_names(
+            "fn sink(own xs : i64[]) : i64 {
+    return xs[0];
+}
+fn caller() : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 5;
+    return sink(a);
+}
+",
+            "caller",
+        );
+        assert_eq!(names, vec!["a".to_string()]);
+    }
+
+    /// A borrowed parameter reads the buffer and keeps nothing, so the caller
+    /// still owes the release.
+    #[test]
+    fn test_collect_moved_out_keeps_a_local_passed_to_a_borrowed_parameter() {
+        let names = moved_out_names(
+            "fn peek(xs : i64[]) : i64 {
+    return xs[0];
+}
+fn caller() : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 5;
+    return peek(a);
+}
+",
+            "caller",
+        );
+        assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// The move follows the argument's position, not the call: only the `own`
+    /// slot takes its buffer, so the borrowed first argument stays with the caller.
+    #[test]
+    fn test_collect_moved_out_follows_the_argument_position_not_the_call() {
+        let names = moved_out_names(
+            "fn pick(xs : i64[], own ys : i64[]) : i64 {
+    return xs[0] + ys[0];
+}
+fn caller() : i64 {
+    let mut a : i64[] = new i64[4];
+    let mut b : i64[] = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    return pick(a, b);
+}
+",
+            "caller",
+        );
+        assert_eq!(names, vec!["b".to_string()]);
+    }
+
+    /// A returned local is handed to the caller, which takes the release; a return
+    /// is not a move out of this scope.
+    #[test]
+    fn test_collect_moved_out_leaves_a_returned_local_alone() {
+        let names = moved_out_names(
+            "fn make(n : i64) : i64[] {
+    let mut a : i64[] = new i64[n];
+    a[0] = 3;
+    return a;
+}
+",
+            "make",
+        );
+        assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// A store into a field outlives the binding, so the stored local is moved.
+    #[test]
+    fn test_collect_moved_out_moves_a_local_stored_into_a_field() {
+        let names = moved_out_names(
+            "class Keeper {
+    pub(file) data : i64[] | null;
+
+    constructor() {}
+}
+fn park(mut s : Keeper) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 6;
+    s.data = a;
+    return 0;
+}
+",
+            "park",
+        );
+        assert_eq!(names, vec!["a".to_string()]);
+    }
+
+    /// `let b = a` gives the buffer a second name over one backing. The rename
+    /// does not hand the buffer away, so the first name keeps its release.
+    #[test]
+    fn test_collect_moved_out_leaves_a_declaration_alias_alone() {
+        let names = moved_out_names(
+            "fn alias() : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 7;
+    let b : i64[] = a;
+    return b[0];
+}
+",
+            "alias",
+        );
+        assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// A constructor that only reads its argument keeps nothing, so the buffer
+    /// stays with the caller.
+    #[test]
+    fn test_collect_moved_out_keeps_a_buffer_a_constructor_only_reads() {
+        let names = moved_out_names(
+            "class Peeker {
+    pub(file) n : i64;
+
+    constructor(xs : i64[]) {
+        self.n = xs[0];
+    }
+}
+fn readPeeker() : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 9;
+    let r : Peeker = new Peeker(a);
+    return r.n;
+}
+",
+            "readPeeker",
+        );
+        assert!(names.is_empty(), "{names:?}");
     }
 }

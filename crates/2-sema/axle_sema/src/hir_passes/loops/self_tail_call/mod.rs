@@ -20,19 +20,23 @@
 //! Entry: the post-check HIR, after `drop_insertion` and `inline_trivial`.
 //! Exit: the wrapped body, each rewritable tail self-return rewritten into a
 //! simultaneous parameter update + `continue`. [`eligibility`] holds the
-//! gates, [`transform`] mints the `SyntheticReason::TailCallElim` provenance,
-//! [`rewrite`] rewrites the body, [`journal`] books each site it touched.
+//! gates, [`transform`] decides per function, [`rewrite`] rewrites the body with
+//! nodes tagged `SyntheticReason::TailCallElim`, [`journal`] books each site it touched.
 //!
 //! # Eligibility
 //!
 //! The kind is `Free` or `StaticMethod` (no implicit `self`); the body has no
 //! tail-expression result; at least one *rewritable* tail self-return exists;
 //! and every parameter is shadowable — reassigning its shadow each iteration
-//! must be a plain value copy. That gate reads the **ownership**, not the
-//! type: a class-typed parameter is spelled `HeapOwned(User(..))` whether it
-//! is borrowed or owned, so a non-owning one qualifies, while an `own`
-//! parameter is refused because overwriting its shadow would leak. The body
-//! must terminate on every path, so `while(true)` can only leave via `return`.
+//! must be a plain value copy.
+//!
+//! That gate reads the **ownership**, not the type: a class-typed parameter is
+//! spelled `HeapOwned(User(..))` whether it is borrowed or owned, so a
+//! non-owning one qualifies, while an `own` parameter is refused because
+//! overwriting its shadow would leak.
+//!
+//! The body must terminate on every path, so `while(true)` can only leave via
+//! `return`.
 //!
 //! A tail self-return is rewritable only at the function top level or inside
 //! `if` branches — never inside an inner loop (a `continue` would target the
@@ -42,10 +46,13 @@
 //! # Placement
 //!
 //! Runs after `inline_trivial` (post-inline shape) and before `slot_class`
-//! (the reassigned shadow locals stay `Alloca`). Owned body locals keep their
-//! lifetimes: `drop_insertion` already stamped the scope-exit drop ahead of
-//! the tail `return`, and the rewrite re-emits those drops verbatim before the
-//! `continue`. Disabled on the LSP path: replacing parameter reads with shadow
+//! (the reassigned shadow locals stay `Alloca`).
+//!
+//! Owned body locals keep their lifetimes: `drop_insertion` already stamped the
+//! scope-exit drop ahead of the tail `return`, and the rewrite re-emits those
+//! drops verbatim before the `continue`.
+//!
+//! Disabled on the LSP path: replacing parameter reads with shadow
 //! locals is what the span index would lose.
 
 mod eligibility;
@@ -54,8 +61,6 @@ mod rewrite;
 mod transform;
 
 use axle_hir::HirProgram;
-
-use transform::synth;
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
 pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
@@ -570,5 +575,140 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(fact());
         run(&mut p);
+    }
+
+    // ── declines: a self-call that is not a loop-safe tail call ─────────────
+
+    /// Whether any expression under `block` names a parameter.
+    fn reads_a_param(block: &HirBlock) -> bool {
+        use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+        struct Scan {
+            found: bool,
+        }
+        impl HirVisit for Scan {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if matches!(e.kind, HirExprKind::Param(_)) {
+                    self.found = true;
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let mut scan = Scan { found: false };
+        walk_hir_block(&mut scan, block);
+        scan.found
+    }
+
+    /// A self-call passing one argument to a two-parameter function is not a
+    /// tail call of this function: `is_tail_self` compares arity. The `fact`
+    /// twin shows the correct arity is rewritten.
+    #[test]
+    fn test_tre_arity_mismatch_self_call_keeps_its_recursion() {
+        let mut twin = HirProgram::new();
+        twin.push_function(fact());
+        run(&mut twin);
+        assert_eq!(
+            twin.functions[0].body.stmts.len(),
+            3,
+            "the twin is rewritten"
+        );
+
+        let mut f = fact();
+        if let HirStmtKind::Return(Some(e)) = &mut f.body.stmts[1].kind {
+            if let HirExprKind::Call(c) = &mut e.kind {
+                c.args.truncate(1);
+            }
+        }
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        let stmts = &p.functions[0].body.stmts;
+        assert_eq!(stmts.len(), 2, "the body is left as it was, got {stmts:#?}");
+        assert!(matches!(stmts[1].kind, HirStmtKind::Return(_)));
+    }
+
+    /// `return fact(n-1, acc*n) + 1;` — the call's value is still consumed after
+    /// it returns, so the frame has work left and the call is not in tail
+    /// position. The bare `return fact(..)` twin is rewritten.
+    #[test]
+    fn test_tre_self_call_whose_value_is_still_used_keeps_its_recursion() {
+        let mut twin = HirProgram::new();
+        twin.push_function(fact());
+        run(&mut twin);
+        assert_eq!(
+            twin.functions[0].body.stmts.len(),
+            3,
+            "the twin is rewritten"
+        );
+
+        let mut f = fact();
+        if let HirStmtKind::Return(Some(e)) = &mut f.body.stmts[1].kind {
+            let call = e.clone();
+            *e = arith(ArithOp::Add, call, int(1));
+        }
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        let stmts = &p.functions[0].body.stmts;
+        assert_eq!(stmts.len(), 2, "no loop was built, got {stmts:#?}");
+        assert!(matches!(stmts[1].kind, HirStmtKind::Return(_)));
+    }
+
+    /// A tail self-return inside a nested block is not a loop site: the rewrite
+    /// descends only through `if` branches, so the block would have no loop
+    /// structure to continue. The body keeps its plain recursion.
+    #[test]
+    fn test_tre_self_call_inside_a_nested_block_keeps_its_recursion() {
+        let mut f = fact();
+        let tail = f.body.stmts.pop().expect("fact ends in its tail return");
+        f.body.stmts.push(HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(vec![tail], Span::new(0, 1))),
+            Span::new(0, 1),
+        ));
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        let stmts = &p.functions[0].body.stmts;
+        assert_eq!(stmts.len(), 2, "the body is left as it was, got {stmts:#?}");
+        assert!(matches!(stmts[1].kind, HirStmtKind::Block(_)));
+    }
+
+    /// The rewritten loop reads only its shadow locals. The seed declarations
+    /// read each `Param` once by design, so the check looks inside the `while`
+    /// alone: a surviving `Param` there would see the entry value on every
+    /// iteration instead of the updated one.
+    #[test]
+    fn test_tre_rewritten_loop_reads_only_the_shadows() {
+        let f = fact();
+        assert!(
+            reads_a_param(&f.body),
+            "the fixture reads its parameters before the rewrite"
+        );
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        run(&mut p);
+        let HirStmtKind::While(w) = &p.functions[0].body.stmts[2].kind else {
+            panic!("expected while after seeds");
+        };
+        assert!(
+            !reads_a_param(&w.body),
+            "a parameter read survived the rewrite"
+        );
+    }
+
+    /// Running the pass on its own output changes nothing: the self-call became
+    /// `continue`, so no tail site is left to rewrite.
+    #[test]
+    fn test_tre_second_run_leaves_the_loop_unchanged() {
+        let mut p = HirProgram::new();
+        p.push_function(fact());
+        run(&mut p);
+        let once = p.functions[0].body.stmts.len();
+        run(&mut p);
+        let twice = &p.functions[0].body.stmts;
+        assert_eq!(twice.len(), once, "a second pass wrapped again: {twice:#?}");
+        assert!(matches!(
+            twice.last().map(|s| &s.kind),
+            Some(HirStmtKind::While(_))
+        ));
     }
 }

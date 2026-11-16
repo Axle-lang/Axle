@@ -375,3 +375,179 @@ fn main() : i32 {
         "a field store into an outer value must keep the region"
     );
 }
+
+/// A buffer the frame alone reaches lives in the frame's arena, and a function
+/// that uses its arena is no split candidate. The `pinned` alias in the
+/// neighbouring fixtures names the buffer as a whole value and keeps it on the
+/// heap, which is why those regions split.
+#[test]
+fn test_branch_outline_region_allocating_a_frame_confined_buffer_stays() {
+    let src = "fn grow(n : i32) : void {
+    if (n > 0) {
+        let mut xs : i32[] = new i32[n];
+        xs[0] = 1;
+    }
+}
+fn main() : i32 {
+    grow(4);
+    return 0;
+}
+";
+    let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+    assert!(
+        function(&program, "grow$tail").is_none(),
+        "an arena buffer belongs to its frame, so the region keeps it"
+    );
+}
+
+/// A `then` block holding a `return` one level down: the return leaves the
+/// function from inside the region, so the region cannot move. The control drops
+/// that inner guard and the same branch splits. The allocation is aliased so it
+/// stays on the heap, where a region may carry it out.
+const NESTED_RETURN: &str = "fn grow(n : i32) : void {
+    if (n > 0) {
+        if (n > 100) {
+            return;
+        }
+        let mut xs : i32[] = new i32[n];
+        xs[0] = 1;
+        let pinned : i32[] = xs;
+    }
+}
+fn main() : i32 {
+    grow(4);
+    return 0;
+}
+";
+
+#[test]
+fn test_branch_outline_branch_with_a_nested_return_stays() {
+    let program = crate::tests::analyze_code(NESTED_RETURN).expect("the fixture compiles");
+    assert!(
+        function(&program, "grow$tail").is_none(),
+        "a return one level down leaves the function from inside the region"
+    );
+    let plain = NESTED_RETURN.replace(
+        "        if (n > 100) {\n            return;\n        }\n",
+        "",
+    );
+    let program = crate::tests::analyze_code(&plain).expect("the control compiles");
+    assert!(
+        function(&program, "grow$tail").is_some(),
+        "without the inner return the same branch leaves its caller"
+    );
+}
+
+/// An `else` block that allocates and captures nothing leaves like a `then`
+/// block: the caller keeps the test and a call, the new function the allocation.
+const ELSE_BRANCH: &str = "fn pick(n : i32) : i32 {
+    let mut out : i32 = 0;
+    if (n < 0) {
+        out = 1;
+    } else {
+        let mut xs : i32[] = new i32[n];
+        xs[0] = 2;
+        let pinned : i32[] = xs;
+    }
+    return out;
+}
+fn main() : i32 {
+    return pick(3);
+}
+";
+
+#[test]
+fn test_branch_outline_else_block_that_allocates_leaves_its_caller() {
+    let program = crate::tests::analyze_code(ELSE_BRANCH).expect("the fixture compiles");
+    let tail = function(&program, "pick$tail").expect("the else block was split out");
+    assert!(allocates(tail), "the allocation moved with the else block");
+    let pick = function(&program, "pick").expect("the function exists");
+    assert!(!allocates(pick), "the caller keeps only the call");
+}
+
+/// A `then` block that stores into a parameter it also reads: passed by value,
+/// the store would land in the new function's copy. The control removes the
+/// store and the `mut` that only the store justified.
+const PARAM_WRITE: &str = "fn size_param(mut n : i32) : i32 {
+    if (n > 0) {
+        let mut xs : i32[] = new i32[n];
+        xs[0] = 1;
+        let pinned : i32[] = xs;
+        n = 0;
+    }
+    return n;
+}
+fn main() : i32 {
+    return size_param(4);
+}
+";
+
+#[test]
+fn test_branch_outline_region_writing_a_parameter_stays() {
+    let program = crate::tests::analyze_code(PARAM_WRITE).expect("the fixture compiles");
+    assert!(
+        function(&program, "size_param$tail").is_none(),
+        "a write to a caller parameter must keep the region"
+    );
+    let control = PARAM_WRITE
+        .replace("mut n : i32", "n : i32")
+        .replace("        n = 0;\n", "");
+    let program = crate::tests::analyze_code(&control).expect("the control compiles");
+    assert!(
+        function(&program, "size_param$tail").is_some(),
+        "without the store the parameter is only read and the region leaves"
+    );
+}
+
+/// A body past the inline hint threshold is never folded into its callers, so
+/// nothing is kept small by splitting it: the region stays. The short body is the
+/// control, and it splits.
+const SIZED_BODY: &str = "fn grow(n : i32) : i32 {
+    let mut acc : i32 = 0;
+FILLER    if (n > 0) {
+        let mut xs : i32[] = new i32[n];
+        xs[0] = acc;
+        let pinned : i32[] = xs;
+    }
+    return acc;
+}
+fn main() : i32 {
+    return grow(4);
+}
+";
+
+#[test]
+fn test_branch_outline_body_past_the_inline_hint_size_stays() {
+    let filler = "    acc = acc + n;\n";
+    let over = SIZED_BODY.replace(
+        "FILLER",
+        &filler.repeat(axle_common::limits::INLINE_HINT_STMT_THRESHOLD + 2),
+    );
+    let program = crate::tests::analyze_code(&over).expect("the fixture compiles");
+    assert!(
+        function(&program, "grow$tail").is_none(),
+        "a body past the inline hint threshold is not a split candidate"
+    );
+    let under = SIZED_BODY.replace("FILLER", filler);
+    let program = crate::tests::analyze_code(&under).expect("the control compiles");
+    assert!(
+        function(&program, "grow$tail").is_some(),
+        "a small body with the same branch splits"
+    );
+}
+
+/// Running the pass over its own output moves nothing more: the caller's remaining
+/// region is a call, which is not allocation work.
+#[test]
+fn test_branch_outline_second_run_splits_nothing_more() {
+    let mut program = crate::tests::analyze_code(GROWABLE).expect("the fixture compiles");
+    let before = program.functions.len();
+    super::run(&mut program);
+    assert_eq!(
+        program.functions.len(),
+        before,
+        "a second run must not split the split function again"
+    );
+    let reserve = function(&program, "Sink.reserve").expect("the method exists");
+    assert!(!allocates(reserve), "the caller still keeps only the test");
+}

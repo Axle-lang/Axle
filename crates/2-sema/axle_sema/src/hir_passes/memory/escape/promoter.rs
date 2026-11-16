@@ -66,7 +66,7 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
 /// merely borrows the source binding's reference, whose own scope-exit drop
 /// covers it — no inc, no dec. Scalars are refcount-neutral and stay `false`.
 fn settle_closure_environment(closure: &mut HirClosure, node: HirNodeId) {
-    let confined = closure.escape.is_confined();
+    let confined = closure.escape.is_stack_promotable();
     if confined {
         closure.set_env_tier(EnvTier::Stack);
     }
@@ -118,7 +118,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         // Promoting them would make codegen's stack path materialise a struct
         // instead of the direct FFI call.
         let (alloc_ty, escapes) = match &expr.kind {
-            HirExprKind::HeapAlloc(a) => (Some(a.ty), !a.escape.is_confined()),
+            HirExprKind::HeapAlloc(a) => (Some(a.ty), !a.escape.is_stack_promotable()),
             _ => (None, false),
         };
         let is_stdlib_handle = alloc_ty

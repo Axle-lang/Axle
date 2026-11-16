@@ -730,3 +730,125 @@ fn test_arriving_at_agrees_with_the_adjacency_reading_where_both_are_defined() {
         );
     }
 }
+
+#[test]
+fn test_solve_forward_refuses_a_widening_that_falls_below_the_state_it_widens() {
+    // A widening must over-approximate the join. This one returns a state below
+    // the header's own, and the ascent check refuses it in every build profile.
+    let g = statement_then_loop();
+    let header = node_at(&g, "header");
+    let plan = ForwardPlan {
+        entry: Tall(5),
+        init: Tall::bottom(),
+        meet: join_all_tall,
+        widen: |_node: usize, _prev: &Tall, _cand: &Tall| Tall(0),
+        transfer: |_node: usize, s: &Tall| *s,
+        spec: FixpointSpec {
+            lattice_height: 4,
+            latency_cap: Some(64),
+            widen_delay: 1,
+        },
+    };
+    match solve_forward(&g, &plan) {
+        Solved::NonMonotone { node, .. } => assert_eq!(node, header),
+        other => panic!("expected the ascent check to refuse the widening, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_solve_forward_confines_widening_to_loop_headers() {
+    // Widening is a loop-header device: on a loop-free graph it is never
+    // consulted, even with a zero delay and every node visited.
+    let g = chain(4);
+    let calls = Cell::new(0u32);
+    let plan = ForwardPlan {
+        entry: Count(2),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: |node: usize, prev: &Count, cand: &Count| {
+            calls.set(calls.get() + 1);
+            widen_to_top(node, prev, cand)
+        },
+        transfer: |_node: usize, s: &Count| *s,
+        spec: FixpointSpec {
+            lattice_height: CAP,
+            latency_cap: None,
+            widen_delay: 0,
+        },
+    };
+    assert!(solve_forward(&g, &plan).trusted().is_some());
+    assert_eq!(calls.get(), 0, "no loop header, so no widening");
+}
+
+#[test]
+fn test_solve_forward_capped_at_zero_rounds_returns_the_initial_state() {
+    // A zero cap refuses the first re-evaluation, so no transfer runs and the
+    // state is still the seed.
+    let g = chain(3);
+    let plan = ForwardPlan {
+        entry: Count(2),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: widen_to_top,
+        transfer: |_node: usize, s: &Count| *s,
+        spec: spec(CAP, Some(0)),
+    };
+    match solve_forward(&g, &plan) {
+        Solved::Capped {
+            state,
+            rounds,
+            budget,
+        } => {
+            assert_eq!(rounds, 0);
+            assert_eq!(budget, 0);
+            assert_eq!(state, vec![Count::bottom(); 3], "no transfer ran");
+        }
+        other => panic!("expected a capped solve, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_solve_forward_visits_each_node_once_when_nothing_moves() {
+    // Every node is queued once at the start; when no state changes, the solve
+    // spends exactly one re-evaluation per node.
+    let g = chain(4);
+    let plan = ForwardPlan {
+        entry: Count(0),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: widen_to_top,
+        transfer: |_node: usize, s: &Count| *s,
+        spec: spec(CAP, None),
+    };
+    let solved = solve_forward(&g, &plan);
+    assert_eq!(solved.rounds(), 4);
+    assert_eq!(solved.trusted(), Some(vec![Count(0); 4]));
+}
+
+#[test]
+fn test_solve_forward_cap_is_exact_at_the_rounds_a_chain_needs() {
+    // Carrying a value down a three-node chain takes exactly three
+    // re-evaluations: a cap of three converges and a cap of two refuses.
+    let g = chain(3);
+    let exact = ForwardPlan {
+        entry: Count(2),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: widen_to_top,
+        transfer: |_node: usize, s: &Count| *s,
+        spec: spec(CAP, Some(3)),
+    };
+    assert_eq!(solve_forward(&g, &exact).trusted(), Some(vec![Count(2); 3]));
+    let short = ForwardPlan {
+        entry: Count(2),
+        init: Count::bottom(),
+        meet: join_all,
+        widen: widen_to_top,
+        transfer: |_node: usize, s: &Count| *s,
+        spec: spec(CAP, Some(2)),
+    };
+    assert!(
+        solve_forward(&g, &short).trusted().is_none(),
+        "two re-evaluations are one short"
+    );
+}

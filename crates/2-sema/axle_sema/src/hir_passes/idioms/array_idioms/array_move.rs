@@ -13,8 +13,7 @@ use axle_hir::{
 
 use super::alias::peel_local;
 use super::recognise::{
-    clone_range, is_local_with_id, proven_buffer_count, same_element_type, IndexedStore,
-    NormalisedLoop,
+    clone_range, proven_buffer_count, same_element_type, IndexedStore, NormalisedLoop,
 };
 
 /// Recognise `a[i + dst_off] = a[i + src_off]` — a same-array shift by
@@ -37,6 +36,7 @@ pub(super) fn try_rewrite_array_move(
         return None;
     };
     let src_offset = affine_offset(&src_index.idx, induction)?;
+
     // Only the direction provably equivalent to the sequential loop
     // (see the module doc) is rewritten; `dst_offset >= src_offset`
     // (including the degenerate `==` self-store) is left as a loop.
@@ -50,6 +50,7 @@ pub(super) fn try_rewrite_array_move(
     if !same_element_type(&dst_receiver.ty, &src_receiver.ty) {
         return None;
     }
+
     // The direction proof above only holds when both indices address
     // the SAME buffer; a shift between two different arrays has no
     // aliasing hazard in the first place and is left to the ordinary
@@ -59,6 +60,7 @@ pub(super) fn try_rewrite_array_move(
     if dst_root != src_root {
         return None;
     }
+
     // Memory-safety gate: the `@llvm.memmove` addresses the *shifted* span
     // `[lo + offset, hi + offset)` with no per-iteration guard, so it fires only
     // when that span is proven within the buffer (both indices root at one
@@ -156,16 +158,16 @@ impl ShiftedSpan<'_> {
 /// affine index of unit coefficient. `None` for any other shape (a
 /// non-affine index, a different local, or a non-unit coefficient).
 fn affine_offset(expr: &HirExpr, induction: LocalId) -> Option<i128> {
-    if is_local_with_id(expr, induction) {
+    if expr.is_local(induction) {
         return Some(0);
     }
     let HirExprKind::ArithBinary(b) = &expr.kind else {
         return None;
     };
     match b.op {
-        ArithOp::Add if is_local_with_id(&b.lhs, induction) => const_int_leaf(&b.rhs),
-        ArithOp::Add if is_local_with_id(&b.rhs, induction) => const_int_leaf(&b.lhs),
-        ArithOp::Sub if is_local_with_id(&b.lhs, induction) => {
+        ArithOp::Add if b.lhs.is_local(induction) => const_int_leaf(&b.rhs),
+        ArithOp::Add if b.rhs.is_local(induction) => const_int_leaf(&b.lhs),
+        ArithOp::Sub if b.lhs.is_local(induction) => {
             const_int_leaf(&b.rhs).and_then(i128::checked_neg)
         }
         _ => None,
@@ -415,6 +417,129 @@ mod tests {
             )
             .is_none(),
             "a runtime upper bound cannot be proven in range and must stay a loop"
+        );
+    }
+
+    /// `lo..=hi` as an inclusive range over literal bounds.
+    fn range_incl(lo: i128, hi: i128) -> HirRangeBinary {
+        HirRangeBinary {
+            inclusive: true,
+            lo: Box::new(int_lit(lo)),
+            hi: Box::new(int_lit(hi)),
+            signedness: RangeSignedness::default(),
+        }
+    }
+
+    /// `lo..hi` as an exclusive range over literal bounds.
+    fn range_excl(lo: i128, hi: i128) -> HirRangeBinary {
+        HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(int_lit(lo)),
+            hi: Box::new(int_lit(hi)),
+            signedness: RangeSignedness::default(),
+        }
+    }
+
+    /// `a[i] = a[i + 1]` over `0..=6` reads slot 7 of an eight-slot buffer: the
+    /// move fits. Over `0..=7` it reads slot 8, one past the end, and must not fire.
+    #[test]
+    fn test_array_move_inclusive_span_past_the_buffer_is_not_rewritten() {
+        let dst_recv = local(0, arr_ty());
+        let dst_idx = induction_plus(1, 0);
+        let rhs = index_load(0, induction_plus(1, 1));
+        assert!(
+            rewrite_move(
+                &range_incl(0, 6),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                &counts(&[(0, 8)])
+            )
+            .is_some(),
+            "an inclusive span reading slot 7 is inside the buffer"
+        );
+        assert!(
+            rewrite_move(
+                &range_incl(0, 7),
+                &dst_recv,
+                &dst_idx,
+                &rhs,
+                &counts(&[(0, 8)])
+            )
+            .is_none(),
+            "an inclusive span reading slot 8 must not become a memmove"
+        );
+    }
+
+    /// `a[i - 1] = a[i]` shifts towards the base and is the sound direction;
+    /// `a[i] = a[i - 1]` copies the first slot across the whole span, a cascade a
+    /// memmove cannot express, and must stay a loop.
+    #[test]
+    fn test_array_move_backward_shift_keeps_only_the_sound_direction() {
+        let sound = rewrite_move(
+            &range_excl(1, 8),
+            &local(0, arr_ty()),
+            &induction_plus(1, -1),
+            &index_load(0, induction_plus(1, 0)),
+            &counts(&[(0, 8)]),
+        )
+        .expect("a[i - 1] = a[i] is the sound direction");
+        let HirStmtKind::ArrayMove(mv) = sound.kind else {
+            panic!("expected ArrayMove");
+        };
+        assert_eq!(mv.dst_offset, -1, "the destination runs one slot below");
+        assert_eq!(mv.src_offset, 0, "the source is the induction slot");
+        assert!(
+            rewrite_move(
+                &range_excl(1, 8),
+                &local(0, arr_ty()),
+                &induction_plus(1, 0),
+                &index_load(0, induction_plus(1, -1)),
+                &counts(&[(0, 8)]),
+            )
+            .is_none(),
+            "a[i] = a[i - 1] is a cascade, not a shift"
+        );
+    }
+
+    /// `a[i] = a[2 * i]` is not a unit-coefficient affine index, so it has no
+    /// constant shift and stays a loop. `a[i] = a[i + 1]` over the same range is
+    /// the control: the product must not be read as an offset of two.
+    #[test]
+    fn test_array_move_non_affine_source_index_is_not_rewritten() {
+        let doubled = e(
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Mul,
+                lhs: Box::new(local(1, HirType::I64)),
+                rhs: Box::new(int_lit(2)),
+                unified_ty: HirType::I64,
+                signedness: Default::default(),
+                exactness: Default::default(),
+            }),
+            HirType::I64,
+        );
+        assert!(
+            rewrite_move(
+                &range_excl(0, 3),
+                &local(0, arr_ty()),
+                &induction_plus(1, 0),
+                &index_load(0, doubled),
+                &counts(&[(0, 8)]),
+            )
+            .is_none(),
+            "a[2 * i] has no constant offset from the induction"
+        );
+        assert!(
+            rewrite_move(
+                &range_excl(0, 3),
+                &local(0, arr_ty()),
+                &induction_plus(1, 0),
+                &index_load(0, induction_plus(1, 1)),
+                &counts(&[(0, 8)]),
+            )
+            .is_some(),
+            "a[i + 1] over the same range is the control"
         );
     }
 }

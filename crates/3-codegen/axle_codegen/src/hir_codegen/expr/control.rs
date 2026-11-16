@@ -61,6 +61,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let (lhs, rhs) = (&*nc.lhs, &*nc.rhs);
+
     // Reduced to the null test and the value flowing on the non-null edge.
     let lhs_val = cg.lower_expr(lhs)?;
     let (is_null, live_lhs) = nullable::test_and_value(cg, &lhs.ty, lhs_val, NullTest::Absent)?;
@@ -80,6 +81,7 @@ fn null_coalesce_branch<'ctx, 'hir>(
     // `break`) never reaches the merge and owes no φ incoming; the region reads
     // that from the builder.
     let rhs_val = cg.lower_expr(rhs)?;
+
     // The φ needs both incomings at the exact result width, and sema accepts a
     // narrower fallback (`i64_null ?? -1`). A no-op for pointer results.
     let rhs_val = numeric::coerce_numeric(cg, rhs_val, &rhs.ty, result_ty)?;
@@ -127,9 +129,11 @@ pub(in crate::hir_codegen) fn lower_diamond<'ctx, 'hir>(
 /// assignability accepts an arm narrower than the result (`c ? aI64 : bI32`
 /// stamps the ternary `i64` off the then-arm and leaves the else-arm `i32`)
 /// without a `Cast`, so the width is matched here, as `match_expr` and
-/// `null_coalesce` do. And when the result is a tagged
-/// `Nullable<value-primitive>`, a bare scalar arm or a `null` literal is lifted
-/// into the `{ i1, T }` struct, or it would disagree with the φ's type.
+/// [`null_coalesce`] do.
+///
+/// And when the result is a tagged `Nullable<value-primitive>`, a bare scalar
+/// arm or a `null` literal is lifted into the `{ i1, T }` struct, or it would
+/// disagree with the φ's type.
 fn lower_arm<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
@@ -200,8 +204,8 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType, StringId,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirType, ParamId, StringId,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -333,5 +337,219 @@ mod tests {
             .unwrap()
             .verify()
             .unwrap();
+    }
+
+    /// A ternary on a runtime condition is a diamond: each arm is its own block and
+    /// the φ at the merge carries both arm values, so neither arm is folded away.
+    #[test]
+    fn test_ternary_on_a_parameter_merges_its_arms_in_a_phi() {
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let ternary = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Ternary(axle_hir::HirConditional {
+                cond: Box::new(cond),
+                then_expr: Box::new(int(1)),
+                else_expr: Box::new(int(2)),
+            }),
+        );
+        let mut f = wrap(ternary, HirType::I32);
+        f.params.push(HirParameter {
+            id: ParamId::new(0),
+            name: "c".into(),
+            ty: HirType::Bool,
+            ..Default::default()
+        });
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::new();
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+        let ir = m.ir_text();
+        assert!(ir.contains("phi i32 "), "IR was:\n{ir}");
+        assert!(ir.contains("[ 1, %"), "IR was:\n{ir}");
+        assert!(ir.contains("[ 2, %"), "IR was:\n{ir}");
+        assert!(!ir.contains("select"), "IR was:\n{ir}");
+    }
+
+    fn typed_int(ty: HirType, v: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn string_lit() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringLiteral(StringId::new(0)),
+        )
+    }
+
+    fn cond_param() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    fn ternary(cond: HirExpr, then_expr: HirExpr, else_expr: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Ternary(axle_hir::HirConditional {
+                cond: Box::new(cond),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+            }),
+        )
+    }
+
+    /// `fn f(c : bool) : ret { return body; }`, so a ternary branches on a
+    /// runtime value.
+    fn bool_param_fn(body: HirExpr, ret: HirType) -> HirFunction {
+        let mut f = wrap(body, ret);
+        f.params.push(HirParameter {
+            id: ParamId::new(0),
+            name: "c".into(),
+            ty: HirType::Bool,
+            ..Default::default()
+        });
+        f
+    }
+
+    /// `fn f(s : String) : String { return s ?? "x"; }` with the flag the
+    /// sema stamp would carry.
+    fn coalesce_over_param(branchless: bool) -> HirFunction {
+        let lhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let coalesce = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+                lhs: Box::new(lhs),
+                rhs: Box::new(string_lit()),
+                branchless,
+            }),
+        );
+        let mut f = wrap(coalesce, HirType::String);
+        f.params.push(HirParameter {
+            id: ParamId::new(0),
+            name: "s".into(),
+            ty: HirType::String,
+            ..Default::default()
+        });
+        f
+    }
+
+    fn compile_fn(f: HirFunction) -> String {
+        let mut hir = HirProgram::new();
+        hir.strings.push("x".into());
+        hir.push_function(f);
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("function must compile");
+        module.verify().expect("function IR must verify");
+        module.ir_text()
+    }
+
+    /// A runtime left operand under `branchless` is a `select`, which evaluates
+    /// both arms and so needs no merge φ.
+    #[test]
+    fn test_null_coalesce_branchless_with_a_runtime_lhs_emits_a_select() {
+        let ir = compile_fn(coalesce_over_param(true));
+        assert!(ir.contains("select i1"), "IR was:\n{ir}");
+        assert!(!ir.contains("phi "), "IR was:\n{ir}");
+    }
+
+    /// The branching form takes the live value from a φ, never from a select.
+    #[test]
+    fn test_null_coalesce_branching_form_merges_through_a_phi() {
+        let ir = compile_fn(coalesce_over_param(false));
+        assert!(ir.contains("phi ptr "), "IR was:\n{ir}");
+        assert!(!ir.contains("select i1"), "IR was:\n{ir}");
+    }
+
+    /// A narrower else arm is widened inside its own block, so the φ at the
+    /// merge sees one width.
+    #[test]
+    fn test_ternary_widens_a_narrower_arm_before_the_merge() {
+        let body = ternary(
+            cond_param(),
+            typed_int(HirType::I64, 1),
+            typed_int(HirType::I32, 2),
+            HirType::I64,
+        );
+        let ir = compile_fn(bool_param_fn(body, HirType::I64));
+        assert!(ir.contains("phi i64 "), "IR was:\n{ir}");
+    }
+
+    /// A then arm that returns reaches no join, so the φ has no incoming from it.
+    #[test]
+    fn test_ternary_terminated_then_arm_contributes_no_phi_incoming() {
+        let returning_then = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Block(Box::new(HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(typed_int(HirType::I32, 1))),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ))),
+        );
+        let body = ternary(
+            cond_param(),
+            returning_then,
+            typed_int(HirType::I32, 2),
+            HirType::I32,
+        );
+        let ir = compile_fn(bool_param_fn(body, HirType::I32));
+        assert!(!ir.contains("[ 1, %"), "IR was:\n{ir}");
+    }
+
+    /// A block with no tail value yields a zero of its own type, so the return
+    /// that consumes it stays well-typed.
+    #[test]
+    fn test_block_expr_without_a_tail_yields_a_zero_of_its_type() {
+        let empty = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Block(Box::new(HirBlock::new(vec![], Span::dummy()))),
+        );
+        let ir = compile_fn(wrap(empty, HirType::I32));
+        assert!(ir.contains("ret i32 0"), "IR was:\n{ir}");
+    }
+
+    #[test]
+    fn test_block_expr_tail_value_is_the_value_returned() {
+        let tail = HirBlock::with_result(vec![], typed_int(HirType::I32, 7), Span::dummy());
+        let block = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Block(Box::new(tail)),
+        );
+        let ir = compile_fn(wrap(block, HirType::I32));
+        assert!(ir.contains("ret i32 7"), "IR was:\n{ir}");
     }
 }

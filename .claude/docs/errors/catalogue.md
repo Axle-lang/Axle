@@ -86,7 +86,7 @@ and keeps no variant.
 | `E0041` | `super(...)` where no class up the base chain declares a constructor — only a constructor written on a class is reachable, the compiler synthesises none | live | `error/msg/flow.rs` |
 | `E0281` | mut<T> parameter declared but never mutated | live | `error/msg/ownership.rs` |
 | `E0282` | a refcount operation on a non-`Shared<T>` operand; no lowering reaches it | retired | `error/code.rs` header |
-| `E0283` | A read-only `self` receiver or struct parameter is mutated: a field write, a call to a `mut self` / `own self` method, or the parameter handed to a `mut` struct parameter of a callee, through one declared without `mut`. Raised by `hir_checks/ownership/receiver_mut.rs` | live | `error/msg/ownership.rs` |
+| `E0283` | A read-only `self` receiver or parameter is mutated: a field or element write, a call to a `mut self` / `own self` method, or the parameter handed to a `mut` parameter of a callee, through one declared without `mut`, whatever its type (struct, class, array, `Shared<T>`, trait). Raised by `hir_checks/ownership/receiver_mut.rs` | live | `error/msg/ownership.rs` |
 | `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the compiling machine whichever `--target` is given). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
 | `E0294` | Index proven negative. | live | `error/msg/bounds.rs` |
@@ -96,7 +96,7 @@ and keeps no variant.
 | `E0505` | Conditional consume: one branch consumed the binding, another reached past it without consuming, and a later read merges them into a `MaybeConsumed` state. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0506` | Use after free — a binding read after `drop x` has dropped it; or a `drop x` on some paths only. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0508` | Refcount imbalance. The count ran before the refcount nodes existed, so it could never fire. | reserved | `error/code.rs` |
-| `E0509` | `spawn fn(&local, …)` — argument captures the address of a caller-local. The spawned task can outlive the caller's stack frame, so the borrow would dangle. | live | `error/msg/concurrency.rs` |
+| `E0509` | A launch (`spawn`, `Thread::run`, `Thread::create`) is handed something the caller keeps: the address of a caller-local (`spawn fn(&local, …)`), or a borrowed object — a non-`own` parameter, the borrowed receiver, a field read out of either, a local bound to one. The task can outlive the caller's frame, so it would read freed storage. | live | `error/msg/concurrency.rs` |
 | `E0510` | Double consumption of the same handle — a `Future<T>` handle is a one-shot consumable, drained on the first `await f`, `f.timeout(ms)` or `await all fs`; through a copy, an array element, or a call that drains its parameter alike. | live | `error/msg/concurrency.rs` |
 | `E0511` | A local of a `Closeable`-implementing class went out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would leak. | live | `error/msg/ownership.rs` |
 | `E0512` | Reserved slot — no factory mints it. `new T[n]` over a refcount- or destructor-bearing element type compiles safely: a refcount element always gets its per-element walk, a destructor-bearing one gets it against ownership evidence and leaks its elements without… | reserved | — |
@@ -107,7 +107,7 @@ and keeps no variant.
 | `E0601` | A trait bound `<T: Trait>` is not satisfied by the concrete type supplied at the call site (`save(socket)` where `Socket` is not `Serialize`). The diagnostic points at the… | live | `error/msg/oop.rs` |
 | `E0602` | A `match type` arm marked `unsupported "msg"` is selected — either by a concrete scrutinee or at a generic instantiation. Raised in sema so the residual `Error` node never… | live | `error/msg/oop.rs` |
 | `E0603` | A generic free function call cannot infer a type parameter from its arguments — the parameter appears only in the return type (`fn make<T>() : T`) or in no inferable position,… | live | `error/msg/oop.rs` |
-| `E0604` | A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed from a carried Axle body) is instantiated with an owned / heap class element that carries a destructor.… | live | `error/msg/oop.rs` |
+| `E0604` | A generic collection (`ArrayList<T>` / `HashMap<K, V>`, reconstructed from a carried Axle body) is instantiated with an owned / heap class element that carries a destructor, or with a `struct` that holds an array, an object or a `Shared<T>`.… | live | `error/msg/oop.rs` |
 | `E0605` | A trait with no implementors anywhere in the program is used as a value type (parameter / field / return / local). Trait dispatch selects the concrete body by the receiver's… | live | `error/msg/oop.rs` |
 | `E0606` | A class satisfies a trait bound `<T: Trait>` only through *structural* conformance (its method shapes match) yet leans on a trait *default* for at least one method it omits,… | live | `error/msg/oop.rs` |
 | `E0608` | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form is only meaningful for a generic… | live | `error/msg/oop.rs` |
@@ -202,6 +202,9 @@ and keeps no variant.
 
 | `E0792` | A function with a `mut` struct parameter named as a function value (`apply(bump, a)`): the parameter takes the caller's struct by address, and a call through a value passes every argument by value, so the write would land in a copy | live | `error/msg/unsupported.rs` |
 | `E0793` | A `mut` struct parameter of a function that has no caller storage to write: a constructor, an `async fn`, an `extern "C"` function, a lambda, or the target of a `spawn`. Such a function takes every struct by value, so the body would write a copy and the caller's value would stay as it was | live | `error/msg/ownership.rs` |
+| `E0794` | A struct that holds an array, an object or a `Shared<T>` read whole out of a place into a second one — a `let`, a store, a literal's member, a returned field, an argument to an `own` parameter — with neither `copy` nor `own` written: the line would leave two values naming one buffer | live | `error/msg/ownership.rs` |
+| `E0795` | A `copy` or an `own` where the gesture has no meaning. Three factories: an operand that is not a struct, an `own` of a field or an element (only a binding can be dead), and a gesture written for a parameter that only reads the struct | live | `error/msg/ownership.rs` |
+| `E0796` | A `copy` of a struct holding a field nothing duplicates: an object whose class declares no `clone()`, a function value, a `Weak<T>`, a nullable struct. The message names the field and its type | live | `error/msg/ownership.rs` |
 
 ## Numbers that are not slots
 
@@ -271,3 +274,17 @@ number in the table above is not.
 | E0704 and E0706 | Not slots: no variant, no factory. | Claim the number by adding the variant, a factory and a sample. |
 | E0292 cap | Read from the compiling machine, not from `--target`. | A per-target lane cap read from the port. |
 | E0610 sample | No `compile_fail` fixture: the shape needs a stdlib module that declares the conformance. | The unit pair in `hir_checks::trait_handle_dispatch` is the guard. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| E0292 row and Limits row: the cap is read from the compiling machine, whichever `--target` is given | The cap follows the emitted target: `Compiler::simd_capabilities` is built from `--target`, `--target-cpu` and `--target-features`, and the CLI hands it to sema | contradiction (`.claude/docs/simd/target-features.md`, `.claude/docs/errors/codes/simd.md`) | `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` (`Compiler::simd_capabilities`) |
+| Implementation step 1: the table above is generated from the enum | No generator reads `ErrorCode`; the page says at its top and in its Limits table that it is hand-kept | contradiction (the page itself) | `crates/2-sema/axle_sema/src/error/code.rs` (`ErrorCode`) |
+| E0700 row: `async (params) => body` is rejected at sema | The parser builds every lambda with `is_async: false`, so no async lambda reaches sema | unwired (`.claude/docs/language/unimplemented.md` says the same) | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`) |
+| E0731 row: Stage 1 captures only by-value scalars | A `Shared<T>` capture is co-owned and accepted; only other owning values are refused | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda_capture.rs` (`reject_capture`) |
+| E0761 row: sema accepted the pair and codegen reported an internal error | A sema check refuses the comparison with E0761 before codegen runs | stale | `crates/2-sema/axle_sema/src/hir_checks/types/aggregate_equality.rs` (`AggregateEquality`) |
+| Numbers table: a number in this list is free | The `error/code.rs` header says retired and reserved slots are never reused | contradiction (`error/code.rs` header) | `crates/2-sema/axle_sema/src/error/code.rs` (module header) |
+| Numbers table has a two-column header | Every row carries four cells, so the renderer drops the status and source cells | wrong (markdown table) | `.claude/docs/errors/catalogue.md` (Numbers that are not slots) |
+| E0003 row lists `getUnchecked`, `setUnchecked`, `narrowChecked` as the intrinsic names | `reject_reserved_fn_name` also refuses the word-access intrinsic names (`getU32BE`, …) | missing | `crates/0-base/axle_common/src/word_access.rs` (`WordIntrinsic`) |
+| E0792 to E0796 rows, after the E0791 row | A blank line after E0791 ends the Every-code table, so the five rows render outside it | wrong (markdown table split) | `.claude/docs/errors/catalogue.md` (Every code table) |

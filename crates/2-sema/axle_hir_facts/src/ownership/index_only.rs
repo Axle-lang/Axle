@@ -1,38 +1,60 @@
-//! The locals a body reaches only by indexing or measuring them.
+//! The locals a body reaches only by indexing or measuring them — or, through
+//! [`IndexOnlyLocals::lending`], by lending them to a call.
 //!
 //! A buffer named only that way is read and written through and never handed to
 //! another name, so nothing can outlive the frame that owns it: its release is
-//! the one fact its initialiser states, and it may live in that frame. Two
-//! consumers ask the same question of the same body and must read one answer —
-//! the stamp that confines a `new T[k]` buffer to its frame
-//! (`hir_passes::escape`) and the scope-exit release that withholds a free for
-//! it (`drop_insertion`) — which is why it lives here and not in either.
+//! the one fact its initialiser states, and it may live in that frame. Both
+//! consumers read this walk — the stamp that confines a `new T[k]` buffer to its
+//! frame (`hir_passes::escape`) and the scope-exit release that withholds a free
+//! for it (`drop_insertion`) — which is why it lives here and not in either.
+//!
+//! A **lent** argument is a bare local at a call position
+//! [`OwnershipFacts::lends_arg`] answers for: the callee keeps nothing of it and
+//! the call's value cannot name it, so the buffer outlives the call and nothing
+//! else. A call inside a launch (`spawn`, an `async` block, a coroutine or a
+//! join) lends nothing: the task runs past the frame that launched it.
+//!
+//! # Two doors, one floor
+//!
+//! [`IndexOnlyLocals::of`] names every call argument; [`IndexOnlyLocals::lending`]
+//! lets a lent one pass. The two differ by the loan alone, and each consumer
+//! reads the door its decision can afford:
+//!
+//! | Consumer | Door | Why |
+//! |---|---|---|
+//! | the frame confinement stamp | `lending` | a lent buffer is reachable from its frame only, which is exactly what the stamp states |
+//! | the constant-count release plan | `of` | a buffer the stamp did not confine (its shape fits no slot) is a heap buffer whatever it was lent to, and a free the optimiser can see after a call that read it is not a free the plan may claim |
+//!
+//! `of` is therefore the stricter floor: a local it holds, `lending` holds too,
+//! never the reverse. A consumer that read `lending` for the release plan would
+//! stop withholding the plan for a lent heap buffer.
 //!
 //! Entry: a function body. Exit: [`IndexOnlyLocals::holds`] answers per local.
 //!
 //! # Which way it errs
 //!
-//! Towards **no**. Every appearance this walk does not recognise as an index or
-//! a measurement names the local, and a named local keeps the heap tier and the
-//! header-reading release: the cost is the heap round trip, never a pointer that
-//! outlives its frame or a free of a stack address.
+//! Towards **no**. Every appearance this walk does not recognise as an index, a
+//! measurement or a proven loan names the local, and a named local keeps the
+//! heap tier and the header-reading release: the cost is the heap round trip,
+//! never a pointer that outlives its frame or a free of a stack address.
 
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    collect_binding_writes, CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirType,
-    LocalId,
+    collect_binding_writes, CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind,
+    HirLValue, HirType, LocalId,
 };
 
+use crate::ownership::retention::OwnershipFacts;
 use crate::place::root::{root_binding_of_expr, RootBinding};
 
 /// Which locals of one body are never re-bound and never named outside an index
-/// or a `.length` receiver.
+/// or a `.length` receiver (or, built by [`Self::lending`], a lent argument).
 #[derive(Debug, Default)]
 pub struct IndexOnlyLocals {
-    /// Locals the body names anywhere but as the receiver of an element access or
-    /// of `.length`.
+    /// Locals the body names anywhere but as the receiver of an element access,
+    /// of `.length`, or a lent argument.
     named: HashSet<LocalId>,
     /// Locals the body assigns after their declaration, or whose address it
     /// takes.
@@ -40,9 +62,23 @@ pub struct IndexOnlyLocals {
 }
 
 impl IndexOnlyLocals {
-    /// Read `body` once.
+    /// Read `body` once; every call argument names its local.
     pub fn of(body: &HirBlock) -> Self {
-        let mut walk = NamedLocals::default();
+        Self::read(body, None)
+    }
+
+    /// Read `body` once; a bare local at a position `facts` proves lent does
+    /// not name it.
+    pub fn lending(body: &HirBlock, facts: &OwnershipFacts) -> Self {
+        Self::read(body, Some(facts))
+    }
+
+    fn read(body: &HirBlock, lender: Option<&OwnershipFacts>) -> Self {
+        let mut walk = NamedLocals {
+            named: HashSet::new(),
+            lender,
+            launches_open: 0,
+        };
         walk.visit_block(body);
         let rebound = collect_binding_writes(body).locals;
         Self {
@@ -51,27 +87,59 @@ impl IndexOnlyLocals {
         }
     }
 
-    /// `true` when `local` is never re-bound and only ever indexed or measured:
-    /// it holds the value its declaration gave it, and no other name, argument,
-    /// return, store, capture or address can reach what that value points at.
+    /// `true` when `local` is never re-bound and only ever indexed or measured
+    /// (or lent): it holds the value its declaration gave it, and no other
+    /// name, kept argument, return, store, capture or address can reach what
+    /// that value points at.
     pub fn holds(&self, local: LocalId) -> bool {
         !self.rebound.contains(&local) && !self.named.contains(&local)
     }
 }
 
 /// The walk that collects [`IndexOnlyLocals::named`].
-#[derive(Default)]
-struct NamedLocals {
+struct NamedLocals<'f> {
     named: HashSet<LocalId>,
+    /// The retention facts a loan is proven against, or `None` when no
+    /// argument is a loan.
+    lender: Option<&'f OwnershipFacts>,
+    /// How many launches enclose the node being visited; above zero, nothing
+    /// is lent.
+    launches_open: u32,
 }
 
-impl NamedLocals {
+impl<'f> NamedLocals<'f> {
     fn is_local(expr: &HirExpr) -> bool {
         matches!(expr.kind, HirExprKind::Local(_))
     }
+
+    /// The facts to prove a loan against at this point of the walk.
+    fn lender(&self) -> Option<&'f OwnershipFacts> {
+        self.lender.filter(|_| self.launches_open == 0)
+    }
+
+    /// Visit a call's callee and arguments, skipping each bare local the
+    /// callee only borrows for the call.
+    fn visit_call(
+        &mut self,
+        facts: &OwnershipFacts,
+        target: &HirCallTarget,
+        args: &[HirExpr],
+        result: &HirType,
+    ) {
+        self.visit_call_target(target);
+        if let HirCallTarget::Indirect(callee) = target {
+            self.visit_expr(callee);
+        }
+        for (position, arg) in args.iter().enumerate() {
+            let lent = Self::is_local(arg) && facts.lends_arg(target, position, result);
+            if !lent {
+                self.visit_expr(arg);
+            }
+        }
+    }
 }
 
-impl HirVisit for NamedLocals {
+impl HirVisit for NamedLocals<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Local(id) => {
@@ -93,6 +161,18 @@ impl HirVisit for NamedLocals {
                     self.named.insert(LocalId::new(id));
                 }
                 walk_hir_expr(self, expr);
+            }
+            HirExprKind::Call(call) => match self.lender() {
+                Some(facts) => self.visit_call(facts, &call.target, &call.args, &expr.ty),
+                None => walk_hir_expr(self, expr),
+            },
+            HirExprKind::Spawn(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_) => {
+                self.launches_open += 1;
+                walk_hir_expr(self, expr);
+                self.launches_open -= 1;
             }
             _ => walk_hir_expr(self, expr),
         }
@@ -122,6 +202,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_support::analyze_code;
 
     /// The buffer under test.
     const BUFFER: LocalId = LocalId(0);
@@ -196,5 +277,99 @@ mod tests {
             }),
         );
         assert!(!IndexOnlyLocals::of(&body_of(rebind)).holds(BUFFER));
+    }
+
+    /// The fixture both doors are asked of: one buffer per call shape, each
+    /// otherwise only indexed.
+    const LOANS: &str = "fn peek(b : i64[]) : i64 { return b[0]; }
+fn keep(own b : i64[]) : i64 { return b[0]; }
+fn read(n : i64) : i64 {
+    let mut lent = new i64[n];
+    lent[0] = 1;
+    return peek(lent);
+}
+fn give(n : i64) : i64 {
+    let mut given = new i64[n];
+    given[0] = 1;
+    return keep(given);
+}
+fn launch(n : i64) : i64 {
+    let mut launched = new i64[n];
+    launched[0] = 1;
+    let f = spawn peek(launched);
+    return 0;
+}
+fn main() : i32 { return 0; }
+";
+
+    /// The body of `function` and the id of its local `name`.
+    fn body_and_local<'p>(
+        program: &'p axle_hir::HirProgram,
+        function: &str,
+        name: &str,
+    ) -> (&'p HirBlock, LocalId) {
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .unwrap_or_else(|| panic!("the fixture declares no `{function}`"));
+        let local = f
+            .locals
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap_or_else(|| panic!("`{function}` declares no `{name}`"));
+        (&f.body, local.id)
+    }
+
+    #[test]
+    fn test_lending_holds_a_buffer_passed_to_a_reading_callee() {
+        let program = analyze_code(LOANS).expect("the loans fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let (body, lent) = body_and_local(&program, "read", "lent");
+        assert!(IndexOnlyLocals::lending(body, &facts).holds(lent));
+    }
+
+    /// The two doors differ by the loan alone.
+    #[test]
+    fn test_of_names_a_buffer_passed_to_a_reading_callee() {
+        let program = analyze_code(LOANS).expect("the loans fixture compiles");
+        let (body, lent) = body_and_local(&program, "read", "lent");
+        assert!(!IndexOnlyLocals::of(body).holds(lent));
+    }
+
+    /// `of` is the stricter floor: nothing it holds is refused by `lending`.
+    #[test]
+    fn test_lending_holds_every_local_the_stricter_door_holds() {
+        let program = analyze_code(LOANS).expect("the loans fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        for function in program.functions.iter().filter(|f| !f.locals.is_empty()) {
+            let strict = IndexOnlyLocals::of(&function.body);
+            let lending = IndexOnlyLocals::lending(&function.body, &facts);
+            for local in &function.locals {
+                assert!(
+                    !strict.holds(local.id) || lending.holds(local.id),
+                    "`{}` in `{}`",
+                    local.name,
+                    function.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_lending_names_a_buffer_passed_to_an_own_callee() {
+        let program = analyze_code(LOANS).expect("the loans fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let (body, given) = body_and_local(&program, "give", "given");
+        assert!(!IndexOnlyLocals::lending(body, &facts).holds(given));
+    }
+
+    /// The task outlives the frame, so a call inside the launch lends nothing.
+    #[test]
+    fn test_lending_names_a_buffer_passed_inside_a_spawn() {
+        let program = analyze_code(LOANS).expect("the loans fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let (body, launched) = body_and_local(&program, "launch", "launched");
+        assert!(!IndexOnlyLocals::lending(body, &facts).holds(launched));
     }
 }

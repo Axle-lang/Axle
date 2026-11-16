@@ -141,6 +141,26 @@ and the caller's assignability check reports it. (At a call argument the wrap
 already runs *after* the check, `signature.rs::coerce_call_args`; `into_slot`
 asks the same question before wrapping.)
 
+Over a pointer payload a bare value and its nullable wrapper share one
+representation. Over a **value** payload the wrapper is the tagged
+`{ i1 present, T }` pair, and a bare `T` would land on the present flag. Every
+path that stores a built value therefore wraps it, a `??=` included.
+
+### A literal takes the type of its slot
+
+A value written into a declared slot is lowered in the shape the slot asks for
+(`lower_into_slot`), before any assignability rule is consulted.
+
+| Value | Decision | Without it |
+|---|---|---|
+| Literal into `T | null` | Typed against the payload `T`, then wrapped | The literal keeps its default width and a slot that accepts it refuses it |
+| Negated literal (`let x : i8 = -85`) | The sign is folded in (`unary::negated_literal`) | The slot's type reaches `85`, not `-85`, and the literal takes its own width |
+| Constant integer expression (`1 + 1`, `~0`) | Typed like one literal, by reaching every literal in it (`const_int`) | A typed value inside it keeps the promotion rule instead |
+| Fill of `T[N](v)` | Typed by the element the slot holds | `-5` stays an `i32` in an `i64[N]` and the buffer gets the wrong stride |
+| Array literal into a dynamic `T[]` | Carries the capacity-and-length header | The slot's free and bounds check read a header that is not there |
+| Array literal into `dyn Trait[]` | The element type is threaded in | The literal infers its first element's type and refuses the mix |
+| Lambda into `(T) => R` | The declared signature is threaded in | An untyped parameter has nothing to infer from |
+
 ### Heap variants
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. In a pointer-peeling context (`pointer_wrapper_compatible` in `rules.rs`), `HeapOwned<T>` and `HeapShared<T>` interchange with a bare `T` in either direction, and a pair of the same wrapper flows when its inners do. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
 - **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `new T[n]` buffer reaches a `T[]` parameter by identity — it *is* a `T[]`. What such a bridge would carry is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
@@ -165,7 +185,8 @@ is its object's address, so no read is inserted.
 The insertion happens at the four doors where a lowered value meets a declared
 slot, and nowhere else: `lower_into_slot` (`let`, store, `return`, struct-literal
 field), `coerce_call_args` (non-receiver arguments), `lower_enum_ctor` (payload
-fields) and `check_contract_args` (trait-contract arguments). Without the read, a
+fields) and `check_contract_args` (trait-contract arguments, which hand their
+slots to `coerce_call_args`). Without the read, a
 call such as `self.dot(self)` would pass an address where the callee declares a
 struct, and nothing downstream reconciles the two.
 
@@ -189,6 +210,14 @@ struct, and nothing downstream reconciles the two.
   the same way, rather than reaching codegen as a store whose value and address
   have different types. A reassignment is answered by the same rule,
   `AssignContext::VariableInit` being the single init/reassign context.
+
+"Any static count may initialise a `T[]` slot" is true of a **literal**, which the slot reshapes as it is lowered: a
+`[a, b, c]` or a `T[N](v)` written into a `T[]` is built with the header. A `T[N]` *value* that already exists — a
+local, a field — has no header to give, and a binding re-typed by its initialiser is the only slot that can take it.
+Read into a **place** that holds a `T[]` (a field, an element, an enum payload, a `return`), it is refused before
+this rule is asked, with E0001 and the way out in the hint (`[...value]`):
+`coerce::into_slot::inline_array_meets_buffer_slot`
+(`tests/samples/compile_fail/structs/fixed_array_into_a_dynamic_field.axle`).
 
 ### Dynamic-array decay (`as ptr`)
 

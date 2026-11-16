@@ -16,12 +16,13 @@ use super::HirType;
 /// `instantiate::args::mono_dimension_in` (class → `i64`) emit,
 /// so the two paths can never disagree on the spelling of a dimension.
 pub const MONO_DIM_I32: &str = "i32";
-/// The unsigned width classes. Separate from the signed ones by necessity, not
-/// by symmetry: a generic body is instantiated per dimension, and every method
-/// whose meaning depends on signedness — `compare`, `sortKey`, `toString`,
-/// `indexOf`'s ordering — would otherwise get the body compiled to read its
-/// elements as signed. Collapsing `u32` onto `"i32"` would make
-/// `ArrayList<u32>` sort four billion below one.
+/// The unsigned width classes.
+///
+/// Separate from the signed ones by necessity, not by symmetry: a generic body
+/// is instantiated per dimension, and every method whose meaning depends on
+/// signedness — `compare`, `sortKey`, `toString`, `indexOf`'s ordering — would
+/// otherwise get the body compiled to read its elements as signed. Collapsing
+/// `u32` onto `"i32"` would make `ArrayList<u32>` sort four billion below one.
 pub const MONO_DIM_U32: &str = "u32";
 /// See [`MONO_DIM_U32`].
 pub const MONO_DIM_U64: &str = "u64";
@@ -34,14 +35,15 @@ pub const MONO_DIM_F64: &str = "f64";
 pub const MONO_DIM_STRING: &str = "string";
 
 impl HirType {
-    /// Element type of a bare `HirType::Array { elem, .. }` — returns
-    /// `None` for pointer-wrapped arrays and non-array types. Strict
-    /// match (no peeling) ; callers that want to look through
-    /// `HeapOwned<Array<T>>` / `Borrow<Array<T>>` / … should reach
-    /// for [`Self::peel_indexable`] instead. Single source of truth
-    /// for the array-init lowering path which receives a bare
-    /// `HirType::Array` from the synthesiser and needs the element
-    /// type for storage widening.
+    /// Element type of a bare `HirType::Array { elem, .. }` — returns `None`
+    /// for pointer-wrapped arrays and non-array types. Strict match (no
+    /// peeling) ; callers that want to look through `HeapOwned<Array<T>>` /
+    /// `Borrow<Array<T>>` / … should reach for [`Self::peel_indexable`]
+    /// instead.
+    ///
+    /// Single source of truth for the array-init lowering path which receives a
+    /// bare [`HirType::Array`] from the synthesiser and needs the element type
+    /// for storage widening.
     pub fn array_element(&self) -> Option<&HirType> {
         match self {
             HirType::Array { elem, .. } => Some(elem),
@@ -144,13 +146,13 @@ impl HirType {
     ///   level (handle or heap pointer); the sema-side helper
     ///   `mono_dimension_in(ty)` collapses them onto `Some("i64")`.
     ///
-    /// Aggregates (`Array`, `Tuple`, `Range`, `Function`, `Future`,
-    /// SIMD `Vec`, `Nullable`) also return `None` — they have no
-    /// flat ABI representation as a single FFI slot. A `TypeParam`
-    /// returns `None` too: reaching this method with one is a sema
-    /// bug (substitution should have happened first), and `None`
-    /// surfaces a diagnostic rather than mangling a nonsense
-    /// symbol.
+    /// Aggregates (`Array`, `Tuple`, `Range`, `Function`, `Future`, SIMD `Vec`,
+    /// `Nullable`) also return `None` — they have no flat ABI representation as
+    /// a single FFI slot.
+    ///
+    /// A `TypeParam` returns `None` too: reaching this method with one is a
+    /// sema bug (substitution should have happened first), and `None` surfaces
+    /// a diagnostic rather than mangling a nonsense symbol.
     pub fn mono_dimension(&self) -> Option<&'static str> {
         match self {
             HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool | HirType::Char => {
@@ -159,6 +161,7 @@ impl HirType {
             HirType::I64 => Some(MONO_DIM_I64),
             HirType::F32 | HirType::F64 => Some(MONO_DIM_F64),
             HirType::String => Some(MONO_DIM_STRING),
+
             // Class types collapse to `"i64"` — an `i64`-handle stdlib class and
             // a heap user class are both 64-bit at the ABI level. This
             // primitive-only method has no program context to confirm a name *is*
@@ -170,6 +173,7 @@ impl HirType {
             | HirType::ArenaRef(..)
             | HirType::User(_)
             | HirType::TraitObject { .. } => None,
+
             // Structural composites — no flat ABI representation.
             HirType::Unit
             | HirType::Error
@@ -180,11 +184,13 @@ impl HirType {
             | HirType::Nullable(_)
             | HirType::Range(_)
             | HirType::Vec { .. } => None,
+
             // Raw pointers have a concrete ABI slot (`i64` / `ptr`),
             // but they are not part of the stdlib-generics mono
             // dimension set today — collections / hashmaps do not
             // instantiate over `ptr<T>`.
             HirType::Ptr(_) => None,
+
             // Unsigned widths get their own dimensions, not the signed slot of
             // the same width: the dimension keys the mangled symbol, so sharing
             // would compile `ArrayList<u32>` to read its elements as signed.
@@ -245,11 +251,12 @@ impl HirType {
 
     /// The two's-complement `INT_MIN` for a signed integer of `width`
     /// bits, as the raw `u64` bit pattern (`1 << (width - 1)`: sign bit
-    /// set, all others clear). Single source of truth for the
-    /// signed-division `INT_MIN / -1` overflow guard — the scalar guard
-    /// and the lane-wise vector guard both feed this pattern to
-    /// `const_int` to build a width-correct `INT_MIN` constant. A `width`
-    /// of 64 (or more) yields `1 << 63` without overflowing the shift.
+    /// set, all others clear).
+    ///
+    /// Single source of truth for the signed-division `INT_MIN / -1` overflow
+    /// guard — the scalar guard and the lane-wise vector guard both feed this
+    /// pattern to `const_int` to build a width-correct `INT_MIN` constant. A
+    /// `width` of 64 (or more) yields `1 << 63` without overflowing the shift.
     pub const fn int_min_u64(width: u32) -> u64 {
         if width >= 64 {
             1u64 << 63
@@ -262,6 +269,11 @@ impl HirType {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::{ArenaId, TypeId};
+    use crate::ty::ArraySize;
+
+    const CLASS: TypeId = TypeId::new(3);
+    const STATIC_LEN: u64 = 4;
 
     #[test]
     fn storage_size_follows_codegen_widening() {
@@ -304,5 +316,168 @@ mod tests {
         assert!(!HirType::Char.is_integer());
         assert!(!HirType::Char.is_numeric());
         assert_eq!(HirType::Char.int_bit_width(), None);
+    }
+
+    #[test]
+    fn test_mono_dimension_narrow_signed_bool_and_char_share_the_i32_slot() {
+        for ty in [
+            HirType::I8,
+            HirType::I16,
+            HirType::I32,
+            HirType::Bool,
+            HirType::Char,
+        ] {
+            assert_eq!(ty.mono_dimension(), Some(MONO_DIM_I32), "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn test_mono_dimension_i64_floats_and_string_have_their_own_slots() {
+        assert_eq!(HirType::I64.mono_dimension(), Some(MONO_DIM_I64));
+        assert_eq!(HirType::F32.mono_dimension(), Some(MONO_DIM_F64));
+        assert_eq!(HirType::F64.mono_dimension(), Some(MONO_DIM_F64));
+        assert_eq!(HirType::String.mono_dimension(), Some(MONO_DIM_STRING));
+    }
+
+    /// A class instance is 64 bits at the ABI, but only the program knows which names
+    /// are classes, so the primitive-only answer is `None` for each of them.
+    #[test]
+    fn test_mono_dimension_class_and_pointer_wrappers_defer_to_program_context() {
+        for ty in [
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirType::HeapShared(Box::new(HirType::I32)),
+            HirType::HeapWeak(Box::new(HirType::I32)),
+            HirType::Borrow(Box::new(HirType::I32)),
+            HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
+            HirType::User(CLASS),
+        ] {
+            assert_eq!(ty.mono_dimension(), None, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn test_mono_dimension_aggregates_and_raw_pointers_have_no_flat_slot() {
+        for ty in [
+            HirType::Unit,
+            HirType::Error,
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirType::Tuple(vec![HirType::I32].into()),
+            HirType::Future(Box::new(HirType::I32)),
+            HirType::Nullable(Box::new(HirType::I32)),
+            HirType::Range(Box::new(HirType::I32)),
+            HirType::Vec {
+                elem: Box::new(HirType::F32),
+                lanes: 4,
+            },
+            HirType::Ptr(None),
+            HirType::TypeParam(0),
+        ] {
+            assert_eq!(ty.mono_dimension(), None, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn test_storage_size_bytes_each_scalar_width_matches_its_bit_count() {
+        assert_eq!(HirType::I8.storage_size_bytes(), Some(1));
+        assert_eq!(HirType::U8.storage_size_bytes(), Some(1));
+        assert_eq!(HirType::I16.storage_size_bytes(), Some(2));
+        assert_eq!(HirType::U16.storage_size_bytes(), Some(2));
+        assert_eq!(HirType::I32.storage_size_bytes(), Some(4));
+        assert_eq!(HirType::U32.storage_size_bytes(), Some(4));
+        assert_eq!(HirType::F32.storage_size_bytes(), Some(4));
+        assert_eq!(HirType::I64.storage_size_bytes(), Some(8));
+        assert_eq!(HirType::U64.storage_size_bytes(), Some(8));
+        assert_eq!(HirType::F64.storage_size_bytes(), Some(8));
+    }
+
+    /// A user type's size depends on its field layout, which the HIR type alone does
+    /// not carry, so every structural and user shape answers `None` here.
+    #[test]
+    fn test_storage_size_bytes_aggregates_and_user_types_need_the_data_layout() {
+        for ty in [
+            HirType::User(CLASS),
+            HirType::Unit,
+            HirType::Error,
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Static(STATIC_LEN),
+            },
+            HirType::Tuple(vec![HirType::I32].into()),
+            HirType::Nullable(Box::new(HirType::I32)),
+            HirType::Range(Box::new(HirType::I32)),
+            HirType::TypeParam(0),
+        ] {
+            assert_eq!(ty.storage_size_bytes(), None, "{ty:?}");
+        }
+    }
+
+    /// The sign bit of a `width`-bit two's-complement integer is the only bit set in
+    /// its `INT_MIN`, so the expected patterns are exact powers of two.
+    #[test]
+    fn test_int_min_u64_sets_only_the_sign_bit_of_its_width() {
+        assert_eq!(HirType::int_min_u64(8), 1u64 << 7);
+        assert_eq!(HirType::int_min_u64(16), 1u64 << 15);
+        assert_eq!(HirType::int_min_u64(32), 1u64 << 31);
+        assert_eq!(HirType::int_min_u64(64), 1u64 << 63);
+    }
+
+    /// Widths at or beyond the register width must not shift past bit 63, which would
+    /// overflow; they saturate to the top bit instead.
+    #[test]
+    fn test_int_min_u64_at_or_beyond_sixty_four_bits_is_the_top_bit() {
+        assert_eq!(HirType::int_min_u64(128), 1u64 << 63);
+    }
+
+    #[test]
+    fn test_peel_ownership_strips_every_owning_and_borrow_wrapper() {
+        let wrapped = HirType::HeapOwned(Box::new(HirType::HeapShared(Box::new(
+            HirType::HeapWeak(Box::new(HirType::Borrow(Box::new(HirType::I32)))),
+        ))));
+        assert_eq!(wrapped.peel_ownership(), &HirType::I32);
+    }
+
+    /// Peeling stops at a nullable and at an arena reference, because each carries a
+    /// representation of its own that peeling would erase.
+    #[test]
+    fn test_peel_ownership_stops_at_nullable_and_arena_refs() {
+        let nullable = HirType::Nullable(Box::new(HirType::I32));
+        let owned_nullable = HirType::HeapOwned(Box::new(nullable.clone()));
+        assert_eq!(owned_nullable.peel_ownership(), &nullable);
+
+        let arena = HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0));
+        assert_eq!(arena.peel_ownership(), &arena);
+    }
+
+    #[test]
+    fn test_array_element_answers_for_a_bare_array_of_either_size() {
+        let dynamic = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        let fixed = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(STATIC_LEN),
+        };
+        assert_eq!(dynamic.array_element(), Some(&HirType::I32));
+        assert_eq!(fixed.array_element(), Some(&HirType::I32));
+    }
+
+    /// Strict on purpose: a pointer to an array is not an array, and callers that want
+    /// to see through the wrapper call `peel_indexable` instead.
+    #[test]
+    fn test_array_element_refuses_a_wrapped_array_and_non_arrays() {
+        let array = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        };
+        assert_eq!(
+            HirType::HeapOwned(Box::new(array.clone())).array_element(),
+            None
+        );
+        assert_eq!(HirType::Nullable(Box::new(array)).array_element(), None);
+        assert_eq!(HirType::I32.array_element(), None);
     }
 }

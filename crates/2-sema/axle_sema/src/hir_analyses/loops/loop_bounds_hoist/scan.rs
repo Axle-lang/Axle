@@ -1,9 +1,11 @@
 //! Gather a loop region's disqualifiers, shared by every loop form: the places
 //! written, the locals declared inside, and whether anything can relocate or
-//! release a buffer. [`super::groups`] reads the answer against each access
-//! group; a call is judged off the [`super::stable_callees::StableCallees`]
-//! [`super::run`] hands in ([`BodyScan::note_call`]), and the field slots such a
-//! callee stores join the region's writes.
+//! release a buffer.
+//!
+//! [`super::groups`] reads the answer against each access group; a call is
+//! judged off the [`super::stable_callees::StableCallees`] [`super::run()`]
+//! hands in ([`BodyScan::note_call`]), and the field slots such a callee stores
+//! join the region's writes.
 //!
 //! The walk sees the whole region, branches included: a relocation that only
 //! happens sometimes still relocates. Which accesses happen *always* is the
@@ -31,8 +33,10 @@ pub(super) struct RegionFacts<'f> {
     /// The body shape that can move an array behind the hoister's back, named
     /// rather than flagged: this is the premise the reader has to make untrue,
     /// and "the body may relocate the array" does not say whether to hoist a
-    /// call out or an `await`. The first one found stands for the region — a
-    /// second one changes nothing about what has to go.
+    /// call out or an `await`.
+    ///
+    /// The first one found stands for the region — a second one changes nothing
+    /// about what has to go.
     pub(super) relocator: Option<&'static str>,
     /// Every user function the region calls whose body the call resolved to,
     /// in the order met: the edges [`super::stable_callees`] closes over.
@@ -77,10 +81,11 @@ impl BodyScan<'_> {
     }
 
     /// Judge a call off the stamp of the function it names. A target that names
-    /// no single function (`TraitMethod`, `Indirect`, …), or a function with no
-    /// stable verdict, keeps the guard; a stable callee leaves the array alone
-    /// but its field stores are writes of this region, so the bound and the
-    /// indices are asked against them too.
+    /// no single function ([`HirCallTarget::TraitMethod`],
+    /// [`HirCallTarget::Indirect`], …), or a function with no stable verdict,
+    /// keeps the guard; a stable callee leaves the array alone but its field
+    /// stores are writes of this region, so the bound and the indices are asked
+    /// against them too.
     fn note_call(&mut self, c: &HirCallExpr) {
         if !runs_user_code(&c.target) {
             return;
@@ -104,10 +109,12 @@ impl HirVisit for BodyScan<'_> {
     /// Enumerated for the same reason [`BodyScan::visit_expr`] is: a statement
     /// left unclassified leaves `relocator` empty, and the loop is hoisted.
     ///
-    /// This pass is scheduled after `drop_insertion`, so a loop body legitimately
-    /// contains the cleanup family — and none of those statements holds an
-    /// `HirExprKind::Call` for the expression walk to find, only the place they
-    /// act on. A destructor is arbitrary user code with a call's full reach, and
+    /// This pass is scheduled after `drop_insertion`, so a loop body
+    /// legitimately contains the cleanup family — and none of those statements
+    /// holds an `HirExprKind::Call` for the expression walk to find, only the
+    /// place they act on.
+    ///
+    /// A destructor is arbitrary user code with a call's full reach, and
     /// a release hands a block back to the allocator, so both are relocators
     /// that the expression walk alone would never see.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
@@ -115,6 +122,7 @@ impl HirVisit for BodyScan<'_> {
             HirStmtKind::VariableDecl(decl) => {
                 self.facts.declared.insert(decl.local);
             }
+
             // Runs a user destructor, or releases a block the allocator may
             // hand straight back to the next allocation.
             HirStmtKind::Free(_)
@@ -132,12 +140,15 @@ impl HirVisit for BodyScan<'_> {
             | HirStmtKind::ReclaimSlot { .. } => {
                 self.note_relocator("a release or destructor in the body")
             }
+
             // A base constructor, invoked with no `Call` node to classify.
             HirStmtKind::SuperCall(_) => self.note_relocator("a constructor call in the body"),
+
             // A monitor is a synchronisation point: another thread that holds
             // it may reallocate a shared array between two iterations, and
             // the program is race-free by the lock, not by accident.
             HirStmtKind::Synchronized(_) => self.note_relocator("a synchronized block in the body"),
+
             // Everything else reaches an array only through the expressions the walk
             // below visits: the control-flow statements, `Expression`, `Return`, `Throw`,
             // `Block`, `Defer`, the bulk element writes, a nested item, and an unlowered one.
@@ -173,23 +184,28 @@ impl HirVisit for BodyScan<'_> {
             // A call that runs user code can reach an array through an alias
             // and reallocate it; see `BodyScan::note_call`.
             NodeEffect::Call(c) => self.note_call(c),
+
             // A constructor is an ordinary call. A disposition that emits none
             // is `Pure`: `InlinedAtSite` spliced its body into this block as
             // ordinary statements, so this same walk sees whatever it does.
             NodeEffect::Construct => self.note_relocator("a constructor call in the body"),
+
             // Another thread or task can reallocate the array at this point.
             NodeEffect::TaskRuntime => self.note_relocator("a task-runtime call in the body"),
+
             // At the last owner a release runs the class `drop()`, arbitrary
             // code with the same reach as a call.
             NodeEffect::Release => {
                 self.note_relocator("a buffer release in the body, which can run a destructor")
             }
+
             // `&arr` opens an opaque mutation channel to the array binding.
             NodeEffect::AddressOf(inner) => {
                 if let Some(key) = array_key(inner) {
                     self.facts.mutated.record(key);
                 }
             }
+
             // An index's coverage is decided in `groups`, against the control
             // flow this walk ignores; a store is recorded by `visit_lvalue`;
             // a read moves nothing.
@@ -209,6 +225,7 @@ impl HirVisit for BodyScan<'_> {
             HirLValue::Param(id) => {
                 self.facts.mutated.record(ArrayKey::Param(*id));
             }
+
             // Reassigning a field swaps the array every receiver of that
             // storage reads, whichever receiver the store names — `(*p).data`
             // included (`super::writes`).
@@ -216,12 +233,15 @@ impl HirVisit for BodyScan<'_> {
                 origin: *origin,
                 index: *index,
             }),
+
             // An element store `arr[i] = v` leaves the length untouched, so it
             // disqualifies nothing.
             HirLValue::Index { .. } => {}
+
             // A write through a pointer can rebind a struct owning a tracked
             // array field, and no `ArrayKey` names the pointee.
             HirLValue::Deref(_) => self.note_relocator("a store through an unkeyed place"),
+
             // A statement that failed to lower writes no binding.
             HirLValue::Error => {}
         }
@@ -265,6 +285,8 @@ mod tests {
 
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::stable_callees::StableCallees;
+    use axle_common::Mutability;
+    use axle_hir::{HirVariableDecl, ParamId};
 
     fn no_pure_callees() -> ProgramFacts {
         ProgramFacts::default()
@@ -568,5 +590,93 @@ mod tests {
         ));
         let facts = scan_region(&body, &[], &program);
         assert_eq!(facts.relocator, Some("a synchronized block in the body"));
+    }
+
+    /// An indirect call names no body, so nothing shows it leaves the array alone.
+    #[test]
+    fn test_scan_region_indirect_call_keeps_the_guard() {
+        let program = no_pure_callees();
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Indirect(Box::new(local(4))),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        );
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(call), Span::dummy()));
+        assert_eq!(
+            scan_region(&body, &[], &program).relocator,
+            Some(CALL_MAY_MOVE_AN_ARRAY)
+        );
+    }
+
+    /// Rebinding a parameter is a write to that parameter's binding alone.
+    #[test]
+    fn test_scan_region_param_rebind_is_recorded_under_its_own_id() {
+        let program = no_pure_callees();
+        let rebind = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Param(ParamId::new(1)),
+                value: Box::new(int(7)),
+            }),
+        );
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(rebind), Span::dummy()));
+        let facts = scan_region(&body, &[], &program);
+        assert!(facts.mutated.rebinds(&ArrayKey::Param(ParamId::new(1))));
+        assert!(!facts.mutated.rebinds(&ArrayKey::Param(ParamId::new(2))));
+    }
+
+    /// `&arr` opens a channel to the array binding that no later statement shows,
+    /// so the binding counts as rebound for the whole region, with no relocation.
+    #[test]
+    fn test_scan_region_address_of_an_array_records_its_binding() {
+        let program = no_pure_callees();
+        let address = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::AddrOf(Box::new(array_local(2))),
+        );
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts.push(HirStmt::new(
+            HirStmtKind::Expression(address),
+            Span::dummy(),
+        ));
+        let facts = scan_region(&body, &[], &program);
+        assert!(facts.mutated.rebinds(&ArrayKey::Local(LocalId::new(2))));
+        assert_eq!(facts.relocator, None);
+    }
+
+    /// A local declared in the region does not exist at the preheader, so the
+    /// region records it as declared.
+    #[test]
+    fn test_scan_region_declared_local_is_collected_as_declared() {
+        let program = no_pure_callees();
+        let declaration = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(7),
+                name: "t".into(),
+                ty: HirType::I32,
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts.push(declaration);
+        let facts = scan_region(&body, &[], &program);
+        assert!(facts.declared.contains(&LocalId::new(7)));
+        assert!(!facts.declared.contains(&LocalId::new(8)));
     }
 }

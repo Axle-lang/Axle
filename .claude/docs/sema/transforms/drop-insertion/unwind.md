@@ -49,8 +49,20 @@ the site.
   it may be the exception itself.
   - An `async fn` has none: its locals move into the coroutine frame after this pass.
 
+A site is stamped with the bindings live when it is reached. An exit evaluates its
+value either ahead of its chain or after it, and the stamp follows: a value run first
+is stamped with everything live, a value left in the terminator past the chain
+(`stamp_throwing_calls_past`) is stamped with what the chain left, so the edge never
+replays a binding the chain already released. A `return` and a `throw` share the
+rule, `ExitChain::value_order`
+([`exits.md`](exits.md#where-the-value-of-an-exit-runs)): the value runs first only
+when a `defer` is pending or a `try` of this frame may receive the raise. There a
+`throw mk()` binds the call into a temporary, runs its releases, and throws the
+temporary. A binding is released by the call's edge when the call raises, and by the
+releases when it returns, never by both.
+
 The release lists of one site are built, not emitted, by `active_unwind_decs`
-(`walk/walker_ops.rs`). The same `release_batch` that emits an exit batch builds
+(`walk/walker_ops.rs`), minus the entries the chain it follows already ran. The same `release_batch` that emits an exit batch builds
 them, so an entry the exit would release is in the list the unwind edge replays. A
 `Future<T>` cancel is one such entry: see
 [`off-ledger.md`](off-ledger.md#on-the-unwind-edge).
@@ -65,3 +77,9 @@ This page carries no limits row of its own. The index's
 - [`exits.md`](exits.md): the normal-exit side of the same `Raise` split.
 - [`off-ledger.md`](off-ledger.md): the `Future<T>` cancel on the unwind edge.
 - [`../drop-insertion.md`](../drop-insertion.md): the index.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `stamp_throwing_calls` stamps each raising site, and the node carries its cleanups | The walk collects the stamps in a side map, and a separate pass copies them onto the raising nodes they were keyed by. The page does not name that pass | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/unwind/unwind_stamp.rs` (module doc) |

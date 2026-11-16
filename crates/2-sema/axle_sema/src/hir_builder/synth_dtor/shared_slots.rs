@@ -20,10 +20,10 @@
 //!
 //! A field is listed when any store into one of its elements writes something
 //! other than a unique owner: an allocation made here, a `null`, a clean
-//! single-owner temp, or an `own` / container-consumed parameter this store is the only reader of. A
-//! listed field keeps its buffer release and abandons its objects. That is a leak,
-//! measurable and memory-safe; the opposite error frees what another holder still
-//! reads.
+//! single-owner temp, or an `own` / container-consumed parameter this store is
+//! the only reader of. A listed field keeps its buffer release and abandons its
+//! objects. That is a leak, measurable and memory-safe; the opposite error
+//! frees what another holder still reads.
 //!
 //! A store that reaches the buffer through a local alias (`let a = self.items;
 //! a[0] = x;`) names no field and is not seen here.
@@ -35,9 +35,7 @@ use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 use axle_hir::{ContainerMove, HirExpr, HirExprKind, HirLValue, HirProgram, TypeId};
 
-use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, is_safe_move_in};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias::peel_transparent;
+use axle_hir_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
 
 /// A field key: the declaring type and the flattened field index — the
 /// `HirFieldExpr` coordinates.
@@ -60,7 +58,7 @@ enum Wrote {
 /// unique owner.
 pub(crate) fn fields_with_shared_slots(
     program: &HirProgram,
-    ownership: &OwnershipFacts,
+    clean_move_ins: &CleanMoveIns,
 ) -> HashSet<FieldKey> {
     let mut shared = HashSet::new();
     for f in program.iter_user_functions() {
@@ -70,9 +68,8 @@ pub(crate) fn fields_with_shared_slots(
         if f.carried_body {
             continue;
         }
-        let clean = clean_move_in_locals(f, ownership);
         let mut scan = Scan {
-            clean: &clean,
+            clean: clean_move_ins.in_body(f),
             own_params: f
                 .params
                 .iter()
@@ -111,7 +108,7 @@ struct Scan<'a> {
 
 impl Scan<'_> {
     fn classify(&self, value: &HirExpr) -> Wrote {
-        let v = peel_transparent(value);
+        let v = value.peel_transparent();
         if is_safe_move_in(v, self.clean) {
             return Wrote::Unique;
         }
@@ -128,7 +125,7 @@ impl HirVisit for Scan<'_> {
             HirExprKind::Param(id) => *self.param_reads.entry(id.0).or_default() += 1,
             HirExprKind::Assign(assign) => {
                 if let HirLValue::Index { receiver, .. } = &assign.target {
-                    if let HirExprKind::Field(field) = &peel_transparent(receiver).kind {
+                    if let HirExprKind::Field(field) = &receiver.peel_transparent().kind {
                         let wrote = self.classify(&assign.value);
                         self.stores.push(((field.origin, field.index), wrote));
                     }

@@ -444,10 +444,10 @@ fn test_free_array_declaration_alias_freed_once() {
 }
 
 /// The same aliasing declaration written `let b = *&a`. The two extra
-/// wrappers name the identical place, and before the shared
-/// [`axle_hir_facts::place::alias::peel_transparent`] they fell into
-/// `peel_to_local`'s `_` arm: `b` read as a fresh owner and the one
-/// buffer got a second `FreeArray` — a double free.
+/// wrappers name the identical place, which
+/// [`axle_hir::HirExpr::peel_transparent`] looks through. Read without it,
+/// `b` is a fresh owner and the one buffer gets a second `FreeArray` — a
+/// double free.
 #[test]
 fn test_free_array_declaration_alias_through_deref_of_addr_of_freed_once() {
     let a_decl = dyn_array_decl(0, dyn_array_local_expr(9));

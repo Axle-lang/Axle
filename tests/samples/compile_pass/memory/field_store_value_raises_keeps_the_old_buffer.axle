@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A store into an owned buffer field computes its value before the old buffer
+// is released, and the release follows the store.
+//
+// `rebuilt` reads the field it is about to replace, so the old buffer must still
+// be live while it runs. When it raises, the store never happens and the field
+// still holds the buffer it held: a release made ahead of the value would leave
+// the field naming freed storage, and the container's destructor would free it
+// a second time.
+//
+// The failing call comes first, so the field is read again afterwards and
+// replaced for real; the buffer in it at the end is released once, by the
+// destructor.
+
+class Table {
+    pub(file) slots : i64[];
+
+    constructor(size : i64) {
+        self.slots = new i64[size];
+        self.slots[0] = 5;
+    }
+
+    fn rebuilt(mut self, size : i64, fail : bool) : i64[] ! IllegalArgumentException {
+        if (fail) {
+            throw IllegalArgumentException("refused");
+        }
+        let mut bigger = new i64[size];
+        bigger[0] = self.slots[0] + 1;
+        return bigger;
+    }
+
+    pub fn grow(mut self, size : i64, fail : bool) : void ! IllegalArgumentException {
+        self.slots = self.rebuilt(size, fail);
+    }
+}
+
+fn main() : i32 {
+    let mut table : Table = new Table(4);
+    try {
+        table.grow(8, true);
+    } catch e : IllegalArgumentException {
+        if (table.slots[0] != 5) {
+            return 1;
+        }
+    }
+    try {
+        table.grow(8, false);
+    } catch e : IllegalArgumentException {
+        return 2;
+    }
+    return (table.slots[0] - 6) as i32;
+}

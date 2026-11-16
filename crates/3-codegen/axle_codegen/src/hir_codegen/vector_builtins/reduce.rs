@@ -100,6 +100,14 @@ pub(super) enum Extremum {
     Min,
 }
 
+/// Whether a reduced lane is a float or an integer, which picks the family of
+/// intrinsic name a reduction is emitted under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LaneClass {
+    Float,
+    Integer,
+}
+
 impl Extremum {
     /// The `VectorOp` discriminant naming this end, for the runtime
     /// trampoline's symbol.
@@ -146,7 +154,12 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     let elem_ll = vec_ty.element();
     let scalar_tag = shape.elem.bit_tag();
 
-    let label = minmax_label(shape.elem.is_float(), end);
+    let lane = if shape.elem.is_float() {
+        LaneClass::Float
+    } else {
+        LaneClass::Integer
+    };
+    let label = minmax_label(lane, end);
     let intrinsic = match (shape.elem.is_float(), shape.elem.is_signed(), end) {
         (true, _, Extremum::Max) => labels::ll_reduce_fmax_intrinsic(shape.lanes, scalar_tag),
         (true, _, Extremum::Min) => labels::ll_reduce_fmin_intrinsic(shape.lanes, scalar_tag),
@@ -173,12 +186,12 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
 /// A free function so the four answers can be asked of it directly: the float
 /// half is reachable only for a shape with no runtime kernel, so a sample
 /// cannot put all four in one dump.
-fn minmax_label(lane_is_float: bool, end: Extremum) -> &'static str {
-    match (lane_is_float, end) {
-        (true, Extremum::Max) => labels::LL_VEC_REDUCE_FMAX,
-        (true, Extremum::Min) => labels::LL_VEC_REDUCE_FMIN,
-        (false, Extremum::Max) => labels::LL_VEC_REDUCE_IMAX,
-        (false, Extremum::Min) => labels::LL_VEC_REDUCE_IMIN,
+fn minmax_label(lane: LaneClass, end: Extremum) -> &'static str {
+    match (lane, end) {
+        (LaneClass::Float, Extremum::Max) => labels::LL_VEC_REDUCE_FMAX,
+        (LaneClass::Float, Extremum::Min) => labels::LL_VEC_REDUCE_FMIN,
+        (LaneClass::Integer, Extremum::Max) => labels::LL_VEC_REDUCE_IMAX,
+        (LaneClass::Integer, Extremum::Min) => labels::LL_VEC_REDUCE_IMIN,
     }
 }
 
@@ -236,7 +249,7 @@ mod tests {
 
     use axle_codegen_kernel::ir::Context;
 
-    use super::{minmax_label, Extremum};
+    use super::{minmax_label, Extremum, LaneClass};
     use crate::hir_codegen::compile_hir_to_module;
     use crate::labels;
 
@@ -409,19 +422,19 @@ mod tests {
     #[test]
     fn test_minmax_label_names_the_lane_kind_and_the_end() {
         assert_eq!(
-            minmax_label(true, Extremum::Max),
+            minmax_label(LaneClass::Float, Extremum::Max),
             labels::LL_VEC_REDUCE_FMAX
         );
         assert_eq!(
-            minmax_label(true, Extremum::Min),
+            minmax_label(LaneClass::Float, Extremum::Min),
             labels::LL_VEC_REDUCE_FMIN
         );
         assert_eq!(
-            minmax_label(false, Extremum::Max),
+            minmax_label(LaneClass::Integer, Extremum::Max),
             labels::LL_VEC_REDUCE_IMAX
         );
         assert_eq!(
-            minmax_label(false, Extremum::Min),
+            minmax_label(LaneClass::Integer, Extremum::Min),
             labels::LL_VEC_REDUCE_IMIN
         );
     }
@@ -432,10 +445,10 @@ mod tests {
     #[test]
     fn test_minmax_labels_are_four_distinct_names() {
         let mut seen = vec![
-            minmax_label(true, Extremum::Max),
-            minmax_label(true, Extremum::Min),
-            minmax_label(false, Extremum::Max),
-            minmax_label(false, Extremum::Min),
+            minmax_label(LaneClass::Float, Extremum::Max),
+            minmax_label(LaneClass::Float, Extremum::Min),
+            minmax_label(LaneClass::Integer, Extremum::Max),
+            minmax_label(LaneClass::Integer, Extremum::Min),
         ];
         let authored = seen.len();
         seen.sort_unstable();
@@ -449,7 +462,10 @@ mod tests {
     #[test]
     fn test_no_integer_label_is_a_float_label() {
         for end in [Extremum::Max, Extremum::Min] {
-            assert_ne!(minmax_label(false, end), minmax_label(true, end));
+            assert_ne!(
+                minmax_label(LaneClass::Integer, end),
+                minmax_label(LaneClass::Float, end)
+            );
         }
     }
 }

@@ -31,9 +31,10 @@ use crate::hir_codegen::runtime_call::{emit_runtime_guard, GuardLabels, RuntimeC
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
-/// `RefcountDec { class_id, inner, atomicity }` — emit the conditional drop
-/// pattern documented in the parent module. Every field is read directly from
-/// the HIR variant (stamped by sema), never re-derived from `inner.ty`.
+/// `RefcountDec { class_id, inner, atomicity, nullability, last_drop }` — emit
+/// the conditional drop pattern documented in the parent module. Every field is
+/// read directly from the HIR variant (stamped by sema), never re-derived from
+/// `inner.ty`.
 ///
 /// **`inner` must be a pure place**, for the reason spelled out on
 /// [`super::refcount_inc`]: it is lowered here, and a side-effecting operand
@@ -226,10 +227,11 @@ fn observed_count_is_at_most_last<'ctx, 'hir>(
 /// The dec-then-conditional-drop diamond documented in the parent module:
 /// decrement the strong count and, on the last-strong drop, invoke the
 /// class destructor (when `class_id` is `Some` and one is registered)
-/// then release the storage via `axle_shared_free`. The single emitter
-/// behind `RefcountDec` (single object) and the `FreeArray` per-slot walk
-/// (`Shared<U>` element), so the memory-critical last-drop sequence lives
-/// in one place and cannot drift between the two.
+/// then release the storage via `axle_shared_free`.
+///
+/// The single emitter behind `RefcountDec` (single object) and the `FreeArray`
+/// per-slot walk (`Shared<U>` element), so the memory-critical last-drop
+/// sequence lives in one place and cannot drift between the two.
 pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: Pointer<'ctx>,
@@ -297,5 +299,309 @@ fn free_role(cg: &ProgramCodegen<'_, '_>) -> &'static str {
         fn_name::SHARED_DEALLOC
     } else {
         fn_name::SHARED_FREE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::abi::symbol;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirFunctionKind, HirNodeId,
+        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LastDrop, ParamId,
+        ParamRcConvention, PointerNullability, RefcountAtomicity, TypeId, Visibility,
+    };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::function_body;
+    use crate::labels;
+
+    /// The name the destructor fixture is spelled with in the module.
+    const CELL_DTOR: &str = "Cell::__dtor";
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    /// `class Cell { n : i32 }`, the class a shared handle points at.
+    fn add_cell_class(hir: &mut HirProgram) -> TypeId {
+        hir.add_type(HirTypeDef::Class {
+            name: "Cell".into(),
+            base: None,
+            traits: vec![],
+            fields: vec![HirField {
+                name: "n".into(),
+                ty: HirType::I32,
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+            methods: vec![],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        })
+    }
+
+    /// `Cell::__dtor(self)`, the destructor the last-drop arm runs.
+    fn cell_destructor(cell: TypeId) -> HirFunction {
+        HirFunction {
+            name: CELL_DTOR.into(),
+            kind: HirFunctionKind::Destructor {
+                class: cell,
+                self_param: ParamId::new(0),
+            },
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "p".into(),
+                ty: HirType::Ptr(None),
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            effective_return_type: HirType::Unit,
+            body: HirBlock::new(vec![], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// The stamps one `RefcountDec` site and the parameter it decrements carry.
+    #[derive(Default)]
+    struct TouchSite {
+        nullability: PointerNullability,
+        atomicity: RefcountAtomicity,
+        last_drop: LastDrop,
+        /// Whether the decrement names its class, which is what reaches the destructor.
+        names_class: bool,
+        /// Whether the class has a destructor for the last-drop arm to run.
+        destructor: bool,
+        /// How the decremented parameter is passed.
+        param_convention: ParamRcConvention,
+    }
+
+    /// `fn touch(c : shared<Cell>) { <RefcountDec of c> }`.
+    fn touch_program(site: &TouchSite) -> HirProgram {
+        let mut hir = HirProgram::new();
+        let cell = add_cell_class(&mut hir);
+        if site.destructor {
+            hir.push_function(cell_destructor(cell));
+        }
+        let shared_ty = HirType::HeapShared(Box::new(HirType::User(cell)));
+        let inner = HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            shared_ty.clone(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let dec = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            shared_ty.clone(),
+            HirExprKind::RefcountDec {
+                class_id: site.names_class.then_some(cell),
+                inner: Box::new(inner),
+                atomicity: site.atomicity,
+                nullability: site.nullability,
+                last_drop: site.last_drop,
+            },
+        );
+        hir.push_function(HirFunction {
+            name: "touch".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "c".into(),
+                ty: shared_ty,
+                rc_convention: site.param_convention,
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec), sp())], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        hir
+    }
+
+    /// The body of `touch` in the module compiled from its fixture.
+    fn touch_body(site: &TouchSite) -> String {
+        let hir = touch_program(site);
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("the program compiles");
+        module.verify().expect("the emitted IR verifies");
+        function_body(&module.ir_text(), "touch")
+    }
+
+    /// A decrement sema ruled out of being the last drop emits no drop arm, so
+    /// the release is not reachable from this site.
+    #[test]
+    fn test_refcount_dec_ruled_out_emits_no_last_drop_arm() {
+        let body = touch_body(&TouchSite {
+            last_drop: LastDrop::RuledOut,
+            names_class: true,
+            ..Default::default()
+        });
+        assert!(
+            !body.contains(&format!("{}:", labels::LL_REFCOUNT_DROP_BB)),
+            "a decrement that cannot be last has no drop arm — body:\n{body}"
+        );
+        assert!(
+            !body.contains(&format!("@{}(", symbol::SHARED_FREE)),
+            "a decrement that cannot be last releases nothing — body:\n{body}"
+        );
+        assert!(
+            body.contains("atomicrmw sub"),
+            "the decrement itself is still emitted — body:\n{body}"
+        );
+    }
+
+    /// The underflow abort stays on the decrement-only path: a decrement past zero
+    /// is a balance bug at any site, not only at the one that can free.
+    #[test]
+    fn test_refcount_dec_ruled_out_keeps_the_underflow_abort() {
+        let body = touch_body(&TouchSite {
+            last_drop: LastDrop::RuledOut,
+            ..Default::default()
+        });
+        assert!(
+            body.contains(labels::LL_REFCOUNT_DEC_UF_CMP),
+            "the underflow test is kept on the decrement-only path — body:\n{body}"
+        );
+    }
+
+    /// A decrement that can be last keeps the drop arm and the storage release.
+    #[test]
+    fn test_refcount_dec_possible_last_drop_emits_the_drop_arm_and_free() {
+        let body = touch_body(&TouchSite {
+            last_drop: LastDrop::Possible,
+            ..Default::default()
+        });
+        assert!(
+            body.contains(&format!("{}:", labels::LL_REFCOUNT_DROP_BB)),
+            "a decrement that can be last has its drop arm — body:\n{body}"
+        );
+        assert!(
+            body.contains(&format!("@{}(", symbol::SHARED_FREE)),
+            "the drop arm releases the storage — body:\n{body}"
+        );
+    }
+
+    /// An operand proven non-null is decremented without a null test.
+    #[test]
+    fn test_refcount_dec_non_null_operand_has_no_null_guard() {
+        let body = touch_body(&TouchSite {
+            nullability: PointerNullability::NonNull,
+            ..Default::default()
+        });
+        assert!(
+            !body.contains(labels::LL_REFCOUNT_DEC_NULL_CMP),
+            "a non-null operand needs no null test — body:\n{body}"
+        );
+    }
+
+    /// A possibly-null operand is tested before it is decremented.
+    #[test]
+    fn test_refcount_dec_maybe_null_operand_is_guarded_against_null() {
+        let body = touch_body(&TouchSite {
+            nullability: PointerNullability::MaybeNull,
+            ..Default::default()
+        });
+        assert!(
+            body.contains(labels::LL_REFCOUNT_DEC_NULL_CMP),
+            "a possibly-null operand is tested before the decrement — body:\n{body}"
+        );
+    }
+
+    /// A class proven to stay on one thread decrements with a plain read-modify-
+    /// write and no acquire fence on its last-drop edge.
+    #[test]
+    fn test_refcount_dec_plain_class_skips_atomics_and_the_acquire_fence() {
+        let body = touch_body(&TouchSite {
+            atomicity: RefcountAtomicity::Plain,
+            ..Default::default()
+        });
+        assert!(
+            !body.contains("atomicrmw"),
+            "a thread-local count is updated without an atomic — body:\n{body}"
+        );
+        assert!(
+            !body.contains("fence"),
+            "no other thread observes the last drop, so no fence — body:\n{body}"
+        );
+    }
+
+    /// The destructor runs over the object before its storage is released.
+    #[test]
+    fn test_refcount_dec_last_drop_runs_the_destructor_before_the_free() {
+        let body = touch_body(&TouchSite {
+            names_class: true,
+            destructor: true,
+            ..Default::default()
+        });
+        let destructor_at = body
+            .find(CELL_DTOR)
+            .unwrap_or_else(|| panic!("the destructor is called — body:\n{body}"));
+        let free_at = body
+            .find(&format!("@{}(", symbol::SHARED_FREE))
+            .unwrap_or_else(|| panic!("the storage is released — body:\n{body}"));
+        assert!(
+            destructor_at < free_at,
+            "the destructor must see the object before free reclaims it — body:\n{body}"
+        );
+    }
+
+    /// A decrement that names no class has no destructor to run, even where one
+    /// exists in the program.
+    #[test]
+    fn test_refcount_dec_without_a_class_runs_no_destructor() {
+        let body = touch_body(&TouchSite {
+            names_class: false,
+            destructor: true,
+            ..Default::default()
+        });
+        assert!(
+            !body.contains(CELL_DTOR),
+            "no class is named, so no destructor is called — body:\n{body}"
+        );
+        assert!(
+            body.contains(&format!("@{}(", symbol::SHARED_FREE)),
+            "the storage is still released — body:\n{body}"
+        );
+    }
+
+    /// Before the weak-count analysis has run, the last drop releases through the
+    /// weak-aware free, the safe default.
+    #[test]
+    fn test_refcount_dec_unanalysed_program_frees_through_the_weak_aware_release() {
+        let body = touch_body(&TouchSite::default());
+        assert!(
+            body.contains(&format!("@{}(", symbol::SHARED_FREE)),
+            "the weak-aware release is the default — body:\n{body}"
+        );
+        assert!(
+            !body.contains(&format!("@{}(", symbol::SHARED_DEALLOC)),
+            "the weakless release is used only once proven — body:\n{body}"
+        );
+    }
+
+    /// A parameter the callee borrows carries no co-ownership to undo, so its
+    /// decrement is elided on both sides.
+    #[test]
+    fn test_refcount_dec_borrowed_parameter_emits_nothing() {
+        let body = touch_body(&TouchSite {
+            param_convention: ParamRcConvention::Borrows,
+            names_class: true,
+            ..Default::default()
+        });
+        assert!(
+            !body.contains("atomicrmw"),
+            "a borrowed parameter's decrement is elided — body:\n{body}"
+        );
+        assert!(
+            !body.contains(&format!("@{}(", symbol::SHARED_FREE)),
+            "a borrowed parameter is never released here — body:\n{body}"
+        );
     }
 }

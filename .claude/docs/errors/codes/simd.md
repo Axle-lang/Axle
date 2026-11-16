@@ -66,3 +66,15 @@ than wrong IR:
 |---|---|---|
 | E0292 on a `--target` other than the host | Not checked against the target. The cap is the compiling machine's, by design. | A per-target lane cap read from the port, if a cross-target build must refuse widths the target lacks. |
 | E0716 lane-index refusal for a non-const index | Refused, but no `compile_fail` sample was located for it. | A sample under `tests/samples/compile_fail/` for `v.lane(k)` with `k` a variable. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| the E0714 to E0717 tests live in `tests/core/simd.rs` | no such file at the repo root; the tests are in `crates/2-sema/axle_sema/src/tests/core/simd.rs` | stale | `crates/2-sema/axle_sema/src/tests/core/simd.rs` |
+| Limits: E0292 is "not checked against the target"; the cap is the compiling machine's, by design | the cap comes from `SimdCapabilities::from_target` over the emitted CPU and feature string, so `--target`, `--target-cpu` and `--target-features` decide it; this contradicts the page's own opening paragraph | wrong | `crates/3-codegen/axle_codegen/src/compiler/pipeline.rs` (`simd_capabilities`); `crates/6-tools/axle_cli/src/pipeline/workspace.rs` |
+| E0292 row: `N` exceeds the host CPU's cap "for the element width" | `validate_vectorize_hint` compares against `max_f32_lanes()` whatever the element type | wrong | `crates/2-sema/axle_sema/src/hir_builder/stmt/loops.rs` (`validate_vectorize_hint`) |
+| E0292 sample "none located" | a sample holds the width gate | stale | `tests/samples/compile_fail/simd/vectorize_width_exceeds_the_machine.axle` |
+| E0716 non-const lane index "no `compile_fail` sample was located" (Limits) | samples hold the dynamic lane index and the non-const shuffle index | stale | `tests/samples/compile_fail/simd/lane_index_dynamic.axle`; `tests/samples/compile_fail/simd/vec_gate_shuffle_index_not_const.axle` |
+| E0718 sample "none located" | samples hold float-lane `laneMin`, float-lane `movemask`, integer-lane `fma` and unsigned `abs` | stale | `tests/samples/compile_fail/simd/lane_min_float_lanes.axle`; `tests/samples/compile_fail/simd/vector_op_requires_float.axle`; `tests/samples/compile_fail/simd/abs_unsigned_lanes.axle` |
+| E0718 factories are `vector_lane_op_requires_integer` and `vector_op_requires_integer` | `fma` on integer lanes uses `vector_op_requires_float` and `abs` on unsigned lanes uses `vector_op_requires_signed`; both mint E0718 and are not listed | missing | `crates/2-sema/axle_sema/src/error/msg/simd.rs` (`vector_op_requires_float`, `vector_op_requires_signed`) |

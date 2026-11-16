@@ -7,6 +7,7 @@
 //! test, body and latch together — to a bounded fixpoint so a consume in
 //! iteration N surfaces on the next turn's test as well as in the body, and
 //! enters a handler from the join of the states at its `try`'s raising sites.
+//!
 //! Charging a transfer to the *field* rather than the root is what keeps the
 //! object readable and its other fields usable; a field still charged when its
 //! object's binding leaves scope, or at a `return` or the end of the body,
@@ -25,7 +26,7 @@
 //! - **E0501** — `own<T>` consumed multiple times along a path, or any read of
 //!   an enum local a `match` binder moved a payload out of (its union slot is
 //!   cleared, so a later binding or pass by value would carry null). Refines
-//!   the counter-based [`super::consume`] with branch awareness.
+//!   the counter-based `super::consume` with branch awareness.
 //! - **E0502** — a field's value handed to a new owner while the object it was
 //!   read out of still releases that field at teardown. A `match` payload
 //!   binder is such a field: it projects the scrutinee's union storage, so
@@ -39,22 +40,31 @@
 //! - **E0506** — use after `drop x`, or a `drop x` that does not cover every
 //!   path that leaves `x`.
 //!
-//! E0280 is an alias of E0501. E0507 (free in an unreachable branch)
-//! needs full reachability analysis, which this walk does not perform. The
-//! refcount nodes (`RefcountInc` / `RefcountDec`) are inserted after this walk
-//! runs, so it neither counts nor checks them.
+//! E0280 is an alias of E0501.
+//!
+//! E0507 (free in an unreachable branch) needs full reachability analysis,
+//! which this walk does not perform.
+//!
+//! The refcount nodes (`RefcountInc` / `RefcountDec`) are inserted after this
+//! walk runs, so it neither counts nor checks them.
 //!
 //! Entry: the HIR is built and ownership-annotated. Exit: the codes above have
-//! surfaced for every user function. Submodules: [`state`] (`BindingKey`,
-//! `BindingState`, the lattice + `meet`, `seed_params`), [`tracker`] (the
-//! `Tracker` struct of deps + accumulators), [`walk`] (the recursive walker),
-//! [`diagnostics`] (reads, lvalue writes and the field-place keys),
-//! [`transfers`] (what a call, an allocation or a store charges the place its
-//! value came from, and the partial move a binder performs), [`binders`] (the
-//! `match` binders the scrutinee still releases, which no transfer may hand to
-//! a second owner).
+//! surfaced for every user function.
+//!
+//! Submodules: [`state`] (`BindingKey`, `BindingState`, the lattice + `meet`,
+//! `seed_params`), [`tracker`] (the `Tracker` struct of deps + accumulators),
+//! [`walk`] (the recursive walker), [`diagnostics`] (reads, lvalue writes and
+//! the field-place keys), [`transfers`] (what a call, an allocation or a store
+//! charges the place its value came from, and the partial move a binder
+//! performs), [`binders`] (the `match` binders the scrutinee still releases,
+//! which no transfer may hand to a second owner), [`field_chain`] (the place a
+//! field read out of a binding is keyed by), [`field_aliases`] (locals that name
+//! a field's storage), [`element_views`] (loop variables that view a container's
+//! element), [`dependents`] (the names that read storage another name
+//! releases) and [`explicit_drops`] (bindings released by hand with `drop`).
 
 mod binders;
+mod dependents;
 mod diagnostics;
 mod element_views;
 mod explicit_drops;
@@ -69,6 +79,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::{HirFunction, HirProgram};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::result_sources::ResultSources;
 
 use crate::error::SemanticError;
 
@@ -78,6 +89,7 @@ use crate::error::SemanticError;
 /// named as the source wrote it.
 pub(super) fn check_function(
     facts: &OwnershipFacts,
+    sources: &ResultSources,
     program: &HirProgram,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
@@ -109,6 +121,8 @@ pub(super) fn check_function(
         explicit_drops: explicit_drops::ExplicitDrops::collect(&f.body),
         element_views: element_views::ElementViews::collect(&f.body),
         reported_partial_drops: HashSet::new(),
+        sources,
+        owning_bindings: dependents::owning_bindings(program, f),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
@@ -126,7 +140,13 @@ pub(super) fn check_function(
 #[cfg(test)]
 pub(super) fn run(program: &HirProgram, f: &HirFunction) -> Vec<SemanticError> {
     let mut errors = Vec::new();
-    check_function(&OwnershipFacts::build(program), program, f, &mut errors);
+    check_function(
+        &OwnershipFacts::build(program),
+        &ResultSources::of_program(program),
+        program,
+        f,
+        &mut errors,
+    );
     errors
 }
 
@@ -845,5 +865,904 @@ mod tests {
         f.params = vec![caller_param(OwnershipKind::Owned)];
         let errors = run(&program_with_own_callee(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
+    }
+}
+
+/// Source-level refusals of the ownership tracker. Each program goes through the
+/// real front end, so the checks run on the HIR the drop plan and the lowering
+/// produce, not on a hand-built body that might never reach them.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const DOUBLE_TRANSFER: &str = r#"
+class Box {
+    value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn take(own w : Box) : void { drop w; }
+fn drop_twice(own w : Box) : void {
+    take(w);
+    take(w);
+}
+fn main() : void {
+    let w : Box = new Box(9);
+    drop_twice(w);
+}
+"#;
+
+    const CONSUMED_ON_BOTH_ARMS: &str = r#"
+class Widget {
+    pub(file) id : i32;
+    constructor(v : i32) { self.id = v; }
+}
+fn take(own w : Widget) : void { drop w; }
+fn drop_both(cond : bool, own w : Widget) : void {
+    if (cond) {
+        take(w);
+    } else {
+        take(w);
+    }
+    println(w.id);
+}
+fn main() : void {
+    let w : Widget = new Widget(7);
+    drop_both(true, w);
+}
+"#;
+
+    const CONSUMED_ON_ONE_ARM: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn maybe_drop(cond : bool) : void {
+    let b : Box = new Box(0);
+    if (cond) {
+        drop_it(b);
+    }
+    println(b.value);
+}
+fn main() : void { maybe_drop(true); }
+"#;
+
+    /// The same one-armed consume with the read moved into the arm that did not
+    /// consume: no read follows the join, so the conditional state is harmless.
+    const CONSUMED_ON_ONE_ARM_READ_ON_THE_OTHER: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn maybe_drop(cond : bool) : void {
+    let b : Box = new Box(0);
+    if (cond) {
+        drop_it(b);
+    } else {
+        println(b.value);
+    }
+}
+fn main() : void { maybe_drop(true); }
+"#;
+
+    const READ_AFTER_DROP: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn main() : void {
+    let b : Box = new Box(1);
+    drop b;
+    println(b.value);
+}
+"#;
+
+    const READ_BEFORE_DROP: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn main() : void {
+    let b : Box = new Box(1);
+    println(b.value);
+    drop b;
+}
+"#;
+
+    const DROP_INSIDE_A_LOOP: &str = r#"
+class Box {
+    value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn main() : void {
+    let b : Box = new Box(42);
+    let mut i : i32 = 0;
+    while (i < 3) {
+        drop b;
+        i = i + 1;
+    }
+}
+"#;
+
+    const LOOP_TEST_CONSUMES: &str = r#"
+class Box {
+    value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn take(own b : Box) : bool {
+    drop b;
+    return true;
+}
+fn main() : void {
+    let x : Box = new Box(1);
+    while (take(x)) {
+    }
+}
+"#;
+
+    const BORROWED_FORWARDED_TO_OWN: &str = r#"
+class Box {
+    value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn forward(b : Box) : void {
+    drop_it(b);
+}
+fn main() : void {
+    let owned : Box = new Box(42);
+    forward(owned);
+}
+"#;
+
+    const OWNED_FORWARDED_TO_OWN: &str = r#"
+class Box {
+    value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn forward(own b : Box) : void {
+    drop_it(b);
+}
+fn main() : void {
+    let owned : Box = new Box(42);
+    forward(owned);
+}
+"#;
+
+    const CATCH_READS_FREED_BINDING: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn main() : void {
+    let buf : Box = new Box(7);
+    try {
+        drop buf;
+        throw Boom("gone");
+    } catch e : Boom {
+        let read : i32 = buf.value;
+    }
+}
+"#;
+
+    const CATCH_READS_UNTOUCHED_BINDING: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn main() : void {
+    let buf : Box = new Box(7);
+    try {
+        throw Boom("gone");
+    } catch e : Boom {
+        let read : i32 = buf.value;
+    }
+}
+"#;
+
+    const FIELD_HANDED_ON_WHILE_OBJECT_RELEASES_IT: &str = r#"
+class Holder {
+    pub(file) buf : i8[];
+    constructor(n : i64) {
+        self.buf = new i8[n];
+    }
+}
+class Wrapper {
+    pub(file) w : i8[];
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    let w : Wrapper = new Wrapper(h.buf);
+    return w.w[0] as i32;
+}
+"#;
+
+    const FIELD_REPLACED_BY_A_FRESH_BUFFER: &str = r#"
+class Holder {
+    pub(file) buf : i8[];
+    constructor(n : i64) {
+        self.buf = new i8[n];
+    }
+}
+class Wrapper {
+    pub(file) w : i8[];
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    let w : Wrapper = new Wrapper(new i8[8]);
+    return w.w[0] as i32;
+}
+"#;
+
+    /// Reassigning a consumed owned local restores it to live, so the read of the
+    /// new value is not a use after the transfer.
+    const REBOUND_AFTER_CONSUME: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn main() : void {
+    let mut b : Box = new Box(1);
+    drop_it(b);
+    b = new Box(2);
+    println(b.value);
+}
+"#;
+
+    #[test]
+    fn test_ownership_flow_second_transfer_of_a_consumed_binding_is_e0501() {
+        assert_eq!(refusals(DOUBLE_TRANSFER), vec![ErrorCode::E0501]);
+    }
+
+    #[test]
+    fn test_ownership_flow_consume_on_both_arms_then_read_is_e0501() {
+        assert_eq!(refusals(CONSUMED_ON_BOTH_ARMS), vec![ErrorCode::E0501]);
+    }
+
+    #[test]
+    fn test_ownership_flow_consume_on_one_arm_then_read_is_e0505() {
+        assert_eq!(refusals(CONSUMED_ON_ONE_ARM), vec![ErrorCode::E0505]);
+    }
+
+    #[test]
+    fn test_ownership_flow_consume_on_one_arm_read_on_the_other_is_accepted() {
+        assert!(
+            accepts(CONSUMED_ON_ONE_ARM_READ_ON_THE_OTHER),
+            "{:?}",
+            refusals(CONSUMED_ON_ONE_ARM_READ_ON_THE_OTHER)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_read_after_drop_is_e0506() {
+        assert_eq!(refusals(READ_AFTER_DROP), vec![ErrorCode::E0506]);
+    }
+
+    #[test]
+    fn test_ownership_flow_read_before_drop_is_accepted() {
+        assert!(
+            accepts(READ_BEFORE_DROP),
+            "{:?}",
+            refusals(READ_BEFORE_DROP)
+        );
+    }
+
+    /// The second iteration reads a binding the first iteration dropped; only the
+    /// loop fixpoint carries that state back to the body's head.
+    #[test]
+    fn test_ownership_flow_drop_inside_a_loop_is_e0506() {
+        assert_eq!(refusals(DROP_INSIDE_A_LOOP), vec![ErrorCode::E0506]);
+    }
+
+    /// The test is a node of the cycle: the second turn reads the binding the
+    /// first turn's call already consumed.
+    #[test]
+    fn test_ownership_flow_loop_test_consuming_its_binding_is_e0505() {
+        assert_eq!(refusals(LOOP_TEST_CONSUMES), vec![ErrorCode::E0505]);
+    }
+
+    #[test]
+    fn test_ownership_flow_own_argument_from_a_borrowed_parameter_is_e0504() {
+        assert_eq!(refusals(BORROWED_FORWARDED_TO_OWN), vec![ErrorCode::E0504]);
+    }
+
+    #[test]
+    fn test_ownership_flow_own_argument_from_an_owned_parameter_is_accepted() {
+        assert!(
+            accepts(OWNED_FORWARDED_TO_OWN),
+            "{:?}",
+            refusals(OWNED_FORWARDED_TO_OWN)
+        );
+    }
+
+    /// A handler is entered from the state at its `try`'s raising sites, where
+    /// the binding was already dropped.
+    #[test]
+    fn test_ownership_flow_catch_reads_a_binding_the_try_freed_is_e0506() {
+        assert_eq!(refusals(CATCH_READS_FREED_BINDING), vec![ErrorCode::E0506]);
+    }
+
+    #[test]
+    fn test_ownership_flow_catch_reads_an_untouched_binding_is_accepted() {
+        assert!(
+            accepts(CATCH_READS_UNTOUCHED_BINDING),
+            "{:?}",
+            refusals(CATCH_READS_UNTOUCHED_BINDING)
+        );
+    }
+
+    /// The field's buffer goes to a second owner while the object it was read
+    /// from still releases it at teardown.
+    #[test]
+    fn test_ownership_flow_field_handed_on_while_its_object_releases_it_is_e0502() {
+        assert_eq!(
+            refusals(FIELD_HANDED_ON_WHILE_OBJECT_RELEASES_IT),
+            vec![ErrorCode::E0502]
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_field_replaced_by_a_fresh_buffer_is_accepted() {
+        assert!(
+            accepts(FIELD_REPLACED_BY_A_FRESH_BUFFER),
+            "{:?}",
+            refusals(FIELD_REPLACED_BY_A_FRESH_BUFFER)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_rebind_after_consume_then_read_is_accepted() {
+        assert!(
+            accepts(REBOUND_AFTER_CONSUME),
+            "{:?}",
+            refusals(REBOUND_AFTER_CONSUME)
+        );
+    }
+
+    /// A misuse can be reported at more than one span, so the count is not
+    /// pinned; what is pinned is that the source is refused and that every
+    /// diagnostic it draws is the one the misuse names.
+    fn assert_refused_only_with(source: &str, expected: ErrorCode) {
+        let codes = refusals(source);
+        assert!(!codes.is_empty(), "the source must be refused");
+        assert!(codes.iter().all(|code| *code == expected), "{:?}", codes);
+    }
+
+    const CONSUME_THEN_READ_IN_THE_SAME_BLOCK: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn main() : void {
+    let b : Box = new Box(1);
+    drop_it(b);
+    println(b.value);
+}
+"#;
+
+    const READ_THEN_CONSUME_IN_THE_SAME_BLOCK: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn main() : void {
+    let b : Box = new Box(1);
+    println(b.value);
+    drop_it(b);
+}
+"#;
+
+    const CONSUMED_ON_THE_ELSE_ARM_ONLY_THEN_READ: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn maybe_drop(cond : bool) : void {
+    let b : Box = new Box(0);
+    if (cond) {
+        println(b.value);
+    } else {
+        drop_it(b);
+    }
+    println(b.value);
+}
+fn main() : void { maybe_drop(true); }
+"#;
+
+    const CONSUMED_THEN_READ_INSIDE_THE_SAME_ARM: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn maybe_drop(cond : bool) : void {
+    let b : Box = new Box(0);
+    if (cond) {
+        drop_it(b);
+        println(b.value);
+    }
+}
+fn main() : void { maybe_drop(true); }
+"#;
+
+    const CONSUMED_IN_AN_ARM_THAT_RETURNS: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn maybe_drop(cond : bool) : void {
+    let b : Box = new Box(0);
+    if (cond) {
+        drop_it(b);
+        return;
+    }
+    println(b.value);
+}
+fn main() : void { maybe_drop(true); }
+"#;
+
+    const DROPPED_ON_BOTH_ARMS_THEN_NOTHING: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn settle(cond : bool, own b : Box) : void {
+    if (cond) {
+        drop b;
+    } else {
+        drop b;
+    }
+}
+fn main() : void {
+    let b : Box = new Box(1);
+    settle(true, b);
+}
+"#;
+
+    const DROP_THEN_REASSIGN_THEN_READ: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn main() : void {
+    let mut b : Box = new Box(1);
+    drop b;
+    b = new Box(2);
+    println(b.value);
+}
+"#;
+
+    const DROP_TWICE: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn main() : void {
+    let b : Box = new Box(1);
+    drop b;
+    drop b;
+}
+"#;
+
+    const READ_OF_A_DROP_ON_SOME_PATHS: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn maybe_drop(cond : bool) : void {
+    let b : Box = new Box(0);
+    if (cond) {
+        drop b;
+    }
+    println(b.value);
+}
+fn main() : void { maybe_drop(true); }
+"#;
+
+    const CONSUMED_IN_AN_OUTER_LOOP: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn main() : void {
+    let b : Box = new Box(1);
+    let mut i : i32 = 0;
+    while (i < 3) {
+        drop_it(b);
+        i = i + 1;
+    }
+}
+"#;
+
+    const LOOP_LOCAL_CONSUMED_EACH_TURN: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn main() : void {
+    let mut i : i32 = 0;
+    while (i < 3) {
+        let b : Box = new Box(i);
+        drop_it(b);
+        i = i + 1;
+    }
+}
+"#;
+
+    const SAME_BINDING_GIVEN_TWICE_TO_A_CONSTRUCTOR: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+class Pair {
+    pub(file) first : Box;
+    pub(file) second : Box;
+    constructor(own first : Box, own second : Box) {
+        self.first = first;
+        self.second = second;
+    }
+}
+fn main() : void {
+    let b : Box = new Box(1);
+    let p = new Pair(b, b);
+}
+"#;
+
+    const SAME_BINDING_PASSED_TWICE_TO_OWN: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn pair(own a : Box, own b : Box) : void {
+    drop a;
+    drop b;
+}
+fn main() : void {
+    let b : Box = new Box(1);
+    pair(b, b);
+}
+"#;
+
+    const DISTINCT_BINDINGS_PASSED_TO_OWN: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn pair(own a : Box, own b : Box) : void {
+    drop a;
+    drop b;
+}
+fn main() : void {
+    let a : Box = new Box(1);
+    let b : Box = new Box(2);
+    pair(a, b);
+}
+"#;
+
+    const CATCH_READS_A_BINDING_THE_TRY_CONSUMED: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn main() : void {
+    let buf : Box = new Box(7);
+    try {
+        drop_it(buf);
+        throw Boom("gone");
+    } catch e : Boom {
+        let read : i32 = buf.value;
+    }
+}
+"#;
+
+    const FIELD_READ_AFTER_ITS_OBJECT_WAS_CONSUMED: &str = r#"
+class Holder {
+    pub(file) buf : i8[];
+    constructor(n : i64) {
+        self.buf = new i8[n];
+    }
+}
+fn take(own h : Holder) : void { drop h; }
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    take(h);
+    return h.buf[0] as i32;
+}
+"#;
+
+    const FIELD_READ_BEFORE_ITS_OBJECT_IS_CONSUMED: &str = r#"
+class Holder {
+    pub(file) buf : i8[];
+    constructor(n : i64) {
+        self.buf = new i8[n];
+    }
+}
+fn take(own h : Holder) : void { drop h; }
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    let first : i8 = h.buf[0];
+    take(h);
+    return first as i32;
+}
+"#;
+
+    const SIBLING_FIELD_READ_AFTER_ITS_SIBLING_WAS_HANDED_ON: &str = r#"
+class Holder {
+    pub(file) buf : i8[];
+    constructor(n : i64) {
+        self.buf = new i8[n];
+    }
+}
+class Pair {
+    pub(file) l : Holder;
+    pub(file) r : Holder;
+    constructor(n : i64) {
+        self.l = new Holder(n);
+        self.r = new Holder(n);
+    }
+}
+class Wrapper {
+    pub(file) w : i8[];
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+fn main() : i32 {
+    let mut p : Pair = new Pair(8);
+    let w : Wrapper = new Wrapper(p.l.buf);
+    let sibling : i8 = p.r.buf[0];
+    return w.w[0] as i32;
+}
+"#;
+
+    const FIELD_REFILLED_AFTER_IT_WAS_HANDED_ON: &str = r#"
+class Holder {
+    pub(file) buf : i8[];
+    constructor(n : i64) {
+        self.buf = new i8[n];
+    }
+}
+class Wrapper {
+    pub(file) w : i8[];
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+fn main() : i32 {
+    let mut h : Holder = new Holder(8);
+    let w : Wrapper = new Wrapper(h.buf);
+    h.buf = new i8[8];
+    return w.w[0] as i32;
+}
+"#;
+
+    const BORROWED_PARAM_HANDED_TO_OWN_IN_AN_ARM: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn forward(b : Box, cond : bool) : void {
+    if (cond) {
+        drop_it(b);
+    }
+}
+fn main() : void {
+    let x : Box = new Box(1);
+    forward(x, true);
+}
+"#;
+
+    const OWNED_PARAM_HANDED_TO_OWN_IN_AN_ARM: &str = r#"
+class Box {
+    pub(file) value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+fn drop_it(own b : Box) : void { drop b; }
+fn forward(own b : Box, cond : bool) : void {
+    if (cond) {
+        drop_it(b);
+    }
+}
+fn main() : void {
+    let x : Box = new Box(1);
+    forward(x, true);
+}
+"#;
+
+    #[test]
+    fn test_ownership_flow_consume_then_read_in_the_same_block_is_e0501() {
+        assert_refused_only_with(CONSUME_THEN_READ_IN_THE_SAME_BLOCK, ErrorCode::E0501);
+    }
+
+    #[test]
+    fn test_ownership_flow_read_then_consume_in_the_same_block_is_accepted() {
+        assert!(
+            accepts(READ_THEN_CONSUME_IN_THE_SAME_BLOCK),
+            "{:?}",
+            refusals(READ_THEN_CONSUME_IN_THE_SAME_BLOCK)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_consume_on_the_else_arm_only_then_read_is_e0505() {
+        assert_refused_only_with(CONSUMED_ON_THE_ELSE_ARM_ONLY_THEN_READ, ErrorCode::E0505);
+    }
+
+    #[test]
+    fn test_ownership_flow_consume_then_read_inside_the_same_arm_is_e0501() {
+        assert_refused_only_with(CONSUMED_THEN_READ_INSIDE_THE_SAME_ARM, ErrorCode::E0501);
+    }
+
+    /// The arm that consumes leaves the function, so the join after the `if`
+    /// sees only the fall-through arm, where the binding is still live.
+    #[test]
+    fn test_ownership_flow_consume_in_an_arm_that_returns_then_read_is_accepted() {
+        assert!(
+            accepts(CONSUMED_IN_AN_ARM_THAT_RETURNS),
+            "{:?}",
+            refusals(CONSUMED_IN_AN_ARM_THAT_RETURNS)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_drop_on_both_arms_of_an_owned_parameter_is_accepted() {
+        assert!(
+            accepts(DROPPED_ON_BOTH_ARMS_THEN_NOTHING),
+            "{:?}",
+            refusals(DROPPED_ON_BOTH_ARMS_THEN_NOTHING)
+        );
+    }
+
+    /// Reassigning a dropped local gives it a new object, so the read after the
+    /// assignment is not a read of the dropped one.
+    #[test]
+    fn test_ownership_flow_drop_then_reassign_then_read_is_accepted() {
+        assert!(
+            accepts(DROP_THEN_REASSIGN_THEN_READ),
+            "{:?}",
+            refusals(DROP_THEN_REASSIGN_THEN_READ)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_drop_twice_is_e0506() {
+        assert_refused_only_with(DROP_TWICE, ErrorCode::E0506);
+    }
+
+    #[test]
+    fn test_ownership_flow_read_of_a_binding_dropped_on_some_paths_is_e0506() {
+        assert_refused_only_with(READ_OF_A_DROP_ON_SOME_PATHS, ErrorCode::E0506);
+    }
+
+    /// The first turn consumes `b`; the second turn's call consumes it again.
+    /// The report may be a use after a consume or a conditional one, depending
+    /// on which the join of the two turns names, so both are accepted here.
+    #[test]
+    fn test_ownership_flow_consume_of_an_outer_binding_in_a_loop_is_refused() {
+        let codes = refusals(CONSUMED_IN_AN_OUTER_LOOP);
+        assert!(!codes.is_empty(), "the second turn must be refused");
+        assert!(
+            codes
+                .iter()
+                .all(|code| matches!(code, ErrorCode::E0501 | ErrorCode::E0505)),
+            "{:?}",
+            codes
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_loop_local_consumed_each_turn_is_accepted() {
+        assert!(
+            accepts(LOOP_LOCAL_CONSUMED_EACH_TURN),
+            "{:?}",
+            refusals(LOOP_LOCAL_CONSUMED_EACH_TURN)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_same_binding_passed_twice_to_own_is_e0501() {
+        assert_refused_only_with(SAME_BINDING_PASSED_TWICE_TO_OWN, ErrorCode::E0501);
+    }
+
+    #[test]
+    fn test_ownership_flow_same_binding_given_twice_to_a_constructor_is_e0501() {
+        assert_refused_only_with(SAME_BINDING_GIVEN_TWICE_TO_A_CONSTRUCTOR, ErrorCode::E0501);
+    }
+
+    #[test]
+    fn test_ownership_flow_distinct_bindings_passed_to_own_is_accepted() {
+        assert!(
+            accepts(DISTINCT_BINDINGS_PASSED_TO_OWN),
+            "{:?}",
+            refusals(DISTINCT_BINDINGS_PASSED_TO_OWN)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_catch_reads_a_binding_the_try_consumed_is_e0501() {
+        assert_refused_only_with(CATCH_READS_A_BINDING_THE_TRY_CONSUMED, ErrorCode::E0501);
+    }
+
+    #[test]
+    fn test_ownership_flow_field_read_after_its_object_was_consumed_is_e0501() {
+        assert_refused_only_with(FIELD_READ_AFTER_ITS_OBJECT_WAS_CONSUMED, ErrorCode::E0501);
+    }
+
+    #[test]
+    fn test_ownership_flow_field_read_before_its_object_is_consumed_is_accepted() {
+        assert!(
+            accepts(FIELD_READ_BEFORE_ITS_OBJECT_IS_CONSUMED),
+            "{:?}",
+            refusals(FIELD_READ_BEFORE_ITS_OBJECT_IS_CONSUMED)
+        );
+    }
+
+    /// Handing `p.l.buf` on charges that one field; `p.r` is a distinct place and
+    /// reading it is not a use of the moved value. The only misuse left is the
+    /// double release at `p`'s teardown, so every diagnostic is E0502.
+    #[test]
+    fn test_ownership_flow_sibling_read_after_a_field_is_handed_on_is_only_e0502() {
+        assert_refused_only_with(
+            SIBLING_FIELD_READ_AFTER_ITS_SIBLING_WAS_HANDED_ON,
+            ErrorCode::E0502,
+        );
+    }
+
+    /// A store into the handed-on field itself puts a whole buffer back in it,
+    /// so the object no longer releases the block the wrapper owns.
+    #[test]
+    fn test_ownership_flow_field_refilled_after_it_was_handed_on_is_accepted() {
+        assert!(
+            accepts(FIELD_REFILLED_AFTER_IT_WAS_HANDED_ON),
+            "{:?}",
+            refusals(FIELD_REFILLED_AFTER_IT_WAS_HANDED_ON)
+        );
+    }
+
+    #[test]
+    fn test_ownership_flow_borrowed_parameter_handed_to_own_in_an_arm_is_e0504() {
+        assert_refused_only_with(BORROWED_PARAM_HANDED_TO_OWN_IN_AN_ARM, ErrorCode::E0504);
+    }
+
+    #[test]
+    fn test_ownership_flow_owned_parameter_handed_to_own_in_an_arm_is_accepted() {
+        assert!(
+            accepts(OWNED_PARAM_HANDED_TO_OWN_IN_AN_ARM),
+            "{:?}",
+            refusals(OWNED_PARAM_HANDED_TO_OWN_IN_AN_ARM)
+        );
     }
 }

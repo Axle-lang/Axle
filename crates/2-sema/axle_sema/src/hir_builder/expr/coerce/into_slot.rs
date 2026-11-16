@@ -32,10 +32,12 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::{ArraySize, HirExpr, HirType};
 
 use crate::assignability::AssignContext;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::collections::{ArrayRepeatSlot, LiteralStorage};
 use crate::hir_builder::expr::dispatch::calls::{wrap_implicit_widening, wrap_nullable_param};
+use crate::hir_builder::expr::mem::value_gestures;
 use crate::hir_builder::expr::{self, convert_expression};
 
 /// The element type a declared array-ish slot holds, or `None` when the slot
@@ -75,6 +77,39 @@ pub(crate) fn lower_into_slot(
     declared_ty: Option<&HirType>,
     kind: SlotKind,
 ) -> HirExpr {
+    let lowered = lower_in_slot_shape(ctx, e, declared_ty, kind);
+    // The slot is a second place for the value: a struct read whole into it
+    // has to say whether it is copied or handed over.
+    value_gestures::note_whole_read(ctx, &lowered);
+    lowered
+}
+
+/// Lower `e` into the slot a `return` fills.
+///
+/// A returned local or parameter leaves with the frame, so the value has one
+/// name before and one after: it is a move, and no gesture is owed. Anything
+/// else read whole — a field, an element — stays where it was and is named a
+/// second time by the caller.
+pub(crate) fn lower_into_return_slot(
+    ctx: &mut LowerCtx,
+    e: &AstExpression,
+    declared_ty: Option<&HirType>,
+) -> HirExpr {
+    let lowered = lower_in_slot_shape(ctx, e, declared_ty, SlotKind::Place);
+    if !value_gestures::names_a_binding(&lowered) {
+        value_gestures::note_whole_read(ctx, &lowered);
+    }
+    lowered
+}
+
+/// The value of `e` in the shape `declared_ty` asks for, with no question
+/// asked about what the slot does to the place it was read from.
+fn lower_in_slot_shape(
+    ctx: &mut LowerCtx,
+    e: &AstExpression,
+    declared_ty: Option<&HirType>,
+    kind: SlotKind,
+) -> HirExpr {
     let Some(declared) = declared_ty else {
         return convert_expression(ctx, e);
     };
@@ -83,10 +118,41 @@ pub(crate) fn lower_into_slot(
     // against the whole nullable it would keep its default width and be
     // refused by a slot that accepts it.
     let mut lowered = lower_by_shape(ctx, e, Some(declared.peel_nullable()), kind);
+    if kind == SlotKind::Place && inline_array_meets_buffer_slot(&lowered.ty, declared) {
+        let found = ctx.pretty_type(&lowered.ty);
+        let expected = ctx.pretty_type(declared);
+        ctx.err(SemanticError::fixed_array_into_buffer_slot(
+            &expected, &found, e.span,
+        ));
+        return ctx.make_error(e.span, declared.clone());
+    }
     struct_value::read_through_address(ctx, &mut lowered, declared);
     widen_for_numeric_slot(ctx, &mut lowered, declared);
     wrap_for_nullable_slot(ctx, &mut lowered, declared);
     lowered
+}
+
+/// `true` when a `T[N]` value is read into a place that holds a `T[]`.
+///
+/// The place stores the address of a headered buffer and the value is the
+/// elements themselves, so the store has nothing to write.
+///
+/// A literal never reaches here in that shape — the slot already gave it a
+/// buffer — and a binding is not asked: its annotation adopts the layout of
+/// what it is given.
+fn inline_array_meets_buffer_slot(value: &HirType, declared: &HirType) -> bool {
+    let value_is_inline = matches!(
+        value,
+        HirType::Array {
+            size: ArraySize::Static(_),
+            ..
+        }
+    );
+    let slot = match declared.peel_nullable() {
+        HirType::HeapOwned(inner) => inner.as_ref(),
+        other => other,
+    };
+    value_is_inline && slot.is_dynamic_array()
 }
 
 /// Bring a numeric value to the width of the numeric slot that accepts it, as
@@ -118,6 +184,7 @@ fn widen_for_numeric_slot(ctx: &mut LowerCtx, value: &mut HirExpr, declared: &Hi
 /// Over a pointer payload the two representations coincide; over a **value**
 /// payload the tagged `{ i1 present, T }` pair makes a bare `T` land on the
 /// present flag — the flag reads the value's low bit and the value reads 0.
+///
 /// Every path that builds a value and then stores it goes through here — a
 /// right-hand side lowered against its slot, and a `??=` whose coalesce rule
 /// has already stripped the value back to `T` — so one stamping keeps them in
@@ -155,6 +222,7 @@ fn lower_by_shape(
         | AstExprKind::FloatLiteral(_)
         | AstExprKind::Unary { .. }
         | AstExprKind::Binary { .. } => lower_scalar_constant(ctx, e, declared_ty),
+
         // Both array literals must answer the same: a value written into a
         // **dynamic** `T[]` slot has to carry the `[capacity|length]` header
         // that slot's free and bounds check read, so neither may stay the
@@ -171,6 +239,7 @@ fn lower_by_shape(
                 e.span,
             )
         }
+
         // `let items : dyn Trait[] = [a, b, c];` — thread the declared
         // element type so each element coerces into the trait slot (a
         // class flows in directly, a struct / enum / primitive is boxed).
@@ -178,6 +247,7 @@ fn lower_by_shape(
         // type and reject the heterogeneous mix.
         AstExprKind::ArrayInit(elems) => {
             let target_elem = declared_ty.and_then(declared_array_elem);
+
             // A `let x : T[] = [a, b, c]` (declared type dynamic) makes the
             // literal a heap `T[]` (`HeapArrayInit`) for a scalar / trait
             // element, so it can flow into a `T[]` parameter and be freed
@@ -189,6 +259,7 @@ fn lower_by_shape(
             };
             expr::collections::array_init_with_target(ctx, elems, target_elem, storage, e.span)
         }
+
         // `let f : (T) => R = (x) => …` — thread the declared function type
         // so an untyped lambda parameter infers and a block-body lambda
         // adopts the declared return type.

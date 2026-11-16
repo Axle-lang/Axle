@@ -1,9 +1,10 @@
 //! The read-only, program-level lookup tables every per-function rewrite shares.
 //!
 //! No single body can answer these for itself — the destructor registry, callee
-//! argument ownership, which functions return a fresh owned object, which fields
-//! are single-owner — so [`driver::run`] computes them once under a shared
-//! borrow of the program and hands each body a [`ProgramTables`] of references.
+//! argument ownership, which functions return a fresh owned object, which
+//! fields are single-owner — so [`driver::run`](super::super::run) computes
+//! them once under a shared borrow of the program and hands each body a
+//! [`ProgramTables`] of references.
 //!
 //! Entry: every table is frozen before the first body is rewritten. Exit: a
 //! `Copy` bundle of borrows, so building one walker per function costs no clone.
@@ -37,6 +38,9 @@ pub(in super::super) struct ProgramTables<'a> {
     pub(in super::super) owning_enums: &'a HashSet<TypeId>,
     /// Every `TypeId` that names a struct — see `walk::walker::Walker::struct_values`.
     pub(in super::super) struct_values: &'a HashSet<TypeId>,
+    /// The structs that carry a teardown — see
+    /// `walk::walker::Walker::value_destructors`.
+    pub(in super::super) value_destructors: &'a HashSet<TypeId>,
     /// Every `TypeId` that names a trait — see `walk::walker::Walker::trait_ids`.
     pub(in super::super) trait_ids: &'a HashSet<TypeId>,
     /// Every stdlib class whose value is a registry index — an array slot of one
@@ -53,7 +57,8 @@ pub(in super::super) struct ProgramTables<'a> {
     /// candidate) and by the exit's third producer fact.
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
-    /// `returns_owned_closure[fid.0]` — see `program::closure_env::compute_returns_owned_closure`.
+    /// `returns_owned_closure[fid.0]` — see
+    /// `program::closure_env::compute_returns_owned_closure`.
     pub(in super::super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
     /// `FunctionId.0` of every function with no body in this compilation.
     pub(in super::super) native_fns: &'a HashSet<u32>,
@@ -76,16 +81,4 @@ pub(in super::super) struct ProgramTables<'a> {
     /// What decides whether an awaited value is the awaiter's — see
     /// `walk::walker::Walker::awaited`.
     pub(in super::super) results: ResultProofs<'a>,
-}
-
-impl ProgramTables<'_> {
-    /// The struct types that carry a teardown. Such a local is reclaimable too:
-    /// the local is the storage, so a re-assignment overwrites its fields and
-    /// what they held loses its last name at that store.
-    pub(in super::super) fn value_destructors(&self) -> HashSet<TypeId> {
-        self.struct_values
-            .intersection(self.destructors)
-            .copied()
-            .collect()
-    }
 }

@@ -2,13 +2,18 @@
 //! floor and flow-sensitive refinement), `Shared<T>` locals, string accumulators, and
 //! the re-pointing of names at a backing when `a = c` moves one name.
 //!
-//! Entry: a `s = V` store the walker reaches. Exit: a release spliced before the
-//! store, or none when the superseded value is not provably uniquely owned.
+//! Entry: a `s = V` store the walker reaches. Exit: the release of the value the
+//! store displaces, spliced before the store (or after it, from a snapshot, when
+//! `V` reads the displaced value), or none when that value is not provably
+//! uniquely owned.
 
 pub(super) mod aliasing;
+pub(super) mod flow_escapes;
 pub(super) mod local_cfg;
 pub(super) mod local_flow;
 pub(super) mod local_reclaim;
 pub(super) mod reassign;
 pub(super) mod shared_reclaim;
+pub(super) mod store_generation;
+pub(super) mod store_transfer;
 pub(super) mod string_reclaim;

@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0283
+// The alias survives a chain of accessors and a free function: each hands back
+// storage of its argument, so the result at the end of the chain is still the
+// parameter's.
+class Node {
+    pub n : i32;
+
+    constructor() { self.n = 1; }
+}
+
+class Wrap {
+    pub inner : Node;
+
+    constructor(own inner : Node) { self.inner = inner; }
+
+    pub fn get(self) : Node { return self.inner; }
+
+    pub fn deeper(self) : Node { return self.get(); }
+}
+
+fn pick(o : Wrap) : Node {
+    return o.deeper();
+}
+
+fn reset(o : Wrap) : i32 {
+    let mut d = pick(o);
+    d.n = 0;               // E0283
+    return 0;
+}
+
+fn main() : i32 {
+    let o = new Wrap(new Node());
+    return reset(o);
+}

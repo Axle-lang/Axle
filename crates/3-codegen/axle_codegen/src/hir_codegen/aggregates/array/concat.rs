@@ -343,3 +343,253 @@ fn copy_spread<'ctx, 'hir>(
 
     Ok(walk.close(&cg.ir())?)
 }
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArraySize, HirExprKind, HirField, HirNodeId, HirParameter, HirProgram, HirStmt,
+        HirStmtKind, HirTypeDef, ParamId, Visibility,
+    };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts;
+
+    /// Element count of the static source in the spread fixtures.
+    const STATIC_SOURCE_LEN: u64 = 3;
+
+    fn i32_array(size: ArraySize) -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size,
+        }
+    }
+
+    fn literal(value: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    fn param(ty: &HirType, index: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty.clone(),
+            HirExprKind::Param(ParamId::new(index)),
+        )
+    }
+
+    fn concat(
+        array_ty: &HirType,
+        segments: Vec<HirArraySegment>,
+        copy_inc: Option<TypeId>,
+        atomicity: RefcountAtomicity,
+    ) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            array_ty.clone(),
+            HirExprKind::ArrayConcat {
+                segments,
+                strategy: HirAllocStrategy::LibcMalloc,
+                copy_inc,
+                atomicity,
+            },
+        )
+    }
+
+    /// `class Cell { n : i32 }`, the `Shared<U>` element class of the co-own fixtures.
+    fn cell_class(hir: &mut HirProgram) -> TypeId {
+        hir.push_type(HirTypeDef::Struct {
+            name: "Cell".into(),
+            fields: vec![HirField {
+                name: "n".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+                visibility: Visibility::Public,
+            }],
+            implements: vec![],
+            methods: vec![],
+            span: Span::dummy(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+        })
+    }
+
+    /// Compiles `fn probe(p0 : …, …) : array_ty { return expr; }` over `hir` and
+    /// answers the verified IR text.
+    fn probe_ir(
+        mut hir: HirProgram,
+        array_ty: &HirType,
+        param_tys: &[HirType],
+        expr: HirExpr,
+    ) -> String {
+        let mut f = fn_from_stmts(
+            "probe",
+            array_ty.clone(),
+            vec![HirStmt::new(HirStmtKind::Return(Some(expr)), Span::dummy())],
+        );
+        for (i, ty) in param_tys.iter().enumerate() {
+            f.params.push(HirParameter {
+                id: ParamId::new(i as u32),
+                name: format!("p{i}"),
+                ty: ty.clone(),
+                ..Default::default()
+            });
+        }
+        hir.push_function(f);
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        module.ir_text()
+    }
+
+    /// Byte offset of the first `needle` in `ir`; a missing needle fails the test with
+    /// the whole IR.
+    fn position_of(ir: &str, needle: &str) -> usize {
+        ir.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` is missing from:\n{ir}"))
+    }
+
+    /// Plain elements land in source order: the second literal's store follows the
+    /// first's, so a reordered pre-evaluation would show here.
+    #[test]
+    fn test_array_concat_plain_elements_store_in_source_order() {
+        let array_ty = i32_array(ArraySize::Dynamic);
+        let segments = vec![
+            HirArraySegment::One(literal(1)),
+            HirArraySegment::One(literal(2)),
+        ];
+        let expr = concat(&array_ty, segments, None, RefcountAtomicity::default());
+        let ir = probe_ir(HirProgram::new(), &array_ty, &[], expr);
+        assert!(
+            position_of(&ir, "store i32 1,") < position_of(&ir, "store i32 2,"),
+            "elements must be stored in source order; IR was:\n{ir}"
+        );
+    }
+
+    /// An empty concatenation sizes a zero-length buffer and writes no element.
+    #[test]
+    fn test_array_concat_no_segments_stores_no_element() {
+        let array_ty = i32_array(ArraySize::Dynamic);
+        let expr = concat(&array_ty, vec![], None, RefcountAtomicity::default());
+        let ir = probe_ir(HirProgram::new(), &array_ty, &[], expr);
+        assert!(
+            !ir.contains("store i32 "),
+            "an empty concatenation must store no element; IR was:\n{ir}"
+        );
+    }
+
+    /// A spread of a static `T[N]` source walks it with a counted loop whose compare is
+    /// unsigned: a segment length is a count and never negative.
+    #[test]
+    fn test_array_concat_static_spread_copies_its_source_in_a_counted_loop() {
+        let source_ty = i32_array(ArraySize::Static(STATIC_SOURCE_LEN));
+        let array_ty = i32_array(ArraySize::Dynamic);
+        let segments = vec![HirArraySegment::Spread(param(&source_ty, 0))];
+        let expr = concat(&array_ty, segments, None, RefcountAtomicity::default());
+        let ir = probe_ir(HirProgram::new(), &array_ty, &[source_ty], expr);
+        assert!(
+            ir.contains("icmp ult i64"),
+            "a spread must copy its source through a counted loop; IR was:\n{ir}"
+        );
+    }
+
+    /// Plain elements alone need no copy loop, so the loop is paid for only by a spread.
+    #[test]
+    fn test_array_concat_plain_elements_have_no_copy_loop() {
+        let array_ty = i32_array(ArraySize::Dynamic);
+        let segments = vec![HirArraySegment::One(literal(1))];
+        let expr = concat(&array_ty, segments, None, RefcountAtomicity::default());
+        let ir = probe_ir(HirProgram::new(), &array_ty, &[], expr);
+        assert!(
+            !ir.contains("icmp ult i64"),
+            "a plain element must not open a copy loop; IR was:\n{ir}"
+        );
+    }
+
+    /// A dynamic source has no static length, so its count is read off the header.
+    #[test]
+    fn test_array_concat_dynamic_spread_reads_the_source_header_length() {
+        let source_ty = i32_array(ArraySize::Dynamic);
+        let array_ty = i32_array(ArraySize::Dynamic);
+        let segments = vec![HirArraySegment::Spread(param(&source_ty, 0))];
+        let expr = concat(&array_ty, segments, None, RefcountAtomicity::default());
+        let ir = probe_ir(HirProgram::new(), &array_ty, &[source_ty], expr);
+        assert!(
+            ir.contains("load i64"),
+            "the source length must be loaded from its header; IR was:\n{ir}"
+        );
+    }
+
+    /// Each copied `Shared<U>` slot co-owns its referent, so the class stamp produces
+    /// one refcount increment per copied element.
+    #[test]
+    fn test_array_concat_shared_elements_co_own_each_copy_when_stamped() {
+        let mut hir = HirProgram::new();
+        let cell = cell_class(&mut hir);
+        let shared_ty = HirType::HeapShared(Box::new(HirType::User(cell)));
+        let array_ty = HirType::Array {
+            elem: Box::new(shared_ty.clone()),
+            size: ArraySize::Dynamic,
+        };
+        let segments = vec![HirArraySegment::One(param(&shared_ty, 0))];
+        let expr = concat(&array_ty, segments, Some(cell), RefcountAtomicity::Atomic);
+        let ir = probe_ir(hir, &array_ty, &[shared_ty], expr);
+        assert!(
+            ir.contains("atomicrmw add"),
+            "a stamped shared element must take a refcount increment; IR was:\n{ir}"
+        );
+    }
+
+    /// With no class stamp the elements are plain copies and no refcount is touched.
+    #[test]
+    fn test_array_concat_shared_elements_take_no_increment_without_a_class() {
+        let mut hir = HirProgram::new();
+        let cell = cell_class(&mut hir);
+        let shared_ty = HirType::HeapShared(Box::new(HirType::User(cell)));
+        let array_ty = HirType::Array {
+            elem: Box::new(shared_ty.clone()),
+            size: ArraySize::Dynamic,
+        };
+        let segments = vec![HirArraySegment::One(param(&shared_ty, 0))];
+        let expr = concat(&array_ty, segments, None, RefcountAtomicity::default());
+        let ir = probe_ir(hir, &array_ty, &[shared_ty], expr);
+        assert!(
+            !ir.contains("atomicrmw"),
+            "an unstamped element must be copied without a refcount op; IR was:\n{ir}"
+        );
+    }
+
+    /// A concatenation whose result type is not an array is sema↔codegen drift, so it
+    /// is refused as an internal error and not lowered.
+    #[test]
+    fn test_array_concat_non_array_result_type_is_refused() {
+        let expr = concat(
+            &HirType::I32,
+            vec![HirArraySegment::One(literal(1))],
+            None,
+            RefcountAtomicity::default(),
+        );
+        let f = fn_from_stmts(
+            "probe",
+            HirType::I32,
+            vec![HirStmt::new(HirStmtKind::Return(Some(expr)), Span::dummy())],
+        );
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::new();
+        assert!(
+            compile_hir_to_module(&hir, &ctx, "t").is_err(),
+            "a concat typed as a scalar must be refused"
+        );
+    }
+}

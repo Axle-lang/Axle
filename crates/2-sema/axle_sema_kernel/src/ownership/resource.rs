@@ -235,8 +235,8 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
             .filter(|id| self.origins.get(&id.index()) == Some(&Origin::Acquired))
     }
 
-    /// The unaccounted backings with no stated origin — every claim on them
-    /// came back [`Claim::Unproven`]. Not a defect of the ledger's: the fact
+    /// The unaccounted backings with no stated origin — any claim on them
+    /// comes back [`Claim::Unproven`]. Not a defect of the ledger's: the fact
     /// that would let them through is one no producer supplied, which is
     /// what a consumer reporting "why is this not released" reads.
     pub fn unproven(&self) -> impl Iterator<Item = BackingId> + '_ {
@@ -248,6 +248,7 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     /// A claim on storage this body acquired, so the tests read as claims.
     fn claim<P>(
@@ -432,5 +433,247 @@ mod tests {
         let moved = l.resource("a").repoint_to("c");
         assert_eq!(moved.successor, Some("b"));
         assert!(l.holds_release(&"b"));
+    }
+
+    // ── the closing move, and the floor it leaves ────────────────────────
+
+    #[test]
+    fn test_withhold_unaccounted_on_an_empty_ledger_closes_nothing() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        assert_eq!(l.withhold_unaccounted("owned elsewhere"), 0);
+        assert!(l.is_empty());
+        assert_eq!(l.unaccounted().count(), 0);
+    }
+
+    #[test]
+    fn test_withhold_unaccounted_closes_an_unproven_backing_so_a_later_claim_is_withheld() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.declare("result");
+        assert_eq!(l.withhold_unaccounted("owned elsewhere"), 1);
+        assert!(
+            matches!(l.claim("result", 1), Claim::Withheld(_)),
+            "the withholding answers before the origin gate"
+        );
+    }
+
+    #[test]
+    fn test_an_unproven_claim_then_the_closing_move_reads_as_withheld_with_its_shape() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        assert!(matches!(l.claim("result", 1), Claim::Unproven(_)));
+        assert_eq!(l.withhold_unaccounted("owned elsewhere"), 1);
+        assert!(matches!(
+            l.state(&"result"),
+            Some(ResourceState::Withheld {
+                reason: &"owned elsewhere",
+                plan: Some(&1),
+                origin: None,
+            })
+        ));
+    }
+
+    #[test]
+    fn test_a_second_closing_move_counts_nothing_and_keeps_the_first_reason() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.declare("open");
+        assert_eq!(l.withhold_unaccounted("first"), 1);
+        assert_eq!(l.withhold_unaccounted("second"), 0);
+        assert_eq!(l.withheld_reason(&"open"), Some(&"first"));
+    }
+
+    #[test]
+    fn test_the_closing_move_takes_an_acquired_leak_off_the_acquired_floor() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.originate("forgotten", Origin::Acquired);
+        assert_eq!(l.unaccounted_acquired().count(), 1);
+        assert_eq!(l.withhold_unaccounted("owned elsewhere"), 1);
+        assert_eq!(l.unaccounted_acquired().count(), 0);
+    }
+
+    #[test]
+    fn test_unaccounted_lists_an_aliased_storage_once() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.declare("a");
+        let _ = l.alias("b", "a");
+        let _ = l.alias("c", "a");
+        assert_eq!(l.unaccounted().count(), 1);
+    }
+
+    #[test]
+    fn test_the_floors_split_by_origin_and_leave_a_held_backing_to_its_container() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.originate("acquired", Origin::Acquired);
+        l.originate("held", Origin::Held);
+        l.declare("unknown");
+        let acquired: Vec<_> = l.unaccounted_acquired().collect();
+        let unproven: Vec<_> = l.unproven().collect();
+        assert_eq!(acquired, vec![BackingId(0)]);
+        assert_eq!(
+            unproven,
+            vec![BackingId(2)],
+            "a Held backing is the container's to release"
+        );
+        assert_eq!(l.unaccounted().count(), 3);
+    }
+
+    #[test]
+    fn test_withholding_one_name_of_an_acquired_pair_takes_both_names_off_the_floor() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.originate("a", Origin::Acquired);
+        let _ = l.alias("b", "a");
+        let _ = l.withhold("b", "freed by hand");
+        assert_eq!(l.unaccounted().count(), 0);
+        assert_eq!(l.unaccounted_acquired().count(), 0);
+    }
+
+    // ── the handle and the state, read through aliases and merges ────────
+
+    #[test]
+    fn test_state_of_an_id_taken_before_a_merge_reads_the_surviving_backing() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        let stale = l.originate("a", Origin::Acquired);
+        l.originate("b", Origin::Acquired);
+        assert!(l.resource("b").claim(1).is_granted());
+        let _ = l.alias("a", "b");
+        assert!(matches!(
+            l.state_of(stale),
+            ResourceState::Claimed { by: &"b", .. }
+        ));
+    }
+
+    #[test]
+    fn test_resource_alias_of_makes_the_named_target_the_canonical_owner() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        let target = l.resource("a").originate(Origin::Acquired);
+        let _ = l.resource("b").alias_of("a");
+        assert_eq!(l.backing_of(&"b"), Some(target));
+    }
+
+    #[test]
+    fn test_resource_withhold_closes_the_backing_and_reports_the_filing_it_displaced() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.resource("a").originate(Origin::Acquired);
+        assert!(l.resource("a").claim(1).is_granted());
+        let displaced = l.resource("a").withhold("freed by hand");
+        assert_eq!(displaced.superseded, Some("a"));
+        assert!(matches!(
+            l.state(&"a"),
+            Some(ResourceState::Withheld {
+                reason: &"freed by hand",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn test_resource_rebind_returns_the_fresh_backing_the_name_now_reaches() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        let old = l.resource("self.f").originate(Origin::Acquired);
+        let fresh = l.resource("self.f").rebind();
+        assert_ne!(fresh, old);
+        assert_eq!(l.backing_of(&"self.f"), Some(fresh));
+    }
+
+    #[test]
+    fn test_a_claimed_state_names_the_releaser_even_when_read_through_an_alias() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.originate("a", Origin::Acquired);
+        assert!(l.claim("a", 1).is_granted());
+        let _ = l.alias("b", "a");
+        assert!(matches!(
+            l.state(&"b"),
+            Some(ResourceState::Claimed { by: &"a", .. })
+        ));
+    }
+
+    #[test]
+    fn test_an_unproven_claim_reads_as_unaccounted_with_its_shape_and_no_origin() {
+        let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+        l.declare("call_result");
+        assert!(matches!(l.claim("call_result", 4), Claim::Unproven(_)));
+        let state = l.state(&"call_result").expect("declared");
+        assert!(state.is_unaccounted());
+        assert_eq!(
+            state.plan(),
+            Some(&4),
+            "the refused claim still recorded the shape"
+        );
+        assert_eq!(state.origin(), None);
+    }
+
+    /// Every ordering of declarations, origins, aliases, withholdings and
+    /// claims: the storage the state reads report as unaccounted is exactly
+    /// the storage the floor lists, each counted once however many names reach
+    /// it.
+    #[test]
+    fn prop_the_floor_counts_each_unaccounted_storage_once_under_every_operation_order() {
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Originate(&'static str),
+            Claim(&'static str),
+            Withhold(&'static str),
+            Alias(&'static str, &'static str),
+            Declare(&'static str),
+        }
+        let ops = [
+            Op::Originate("a"),
+            Op::Claim("a"),
+            Op::Withhold("b"),
+            Op::Alias("b", "a"),
+            Op::Declare("c"),
+            Op::Claim("c"),
+        ];
+        let n = ops.len();
+        let mut orders_with_a_floor = 0usize;
+        for code in 0..(1..=n).product::<usize>() {
+            let mut pool: Vec<Op> = ops.to_vec();
+            let mut order = Vec::with_capacity(n);
+            let mut rest = code;
+            for slot in (1..=n).rev() {
+                let pick = rest % slot;
+                rest /= slot;
+                order.push(pool.remove(pick));
+            }
+            let mut l: ReleaseLedger<&str, u8, &str> = ReleaseLedger::new();
+            for (i, op) in order.iter().enumerate() {
+                match *op {
+                    Op::Originate(k) => {
+                        l.originate(k, Origin::Acquired);
+                    }
+                    Op::Claim(k) => {
+                        let _ = l.claim(k, i as u8);
+                    }
+                    Op::Withhold(k) => {
+                        let _ = l.withhold(k, "elsewhere");
+                    }
+                    Op::Alias(k, of) => {
+                        let _ = l.alias(k, of);
+                    }
+                    Op::Declare(k) => {
+                        l.declare(k);
+                    }
+                }
+            }
+            let mut unaccounted_roots = BTreeSet::new();
+            for name in ["a", "b", "c"] {
+                if l.state(&name).is_some_and(|state| state.is_unaccounted()) {
+                    let root = l
+                        .backing_of(&name)
+                        .expect("an unaccounted name is interned");
+                    unaccounted_roots.insert(root.index());
+                }
+            }
+            assert_eq!(
+                unaccounted_roots.len(),
+                l.unaccounted().count(),
+                "the state reads and the floor disagree, for order {order:?}"
+            );
+            if l.unaccounted().count() > 0 {
+                orders_with_a_floor += 1;
+            }
+        }
+        assert!(
+            orders_with_a_floor > 0,
+            "no ordering ever left storage on the floor"
+        );
     }
 }

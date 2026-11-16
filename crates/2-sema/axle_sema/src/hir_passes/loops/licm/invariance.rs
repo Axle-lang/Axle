@@ -19,10 +19,11 @@ use axle_hir::analysis::{MemoryEffect, PurityInfo};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     record_binding_write, ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern,
-    HirLValue, HirStmt, HirStmtKind, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    HirStmt, HirStmtKind, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
 };
 
 use super::load_hoist::{computes_something, contains_trapping_load};
+use crate::hir_passes::write_effects::{AddressOf, MemoryWriteFinder};
 use crate::hir_passes::LocalMinter;
 
 /// The locals / params a loop body reassigns or address-takes, plus the
@@ -177,75 +178,28 @@ pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
 /// have: refuse the hoist whenever the body holds a store to a place, a
 /// call that is not itself [`is_hoistable_call`] (an opaque call may write
 /// through any pointer it was handed), an `&x` whose address may be
-/// written through, or an allocation (whose constructor runs arbitrary
-/// code). A call already proven pure is not itself a write — otherwise no
-/// body containing the very call under consideration could ever hoist it.
+/// written through, an allocation (whose constructor runs arbitrary
+/// code), or a statement-level write the expression walk cannot see — a bulk
+/// `ArrayCopy` / `ArrayFill` / `ArrayMove`, a release, a `super(..)` call. A
+/// call already proven pure is not itself a write — otherwise no body
+/// containing the very call under consideration could ever hoist it.
 ///
-/// Coarse on purpose. The cost of a false `true` is a missed hoist; the
-/// cost of a false `false` is reading a stale value.
+/// The classification is [`write_effects`](crate::hir_passes::write_effects),
+/// shared with CSE. Coarse on purpose: the cost of a false `true` is a missed
+/// hoist; the cost of a false `false` is reading a stale value.
 pub(super) fn body_writes_memory(body: &HirBlock, facts: HoistFacts) -> bool {
-    let mut f = MemoryWriteFinder {
-        facts,
-        found: false,
-    };
-    f.visit_block(body);
-    f.found
+    let call_is_quiet = |call: &HirExpr| is_hoistable_call(call, facts);
+    MemoryWriteFinder::searching(&call_is_quiet, AddressOf::CountsAsWrite).in_block(body)
 }
 
 /// `true` when a standalone expression can write memory a hoisted load
 /// might read — the per-expression sibling of [`body_writes_memory`],
-/// sharing its [`MemoryWriteFinder`]. Used for a C-style `for`'s `update`
+/// sharing its classification. Used for a C-style `for`'s `update`
 /// slot, which sits outside `body.stmts` yet may store through a place or
 /// call before the next iteration.
 pub(super) fn expr_writes_memory(expr: &HirExpr, facts: HoistFacts) -> bool {
-    let mut f = MemoryWriteFinder {
-        facts,
-        found: false,
-    };
-    f.visit_expr(expr);
-    f.found
-}
-
-struct MemoryWriteFinder<'a> {
-    facts: HoistFacts<'a>,
-    found: bool,
-}
-
-impl MemoryWriteFinder<'_> {
-    fn is_place(lvalue: &axle_hir::HirLValue) -> bool {
-        matches!(
-            lvalue,
-            HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-        )
-    }
-}
-
-impl HirVisit for MemoryWriteFinder<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        self.found = match &expr.kind {
-            HirExprKind::Assign(a) => Self::is_place(&a.target),
-            HirExprKind::Compound(c) => Self::is_place(&c.target),
-            HirExprKind::IncDec(d) => Self::is_place(&d.target),
-            // An opaque call may write through any pointer reachable from
-            // its arguments, or through a global; one already proven pure
-            // (`is_hoistable_call`) cannot. An `&x` lets someone else write
-            // through it. An allocation runs a constructor.
-            HirExprKind::Call(_) => !is_hoistable_call(expr, self.facts),
-            HirExprKind::AddrOf(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::SharedAlloc(_) => true,
-            _ => false,
-        };
-        if self.found {
-            return;
-        }
-        walk_hir_expr(self, expr);
-    }
+    let call_is_quiet = |call: &HirExpr| is_hoistable_call(call, facts);
+    MemoryWriteFinder::searching(&call_is_quiet, AddressOf::CountsAsWrite).in_expr(expr)
 }
 
 /// `true` when every `Local` / `Param` leaf of `e` is defined outside the
@@ -426,8 +380,8 @@ impl SubexprExtractor<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, BoundsCheckPolicy, HirArithBinary, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, LoadAbiAttrs, ScalarSignedness, TypeId,
+        AccessBytes, BoundsCheckPolicy, HirArithBinary, HirLValue, HirLenSource, HirNodeId,
+        HirType, IndexSignedness, LoadAbiAttrs, ScalarSignedness, TypeId,
     };
 
     use super::*;

@@ -10,6 +10,7 @@ use axle_hir::HirCatchClause;
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::unwinding::{Floor, Pending, Termination};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::CaughtExceptionOwner;
@@ -33,23 +34,13 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         &mut self,
         floor: usize,
     ) -> Result<(), CodegenError> {
-        let len = self.state.scopes.caught_exception_owners.len();
-        if len <= floor {
-            return Ok(());
-        }
-        let pending: Vec<CaughtExceptionOwner<'ctx>> = self
-            .state
-            .scopes
-            .caught_exception_owners
-            .iter()
-            .skip(floor)
-            .rev()
-            .copied()
-            .collect();
-        for owner in pending {
-            emit_caught_exception_free(self, owner)?;
-        }
-        Ok(())
+        let pending = Pending::above(
+            self.state.scopes.caught_exception_owners.iter().copied(),
+            Floor { depth: floor },
+        );
+        pending.run_top_down(self, Termination::Ignore, |cg, owner| {
+            emit_caught_exception_free(cg, *owner)
+        })
     }
 }
 

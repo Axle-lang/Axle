@@ -690,7 +690,7 @@ fn reference_relax(dbc: &Dbc, lo: u32, max_hops: u32) -> (Vec<(u32, i128)>, Budg
         let mut pending = Vec::new();
         for (edge, bound) in dbc.iter() {
             if let Some(&d_src) = dist.get(&edge.lo) {
-                let cand = d_src.saturating_add(bound.limit);
+                let cand = crate::interval::sat_add(d_src, bound.limit);
                 if cand < dist.get(&edge.hi).copied().unwrap_or(POS_INF) {
                     pending.push((edge.hi, cand));
                 }

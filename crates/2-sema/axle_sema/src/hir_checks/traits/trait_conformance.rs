@@ -2,7 +2,7 @@
 //!
 //! A `class C implements I` promises a body for every method `I` (and every
 //! trait `I` transitively `extends`) declares. A call through an `I`-typed
-//! receiver ([`HirCallTarget::TraitMethod`]) selects the class body by RTTI, so
+//! receiver (`HirCallTarget::TraitMethod`) selects the class body by RTTI, so
 //! a missing or mis-typed body would dispatch to nothing.
 //!
 //! For every trait method in a class's `implements` closure:
@@ -45,12 +45,14 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         else {
             continue;
         };
+
         // A synthesised stdlib class exposes body-less methods named by their
         // FFI symbols, which the lookup would read as missing; the stdlib build
         // already verified it. A user class implementing a stdlib trait is checked.
         if program.is_stdlib_synthesized_class(*id) {
             continue;
         }
+
         // A throwable keeps `__type_id` in a trailing slot, trait dispatch reads
         // the leading one: a trait call would misread the first user field as the tag.
         if !traits.is_empty() && program.class_is_throwable(*id) {
@@ -63,6 +65,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             }
             continue;
         }
+
         // The closure spans the base chain: `trait_dispatch_rows` keys a row on the
         // subclass's own `__type_id`, so an override with an incompatible signature
         // must be re-verified here. Shared with the vtable build.
@@ -77,6 +80,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             implementer.check_against(iface, errors);
         }
     }
+
     // A struct or enum reaches a trait-typed slot boxed (`trait_box`), whose shims
     // tail-call its inherent methods: the same obligation, over its own closure.
     for (id, def) in &program.types {
@@ -198,10 +202,11 @@ impl TraitImplementer<'_> {
 /// promised.
 ///
 /// Comparison is **by name** (plus the name-based subclass chain), never by
-/// `TypeId`: a synthesised stdlib trait resolves its `throws` names to `TypeId`s
-/// distinct from the implementing class's, so a `TypeId` comparison would reject
-/// every conforming stdlib impl. It shares `exception_check`'s name-chain
-/// primitives, so the rule matches the call-site throws check.
+/// [`TypeId`]: a synthesised stdlib trait resolves its `throws` names to
+/// [`TypeId`]s distinct from the implementing class's, so a [`TypeId`]
+/// comparison would reject every conforming stdlib impl. It reads the name
+/// projection of the same [`HirProgram::thrown_chain`] the call-site throws
+/// check reads by id.
 ///
 /// Every declared throw is constrained: a call through a trait-typed receiver
 /// sees the contract's `!` set alone.
@@ -276,7 +281,9 @@ fn class_conforms(
 /// body (name + signature) for every method in `iface_id`'s closure —
 /// the **structural conformance** predicate. Used by trait-bound checking
 /// so a class satisfies `<T: Trait>` by shape, with no explicit
-/// `implements`. A marker trait (no methods) is satisfied by any class.
+/// `implements`.
+///
+/// A marker trait (no methods) is satisfied by any class.
 pub(crate) fn class_satisfies_trait(
     program: &HirProgram,
     class_id: TypeId,
@@ -287,10 +294,12 @@ pub(crate) fn class_satisfies_trait(
 
 /// `true` when `class_id` provides a **real body** for every method in
 /// `iface_id`'s closure — stronger than [`class_satisfies_trait`], which also
-/// accepts an omitted method the trait defaults. The generic-bound path uses it
-/// to decide whether a structurally conforming class can be grafted an implicit
-/// `implements`: `trait_default_impls` is keyed on *declared* implementers, so
-/// only a class with every slot bodied yields a complete vtable row.
+/// accepts an omitted method the trait defaults.
+///
+/// The generic-bound path uses it to decide whether a structurally conforming
+/// class can be grafted an implicit `implements`: `trait_default_impls` is
+/// keyed on *declared* implementers, so only a class with every slot bodied
+/// yields a complete vtable row.
 pub(crate) fn class_provides_all_trait_methods(
     program: &HirProgram,
     class_id: TypeId,
@@ -299,10 +308,10 @@ pub(crate) fn class_provides_all_trait_methods(
     class_conforms(program, class_id, iface_id, Conformance::Complete)
 }
 
-/// The most-derived `HirFunction` named `method` on `class_id`'s `base` chain.
-/// A wrapper over [`HirProgram::resolve_class_method_fid`] so conformance and the
-/// vtable build resolve a slot identically; a divergence would raise a false
-/// E0026 against a class the vtable fully dispatches.
+/// The most-derived [`HirFunction`] named `method` on `class_id`'s `base`
+/// chain. A wrapper over [`HirProgram::resolve_class_method_fid`] so
+/// conformance and the vtable build resolve a slot identically; a divergence
+/// would raise a false E0026 against a class the vtable fully dispatches.
 pub(crate) fn resolve_class_method<'p>(
     program: &'p HirProgram,
     class_id: TypeId,
@@ -315,9 +324,11 @@ pub(crate) fn resolve_class_method<'p>(
 
 /// Resolve `method` on any concrete implementer `type_id` — a class (through
 /// its base chain), a struct / enum (its inherent `methods`), or a grafted
-/// trait default. The class and value-type resolvers are mutually exclusive by
-/// type kind, so the fallback chain resolves each exactly as the vtable / box
-/// build does, keeping conformance and dispatch over one resolution.
+/// trait default.
+///
+/// The class and value-type resolvers are mutually exclusive by type kind, so
+/// the fallback chain resolves each exactly as the vtable / box build does,
+/// keeping conformance and dispatch over one resolution.
 fn resolve_type_method<'p>(
     program: &'p HirProgram,
     type_id: TypeId,
@@ -337,7 +348,8 @@ mod tests {
     use axle_common::limits;
     use axle_diagnostics::Span;
     use axle_hir::{
-        naming, FunctionId, HirBlock, HirParameter, HirTraitMethod, HirType, ParamId, TypeId,
+        naming, FunctionId, HirBlock, HirFunctionKind, HirParameter, HirTraitMethod, HirType,
+        ParamId, TypeId,
     };
 
     use super::super::edge_arity;
@@ -655,6 +667,7 @@ mod tests {
     fn contract(name: &str, params: Vec<HirType>, ret: HirType) -> HirTraitMethod {
         HirTraitMethod {
             name: name.into(),
+            receiver: None,
             params: params
                 .into_iter()
                 .map(|ty| HirParameter {
@@ -938,5 +951,387 @@ mod tests {
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// A class method with one parameter more than the contract declares is a
+    /// different signature, even when every slot the two share agrees.
+    #[test]
+    fn test_class_method_with_an_extra_parameter_emits_e0029() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        let read = p.push_function(method_fn("Mem", "read", vec![HirType::I32], HirType::I32));
+        p.push_type(class("Mem", vec![reader], vec![read]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// An `async` body lowers to the resume ABI, which a synchronous contract
+    /// slot cannot dispatch to, so the matching types are still refused.
+    #[test]
+    fn test_class_async_method_for_a_sync_contract_emits_e0029() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        let mut read_fn = method_fn("Mem", "read", vec![], HirType::I32);
+        read_fn.is_async = true;
+        let read = p.push_function(read_fn);
+        p.push_type(class("Mem", vec![reader], vec![read]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// A static method has no receiver for the dispatch to land on, so it cannot
+    /// honour an instance contract slot even when its types agree.
+    #[test]
+    fn test_class_static_method_for_an_instance_contract_emits_e0029() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        let mut read_fn = method_fn("Mem", "read", vec![], HirType::I32);
+        // The class is the second type pushed, after the trait at index 0.
+        read_fn.kind = HirFunctionKind::StaticMethod {
+            class: TypeId::new(1),
+        };
+        let read = p.push_function(read_fn);
+        p.push_type(class("Mem", vec![reader], vec![read]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// The base class supplies the contract's body, so a subclass that inherits
+    /// it conforms; the method is read through the base chain, not re-declared.
+    #[test]
+    fn test_subclass_inheriting_a_conforming_method_from_its_base_is_clean() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        let read = p.push_function(method_fn("Base", "read", vec![], HirType::I32));
+        let base = p.push_type(class("Base", vec![reader], vec![read]));
+        p.push_type(class_based_on("Sub", base));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// The trait is implemented by the base; the subclass overrides its method with
+    /// a different return type. The override is what a trait call dispatches to, so
+    /// the subclass is refused although the base is not.
+    #[test]
+    fn test_subclass_overriding_with_a_wrong_return_emits_e0029() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        let base_read = p.push_function(method_fn("Base", "read", vec![], HirType::I32));
+        let base = p.push_type(class("Base", vec![reader], vec![base_read]));
+        let sub_read = p.push_function(method_fn("Sub", "read", vec![], HirType::I64));
+        p.push_type(HirTypeDef::Class {
+            name: "Sub".into(),
+            base: Some(base),
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: vec![sub_read],
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        });
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// A `Self`-typed contract slot is honoured only by the implementer's own
+    /// reference type. A method returning a different class's reference is refused,
+    /// which is what makes the `Self` relaxation a remap rather than a wildcard.
+    #[test]
+    fn test_self_typed_contract_slot_returning_another_class_emits_e0029() {
+        let mut p = HirProgram::new();
+        let iface_id = TypeId::new(p.types.len() as u32);
+        p.push_type(iface(
+            "Cloneable",
+            vec![contract("clone", vec![], HirType::User(iface_id))],
+        ));
+        let other = p.push_type(class("Other", vec![], vec![]));
+        let clone_fn = p.push_function(method_fn(
+            "Widget",
+            "clone",
+            vec![],
+            HirType::HeapOwned(Box::new(HirType::User(other))),
+        ));
+        p.push_type(class("Widget", vec![iface_id], vec![clone_fn]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
+    }
+
+    /// Two traits, one body: the class supplies `a` but not `b`. The check walks
+    /// every trait in the closure, so the second trait's miss is still reported.
+    #[test]
+    fn test_class_missing_a_method_of_its_second_trait_emits_one_e0026() {
+        let mut p = HirProgram::new();
+        let first = p.push_type(iface("First", vec![contract("a", vec![], HirType::I32)]));
+        let second = p.push_type(iface("Second", vec![contract("b", vec![], HirType::I32)]));
+        let a = p.push_function(method_fn("Mem", "a", vec![], HirType::I32));
+        p.push_type(class("Mem", vec![first, second], vec![a]));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(codes(&errors), vec![ErrorCode::E0026], "{:?}", errors);
+    }
+
+    /// The generic-bound predicate accepts a class that omits a defaulted method,
+    /// since lowering grafts the default into it.
+    #[test]
+    fn test_class_satisfies_accepts_an_omitted_defaulted_method() {
+        let mut p = HirProgram::new();
+        let mut describe = contract("describe", vec![], HirType::I32);
+        describe.has_default = true;
+        let area = p.push_type(iface("Area", vec![describe]));
+        let shape = p.push_type(class("Shape", vec![area], vec![]));
+        assert!(class_satisfies_trait(&p, shape, area));
+    }
+
+    /// The complete predicate, used to build a vtable row, needs a real body for
+    /// every slot: the same omitted default is refused there.
+    #[test]
+    fn test_class_provides_all_refuses_an_omitted_defaulted_method() {
+        let mut p = HirProgram::new();
+        let mut describe = contract("describe", vec![], HirType::I32);
+        describe.has_default = true;
+        let area = p.push_type(iface("Area", vec![describe]));
+        let shape = p.push_type(class("Shape", vec![area], vec![]));
+        assert!(!class_provides_all_trait_methods(&p, shape, area));
+    }
+
+    /// The structural predicate still reads the signature: a present method with a
+    /// wrong return type does not satisfy the trait.
+    #[test]
+    fn test_class_satisfies_refuses_a_wrong_signature() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I64));
+        let mem = p.push_type(class("Mem", vec![reader], vec![read]));
+        assert!(!class_satisfies_trait(&p, mem, reader));
+    }
+
+    /// The control for the complete predicate: a class with a matching body for
+    /// every slot is accepted.
+    #[test]
+    fn test_class_provides_all_accepts_a_class_with_every_body() {
+        let mut p = HirProgram::new();
+        let reader = p.push_type(iface(
+            "Reader",
+            vec![contract("read", vec![], HirType::I32)],
+        ));
+        let read = p.push_function(method_fn("Mem", "read", vec![], HirType::I32));
+        let mem = p.push_type(class("Mem", vec![reader], vec![read]));
+        assert!(class_provides_all_trait_methods(&p, mem, reader));
+    }
+}
+
+/// Source-level trait conformance and dispatch, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    /// `emit` has no default body, so the class that omits it does not conform.
+    const REQUIRED_METHOD_OMITTED: &str = r#"
+trait Sink {
+    fn emit(self) : i32;
+}
+class Drain : Sink {
+    constructor() {}
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+
+    const REQUIRED_METHOD_PROVIDED: &str = r#"
+trait Sink {
+    fn emit(self) : i32;
+}
+class Drain : Sink {
+    constructor() {}
+    fn emit(self) : i32 { return 1; }
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+
+    const RETURN_TYPE_DISAGREES_WITH_CONTRACT: &str = r#"
+trait Reader {
+    fn read(self) : i32;
+}
+class Mem : Reader {
+    v : i32,
+    constructor(v : i32) { self.v = v; }
+    fn read(self) : i64 { return 0; }
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+
+    /// `write` is a method of the class but not of the trait, so a value typed as
+    /// the trait cannot call it.
+    const METHOD_OUTSIDE_THE_CONTRACT: &str = r#"
+trait Reader {
+    fn read(self) : i32;
+}
+class Mem : Reader {
+    v : i32,
+    constructor(v : i32) { self.v = v; }
+    fn read(self) : i32 { return self.v; }
+    fn write(self) : i32 { return 0; }
+}
+fn use_reader(r : Reader) : i32 {
+    return r.write();
+}
+fn main() : i32 {
+    let m : Mem = new Mem(42);
+    return use_reader(m);
+}
+"#;
+
+    const CONTRACT_METHOD_THROUGH_THE_TRAIT: &str = r#"
+trait Reader {
+    fn read(self) : i32;
+}
+class Mem : Reader {
+    v : i32,
+    constructor(v : i32) { self.v = v; }
+    fn read(self) : i32 { return self.v; }
+}
+fn use_reader(r : Reader) : i32 {
+    return r.read();
+}
+fn main() : i32 {
+    let m : Mem = new Mem(42);
+    return use_reader(m);
+}
+"#;
+
+    /// An exception stores its runtime tag in a trailing slot, so trait dispatch
+    /// cannot read it and the combination is refused.
+    const THROWABLE_IMPLEMENTS_A_TRAIT: &str = r#"
+exception BaseErr {}
+trait Greet {
+    fn greet(self) : i32;
+}
+exception Boom : BaseErr, Greet {
+    constructor() {}
+    fn greet(self) : i32 { return 1; }
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+
+    #[test]
+    fn test_trait_conformance_required_method_omitted_is_e0026() {
+        assert_eq!(refusals(REQUIRED_METHOD_OMITTED), vec![ErrorCode::E0026]);
+    }
+
+    #[test]
+    fn test_trait_conformance_required_method_provided_is_accepted() {
+        assert!(
+            accepts(REQUIRED_METHOD_PROVIDED),
+            "{:?}",
+            refusals(REQUIRED_METHOD_PROVIDED)
+        );
+    }
+
+    #[test]
+    fn test_trait_conformance_return_type_disagreeing_with_contract_is_e0029() {
+        assert_eq!(
+            refusals(RETURN_TYPE_DISAGREES_WITH_CONTRACT),
+            vec![ErrorCode::E0029]
+        );
+    }
+
+    #[test]
+    fn test_trait_conformance_method_outside_the_contract_through_trait_is_e0030() {
+        assert_eq!(
+            refusals(METHOD_OUTSIDE_THE_CONTRACT),
+            vec![ErrorCode::E0030]
+        );
+    }
+
+    #[test]
+    fn test_trait_conformance_contract_method_through_trait_is_accepted() {
+        assert!(
+            accepts(CONTRACT_METHOD_THROUGH_THE_TRAIT),
+            "{:?}",
+            refusals(CONTRACT_METHOD_THROUGH_THE_TRAIT)
+        );
+    }
+
+    #[test]
+    fn test_trait_conformance_throwable_implementing_a_trait_is_e0609() {
+        let codes = refusals(THROWABLE_IMPLEMENTS_A_TRAIT);
+        assert!(codes.contains(&ErrorCode::E0609), "{codes:?}");
+    }
+
+    /// The implementer throws a checked exception its contract does not name; the
+    /// caller reads only the contract's `!` set through the trait, so it is refused.
+    #[test]
+    fn test_trait_conformance_impl_throwing_beyond_the_contract_is_e0029() {
+        const IMPL_THROWS_BEYOND_CONTRACT: &str = r#"
+trait Reader {
+    fn read(self) : i32;
+}
+class Mem : Reader {
+    constructor() {}
+    fn read(self) : i32 ! IOException {
+        throw IOException("read failed");
+    }
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+        let codes = refusals(IMPL_THROWS_BEYOND_CONTRACT);
+        assert!(codes.contains(&ErrorCode::E0029), "{codes:?}");
+    }
+
+    /// A method with one parameter more than its contract is a different signature,
+    /// not a call with a defaulted argument.
+    #[test]
+    fn test_trait_conformance_method_with_an_extra_parameter_is_e0029() {
+        const EXTRA_PARAMETER: &str = r#"
+trait Reader {
+    fn read(self) : i32;
+}
+class Mem : Reader {
+    constructor() {}
+    fn read(self, extra : i32) : i32 {
+        return extra;
+    }
+}
+fn main() : i32 {
+    return 0;
+}
+"#;
+        assert_eq!(refusals(EXTRA_PARAMETER), vec![ErrorCode::E0029]);
     }
 }

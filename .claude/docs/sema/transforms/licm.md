@@ -117,9 +117,18 @@ All four loop kinds are covered:
 - **Loads and pure calls need the whole body silent.** A field read, or a call
   proven pure, may leave the loop only when the body writes no memory at all.
   `body_writes_memory` is the veto. It refuses a store to a place, an opaque call,
-  an `&x`, or an allocation. A call already proven pure is not counted as a write
-  when the body is scanned, or no body containing that call could ever hoist it.
-  The call itself still waits on the veto. Axle has no alias analysis, and
+  an `&x`, or an allocation, and also the writes no expression shows: a bulk
+  `ArrayFill` / `ArrayCopy` / `ArrayMove`, every compiler-inserted release, a
+  `super(..)` call, a `synchronized` block, and the nodes that hand control to
+  code the walk cannot see (`await`, `spawn`, coroutine and join creation, an
+  async block). A reference-count increment is quiet; a decrement is not.
+  A false *writes* costs a missed hoist and a false *no write* reads a stale
+  value, so every case that cannot be proven quiet answers *writes*. Both
+  classifiers name every `HirStmtKind` and `HirExprKind` variant, so a variant
+  added to the HIR is classified before anything compiles; `cse` asks the same
+  classifier (`crates/2-sema/axle_sema/src/hir_passes/write_effects.rs`). A call already proven pure is not
+  counted as a write when the body is scanned, or no body containing that call
+  could ever hoist it. The call itself still waits on the veto. Axle has no alias analysis, and
   `record_binding_write` deliberately ignores stores through a binding, so
   nothing weaker is sound.
 - **Escaped addresses are variant.** When the loop writes memory, every

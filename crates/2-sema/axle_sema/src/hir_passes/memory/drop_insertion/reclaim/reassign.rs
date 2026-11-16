@@ -20,12 +20,11 @@
 //! which block a release is owed at, and which of the two mechanisms that can
 //! free a superseded buffer stands down.
 
-use axle_diagnostics::Span;
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirType, LocalId};
+use axle_hir::{HirExpr, HirExprKind, LocalId};
 
+use super::store_generation::StoreSite;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
-use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignPairs;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -46,23 +45,30 @@ impl Walker<'_> {
     /// alloc and a free are a couple, and a backing every name has left is a
     /// free nobody emits.
     ///
+    /// The store the expression *is* (`a = c;` as a statement) is not moved
+    /// here: [`Walker::reclaim_reassigned_local`] moves it after building the
+    /// release of the value it displaces.
+    ///
     /// So the release does not travel with the name. Three outcomes, each one
     /// the ledger's report rather than a case this function recognises:
     ///
     /// * the moved name held the old backing's release and another name still
     ///   reaches it — the release passes to that name
-    ///   ([`Repointed::successor`]) and is registered in **its** declaring
-    ///   block, which is where it is owed and nowhere else;
+    ///   ([`Repointed::successor`](axle_sema_kernel::ownership::Repointed::successor)) and is
+    ///   registered in **its** declaring block, which is where it is owed and
+    ///   nowhere else;
     /// * no name reaches the old backing any more
-    ///   ([`Repointed::abandoned`]) — nothing can emit its release, and the
-    ///   buffer leaks unless `local_reclaim` proves the overwrite safe to
-    ///   reclaim before the store;
+    ///   ([`Repointed::abandoned`](axle_sema_kernel::ownership::Repointed::abandoned)) — nothing can
+    ///   emit its release, and the buffer leaks unless `local_reclaim` proves
+    ///   the overwrite safe to reclaim before the store;
     /// * the name was rebound to storage it already reached — a machine no-op,
     ///   and the ledger is left exactly as it was.
     ///
-    /// In every case the moved name stops emitting: it no longer holds the
-    /// release it left behind, and it does not take over the one it joined
-    /// (the backing it joins keeps its own releaser, its plan and its origin).
+    /// In every case the moved name stops holding the release it left behind.
+    /// A nested store never takes over the one it joined (the backing keeps its
+    /// releaser, its plan and its origin): it may sit under a branch of its
+    /// expression, and a release handed to the target there would be emitted on
+    /// the paths that skipped it.
     ///
     /// A strong `Shared<T>` / `Nullable<Shared<T>>` target is skipped before the
     /// ledger is asked: it files no release, and its scope entry releases the
@@ -72,77 +78,33 @@ impl Walker<'_> {
     /// [`ReleaseLedger::alias`]: axle_sema_kernel::ownership::ReleaseLedger::alias
     /// [`ReleaseLedger::repoint`]: axle_sema_kernel::ownership::ReleaseLedger::repoint
     pub(in super::super) fn defuse_realiased_assigns(&mut self, e: &HirExpr) {
-        self.defuse_assigns(e, None)
+        self.defuse_assigns(e)
     }
 
-    /// [`Self::defuse_realiased_assigns`] for a store sitting in a block's
-    /// **result** rather than among its statements — `if (cond) { a = c; }`
-    /// parks its only statement there, and nothing else would ever reach it.
-    ///
-    /// `owned_by` names that block, and a target declared *in* it is left
-    /// alone. Such a binding's release is one this block is about to hoist its
-    /// result past, and the escape reading in `hoist_result_past_decs` is what
-    /// decides whether it survives — the value being yielded is the storage
-    /// the store just produced, so it leaves the block with it. Moving the
-    /// name in the ledger there would take it off a release that reading is
-    /// relying on it to hold, and both buffers would go unreleased. A target
-    /// from an enclosing block is the opposite case: this block's tail cannot
-    /// decide anything about an enclosing block's releases, so the move is
-    /// exactly what is owed.
-    pub(in super::super) fn defuse_tail_realiased_assigns(
-        &mut self,
-        e: &HirExpr,
-        owned_by: ScopeSerial,
-    ) {
-        self.defuse_assigns(e, Some(owned_by))
-    }
-
-    fn defuse_assigns(&mut self, e: &HirExpr, skip_declared_in: Option<ScopeSerial>) {
+    fn defuse_assigns(&mut self, e: &HirExpr) {
+        // The store the expression *is* moves its name after the release of
+        // the value it displaces has been built (`store_generation`), which
+        // reads the plan the name has until it moves. The walk is pre-order,
+        // so that store is the first pair; asked of the shape, not of a node
+        // id a nested store may share.
+        let is_own_pair = if let HirExprKind::Assign(a) = &e.kind {
+            a.target.as_local().is_some() && a.value.peel_to_local().is_some()
+        } else {
+            false
+        };
         let mut collector = AssignPairs::default();
         collector.visit_expr(e);
-        for pair in collector.pairs {
-            let (target, src) = (pair.target, pair.src);
-            if src == target {
+        let mut nested = collector.pairs.into_iter();
+        if is_own_pair {
+            nested.next();
+        }
+        for pair in nested {
+            if pair.src == pair.target {
                 continue;
             }
-            if skip_declared_in.is_some()
-                && self.decl_scope.get(&target).copied() == skip_declared_in
-            {
-                continue;
-            }
-            if self
-                .local_tys
-                .get(&target)
-                .is_some_and(HirType::is_strong_refcounted)
-            {
-                continue;
-            }
-            let by_hand = self
-                .releases
-                .withheld_reason_against(&Backed::Local(target))
-                .copied();
-            let moved = self
-                .releases
-                .repoint(Backed::Local(target), Backed::Local(src));
-            if moved.left == moved.joined {
-                continue;
-            }
-            // The scope stack is a second structure: a name left on it is
-            // emitted whatever the ledger decided. `target` is off both
-            // backings' filings, so its entry would free storage this name no
-            // longer holds (a no-op when it never did).
-            self.drop_scope_entry(target);
-            if let Some(Backed::Local(next)) = moved.successor {
-                if self.inherit_release(next) {
-                    // The buffer this store leaves behind now has a releaser,
-                    // so the reclaim must not also free it — see
-                    // `reclaim_reassigned_local`.
-                    self.handed_on.insert(pair.at);
-                }
-            }
-            if let Some(reason) = by_hand {
-                self.carry_withholding(target, reason);
-            }
+            // A nested store releases nothing of what it displaces, so whether
+            // the old backing was handed on is not a question anyone asks.
+            let _ = self.rebind_stored_name(pair, StoreSite::Nested);
         }
     }
 
@@ -172,7 +134,7 @@ impl Walker<'_> {
     /// wrong in — a leak, against the double free that withholding nothing
     /// would produce, since the by-hand release and the scope-exit one would
     /// both reach the joined storage.
-    fn carry_withholding(&mut self, target: LocalId, reason: Withheld) {
+    pub(super) fn carry_withholding(&mut self, target: LocalId, reason: Withheld) {
         let displaced = self.releases.withhold(Backed::Local(target), reason);
         self.honour(displaced);
     }
@@ -188,7 +150,7 @@ impl Walker<'_> {
     /// wrong on: a leak is recoverable by a later reader and a double free is
     /// not, and the same choice is made for the same reason when a field store
     /// offers its displaced value to the locals still reading it (`field_store`).
-    fn inherit_release(&mut self, next: LocalId) -> bool {
+    pub(super) fn inherit_release(&mut self, next: LocalId) -> bool {
         let Some(serial) = self.decl_scope.get(&next).copied() else {
             return false;
         };
@@ -198,73 +160,22 @@ impl Walker<'_> {
         self.register_cleanup_in(next, serial);
         true
     }
-
-    /// Prepend the old-value cleanup before an eligible owned-local
-    /// reassignment `s = V` (a top-level `Expression` assign to a
-    /// `Local` target in the [`Walker::reclaim_locals`] set). The cleanup
-    /// is `mk_dec_stmt(s)` — the identical origin-aware shape scope-exit
-    /// uses — so the superseded buffer is freed with the same
-    /// `DropArray`/`FreeArray`/`DropOwnedObject` its final value gets. It runs
-    /// immediately before the store (`out` is flushed in execution order, the
-    /// reclaim first).
-    ///
-    /// Being the single owner is not enough to make the reclaim safe: the
-    /// binding may hold a buffer it no longer owns because the author already
-    /// released it. `drop s; s = <new>;` reclaims a block that went back to
-    /// the allocator on the line before — a double free, and the shape every
-    /// hand-rolled `resize()` is written in. So the same
-    /// [`Walker::released_elsewhere`] question the scope-exit registration
-    /// asks is asked here.
-    ///
-    /// It is flow-insensitive, and the direction it errs in is the one to
-    /// state: a binding freed *anywhere* in the body loses the reclaim at
-    /// *every* reassignment, so `s = a; drop s;` written in that order leaks
-    /// `a` instead of double-freeing it.
-    ///
-    /// The other name for the same buffer is the second refusal. When a name
-    /// still reaches the superseded storage, `defuse_realiased_assigns` hands
-    /// that name the release and records the store in
-    /// [`Walker::handed_on`] — and this reclaim stands down, because the two
-    /// are answers to one question. Reclaiming anyway would free the buffer
-    /// twice, and would free it *early*: the surviving name reads it below the
-    /// store, so the free at the store is a use-after-free before it is a
-    /// double one.
-    pub(in super::super) fn reclaim_reassigned_local(
-        &mut self,
-        e: &HirExpr,
-        span: Span,
-        out: &mut Vec<HirStmt>,
-    ) {
-        if let HirExprKind::Assign(a) = &e.kind {
-            if let HirLValue::Local(local) = &a.target {
-                // The flow-insensitive floor (`reclaim_locals`) OR the
-                // flow-sensitive per-store refinement (`reclaim_flow_sites`,
-                // keyed by this assignment's id). Either fires one reclaim.
-                // A string accumulator is released after its store instead
-                // (`string_reclaim`): the store may read the value it replaces.
-                let eligible = (self.reclaim_locals.contains(local)
-                    || self.reclaim_flow_sites.contains(&e.id))
-                    && !self.string_accumulators.contains(*local);
-                if eligible && !self.released_elsewhere(*local) && !self.handed_on.contains(&e.id) {
-                    let dec = self.mk_dec_stmt(*local, span);
-                    out.push(dec);
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId};
+    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirType, LocalId};
 
     use axle_sema_kernel::ownership::Origin;
 
-    use super::ScopeSerial;
-    use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
-    use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};
+    use crate::hir_passes::memory::drop_insertion::ledger::release::{
+        Backed, ReleasePlan, Withheld,
+    };
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+    use crate::hir_passes::memory::drop_insertion::test_support::{
+        local_operand, owned_buffer, with_walker,
+    };
     use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
     /// A reassignment `a = c`, the shape `defuse_realiased_assigns` is handed.
@@ -300,6 +211,15 @@ mod tests {
         w.decl_scope.insert(LocalId::new(slot), w.current_scope());
     }
 
+    /// The statement walk's order for one top-level store: the ledger pass
+    /// first, then the release of the displaced value and the move of the name.
+    fn store(w: &mut Walker<'_>, e: &HirExpr) -> Vec<HirStmt> {
+        w.defuse_realiased_assigns(e);
+        let mut out = Vec::new();
+        w.reclaim_reassigned_local(e, Span::new(0, 1), &mut out);
+        out
+    }
+
     fn push_scope(w: &mut Walker<'_>) -> ScopeSerial {
         w.exits.open().expect("a serial is available")
     }
@@ -325,11 +245,11 @@ mod tests {
             declare_owner(w, 0);
             declare_alias(w, 1, 0);
             declare_owner(w, 2);
-            w.defuse_realiased_assigns(&assign(0, 2));
+            let _ = store(w, &assign(0, 2));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(2), LocalId::new(1)],
-                "the moved name stops emitting and its release passes to the alias",
+                vec![LocalId::new(0), LocalId::new(1)],
+                "the moved name takes the release of what it joined, and the old backing's passes to the alias",
             );
         });
     }
@@ -345,11 +265,11 @@ mod tests {
             push_scope(w);
             declare_owner(w, 0);
             declare_owner(w, 2);
-            w.defuse_realiased_assigns(&assign(0, 2));
+            let _ = store(w, &assign(0, 2));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(2)],
-                "an abandoned backing has no name to emit its release",
+                vec![LocalId::new(0)],
+                "an abandoned backing has no name to emit its release; the moved name releases what it joined",
             );
         });
         assert!(
@@ -368,7 +288,7 @@ mod tests {
             push_scope(w);
             declare_owner(w, 0);
             declare_alias(w, 1, 0);
-            w.defuse_realiased_assigns(&assign(0, 1));
+            let _ = store(w, &assign(0, 1));
             assert_eq!(
                 pending(w),
                 vec![LocalId::new(0)],
@@ -388,7 +308,7 @@ mod tests {
             let shared = HirType::HeapShared(Box::new(HirType::I32));
             w.local_tys.insert(LocalId::new(0), shared.clone());
             w.local_tys.insert(LocalId::new(2), shared);
-            w.defuse_realiased_assigns(&assign(0, 2));
+            let _ = store(w, &assign(0, 2));
             assert_eq!(
                 pending(w),
                 vec![LocalId::new(0), LocalId::new(2)],
@@ -411,10 +331,10 @@ mod tests {
             declare_alias(w, 1, 0);
             w.exits.close().expect("the inner block closes");
             declare_owner(w, 2);
-            w.defuse_realiased_assigns(&assign(0, 2));
+            let _ = store(w, &assign(0, 2));
             assert_eq!(
                 pending(w),
-                vec![LocalId::new(2)],
+                vec![LocalId::new(0)],
                 "a closed block cannot be given a release to emit",
             );
         });
@@ -422,5 +342,106 @@ mod tests {
             errors.is_empty(),
             "declining a closed block is a decision, not a walk imbalance"
         );
+    }
+
+    /// A tail-position store to a name declared in that same block moves the
+    /// name like a statement does: the target takes the release of what it
+    /// joined, and the source, which the result hoist keeps alive, owes none.
+    /// Leaving both names their own release would free the joined buffer
+    /// through the target in the shape of the buffer it left.
+    #[test]
+    fn test_tail_store_to_a_target_of_the_same_block_passes_it_the_release() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            declare_owner(w, 2);
+            let _ = store(w, &assign(0, 2));
+            assert_eq!(
+                pending(w),
+                vec![LocalId::new(0)],
+                "the target releases what it joined, once",
+            );
+        });
+    }
+
+    /// The converse: a target from an enclosing block is moved by the tail's
+    /// store, because nothing in the inner block can decide that outer release.
+    #[test]
+    fn test_tail_defuse_moves_a_target_declared_in_an_enclosing_block() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            push_scope(w);
+            declare_owner(w, 2);
+            let _ = store(w, &assign(0, 2));
+            assert_eq!(
+                pending(w),
+                vec![LocalId::new(0)],
+                "the outer target outlives the inner source, so the release passes to it",
+            );
+        });
+    }
+
+    /// A local whose release is filed elsewhere (consumed by an `own ↔ Shared`
+    /// transition) must not get a second release from the reclaim, or the
+    /// consumed storage is freed twice.
+    #[test]
+    fn test_reclaim_is_refused_for_a_local_whose_release_is_filed_elsewhere() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            w.local_tys.insert(LocalId::new(0), owned_buffer());
+            w.reclaim_locals.insert(LocalId::new(0));
+            let displaced = w
+                .releases
+                .withhold(Backed::Local(LocalId::new(0)), Withheld::TransitionConsumed);
+            w.honour(displaced);
+            let mut out = Vec::new();
+            w.reclaim_reassigned_local(&assign(0, 2), Span::new(0, 1), &mut out);
+            assert!(
+                out.is_empty(),
+                "a release filed elsewhere is not the reclaim's to emit"
+            );
+        });
+    }
+
+    /// The flow-sensitive site set alone enables the reclaim: the floor names
+    /// nothing here, so this store is reclaimed only because the flow analysis
+    /// proved its displaced value unique.
+    #[test]
+    fn test_reclaim_fires_for_a_store_the_flow_analysis_proved_unique() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            w.local_tys.insert(LocalId::new(0), owned_buffer());
+            w.reclaim_flow_sites.insert(HirNodeId::new(200));
+            let mut out = Vec::new();
+            w.reclaim_reassigned_local(&assign(0, 2), Span::new(0, 1), &mut out);
+            assert_eq!(
+                out.len(),
+                1,
+                "a flow-proved store emits exactly one reclaim"
+            );
+        });
+    }
+
+    /// A store already handed on to a successor name has its reclaim stood
+    /// down: the successor's release is the one that frees the buffer, and a
+    /// reclaim here would free it again.
+    #[test]
+    fn test_reclaim_stands_down_for_a_store_already_handed_on_to_a_successor() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            w.local_tys.insert(LocalId::new(0), owned_buffer());
+            w.reclaim_locals.insert(LocalId::new(0));
+            w.handed_on.insert(HirNodeId::new(200));
+            let mut out = Vec::new();
+            w.reclaim_reassigned_local(&assign(0, 2), Span::new(0, 1), &mut out);
+            assert!(
+                out.is_empty(),
+                "a store the successor releases must not also be reclaimed"
+            );
+        });
     }
 }

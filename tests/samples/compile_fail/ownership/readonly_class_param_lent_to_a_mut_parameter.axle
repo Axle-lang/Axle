@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0283
+// Handing a read-only parameter to a callee that declares `mut` would let the
+// callee write an object this function promised only to read.
+class Counter {
+    pub n : i32;
+    constructor() { self.n = 0; }
+}
+
+fn reset(mut c : Counter) : void { c.n = 0; }
+
+fn relay(c : Counter) : void {
+    reset(c);   // E0283: declare `mut c`
+}
+
+fn main() : i32 {
+    let c = new Counter();
+    relay(c);
+    return c.n;
+}

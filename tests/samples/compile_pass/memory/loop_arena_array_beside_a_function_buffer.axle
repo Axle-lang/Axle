@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A buffer bumped in the arena before a loop, beside a buffer each turn bumps
+// and hands to a callee. The turn's mark is taken while the function's bump is
+// still only in its cursor slot, so a mark read from the stale cursor global
+// would place `out` over `flat`, and the zero-fill of `out` would erase it.
+
+use std::sys::process::argc;
+
+@inline(never)
+fn fill(mut data : u64[], cells : i32, flat : u16[]) : void {
+    for (i of 0..cells) {
+        data[i] = flat[i] as u64;
+    }
+}
+
+fn main() : i32 {
+    // With argc() == 1, n == 64: a runtime count keeps both buffers in the arena.
+    let n : i32 = 63 + argc();
+    let mut flat : u16[] = new u16[n as i64];
+    for (round of 1..3) {
+        for (i of 0..64) {
+            flat[i] = (i + round) as u16;
+        }
+        let mut out : u64[] = new u64[n as i64];
+        fill(out, 64, flat);
+        if (out[1] != (1 + round) as u64) {
+            return round;
+        }
+        if (flat[1] != (1 + round) as u16) {
+            return 10 + round;
+        }
+    }
+    return 0;
+}

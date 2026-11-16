@@ -6,7 +6,7 @@
 // `new T[n]` has. The callee then writes and reads through the
 // bounds-checked array form, not a raw pointer. This is what lets the stdlib
 // byte→string bridges drop their `unsafe` blocks.
-fn sink(buf : i8[]) : i32 {
+fn sink(mut buf : i8[]) : i32 {
     buf[0] = 66 as i8;
     buf[1] = 67 as i8;
     return buf[0] as i32;

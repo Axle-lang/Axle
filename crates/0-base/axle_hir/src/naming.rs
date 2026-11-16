@@ -44,15 +44,15 @@ pub use member_keys::{
     crate_qualify, ctor_of, ctor_of_indexed, dtor_of, impl_method_fn, is_internal,
     is_qualified_method_key, is_synthetic_function, llvm_name, qualified_method_key, qualify,
     short_method_name, static_field_of, trait_box_class, trait_box_shim, trait_call,
-    trait_call_parts, trait_destroy, CTOR_NAME, CTOR_SUFFIX, DTOR_NAME, DTOR_SUFFIX, LLVM_SEP,
-    QUALIFIED_SEP, TRAIT_BOX_FIELD,
+    trait_call_parts, trait_destroy, value_array_copy_fn, value_copy_fn, value_transfer_fn,
+    CTOR_NAME, CTOR_SUFFIX, DTOR_NAME, DTOR_SUFFIX, LLVM_SEP, QUALIFIED_SEP, TRAIT_BOX_FIELD,
 };
 pub use temporaries::{
     async_await_temp_name, async_frame_name, async_pend_field_name, async_throw_temp_name,
-    fallback_field_label, fallback_local_label, fallback_param_label, outlined_tail,
-    own_argument_temp, own_tail_temp, owned_param_binding_name, return_temp_name, string_temp_name,
-    synthetic_arg_name, ADDRESS_EXPRESSION_LABEL, ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD,
-    ASYNC_STATE_FIELD_INDEX,
+    fallback_field_label, fallback_local_label, fallback_param_label, is_compiler_temporary,
+    outlined_tail, own_argument_temp, own_discarded_temp, own_tail_temp, owned_param_binding_name,
+    return_temp_name, string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL,
+    ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX, OWN_TEMP_PREFIX,
 };
 
 #[cfg(test)]

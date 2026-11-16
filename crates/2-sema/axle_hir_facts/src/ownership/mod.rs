@@ -16,8 +16,14 @@
 //!   borrowed parameter written into a field is retained in fact while
 //!   declaring that it is not. [`param::capture`] is the one escape / capture
 //!   walk, read by the refcount convention and the ABI-attribute stamp.
+//! - [`released_elsewhere`] — the locals a body releases somewhere other than
+//!   their scope exit (a deferred `drop`, an `own ↔ Shared` transition, a raw
+//!   index read), in one walk.
 //! - [`escape`] — which store targets place a value where it can outlive the
 //!   frame, and which sub-expressions a control-flow form yields as its value.
+//! - [`literal_block`] — the block an array literal of pointers lowers to, and
+//!   the initialiser its tail yields, so a reader can tell storage obtained
+//!   right there from a name that merely points at some.
 //! - [`index_only`] — the locals a body only indexes or measures, so a buffer
 //!   bound to one can live in its frame and its release is withheld by the same
 //!   answer that placed it there.
@@ -31,16 +37,21 @@
 //!
 //! # Which way it errs
 //!
-//! It inverts between the modules here, so each states its own. The rule of
-//! thumb: answering "yes, it is retained / it escapes / it is co-owned" declines
-//! a release, which costs a leak; answering "no" performs one, which is a double
-//! free landing in a caller on a line that did nothing wrong. The two are not
-//! symmetric, so anything unrecognised widens the retained set.
+//! It inverts between the modules here, so each states its own.
+//!
+//! The rule of thumb: answering "yes, it is retained / it escapes / it is
+//! co-owned" declines a release, which costs a leak; answering "no" performs
+//! one, which is a double free landing in a caller on a line that did nothing
+//! wrong. The two are not symmetric, so anything unrecognised widens the
+//! retained set.
 
+pub mod clean_move_ins;
 pub mod escape;
 pub mod index_only;
+pub mod literal_block;
 pub mod param;
 pub mod rc;
 pub mod reclaim;
+pub mod released_elsewhere;
 pub mod retention;
 pub mod strings;

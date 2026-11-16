@@ -14,6 +14,7 @@
 //!
 //! A frontier with no nodes means either *this is the start of a body* (control
 //! arrives from outside the graph) or *nothing reaches here* (the code is dead).
+//!
 //! They wire to opposite things: a node pushed from the first legitimately has
 //! no predecessors and every forward solver seeds it with the function's entry
 //! state, while a node pushed from the second would inherit that same entry
@@ -176,5 +177,14 @@ mod tests {
     fn test_union_of_nothing_is_dead() {
         // A match with no arms reaches nothing.
         assert!(Frontier::union(&[]).is_dead());
+    }
+
+    /// The reached flag is an "any" over the parts, so a dead arm listed after a
+    /// reached one must not clear it.
+    #[test]
+    fn test_union_of_the_entry_and_a_dead_arm_stays_reached() {
+        let u = Frontier::union(&[Frontier::entry(), Frontier::dead()]);
+        assert!(!u.is_dead());
+        assert!(u.nodes().is_empty(), "the entry names no node");
     }
 }

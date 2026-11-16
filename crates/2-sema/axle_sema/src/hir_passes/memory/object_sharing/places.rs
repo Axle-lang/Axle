@@ -1,7 +1,6 @@
 //! The owning places a class instance can be stored into or read out of.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, SharingWitnessKind, TypeId};
-use axle_hir_facts::place::alias::peel_transparent;
 
 /// A place that holds a class instance for as long as its container lives.
 ///
@@ -59,7 +58,7 @@ impl OwningPlace {
 
     /// The owning place `value` reads, if it reads one.
     pub(super) fn read_by(value: &HirExpr) -> Option<OwningPlace> {
-        let value = peel_transparent(value);
+        let value = value.peel_transparent();
         if let HirExprKind::Field(field) = &value.kind {
             return Some(OwningPlace::Field {
                 origin: field.origin,
@@ -83,7 +82,7 @@ impl OwningPlace {
     }
 
     fn element_of_field(receiver: &HirExpr) -> Option<OwningPlace> {
-        matches!(peel_transparent(receiver).kind, HirExprKind::Field(_))
+        matches!(receiver.peel_transparent().kind, HirExprKind::Field(_))
             .then_some(OwningPlace::Element)
     }
 }

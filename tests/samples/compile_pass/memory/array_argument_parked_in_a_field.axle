@@ -22,7 +22,7 @@ class Box {
     }
 }
 
-fn keep(bx : Box, xs : i64[]) : void {
+fn keep(mut bx : Box, xs : i64[]) : void {
     bx.data = xs;
 }
 

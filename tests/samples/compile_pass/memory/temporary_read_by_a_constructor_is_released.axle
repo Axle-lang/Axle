@@ -1,0 +1,95 @@
+// EXPECTED_EXIT: 0
+// A temporary handed to a constructor that only reads it is the caller's to
+// release: the constructor copies what it needs and keeps no reference, so
+// nothing else ever names the object. A temporary the constructor parks in a
+// field is the new object's, and the control below holds that half too — naming
+// it would release it twice.
+//
+// exit codes:
+//  1 — a temporary read by a constructor was not released
+//  2 — a call result read by a constructor was not released
+//  3 — a temporary nested two constructors deep was not released
+//  4 — a temporary parked by a constructor was released other than once
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Tag {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Reader {
+    pub n : i32;
+
+    constructor(t : Tag) {
+        self.n = t.v;
+    }
+}
+
+class Middle {
+    pub n : i32;
+
+    constructor(t : Tag) {
+        self.n = t.v;
+    }
+}
+
+class Outer {
+    pub n : i32;
+
+    constructor(m : Middle) {
+        self.n = m.n;
+    }
+}
+
+class Keeper {
+    t : Tag;
+
+    constructor(own t : Tag) {
+        self.t = t;
+    }
+}
+
+fn make(v : i32, log : Shared<Log>) : Tag {
+    return new Tag(v, log);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    {
+        let r : Reader = new Reader(new Tag(1, log));
+    }
+    if (log.n != 1) {
+        return 1;
+    }
+    {
+        let r : Reader = new Reader(make(2, log));
+    }
+    if (log.n != 2) {
+        return 2;
+    }
+    {
+        let o : Outer = new Outer(new Middle(new Tag(3, log)));
+    }
+    if (log.n != 3) {
+        return 3;
+    }
+    {
+        let k : Keeper = new Keeper(new Tag(4, log));
+    }
+    if (log.n != 4) {
+        return 4;
+    }
+    return 0;
+}

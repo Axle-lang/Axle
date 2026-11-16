@@ -12,7 +12,7 @@ use crate::platform::term::cursorHome;
 use std::text::StringBuilder;
 
 /** Append `n` copies of `s` to `sb`. */
-fn repeat(sb : StringBuilder, s : string, n : i32) : void {
+fn repeat(mut sb : StringBuilder, s : string, n : i32) : void {
     let mut i : i32 = 0;
     while (i < n) {
         sb.append(s);

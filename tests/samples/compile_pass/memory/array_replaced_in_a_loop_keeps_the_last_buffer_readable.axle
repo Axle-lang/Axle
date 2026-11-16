@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// Each turn replaces the buffer with a fresh one; the final buffer holds the
+// last turn's data.
+
+fn main() : i32 {
+    let mut a : i64[] = new i64[4];
+    for (i of 0..5) {
+        a = new i64[4];
+        a[0] = i as i64;
+    }
+    if (a[0] != 4) {
+        return 1;
+    }
+    return 0;
+}

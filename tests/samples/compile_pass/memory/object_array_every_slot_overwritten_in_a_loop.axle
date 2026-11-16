@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// Overwriting each slot twice releases the first generation in full.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let mut xs : Node[] = new Node[3];
+    for (i of 0..3) {
+        xs[i] = new Node(i, log);
+    }
+    for (i of 0..3) {
+        xs[i] = new Node(i + 10, log);
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 6) {
+        return 1;
+    }
+    return 0;
+}

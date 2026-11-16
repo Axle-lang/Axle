@@ -1067,6 +1067,166 @@ fn test_throw_out_of_frame_routes_a_stdlib_exception_by_name_and_others_by_id() 
     );
 }
 
+/// Clauses are tested in declaration order, each compared against the id it
+/// accepts. The first clause's compare must carry its own id, so a clause cannot
+/// be tested ahead of the one declared before it.
+#[test]
+fn test_dispatch_chain_tests_clauses_in_declaration_order() {
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![
+            catch_clause(owned_class_ty(1), block(vec![])),
+            HirCatchClause {
+                variable: LocalId::new(1),
+                ..catch_clause(owned_class_ty(2), block(vec![]))
+            },
+        ],
+        finally_block: None,
+        rethrow: Default::default(),
+    };
+    let ir = compile_try(try_stmt);
+    let first = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 0));
+    assert!(
+        first.trim_end().ends_with(", 1"),
+        "the first clause must test its own id (1) first — line: {first}\nIR:\n{ir}"
+    );
+    let second = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(1, 0));
+    assert!(
+        second.trim_end().ends_with(", 2"),
+        "the second clause must test its own id (2) — line: {second}\nIR:\n{ir}"
+    );
+}
+
+/// A multi-catch `X | Y` accepts a class from either member's closure, so each
+/// member id gets its own compare and the two are or-reduced into one condition.
+#[test]
+fn test_multi_catch_compares_every_member_id() {
+    let union = HirCatchClause {
+        exception_types: vec![owned_class_ty(1), owned_class_ty(2)],
+        ..catch_clause(owned_class_ty(1), block(vec![]))
+    };
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![union],
+        finally_block: None,
+        rethrow: Default::default(),
+    };
+    let ir = compile_try(try_stmt);
+    let first = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 0));
+    assert!(
+        first.trim_end().ends_with(", 1"),
+        "the first member id (1) must be compared — line: {first}\nIR:\n{ir}"
+    );
+    let second = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 1));
+    assert!(
+        second.trim_end().ends_with(", 2"),
+        "the second member id (2) must be compared, not only the first — line: {second}\nIR:\n{ir}"
+    );
+    assert!(
+        ir.contains(&labels::ll_try_dispatch_or(0, 1)),
+        "the member compares must be or-reduced into one dispatch condition — IR:\n{ir}"
+    );
+}
+
+/// A catch on a class with three subclass members or-reduces the compares from the
+/// second member onward: the first compare stands alone, so no `or` is named for
+/// index zero, and the third member is reached through the `or` at index two.
+#[test]
+fn test_match_any_id_or_reduces_from_the_second_member() {
+    let mut hir = HirProgram::new();
+    hir.subclass_closure.insert(
+        TypeId::new(9),
+        vec![TypeId::new(9), TypeId::new(11), TypeId::new(12)],
+    );
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![catch_clause(owned_class_ty(9), block(vec![]))],
+        finally_block: None,
+        rethrow: Default::default(),
+    };
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+    ];
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+    let ctx = Context::new();
+    let module =
+        compile_hir_to_module(&hir, &ctx, "t").expect("catch on a base class must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.ir_text();
+
+    assert!(
+        !ir.contains(&labels::ll_try_dispatch_or(0, 0)),
+        "the first compare stands alone, so no `or` is named for index 0 — IR:\n{ir}"
+    );
+    assert!(
+        ir.contains(&labels::ll_try_dispatch_or(0, 1))
+            && ir.contains(&labels::ll_try_dispatch_or(0, 2)),
+        "each later member must be or-reduced into the condition — IR:\n{ir}"
+    );
+    let third = ir_line_with(&ir, &labels::ll_try_dispatch_cmp_sub(0, 2));
+    assert!(
+        third.trim_end().ends_with(", 12"),
+        "the third member id (12) must be compared — line: {third}\nIR:\n{ir}"
+    );
+}
+
+/// A `try` sema proved rethrows nothing has no rethrow tail, so its last clause
+/// is entered without a test: whatever arrives is some clause's, and a compare for
+/// the last clause would repeat a decision sema already made.
+#[test]
+fn test_dispatch_chain_without_rethrow_enters_last_clause_untested() {
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![]),
+        catches: vec![
+            catch_clause(owned_class_ty(1), block(vec![])),
+            HirCatchClause {
+                variable: LocalId::new(1),
+                ..catch_clause(owned_class_ty(2), block(vec![]))
+            },
+        ],
+        finally_block: None,
+        rethrow: Rethrow::Never,
+    };
+    let ir = compile_try(try_stmt);
+    assert!(
+        ir.contains(&labels::ll_try_dispatch_cmp_sub(0, 0)),
+        "the first clause must still be tested — IR:\n{ir}"
+    );
+    assert!(
+        !ir.contains(&labels::ll_try_dispatch_cmp_sub(1, 0)),
+        "the last clause of a no-rethrow try must be entered without a compare — IR:\n{ir}"
+    );
+}
+
+/// The unwind check exists only after a call to a callee that may throw: a call to
+/// a callee sema did not mark keeps no poll, so the call stays a plain call.
+#[test]
+fn test_post_call_callee_not_may_throw_emits_no_unwind_check() {
+    let mut hir = HirProgram::new();
+    hir.push_function(unit_fn("quiet"));
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![expr_stmt(unit_call(0))]),
+        catches: vec![catch_clause(owned_class_ty(1), block(vec![]))],
+        finally_block: None,
+        rethrow: Default::default(),
+    };
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+    ];
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("a call in a try body must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.ir_text();
+    let unwind_label = format!("{}:", labels::LL_POST_CALL_UNWIND);
+    assert!(
+        !ir.contains(&unwind_label),
+        "a call to a callee that is not may-throw must emit no `{unwind_label}` block — IR:\n{ir}"
+    );
+}
+
 /// A `spawn` replays the owned-local releases sema stamped on its own node
 /// before the exception propagates.
 ///

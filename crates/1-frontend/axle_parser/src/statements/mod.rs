@@ -155,10 +155,7 @@ impl Parser {
             Token::For => self.parse_for_or_foreach(Some(hint)),
             Token::While => self.parse_while(Some(hint)),
             Token::Do => self.parse_do_while(Some(hint)),
-            _ => {
-                Err(self
-                    .error("`@vectorize` / `@unroll` must precede a `for`, `while`, or `do` loop"))
-            }
+            _ => Err(self.error(messages::ERR_VECTORIZE_NOT_BEFORE_LOOP)),
         }
     }
 
@@ -175,7 +172,7 @@ impl Parser {
         let name = match self.peek() {
             Token::Identifier(s) => s.clone(),
             _ => {
-                return Err(self.error("expected an annotation name (e.g. `vectorize`) after `@`"));
+                return Err(self.error(messages::ERR_ANNOTATION_NAME_EXPECTED));
             }
         };
         self.advance(); // consume identifier
@@ -216,9 +213,7 @@ impl Parser {
                 VectorizeHint::Width(n)
             }
             _ => {
-                return Err(
-                    self.error("unknown `@vectorize` argument; supported: `disable`, `width: N`")
-                );
+                return Err(self.error(messages::ERR_VECTORIZE_UNKNOWN_ARGUMENT));
             }
         };
         self.expect(Token::RParen)?;

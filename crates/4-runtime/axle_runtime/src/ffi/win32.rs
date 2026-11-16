@@ -10,6 +10,16 @@ use core::ffi::c_void;
 
 // kernel32, already on every Axle program's link line.
 extern "system" {
+    /// Copy the value of environment variable `name` into `out` (`size` units,
+    /// terminator included). Answers the characters written, or, when `out` is
+    /// too small, the size needed including the terminator.
+    pub(crate) fn GetEnvironmentVariableW(name: *const u16, out: *mut u16, size: u32) -> u32;
+    /// Set (or, with a null `value`, remove) environment variable `name`.
+    pub(crate) fn SetEnvironmentVariableW(name: *const u16, value: *const u16) -> i32;
+    /// The calling thread's last-error code.
+    pub(crate) fn GetLastError() -> u32;
+    /// Overwrite the calling thread's last-error code.
+    pub(crate) fn SetLastError(code: u32);
     /// Wait until `handle` is signalled, or `millis` elapse.
     pub(crate) fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
     /// Release the caller's reference to a kernel object.
@@ -31,6 +41,11 @@ pub(crate) const INFINITE: u32 = u32::MAX;
 
 /// `STD_ERROR_HANDLE`, `(DWORD)-12`.
 pub(crate) const STD_ERROR_HANDLE: u32 = u32::MAX - 11;
+
+/// `ERROR_ENVVAR_NOT_FOUND`. `GetEnvironmentVariableW` answers `0` both for an
+/// unset variable and for one set to the empty string; only the last-error code
+/// separates them.
+pub(crate) const ERROR_ENVVAR_NOT_FOUND: u32 = 203;
 
 /// The wait calls' failure answer, `WAIT_FAILED`: the handle was refused and
 /// the wait did not happen.

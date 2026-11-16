@@ -16,25 +16,26 @@
 //!   `axle_shared_free`; `alloc/{tier_resolver,refcount,array_free,transitions,
 //!   heap}.rs` are the sites that decide that way.
 //! - a `symbol::*` constant directly — the site names one fixed primitive at
-//!   compile time and skips the resolver entirely (`arena_scope.rs` →
+//!   compile time and skips the resolver entirely (`alloc/arena_inline.rs` →
 //!   `symbol::ARENA_RESET_TO_MARK`, `main_prologue.rs` → `symbol::SIMD_INIT`).
 //!   Prefer this whenever the symbol is a constant.
 //!
 //! Symbols with *double membership* (`Throw` / `Free` / `ArenaAllocate` /
 //! `ArenaReset` exist both as an [`InternalRole`] and as a `fn_name` key) all
-//! bottom out in the same `axle_common::abi` constant, so the doors cannot spell
-//! the symbol differently. Splitting the roles this way keeps a rename a single
-//! edit in `axle_common::abi`: no branch here spells a symbol the table already
-//! owns, and a missing row is a compile error rather than a silently unlinked
-//! call.
+//! bottom out in the same `axle_common::abi` constant, so the doors cannot
+//! spell the symbol differently.
+//!
+//! Splitting the roles this way keeps a rename a single edit in
+//! `axle_common::abi`: no branch here spells a symbol the table already owns,
+//! and a missing row is a compile error rather than a silently unlinked call.
 
 use axle_common::abi::{runtime_fn, stdlib_symbol};
 use axle_hir::stdlib_metadata::{InternalRole, StdlibMetadata};
 
 use crate::error::{internal_err, msg, CodegenError};
 
-/// Thin resolver that wraps a `StdlibMetadata` reference and maps
-/// `InternalRole` / runtime-key strings to LLVM symbol names.
+/// Thin resolver that wraps a [`StdlibMetadata`] reference and maps
+/// [`InternalRole`] / runtime-key strings to LLVM symbol names.
 pub struct AbiResolver<'a> {
     meta: &'a StdlibMetadata,
 }
@@ -52,7 +53,7 @@ impl<'a> AbiResolver<'a> {
     /// - empty module     → `name` used verbatim (direct runtime symbol)
     ///
     /// Returns `Err` if the role has no entry — callers must initialise
-    /// `ProgramCodegen` with `StdlibMetadata::with_defaults()` or a fully
+    /// `ProgramCodegen` with [`StdlibMetadata::with_defaults()`] or a fully
     /// populated custom metadata.
     pub fn resolve_internal(&self, role: InternalRole) -> Result<String, CodegenError> {
         let qn = self
@@ -204,5 +205,24 @@ mod tests {
         ] {
             assert!(r.resolve_internal(role).is_ok(), "{:?} must resolve", role);
         }
+    }
+
+    /// A role bound to a name with no module is a direct runtime symbol, so it
+    /// answers the name as written; mangling it would prefix a stdlib path onto
+    /// a symbol the runtime defines unqualified.
+    #[test]
+    fn test_resolve_internal_empty_module_answers_the_name_verbatim() {
+        let mut meta = StdlibMetadata::with_defaults();
+        meta.internal_functions.insert(
+            InternalRole::StringConcat,
+            QualifiedName::new("", "__direct_concat"),
+        );
+        let resolver = AbiResolver::new(&meta);
+        assert_eq!(
+            resolver
+                .resolve_internal(InternalRole::StringConcat)
+                .unwrap(),
+            "__direct_concat"
+        );
     }
 }

@@ -10,7 +10,8 @@
 //! rewrite and the stamp are all-or-nothing, so a stack pointer never reaches
 //! `libc::free`.
 //!
-//! The rewrite is planned over the whole block first ([`plan_promotions`]) and
+//! The rewrite is planned over the whole block first
+//! ([`super::owned_graph::OwnedGraphScan`], the gate the arena twin shares) and
 //! applied by [`ChildPromoter`] after, so a store that would break the
 //! single-write property is seen before any rewrite moves the node.
 //!
@@ -21,36 +22,47 @@
 //! stack slots.
 //!
 //! A child qualifies only when its owning field is written exactly once, at the
-//! inlined constructor site, and the class it belongs to carries no destructor —
-//! a second store, or a class teardown, means the storage outlives a single frame
-//! slot and must stay on the heap.
+//! inlined constructor site, by a fresh object of exactly the declared class, and
+//! that class carries no destructor — a second store, or a class teardown, means
+//! the storage outlives a single frame slot and must stay on the heap. The
+//! container itself must hold nothing else a destructor would release: a string
+//! or array field would be leaked by the elided destructor.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit, HirVisitMut};
-use axle_hir::{
-    CtorDisposition, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef, LocalId, TypeId,
-};
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, LocalId};
 
-use super::owned_util::{collect_destructor_classes, owned_heap_field_indices};
+use super::overwritten_fields::OverwrittenFields;
+use super::owned_graph::{ContainerTier, OwnedGraphInputs, OwnedGraphScan};
+use super::owned_util::ClassTeardowns;
 
 /// Promote the single-write owned-heap leaf children of every frame-confined
 /// (`StackAlloc`) inlined container to `StackAlloc`, and record each such
 /// container so `drop_insertion` elides its destructor. See the module docs.
 pub(super) fn promote_owned_children_to_stack(program: &mut HirProgram) {
-    let classes_with_dtor = collect_destructor_classes(program);
+    let teardowns = ClassTeardowns::of_program(program);
+    let overwritten = OverwrittenFields::of_program(program);
     let HirProgram {
-        functions, types, ..
+        functions,
+        types,
+        stdlib_handle_classes,
+        ..
     } = program;
+    let inputs = OwnedGraphInputs {
+        types: types.as_slice(),
+        teardowns: &teardowns,
+        stdlib_handle_classes: &*stdlib_handle_classes,
+        overwritten: &overwritten,
+    };
 
     for f in functions.iter_mut() {
         if !f.is_rewritable_body() {
             continue;
         }
-        let mut elided: HashSet<LocalId> = HashSet::new();
-        let rewrite = plan_promotions(&f.body, types, &classes_with_dtor, &mut elided);
+        let plan = OwnedGraphScan::of_block(&f.body, ContainerTier::Stack).plan(&inputs);
+        let elided: HashSet<LocalId> = plan.iter().map(|planned| planned.container.local).collect();
         // Stamped on the binding, not a `(FunctionId, LocalId)`-keyed set: a
         // pass that re-materialises the node loses the entry, and the miss
         // reads like a never-elided container whose destructor then frees stack
@@ -58,121 +70,19 @@ pub(super) fn promote_owned_children_to_stack(program: &mut HirProgram) {
         for l in f.locals.iter_mut() {
             l.set_frame_reclaims_owned_graph(elided.contains(&l.id));
         }
+        let rewrite: HashSet<(LocalId, u32)> = plan
+            .iter()
+            .flat_map(|planned| {
+                let local = planned.container.local;
+                planned
+                    .children
+                    .iter()
+                    .map(move |child| (local, child.index))
+            })
+            .collect();
         if !rewrite.is_empty() {
             ChildPromoter { rewrite }.visit_block(&mut f.body);
         }
-    }
-}
-
-/// Scan `block`, and for every qualifying inlined stack container record it in
-/// `elided` and return the `(local, field_index)` child stores to rewrite.
-fn plan_promotions(
-    block: &HirBlock,
-    types: &[(TypeId, HirTypeDef)],
-    classes_with_dtor: &HashSet<TypeId>,
-    elided: &mut HashSet<LocalId>,
-) -> HashSet<(u32, u32)> {
-    let mut scan = Scan {
-        container_class: HashMap::new(),
-        stores: HashMap::new(),
-    };
-    scan.visit_block(block);
-
-    let mut rewrite: HashSet<(u32, u32)> = HashSet::new();
-    for (local, class) in &scan.container_class {
-        let owned = owned_heap_field_indices(types, *class);
-        if owned.is_empty() {
-            continue;
-        }
-        // Atomic gate: every owned-heap field is written exactly once with a
-        // `HeapAlloc` of a leaf class (no destructor of its own).
-        let qualifies = owned.iter().all(|i| match scan.stores.get(&(*local, *i)) {
-            Some(store) => {
-                store.count == 1
-                    && store
-                        .heap_leaf_class
-                        .is_some_and(|c| !classes_with_dtor.contains(&c))
-            }
-            None => false,
-        });
-        if qualifies {
-            elided.insert(LocalId::new(*local));
-            for i in &owned {
-                rewrite.insert((*local, *i));
-            }
-        }
-    }
-    rewrite
-}
-
-/// The RHS facts of a container field's store(s): how many times the field is
-/// written, and — when the (single) store is a `HeapAlloc` — the class it
-/// constructs (else `None`).
-#[derive(Default)]
-struct FieldStore {
-    count: usize,
-    heap_leaf_class: Option<TypeId>,
-}
-
-/// One body walk collecting each inlined stack container local's class and the
-/// per-field store facts.
-struct Scan {
-    container_class: HashMap<u32, TypeId>,
-    stores: HashMap<(u32, u32), FieldStore>,
-}
-
-impl HirVisit for Scan {
-    fn visit_stmt(&mut self, s: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &s.kind {
-            if let Some(init) = &d.init {
-                // Only a container the stack pass left as `StackAlloc` is a
-                // frame-confined owner; a `HeapAlloc` container escaped, so its
-                // children must stay heap. The site's own record says whether
-                // `ctor_inline` spliced here.
-                if let HirExprKind::StackAlloc(a) = &init.kind {
-                    if a.ctor == CtorDisposition::InlinedAtSite {
-                        self.container_class.insert(d.local.0, a.ty);
-                    }
-                }
-            }
-        }
-        walk_hir_stmt(self, s);
-    }
-
-    fn visit_expr(&mut self, e: &HirExpr) {
-        // A plain and a compound assignment are both writes to the field.
-        // The count must see every one: a field written once plainly and
-        // again by a compound would otherwise pass the single-write gate
-        // with its superseded value still bound for `field_store`'s free.
-        let store = match &e.kind {
-            HirExprKind::Assign(a) => Some((&a.target, Some(&a.value))),
-            // A compound is a write, but its operand is not what the field
-            // ends up holding — `p.f op= v` stores `old op v`. So it counts,
-            // and it characterises nothing: reading a class off `v` would
-            // name a value the slot never holds.
-            HirExprKind::Compound(c) => Some((&c.target, None)),
-            _ => None,
-        };
-        if let Some((
-            HirLValue::Field {
-                receiver, index, ..
-            },
-            value,
-        )) = store
-        {
-            if let HirExprKind::Local(id) = &receiver.kind {
-                let entry = self.stores.entry((id.0, *index)).or_default();
-                entry.count += 1;
-                // The class is meaningful only for a single HeapAlloc
-                // store; a second store keeps `count > 1`, which the gate
-                // rejects regardless of the class recorded here.
-                entry.heap_leaf_class = value.and_then(|v| match &v.kind {
-                    HirExprKind::HeapAlloc(alloc) => Some(alloc.ty),
-                    _ => None,
-                });
-            }
-        }
-        walk_hir_expr(self, e);
     }
 }
 
@@ -180,7 +90,7 @@ impl HirVisit for Scan {
 /// `StackAlloc`, carrying the shared allocation payload (mirror of
 /// [`super::promoter::StackPromoter`]).
 struct ChildPromoter {
-    rewrite: HashSet<(u32, u32)>,
+    rewrite: HashSet<(LocalId, u32)>,
 }
 
 impl HirVisitMut for ChildPromoter {
@@ -195,10 +105,10 @@ impl HirVisitMut for ChildPromoter {
         else {
             return;
         };
-        let HirExprKind::Local(id) = &receiver.kind else {
+        let HirExprKind::Local(id) = &receiver.peel_casts().kind else {
             return;
         };
-        if !self.rewrite.contains(&(id.0, *index)) {
+        if !self.rewrite.contains(&(*id, *index)) {
             return;
         }
         if matches!(a.value.kind, HirExprKind::HeapAlloc(_)) {
@@ -217,12 +127,15 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, CompoundOp, FunctionId, HirAllocStrategy, HirAllocation,
-        HirAssignExpr, HirCompoundExpr, HirExpr, HirField, HirFunction, HirFunctionKind, HirLValue,
-        HirLocal, HirNodeId, HirType, HirVariableDecl, ParamId, Visibility,
+        AccessBytes, ArithOp, CompoundOp, CtorDisposition, FunctionId, HirAllocStrategy,
+        HirAllocation, HirAssignExpr, HirBlock, HirCompoundExpr, HirField, HirFunction,
+        HirFunctionKind, HirLocal, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType,
+        HirTypeDef, HirVariableDecl, ParamId, TypeId, Visibility,
     };
 
+    use super::super::owned_graph::Refusal;
     use super::*;
+    use crate::hir_builder::synth_dtor;
 
     fn sp() -> Span {
         Span::dummy()
@@ -283,15 +196,14 @@ mod tests {
         )
     }
 
-    /// `p.field<index> = new Wrap()` (a `HeapAlloc` store), node-id `child_id`.
-    fn field_store(index: u32, child_id: u32) -> HirStmt {
+    fn pair_owned_ty() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(PAIR)))
+    }
+
+    /// `receiver.field<index> = new Wrap()` (a `HeapAlloc` store), node-id `child_id`.
+    fn store_through(receiver: HirExpr, index: u32, child_id: u32) -> HirStmt {
         let target = HirLValue::Field {
-            receiver: Box::new(HirExpr::new(
-                HirNodeId::new(100 + index),
-                sp(),
-                HirType::HeapOwned(Box::new(HirType::User(PAIR))),
-                HirExprKind::Local(LocalId::new(0)),
-            )),
+            receiver: Box::new(receiver),
             index,
             origin: PAIR,
             bytes: AccessBytes::default(),
@@ -306,6 +218,17 @@ mod tests {
             }),
         );
         HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+
+    /// `p.field<index> = new Wrap()` through the container's own binding.
+    fn field_store(index: u32, child_id: u32) -> HirStmt {
+        let receiver = HirExpr::new(
+            HirNodeId::new(100 + index),
+            sp(),
+            pair_owned_ty(),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        store_through(receiver, index, child_id)
     }
 
     /// `p.field<index> += new Wrap()` — a compound write to the same slot; the
@@ -382,19 +305,6 @@ mod tests {
             span: sp(),
             ..Default::default()
         });
-        // A synth dtor for the Pair container (it owns Wrap fields) — present
-        // in the real pipeline; irrelevant to the child gate but realistic.
-        prog.push_function(HirFunction {
-            kind: HirFunctionKind::Destructor {
-                class: PAIR,
-                self_param: ParamId::new(0),
-            },
-            id: FunctionId::new(1),
-            name: "Pair::__dtor".into(),
-            body: HirBlock::new(vec![], sp()),
-            span: sp(),
-            ..Default::default()
-        });
         if wrap_has_dtor {
             prog.push_function(HirFunction {
                 kind: HirFunctionKind::Destructor {
@@ -408,6 +318,9 @@ mod tests {
                 ..Default::default()
             });
         }
+        // The destructor `Pair` earns from its owned fields, and the teardown
+        // verdicts the gate reads, as the pipeline leaves them.
+        synth_dtor::run(&mut prog);
         prog
     }
 
@@ -515,5 +428,244 @@ mod tests {
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["heap", "heap"]);
         assert!(elided_locals(&prog).is_empty());
+    }
+
+    /// `p.field<index> = <value>` where the value is a read of an existing local,
+    /// not a fresh allocation: the store hands the container a child it does not
+    /// own alone, so nothing about the container may be elided.
+    fn field_store_from_local(index: u32) -> HirStmt {
+        let target = HirLValue::Field {
+            receiver: Box::new(HirExpr::new(
+                HirNodeId::new(100 + index),
+                sp(),
+                HirType::HeapOwned(Box::new(HirType::User(PAIR))),
+                HirExprKind::Local(LocalId::new(0)),
+            )),
+            index,
+            origin: PAIR,
+            bytes: AccessBytes::default(),
+        };
+        let value = HirExpr::new(
+            HirNodeId::new(200 + index),
+            sp(),
+            wrap_owned_ty(),
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let assign = HirExpr::new(
+            HirNodeId::new(300 + index),
+            sp(),
+            wrap_owned_ty(),
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+
+    /// The gate needs every owned field written. A container whose second owned
+    /// field is never stored has an unknown tier for it, so the first child may
+    /// not move to the stack either.
+    #[test]
+    fn test_unwritten_owned_field_blocks_promotion_of_the_written_one() {
+        let mut prog = program_with(vec![field_store(0, 11)], false);
+        promote_owned_children_to_stack(&mut prog);
+        assert_eq!(child_store_kinds(&prog), vec!["heap"]);
+        assert!(elided_locals(&prog).is_empty());
+    }
+
+    /// A field fed from an existing local is not a fresh leaf: the single-write
+    /// gate passes, but the leaf-class gate refuses it and the container stays heap.
+    #[test]
+    fn test_field_fed_from_a_local_blocks_promotion() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store_from_local(1)], false);
+        promote_owned_children_to_stack(&mut prog);
+        assert!(elided_locals(&prog).is_empty());
+    }
+
+    /// Only an inlined constructor site makes the container frame-confined. A
+    /// stack container built by a real call keeps its children on the heap.
+    #[test]
+    fn test_container_built_by_a_call_keeps_its_children_heap() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        let HirStmtKind::VariableDecl(d) = &mut prog.functions[0].body.stmts[0].kind else {
+            unreachable!("fixture inserted a VariableDecl first");
+        };
+        let init = d.init.as_mut().expect("fixture set an init");
+        let HirExprKind::StackAlloc(a) = &mut init.kind else {
+            unreachable!("fixture built a StackAlloc container");
+        };
+        a.ctor = CtorDisposition::Invoked;
+        promote_owned_children_to_stack(&mut prog);
+        assert_eq!(child_store_kinds(&prog), vec!["heap", "heap"]);
+        assert!(elided_locals(&prog).is_empty());
+    }
+
+    /// An async body is not the author's synchronous body: its locals live in a
+    /// coroutine frame that outlives every suspension, so no child moves to a stack
+    /// slot in it.
+    #[test]
+    fn test_async_body_container_children_stay_heap() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        prog.functions[0].is_async = true;
+        promote_owned_children_to_stack(&mut prog);
+        assert_eq!(child_store_kinds(&prog), vec!["heap", "heap"]);
+        assert!(elided_locals(&prog).is_empty());
+    }
+
+    /// A function `replace` whose body is `target.field0 = new Wrap()` through
+    /// the receiver `receiver`.
+    fn overwriting_function(id: u32, receiver: HirExpr, kind: HirFunctionKind) -> HirFunction {
+        HirFunction {
+            kind,
+            id: FunctionId::new(id),
+            name: "replace".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "target".into(),
+                ty: pair_owned_ty(),
+                ..Default::default()
+            }],
+            body: HirBlock::new(vec![store_through(receiver, 0, 900 + id)], sp()),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn assert_container_keeps_heap(prog: &HirProgram) {
+        assert_eq!(child_store_kinds(prog), vec!["heap", "heap"]);
+        assert!(elided_locals(prog).is_empty());
+    }
+
+    /// A store through a parameter anywhere in the program may land on this
+    /// container and frees the stack child it displaces.
+    #[test]
+    fn test_field_overwritten_through_a_parameter_keeps_the_heap() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        let receiver = HirExpr::new(
+            HirNodeId::new(901),
+            sp(),
+            pair_owned_ty(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        prog.push_function(overwriting_function(7, receiver, HirFunctionKind::Free));
+        promote_owned_children_to_stack(&mut prog);
+        assert_container_keeps_heap(&prog);
+    }
+
+    /// `let q = p; q.a = new Wrap();` writes through a binding the per-body count
+    /// never ties to the container.
+    #[test]
+    fn test_field_overwritten_through_an_alias_keeps_the_heap() {
+        let alias = HirExpr::new(
+            HirNodeId::new(902),
+            sp(),
+            pair_owned_ty(),
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let mut prog = program_with(
+            vec![
+                field_store(0, 11),
+                field_store(1, 12),
+                store_through(alias, 0, 13),
+            ],
+            false,
+        );
+        promote_owned_children_to_stack(&mut prog);
+        assert_eq!(child_store_kinds(&prog)[..2].to_vec(), vec!["heap", "heap"]);
+        assert!(elided_locals(&prog).is_empty());
+    }
+
+    /// A method storing `self.a = …` replaces the child of whichever container it
+    /// is called on.
+    #[test]
+    fn test_field_overwritten_by_a_method_keeps_the_heap() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        let receiver = HirExpr::new(
+            HirNodeId::new(903),
+            sp(),
+            pair_owned_ty(),
+            HirExprKind::SelfExpr,
+        );
+        let method = HirFunctionKind::Method {
+            class: PAIR,
+            self_param: ParamId::new(0),
+        };
+        prog.push_function(overwriting_function(8, receiver, method));
+        promote_owned_children_to_stack(&mut prog);
+        assert_container_keeps_heap(&prog);
+    }
+
+    /// A stdlib handle class is an `i64` registry handle, never a real struct a
+    /// stack slot could hold.
+    #[test]
+    fn test_stdlib_handle_container_keeps_the_heap() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        prog.stdlib_handle_classes.insert(PAIR);
+        promote_owned_children_to_stack(&mut prog);
+        assert_container_keeps_heap(&prog);
+    }
+
+    #[test]
+    fn test_stdlib_handle_child_keeps_the_heap() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        prog.stdlib_handle_classes.insert(WRAP);
+        promote_owned_children_to_stack(&mut prog);
+        assert_container_keeps_heap(&prog);
+    }
+
+    /// The gate's reason for the first container of `prog`'s only function.
+    fn refusal_of(prog: &HirProgram) -> Option<Refusal> {
+        let teardowns = ClassTeardowns::of_program(prog);
+        let overwritten = OverwrittenFields::of_program(prog);
+        let inputs = OwnedGraphInputs {
+            types: prog.types.as_slice(),
+            teardowns: &teardowns,
+            stdlib_handle_classes: &prog.stdlib_handle_classes,
+            overwritten: &overwritten,
+        };
+        let scan = OwnedGraphScan::of_block(&prog.functions[0].body, ContainerTier::Stack);
+        scan.verdicts(&inputs).remove(0).err()
+    }
+
+    #[test]
+    fn test_gate_admits_a_container_written_only_at_construction() {
+        let prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        assert_eq!(refusal_of(&prog), None);
+    }
+
+    #[test]
+    fn test_gate_names_the_overwrite_that_refused_the_container() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        let receiver = HirExpr::new(
+            HirNodeId::new(905),
+            sp(),
+            pair_owned_ty(),
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        prog.push_function(overwriting_function(7, receiver, HirFunctionKind::Free));
+        assert_eq!(refusal_of(&prog), Some(Refusal::FieldOverwritten));
+    }
+
+    #[test]
+    fn test_gate_names_the_child_teardown_that_refused_the_container() {
+        let prog = program_with(vec![field_store(0, 11), field_store(1, 12)], true);
+        assert_eq!(refusal_of(&prog), Some(Refusal::ChildNeedsTeardown));
+    }
+
+    #[test]
+    fn test_gate_names_the_second_write_that_refused_the_container() {
+        let prog = program_with(
+            vec![field_store(0, 11), field_store(1, 12), field_store(0, 13)],
+            false,
+        );
+        assert_eq!(refusal_of(&prog), Some(Refusal::FieldNotSingleFreshObject));
+    }
+
+    #[test]
+    fn test_gate_names_the_stdlib_handle_that_refused_the_container() {
+        let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
+        prog.stdlib_handle_classes.insert(WRAP);
+        assert_eq!(refusal_of(&prog), Some(Refusal::StdlibHandle));
     }
 }

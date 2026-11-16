@@ -2,11 +2,13 @@
 //! before the first cleanup is inserted.
 //!
 //! The rewrite changes the body it walks, and a synthesised release naming a
-//! buffer is not an appearance the author wrote — so each question the walk asks
-//! about what the *source* does (is this binding moved out, is this handle
+//! buffer is not an appearance the author wrote — so each question the walk
+//! asks about what the *source* does (is this binding moved out, is this handle
 //! awaited, which locals are reassigned) is answered here, over the untouched
-//! body, and carried as a field. The same construction serves the pass and its
-//! unit tests, so a test walker is a walker built the way the pass builds one.
+//! body, and carried as a field.
+//!
+//! The same construction serves the pass and its unit tests, so a test walker
+//! is a walker built the way the pass builds one.
 //!
 //! Entry: the body with its declarations folded
 //! (`walk::first_store::fold_into_declarations`) and the program-level tables.
@@ -20,6 +22,7 @@ use axle_hir::{
     PointerNullability, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
+use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
 
 use axle_sema_kernel::ownership::ExitFrames;
 
@@ -31,6 +34,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
     collect_moved_out, TeardownFacts,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
+use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
@@ -77,6 +81,7 @@ impl<'a> Walker<'a> {
             f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
         let local_nullability: HashMap<LocalId, PointerNullability> =
             f.locals.iter().map(|l| (l.id, l.nullability)).collect();
+
         // Computed once: both reclaim gates read this set, so they must see one
         // answer. A local already given away (an `own` argument, a store into an
         // outliving place, a `spawn` operand) must not have its superseded value
@@ -92,19 +97,22 @@ impl<'a> Walker<'a> {
                 handle_classes: tables.handle_teardowns,
             },
         );
-        let value_destructors = tables.value_destructors();
         let reclaim = ReclaimInputs {
             facts: retention.facts,
             returns_owned_fresh: tables.returns_owned_fresh,
             moved_out: &moved_out,
-            value_dtors: &value_destructors,
-            traits: tables.trait_ids,
+            types: ReclaimableTypes {
+                value_destructors: tables.value_destructors,
+                traits: tables.trait_ids,
+                owning_enums: tables.owning_enums,
+            },
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
         let released_by_name =
             withheld_by_name(f, &moved_out, retention.facts, tables.raw_index_fns);
         let awaited = AwaitedValues::of(f, tables.results);
+        let clean_temps = clean_move_in_locals(f, retention.facts);
         let element_facts = ElementFacts {
             facts: retention.facts,
             returns_fresh: tables.returns_owned_fresh,
@@ -115,9 +123,11 @@ impl<'a> Walker<'a> {
             owned_arrays: tables.owned_arrays.verdicts(),
             types: tables.types,
             handle_classes: tables.handle_classes,
+            clean_temps: &clean_temps,
             asked_of: AskedOf::TeardownArrays,
         };
         let sole_object_owners = element_facts.sole_object_owners(f);
+
         // The stricter question an element overwrite asks: a release that runs
         // mid-scope may not leave a second name dangling. Seeded by the teardown
         // proof, refined by the reclaim rows.
@@ -134,6 +144,8 @@ impl<'a> Walker<'a> {
         let handle_stores = HandleStores::of(f);
         let mut abandoned_futures = abandoned_future_handles(f);
         abandoned_futures.extend(handle_stores.handles());
+        let binder_owns_payload = f.locals_stamped(|l| l.binder_owns_payload);
+        let borrow_aliases = borrow_alias::of_pattern_binders(&f.body, &binder_owns_payload);
         Walker {
             ids,
             exits: ExitFrames::new(),
@@ -144,10 +156,11 @@ impl<'a> Walker<'a> {
             local_nullability,
             errors,
             fn_span: f.span,
+
             // Container locals whose destructor the escape passes elided (their
             // owned graph is fully off the heap).
             dtor_elided_containers: f.locals_stamped(|l| l.frame_reclaims_owned_graph),
-            binder_owns_payload: f.locals_stamped(|l| l.binder_owns_payload),
+            binder_owns_payload,
             pending_binders: Vec::new(),
             net_zero_pairs,
             net_zero_sources,
@@ -161,10 +174,8 @@ impl<'a> Walker<'a> {
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
             handed_on: HashSet::new(),
-            borrow_aliases: borrow_alias::of_pattern_binders(
-                &f.body,
-                &f.locals_stamped(|l| l.binder_owns_payload),
-            ),
+            store_epilogue: Vec::new(),
+            borrow_aliases,
             field_aliases: HashMap::new(),
             field_plan: tables.field_plan,
             field_stores: FieldStoreRule::for_function(f),
@@ -178,6 +189,7 @@ impl<'a> Walker<'a> {
             owning_enums: tables.owning_enums,
             struct_values: tables.struct_values,
             sole_use_temps: sole_use_temps::SoleUseTemps::of(f, retention.facts, retention.strings),
+
             // Seeded past every existing id so a hoisted return temp (the
             // `Return` arm of `walk::stmt`) cannot collide with a binding the
             // body already uses.
@@ -205,7 +217,7 @@ impl<'a> Walker<'a> {
             element_fields: tables.element_fields,
             awaited,
             moved_out,
-            value_destructors,
+            value_destructors: tables.value_destructors,
         }
     }
 }

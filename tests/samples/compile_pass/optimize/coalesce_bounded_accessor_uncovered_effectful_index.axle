@@ -22,7 +22,7 @@ class Cursor {
 }
 
 @inline(never)
-fn probe(h : ArrayList<i64>, c : Cursor) : i64 {
+fn probe(h : ArrayList<i64>, mut c : Cursor) : i64 {
     return h.get(c.next()) ?? 0;
 }
 

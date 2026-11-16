@@ -1,5 +1,5 @@
 //! [`LoweringOptions`] — the caller's [`AnalyzeOptions`] request, carried on
-//! [`LowerCtx`] for the whole AST→HIR run.
+//! [`LowerCtx`](super::LowerCtx) for the whole AST→HIR run.
 //!
 //! Pipeline role: written once by [`LoweringOptions::from_analyze`] when the
 //! context is built, read everywhere afterwards. Nothing in lowering writes a
@@ -12,7 +12,9 @@
 //! entry point, single-crate and workspace — a knob added to
 //! [`AnalyzeOptions`] with no matching copy line is silently the default on one
 //! of the two paths, a configuration the caller never asked for with nothing
-//! red. A knob added to this struct is a compile error until
+//! red.
+//!
+//! A knob added to this struct is a compile error until
 //! [`LoweringOptions::from_analyze`] answers for it.
 
 use axle_common::target::TargetFacts;
@@ -46,10 +48,20 @@ pub enum UnreachedBodies {
     /// wants: `--emit=llvm` shows a function whether or not `main` calls it.
     #[default]
     Kept,
-    /// The bodies no run can reach are dropped after the checks, so the
-    /// analyses and codegen are paid for the program and not its dependencies.
-    /// What a binary wants: it would not contain them anyway.
+    /// The bodies no run can reach are dropped, so a build is paid for the
+    /// program and not its dependencies. What a binary wants: it would not
+    /// contain them anyway.
+    ///
+    /// The crate being built is judged whole: its unreached bodies go after
+    /// the checks. A dependency's go before them, so a dependency is judged
+    /// whole only by a build of its own.
     Dropped,
+    /// Every unreached body goes before the checks, the built crate's too.
+    ///
+    /// A guard's setting, not a build's: over a program of one crate it
+    /// holds the claim the dependency pruning rests on, that no step after
+    /// the pruning calls a body it dropped.
+    DroppedBeforeChecks,
 }
 
 /// Whether the optional passes, transforms and analyses alike, run at all.
@@ -110,8 +122,10 @@ pub(crate) struct LoweringOptions {
     /// Stamped onto every type declared here
     /// ([`HirProgram::type_modules`](axle_hir::HirProgram::type_modules)), so a
     /// name minted into LLVM metadata still names one type after the stdlib's
-    /// per-module blobs are merged. Only the stdlib build sets it: a user
-    /// program is one compilation, where a bare name cannot collide.
+    /// per-module blobs are merged.
+    ///
+    /// Only the stdlib build sets it: a user program is one compilation, where
+    /// a bare name cannot collide.
     pub module_path: Option<String>,
 
     /// Whether the trivial-function HIR-level inliner runs after lowering; the
@@ -124,7 +138,7 @@ pub(crate) struct LoweringOptions {
     /// outlives the caller's slice.
     pub disabled_transforms: Vec<Transform>,
 
-    /// `true` when the optional HIR transforms run at all — see
+    /// Whether the optional HIR transforms run at all — see
     /// [`AnalyzeOptions::optional_passes`].
     pub optional_passes: OptionalPasses,
 
@@ -140,8 +154,10 @@ pub(crate) struct LoweringOptions {
     /// the driver from the same CPU and feature pair the functions are stamped
     /// with, never the machine running the compiler. Sema's
     /// `@vectorize(width: N)` validation reads this to reject requests that
-    /// target can't satisfy (E0292). `None` means a build with no target flag —
-    /// the SSE2 / NEON baseline, [`SimdCapabilities::baseline`].
+    /// target can't satisfy (E0292).
+    ///
+    /// `None` means a build with no target flag — the SSE2 / NEON baseline,
+    /// [`SimdCapabilities::baseline`].
     pub simd_capabilities: Option<SimdCapabilities>,
 
     /// What this build is compiling for.
@@ -159,8 +175,10 @@ impl LoweringOptions {
     ///
     /// The single point where [`AnalyzeOptions`] crosses into the context, so
     /// the single-crate and workspace entry points cannot answer a knob
-    /// differently. `stdlib_meta` is deliberately not among the fields: it is a
-    /// table, not a knob, and it reaches the context through
+    /// differently.
+    ///
+    /// `stdlib_meta` is deliberately not among the fields: it is a table, not a
+    /// knob, and it reaches the context through
     /// [`LowerCtx::with_stdlib_metadata`](super::LowerCtx::with_stdlib_metadata).
     pub(crate) fn from_analyze(opts: &AnalyzeOptions<'_>) -> Self {
         Self {
@@ -196,9 +214,11 @@ impl LoweringOptions {
     ///
     /// The editor preset is the one caller that disables trivial inlining and
     /// never emits code, and it wants source-shaped HIR: `Call` nodes for
-    /// signature help, no coroutine frames. The passes that reshape a program
-    /// only for codegen's benefit — inlining, async lowering — key on this
-    /// answer rather than on the optimisation knob that happens to carry it.
+    /// signature help, no coroutine frames.
+    ///
+    /// The passes that reshape a program only for codegen's benefit — inlining,
+    /// async lowering — key on this answer rather than on the optimisation knob
+    /// that happens to carry it.
     pub(crate) fn emits_code(&self) -> bool {
         self.trivial_inlining.is_enabled()
     }

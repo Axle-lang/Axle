@@ -63,6 +63,11 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // lowers to the `@llvm.<op>.f64` intrinsic instead of a `call @<sym>`.
             if let Some(kind) = function::intrinsic(cg, *id) {
                 ops::lower_float_intrinsic(cg, kind, operands.args)
+            } else if let Some(routine) = ops::offered_vector_math(cg, effect) {
+                // Sema stamped the routine this method call computes; where the
+                // function allows its kernels the call goes to the routine
+                // itself, so the loop vectoriser can widen it.
+                ops::lower_vector_math(cg, routine, operands)
             } else if let Some(kind) = function::atomic(cg, *id) {
                 // A stdlib atomic cell reached as a plain call.
                 ops::lower_atomic(cg, kind, operands.args)
@@ -79,6 +84,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // The class's positional dispatch table names the body, and the
             // returned `FunctionId` gates the poll as for a free function.
             let (fn_val, fid) = cg.resolve_method_with_id(*class, *method)?;
+
             // A stdlib atomic-cell method is a class method, so it arrives here
             // and not through `Function`.
             if let Some(kind) = function::atomic(cg, fid) {
@@ -87,6 +93,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
                 lower_llvm_call(cg, fn_val, fid, operands)
             }
         }
+
         // Sema typed the receiver as a trait and resolved the contract slot; the
         // concrete body is selected at runtime by the receiver's `__type_id`.
         HirCallTarget::TraitMethod {
@@ -102,16 +109,19 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             allocation::heap_alloc(cg, site)
         }
         HirCallTarget::Indirect(callee) => lower_indirect_call(cg, callee, operands),
+
         // An import is resolved at link time against another crate's symbol
         // table; there is no body here to call.
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
             mem::discriminant(target),
         ))),
     }?;
+
     // After the arms, which lower the arguments: see the module doc.
     if !effect.preserves_caller_locals {
         cg.clear_local_load_cache();
     }
+
     // The stamp says control never comes back: sealing the block here makes every
     // store and branch a surrounding lowerer would emit on this path a skipped
     // one, whatever type the dead value was meant to have.
@@ -146,6 +156,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     if fail == FailShape::Tagged {
         lowered.push(cg.failure_record()?);
     }
+
     // The callee marks the arena cursor at its entry, so the fast path's bump
     // slot must reach the global first; the callee may then swap the active chunk
     // or rewind, so the slots are refilled after.
@@ -156,6 +167,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     if matches!(effect.tail_position, TailPosition::Tail) && fail == FailShape::None && !may_throw {
         site.mark_tail_call();
     }
+
     // The declaration (`functions::declare`) and this site read the same
     // `is_fastcc_eligible` predicate, so their conventions agree.
     call_conv::apply_to_call_site(cg, site, callee);
@@ -182,6 +194,7 @@ fn lower_llvm_call<'ctx, 'hir>(
                 };
                 exceptions::emit_post_call_unwind_check(cg, effect.unwind_replay(), failure)?;
             }
+
             // A foreign callee cannot honour the transport and keeps the probe.
             None => exceptions::emit_polled_unwind_check(cg, effect.unwind_replay())?,
         }
@@ -314,14 +327,15 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAllocStrategy, HirAllocation, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-        HirExprKind, HirField, HirFieldExpr, HirFunction, HirLocal, HirNodeId, HirParameter,
-        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MethodId, ParamId,
-        Visibility,
+        CallEffect, CallReturn, FunctionId, HirAllocStrategy, HirAllocation, HirBlock, HirCallExpr,
+        HirCallTarget, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirLocal,
+        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ImportId,
+        LocalId, MethodId, ParamId, TailPosition, Visibility,
     };
 
     use axle_codegen_kernel::ir::Context;
 
+    use crate::error::{msg, CodegenError};
     use crate::hir_codegen::expr::compile_hir_to_module;
     use crate::hir_codegen::test_support::fn_from_stmts as mk;
 
@@ -558,6 +572,147 @@ mod tests {
             1,
             "with no field read on the way in, the read after the call is the \
              only one and must be emitted — IR was:\n{ir}",
+        );
+    }
+
+    /// `fn stop() : i32 { return 0; }`, the callee the probes below reach.
+    fn returns_zero_fn(name: &str) -> HirFunction {
+        mk(
+            name,
+            HirType::I32,
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(int_lit(0))),
+                Span::dummy(),
+            )],
+        )
+    }
+
+    /// `fn probe() : i32 { return <callee>(); }`, the call carrying `effect`.
+    fn probe_returning_call(target: HirCallTarget, effect: CallEffect) -> HirFunction {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target,
+                args: vec![],
+                callee_span: Span::dummy(),
+                effect,
+            }),
+        );
+        mk(
+            "probe",
+            HirType::I32,
+            vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
+        )
+    }
+
+    /// The IR of `probe` calling `stop` under `effect`.
+    fn probe_calling_stop_ir(effect: CallEffect) -> String {
+        let mut hir = HirProgram::new();
+        hir.push_function(returns_zero_fn("stop"));
+        hir.push_function(probe_returning_call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            effect,
+        ));
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        module.ir_text()
+    }
+
+    /// The `ret` instructions of a module, its callees' included.
+    fn ret_count(ir: &str) -> usize {
+        ir.lines()
+            .filter(|line| line.trim_start().starts_with("ret "))
+            .count()
+    }
+
+    /// A callee that never returns seals the block at the call, so the return
+    /// the probe would emit after it is never written.
+    #[test]
+    fn test_call_to_a_never_returning_callee_drops_the_return_after_it() {
+        let mut effect = CallEffect::default();
+        effect.set_returns(CallReturn::NeverReturns);
+        let ir = probe_calling_stop_ir(effect);
+        assert_eq!(
+            ret_count(&ir),
+            1,
+            "only the callee's own return may remain — IR was:\n{ir}",
+        );
+    }
+
+    /// The control: a call that returns leaves the probe's return in place, so
+    /// the count above is the sealing and not a miscount.
+    #[test]
+    fn test_call_to_a_returning_callee_keeps_the_return_after_it() {
+        let ir = probe_calling_stop_ir(CallEffect::default());
+        assert_eq!(
+            ret_count(&ir),
+            2,
+            "the probe's return must follow its call — IR was:\n{ir}",
+        );
+    }
+
+    /// A call sema stamped as a tail position carries the LLVM `tail` marker.
+    #[test]
+    fn test_tail_position_call_to_a_plain_callee_is_marked_tail() {
+        let effect = CallEffect {
+            tail_position: TailPosition::Tail,
+            ..Default::default()
+        };
+        let ir = probe_calling_stop_ir(effect);
+        assert!(ir.contains("tail call"), "IR was:\n{ir}");
+    }
+
+    /// The control: an unstamped call is not marked, so the marker comes from
+    /// the stamp alone.
+    #[test]
+    fn test_non_tail_call_to_a_plain_callee_is_not_marked_tail() {
+        let ir = probe_calling_stop_ir(CallEffect::default());
+        assert!(!ir.contains("tail call"), "IR was:\n{ir}");
+    }
+
+    /// A callee returning `void` cannot yield the `i32` the call site expects:
+    /// that is a sema disagreement, refused with the type named.
+    #[test]
+    fn test_void_callee_where_a_value_is_expected_is_refused_naming_the_type() {
+        let mut hir = HirProgram::new();
+        hir.push_function(mk("hush", HirType::Unit, vec![]));
+        hir.push_function(probe_returning_call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            CallEffect::default(),
+        ));
+        let ctx = Context::new();
+        let errors = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("a void callee cannot produce an i32 value");
+        let expected = msg::callee_void_but_non_unit(&HirType::I32);
+        assert!(
+            errors.iter().any(|e| matches!(
+                e,
+                CodegenError::Internal { message } if *message == expected
+            )),
+            "got {errors:?}",
+        );
+    }
+
+    /// An import has no body in this crate; it is refused as unsupported rather
+    /// than lowered to a call that cannot link.
+    #[test]
+    fn test_import_call_target_is_refused_as_unsupported() {
+        let mut hir = HirProgram::new();
+        hir.push_function(probe_returning_call(
+            HirCallTarget::Import(ImportId::new(0)),
+            CallEffect::default(),
+        ));
+        let ctx = Context::new();
+        let errors = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("an import target has no body to call");
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e, CodegenError::Unsupported { .. })),
+            "got {errors:?}",
         );
     }
 }

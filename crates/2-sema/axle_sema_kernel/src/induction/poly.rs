@@ -4,10 +4,11 @@
 //! A key stands for a value that does not change while the loop runs (a local
 //! the body never writes, a parameter, a field of an unwritten place); a
 //! [`Monomial`] is a product of keys; a [`Poly`] maps each monomial to its
-//! integer coefficient, the empty monomial holding the constant. The algebra is
-//! the ring of integers, so every identity it states holds modulo `2^n` too:
-//! two expressions whose polynomials are equal compute the same machine value
-//! whatever width their arithmetic wraps at.
+//! integer coefficient, the empty monomial holding the constant.
+//!
+//! The algebra is the ring of integers, so every identity it states holds
+//! modulo `2^n` too: two expressions whose polynomials are equal compute the
+//! same machine value whatever width their arithmetic wraps at.
 //!
 //! Every operation is **checked**. A coefficient past [`COEFF_BOUND`] or a
 //! polynomial past [`MAX_TERMS`] / [`MAX_DEGREE`] is `None`, which a caller reads
@@ -156,7 +157,9 @@ impl<K: Ord + Clone> Poly<K> {
 
     /// `self · 2^shift`.
     pub fn shl(&self, shift: u32) -> Option<Self> {
-        let factor = 1i128.checked_shl(shift).filter(|f| *f <= COEFF_BOUND)?;
+        let factor = 1i128
+            .checked_shl(shift)
+            .filter(|f| f.unsigned_abs() <= COEFF_BOUND.unsigned_abs())?;
         self.scale(factor)
     }
 
@@ -206,5 +209,95 @@ mod tests {
         let x = Poly::key('x');
         let x4 = x.mul(&x).unwrap().mul(&x).unwrap().mul(&x).unwrap();
         assert_eq!(x4.mul(&x), None);
+    }
+
+    #[test]
+    fn test_poly_constant_admits_the_bound_and_refuses_one_past_it() {
+        assert!(Poly::<char>::constant(COEFF_BOUND).is_some());
+        assert!(Poly::<char>::constant(-COEFF_BOUND).is_some());
+        assert_eq!(Poly::<char>::constant(COEFF_BOUND + 1), None);
+        assert_eq!(Poly::<char>::constant(i128::MIN), None);
+    }
+
+    #[test]
+    fn test_poly_add_stops_exactly_at_the_coefficient_bound() {
+        let just_under = Poly::<char>::constant(COEFF_BOUND - 1).unwrap();
+        let one = Poly::<char>::constant(1).unwrap();
+        assert_eq!(just_under.add(&one), Poly::<char>::constant(COEFF_BOUND));
+        let at_bound = Poly::<char>::constant(COEFF_BOUND).unwrap();
+        assert_eq!(at_bound.add(&one), None);
+    }
+
+    #[test]
+    fn test_poly_cancelled_term_frees_its_slot_before_the_term_cap_is_judged() {
+        let mut full = Poly::<u32>::zero();
+        for key in 0..MAX_TERMS as u32 {
+            full = full
+                .add(&Poly::<u32>::key(key))
+                .expect("under the term cap");
+        }
+        assert_eq!(full.terms().count(), MAX_TERMS);
+        let fresh = Poly::<u32>::key(MAX_TERMS as u32);
+        assert_eq!(full.add(&fresh), None, "a new term past the cap is refused");
+        let cancel_first = Poly::<u32>::key(0).scale(-1).expect("in bound");
+        let freed = full.add(&cancel_first).and_then(|p| p.add(&fresh));
+        assert!(freed.is_some(), "cancelling a term frees its slot");
+    }
+
+    #[test]
+    fn test_poly_degree_at_the_cap_is_kept_and_the_next_product_is_refused() {
+        let x = Poly::<char>::key('x');
+        let x2 = x.mul(&x).expect("degree 2");
+        let x4 = x2.mul(&x2).expect("degree 4 is the cap");
+        assert!(
+            x4.mul(&Poly::<char>::constant(2).unwrap()).is_some(),
+            "a constant factor leaves the degree alone"
+        );
+        assert_eq!(x4.mul(&Poly::<char>::key('y')), None, "degree 5 is refused");
+    }
+
+    #[test]
+    fn test_poly_sub_is_the_negation_of_the_reversed_sub() {
+        let a = Poly::<char>::key('x')
+            .scale(3)
+            .unwrap()
+            .add(&Poly::<char>::constant(5).unwrap())
+            .unwrap();
+        let b = Poly::<char>::key('y')
+            .sub(&Poly::<char>::constant(2).unwrap())
+            .unwrap();
+        let forward = a.sub(&b).unwrap();
+        let backward = b.sub(&a).unwrap();
+        assert_eq!(forward.add(&backward), Some(Poly::<char>::zero()));
+    }
+
+    #[test]
+    fn test_poly_mul_is_commutative_and_the_zero_polynomial_absorbs() {
+        let a = Poly::<char>::key('x')
+            .add(&Poly::<char>::constant(1).unwrap())
+            .unwrap();
+        let b = Poly::<char>::key('y')
+            .sub(&Poly::<char>::constant(3).unwrap())
+            .unwrap();
+        assert_eq!(a.mul(&b), b.mul(&a));
+        assert_eq!(a.mul(&Poly::<char>::zero()), Some(Poly::<char>::zero()));
+    }
+
+    #[test]
+    fn test_poly_constant_term_and_without_constant_split_the_polynomial() {
+        let scaled = Poly::<char>::key('x').scale(2).unwrap();
+        let p = scaled.add(&Poly::<char>::constant(7).unwrap()).unwrap();
+        assert_eq!(p.constant_term(), 7);
+        assert_eq!(p.without_constant().constant_term(), 0);
+        assert!(!p.without_constant().is_constant());
+        assert!(Poly::<char>::zero().is_constant());
+    }
+
+    #[test]
+    fn test_poly_shl_is_scaling_by_a_power_of_two_and_keeps_the_bound_edge() {
+        let x = Poly::<char>::key('x');
+        assert_eq!(x.shl(3), x.scale(8));
+        assert_eq!(x.shl(0), Some(x.clone()));
+        assert!(x.shl(100).is_some(), "2^100 is the bound itself");
     }
 }

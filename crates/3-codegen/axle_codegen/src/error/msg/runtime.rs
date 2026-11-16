@@ -77,12 +77,13 @@ pub fn runtime_return_wrong_kind(
     format!("runtime call `{symbol}` returned {got} where {expected} was expected")
 }
 
-/// `declare_shaped_fn` found `symbol` already bound on the module
-/// with a function type that differs from the one the current site
-/// requests. The same runtime symbol is being declared with two
-/// incompatible C-ABI signatures (arg count / arg types / return
-/// type) — a codegen↔runtime drift that would otherwise build a
-/// call against the wrong signature and silently corrupt the IR.
+/// `declare_shaped_fn` found `symbol` already bound on the module with a
+/// function type that differs from the one the current site requests.
+///
+/// The same runtime symbol is being declared with two incompatible C-ABI
+/// signatures (arg count / arg types / return type) — a codegen↔runtime drift
+/// that would otherwise build a call against the wrong signature and silently
+/// corrupt the IR.
 pub fn runtime_signature_conflict(
     symbol: impl Display,
     existing: impl Display,
@@ -142,4 +143,78 @@ pub fn runtime_symbol_uncatalogued(symbol: impl Display) -> String {
          signature has nowhere to come from",
         symbol
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The count refusal names the declared arity before the passed one: the
+    /// reader compares the catalogue row against the call, in that order.
+    #[test]
+    fn test_arg_count_off_catalogue_orders_declared_then_passed() {
+        assert_eq!(
+            runtime_arg_count_off_catalogue("sym", 2, 3),
+            "runtime call to `sym` takes 2 argument(s), but 3 were passed"
+        );
+    }
+
+    /// The type refusal names the position and the declared type before what
+    /// was actually passed; a swap reads as a call that takes the wrong value.
+    #[test]
+    fn test_arg_type_off_catalogue_names_index_declared_then_passed() {
+        assert_eq!(
+            runtime_arg_type_off_catalogue("sym", 1, "i64", "ptr"),
+            "runtime call to `sym` takes i64 at argument 1, but got ptr"
+        );
+    }
+
+    /// A return of the wrong kind names what came back before what the site
+    /// read it as, so the mismatch is stated in the order it happened.
+    #[test]
+    fn test_return_wrong_kind_names_got_then_expected() {
+        assert_eq!(
+            runtime_return_wrong_kind("sym", ReturnKind::Pointer, "i64"),
+            "runtime call `sym` returned i64 where a pointer was expected"
+        );
+    }
+
+    /// The article phrases are what the sentence above reads, so each kind must
+    /// keep its own phrase: `an integer` for a handle, `a pointer` for an
+    /// address.
+    #[test]
+    fn test_return_kind_renders_its_article_phrase() {
+        assert_eq!(ReturnKind::Integer.to_string(), "an integer");
+        assert_eq!(ReturnKind::Pointer.to_string(), "a pointer");
+    }
+
+    /// Two signatures for one symbol name the existing one before the requested
+    /// one: the first is what the module already holds, the second is the drift.
+    #[test]
+    fn test_signature_conflict_names_existing_before_requested() {
+        let text = runtime_signature_conflict("sym", "fn(i64)", "fn(ptr)");
+        assert!(
+            text.contains("already declared as `fn(i64)` but re-declared as `fn(ptr)`"),
+            "got: {text}"
+        );
+    }
+
+    /// An unknown key is quoted in the message, so a typo is visible as a typo
+    /// rather than blending into the surrounding sentence.
+    #[test]
+    fn test_unknown_runtime_key_quotes_the_key() {
+        let text = unknown_runtime_key("nope");
+        assert!(text.contains("`nope`"), "got: {text}");
+        assert!(text.contains("abi::runtime_fn"), "got: {text}");
+    }
+
+    /// The allocator-void refusal names the symbol that returned nothing, since
+    /// the symbol is the only lead to the row that declares it.
+    #[test]
+    fn test_runtime_alloc_void_names_the_allocator_symbol() {
+        assert_eq!(
+            runtime_alloc_void("__axle_alloc"),
+            "runtime allocator `__axle_alloc` returned void"
+        );
+    }
 }

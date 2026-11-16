@@ -78,3 +78,12 @@ This page is the index. Each area below is its own page under
 | `async (params) => body` lambda | Rejected with E0700. | Async lowering, which needs the closure capture of an `async` block. |
 
 `north-star.md` lists the same items with their status and the reason each is blocked.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `async (params) => body` lambda is "Rejected with E0700" | The parser never builds an async lambda: `finish_lambda` always sets `is_async: false`, so the form is a parse error and E0700 has no producer. `language/unimplemented.md`, `language/concurrency-and-closures.md` and `docs/src/language/tour.md` say so | wrong | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`) |
+| `where` clause is rejected by the parser with `ERR_WHERE_CLAUSES_UNIMPLEMENTED` | That constant is raised only when `build_function_decl` runs with `check_where` true; its only caller passes `false`, so the signposted refusal is unreachable and a `where` after a signature fails as a generic parse error | unwired | `crates/1-frontend/axle_parser/src/declarations/functions.rs` (`build_function_decl`, `parse_fn_function_decl_with_modifiers`) |
+| Limits "lists the same items" as `north-star.md` | `north-star.md` Limits also holds a real `dyn` fat-pointer row and an `ArrayList<Job>` own-elements row; neither appears here | contradiction | `.claude/docs/north-star.md` (Limits / Uncabled) |
+| Index: `language/unimplemented.md` covers "E0700–E0709 — reserved shapes, not bugs" | E0707 and E0708 are the live unsafe gate and E0709 a live trait-field gate; the catalogue lists them as live rules, not reserved shapes | wrong | `.claude/docs/errors/codes/unimplemented.md`, `docs/src/errors/errors.md` (Code ranges) |

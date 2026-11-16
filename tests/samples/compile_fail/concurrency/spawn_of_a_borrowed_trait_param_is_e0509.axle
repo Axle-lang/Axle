@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0509
+// A `dyn Trait` parameter is an object whatever class stands behind it, so the
+// launch refuses it exactly as it refuses a class.
+trait Job {
+    fn run(self) : i32;
+}
+
+class Counting : Job {
+    pub fn run(self) : i32 {
+        return 7;
+    }
+}
+
+fn execute(job : Job) : i32 {
+    return job.run();
+}
+
+fn start(job : Job) : Future<i32> {
+    return spawn execute(job);
+}
+
+fn main() : i32 {
+    let job : Counting = new Counting();
+    let f : Future<i32> = start(job);
+    let got : i32 = await f;
+    return 0;
+}

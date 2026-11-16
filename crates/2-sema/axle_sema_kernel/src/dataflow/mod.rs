@@ -29,6 +29,10 @@
 //!   unconditional base case, which the least-fixpoint families above cannot
 //!   bootstrap. Start with every candidate active and shrink to the largest
 //!   self-consistent subset.
+//! - **Conjunctive greatest fixpoint** ([`conjunctive`]) — the same largest
+//!   self-consistent set when each candidate's verdict is "everything it needs
+//!   holds": the edges are known, so one propagation from the refuted nodes
+//!   answers it.
 //! - **Co-inductive loop invariants** ([`loop_invariant`]) — the same
 //!   guess-and-verify shape applied *around a loop*: assume a candidate at the
 //!   header, run the body, keep it only if the back edge re-establishes it.
@@ -43,6 +47,7 @@
 //! lattice state is a caller generic, the predicates / transfers / CFG shape
 //! are the caller's data and closures — so it stays L0 (R-09).
 
+pub mod conjunctive;
 pub mod forward;
 pub mod gfp;
 pub mod lattice;
@@ -73,13 +78,16 @@ pub use worklist::{
 /// # Contract
 /// `admits` SHOULD be **monotone** in the set: once it returns `true` for a
 /// node under some set `S`, it should keep returning `true` under every
-/// superset of `S`. Termination itself is *structural*, not contingent on
-/// monotonicity — the working set is append-only and bounded by the
-/// distinct `candidates`, so it grows by at least one element each non-final
-/// round and the loop runs at most `candidates.len()` productive rounds
-/// regardless of the predicate. What monotonicity buys is a *well-defined
-/// result*: a non-monotone predicate still terminates, but converges to a
-/// set that depends on iteration order. The caller owns that invariant.
+/// superset of `S`.
+///
+/// Termination itself is *structural*, not contingent on monotonicity — the
+/// working set is append-only and bounded by the distinct `candidates`, so it
+/// grows by at least one element each non-final round and the loop runs at most
+/// `candidates.len()` productive rounds regardless of the predicate.
+///
+/// What monotonicity buys is a *well-defined result*: a non-monotone predicate
+/// still terminates, but converges to a set that depends on iteration order.
+/// The caller owns that invariant.
 ///
 /// A node already in the set is never re-tested, so `admits` is called at
 /// most once per (node, growth-step) pair.
@@ -110,10 +118,13 @@ where
 /// The efficient shape for a reachability taint over a *sparse* edge
 /// relation the caller can index directly — e.g. a call graph's inverse
 /// (caller) edges, where a taint at `g` flows to everything that reaches
-/// `g`. Each node is enqueued at most once, so `successors` is invoked at
-/// most once per node and total work is `O(nodes + edges)`. Prefer this
-/// over [`grow_fixpoint`] when the successor relation is available as
-/// adjacency; prefer `grow_fixpoint` when membership is a whole-set
+/// `g`.
+///
+/// Each node is enqueued at most once, so `successors` is invoked at
+/// most once per node and total work is `O(nodes + edges)`.
+///
+/// Prefer this over [`grow_fixpoint`] when the successor relation is available
+/// as adjacency; prefer [`grow_fixpoint`] when membership is a whole-set
 /// predicate with no cheap edge index.
 ///
 /// # Contract
@@ -147,21 +158,27 @@ where
 /// The set of nodes that lie on a directed cycle of the graph given by its
 /// successor adjacency: node `n` is included iff there is a path of length
 /// ≥ 1 from `n` back to `n` — a direct self-loop `n → n`, or a longer cycle
-/// through it. `succ[n]` lists the successor node indices of `n`;
-/// `succ.len()` is the node count and the nodes are `0..succ.len()`.
+/// through it.
+///
+/// `succ[n]` lists the successor node indices of `n`; `succ.len()` is the node
+/// count and the nodes are `0..succ.len()`.
 ///
 /// The reusable shape for rejecting an operation a cyclic definition
 /// cannot support — e.g. a caller stamping "always inline this" must
 /// exclude every function on a call cycle, since the backend rejects
-/// inlining a recursive definition. The kernel owns the graph search; the
-/// caller owns what a node and an edge *mean* (it builds the adjacency and
-/// maps the returned indices back to its own ids).
+/// inlining a recursive definition.
+///
+/// The kernel owns the graph search; the caller owns what a node and an edge
+/// *mean* (it builds the adjacency and maps the returned indices back to its
+/// own ids).
 ///
 /// # Contract
 /// Every index in `succ[n]` SHOULD be `< succ.len()` — the caller owns the id
 /// universe (mirrors [`propagate`]) and builds the adjacency from an in-range
-/// index map. An id that is not a node is nonetheless followed nowhere rather
-/// than dereferenced: it names nothing, so nothing can lead from it back to the
+/// index map.
+///
+/// An id that is not a node is nonetheless followed nowhere rather than
+/// dereferenced: it names nothing, so nothing can lead from it back to the
 /// start, and it is on no cycle.
 ///
 /// **Which way that runs.** Dropping such an edge can only *shrink* the
@@ -203,12 +220,14 @@ fn reaches_self(start: usize, succ: &[Vec<usize>]) -> bool {
 /// the cap.
 ///
 /// `converged == false` means the cap was exhausted first, and the state is
-/// then the last computed widening. The field is private so a caller cannot
-/// read it behind that flag: [`trusted`](Fixpoint::trusted) hands the state
-/// back for a converged run alone, and [`widened`](Fixpoint::widened) names the
-/// cap-widened state for what it is. A value returned behind an ignorable flag
-/// is a value that gets read anyway — the reading [`crate::dataflow::worklist::Solved`]
-/// refuses for the same reason.
+/// then the last computed widening.
+///
+/// The field is private so a caller cannot read it behind that flag:
+/// [`trusted`](Fixpoint::trusted) hands the state back for a converged run
+/// alone, and [`widened`](Fixpoint::widened) names the cap-widened state for
+/// what it is. A value returned behind an ignorable flag is a value that gets
+/// read anyway — the reading [`crate::dataflow::worklist::Solved`] refuses for
+/// the same reason.
 pub struct Fixpoint<S> {
     /// The converged state, or the last widening if the cap was hit first.
     state: S,
@@ -259,13 +278,16 @@ impl<S> Fixpoint<S> {
 /// itself is *structural*, not contingent on monotonicity: the loop runs
 /// at most `max_iters` rounds regardless of the step, so a non-monotone
 /// step still returns (it merely converges to a state that depends on how
-/// many rounds it took). Hitting the cap without convergence is sound: the
-/// caller gets the last computed state — a widening that may miss
-/// information but never invents it — and `converged == false` so it can
-/// react (e.g. warn). The kernel names no lattice detail: `S: PartialEq`
-/// is the only bound, and `step` carries all policy (the transfer, the
-/// branch `meet`, any per-round bookkeeping such as forgetting
-/// scope-locals or emitting diagnostics as a side effect).
+/// many rounds it took).
+///
+/// Hitting the cap without convergence is sound: the caller gets the last
+/// computed state — a widening that may miss information but never invents it —
+/// and `converged == false` so it can react (e.g. warn).
+///
+/// The kernel names no lattice detail: `S: PartialEq` is the only bound, and
+/// `step` carries all policy (the transfer, the branch `meet`, any per-round
+/// bookkeeping such as forgetting scope-locals or emitting diagnostics as a
+/// side effect).
 pub fn iterate_to_fixpoint<S, F>(init: S, max_iters: u32, mut step: F) -> Fixpoint<S>
 where
     S: PartialEq,

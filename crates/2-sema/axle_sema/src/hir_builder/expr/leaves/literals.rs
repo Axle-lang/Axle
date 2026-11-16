@@ -179,6 +179,68 @@ mod tests {
         Span::new(0, 1)
     }
 
+    // Source-level boundaries. The refusal of `128` in an `i8` slot is the proof
+    // that the helper sees the range check; the accepted neighbours below it
+    // pin the edge from the other side.
+    fn e0001_count(source: &str) -> usize {
+        crate::tests::analyze_code_recovering(source)
+            .1
+            .iter()
+            .filter(|e| e.code == ErrorCode::E0001)
+            .count()
+    }
+
+    #[test]
+    fn test_i8_literal_128_in_a_local_is_refused_e0001() {
+        assert_eq!(e0001_count("fn main() : void { let x : i8 = 128; }"), 1);
+    }
+
+    #[test]
+    fn test_i8_literal_127_in_a_local_is_silent() {
+        assert_eq!(e0001_count("fn main() : void { let x : i8 = 127; }"), 0);
+    }
+
+    #[test]
+    fn test_i8_literal_minus_128_in_a_local_is_silent() {
+        assert_eq!(e0001_count("fn main() : void { let x : i8 = -128; }"), 0);
+    }
+
+    #[test]
+    fn test_i8_literal_minus_129_in_a_local_is_refused_e0001() {
+        assert_eq!(e0001_count("fn main() : void { let x : i8 = -129; }"), 1);
+    }
+
+    #[test]
+    fn test_u8_literal_256_in_a_local_is_refused_e0001() {
+        assert_eq!(e0001_count("fn main() : void { let x : u8 = 256; }"), 1);
+    }
+
+    #[test]
+    fn test_u8_literal_255_in_a_local_is_silent() {
+        assert_eq!(e0001_count("fn main() : void { let x : u8 = 255; }"), 0);
+    }
+
+    #[test]
+    fn test_i8_global_literal_128_is_refused_e0001() {
+        assert_eq!(e0001_count("const g : i8 = 128; fn main() : void { }"), 1);
+    }
+
+    #[test]
+    fn test_i32_literal_at_i32_max_in_a_local_is_silent() {
+        assert_eq!(
+            e0001_count("fn main() : void { let x : i32 = 2147483647; }"),
+            0
+        );
+    }
+
+    #[test]
+    fn test_i64_literal_at_i64_max_in_a_local_is_silent() {
+        assert_eq!(
+            e0001_count("fn main() : void { let x : i64 = 9223372036854775807; }"),
+            0
+        );
+    }
+
     #[test]
     fn int_literal_is_i32() {
         let mut ctx = LowerCtx::new();

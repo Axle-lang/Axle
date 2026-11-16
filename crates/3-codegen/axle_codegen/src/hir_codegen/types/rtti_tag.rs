@@ -2,28 +2,35 @@
 //! [`abi::rtti::TAG_KIND`] declares.
 //!
 //! The slot exists so a `type_check` and a trait dispatch can answer *what is
-//! this object's concrete class* without a vtable walk. A normal class holds a
-//! **name-keyed** id, an FNV-1a hash of its qualified name, because a `TypeId`
-//! is minted per compilation and the stdlib's per-module bitcode blobs are
-//! merged into one, which would renumber every id a stamped tag had baked in. A
-//! throwable class holds its `TypeId.0`, the number `main`'s prologue registers
-//! under the class's name in the runtime's exception-class table
+//! this object's concrete class* without a vtable walk.
+//!
+//! A normal class holds a **name-keyed** id, an FNV-1a hash of its qualified
+//! name, because a `TypeId` is minted per compilation and the stdlib's
+//! per-module bitcode blobs are merged into one, which would renumber every id
+//! a stamped tag had baked in.
+//!
+//! A throwable class holds its `TypeId.0`, the number `main`'s prologue
+//! registers under the class's name in the runtime's exception-class table
 //! (`axle_register_exception_classes`, built from
 //! `read::class::exception_registrations`) so a native throw can find the class
-//! by name. That id belongs to one compilation, so a stdlib exception, whose id
+//! by name.
+//!
+//! That id belongs to one compilation, so a stdlib exception, whose id
 //! differs between the stdlib build and a user build, is thrown by name
 //! (`read::class::stdlib_exception_name`) and never compared across the two.
 //!
 //! This module is the single owner of **where** the slot lives, **how** user
 //! fields shift around it, and **what number goes in it**, so the write sites
-//! (`alloc::heap::stamp_type_id`, `concurrency::thunk`) and the read sites
+//! (`alloc::heap::construct_into`, `concurrency::thunk`) and the read sites
 //! (`expr::rtti::type_check`, trait dispatch) cannot drift on layout or value.
 //! A normal class's tag is **leading**, the sole hidden header slot before its
 //! first user field ([`CLASS_HEADER_SLOTS`]), shifting every user field, so the
 //! field GEPs the rest of codegen emits come through here. A throwable class's
 //! is **trailing**, keeping its user-visible field offsets (and the runtime
 //! `ExceptionPayload` ABI's `message` at offset 0) as in the non-throwing
-//! layout. A **monomorphic** class carries none, since nothing can downcast to a
+//! layout.
+//!
+//! A **monomorphic** class carries none, since nothing can downcast to a
 //! class with no subclass; structs, enums and coroutine frames carry none
 //! either.
 
@@ -181,3 +188,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(abi::rtti::tag_for_name(&name))
     }
 }
+
+#[cfg(test)]
+#[path = "rtti_tag_tests.rs"]
+mod tests;

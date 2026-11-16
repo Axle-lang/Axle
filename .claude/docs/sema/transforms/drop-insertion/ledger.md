@@ -48,7 +48,7 @@ names it. The filing lives in the kernel's `axle_sema_kernel::ownership::Release
 | `StackDtor` | a stack-promoted class with a destructor | `StackDtor`; the frame reclaims the bytes |
 | `ByType` | read off the binding's type in `emit_dec` | `FreeArray` (dynamic `T[]`), `WeakDec`, `CloseStdlibHandle`, `DropEnumPayload`, `DropOwnedObject`, `DropTraitObject` |
 | `Container` | a field or element projection parked in a local | nothing in this scope; the container releases it |
-| `BeforeFieldStore` | the value a field store displaces | released right before that store (see [Field reclaim](reclaim.md#field-reclaim)) |
+| `BeforeFieldStore` | the value a field store displaces | released from its snapshot right after that store (see [Field reclaim](reclaim.md#field-reclaim)) |
 
 The filing door is `Walker::file_release`. It returns nothing: it reads the claim
 verdict itself (`ReleaseLedger::claim`) and registers the release only when the
@@ -60,7 +60,8 @@ A dynamic `T[]` local whose `new T[k]` initialiser the frame holds (the tier
 **no** plan at all: the frame reclaims the slot, and the dispatcher free that
 `ByType` would emit is a `free` of a stack address. "Never re-bound, only indexed
 or measured" is `axle_hir_facts::ownership::index_only::IndexOnlyLocals`, the
-answer the escape stamp that placed it there was given too.
+floor the escape stamp that placed it there reads a looser door of (a buffer lent to a
+reading callee is confined, and still named here).
 
 ### `dyn Trait` values
 
@@ -93,6 +94,9 @@ machine terms.
 - The release does not travel with the name. It passes to a name that still reaches
   the old backing, and it is registered in *that* name's declaring block. If no
   such name exists, the backing is abandoned and leaks.
+- A release also passes **to the moved name** when it outlives its source (`buf = bigger;`
+  with `bigger` declared in a block that closes first) and the two are filed alike; the
+  rules are in [`reclaim.md`](reclaim.md#local-reclaim).
 - Two refusals keep the successor from becoming a second release:
   - the reclaim before the store stands down when the release was handed on. Doing
     it anyway would free the buffer early, under a name that reads it below the store;
@@ -132,6 +136,82 @@ handed over is refused: `ledger/release_audit.rs::unreleased` returns the
 internal error for that body. Storage nobody vouched for is not refused; it is
 only reported, behind `AXLE_OWNERSHIP_AUDIT`.
 
+## How a declaration picks its release
+
+`Walker::handle_variable_decl` (`walk/decl.rs`) tries one shape per binding, in the
+order below; the first that matches files its release and ends the walk of that
+`let`. Two things happen to every `let` before any shape is asked: its innermost
+open block is recorded (`Walker::decl_scope`), because the binding that later
+inherits an abandoned backing is the one that owed nothing here, and the owned-local
+cleanups active while the initialiser runs are snapshotted before this binding
+registers, so a throwing call in it unwinds them on the synthesized post-call edge.
+
+| Shape | What is filed | Why, and what goes wrong without it |
+|---|---|---|
+| Value-less owning buffer | the declaration starts at null; the first store files the release | the store may sit in a branch, so a path that exits before it must still release the slot, and null releases nothing |
+| Abandoned `Future<T>` | registered directly with `register_cleanup`; a tracked handle is made `Mutable` | a handle is a scalar index, not a backing the ledger collapses; a store hands it over and clears the local, so the local is written after its declaration |
+| Stack class with a destructor | `StackDtor`, through the ledger | two names on one stack object (`let b = a`, `a = c`) would each run the destructor and free its owned fields twice |
+| Same, promoted off the heap by the escape passes | nothing | its synthesized dtor would `libc::free` each stack child and corrupt the frame; the frame reclaims the children |
+| Struct value whose fields own storage | `StackDtor` over the fields' buffers only | the frame reclaims the value; a copy of another struct comes back `Held` rather than freed twice |
+| Frame `T[N]` of structs holding storage, proven the only route | `ByType`, as an acquisition | the literal that filled the slots has no backing of its own to derive provenance from |
+| `let g = make(...)` returning a fresh heap-env closure | `DropClosureEnv` with the stamped layout of co-owned `Shared<T>` fields | this binding is the environment's sole owner |
+| A directly-bound `Closure` literal | nothing | a heap-env literal has escaped (`env_tier` is `Heap` only when non-escape could not be proven), so freeing it could dangle; the `Return` handler's escape-skip covers `return g` |
+| Owned object | see the next table | |
+| Owning-payload enum | `ByType` (`DropEnumPayload`) | the inline value is a single owner; a re-bind or projection must not register a second drop of the payload |
+| Stdlib handle class | `ByType` (`CloseStdlibHandle`) | the local is a shared `i64` registry index, so `let m2 = m` names one slot twice and a second `close` would free it twice; a handle moved out is the withheld case |
+| Dynamic `T[]` held by the frame | nothing | the frame reclaims it; the dispatcher free would hand a stack address to `libc::free` (asked of the classifier the allocation site reads, so the two cannot disagree) |
+| Other dynamic `T[]` | `Buffer` or `ByType` | a single-owner libc backing, freed once however many names reach it; a projection or re-bind reaches storage another owner releases |
+| Strong `Shared<T>` | `register_cleanup`, not the ledger | each alias keeps its own dec, paired with the inc `refcount_balance` prepends at every alias site; a call argument is a borrow, so a moved-out skip would still own its count; a net-zero binding took no share |
+| `Weak<T>` | `ByType` (`WeakDec`), through the ledger | `WeakDec` has no `WeakInc` counterpart, so a per-alias dec would double-decrement (`let w2 = w1` over a count `downgrade` raised once); a weak local moved into a container slot surrenders its reference to that slot's teardown |
+
+A `?:`, `match`, `match type` or `??` initialiser is judged by every value it can
+yield (`walk/branch_owner.rs`). It is a fresh owner when each arm is `null` or an
+object this body made, and the objects share a tier: all confined heap objects
+file `ByType`, all stack objects of one class file `StackDtor`. A borrowed arm
+(a name, a field, a `??` over a place), an escaping or arena arm, or a mix of
+stack and heap refuses the whole value and the binding leaks, never a second
+release. The facts-side rule is `is_fresh_owned_alloc_with`, which also covers
+a returned branch and a branch stored into a slot; arrays, concatenations and
+strings stay out of it, because their tier is routed per site.
+
+`register_owned_object_cleanup` handles an owned-object binding (`try_unwrap`
+recovery, heap array buffer, awaited result, fresh call result). A plain surviving
+`HeapAlloc` has escaped, because `escape_promote` rewrites a non-escaping `new T()`
+to `StackAlloc`, so it is left for its new owner. The backing is joined first, or a
+bare `let c = b` matching no provenance would miss the ledger and double-release.
+
+| Initialiser | What is filed | Why |
+|---|---|---|
+| `Shared.try_unwrap` | `ByType` | recovers a fresh libc allocation this scope owns: a destructor, then the free |
+| Headerless heap buffer (`T[N](v)`, typed `HeapOwned<T>` by `promote_array_size`) | `Buffer`, a tier-aware `DropArray` | a libc or mmap allocation this scope owns; a stack, arena or unknown-size huge buffer classifies `None` and is left unfreed. The plan reaches the ledger even when the claim is refused: it describes the allocation, and a hand-written `drop a` needs it, or the free aims at the payload instead of the `[capacity\|length]` base |
+| Entry binding of a solely-owned `own` parameter | `ByType` | the provenance is the convention: `own` transferred the object and `sole_owned_params` proved this body hands it on to no one |
+| `let o = await f;` | `ByType` | when `f`'s launch is proven to hand its value over, the proof a `let o = target(args)` is released under; a target that may return an alias leaves `o` to its real owner |
+| `let m = make()` | `ByType` | when `make` provably returns a fresh owned object (`returns_owned_fresh`); a returned alias (`return this`) is excluded here and skipped at the `Return` site |
+| Bare `new T()` still on the heap | `ByType`, only when the escape stamp says confined | a confined allocation is a `HeapAlloc` too, so reading the shape leaks confined ones and double-frees escaping ones; an unproven stamp is an internal error |
+
+## How a release statement is shaped
+
+`Walker::mk_dec_stmt` (`walk/emit_dec.rs`) turns a registered local into its
+statement, reading the type recorded at registration. An unknown `LocalId` means the
+scope tracker drifted from the local table: it records a typed diagnostic and emits
+an `Error` statement so the rest of the block still walks.
+
+| Local | Statement | Notes |
+|---|---|---|
+| Owning-payload enum | `DropEnumPayload` | the enum is an inline value, so only the embedded resources are freed, by tag |
+| Heap-env closure owner | `DropClosureEnv` | a stack env dies with the frame; the layout names the co-owned `Shared<T>` fields |
+| Abandoned `Future<T>` | `CancelFutureHandle` | `walk/decl.rs` registers it only for a handle no path reads, or whose only reads are stores that clear the local, so the cancel cannot race a surviving owner |
+| `string` accumulator | `StringFree` | only accumulators register (`string_reclaim`); the string door skips a static literal |
+| Stdlib handle class | `CloseStdlibHandle` | the teardown `FunctionId` was resolved at registration, so codegen emits one FFI call |
+| Heap buffer with a plan | `FreeArray` or `DropArray` | an owning-element array must release each live slot first; `FreeArray` carries that walk only over the header-prefixed libc shape, so any other owning buffer keeps the cleanup-less `DropArray` and leaks its elements (memory-safe). `DropArray` frees `ptr - ARRAY_HEADER_SIZE` with no null guard, sound because a binding reaches it only with a plan and sema refuses `null` on a `T[]` slot |
+| Struct or stack class | `StackDtor` | never a dynamic array (a `debug_assert` stops `stack_alloc_class_with_dtor` routing one here and skipping the per-slot walk). Every destructor's `self` is a pointer: a class local holds one, a struct local is the storage and passes its address, since reading it would hand the teardown a copy |
+| Inline `T[N]` of structs | per-slot teardown | filed only for a binding the element proof cleared |
+| Payload binder that took a `T[]` out of a union | `FreeArray` | the variant owned it outright, so the slots are walked with the evidence `drop_enum` reads on the union field, not the weaker one a local's own buffer carries |
+| Dynamic array without a plan | `FreeArray` over the buffer | the element discriminator picks the per-slot release (`Shared<U>[]` decs each count, `User<U>[]` runs the destructor per slot); a `T[] \| null` local skips a null buffer, unlike the plan-driven `DropArray` |
+| Single owned heap object | `DropOwnedObject` or `DropTraitObject` | a class-erased shape has no single destructor to name, so it dispatches at run time over the trait's implementers; the concrete shape names its class whether or not it has a destructor, since codegen needs it to pick the release matching the allocation |
+| `Weak<T>` | `WeakDec` | releases the weak reference (`axle_weak_decrement`), never a strong count |
+| Strong `Shared<T>` (fall-through) | `RefcountDec` | its last-drop verdict is read from the batch (`Walker::mark_release_order`), never re-derived: a co-owner released later in the same batch keeps the count above one, so the last-drop arm is unreachable |
+
 ## Withholdings
 
 Six reasons a binding can fail to own what it names are recorded **before** the
@@ -165,3 +245,9 @@ consumption. That is why `HeapShared` is deliberately **off the ledger**.
 - [`elements.md`](elements.md): the `ReclaimSlot` releases of element stores.
 - [`off-ledger.md`](off-ledger.md): `CancelFutureHandle` and the `HeapShared` exception.
 - [`../drop-insertion.md`](../drop-insertion.md): the index and the combined limits.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| A dynamic `T[]` local's `new T[k]` initialiser is asked through `allocates_in_frame` | No symbol `allocates_in_frame` exists; the frame-reclaim predicate is `reclaimed_with_frame` | stale | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/release_plan.rs`, `reclaimed_with_frame` |

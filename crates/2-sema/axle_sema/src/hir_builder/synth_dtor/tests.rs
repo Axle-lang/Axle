@@ -2,8 +2,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirBlock, HirExprKind, HirField,
-    HirFunctionKind, Visibility,
+    ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirBlock, HirExpr, HirExprKind,
+    HirField, HirFieldExpr, HirFunctionKind, HirNodeId, HirStmt, HirStmtKind, Visibility,
 };
 
 use super::*;
@@ -93,6 +93,116 @@ fn skips_class_with_explicit_destructor() {
     });
     run(&mut p);
     assert_eq!(count_dtors(&p, cid), 1, "no second destructor synthesised");
+}
+
+/// A `Buf` with one owned `data : i8[]` field and a `drop()` running `body`.
+fn buf_with_explicit_drop(body: HirBlock) -> (HirProgram, TypeId) {
+    let mut p = HirProgram::new();
+    let cid = TypeId::new(0);
+    p.types.push((
+        cid,
+        class_with_fields("Buf", vec![("data", dyn_arr(HirType::I8))]),
+    ));
+    p.push_function(HirFunction {
+        name: "Buf::__dtor".into(),
+        kind: HirFunctionKind::Destructor {
+            class: cid,
+            self_param: ParamId::new(0),
+        },
+        body,
+        span: Span::dummy(),
+        ..Default::default()
+    });
+    (p, cid)
+}
+
+/// `self.data` inside `Buf`'s destructor.
+fn self_data(cid: TypeId) -> HirExpr {
+    let receiver = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::heap_owned_class(cid),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        dyn_arr(HirType::I8),
+        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, cid)),
+    )
+}
+
+fn explicit_dtor_stmts(p: &HirProgram, cid: TypeId) -> &[HirStmt] {
+    let dtor = p
+        .functions
+        .iter()
+        .find(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == cid))
+        .expect("the explicit destructor stays");
+    &dtor.body.stmts
+}
+
+/// A hand-written `drop()` that never names an owned field still releases it
+/// after the user's body, as the synthesised destructor would; a second run
+/// adds nothing, because the tail it appended names the field.
+#[test]
+fn test_run_explicit_dtor_gains_the_release_of_an_untouched_owned_field() {
+    let (mut p, cid) = buf_with_explicit_drop(HirBlock::new(Vec::new(), Span::dummy()));
+    run(&mut p);
+    let stmts = explicit_dtor_stmts(&p, cid);
+    assert_eq!(stmts.len(), 1, "one appended release, got {stmts:#?}");
+    assert!(matches!(stmts[0].kind, HirStmtKind::FreeArray { .. }));
+    run(&mut p);
+    assert_eq!(
+        explicit_dtor_stmts(&p, cid).len(),
+        1,
+        "a second run adds nothing"
+    );
+}
+
+/// A body that releases the field itself keeps it: a tail release after
+/// `drop self.data;` would read a place the ownership check marks dropped.
+#[test]
+fn test_run_explicit_dtor_leaves_a_field_the_body_releases_to_the_body() {
+    let (mut p, cid) = buf_with_explicit_drop(HirBlock::new(Vec::new(), Span::dummy()));
+    let release = HirStmt::new(HirStmtKind::Free(self_data(cid)), Span::dummy());
+    p.functions[0].body.stmts.push(release);
+    run(&mut p);
+    let stmts = explicit_dtor_stmts(&p, cid);
+    assert_eq!(
+        stmts.len(),
+        1,
+        "only the user's own release, got {stmts:#?}"
+    );
+    assert!(matches!(stmts[0].kind, HirStmtKind::Free(_)));
+}
+
+/// The body's last statement, parked as the block's result, runs before the
+/// tail: it may still read the field the tail releases.
+#[test]
+fn test_run_explicit_dtor_runs_a_parked_result_before_the_tail() {
+    let tail_read = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::IntLiteral(1),
+    );
+    let mut body = HirBlock::new(Vec::new(), Span::dummy());
+    body.result = Some(Box::new(tail_read));
+    let (mut p, _) = buf_with_explicit_drop(body);
+    run(&mut p);
+    let dtor = &p.functions[0];
+    assert!(
+        dtor.body.result.is_none(),
+        "the parked result became a statement"
+    );
+    assert!(matches!(
+        dtor.body.stmts[0].kind,
+        HirStmtKind::Expression(_)
+    ));
+    assert!(matches!(
+        dtor.body.stmts[1].kind,
+        HirStmtKind::FreeArray { .. }
+    ));
 }
 
 /// A `Weak<T>` field is released by the synthesised destructor with a
@@ -523,5 +633,191 @@ fn test_synth_dtor_class_without_a_destructor_keeps_the_default() {
     assert_eq!(
         p.type_def(plain).class_facts().map(|f| f.dtor),
         Some(DtorOrigin::None)
+    );
+}
+
+/// The value-type twin of [`class_with_fields`]: a struct with no base and no
+/// header, read by the destructor pass the same way.
+fn struct_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
+    HirTypeDef::Struct {
+        name: name.to_string(),
+        fields: fields
+            .into_iter()
+            .map(|(n, ty)| HirField {
+                name: n.to_string(),
+                ty,
+                span: Span::dummy(),
+                visibility: Visibility::Public,
+            })
+            .collect(),
+        implements: Vec::new(),
+        methods: Vec::new(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
+        span: Span::dummy(),
+    }
+}
+
+/// Cleanup runs last-declared first, mirroring scope exit: the later field is
+/// released before the earlier one. A forward walk would free `a` first.
+#[test]
+fn test_run_two_owned_fields_release_in_reverse_declaration_order() {
+    let mut p = HirProgram::new();
+    let cid = TypeId::new(0);
+    p.types.push((
+        cid,
+        class_with_fields(
+            "Pair",
+            vec![("a", dyn_arr(HirType::I8)), ("b", dyn_arr(HirType::I8))],
+        ),
+    ));
+    run(&mut p);
+    let released: Vec<_> = dtor_of_class(&p, cid)
+        .body
+        .stmts
+        .iter()
+        .map(|stmt| match &stmt.kind {
+            HirStmtKind::FreeArray { ptr, .. } => match &ptr.kind {
+                HirExprKind::Field(f) => f.index,
+                other => panic!("expected a field receiver, got {other:?}"),
+            },
+            other => panic!("expected FreeArray, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(released, vec![1, 0], "the later field is released first");
+}
+
+/// A struct is a value, but a field can hold an allocation that only the struct
+/// going out of scope makes unreachable, so an owning struct gets a destructor.
+#[test]
+fn test_run_struct_with_an_owned_array_field_gets_a_destructor() {
+    let mut p = HirProgram::new();
+    let sid = TypeId::new(0);
+    p.types.push((
+        sid,
+        struct_with_fields("Cell", vec![("data", dyn_arr(HirType::I8))]),
+    ));
+    run(&mut p);
+    assert_eq!(
+        count_dtors(&p, sid),
+        1,
+        "a struct holding an owned array needs a destructor"
+    );
+}
+
+#[test]
+fn test_run_pod_struct_gets_no_destructor() {
+    let mut p = HirProgram::new();
+    let sid = TypeId::new(0);
+    p.types.push((
+        sid,
+        struct_with_fields("Point", vec![("x", HirType::I64), ("y", HirType::I64)]),
+    ));
+    run(&mut p);
+    assert_eq!(count_dtors(&p, sid), 0, "a struct of scalars owns nothing");
+}
+
+/// A generic template is never a value; only its instantiations are, so the raw
+/// template gets no destructor even with an owned field.
+#[test]
+fn test_run_generic_template_class_gets_no_destructor() {
+    let mut p = HirProgram::new();
+    let cid = TypeId::new(0);
+    let mut def = class_with_fields("Box", vec![("data", dyn_arr(HirType::I8))]);
+    if let HirTypeDef::Class { type_params, .. } = &mut def {
+        type_params.push("T".to_string());
+    }
+    p.types.push((cid, def));
+    run(&mut p);
+    assert_eq!(
+        count_dtors(&p, cid),
+        0,
+        "a template has no destructor of its own"
+    );
+}
+
+/// A subclass chains to its nearest ancestor with a destructor, not the furthest.
+/// The middle class owns nothing, but its base has a destructor, so it receives a
+/// chain-only one and the chain passes through it.
+#[test]
+fn test_run_subclass_chains_to_the_nearest_ancestor_with_a_destructor() {
+    let mut p = HirProgram::new();
+    let base = TypeId::new(0);
+    let mid = TypeId::new(1);
+    let sub = TypeId::new(2);
+    p.types.push((
+        base,
+        class_with_fields("Base", vec![("a", dyn_arr(HirType::I8))]),
+    ));
+    p.types
+        .push((mid, class_with_base("Mid", base, vec![("n", HirType::I64)])));
+    p.types.push((
+        sub,
+        class_with_base("Sub", mid, vec![("b", dyn_arr(HirType::I8))]),
+    ));
+    run(&mut p);
+    let dtor = dtor_of_class(&p, sub);
+    assert!(
+        matches!(
+            dtor.body.stmts.last().map(|s| &s.kind),
+            Some(HirStmtKind::StackDtor { class, .. }) if *class == mid
+        ),
+        "the tail call names the nearest destructor-bearing ancestor, Mid"
+    );
+}
+
+/// A base with no destructor leaves nothing to chain to, so a subclass destructor
+/// releases only its own fields and carries no tail call.
+#[test]
+fn test_run_subclass_of_a_pod_base_has_no_chain_statement() {
+    let mut p = HirProgram::new();
+    let base = TypeId::new(0);
+    let sub = TypeId::new(1);
+    p.types
+        .push((base, class_with_fields("Base", vec![("n", HirType::I64)])));
+    p.types.push((
+        sub,
+        class_with_base(
+            "Sub",
+            base,
+            vec![("n", HirType::I64), ("b", dyn_arr(HirType::I8))],
+        ),
+    ));
+    run(&mut p);
+    let dtor = dtor_of_class(&p, sub);
+    assert_eq!(dtor.body.stmts.len(), 1, "only the own field is released");
+    assert!(
+        !dtor
+            .body
+            .stmts
+            .iter()
+            .any(|s| matches!(s.kind, HirStmtKind::StackDtor { .. })),
+        "no base destructor exists to chain to"
+    );
+}
+
+/// A struct holding a destructor-bearing struct by value owns what the inner one
+/// releases, so it gets a destructor that releases the held value.
+#[test]
+fn test_run_struct_holding_an_owning_struct_by_value_gets_a_destructor() {
+    let mut p = HirProgram::new();
+    let inner = TypeId::new(0);
+    let outer = TypeId::new(1);
+    p.types.push((
+        inner,
+        struct_with_fields("Inner", vec![("buf", dyn_arr(HirType::I8))]),
+    ));
+    p.types.push((
+        outer,
+        struct_with_fields("Outer", vec![("inner", HirType::User(inner))]),
+    ));
+    run(&mut p);
+    assert_eq!(count_dtors(&p, inner), 1, "Inner owns its array");
+    assert_eq!(count_dtors(&p, outer), 1, "Outer holds an owning value");
+    assert_eq!(
+        dtor_of_class(&p, outer).body.stmts.len(),
+        1,
+        "one release for the held value"
     );
 }

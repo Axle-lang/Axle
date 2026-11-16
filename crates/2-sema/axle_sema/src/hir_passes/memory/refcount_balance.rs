@@ -1,14 +1,16 @@
 //! Insert `RefcountInc` at every alias site of a `HeapShared` binding, so the
 //! strong count stays consistent with the live reference set.
 //!
-//! `let q = p` on a `Shared<T>` produces two bindings `drop_insertion` will each
-//! `RefcountDec` at scope exit; without the matching inc the count drops below the
-//! live count and double-frees. The inc is prepended before any `VariableDecl`
-//! whose init aliases a live `HeapShared` — a bare local, or a side-effect-free
-//! projection chain (`obj.shared`, `arr[i]`, `*p`, `Cast`); a chain that may run a
-//! call or a bounds trap gets no inc and is left to the fresh-allocation
-//! accounting (a `SharedAlloc` / `Shared`-returning call already starts the count
-//! at 1). Reassignment `q = p` balances the same way, inc before dec so a
+//! `let q = p` on a `Shared<T>` produces two bindings `drop_insertion` will
+//! each `RefcountDec` at scope exit; without the matching inc the count drops
+//! below the live count and double-frees. The inc is prepended before any
+//! `VariableDecl` whose init aliases a live `HeapShared` — a bare local, or a
+//! side-effect-free projection chain (`obj.shared`, `arr[i]`, `*p`, `Cast`); a
+//! chain that may run a call or a bounds trap gets no inc and is left to the
+//! fresh-allocation accounting (a `SharedAlloc` / `Shared`-returning call
+//! already starts the count at 1).
+//!
+//! Reassignment `q = p` balances the same way, inc before dec so a
 //! self-assign never frees transiently, and an `EnumCtor` payload or a struct
 //! literal field that aliases a strong ref is co-ownership too.
 //!
@@ -19,16 +21,19 @@
 //!
 //! # Why the verdict is not made here
 //!
-//! The co-ownership classification lives in [`axle_hir_facts::ownership::rc`], so
-//! `drop_insertion` decides the scope-exit dec from the same verdict: an inc this
-//! pass cannot justify is not emitted and the matching dec is withheld by the
-//! shared classification — were the two made separately, a shape one recognised
-//! and the other did not would move the count by one. The incremented set equals
-//! the decremented set: a strict `HeapShared<T>` and a `Nullable<HeapShared<T>>`
-//! (both lower to the null-safe runtime calls); `HeapWeak<T>` is never incremented
-//! here, its alias balancing belongs to `drop_insertion`. `Destructor` functions
-//! are skipped on both sides — a synthesised dtor's fields are released by the
-//! field plan, not the local scope.
+//! The co-ownership classification lives in [`axle_hir_facts::ownership::rc`],
+//! so `drop_insertion` decides the scope-exit dec from the same verdict: an inc
+//! this pass cannot justify is not emitted and the matching dec is withheld by
+//! the shared classification — were the two made separately, a shape one
+//! recognised and the other did not would move the count by one.
+//!
+//! The incremented set equals the decremented set: a strict `HeapShared<T>` and
+//! a `Nullable<HeapShared<T>>` (both lower to the null-safe runtime calls);
+//! `HeapWeak<T>` is never incremented here, its alias balancing belongs to
+//! `drop_insertion`.
+//!
+//! `Destructor` functions are skipped on both sides — a synthesised dtor's
+//! fields are released by the field plan, not the local scope.
 //!
 //! Entry: after `ownership::check`, before `drop_insertion`, so the inserted incs
 //! pair with the decs that pass emits at scope exit.
@@ -51,6 +56,8 @@ use axle_hir_facts::ownership::rc::{
 };
 
 use super::alias_pair_journal::AliasPairJournal;
+
+mod branch_arms;
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
 /// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.
@@ -77,6 +84,7 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         f.locals.iter().map(|l| (l.id, l.nullability)).collect();
     let param_nullability: HashMap<ParamId, PointerNullability> =
         f.params.iter().map(|p| (p.id, p.nullability)).collect();
+
     // Parameters stamped `Borrows` by `param_rc_convention`: proven
     // non-retaining and caller-dominated, so their co-ownership inc is net-zero
     // and elided here — the identical skip codegen's refcount emitter applies to
@@ -87,6 +95,7 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         .filter(|p| p.rc_convention == ParamRcConvention::Borrows)
         .map(|p| p.id)
         .collect();
+
     // The bindings whose pair is net-zero are stamped here, once, so
     // `drop_insertion` reads the answer rather than recomputing it: that pass
     // folds a first store into a declaration before it walks, so a set computed
@@ -111,7 +120,11 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         covered: &covered,
     };
     walker.rewrite_block(&mut f.body);
+
     // The body's tail is its implicit return; a nested block's tail is not.
+    if let Some(tail) = f.body.result.as_deref_mut() {
+        walker.own_branch_arms(tail);
+    }
     let tail_inc = f
         .body
         .result
@@ -243,10 +256,9 @@ impl<'a> Walker<'a> {
     ///   at scope exit. The source keeps its own dec (co-own, not a move), so
     ///   N stores of one `Shared` raise the count by N and the N field / slot
     ///   decs plus the source dec bring it to zero exactly once. The OLD
-    ///   referent is not dec'd: a constructor's field starts null and an
-    ///   owning-element buffer is zero-initialised (`DataInit::Zeroed`), so a fresh
-    ///   slot is null; overwriting an already-initialised field / slot
-    ///   conservatively leaks the prior referent (memory-safe).
+    ///   referent is not this pass's: `drop_insertion` releases the count a
+    ///   field store displaces (`reclaim::shared_reclaim`) and an element
+    ///   store the slot's (`walk::element_store`), after the store runs.
     ///
     /// Called for both a statement assignment and a block's tail **result**
     /// assignment: a single-expression constructor / method body lowers
@@ -341,9 +353,10 @@ impl<'a> Walker<'a> {
     /// The caller binds a call's result as a sole owner and releases it, so
     /// the value handed back must carry a count of its own. A parameter's is
     /// its caller's — `own` on a `Shared<T>` lends one more reference, it does
-    /// not give up the caller's — and a projection's is its container's. A bare
-    /// local needs none: `drop_insertion` skips the scope-exit dec of a local
-    /// the exit value reads, so that local's own count is what leaves.
+    /// not give up the caller's — and a projection's is its container's.
+    ///
+    /// A bare local needs none: `drop_insertion` skips the scope-exit dec of a
+    /// local the exit value reads, so that local's own count is what leaves.
     fn return_co_own_inc(&mut self, value: &HirExpr) -> Option<HirStmt> {
         if !is_inc_balanced_shared(&value.ty) {
             return None;
@@ -359,6 +372,7 @@ impl<'a> Walker<'a> {
 impl HirStmtRewrite for Walker<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         walk_block_rewrite(self, block);
+
         // A tail **result** assignment — `self.field = p` from a single-expression
         // constructor / method body lowers to the block result, not a statement,
         // so `walk_block_rewrite` never balances it. Append its inc to
@@ -368,6 +382,7 @@ impl HirStmtRewrite for Walker<'_> {
             Some((HirExprKind::Assign(a), span)) => self.balance_assign(a, span),
             _ => Vec::new(),
         };
+
         // A tail-**result** aggregate — `fn make() : Cell { Cell::Full(s) }`
         // lowers the construction to the block result — co-owns its `Shared`
         // operand; its inc is appended to `stmts` so it runs before the tail
@@ -376,6 +391,7 @@ impl HirStmtRewrite for Walker<'_> {
             self.collect_aggregate_incs(result, &mut tail_pre);
         }
         block.stmts.extend(tail_pre);
+
         // `walk_block_rewrite` leaves `block.result` untouched; a tail `match`
         // / block expression there still needs its arm-body aliases balanced.
         if let Some(result) = block.result.as_mut() {
@@ -384,6 +400,8 @@ impl HirStmtRewrite for Walker<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        // Before anything below reads it (`branch_arms`).
+        self.own_branch_arms_taken_by(&mut stmt);
         // A `let q = p` aliasing a strong-refcount binding gets its `RefcountInc`
         // prepended here; assignments go through `balance_assign`. Each arm also
         // scans its leading value expression for an aggregate-held `Shared`
@@ -426,9 +444,10 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
     use axle_hir::{
-        AccessBytes, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock,
-        HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit, HirLocal, HirNodeId, HirParameter,
-        HirStructInit, HirVariableDecl, Reason, TypeId,
+        AccessBytes, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
+        HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr, HirFieldInit, HirIndexExpr,
+        HirLenSource, HirLocal, HirNodeId, HirParameter, HirStructInit, HirVariableDecl,
+        IndexSignedness, Reason, TypeId,
     };
 
     use super::*;
@@ -1156,5 +1175,271 @@ mod tests {
         let ret = HirStmt::new(HirStmtKind::Return(Some(local_expr(0, shared_ty()))), sp());
         let prog = run_on_param_body(vec![decl(0, shared_ty(), shared_alloc()), ret], None);
         assert_eq!(count_incs(&prog.functions[0].body), 0);
+    }
+
+    /// `let q = make().shared;` — the projection runs a call, so no inc can be
+    /// re-emitted for it. The classifier refuses the chain and the pass must
+    /// not emit an inc the matching dec (also withheld) would not balance.
+    #[test]
+    fn test_balance_projection_over_call_alias_emits_no_inc() {
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(3)),
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        let init = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Field(HirFieldExpr::new(Box::new(call), 0, TypeId::new(1))),
+        );
+        let prog = run_on(
+            vec![local(1, shared_ty())],
+            vec![decl(1, shared_ty(), init)],
+        );
+        assert_eq!(count_incs(&prog.functions[0].body), 0);
+    }
+
+    /// `let alias = cur; alias.f;` — one projection read of an earlier-declared
+    /// source is net-zero, so the alias takes no inc at its declaration.
+    #[test]
+    fn test_balance_net_zero_projection_alias_emits_no_inc() {
+        let prog = run_alias_fixture(vec![projection_read(ALIAS)]);
+        assert_eq!(count_incs(&prog.functions[0].body), 0);
+        assert!(prog.functions[0].locals[ALIAS as usize].refcount_pair_is_net_zero);
+    }
+
+    /// The same alias read twice keeps its pair: the net-zero proof admits one
+    /// read only, so the declaration's inc must stay.
+    #[test]
+    fn test_balance_twice_read_alias_keeps_its_inc() {
+        let prog = run_alias_fixture(vec![projection_read(ALIAS), projection_read(ALIAS)]);
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+        assert!(!prog.functions[0].locals[ALIAS as usize].refcount_pair_is_net_zero);
+    }
+
+    /// `let q = p;` where `p` is a `Consumes` `Shared` parameter: the parameter's
+    /// reference is a live strong reference, so `q` co-owns it and must inc.
+    #[test]
+    fn test_balance_consumes_param_alias_emits_inc() {
+        let prog = run_on_param_body(vec![decl(0, shared_ty(), param_expr(1))], None);
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+    }
+
+    /// `return obj.shared;` hands the caller a count of its own, so the
+    /// projection is co-owned at the return. A bare local would not be.
+    #[test]
+    fn test_return_shared_field_projection_emits_inc() {
+        let obj = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(HirType::Unit)),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let field = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Field(HirFieldExpr::new(Box::new(obj), 0, TypeId::new(2))),
+        );
+        let return_stmt = HirStmt::new(HirStmtKind::Return(Some(field)), sp());
+        let prog = run_on(
+            vec![local(0, HirType::HeapOwned(Box::new(HirType::Unit)))],
+            vec![return_stmt],
+        );
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+    }
+
+    /// `Cell::Full(s)` stores a live `Shared` into an enum payload, which the
+    /// scope-exit `DropEnumPayload` releases. The payload is a second reference.
+    #[test]
+    fn test_balance_enum_payload_alias_emits_inc() {
+        let cell_ty = HirType::User(TypeId::new(4));
+        let variant = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            cell_ty.clone(),
+            HirExprKind::EnumCtor {
+                enum_ty: TypeId::new(4),
+                variant_index: 0,
+                discriminant: 0,
+                payload: vec![local_expr(0, shared_ty())],
+            },
+        );
+        let prog = run_on(
+            vec![local(0, shared_ty()), local(1, cell_ty.clone())],
+            vec![
+                decl(0, shared_ty(), shared_alloc()),
+                decl(1, cell_ty, variant),
+            ],
+        );
+        assert_eq!(
+            count_incs(&prog.functions[0].body),
+            1,
+            "an enum payload co-owning a live Shared must raise its count"
+        );
+    }
+
+    /// `arr[0] = p;` stores a live `Shared` into an array slot, which the
+    /// container's per-element release decrements. The store raises the count.
+    #[test]
+    fn test_balance_index_store_of_shared_emits_inc() {
+        let target = HirLValue::Index {
+            receiver: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::HeapOwned(Box::new(shared_ty())),
+                HirExprKind::Local(LocalId::new(0)),
+            )),
+            idx: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            )),
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::default(),
+            len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
+        };
+        let store = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(local_expr(1, shared_ty())),
+            }),
+        );
+        let prog = run_on(
+            vec![
+                local(0, HirType::HeapOwned(Box::new(shared_ty()))),
+                local(1, shared_ty()),
+            ],
+            vec![
+                decl(1, shared_ty(), shared_alloc()),
+                HirStmt::new(HirStmtKind::Expression(store), sp()),
+            ],
+        );
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+        assert_eq!(count_decs(&prog.functions[0].body), 0);
+    }
+
+    /// `arr[i]` read into a binding aliases the slot's reference, so the
+    /// binding co-owns it and must inc, like a field projection does.
+    #[test]
+    fn test_balance_index_element_alias_emits_inc() {
+        let arr = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::HeapOwned(Box::new(shared_ty())),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let element = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            shared_ty(),
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(arr),
+                idx: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(0),
+                )),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
+            }),
+        );
+        let prog = run_on(
+            vec![
+                local(0, HirType::HeapOwned(Box::new(shared_ty()))),
+                local(1, shared_ty()),
+            ],
+            vec![decl(1, shared_ty(), element)],
+        );
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+    }
+
+    /// `q = p;` in tail-result position (a single-expression body) must balance
+    /// exactly like the statement form: one inc of the new and one dec of the
+    /// old referent, appended to the block's statements.
+    #[test]
+    fn test_balance_tail_result_reassign_emits_inc_and_dec() {
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(1)),
+                value: Box::new(local_expr(0, shared_ty())),
+            }),
+        );
+        let prog = run_on_result(vec![local(0, shared_ty()), local(1, shared_ty())], assign);
+        assert_eq!(count_incs(&prog.functions[0].body), 1);
+        assert_eq!(count_decs(&prog.functions[0].body), 1);
+    }
+
+    /// `let a = SharedAlloc; let b = a;` as the body of a function of the given
+    /// `kind` and `carried_body` flag, run through the pass.
+    fn run_alias_body(kind: HirFunctionKind, carried_body: bool) -> HirProgram {
+        let body = vec![
+            decl(0, shared_ty(), shared_alloc()),
+            decl(1, shared_ty(), local_expr(0, shared_ty())),
+        ];
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            kind,
+            carried_body,
+            return_type: HirType::Unit,
+            body: HirBlock::new(body, sp()),
+            locals: vec![local(0, shared_ty()), local(1, shared_ty())],
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut prog);
+        prog
+    }
+
+    /// A destructor's fields are released by the field plan, not the local
+    /// scope, so its body takes no balancing inc. The same body in a free
+    /// function does, which is the non-vacuity check.
+    #[test]
+    fn test_balance_destructor_alias_emits_no_inc() {
+        let dtor = HirFunctionKind::Destructor {
+            class: TypeId::new(1),
+            self_param: ParamId::new(0),
+        };
+        assert_eq!(
+            count_incs(&run_alias_body(HirFunctionKind::Free, false).functions[0].body),
+            1
+        );
+        assert_eq!(
+            count_incs(&run_alias_body(dtor, false).functions[0].body),
+            0
+        );
+    }
+
+    /// A stdlib body carried from the stdlib build already holds its refcount
+    /// statements, so this pass must not add a second set.
+    #[test]
+    fn test_balance_carried_body_alias_emits_no_inc() {
+        assert_eq!(
+            count_incs(&run_alias_body(HirFunctionKind::Free, false).functions[0].body),
+            1
+        );
+        assert_eq!(
+            count_incs(&run_alias_body(HirFunctionKind::Free, true).functions[0].body),
+            0
+        );
     }
 }

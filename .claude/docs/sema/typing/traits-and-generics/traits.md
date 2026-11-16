@@ -124,7 +124,14 @@ service the contract:
   (missing), **E0029** (signature mismatch). Exact means the type of each
   parameter and how it is passed: a body that takes a `mut` struct by address
   where the contract passes it by value, or the reverse, is a mismatch too
-  (`signature_matches` compares `HirParameter.passing`). The check re-walks the full
+  (`signature_matches` compares `HirParameter.passing`). Each parameter must
+  also honour the contract's ownership convention (`OwnershipKind::honours`):
+  equal conventions, or a read-only parameter under a `mut` one. A call through
+  the trait trusts the contract while the class body runs, so an `own` body
+  under a lent argument would release what the caller still owns and a
+  borrowing body under `own` would leak — both E0029. The receiver is not held
+  to it: the stdlib streams close and read through `mut self` under `self`
+  contracts, and a borrowed receiver is not otherwise held read-only. The check re-walks the full
   **base chain**, so an inherited / overriding method whose signature drifts
   from the contract is caught (E0029), not silently accepted. A **static**
   class method never satisfies an instance contract: `signature_matches`
@@ -173,11 +180,14 @@ slot**. This covers a **primitive** and a **value type** — a `struct` / `enum`
 both stored inline with no `__type_id` header — equipped by an impl block, or a
 struct/enum that names the trait in its `:` clause. When such a
 value flows into a trait-typed slot — a call/ctor argument (`take(v)` for `fn
-take(x : D)`), a variable init (`let x : D = v;`), or a function return —
+take(x : D)`, through a resolved or a trait-typed receiver alike), a variable
+init (`let x : D = v;`), a store (`x = v;`, `obj.f = v;`, `xs[i] = v;`), a
+struct literal's field or a function return —
 `calls::traits::trait_box::try_box_coercion` wraps it in a synthesised one-field **box
-class** laid out so its RTTI tag sits at offset 0 like any class. The coercion
-is hooked at each of those boundaries (`signature.rs` / `allocation.rs` for
-arguments, `stmt::var_decl` for the init, `stmt::return_stmt` against the
+class** laid out so its RTTI tag sits at offset 0 like any class. Every one of
+those boundaries reaches it through `coerce::slot_fit::fit_to_declared_slot`
+(`signature::coerce_call_args` for arguments, `stmt::var_decl` for the init,
+`assignment::assign` for a store, `stmt::return_stmt` against the
 builder-pinned `current_return_type` for the return; the late
 `hir_checks::return_type` check is box-aware).
 

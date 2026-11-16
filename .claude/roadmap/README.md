@@ -29,6 +29,14 @@ simplification des cinq crates du cœur (`axle_hir`, `axle_sema`,
 `axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), avec les trouvailles,
 leur lot et leur preuve.
 
+Le chantier WebAssembly a le sien : [`wasm.md`](wasm.md) — ce qu'il faut pour qu'une
+cible wasm existe (pointeurs, back-end, runtime, mode limité), avec ce qui est vérifié et
+ce qui ne l'est pas. Son chapeau est `§334`.
+
+La conversion du runtime vers Axle a le sien : [`runtime-conversion.md`](runtime-conversion.md) — un
+inventaire fichier par fichier de ce qui pourrait s'écrire en Axle, ce que chaque lot exige du
+langage, et ce qui doit rester en Rust.
+
 Une spec de chantier vit ici le temps d'être codée, et **part avec lui**. Ce qui
 en survit est ce qui reste ouvert, replié dans le fichier thématique qui le
 concerne — un fait résolu ne reste pas dans le ledger, sinon la seule façon de
@@ -254,18 +262,16 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§537` | Le client HTTP laisse des tampons sans libération | [`bugs.md`](bugs.md) |
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | [`bugs.md`](bugs.md) |
-| `§540` | Dix échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
+| `§540` | Neuf échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
 | `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | [`tooling.md`](tooling.md) |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | [`bugs.md`](bugs.md) |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | [`bugs.md`](bugs.md) |
-| `§286` | La liste des types affichables est écrite deux fois | [`refactor.md`](refactor.md) |
 | `§287` | `ctor_field_init::super_required` re-dérive deux faits de `ctor_check` | [`refactor.md`](refactor.md) |
 | `§288` | Un `return` passe toujours par `lower_into_slot`, et seul `bounded_reads` pèle le `NullableWrap` | [`refactor.md`](refactor.md) |
 | `§289` | L'unicité d'un symbole C (E0778) se vérifie par crate, la doc dit « par programme » | [`refactor.md`](refactor.md) |
-| `§365` | Dix faits de sema s'écrivent encore sans porte `set_*` | [`refactor.md`](refactor.md) |
 | `§292` | Aucune constante associée à un type | [`features.md`](features.md) |
 | `§293` | `mut` sur un paramètre porte deux sens | [`features.md`](features.md) |
 | `§297` | `drop()` nomme le destructeur par le mot de Rust pour « libérer » | [`features.md`](features.md) |
@@ -297,7 +303,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§324` | `f64x8.fma` devient huit appels `fma` de la libm à la cible de base | [`perf.md`](perf.md) |
 | `§325` | `StringBuilder._reserve` ne se replie pas en `realloc` dans la stdlib livrée | [`perf.md`](perf.md) |
 | `§328` | Une classe qui a une base paie toujours le `memset` pré-constructeur : un `throw` alloue par `calloc` | [`perf.md`](perf.md) |
-| `§329` | `has_buffer_realloc` : un repli retire `!invariant.load` à tout le programme | [`perf.md`](perf.md) |
 | `§330` | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | [`perf.md`](perf.md) |
 | `§332` | Ordre des phases : écoulement des perfs, perfs, nettoyage, puis fonctions CLI | [`tooling.md`](tooling.md) |
 | `§333` | Pas de débogueur : ni DWARF (`-g`), ni adaptateur DAP | [`tooling.md`](tooling.md) |
@@ -320,12 +325,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§466` | Un pool de cellules réutilisées fuit ses cellules déplacées : la remise en place d'une grille grandit sans fin | [`bugs.md`](bugs.md) |
 | `§467` | netaudit s'arrête au bout de 10–30 s : index hors bornes sur une longueur 0, ou SIGSEGV | [`bugs.md`](bugs.md) |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | [`bugs.md`](bugs.md) |
-| `§525` | Une classe ou un tableau passé sans `mut` s'écrit chez l'appelant, sans que la signature le dise | [`bugs.md`](bugs.md) |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | [`bugs.md`](bugs.md) |
 | `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | [`bugs.md`](bugs.md) |
 | `§528` | Les invariants de classe se vérifient en re-résolvant chaque méthode à chaque tour | [`perf.md`](perf.md) |
-| `§530` | Les faits d'un passage sont reconstruits dans la passe qui les lit ; `drop_insertion` pèse près de 300 ms | [`perf.md`](perf.md) |
-| `§545` | Un stencil d'image garde une trappe par charge quand l'indice n'est pas le compteur | [`perf.md`](perf.md) |
+| `§530` | Les faits de propriété sont reconstruits par chaque passe qui les lit | [`perf.md`](perf.md) |
+| `§640` | Un stencil d'image garde une trappe par charge quand l'indice n'est pas le compteur | [`perf.md`](perf.md) |
 | `§546` | `x as i32` sur un flottant borné reste un `fptosi.sat` | [`perf.md`](perf.md) |
 | `§547` | Un helper à struct par valeur n'est pas inliné dans la boucle par pixel | [`perf.md`](perf.md) |
 | `§548` | Pas de réinterprétation scalaire flottant ↔ entier | [`features.md`](features.md) |
@@ -342,7 +346,58 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§562` | Chaque unité de codegen ajoute une trentaine de Mo au pic d'un build | [`perf.md`](perf.md) |
 | `§563` | Les conditionnels que des passes sema fabriquent ont des bras de largeurs différentes, réconciliés à l'émission | [`refactor.md`](refactor.md) |
 | `§564` | Les diagnostics affichent encore `Point*`, `&T` et `arena<T>`, et la complétion `[T; n]` | [`refactor.md`](refactor.md) |
-| `§482` | Une libération manuelle qui ne couvre pas tous les chemins fuit sur ceux qu'elle manque | [`bugs.md`](bugs.md) |
+| `§565` | Un alias local d'un champ `Shared<T>` garde sa paire inc/dec atomique à chaque tour, alors que `self` tient l'objet | [`perf.md`](perf.md) |
+| `§566` | La charge de longueur d'un tableau reste dans la boucle derrière la première garde | [`perf.md`](perf.md) |
+| `§567` | Le journal `--emit decisions` ne nomme ni la fonction ni la ligne d'un verdict | [`tooling.md`](tooling.md) |
+| `§568` | À `-O0`, les gardes de bornes que sema a prouvées sont émises quand même | [`perf.md`](perf.md) |
+| `§569` | Un indice masqué ou affine en deux compteurs garde sa garde jusqu'à `-O3` | [`perf.md`](perf.md) |
+| `§570` | `x.sqrt()` sur un `f32` passe par une fonction de la stdlib, sur un `f64` par l'intrinsèque | [`perf.md`](perf.md) |
+| `§571` | Un flottant prouvé positif ne donne pas un indice positif une fois converti | [`perf.md`](perf.md) |
+| `§572` | Un tampon rempli en entier juste après son allocation est d'abord mis à zéro | [`perf.md`](perf.md) |
+| `§574` | Une transcendante « vectorisée » retombe en appels libm scalaires : aucune bibliothèque mathématique vectorielle | [`perf.md`](perf.md) |
+| `§575` | Des opérations à une instruction n'ont pas de nom dans le langage : `fma`, `copysign`, `clamp`, rotations, comptage de bits | [`perf.md`](perf.md) |
+| `§576` | Les arrondis vers un entier d'un `f32` passent par `f64` et rendent un `i64`, ce qui les sort du vectoriseur | [`perf.md`](perf.md) |
+| `§577` | `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division | [`perf.md`](perf.md) |
+| `§578` | `cbrt` est un appel libm scalaire qui bloque la vectorisation de sa boucle | [`perf.md`](perf.md) |
+| `§643` | Un indice `base + i` dont `base` ne bouge pas est pris pour un accès dispersé | [`perf.md`](perf.md) |
+| `§644` | Presque toutes les fonctions portent `inlinehint` : l'IR double à `-O2` par repli | [`perf.md`](perf.md) |
+| `§646` | Une dizaine de vérifications font chacune leur marche de tout le programme | [`perf.md`](perf.md) |
+| `§647` | Trois marches écrites à la main à côté d'une porte partagée | [`perf.md`](perf.md) |
+| `§579` | Un alias obtenu par un appel permet encore d'écrire l'objet d'un paramètre en lecture seule | [`bugs.md`](bugs.md) |
+| `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | [`bugs.md`](bugs.md) |
+| `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | [`bugs.md`](bugs.md) |
+| `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | [`bugs.md`](bugs.md) |
+| `§618` | Une ressource `Closeable` fermée sur une seule branche, dans une boucle ou après un `return` conditionnel n'est pas refusée | [`bugs.md`](bugs.md) |
+| `§582` | `===` compare le contenu, `==` compare l'adresse (et la valeur pour un nombre) | [`features.md`](features.md) |
+| `§583` | `Path` ne sait pas lister un dossier | [`features.md`](features.md) |
+| `§585` | Le runtime refuse tout pointeur de 32 bits : choisir `wasm64` ou `wasm32` | [`wasm.md`](wasm.md) |
+| `§586` | Aucun back-end wasm : ni axe de cible, ni LLVM, ni éditeur de liens | [`wasm.md`](wasm.md) |
+| `§587` | Le runtime suppose un OS : allocateur, console, horloge, sortie | [`wasm.md`](wasm.md) |
+| `§588` | Rien ne refuse `spawn`, le réseau ou le TLS en mode limité, avec un diagnostic nommé | [`wasm.md`](wasm.md) |
+| `§589` | Les `async fn` n'ont pas de boucle d'événements monothread | [`wasm.md`](wasm.md) |
+| `§590` | La stdlib embarquée et les feuilles natives inlinées sont construites pour l'hôte seulement | [`wasm.md`](wasm.md) |
+| `§591` | La logique pure du runtime pourrait s'écrire en Axle, pour réduire la couture OS | [`wasm.md`](wasm.md) |
+| `§592` | Axle n'a pas d'état global modifiable | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§593` | Axle n'a pas de variable thread-local | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§594` | Les atomiques d'Axle ne couvrent que les cellules de la stdlib | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§595` | Pas de mode « sans allocation » pour du code d'Axle qui fonde l'allocateur | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§596` | Pas d'import d'une fonction hôte hors libc (`memory.grow`, `fd_write`) | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§597` | Une mise en page partagée entre Axle et le runtime n'a pas de source unique pour ses structs | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§598` | Le harnais de preuve d'une conversion n'est pas écrit | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§599` | Les feuilles de chaînes et de division : six fichiers, remplacer le contournement `rustc → .ll` | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§600` | Fonctions pures : `hash`, `stackfmt`, formatage de diagnostic | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§601` | Le système de fichiers (`fs_shims`) en FFI Axle, un port par OS | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§602` | Arguments, environnement, temps, sommeil, sortie console en FFI Axle | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§603` | Les noyaux SIMD (`fma`, `reduce`, `vmath`) sur les `vec<T,N>` d'Axle | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§604` | Les exceptions : registre, libération, stash | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§605` | L'allocation à niveaux : arena, recycleurs, refcount `Shared` | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§606` | Le tas : niveau « énorme » et allocateur global | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§607` | L'ordonnanceur de tâches (attente, canaux, table, porteurs) | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§608` | Ce qui doit rester en Rust : assembleur, signaux, `futex`, threads | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§609` | Ce qui se coupe plutôt que de se convertir | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§610` | Le réacteur d'E/S en Axle : un port par OS, symboles inchangés | [`runtime-conversion.md`](runtime-conversion.md) |
+| `§611` | `copy` ne duplique ni une valeur de fonction, ni un `Weak<T>`, ni un struct nullable | [`features.md`](features.md) |
+| `§482` | Un `drop` dans une branche ou un `defer` / `finally` fuit sur le chemin qui ne l'exécute pas | [`bugs.md`](bugs.md) |
 | `§470` | Un accès `get(i) ?? d` sur une collection garde sa borne depuis que `size()` est `i64` | [`perf.md`](perf.md) |
 | `§392` | Un spawn à résultat boxé paie un poll d'exception même quand la cible est prouvée non-throwing | [`optimisations.md`](optimisations.md) |
 | `§393` | La chaîne de catch construit une cascade `icmp eq`/`or` en O(sous-classes) par clause | [`optimisations.md`](optimisations.md) |
@@ -363,12 +418,73 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§435` | Un thread préparé par `Thread::create` et jamais lancé laisse fuir son bloc d'arguments | [`bugs.md`](bugs.md) |
 | `§449` | `loop_bounds_hoist` est déclaré `StampPass` « n'ajoute jamais » mais réécrit `check` et retargete `call.target` | [`refactor.md`](refactor.md) |
 | `§450` | Trois arêtes `requires` manquantes dans le schedule : l'ordre dépend de la déclaration, pas du contrat | [`refactor.md`](refactor.md) |
-| `§451` | `cold_if_arms` : une onzième écriture de production sans porte (le compte de §365 a bougé) | [`refactor.md`](refactor.md) |
 | `§452` | `set_declared_array_uninit_ok` : deux écrivains du même fait dans deux phases sans arête entre elles | [`refactor.md`](refactor.md) |
 | `§453` | `returns_fresh_alloc` : trois écrivains dans trois phases, dont un effaceur, sans arête déclarée | [`refactor.md`](refactor.md) |
 | `§454` | Le handover lit la preuve `returns_owned_string` avant qu'elle ne soit complète | [`refactor.md`](refactor.md) |
 | `§455` | `EnumeratedCalls` déclare les constructeurs complets que ne liste aucune marche | [`refactor.md`](refactor.md) |
 | `§456` | `sole_class_bodies` : une rangée de dispatch absente vaut accord sur le corps unique | [`refactor.md`](refactor.md) |
+| `§617` | Le teardown d'un payload d'enum classe ses éléments de tableau dans le codegen | [`refactor.md`](refactor.md) |
+| `§619` | L'identité de l'entrée et la promotion du retour de `main` sont recalculées par le codegen | [`refactor.md`](refactor.md) |
+| `§620` | Le choix `udiv`/`sdiv` et la clause `INT_MIN / -1` sont dérivés des plages par le codegen | [`refactor.md`](refactor.md) |
+| `§621` | L'atomicité d'un compte de références sans nœud `Refcount*` est recalculée par le codegen | [`refactor.md`](refactor.md) |
+| `§622` | Des largeurs, des extensions et des revendications `nsw`/`nuw` sont composées à l'émission | [`refactor.md`](refactor.md) |
+| `§623` | Le codegen décide à nouveau de la stratégie d'allocation, du constructeur, de la libération et de la disposition d'un environnement | [`refactor.md`](refactor.md) |
+| `§624` | Le codegen dérive la forme d'un GEP, d'une clause `catch`, d'un tag d'enum et d'une longueur d'après la forme d'un type ou d'une valeur | [`refactor.md`](refactor.md) |
+| `§625` | Le partage en unités de codegen dérive de la forme du programme ce que le sema sait | [`refactor.md`](refactor.md) |
+| `§626` | Le noyau du codegen décide des politiques que son appelant devrait décider, et nomme la langue | [`refactor.md`](refactor.md) |
+| `§627` | `validate_references` ne regarde aucune cible d'appel ni aucun `LocalId` d'expression | [`refactor.md`](refactor.md) |
+| `§628` | L'empreinte du programme ne lit pas le contenu des chaînes et alloue une `String` par entrée de table | [`refactor.md`](refactor.md) |
+| `§629` | La preuve `inbounds` est liée à l'index, pas à l'allocation | [`refactor.md`](refactor.md) |
+| `§630` | Les portes de constantes `splat`, `const_lanes` et `const_fields` ne refusent ni largeur ni arité | [`refactor.md`](refactor.md) |
+| `§631` | `store_word` ne connaît pas la largeur du mot, et `ByteSwap` ne porte pas la sienne | [`refactor.md`](refactor.md) |
+| `§632` | La stratégie d'une comparaison est choisie par le codegen d'après la forme des types et de la valeur abaissée | [`refactor.md`](refactor.md) |
+| `§633` | La hiérarchie des classes et la recherche des archives sont chacune dérivées deux fois | [`refactor.md`](refactor.md) |
+| `§634` | Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts | [`tooling.md`](tooling.md) |
+| `§635` | Le démontage d'un `T[N]` de structs émet une instruction par case, sans plafond | [`refactor.md`](refactor.md) |
+| `§636` | « L'appel prête le tableau entier » est décidé deux fois dans `drop_insertion` | [`refactor.md`](refactor.md) |
+| `§638` | Les noyaux vectoriels `sinf` / `cosf` sont proposés sans regarder l'architecture de la cible | [`refactor.md`](refactor.md) |
+| `§639` | `copy` d'une chaîne partage la source en silence quand le builtin de clonage manque | [`refactor.md`](refactor.md) |
+| `§648` | Le choix d'abaissement d'un appel vit dans l'ordre d'une chaîne `if let` du codegen | [`refactor.md`](refactor.md) |
+| `§649` | Des décisions de forme restent prises par le codegen d'après un type ou une valeur | [`refactor.md`](refactor.md) |
+| `§650` | La libération gardée contre le nul est écrite quatre fois dans le codegen | [`refactor.md`](refactor.md) |
+| `§651` | Petites redites relevées à la relecture de la branche | [`refactor.md`](refactor.md) |
+| `§652` | Le `Walker` de `drop_insertion` recopie les tables du programme et refait des lectures par fonction | [`refactor.md`](refactor.md) |
+| `§653` | Redites et noms relevés dans `drop_insertion`, `relational` et le codegen des appels au runtime | [`refactor.md`](refactor.md) |
+| `§654` | Reconnaisseurs recopiés et portes à ouvrir dans `axle_hir`, relevés dans les passes et les analyses | [`refactor.md`](refactor.md) |
+| `§655` | Constats de la relecture du noyau sema, de `axle_hir_facts` et des vérifications | [`refactor.md`](refactor.md) |
+| `§656` | Constats de la relecture des commentaires dans `drop_insertion`, le constructeur HIR et `peephole` | [`refactor.md`](refactor.md) |
+| `§657` | Commentaires signalés douteux par la passe d'unification, non vérifiés | [`docs.md`](docs.md) |
+| `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | [`bugs.md`](bugs.md) |
+| `§661` | Un objet passé à un constructeur qui le remet à un thread n'est jamais libéré | [`bugs.md`](bugs.md) |
+| `§662` | Un `drop x;` suivi d'une réaffectation `x = new …` ne libère jamais le nouvel objet | [`bugs.md`](bugs.md) |
+| `§663` | Écraser la case d'un tableau d'objets libère l'ancien bloc sans appeler son `drop()` | [`bugs.md`](bugs.md) |
+| `§664` | Un `dyn Trait[]` ne détruit pas ses éléments | [`bugs.md`](bugs.md) |
+| `§665` | Un objet possédé choisi par un ternaire (`flag ? new A() : new A()`) n'est jamais libéré | [`bugs.md`](bugs.md) |
+| `§666` | Un objet prêté à une `async fn` n'est jamais libéré | [`bugs.md`](bugs.md) |
+| `§667` | E0513 refuse `return flag ? a : b` sur deux paramètres `Shared<T>`, alors que `return a` passe | [`bugs.md`](bugs.md) |
+| `§668` | L'arène : base de sûreté, trou des fermetures, dérives de doc | [`perf.md`](perf.md) |
+| `§669` | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | [`perf.md`](perf.md) |
+| `§670` | Un `new T[n]` de scalaires confiné à sa trame ne va jamais à l'arène | [`perf.md`](perf.md) |
+| `§671` | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | [`perf.md`](perf.md) |
+| `§672` | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | [`perf.md`](perf.md) |
+| `§673` | Un objet de boucle rangé dans un local externe lit une case de pile remise à zéro à l'itération suivante | [`bugs.md`](bugs.md) |
+| `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
+| `§677` | Un objet temporaire passé à un paramètre emprunté n'est jamais détruit | [`bugs.md`](bugs.md) |
+| `§678` | Un champ possédé nullable ne libère ni la valeur qu'il remplace ni celle qu'on efface | [`bugs.md`](bugs.md) |
+| `§679` | Un tableau local remplacé par un local de bloc dans une boucle : lu après libération, ou jamais libéré | [`bugs.md`](bugs.md) |
+| `§680` | Ce qu'un objet rendu a reçu à sa construction n'est jamais libéré, même quand le constructeur ne fait que le lire | [`bugs.md`](bugs.md) |
+| `§681` | La même chaîne rangée deux fois fait fuir tout le conteneur | [`bugs.md`](bugs.md) |
+| `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | [`bugs.md`](bugs.md) |
+| `§683` | Un `throw E(s)` d'une `async fn` qui relâche un local avant lui fait fuir `s` sur les chemins qui ne lèvent pas | [`bugs.md`](bugs.md) |
+| `§684` | Un `drop` sur un local que lit encore un alias compile, et l'alias lit le bloc libéré | [`bugs.md`](bugs.md) |
+| `§685` | Réaffecter un paramètre tableau emprunté fait fuir le tableau qui le remplace | [`bugs.md`](bugs.md) |
+| `§686` | Le littéral de repli d'un `catch` d'expression n'est pas typé par l'expression : erreur interne de codegen | [`bugs.md`](bugs.md) |
+| `§688` | `-O3` arrête le compilateur dans LLVM : l'`instcombine` de la queue de revectorisation exige un point fixe | [`bugs.md`](bugs.md) |
+| `§689` | Un `Shared<C>` n'est pas accepté pour un `Shared<Trait>` quand la classe `C` est déclarée plus bas dans le fichier | [`bugs.md`](bugs.md) |
+| `§690` | Un accesseur qui rend un champ `Closeable` fait exiger un `close()` à l'appelant (E0511), qui ne possède rien | [`bugs.md`](bugs.md) |
+| `§691` | La marque d'arène d'un corps de boucle lit le curseur global périmé : le tableau de l'itération écrase un tableau vivant | [`bugs.md`](bugs.md) |
+| `§692` | Un champ d'enum dont la charge possède un objet n'est libéré ni à son remplacement ni au démontage de la classe | [`bugs.md`](bugs.md) |
+| `§693` | Un objet temporaire passé à un paramètre emprunté au milieu d'une expression n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§462` | Une plage inclusive paie un `icmp` + `br` de wrap par itération | [`perf.md`](perf.md) |
 | `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |

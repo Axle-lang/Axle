@@ -168,6 +168,44 @@ impl SemanticError {
     );
 
     def_error!(
+        struct_copy_unwritten(ty: &str) = E0794,
+        "`{ty}` holds an array, an object or a `Shared<T>`, so this line must say what \
+         happens to it",
+        hint = "Write `copy <value>` to duplicate it and keep the original readable, or \
+                `own <value>` to hand it over and stop using the original."
+    );
+
+    def_error!(
+        value_gesture_on_non_struct(gesture: &str, found: &str) = E0795,
+        "`{gesture}` applies to a struct value, and this is a `{found}`",
+        hint = "Remove `{gesture}`. A number or a `string` is copied by the assignment \
+                itself; an array or an object is handed over by it."
+    );
+
+    def_error!(
+        own_of_a_projection() = E0795,
+        "`own` takes a variable or an `own` parameter, not a field or an element",
+        hint = "A field handed on would stay inside a value that still releases it. \
+                Write `copy` to duplicate it, or hand over the whole value."
+    );
+
+    def_error!(
+        value_gesture_for_a_lent_parameter(gesture: &str, parameter: &str) = E0795,
+        "`{gesture}` is written for the parameter `{parameter}`, which only reads the struct",
+        hint = "Remove `{gesture}`: the function does not keep the value. Declare the \
+                parameter `own` if it should."
+    );
+
+    def_error!(
+        value_has_no_copy(field: &str, held: &str) = E0796,
+        "this struct cannot be copied: its field `{field}` is a `{held}`, which has no \
+         duplicate",
+        hint = "A class says how its objects are duplicated by declaring `clone()`. \
+                Otherwise build the new value field by field, hand the original over \
+                with `own`, or hold the field as a `Shared<T>` so both values can name it."
+    );
+
+    def_error!(
         owned_field_of_borrow_escapes(field: &str, via: &str) = E0513,
         "'{field}' is owned by a borrowed object, and it is {via} here",
         hint = "The object '{field}' belongs to releases it, and so would its new owner. \

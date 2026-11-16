@@ -4,13 +4,13 @@
 
 use axle_diagnostics::Span;
 
-use crate::expr::{HirExpr, HirReallocSource, UnwindEdge};
+use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
 use crate::ids::{ArenaId, FunctionId, TypeId};
 use crate::program::{ArrayCountCheck, DataInit, HirAllocStrategy};
 use crate::ty::HirType;
 use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
 
-/// One segment of an [`HirExprKind::ArrayConcat`]: either a single
+/// One segment of an [`crate::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
 /// in. The element type of every segment matches the concat result's
 /// element type (checked by sema before this node is built).
@@ -171,6 +171,16 @@ pub struct HirArenaAllocation {
     #[serde(skip)]
     pub ctor_fid: Option<FunctionId>,
 
+    /// Whether this site still owes a constructor call, carried over from the
+    /// `HeapAlloc` the escape promotion rewrote: `ctor_inline` splices the
+    /// constructor body at the site before the tier is decided, and a promoted
+    /// site that invoked the constructor again would call it with the arguments
+    /// the splice already consumed.
+    ///
+    /// Not persisted, for the reason [`HirAllocation::ctor`] is not.
+    #[serde(skip)]
+    pub ctor: CtorDisposition,
+
     /// The destructor this object registers with the arena, when tearing it
     /// down does anything.
     ///
@@ -196,6 +206,22 @@ impl HirArenaAllocation {
     /// (CONV-040).
     pub fn set_ctor_fid(&mut self, ctor: Option<FunctionId>) {
         self.ctor_fid = ctor;
+    }
+}
+
+impl HirExpr {
+    /// The constructor disposition of an allocation node of any tier (heap,
+    /// stack, arena, shared); `None` for every other node.
+    ///
+    /// The one question "was this site's constructor spliced?", so a consumer
+    /// that asks it of a container never has to list the tiers itself.
+    pub fn alloc_ctor_disposition(&self) -> Option<CtorDisposition> {
+        match self.as_object_alloc()? {
+            ObjectAllocRef::Heap(a) | ObjectAllocRef::Stack(a) | ObjectAllocRef::Shared(a) => {
+                Some(a.ctor)
+            }
+            ObjectAllocRef::Arena(a) => Some(a.ctor),
+        }
     }
 }
 

@@ -89,9 +89,21 @@ dereference for an answer it discards.
   id-table doors in `program/doors.rs`. A program fact several sites write
   (`uses_exceptions`, `stdlib_classes`, `trait_default_impls`,
   `impl_methods`) has a `record_*` / `add_*` door there; a program fact one
-  pass concludes (`cold_if_arms`, `subclass_closure`, `trait_dispatch_rows`) is
-  assigned by that pass, and only the lint-confined node structs
-  (`HirFunction`, `HirLocal`, `HirParameter`) have their doors enforced.
+  pass concludes (`cold_if_arms`, `requires_zero_init`, `address_taken`,
+  `thread_local_shared_classes`, `program_weak_free`) has a `set_*` door there
+  too. Only the lint-confined node structs (`HirFunction`, `HirLocal`,
+  `HirParameter`) have their doors enforced mechanically; the program doors
+  are held by review. A few program facts still have no door
+  (`subclass_closure`, `trait_dispatch_rows`).
+- **A fact two passes complete has one door and a documented split.**
+  `HirParameter::abi_attrs` is written whole by `set_abi_attrs`: `param_abi_attrs`
+  derives `nonnull` / `noundef` / `noalias`, then `param_ref_attrs` hands the value
+  back with `readonly` / `writeonly` / `nocapture` changed, and the source
+  `@noalias` enters through `HirParameter::with_noalias`. A call node's
+  `CallEffect` stamps (`tail_position`, `preserves_caller_locals`,
+  `buffer_bytes`) and an index lvalue's `idx_signedness` / `len_source`
+  (`HirLValue::set_index_idx_signedness`, `set_index_len_source`) have the same
+  doors the expression forms have, so one fact is not written through two shapes.
 - **Reading is always bare.** `f.may_throw`, never `f.may_throw()`. A read door
   over a `pub` field guards nothing: the field is reachable either way, and the
   accessor is one more name over one more line.
@@ -134,6 +146,7 @@ dereference for an answer it discards.
 | `shared_weak_usage` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::emit_refcount_dec_with_drop` | `false` (weak-aware free) |
 | `address_taken` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::memory::address_taken` | codegen `optimization::attrs::call_conv::is_fastcc_eligible`, read by both the declaration and every direct call | all functions use `ccc` (conservative) |
 | `intrinsic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::intrinsic_lowering` | codegen `expr::calls` (via `read::function::intrinsic`) | `None` (call libm) |
+| `CallSiteFacts::vector_math` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md#callsitefactsvector_math) | `hir_builder` primitive method dispatch (`try_numeric_method`) | codegen `ops::vector_math` (via `CallEffect::vector_math`) | `None` (no kernel offered; a widened call is one scalar call per lane) |
 | `atomic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::atomic_lowering` | codegen `read::function::atomic`; the call-site consumer is **Unverified** | `None` (call the native shim) |
 | `HirTryCatchStmt::rethrow` | [effects](effects.md) | `hir_analyses::call_effects` | codegen `exceptions::dispatch::emit_dispatch_chain`, `emit_rethrow_tail` | `Possible` (keep the rethrow tail) |
 | `HirSynchronizedStmt::exclusion` | [concurrency lowering](../../codegen/runtime-interface/synchronized.md) | `hir_analyses::monitor_exclusion` | codegen `runtime::synchronized` | `Observable` (take the monitor) |
@@ -279,7 +292,7 @@ Two more `HirSpawn` stamps, on every function body at every level:
 
 | Field | Writer, setter | Value | Readers |
 |---|---|---|---|
-| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local; `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame or dies with it unread; codegen raises and releases |
+| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local, and the parameter capture walk withholds an `own` parameter handed to any launch (`Transferred` when the launch is its only appearance outside a loop, `Lent` otherwise: a leak); `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame or dies with it unread; codegen raises and releases |
 | `unclaimed_release` | `hir_analyses::thread_result_release`, `HirSpawn::set_unclaimed_release` | `AsyncDropKind::of_value(T)` of a **task**'s result, kept under the same proof as the `Discarded` release above; `None` for an alias-returning target and for an OS-thread launch | codegen passes it to `axle_task_spawn_releasing` |
 
 Both are `#[serde(skip)]`: their writers rewrite them on every compilation,
@@ -377,3 +390,11 @@ over and release the payloads the match did not yield
 | Item | State | Where it would plug in |
 |---|---|---|
 | Thread channels other than `spawn` and `extern "C" fn` | not modelled by `thread_locality`; a `Shared<T>` handle passed through another channel would leave a `Plain` class unsound | a new seed in `hir_analyses/memory/thread_locality/seed.rs` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `axle_hir::verdict::*` holds one module per family: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` | Twelve modules: `confinement`, `last_drop`, `monitor`, `rethrow` and `sharing` are missing from the list | stale | `crates/0-base/axle_hir/src/verdict/mod.rs`, `FrameConfinement` |
+| The doors of the `HirLocal` analysis stamps sit in `program/model/analysis_doors.rs` | `HirLocal` and `HirParameter` doors (`set_refcount_pair_is_net_zero`, `set_binder_owns_payload`, `set_abi_attrs`) sit in `binding_doors.rs`; `HirFunction` ones in `function_methods.rs` | wrong | `crates/0-base/axle_hir/src/program/model/binding_doors.rs`, `set_binder_owns_payload` |
+| The `HirSpawn::result_release` shape table lists `T[]`, struct, handle and owned object | The walk also keeps `HandedRelease::Trait` (a `dyn Trait` result) under the same sole-owner-not-fresh proof as `Object` | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/escape/handover/fate.rs`, `thread_result_walk` |

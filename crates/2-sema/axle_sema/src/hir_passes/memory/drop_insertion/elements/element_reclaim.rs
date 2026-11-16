@@ -38,7 +38,7 @@ use axle_hir::{
     HirType, HirTypeDef, LocalId, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
+use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::escape::{
     inert_value_types, trivial_struct_types, FrameEscapes, FrameFacts,
@@ -53,6 +53,17 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
+/// What a field's element proof reads about the program, every table derived
+/// by its caller.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ElementProofInputs<'a> {
+    pub(in super::super) program: &'a HirProgram,
+    pub(in super::super) ownership: &'a OwnershipFacts,
+    pub(in super::super) returns_fresh: &'a [ReturnedStorage],
+    pub(in super::super) dispatch: &'a TraitDispatch,
+    pub(in super::super) clean_move_ins: &'a CleanMoveIns,
+}
+
 /// The `T[]` fields of the program whose element slots are written, never read.
 #[derive(Default)]
 pub(in super::super) struct FieldElementOwners {
@@ -61,19 +72,10 @@ pub(in super::super) struct FieldElementOwners {
 
 impl FieldElementOwners {
     /// The fields of `program` whose element slots nothing ever reads.
-    pub(in super::super) fn of(
-        program: &HirProgram,
-        ownership: &OwnershipFacts,
-        returns_fresh: &[ReturnedStorage],
-        destructors: &HashSet<TypeId>,
-        dispatch: &TraitDispatch,
-    ) -> Self {
+    pub(in super::super) fn of(inputs: ElementProofInputs, destructors: &HashSet<TypeId>) -> Self {
         Self::prove(
-            program,
-            ownership,
-            returns_fresh,
-            dispatch,
-            &field_candidates(program, destructors),
+            inputs,
+            &field_candidates(inputs.program, destructors),
             ReadPolicy::NonEscapingBinding,
         )
     }
@@ -87,30 +89,24 @@ impl FieldElementOwners {
     /// new buffer owns. A field whose slots are never read cannot have been
     /// moved out, and only that field may keep its element walk.
     pub(in super::super) fn never_read(
-        program: &HirProgram,
-        ownership: &OwnershipFacts,
-        returns_fresh: &[ReturnedStorage],
-        dispatch: &TraitDispatch,
+        inputs: ElementProofInputs,
         fields: &HashSet<(TypeId, u32)>,
     ) -> Self {
-        Self::prove(
+        Self::prove(inputs, fields, ReadPolicy::Strict)
+    }
+
+    fn prove(
+        inputs: ElementProofInputs,
+        fields: &HashSet<(TypeId, u32)>,
+        read_policy: ReadPolicy,
+    ) -> Self {
+        let ElementProofInputs {
             program,
             ownership,
             returns_fresh,
             dispatch,
-            fields,
-            ReadPolicy::Strict,
-        )
-    }
-
-    fn prove(
-        program: &HirProgram,
-        ownership: &OwnershipFacts,
-        returns_fresh: &[ReturnedStorage],
-        dispatch: &TraitDispatch,
-        fields: &HashSet<(TypeId, u32)>,
-        read_policy: ReadPolicy,
-    ) -> Self {
+            clean_move_ins,
+        } = inputs;
         if fields.is_empty() {
             return Self::default();
         }
@@ -131,7 +127,6 @@ impl FieldElementOwners {
             if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
                 continue;
             }
-            let clean = clean_move_in_locals(f, ownership);
             let own_params: HashSet<u32> = f
                 .params
                 .iter()
@@ -162,7 +157,7 @@ impl FieldElementOwners {
             let mut scan = OwnershipScan {
                 candidates: &candidates,
                 callees,
-                clean: &clean,
+                clean: clean_move_ins.in_body(f),
                 rejected: &mut rejected,
                 body_returns_unit: matches!(f.return_type, HirType::Unit),
                 at_body: true,
@@ -208,6 +203,9 @@ pub(in super::super) struct LocalElementOwners {
 impl LocalElementOwners {
     /// The subset of `seeds` (the bindings the teardown proof already cleared)
     /// that also clears the stricter reclaim rows.
+    ///
+    /// The rows only ever refuse a seed, so a body the teardown proof cleared
+    /// nothing in is not walked.
     pub(in super::super) fn of(
         f: &HirFunction,
         seeds: &HashSet<LocalId>,
@@ -215,6 +213,11 @@ impl LocalElementOwners {
         returns_fresh: &[ReturnedStorage],
         dispatch: &TraitDispatch,
     ) -> Self {
+        if seeds.is_empty() {
+            return Self {
+                owners: HashSet::new(),
+            };
+        }
         let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
         let mut rejected: HashSet<Place> = HashSet::new();
         let clean = clean_move_in_locals(f, ownership);
@@ -274,10 +277,11 @@ impl LocalElementOwners {
 /// A field is keyed `(declaring class, flattened index)`. The HIR records the
 /// **static receiver type** as the origin, so a subclass reading an inherited
 /// field would carry a different key — which is why a class that is somebody's
-/// base is skipped outright. A class that merely **has** a base is a different
-/// case: its own fields (past the inherited prefix) are reached only through it
-/// or its subclasses, and there are none, so the key is unique. Its inherited
-/// prefix stays out.
+/// base is skipped outright.
+///
+/// A class that merely **has** a base is a different case: its own fields (past
+/// the inherited prefix) are reached only through it or its subclasses, and
+/// there are none, so the key is unique. Its inherited prefix stays out.
 fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> HashSet<(TypeId, u32)> {
     let bases: HashSet<TypeId> = program
         .types
@@ -319,6 +323,9 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
                             &program.stdlib_handle_classes,
                             id,
                         )
+                    },
+                    is_struct_value: |id| {
+                        axle_hir::ty::is_struct_value(program.types.as_slice(), id)
                     },
                 },
                 ElementOwnership::owns_objects(),
@@ -465,6 +472,22 @@ mod tests {
         assert!(destinations(&f).contains(&0));
     }
 
+    /// The rows refine the teardown proof's seeds and never add one: the same
+    /// store-only body, unseeded, owns nothing.
+    #[test]
+    fn test_element_reclaim_unseeded_body_owns_nothing() {
+        let f = body(vec![statement(element_store(int(0), fresh_object()))]);
+        let ownership = OwnershipFacts::build(&HirProgram::new());
+        let owners = LocalElementOwners::of(
+            &f,
+            &HashSet::new(),
+            &ownership,
+            &[],
+            &TraitDispatch::default(),
+        );
+        assert!(!owners.owns(LocalId::new(0)));
+    }
+
     /// An element read is a second name for one object; releasing it at a later
     /// overwrite would dangle that name.
     #[test]
@@ -603,11 +626,14 @@ mod tests {
         let ownership = OwnershipFacts::build(program);
         let destructors = HashSet::from([TypeId::new(1)]);
         FieldElementOwners::of(
-            program,
-            &ownership,
-            &[],
+            ElementProofInputs {
+                program,
+                ownership: &ownership,
+                returns_fresh: &[],
+                dispatch: &TraitDispatch::default(),
+                clean_move_ins: &CleanMoveIns::of(program, &ownership),
+            },
             &destructors,
-            &TraitDispatch::default(),
         )
     }
 

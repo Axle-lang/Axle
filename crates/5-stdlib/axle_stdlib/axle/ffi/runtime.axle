@@ -106,9 +106,9 @@ pub const CWD_MOVED : i32 = 0;
  * on that same name answered `true`, because it already came
  * through here.
  *
- * @param mode  one of `OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND`;
- *              every one of them opens in binary form. A value that
- *              is none of the three opens nothing.
+ * @param mode  one of `OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND` /
+ *              `OPEN_UPDATE` / `OPEN_RECREATE`; every one of them opens
+ *              in binary form. Any other value opens nothing.
  */
 @link(symbol = "axle_rt_file_open")
 extern "C" fn fileOpen(path : string, mode : i32) : ptr;
@@ -129,6 +129,15 @@ pub const OPEN_WRITE : i32 = 1;
 
 /** Create if missing, then write past the end (`"ab"`). */
 pub const OPEN_APPEND : i32 = 2;
+
+/**
+ * Read and write an existing file at any position (`"r+b"`): nothing is
+ * truncated, and a missing file is refused.
+ */
+pub const OPEN_UPDATE : i32 = 3;
+
+/** Create or truncate, then read and write at any position (`"w+b"`). */
+pub const OPEN_RECREATE : i32 = 4;
 
 // ─── Why a path query answered nothing ───────────────────────────────
 //

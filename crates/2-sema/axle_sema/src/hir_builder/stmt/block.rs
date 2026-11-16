@@ -47,6 +47,22 @@ pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     }
 }
 
+/// [`convert`] for a block whose value nobody reads: a `try`, `catch` or
+/// `finally` body, an `if` or loop body, a plain or `unsafe` block, a `void`
+/// function body.
+///
+/// The lowering lifts a block's last expression into `result` whether or not a
+/// `;` follows it. Left there, a discarded owned call result (`l.removeAt(0);`)
+/// is never seen by the statement walk that names it, and leaks. Moving the
+/// tail onto the statement list makes it a statement like every other one. A
+/// block in value position (an `expr catch` handler, a block expression, a
+/// lambda or non-`void` function body) keeps [`convert`].
+pub(crate) fn convert_as_statement(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
+    let mut lowered = convert(ctx, block);
+    lowered.settle_result_as_statement(|_| true);
+    lowered
+}
+
 /// Lower each AST statement in order. Once an unconditional
 /// terminator (`return`, `throw`, `break`, `continue`) has fired,
 /// every remaining statement gets an `E0021 unreachable_code`
@@ -153,6 +169,41 @@ mod tests {
         assert_eq!(hb.stmts.len(), 2);
     }
 
+    fn trailing_int_block() -> AstBlock {
+        let tail = Statement::new(
+            StatementKind::Expression(Expression::new(
+                ExpressionKind::IntLiteral(5),
+                sp(),
+                NodeId::new(0),
+            )),
+            sp(),
+            NodeId::new(0),
+        );
+        AstBlock::new(vec![tail], sp())
+    }
+
+    #[test]
+    fn test_convert_parks_the_trailing_expression_in_result() {
+        let mut ctx = LowerCtx::new();
+        let hb = convert(&mut ctx, &trailing_int_block());
+        assert!(hb.result.is_some());
+        assert!(hb.stmts.is_empty());
+    }
+
+    #[test]
+    fn test_convert_as_statement_moves_the_trailing_expression_to_the_statements() {
+        let mut ctx = LowerCtx::new();
+        let hb = convert_as_statement(&mut ctx, &trailing_int_block());
+        assert!(hb.result.is_none());
+        assert!(matches!(
+            hb.stmts.as_slice(),
+            [HirStmt {
+                kind: axle_hir::HirStmtKind::Expression(_),
+                ..
+            }]
+        ));
+    }
+
     #[test]
     fn trailing_expr_after_terminator_is_unreachable() {
         // `{ return; 42 }` — the trailing block-value `42` sits after an
@@ -200,5 +251,105 @@ mod tests {
         // After the block's scope is popped, `x` should no longer be
         // reachable.
         assert!(ctx.fn_ctx.scope.lookup("x").is_none());
+    }
+}
+
+/// Whole-front-end cases: a block in statement position yields to nobody, so
+/// its last expression is a statement and its `result` is empty.
+#[cfg(test)]
+mod statement_position_tests {
+    use axle_hir::{HirBlock, HirElse, HirProgram, HirStmtKind};
+
+    use crate::tests::{analyze_code_recovering, user_fn};
+
+    const FAILURE: &str = "exception Failure {}\n";
+
+    /// The lowered program whose `run` holds `main_body` beside a trivial entry point, which must be accepted.
+    fn lowered(main_body: &str) -> HirProgram {
+        let source = format!(
+            "{FAILURE}fn run(c : bool) : void {{ {main_body} }}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        let (program, errors) = analyze_code_recovering(&source);
+        assert!(errors.is_empty(), "{errors:?}: {source}");
+        program
+    }
+
+    /// The `index`-th statement of `run`'s body.
+    fn main_statement(program: &HirProgram, index: usize) -> &HirStmtKind {
+        let Some(stmt) = user_fn(program, "run").body.stmts.get(index) else {
+            panic!("`run` has no statement {index}");
+        };
+        &stmt.kind
+    }
+
+    fn assert_tail_is_a_statement(block: &HirBlock, site: &str) {
+        assert!(block.result.is_none(), "{site}: the tail is still a result");
+        let last = block.stmts.last().map(|s| &s.kind);
+        assert!(
+            matches!(last, Some(HirStmtKind::Expression(_))),
+            "{site}: the tail is not the last statement, got {last:?}"
+        );
+    }
+
+    #[test]
+    fn test_if_branches_hold_their_tail_as_a_statement() {
+        let program = lowered("if (c) { println(1); } else { println(2); }");
+        let HirStmtKind::If(branch) = main_statement(&program, 0) else {
+            panic!("expected an if");
+        };
+        assert_tail_is_a_statement(&branch.then_block, "then");
+        let Some(HirElse::Block(otherwise)) = &branch.else_arm else {
+            panic!("expected an else block");
+        };
+        assert_tail_is_a_statement(otherwise, "else");
+    }
+
+    #[test]
+    fn test_loop_bodies_hold_their_tail_as_a_statement() {
+        let program = lowered("while (c) { println(1); } do { println(2); } while (c);");
+        let HirStmtKind::While(looping) = main_statement(&program, 0) else {
+            panic!("expected a while");
+        };
+        assert_tail_is_a_statement(&looping.body, "while");
+        let HirStmtKind::DoWhile(looping) = main_statement(&program, 1) else {
+            panic!("expected a do-while");
+        };
+        assert_tail_is_a_statement(&looping.body, "do-while");
+    }
+
+    #[test]
+    fn test_plain_block_holds_its_tail_as_a_statement() {
+        let program = lowered("{ println(1); }");
+        let HirStmtKind::Block(inner) = main_statement(&program, 0) else {
+            panic!("expected a block");
+        };
+        assert_tail_is_a_statement(inner, "block");
+    }
+
+    #[test]
+    fn test_try_catch_finally_hold_their_tail_as_a_statement() {
+        let program = lowered(
+            "try { println(1); } catch e : Failure { println(2); } finally { println(3); }",
+        );
+        let HirStmtKind::TryCatch(guarded) = main_statement(&program, 0) else {
+            panic!("expected a try");
+        };
+        assert_tail_is_a_statement(&guarded.try_block, "try");
+        assert_tail_is_a_statement(&guarded.catches[0].body, "catch");
+        let Some(finally) = &guarded.finally_block else {
+            panic!("expected a finally block");
+        };
+        assert_tail_is_a_statement(finally, "finally");
+    }
+
+    /// The handler of `expr catch` is the expression's value, so it is the one
+    /// block here whose tail must stay a result.
+    #[test]
+    fn test_expression_catch_still_takes_its_handler_value() {
+        let source = format!(
+            "{FAILURE}fn read() : i32 ! Failure {{ throw Failure(); }}\nfn main() : i32 {{ let a : i32 = read() catch e {{ 99; }}; return a; }}\n"
+        );
+        let (_, errors) = analyze_code_recovering(&source);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 }

@@ -178,7 +178,7 @@ fn test_loop_hoist_cursor_window_is_one_precheck() {
 #[test]
 fn test_loop_hoist_post_increment_store_is_a_cursor() {
     let h = hoist(
-        "fn f(out : i32[], n : i32) : i32 {\n\
+        "fn f(mut out : i32[], n : i32) : i32 {\n\
              let mut pos : i32 = 0;\n\
              for (i of 0..n) {\n\
                  out[pos++] = i;\n\

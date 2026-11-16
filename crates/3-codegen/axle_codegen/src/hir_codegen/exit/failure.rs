@@ -178,3 +178,16 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::FailureTag;
+
+    /// A caller branches on the tag being zero, so the clean answer must be zero
+    /// and a failure that left the callee must read as non-zero.
+    #[test]
+    fn test_failure_tag_answered_is_zero_and_left_is_one() {
+        assert_eq!(FailureTag::Answered.code(), 0);
+        assert_eq!(FailureTag::Left.code(), 1);
+    }
+}

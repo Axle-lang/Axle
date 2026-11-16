@@ -1,16 +1,18 @@
 //! The `return` exit: the cleanup chain a `return` flushes, and where the
 //! returned value is computed relative to it.
 //!
-//! Split from `walk::stmt` because it is one question with one
-//! wrong answer that costs a use-after-free: the value is evaluated after
-//! the chain unless something binds it first. The three cases below name
-//! exactly when it must be bound, and what stays alive across the chain.
+//! One question with one wrong answer that costs a use-after-free: the value
+//! is evaluated after the chain unless something binds it first. The cases
+//! below name exactly when it must be bound, and what stays alive across the
+//! chain. Where a bound value goes, and how its raising sites are stamped, is
+//! `walk::exit_value`, shared with the `throw`.
 
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind};
 
+use super::exit_value::ValueOrder;
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 
@@ -33,11 +35,6 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
-        // A throwing call in the returned expression (`return g();`)
-        // unwinds the still-live owned locals.
-        if let Some(e) = &expr {
-            self.stamp_throwing_calls(e, span);
-        }
         match expr {
             // POD value reading through a local while owning bindings are live:
             // a scalar copy cannot alias freed storage, so hoist it, free every
@@ -49,55 +46,251 @@ impl Walker<'_> {
                     && self.has_owning_binding_in_scope()
                     && (!collect_locals(&e).is_empty() || self.exit_may_read_adopted()) =>
             {
-                let ty = e.ty.clone();
-                let (tmp, decl) = self.hoist_into_temp(e, span);
-                out.push(decl);
-                self.emit_exit_decs(out, &HashSet::new(), span);
-                let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
-                out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
+                let chain = self.return_chain(&HashSet::new());
+                let value = self.leave_with(e, chain, ValueOrder::BeforeChain, span, out);
+                out.push(HirStmt::new(HirStmtKind::Return(Some(value)), span));
             }
             Some(e) => {
                 // Locals that may alias the value (everything except a
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
-                let escaping = self.kept_at_exit(&e);
-                if self.reads_freeable_owning_binding(&e, &escaping) {
+                let escaping = self.kept_at_return(&e);
+                let value = match self.reads_freeable_owning_binding(&e, &escaping) {
                     // A freeable scratch hides in the value: hoist the value,
-                    // free every owning binding except the ones it aliases,
-                    // return the temp.
-                    let ty = e.ty.clone();
-                    let (tmp, decl) = self.hoist_into_temp(e, span);
-                    out.push(decl);
-                    self.emit_exit_decs(out, &escaping, span);
-                    let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
-                    out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
-                } else {
-                    // Every read may alias the result: skip it and return the
-                    // value directly.
-                    let referenced = self.read_at_exit(&e);
-                    if self.has_pending_defer() {
-                        // A deferred body is owed here: it is user code running
-                        // as part of this exit, and a value left in the
-                        // terminator is evaluated after the whole chain — so
-                        // `return x` would report what the deferred body wrote.
-                        // Binding it into a temp says "computed first"; the skip
-                        // set is unchanged.
-                        let ty = e.ty.clone();
-                        let (tmp, decl) = self.hoist_into_temp(e, span);
-                        out.push(decl);
-                        self.emit_exit_decs(out, &referenced, span);
-                        let ret = self.build_expr(span, ty, HirExprKind::Local(tmp));
-                        out.push(HirStmt::new(HirStmtKind::Return(Some(ret)), span));
-                    } else {
-                        self.emit_exit_decs(out, &referenced, span);
-                        out.push(HirStmt::new(HirStmtKind::Return(Some(e)), span));
+                    // free every owning binding except the ones it aliases.
+                    true => {
+                        let chain = self.return_chain(&escaping);
+                        self.leave_with(e, chain, ValueOrder::BeforeChain, span, out)
                     }
-                }
+                    // Every read may alias the result, so every read is
+                    // spared; the chain decides whether the value runs first.
+                    false => {
+                        let chain = self.return_chain(&self.read_at_exit(&e));
+                        let order = chain.value_order(self.value_reach(&e));
+                        self.leave_with(e, chain, order, span, out)
+                    }
+                };
+                out.push(HirStmt::new(HirStmtKind::Return(Some(value)), span));
             }
             None => {
                 self.emit_exit_decs(out, &HashSet::new(), span);
                 out.push(HirStmt::new(HirStmtKind::Return(None), span));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::{
+        CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirExprKind, HirNodeId, HirType,
+        HirVariableDecl, LocalId,
+    };
+
+    use super::*;
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
+    use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
+    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
+
+    /// The owned binding live at the `return`.
+    const OWNED: LocalId = LocalId::new(5);
+    /// The returned call, which may raise.
+    const CALL: HirNodeId = HirNodeId::new(7);
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// `g()`, an `i32` call reading no local.
+    fn raising_call() -> HirExpr {
+        HirExpr::new(
+            CALL,
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![],
+                callee_span: sp(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    /// What the walk made of one `return g();`.
+    struct Rewritten {
+        /// The statements the `return` became.
+        out: Vec<HirStmt>,
+        /// The locals the call's unwind edge releases.
+        replayed: Vec<LocalId>,
+        /// The locals owed only once the raise leaves the `try` that received it.
+        withheld: Vec<LocalId>,
+    }
+
+    /// What surrounds the `return`.
+    #[derive(Clone, Copy)]
+    enum Around {
+        /// Nothing is registered.
+        Nothing,
+        /// `OWNED` is live in the one open scope.
+        Owner,
+        /// `OWNED` is live below a `try` the `return` sits in, which receives
+        /// whatever the call raises.
+        OwnerUnderReceivingTry,
+        /// A `defer` is pending in the one open scope.
+        PendingDefer,
+    }
+
+    /// `return g();` walked with `around` in place.
+    fn rewrite_return(around: Around) -> Rewritten {
+        let mut fx = Fixture::new();
+        let mut out = Vec::new();
+        {
+            let mut w = fx.walker();
+            w.exits.open().expect("a serial is available");
+            w.local_tys
+                .insert(OWNED, HirType::HeapShared(Box::new(HirType::I32)));
+            match around {
+                Around::Nothing => {}
+                Around::Owner => w.register_cleanup(OWNED),
+                Around::OwnerUnderReceivingTry => {
+                    w.register_cleanup(OWNED);
+                    w.exits.enter_handler(TryFrame::open(&[], Finally::Present));
+                    w.exits.open().expect("a serial is available");
+                }
+                Around::PendingDefer => {
+                    let body = HirStmt::new(
+                        HirStmtKind::Expression(HirExpr::new(
+                            HirNodeId::new(40),
+                            sp(),
+                            HirType::Unit,
+                            HirExprKind::IntLiteral(0),
+                        )),
+                        sp(),
+                    );
+                    w.exits
+                        .register(CleanupEntry::Defer(Box::new(body)))
+                        .expect("a frame is open");
+                }
+            }
+            w.handle_return(Some(raising_call()), sp(), &mut out);
+        }
+        let stamp = fx.unwind_stamps.get(&CALL);
+        let replayed = stamp
+            .map(|stamp| stamp.stmts.iter().filter_map(released_local).collect())
+            .unwrap_or_default();
+        let withheld = stamp
+            .map(|stamp| {
+                stamp
+                    .withheld
+                    .iter()
+                    .flat_map(|level| level.stmts.iter().filter_map(released_local))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Rewritten {
+            out,
+            replayed,
+            withheld,
+        }
+    }
+
+    fn released_local(stmt: &HirStmt) -> Option<LocalId> {
+        match &stmt.kind {
+            HirStmtKind::Expression(e) => match &e.kind {
+                HirExprKind::RefcountDec { inner, .. } => match inner.kind {
+                    HirExprKind::Local(local) => Some(local),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn evaluates_the_call(stmt: &HirStmt) -> bool {
+        evaluates_the_call_into_a_temp(stmt)
+            || matches!(&stmt.kind, HirStmtKind::Return(Some(value)) if value.id == CALL)
+    }
+
+    fn evaluates_the_call_into_a_temp(stmt: &HirStmt) -> bool {
+        matches!(&stmt.kind,
+            HirStmtKind::VariableDecl(HirVariableDecl { init: Some(init), .. }) if init.id == CALL)
+    }
+
+    fn is_the_call_returned_in_place(out: &[HirStmt]) -> bool {
+        matches!(out.last().map(|s| &s.kind),
+            Some(HirStmtKind::Return(Some(value))) if value.id == CALL)
+    }
+
+    /// The raise leaves the frame, so nothing reads what the chain releases:
+    /// the release runs first, the call stays in the `return` (and stays a tail
+    /// call), and the edge replays nothing the chain already released.
+    #[test]
+    fn test_handle_return_raising_value_leaving_the_frame_stays_in_place_and_replays_nothing() {
+        let Rewritten { out, replayed, .. } = rewrite_return(Around::Owner);
+        assert!(
+            replayed.is_empty(),
+            "the chain released the binding, so the edge must not release it again"
+        );
+        assert!(is_the_call_returned_in_place(&out), "got {out:?}");
+        assert!(
+            out.iter().any(|s| released_local(s) == Some(OWNED)),
+            "the release runs ahead of the return, got {out:?}"
+        );
+        assert!(
+            !out.iter().any(evaluates_the_call_into_a_temp),
+            "got {out:?}"
+        );
+    }
+
+    /// A `try` of the frame receives the raise and its handler reads the
+    /// binding: the call runs first and its edge replays the binding.
+    #[test]
+    fn test_handle_return_raising_value_into_a_receiving_try_runs_before_the_release() {
+        let Rewritten {
+            out,
+            replayed,
+            withheld,
+        } = rewrite_return(Around::OwnerUnderReceivingTry);
+        assert!(
+            replayed.is_empty(),
+            "the handler's floor is above the binding"
+        );
+        assert_eq!(
+            withheld,
+            vec![OWNED],
+            "the binding is owed once the raise leaves the try, so it must still be live"
+        );
+        let call_at = out.iter().position(evaluates_the_call);
+        let release_at = out.iter().position(|s| released_local(s) == Some(OWNED));
+        assert!(
+            matches!((call_at, release_at), (Some(call), Some(release)) if call < release),
+            "the call must be evaluated before the binding is released, got {out:?}"
+        );
+        assert!(!is_the_call_returned_in_place(&out), "got {out:?}");
+    }
+
+    /// A pending `defer` is user code in the chain: the value runs before it
+    /// even though nothing receives the raise.
+    #[test]
+    fn test_handle_return_raising_value_with_a_pending_defer_runs_first() {
+        let Rewritten { out, .. } = rewrite_return(Around::PendingDefer);
+        assert!(!is_the_call_returned_in_place(&out), "got {out:?}");
+        assert!(
+            out.iter().any(evaluates_the_call_into_a_temp),
+            "got {out:?}"
+        );
+    }
+
+    /// With nothing to release, the call stays in the terminator: no temp is
+    /// paid where no release could run ahead of it.
+    #[test]
+    fn test_handle_return_raising_value_without_release_stays_in_the_terminator() {
+        let Rewritten { out, replayed, .. } = rewrite_return(Around::Nothing);
+        assert!(replayed.is_empty());
+        assert!(
+            is_the_call_returned_in_place(&out) && out.len() == 1,
+            "a return with no release keeps its call in place, got {out:?}"
+        );
     }
 }

@@ -347,3 +347,9 @@ rather than a silent fallback.
 - [`waits-and-parking.md`](waits-and-parking.md): `park_on`, `park_until` and the other routes that leave a task's stack.
 - [`../../../memory/tiers/arena.md`](../../../memory/tiers/arena.md): the arena the context carries on `ctx_extra`.
 - [`../concurrency.md`](../concurrency.md): the index.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `into_stack` leaves the blocks cached on a finished task's stack unfreed | On Windows `into_stack` calls `activation.release()` itself, handing the loader's frames and cached blocks to the release routine. The finishing-task test asserts that handover | wrong | `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`into_stack`) |

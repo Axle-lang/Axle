@@ -3,10 +3,11 @@
 //!
 //! A [`Recurrence`] is `invariant + Σ stride_l · j_l`: a [`Poly`] over the
 //! caller's invariant keys, plus, for each loop level `l`, a literal stride
-//! times that level's iteration number `j_l` (0 on its first iteration). An
-//! induction `i` of a loop starting at `first` and stepping by `s` is
-//! `first + s·j`; a cursor bumped by `k` once per iteration is `entry + k·j`;
-//! an index built from either by `+`, `-`, a literal factor or a literal shift
+//! times that level's iteration number `j_l` (0 on its first iteration).
+//!
+//! An induction `i` of a loop starting at `first` and stepping by `s` is
+//! `first + s·j`; a cursor bumped by `k` once per iteration is `entry + k·j`; an
+//! index built from either by `+`, `-`, a literal factor or a literal shift
 //! stays one.
 //!
 //! The strides are literal on purpose: a stride that is itself a value would
@@ -120,7 +121,9 @@ impl<K: Ord + Clone> Recurrence<K> {
     /// [`Poly::shl`] holds too, and the one that keeps `2^127` from reading as
     /// the negative `i128::MIN`.
     pub fn shl(&self, shift: u32) -> Option<Self> {
-        let factor = 1i128.checked_shl(shift).filter(|f| *f <= COEFF_BOUND)?;
+        let factor = 1i128
+            .checked_shl(shift)
+            .filter(|f| f.unsigned_abs() <= COEFF_BOUND.unsigned_abs())?;
         self.scale(factor)
     }
 
@@ -172,5 +175,101 @@ mod tests {
         let down = Recurrence::counter(poly('b'), level, 3);
         let diff = up.sub(&down).unwrap();
         assert!(!diff.moves());
+    }
+
+    #[test]
+    fn test_recurrence_counter_with_a_zero_step_does_not_move() {
+        let still = Recurrence::<char>::counter(poly('a'), LevelId(0), 0);
+        assert!(!still.moves());
+        assert_eq!(still.stride_of(LevelId(0)), 0);
+        assert_eq!(still.invariant_part(), &poly('a'));
+    }
+
+    #[test]
+    fn test_recurrence_cancelling_one_level_leaves_the_other_stride_intact() {
+        let kept = Recurrence::<char>::counter(Poly::zero(), LevelId(1), 3);
+        let up = Recurrence::<char>::counter(Poly::zero(), LevelId(0), 2);
+        let down = Recurrence::<char>::counter(Poly::zero(), LevelId(0), -2);
+        let sum = kept
+            .add(&up)
+            .and_then(|r| r.add(&down))
+            .expect("strides in range");
+        assert_eq!(sum.stride_of(LevelId(0)), 0);
+        assert_eq!(sum.stride_of(LevelId(1)), 3);
+        assert_eq!(sum.strides().count(), 1);
+    }
+
+    #[test]
+    fn test_recurrence_add_past_the_stride_range_is_refused() {
+        let top = Recurrence::<char>::counter(Poly::zero(), LevelId(0), i128::MAX);
+        let one = Recurrence::<char>::counter(Poly::zero(), LevelId(0), 1);
+        assert_eq!(top.add(&one), None);
+    }
+
+    #[test]
+    fn test_recurrence_scale_past_the_stride_range_is_refused() {
+        const HALF_RANGE_PLUS_ONE: i128 = (i128::MAX >> 1) + 1;
+        let big = Recurrence::<char>::counter(Poly::zero(), LevelId(0), HALF_RANGE_PLUS_ONE);
+        assert_eq!(big.scale(2), None);
+        assert!(big.scale(1).is_some());
+    }
+
+    #[test]
+    fn test_recurrence_scale_by_zero_erases_the_strides_and_the_invariant() {
+        let walk = Recurrence::<char>::counter(poly('x'), LevelId(0), 5)
+            .add(&Recurrence::<char>::counter(Poly::zero(), LevelId(1), 7))
+            .expect("strides in range");
+        let flat = walk.scale(0).expect("in range");
+        assert!(!flat.moves());
+        assert_eq!(flat.invariant_part(), &Poly::<char>::zero());
+    }
+
+    #[test]
+    fn test_recurrence_product_with_a_constant_scales_either_side_and_two_movers_refuse() {
+        let counter = Recurrence::<char>::counter(Poly::zero(), LevelId(0), 1);
+        let four = Recurrence::<char>::invariant(Poly::<char>::constant(4).unwrap());
+        assert_eq!(
+            four.mul(&counter)
+                .expect("constant factor")
+                .stride_of(LevelId(0)),
+            4
+        );
+        assert_eq!(
+            counter
+                .mul(&four)
+                .expect("constant factor")
+                .stride_of(LevelId(0)),
+            4
+        );
+        assert_eq!(
+            counter.mul(&counter),
+            None,
+            "a counter times a counter is quadratic"
+        );
+    }
+
+    #[test]
+    fn test_recurrence_stride_by_a_symbolic_value_is_refused_on_either_side() {
+        let counter = Recurrence::<char>::counter(Poly::zero(), LevelId(0), 1);
+        let symbol = Recurrence::<char>::invariant(poly('w'));
+        assert_eq!(counter.mul(&symbol), None);
+        assert_eq!(symbol.mul(&counter), None);
+    }
+
+    #[test]
+    fn test_recurrence_shift_past_the_coefficient_bound_is_refused() {
+        let unit = Recurrence::<char>::counter(Poly::zero(), LevelId(0), 1);
+        assert!(unit.shl(100).is_some(), "2^100 is the bound itself");
+        assert_eq!(unit.shl(101), None);
+    }
+
+    #[test]
+    fn test_recurrence_shift_by_the_sign_bit_is_refused_not_read_as_i128_min() {
+        let unit = Recurrence::<char>::counter(Poly::zero(), LevelId(0), 1);
+        assert_eq!(
+            unit.shl(127),
+            None,
+            "1 << 127 is i128::MIN, which the bound must refuse"
+        );
     }
 }

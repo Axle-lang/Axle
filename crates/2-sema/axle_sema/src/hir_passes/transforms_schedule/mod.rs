@@ -29,7 +29,7 @@ use axle_sema_kernel::pass::{
     ScheduledPass,
 };
 
-use super::const_fold::{self, LetPropagation};
+use super::const_fold::{self, AllocationOperands, LetPropagation};
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, branch_outline, cse, ctor_inline, dce, escape,

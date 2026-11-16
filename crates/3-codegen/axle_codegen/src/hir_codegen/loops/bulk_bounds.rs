@@ -5,7 +5,9 @@
 //! the first one past either buffer. This stops it on the same input, before
 //! the copy: a range that copies nothing checks nothing, and one that copies
 //! anything traps when `lo < 0` or when `count` passes either buffer's length
-//! from `lo`. The report names the index the loop would have stopped at — `lo`
+//! from `lo`.
+//!
+//! The report names the index the loop would have stopped at — `lo`
 //! itself when it is negative or already past the shorter buffer, else that
 //! shorter length — against the shorter length.
 //!
@@ -133,3 +135,7 @@ impl BulkSide<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bulk_bounds_tests.rs"]
+mod tests;

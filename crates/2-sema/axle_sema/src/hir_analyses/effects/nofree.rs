@@ -15,7 +15,8 @@
 //! A function frees when its body carries any of:
 //!
 //! - a compiler-inserted teardown **statement** (`Free`, `FreeArray`,
-//!   `ReclaimSlot`, `StringFree`, `MutexDestroy`, `StackDtor`, `DropOwnedObject`,
+//!   `ReclaimSlot`, `StringFree`, `MutexDestroy`, `CloseStdlibHandle`,
+//!   `CancelFutureHandle`, `StackDtor`, `DropOwnedObject`, `DropTraitObject`,
 //!   `DropEnumPayload`, `DropArray`, `DropClosureEnv`) — enumerated exhaustively
 //!   so a new freeing statement kind breaks the build until classified;
 //! - a refcount / ownership release **expression** (`RefcountDec`, `ShareOwned`,
@@ -28,10 +29,12 @@
 //!
 //! ## Safe direction
 //!
-//! Stamping `nofree` on a function that does free is a miscompile: LLVM hoists a
-//! load across the freeing call onto dangling memory. So every unknown resolves
-//! to "may free" — an unresolved callee, an opaque target, an un-whitelisted
-//! native. Missing a freeing op costs only the hoist, never correctness.
+//! Stamping `nofree` on a function that does free is a miscompile: LLVM hoists
+//! a load across the freeing call onto dangling memory.
+//!
+//! So every unknown resolves to "may free" — an unresolved callee, an opaque
+//! target, an un-whitelisted native. Missing a freeing op costs only the hoist,
+//! never correctness.
 //!
 //! One body walk per function collects the local-free seed and the concrete
 //! user-callee edges; the taint then propagates up the caller graph, as in
@@ -48,7 +51,7 @@ use axle_sema_kernel::dataflow;
 use crate::hir_analyses::purity;
 
 /// Raise `no_free` on every user function whose transitive callee set
-/// never frees. Run once, after `purity` (whose native whitelist this
+/// never frees. Run once, after [`purity`] (whose native whitelist this
 /// reads) and `arena_usage` (whose `uses_arena` flag this reads).
 pub(crate) fn run(program: &mut HirProgram) {
     // One shared build. Slots stay opaque: this pass does not hold the
@@ -118,6 +121,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         .filter(|f| !may_free.contains(&f.id))
         .map(|f| f.id)
         .collect();
+
     // Handed to the module that owns the table rather than written here: the
     // purity summary has two derivations and must not have two writers, or the
     // question "what can put a `no_free` on a function" has no single answer to
@@ -158,7 +162,7 @@ impl HirVisit for LocalFree {
             }
             // Non-freeing statements — `Synchronized` is a lock, not a free.
             // The descent below still scans their nested expressions and
-            // blocks for freeing expressions and call edges.
+            // blocks for freeing expressions.
             HirStmtKind::VariableDecl(_)
             | HirStmtKind::Expression(_)
             | HirStmtKind::Return(_)
@@ -187,6 +191,7 @@ impl HirVisit for LocalFree {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
+
             // Compiler-inserted refcount / ownership releases free at zero, and the
             // concurrency nodes run opaque user code that frees. New free-driving
             // expression kinds must be registered here; statement teardowns are
@@ -203,9 +208,11 @@ impl HirVisit for LocalFree {
             | HirExprKind::JoinCreate(_) => {
                 self.saw_free = true;
             }
+
             // A call frees nothing *here*: what its callee does travels along
             // the graph edge instead, so this walk stays body-local.
             HirExprKind::Call(_) => {}
+
             // Every remaining kind is non-freeing: reads, operators, allocations,
             // aggregate builders, count bumps, casts, closures. No wildcard, so a
             // new free-driving kind breaks this build rather than stamping a caller
@@ -269,8 +276,6 @@ impl HirVisit for LocalFree {
             | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }
-        // `new Foo(args)` lowers to an allocation expression, not a
-        // `Constructor` call — recover the ctor edge from the alloc's type.
         walk_hir_expr(self, expr);
     }
 }
@@ -280,8 +285,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirStmt, HirStmtKind, HirType,
+        ArrayElementCleanup, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
+        HirFunction, HirIfStmt, HirNodeId, HirStmt, HirStmtKind, HirType, HirWhileStmt, ImportId,
+        LocalId, TypeId,
     };
 
     use super::*;
@@ -444,6 +450,488 @@ mod tests {
         assert!(
             !p.purity.get(&FunctionId::new(1)).is_some_and(|i| i.no_free),
             "an un-whitelisted native callee is opaque — the caller may free"
+        );
+    }
+
+    fn bool_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    fn free_stmt() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Free(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::I64,
+                HirExprKind::IntLiteral(0),
+            )),
+            sp(),
+        )
+    }
+
+    fn function_with(id: u32, body: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            body: HirBlock::new(body, sp()),
+            ..Default::default()
+        }
+    }
+
+    fn is_nofree(p: &HirProgram, id: u32) -> bool {
+        p.purity
+            .get(&FunctionId::new(id))
+            .is_some_and(|i| i.no_free)
+    }
+
+    /// An arena-using body resets its arena at every exit, which is a free the
+    /// statements alone do not show.
+    #[test]
+    fn test_nofree_arena_using_body_is_not_stamped() {
+        let mut f = function_with(0, vec![ret0()]);
+        f.uses_arena = true;
+        let mut p = program_of(vec![f]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "an arena reset at exit frees");
+    }
+
+    /// The free sits under an `if`: the scan must descend into nested blocks.
+    #[test]
+    fn test_nofree_free_nested_under_an_if_is_not_stamped() {
+        let guarded = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_expr(),
+                then_block: HirBlock::new(vec![free_stmt()], sp()),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let mut p = program_of(vec![function_with(0, vec![guarded])]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a free on one branch frees the body");
+    }
+
+    /// The taint climbs the call graph transitively: a caller of a caller of a
+    /// freeing function is not `nofree` either.
+    #[test]
+    fn test_nofree_taint_climbs_two_call_levels() {
+        let mut p = program_of(vec![
+            function_with(0, vec![free_stmt()]),
+            func(1, Some(0)),
+            func(2, Some(1)),
+        ]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 1), "the direct caller must not be nofree");
+        assert!(
+            !is_nofree(&p, 2),
+            "a caller two levels up must not be nofree"
+        );
+    }
+
+    /// A freeing function taints its callers, not an unrelated function beside it.
+    #[test]
+    fn test_nofree_taint_stays_off_an_unrelated_function() {
+        let mut p = program_of(vec![function_with(0, vec![free_stmt()]), func(1, None)]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "the freeing function is not nofree");
+        assert!(
+            is_nofree(&p, 1),
+            "a function that calls nothing freeing is nofree"
+        );
+    }
+
+    /// A placeholder operand for a statement whose payload only needs an expression.
+    fn int_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I64,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    /// An expression statement wrapping `kind`.
+    fn expr_stmt(kind: HirExprKind) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(HirNodeId::new(0), sp(), HirType::I64, kind)),
+            sp(),
+        )
+    }
+
+    /// A call statement with no arguments to `target`.
+    fn call_stmt(target: HirCallTarget) -> HirStmt {
+        expr_stmt(HirExprKind::Call(HirCallExpr {
+            target,
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        }))
+    }
+
+    /// A body holding exactly `stmt`.
+    fn body_with(stmt: HirStmt) -> HirFunction {
+        function_with(0, vec![stmt])
+    }
+
+    /// Each statement kind that releases storage is a free the body performs
+    /// itself; the statement-level list is enumerated, so a kind that drops out of
+    /// it stamps a freeing body `nofree`.
+    #[test]
+    fn test_nofree_string_free_stmt_is_not_stamped() {
+        let mut p = program_of(vec![body_with(HirStmt::new(
+            HirStmtKind::StringFree(int_expr()),
+            sp(),
+        ))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "an owned string release frees");
+    }
+
+    #[test]
+    fn test_nofree_mutex_destroy_stmt_is_not_stamped() {
+        let mut p = program_of(vec![body_with(HirStmt::new(
+            HirStmtKind::MutexDestroy(int_expr()),
+            sp(),
+        ))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "destroying a mutex registry entry frees");
+    }
+
+    #[test]
+    fn test_nofree_drop_array_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::DropArray {
+            ptr: int_expr(),
+            has_header: true,
+            free_size: None,
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "releasing an array buffer frees");
+    }
+
+    #[test]
+    fn test_nofree_drop_enum_payload_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::DropEnumPayload {
+            local: LocalId::new(0),
+            enum_ty: TypeId::new(1),
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "an owned enum payload release frees");
+    }
+
+    #[test]
+    fn test_nofree_stack_dtor_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::StackDtor {
+            class: TypeId::new(1),
+            ptr: int_expr(),
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(
+            !is_nofree(&p, 0),
+            "a destructor may free the fields it owns"
+        );
+    }
+
+    #[test]
+    fn test_nofree_drop_owned_object_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::DropOwnedObject {
+            class_id: None,
+            ptr: int_expr(),
+            nullable: false,
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a heap object teardown frees");
+    }
+
+    #[test]
+    fn test_nofree_drop_trait_object_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::DropTraitObject {
+            trait_id: TypeId::new(1),
+            ptr: int_expr(),
+            nullable: false,
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a trait-object teardown frees");
+    }
+
+    #[test]
+    fn test_nofree_free_array_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::FreeArray {
+            ptr: int_expr(),
+            element_cleanup: ArrayElementCleanup::None,
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a per-slot array free frees");
+    }
+
+    #[test]
+    fn test_nofree_reclaim_slot_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::ReclaimSlot {
+            place: int_expr(),
+            cleanup: ArrayElementCleanup::None,
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "reclaiming an overwritten slot frees");
+    }
+
+    #[test]
+    fn test_nofree_close_stdlib_handle_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::CloseStdlibHandle {
+            handle: int_expr(),
+            teardown: FunctionId::new(3),
+        };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "releasing a handle runs its teardown");
+    }
+
+    #[test]
+    fn test_nofree_cancel_future_handle_stmt_is_not_stamped() {
+        let stmt = HirStmtKind::CancelFutureHandle { handle: int_expr() };
+        let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "cancelling a future releases its result");
+    }
+
+    /// Each expression kind that releases a refcount, or drives opaque code that
+    /// frees, is a free the body performs itself.
+    #[test]
+    fn test_nofree_refcount_dec_expression_is_not_stamped() {
+        let kind = HirExprKind::RefcountDec {
+            class_id: None,
+            inner: Box::new(int_expr()),
+            atomicity: Default::default(),
+            nullability: Default::default(),
+            last_drop: Default::default(),
+        };
+        let mut p = program_of(vec![body_with(expr_stmt(kind))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a refcount decrement may free at zero");
+    }
+
+    #[test]
+    fn test_nofree_share_owned_expression_is_not_stamped() {
+        let kind = HirExprKind::ShareOwned(Box::new(int_expr()));
+        let mut p = program_of(vec![body_with(expr_stmt(kind))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "sharing an owned value frees its buffer");
+    }
+
+    #[test]
+    fn test_nofree_weak_dec_expression_is_not_stamped() {
+        let kind = HirExprKind::WeakDec(Box::new(int_expr()));
+        let mut p = program_of(vec![body_with(expr_stmt(kind))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a weak release may free the block");
+    }
+
+    #[test]
+    fn test_nofree_async_block_expression_is_not_stamped() {
+        let kind = HirExprKind::AsyncBlock(Box::new(HirBlock::new(vec![], sp())));
+        let mut p = program_of(vec![body_with(expr_stmt(kind))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "an async block runs opaque code");
+    }
+
+    /// An unresolved call target is opaque to the graph, so the caller may free.
+    #[test]
+    fn test_nofree_indirect_call_is_not_stamped() {
+        let target = HirCallTarget::Indirect(Box::new(int_expr()));
+        let mut p = program_of(vec![body_with(call_stmt(target))]);
+        run(&mut p);
+        assert!(
+            !is_nofree(&p, 0),
+            "a call through a function value is opaque"
+        );
+    }
+
+    #[test]
+    fn test_nofree_trait_method_call_is_not_stamped() {
+        let target = HirCallTarget::TraitMethod {
+            trait_id: TypeId::new(1),
+            method_index: 0,
+        };
+        let mut p = program_of(vec![body_with(call_stmt(target))]);
+        run(&mut p);
+        assert!(
+            !is_nofree(&p, 0),
+            "a trait dispatch may reach a freeing impl"
+        );
+    }
+
+    /// An import is resolved outside this program, so its body is unknown and the
+    /// caller may free through it.
+    #[test]
+    fn test_nofree_import_call_is_not_stamped() {
+        let target = HirCallTarget::Import(ImportId::new(0));
+        let mut p = program_of(vec![body_with(call_stmt(target))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "an imported callee is opaque");
+    }
+
+    /// A native whose purity entry does not prove `no_free` taints its callers,
+    /// the same as a native with no entry at all.
+    #[test]
+    fn test_nofree_caller_of_native_with_no_free_false_is_not_stamped() {
+        let mut f0 = HirFunction {
+            id: FunctionId::new(0),
+            name: "may_free_native".into(),
+            ..Default::default()
+        };
+        f0.is_native = true;
+        let f1 = func(1, Some(0));
+        let mut p = program_of(vec![f0, f1]);
+        p.purity.insert(
+            FunctionId::new(0),
+            PurityInfo {
+                memory_effect: MemoryEffect::None,
+                no_free: false,
+                no_sync: true,
+            },
+        );
+        run(&mut p);
+        assert!(
+            !is_nofree(&p, 1),
+            "a native that does not prove no_free frees"
+        );
+    }
+
+    /// The scan descends into structured control flow, so a free under a `while`
+    /// body still taints the function.
+    #[test]
+    fn test_nofree_free_under_a_while_body_is_not_stamped() {
+        let looping = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: bool_expr(),
+                body: HirBlock::new(vec![free_stmt()], sp()),
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let mut p = program_of(vec![body_with(looping)]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a free inside a loop frees on some trip");
+    }
+
+    #[test]
+    fn test_nofree_free_in_an_else_arm_is_not_stamped() {
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_expr(),
+                then_block: HirBlock::new(vec![], sp()),
+                else_arm: Some(HirElse::Block(HirBlock::new(vec![free_stmt()], sp()))),
+            }),
+            sp(),
+        );
+        let mut p = program_of(vec![body_with(branch)]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a free on the else branch frees");
+    }
+
+    #[test]
+    fn test_nofree_free_under_a_defer_is_not_stamped() {
+        let deferred = HirStmt::new(HirStmtKind::Defer(Box::new(free_stmt())), sp());
+        let mut p = program_of(vec![body_with(deferred)]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a deferred free still runs");
+    }
+
+    #[test]
+    fn test_nofree_free_in_a_nested_block_statement_is_not_stamped() {
+        let nested = HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(vec![free_stmt()], sp())),
+            sp(),
+        );
+        let mut p = program_of(vec![body_with(nested)]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a free in a nested block frees");
+    }
+
+    #[test]
+    fn test_nofree_free_inside_a_block_expression_is_not_stamped() {
+        let kind = HirExprKind::Block(Box::new(HirBlock::new(vec![free_stmt()], sp())));
+        let mut p = program_of(vec![body_with(expr_stmt(kind))]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "a free inside a block expression frees");
+    }
+
+    /// The positive twin of the block-expression case: the walk descends into the
+    /// block, finds no freeing node, and the function is still stamped.
+    #[test]
+    fn test_nofree_pure_block_expression_is_stamped() {
+        let kind = HirExprKind::Block(Box::new(HirBlock::new(vec![ret0()], sp())));
+        let mut p = program_of(vec![body_with(expr_stmt(kind))]);
+        run(&mut p);
+        assert!(is_nofree(&p, 0), "a block that frees nothing is nofree");
+    }
+
+    /// Recursion with no free anywhere is still nofree: the self-edge carries no
+    /// taint, and the cycle must not be mistaken for one.
+    #[test]
+    fn test_nofree_self_recursive_pure_function_is_stamped() {
+        let mut p = program_of(vec![func(0, Some(0))]);
+        run(&mut p);
+        assert!(is_nofree(&p, 0), "a self-call that frees nothing is nofree");
+    }
+
+    /// A free in one half of a mutually recursive pair taints both halves: each
+    /// reaches the freeing body through the cycle.
+    #[test]
+    fn test_nofree_mutual_recursion_with_a_free_taints_both() {
+        let f0 = function_with(
+            0,
+            vec![call_stmt(HirCallTarget::Function(FunctionId::new(1)))],
+        );
+        let f1 = function_with(
+            1,
+            vec![
+                call_stmt(HirCallTarget::Function(FunctionId::new(0))),
+                free_stmt(),
+            ],
+        );
+        let mut p = program_of(vec![f0, f1]);
+        run(&mut p);
+        assert!(!is_nofree(&p, 0), "the caller in the cycle reaches a free");
+        assert!(!is_nofree(&p, 1), "the freeing half is not nofree");
+    }
+
+    #[test]
+    fn test_nofree_mutual_recursion_without_a_free_stamps_both() {
+        let f0 = function_with(
+            0,
+            vec![call_stmt(HirCallTarget::Function(FunctionId::new(1)))],
+        );
+        let f1 = function_with(
+            1,
+            vec![call_stmt(HirCallTarget::Function(FunctionId::new(0)))],
+        );
+        let mut p = program_of(vec![f0, f1]);
+        run(&mut p);
+        assert!(is_nofree(&p, 0), "a cycle with no free is nofree");
+        assert!(is_nofree(&p, 1), "a cycle with no free is nofree");
+    }
+
+    /// An arena-using callee frees at its exit, so a caller of it is not nofree
+    /// even though the caller's own body is free of teardown statements.
+    #[test]
+    fn test_nofree_taint_climbs_from_an_arena_callee_to_its_caller() {
+        let mut callee = function_with(0, vec![ret0()]);
+        callee.uses_arena = true;
+        let mut p = program_of(vec![callee, func(1, Some(0))]);
+        run(&mut p);
+        assert!(
+            !is_nofree(&p, 1),
+            "a caller of an arena-resetting callee frees"
         );
     }
 }

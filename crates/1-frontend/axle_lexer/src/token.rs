@@ -345,7 +345,7 @@ pub enum Token {
     #[regex(r"`([^`\\]|\\.)*`", crate::literals::parse_string)]
     StringLiteral(String),
 
-    #[regex(r"'([^'\\]|\\.)'", crate::literals::parse_char)]
+    #[regex(r"'([^'\\]|\\u\{[0-9a-fA-F]*\}|\\.)'", crate::literals::parse_char)]
     CharLiteral(char),
 
     // === DOC COMMENTS ===

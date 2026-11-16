@@ -18,4 +18,6 @@ pub mod trait_drop;
 pub mod transitions;
 
 #[cfg(test)]
+mod shape_tests;
+#[cfg(test)]
 mod tests;

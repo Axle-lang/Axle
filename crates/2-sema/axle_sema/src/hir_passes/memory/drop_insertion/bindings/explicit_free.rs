@@ -24,7 +24,7 @@ use axle_hir::{
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
-    peel_to_local, projection_field_key, PlaceRoot,
+    projection_field_key, PlaceRoot,
 };
 use crate::hir_passes::memory::drop_insertion::program::owned_object::OwnedObjectKind;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -53,6 +53,7 @@ impl Walker<'_> {
     /// container's teardown finds nothing left to release — see
     /// [`Self::clear_freed_place`].
     pub(in super::super) fn free_stmt(&mut self, ptr: HirExpr, span: Span, out: &mut Vec<HirStmt>) {
+        let ptr_local = ptr.peel_to_local();
         let clear = self
             .clear_freed_place(&ptr, span)
             .or_else(|| self.clear_freed_slot(&ptr, span));
@@ -60,14 +61,30 @@ impl Walker<'_> {
             Some(stmt) => stmt,
             None => self.operand_release(ptr, span),
         };
+        self.retract_scope_release_of(ptr_local);
         out.push(release);
         out.extend(clear);
+    }
+
+    /// From here on the backing a hand-written `drop local` released is spoken
+    /// for: the scope-exit release of the binding — and of every name merged
+    /// onto its storage — is taken off the stack, so the exits this `drop` does
+    /// not dominate keep theirs and the ones it does run it once.
+    fn retract_scope_release_of(&mut self, local: Option<LocalId>) {
+        let Some(local) = local else {
+            return;
+        };
+        let displaced = self
+            .releases
+            .withhold(Backed::Local(local), Withheld::ReleasedByHand);
+        self.honour(displaced);
+        self.drop_scope_entry(local);
     }
 
     /// The scope-exit statement for the local `ptr` names, when it is a type a
     /// `drop` can release and the pass tracks the binding.
     fn local_release(&mut self, ptr: &HirExpr, span: Span) -> Option<HirStmt> {
-        let local = peel_to_local(ptr)?;
+        let local = ptr.peel_to_local()?;
         let ty = self.local_tys.get(&local)?;
         let releasable = ty.is_dynamic_array() || self.owned_object_drop(ty).is_some();
         releasable.then(|| self.mk_dec_stmt(local, span).guarded_against_null())
@@ -101,7 +118,7 @@ impl Walker<'_> {
     /// to give the whole walk up to avoid it. Emptying the slot keeps the walk
     /// for the siblings and makes a second release of the same slot a no-op
     /// (a null operand is released under a guard). Only a slot that can be
-    /// spelled twice is emptied ([`HirIndexExpr::names_a_stable_slot`]).
+    /// spelled twice is emptied (`HirIndexExpr::names_a_stable_slot`).
     fn clear_freed_slot(&mut self, ptr: &HirExpr, span: Span) -> Option<HirStmt> {
         let HirExprKind::Index(slot) = &ptr.kind else {
             return None;
@@ -210,6 +227,6 @@ impl Walker<'_> {
                 field_ty: ptr.ty.clone(),
             });
         }
-        self.container_slot_of(peel_to_local(ptr)?)
+        self.container_slot_of(ptr.peel_to_local()?)
     }
 }

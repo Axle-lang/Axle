@@ -129,7 +129,7 @@ pub(super) fn recognise_assign(
     if let Some(mv) = array_move::try_rewrite_array_move(lp, &store, facts.buf_counts) {
         return Some(mv);
     }
-    if !is_local_with_id(store.idx, induction) {
+    if !store.idx.is_local(induction) {
         return None;
     }
     if let Some(copy) = recognise_copy(lp, &store, facts) {
@@ -189,7 +189,7 @@ fn recognise_copy(
     let HirExprKind::Index(read) = &store.value.kind else {
         return None;
     };
-    if !is_local_with_id(&read.idx, induction) {
+    if !read.idx.is_local(induction) {
         return None;
     }
     // Any indexable buffer — a pointer-like one or an array with a header or a
@@ -316,10 +316,6 @@ pub(super) fn range_within_buffer(range: &HirRangeBinary, count: u64) -> bool {
     } else {
         (hi as u64) <= count
     }
-}
-
-pub(super) fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
-    matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
 }
 
 pub(super) fn same_element_type(a: &HirType, b: &HirType) -> bool {

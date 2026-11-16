@@ -5,10 +5,11 @@
 //! first is the one that hangs: a root, a cycle, or the caller's depth budget.
 //!
 //! The cycle is reported rather than absorbed — [`ChainEnd::Cycle`] carries the
-//! node it closes onto, which is the one a diagnostic names. The budget is not
-//! redundant with the visited set: that ends cycles, this bounds the work on a
-//! legitimately deep chain and enforces a language-level limit. Pass
-//! `u32::MAX` for cycle safety alone.
+//! node it closes onto, which is the one a diagnostic names.
+//!
+//! The budget is not redundant with the visited set: that ends cycles, this
+//! bounds the work on a legitimately deep chain and enforces a language-level
+//! limit. Pass `u32::MAX` for cycle safety alone.
 //!
 //! Language-agnostic (L0, R-09): a node is anything the caller can copy, hash
 //! and compare, and `step` is the caller's — so one driver walks a chain whose
@@ -37,8 +38,8 @@ pub enum ChainEnd<N> {
 /// [`Chain::seen`] hands back what the walk reached, [`Chain::complete`] hands
 /// it back only when the walk saw the chain end. A caller concluding from the
 /// *absence* of a node — "no ancestor declares this", "this hierarchy is
-/// acyclic" — can only reach the list through `complete`, so the check it must
-/// not skip is the one the type asks for.
+/// acyclic" — can only reach the list through [`complete`](Chain::complete), so
+/// the check it must not skip is the one the type asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain<N> {
     nodes: Vec<N>,
@@ -254,6 +255,99 @@ mod tests {
             _ => None,
         });
         assert_eq!(c.nodes, vec!["a", "b", "c"]);
+        assert_eq!(c.end, ChainEnd::Root);
+    }
+
+    #[test]
+    fn test_complete_hands_back_the_whole_chain_only_for_a_root() {
+        let c = walk_chain(3u32, 16, |n| n.checked_sub(1));
+        assert_eq!(c.complete(), Some(&[3u32, 2, 1, 0][..]));
+    }
+
+    /// A caller concluding from absence must not be handed a prefix, but the
+    /// prefix stays readable through `seen` for a caller that only collects.
+    #[test]
+    fn test_complete_withholds_the_prefix_of_a_cycle_and_of_a_budget_cut() {
+        let cycle = walk_chain(0u32, 64, |n| Some(1 - n));
+        let cut = walk_chain(100u32, 3, |n| n.checked_sub(1));
+        assert_eq!(cycle.complete(), None);
+        assert_eq!(cut.complete(), None);
+        assert_eq!(
+            cycle.seen(),
+            &[0, 1],
+            "the prefix stays visible through seen"
+        );
+    }
+
+    #[test]
+    fn test_cycle_node_names_the_closing_node_only_when_a_cycle_was_found() {
+        let root = walk_chain(2u32, 8, |n| n.checked_sub(1));
+        let cut = walk_chain(100u32, 1, |n| n.checked_sub(1));
+        let cycle = walk_chain(0u32, 8, |n| Some(1 - n));
+        assert_eq!(root.cycle_node(), None);
+        assert_eq!(cut.cycle_node(), None, "a budget cut is not a cycle");
+        assert_eq!(cycle.cycle_node(), Some(0));
+    }
+
+    /// Starting mid-cycle: the closing node is the start itself, and the walk
+    /// reports the nodes it visited in order, the start first.
+    #[test]
+    fn test_walk_chain_started_inside_a_cycle_reports_the_start_as_the_closing_node() {
+        let c = walk_chain(1u32, 64, |n| match n {
+            1 => Some(2),
+            2 => Some(0),
+            0 => Some(1),
+            _ => None,
+        });
+        assert_eq!(c.seen(), &[1, 2, 0]);
+        assert_eq!(c.end, ChainEnd::Cycle(1));
+    }
+
+    /// Each step spends one unit of budget, and the cycle shows itself only in
+    /// the answer to the second step; a budget of one ends before that answer.
+    #[test]
+    fn test_walk_chain_budget_of_exactly_the_cycle_length_still_sees_the_cycle() {
+        let exact = walk_chain(0u32, 2, |n| Some(1 - n));
+        let short = walk_chain(0u32, 1, |n| Some(1 - n));
+        assert_eq!(exact.end, ChainEnd::Cycle(0));
+        assert_eq!(short.end, ChainEnd::DepthLimit);
+    }
+
+    #[test]
+    fn test_beyond_start_yields_the_prefix_of_an_ancestors_list_cut_by_the_budget() {
+        let c = walk_chain(3u32, 2, |n| n.checked_sub(1));
+        assert_eq!(c.beyond_start(), &[2, 1]);
+        assert_eq!(c.end, ChainEnd::DepthLimit);
+    }
+
+    /// With no budget `step` is never asked, so a start that is in fact a root
+    /// is still reported as undecided rather than as a complete chain.
+    #[test]
+    fn test_walk_chain_with_no_budget_does_not_claim_a_root_it_never_asked_about() {
+        let c = walk_chain(7u32, 0, |_| None);
+        assert_eq!(c.end, ChainEnd::DepthLimit);
+        assert_eq!(c.complete(), None);
+    }
+
+    #[test]
+    fn test_walk_chain_on_a_cycle_consults_step_exactly_twice() {
+        let mut calls = 0u32;
+        let c = walk_chain(0u32, 64, |n| {
+            calls += 1;
+            Some(1 - n)
+        });
+        assert_eq!(c.end, ChainEnd::Cycle(0));
+        assert_eq!(
+            calls, 2,
+            "the second answer closes the cycle, and nothing asks again"
+        );
+    }
+
+    /// A budget that never binds must not turn a finished chain into a cut one.
+    #[test]
+    fn test_walk_chain_with_a_maximal_budget_still_reports_a_root() {
+        let c = walk_chain(2u32, u32::MAX, |n| n.checked_sub(1));
+        assert_eq!(c.seen(), &[2, 1, 0]);
         assert_eq!(c.end, ChainEnd::Root);
     }
 }

@@ -1,9 +1,10 @@
 //! Is a loop bound safe to evaluate **once**, at the preheader?
 //!
-//! The hoist replaces a per-iteration `arr[i]` guard with a single
-//! `n <= arr.length` precheck. `n` is still re-evaluated every iteration, so
-//! the substitution only holds if `n` cannot move after the precheck. This
-//! module is that proof, and it is one-sided: it names the shapes that
+//! The hoist replaces a per-iteration `arr[i]` guard with a single `n <=
+//! arr.length` precheck. `n` is still re-evaluated every iteration, so the
+//! substitution only holds if `n` cannot move after the precheck.
+//!
+//! This module is that proof, and it is one-sided: it names the shapes that
 //! disqualify a bound and admits everything else, so every shape must be
 //! classified explicitly.
 
@@ -17,9 +18,11 @@ use super::writes::Mutated;
 /// place the body reassigns, reads no memory whose per-iteration mutation the
 /// `mutated` set cannot model (an array element, a pointee, or a field whose
 /// base `place_key` cannot key), writes nothing itself, and hands control to
-/// nothing that could. A bound that can grow past the length the precheck
-/// asserted is a silent out-of-bounds once the per-iteration guard is dropped;
-/// the safe direction is to keep the guard.
+/// nothing that could.
+///
+/// A bound that can grow past the length the precheck asserted is a silent
+/// out-of-bounds once the per-iteration guard is dropped; the safe direction is
+/// to keep the guard.
 pub(super) fn bound_is_invariant(bound: &HirExpr, mutated: &Mutated) -> bool {
     let mut w = BoundInvariance {
         mutated,
@@ -49,16 +52,19 @@ fn disqualifies(expr: &HirExpr) -> bool {
         // changes them leaves the *binding* untouched, so it never enters
         // `mutated` yet does change the value read here.
         NodeEffect::ReadIndirect => true,
+
         // A field whose chain `place_key` cannot key (a shared/weak receiver
         // anywhere in it, or an optional one, `obj?.f`) — the write to it is
         // exactly what `super::keys::field_base` likewise refuses to record.
         NodeEffect::ReadField => place_key(expr).is_none(),
+
         // Control handed to code that can store anywhere — a constructor
         // included — or that releases a buffer and can run a destructor.
         NodeEffect::Call(_)
         | NodeEffect::Construct
         | NodeEffect::Release
         | NodeEffect::TaskRuntime => true,
+
         // The bound is re-evaluated every iteration, so a write inside it
         // (`while (i < n++)`) moves it every time — and the `mutated` set is
         // built from the loop *body* alone, so it never sees this write.
@@ -89,6 +95,24 @@ mod tests {
     use super::*;
     use crate::hir_analyses::loop_bounds_hoist::keys::ArrayKey;
     use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;
+    use axle_hir::{ArithOp, HirArithBinary, ParamId, ScalarSignedness};
+
+    fn add(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+                signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
+            }),
+        )
+    }
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -248,6 +272,65 @@ mod tests {
     fn test_bound_is_invariant_allocation_without_constructor_is_invariant() {
         assert!(bound_is_invariant(
             &construct(CtorDisposition::NoConstructor),
+            &Mutated::new(&ClassFamilies::default())
+        ));
+    }
+
+    /// `i < n + (n = 1)`: the write is an operand of arithmetic, and a walk that
+    /// stopped at the arithmetic node would never reach it.
+    #[test]
+    fn test_bound_is_invariant_write_nested_under_arithmetic_is_variant() {
+        let write = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(axle_hir::HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(2)),
+                value: Box::new(int(1)),
+            }),
+        );
+        let bound = add(local(3), write);
+        assert!(!bound_is_invariant(
+            &bound,
+            &Mutated::new(&ClassFamilies::default())
+        ));
+    }
+
+    #[test]
+    fn test_bound_is_invariant_arithmetic_over_untouched_locals_is_invariant() {
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record(ArrayKey::Local(LocalId::new(2)));
+        assert!(bound_is_invariant(&add(local(3), int(1)), &mutated));
+    }
+
+    /// A parameter rebound in the body moves the bound it is read into.
+    #[test]
+    fn test_bound_is_invariant_read_of_a_rebound_param_is_variant() {
+        let param = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(1)),
+        );
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record(ArrayKey::Param(ParamId::new(1)));
+        assert!(!bound_is_invariant(&param, &mutated));
+    }
+
+    /// `&n` opens a pointer through which the bound can be stored, and the body's
+    /// writes do not show that store.
+    #[test]
+    fn test_bound_is_invariant_address_taken_bound_is_variant() {
+        let address = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::AddrOf(Box::new(local(2))),
+        );
+        assert!(!bound_is_invariant(
+            &address,
             &Mutated::new(&ClassFamilies::default())
         ));
     }

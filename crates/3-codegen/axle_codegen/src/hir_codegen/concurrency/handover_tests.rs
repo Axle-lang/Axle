@@ -517,3 +517,63 @@ fn test_launches_of_one_argument_shape_share_one_reclaim() {
         .count();
     assert_eq!(handed, 3, "each door is handed it:\n{ir}");
 }
+
+/// A program declaring the trait `Shape` and its one implementer `Cell`, which
+/// has a registered destructor: the shape a `dyn Shape` release dispatches over.
+fn program_with_trait_over_cell() -> (HirProgram, TypeId) {
+    use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
+
+    let mut hir = HirProgram::new();
+    hir.push_type(class_def("Dummy"));
+    let shape = hir.push_type(HirTypeDef::Trait {
+        name: "Shape".into(),
+        type_params: vec![],
+        methods: vec![],
+        extends: vec![],
+        span: sp(),
+    });
+    let cell = hir.push_type(class_def("Cell"));
+    hir.push_function(HirFunction {
+        name: "Cell::__dtor".into(),
+        kind: HirFunctionKind::Destructor {
+            class: cell,
+            self_param: ParamId::new(0),
+        },
+        params: vec![one_param(HirType::Ptr(None))],
+        return_type: HirType::Unit,
+        effective_return_type: HirType::Unit,
+        body: HirBlock::new(vec![], sp()),
+        span: sp(),
+        ..Default::default()
+    });
+    hir.trait_impl_closure.insert(shape, vec![cell]);
+    (hir, shape)
+}
+
+/// A `dyn Trait` argument handed to the task is released by the worker through
+/// the trait's tag dispatch — the concrete class is a run-time fact — and not
+/// by a free of the bare pointer, which would skip the destructor.
+#[test]
+fn test_transferred_trait_argument_is_released_by_the_tag_dispatch() {
+    let (hir, shape) = program_with_trait_over_cell();
+    let ty = HirType::TraitObject {
+        trait_id: shape,
+        args: vec![],
+    };
+    let ir = compile_launches(
+        hir,
+        ty,
+        vec![Launch::task(ArgHandover::Transferred(
+            HandedRelease::Trait(shape),
+        ))],
+    );
+    assert!(
+        thunk_body(&ir, 1).contains(&released_through()),
+        "the worker releases what it was handed:\n{ir}"
+    );
+    let release = release_body(&ir);
+    assert!(
+        release.contains("switch") && release.contains("call void @\"Cell::__dtor\"(ptr"),
+        "the release dispatches on the type tag and runs the class destructor:\n{release}"
+    );
+}

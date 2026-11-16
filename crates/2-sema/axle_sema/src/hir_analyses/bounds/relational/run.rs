@@ -2,12 +2,12 @@
 //! stamped elisions.
 //!
 //! **Entry**: a program that `range`, `bounds_dom` and `bounds_redundancy` have
-//! already run over, so only a still-`Checked` access is upgraded. **Exit**:
-//! `BoundsCheckPolicy::Elided` stamped on every
-//! relationally proven access, the width witness on the casts it justifies, and
-//! the two bridge tables the later passes read (`discharged_faults`,
-//! `call_interface_facts`) published on the program. An un-run pass leaves every
-//! guard `Checked`.
+//! already run over, so only a still-`Checked` access is upgraded.
+//!
+//! **Exit**: `BoundsCheckPolicy::Elided` stamped on every relationally proven
+//! access, the width witness on the casts it justifies, and the two bridge
+//! tables the later passes read (`discharged_faults`, `call_interface_facts`)
+//! published on the program. An un-run pass leaves every guard `Checked`.
 //!
 //! The phases, in order: build the [`RelationalInputs`]; build every eligible
 //! function's CFG once from a **clone** of its body; solve the whole-program tier;
@@ -21,7 +21,7 @@ use axle_hir::{FunctionId, HirNodeId, HirProgram, TypeId};
 
 use super::container::grow::{grow_helpers, GrowHelper};
 use super::dataflow::read_solved::{solve, InterfaceFacts, SolveOutcome};
-use super::dataflow::units::{build_units, Tier};
+use super::dataflow::units::{Tier, UnitSources};
 use super::dataflow::width_stamp;
 use super::graph::field_barrier::WriteFacts;
 use super::interproc::sealed_callees::{RecordedCallers, SealedCallees};
@@ -98,15 +98,13 @@ impl RelationalInputs {
         size_ctx: &'a SizeCtx<'a>,
         tier: Tier,
     ) -> Vec<Unit<'a>> {
-        let write_facts = WriteFacts::new(&self.table, &self.purity);
-        build_units(
-            program,
+        let sources = UnitSources {
             size_ctx,
-            &self.invariants,
-            &self.helper_preconditions,
-            write_facts,
-            tier,
-        )
+            invariants: &self.invariants,
+            helper_preconditions: &self.helper_preconditions,
+            write_facts: WriteFacts::new(&self.table, &self.purity),
+        };
+        sources.units(program, tier)
     }
 
     /// The whole-program states, or `None` in an open world.
@@ -195,8 +193,8 @@ impl Findings {
     }
 
     /// Publish the bridge tables, and the width witness that rides the same
-    /// discharges — see `width_stamp`'s `//!` for the premise chain and why it adds
-    /// none the elision does not already carry.
+    /// discharges — see [`width_stamp`]'s `//!` for the premise chain and why
+    /// it adds none the elision does not already carry.
     ///
     /// `call_interface_facts` is what each caller proves about its actuals, over
     /// the callee's canonical interface keys; the interprocedural tier reads it and

@@ -17,6 +17,7 @@
 use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
 use super::AccessBytes;
 use crate::stmt::HirStmt;
+use crate::tables::vector_math::VectorMath;
 use crate::verdict::ProvenRange;
 
 /// Whether sema proved this call is the syntactic tail of its function.
@@ -38,13 +39,14 @@ pub enum TailPosition {
 ///
 /// Stamped when the call is lowered, from the callee's catalogue row
 /// ([`crate::HirFunction::never_returns`]), because the flow facts that read it
-/// run while the rest of the body is still being lowered. The query layer
-/// ([`crate::HirStmt::terminates`], [`crate::HirExpr::diverges`]) reads it so
-/// that every consumer of "does this path continue" answers the same way for a
-/// call that aborts the process.
+/// run while the rest of the body is still being lowered.
 ///
-/// Default `Returns` is the conservative value for narrowing and definite
-/// assignment: the path is assumed to continue. A callee that is not a
+/// The query layer ([`crate::HirStmt::terminates`],
+/// [`crate::HirExpr::diverges`]) reads it so that every consumer of "does this
+/// path continue" answers the same way for a call that aborts the process.
+///
+/// Default [`CallReturn::Returns`] is the conservative value for narrowing and
+/// definite assignment: the path is assumed to continue. A callee that is not a
 /// catalogued runtime symbol — including a user wrapper around one — is always
 /// `Returns`, since its body is not known when the caller is lowered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -162,12 +164,19 @@ pub struct CallSiteFacts {
     /// already carries the withheld-announcement verdict, so nothing asks which
     /// pass concluded the bound.
     pub arg_ranges: Vec<ProvenRange>,
+    /// The math routine this call computes, when the runtime also carries it
+    /// over whole vectors; read through [`CallEffect::vector_math`].
+    ///
+    /// Stamped where the primitive method is resolved, the one place that
+    /// knows which routine `x.sin()` is. Codegen offers the kernels on such a
+    /// call from a function in `FpMode::Fast`.
+    pub vector_math: Option<VectorMath>,
 }
 
 impl CallEffect {
     /// What was proved about argument `index`, or
     /// [`crate::ProvenRange::Unknown`] when nothing was — including every
-    /// position of an empty [`Self::arg_ranges`].
+    /// position of an empty `CallSiteFacts::arg_ranges`.
     ///
     /// Consumers read arguments through this rather than indexing directly, so
     /// a list that is empty because no analysis ran and a list that is short
@@ -179,6 +188,24 @@ impl CallEffect {
             .and_then(|f| f.arg_ranges.get(index))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Stamp [`Self::tail_position`]; `hir_analyses::call_effects` alone
+    /// concludes it.
+    pub fn set_tail_position(&mut self, tail_position: TailPosition) {
+        self.tail_position = tail_position;
+    }
+
+    /// Stamp [`Self::preserves_caller_locals`]; `hir_analyses::call_effects`
+    /// alone concludes it.
+    pub fn set_preserves_caller_locals(&mut self, preserves_caller_locals: bool) {
+        self.preserves_caller_locals = preserves_caller_locals;
+    }
+
+    /// Stamp [`Self::buffer_bytes`]; `hir_analyses::access_bytes` alone
+    /// concludes it.
+    pub fn set_buffer_bytes(&mut self, buffer_bytes: AccessBytes) {
+        self.buffer_bytes = buffer_bytes;
     }
 
     /// Stamp whether control comes back from this call. The one writer of
@@ -218,6 +245,22 @@ impl CallEffect {
             Some(site) => site.unwind_cleanups.withheld = withheld.to_vec(),
             None if withheld.is_empty() => {}
             None => self.site_mut().unwind_cleanups.withheld = withheld.to_vec(),
+        }
+    }
+
+    /// The math routine this call computes, when the runtime carries it as a
+    /// vector kernel.
+    pub fn vector_math(&self) -> Option<VectorMath> {
+        self.site.as_ref().and_then(|facts| facts.vector_math)
+    }
+
+    /// Stamp `CallSiteFacts::vector_math`. The one writer is the primitive
+    /// method dispatch; a call that is no such routine allocates nothing.
+    pub fn set_vector_math(&mut self, routine: Option<VectorMath>) {
+        match (self.site.as_mut(), routine) {
+            (Some(site), _) => site.vector_math = routine,
+            (None, None) => {}
+            (None, Some(_)) => self.site_mut().vector_math = routine,
         }
     }
 
@@ -272,5 +315,92 @@ mod tests {
         assert_eq!(e.unwind_replay().withheld.len(), 1);
         e.set_unwind_withheld(&[]);
         assert!(e.unwind_replay().withheld.is_empty());
+    }
+
+    #[test]
+    fn test_call_effect_default_claims_no_buffer_bytes_and_no_vector_math() {
+        let e = CallEffect::default();
+        assert_eq!(e.buffer_bytes, AccessBytes::Reinterpreted);
+        assert_eq!(e.vector_math(), None);
+    }
+
+    #[test]
+    fn test_set_returns_never_returns_follows_the_last_stamp() {
+        let mut e = CallEffect::default();
+        e.set_returns(CallReturn::NeverReturns);
+        assert!(e.never_returns());
+        e.set_returns(CallReturn::Returns);
+        assert!(!e.never_returns());
+    }
+
+    /// An inert proof is still a bound: withholding it from announcement does
+    /// not make an argument unknown to the consumer that reads it.
+    #[test]
+    fn test_arg_range_reads_a_proven_but_inert_bound_as_the_bound() {
+        let mut e = CallEffect::default();
+        e.site_mut().arg_ranges = vec![ProvenRange::ProvenButInert(Interval::range(0, 4))];
+        assert_eq!(
+            e.arg_range(0),
+            ProvenRange::ProvenButInert(Interval::range(0, 4))
+        );
+    }
+
+    /// A second borrow of the site must not reset the facts an earlier one stamped.
+    #[test]
+    fn test_site_mut_allocates_once_and_keeps_facts_on_a_second_borrow() {
+        let mut e = CallEffect::default();
+        e.site_mut().arg_ranges = vec![ProvenRange::Proven(Interval::range(0, 4))];
+        let _ = e.site_mut();
+        assert_eq!(e.arg_range(0), ProvenRange::Proven(Interval::range(0, 4)));
+    }
+
+    #[test]
+    fn test_set_vector_math_none_on_a_bare_call_allocates_nothing() {
+        let mut e = CallEffect::default();
+        e.set_vector_math(None);
+        assert!(e.site.is_none());
+    }
+
+    #[test]
+    fn test_set_vector_math_reads_back_the_routine_stamped() {
+        let mut e = CallEffect::default();
+        e.set_vector_math(Some(VectorMath::SinF32));
+        assert_eq!(e.vector_math(), Some(VectorMath::SinF32));
+    }
+
+    #[test]
+    fn test_set_vector_math_none_clears_an_earlier_routine() {
+        let mut e = CallEffect::default();
+        e.set_vector_math(Some(VectorMath::CosF32));
+        e.set_vector_math(None);
+        assert_eq!(e.vector_math(), None);
+    }
+
+    #[test]
+    fn test_unwind_replay_without_a_site_replays_nothing() {
+        let e = CallEffect::default();
+        let replay = e.unwind_replay();
+        assert!(replay.stmts.is_empty());
+        assert!(replay.withheld.is_empty());
+    }
+
+    #[test]
+    fn test_unwind_cleanups_reads_back_the_statements_stamped_on_the_site() {
+        let mut e = CallEffect::default();
+        e.site_mut().unwind_cleanups.stmts = vec![HirStmt::new(HirStmtKind::Break, Span::dummy())];
+        assert_eq!(e.unwind_cleanups().len(), 1);
+    }
+
+    /// Restamping the withheld levels leaves the cleanup statements of the same
+    /// site alone: the two lists are separate facts of one call.
+    #[test]
+    fn test_set_unwind_withheld_keeps_the_cleanup_statements_of_the_site() {
+        let mut e = CallEffect::default();
+        e.site_mut().unwind_cleanups.stmts = vec![HirStmt::new(HirStmtKind::Break, Span::dummy())];
+        e.set_unwind_withheld(&[WithheldLevel {
+            stmts: vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+        }]);
+        assert_eq!(e.unwind_cleanups().len(), 1);
+        assert_eq!(e.unwind_replay().withheld.len(), 1);
     }
 }

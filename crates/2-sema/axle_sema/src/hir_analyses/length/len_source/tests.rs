@@ -184,7 +184,7 @@ fn test_len_source_frame_buffer_length_is_its_constant_count() {
                 len_source: HirLenSource::Header,
             }),
         );
-        FrameLengths {
+        FixedLengths {
             counts: &counts,
             rebound: &rebound,
         }
@@ -214,7 +214,7 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
             len_source: HirLenSource::Header,
         }),
     );
-    FrameLengths {
+    FixedLengths {
         counts: &counts,
         rebound: &rebound,
     }
@@ -274,10 +274,95 @@ fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
         ],
         Span::dummy(),
     );
-    let found = FrameBufferCounts::of(&body);
-    assert_eq!(found.counts.get(&LocalId::new(1)), Some(&16));
-    assert_eq!(found.counts.get(&LocalId::new(2)), None);
-    assert_eq!(found.counts.get(&LocalId::new(3)), None);
+    let found = DeclaredCounts::of(&body);
+    assert_eq!(found.frame.get(&LocalId::new(1)), Some(&16));
+    assert_eq!(found.frame.get(&LocalId::new(2)), None);
+    assert_eq!(found.frame.get(&LocalId::new(3)), None);
+}
+
+/// The local an array literal declares in the literal-count tests.
+const LITERAL_LOCAL: u32 = 4;
+
+/// The elements the literal-count tests declare their local with.
+const LITERAL_ELEMENTS: i64 = 4;
+
+/// `let a : i32[] = [0, 1, .., n - 1]` as the front end spells it: a literal
+/// bound to a `T[]` is the headered buffer form.
+fn declare_literal(elements: i64) -> HirStmt {
+    let array = HirType::Array {
+        size: axle_hir::ArraySize::Dynamic,
+        elem: Box::new(HirType::I32),
+    };
+    let values = (0..elements)
+        .map(|v| {
+            HirExpr::new(
+                HirNodeId::new(20),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::IntLiteral(i128::from(v)),
+            )
+        })
+        .collect();
+    HirStmt::new(
+        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            local: LocalId::new(LITERAL_LOCAL),
+            name: "a".into(),
+            ty: array.clone(),
+            init: Some(HirExpr::new(
+                HirNodeId::new(21),
+                Span::dummy(),
+                array,
+                HirExprKind::HeapArrayInit {
+                    elements: values,
+                    strategy: Default::default(),
+                },
+            )),
+            mutability: Default::default(),
+        }),
+        Span::dummy(),
+    )
+}
+
+/// An array literal fixes its local's count, and nothing makes it a frame
+/// buffer: the two tables answer different questions.
+#[test]
+fn test_len_source_array_literal_fixes_its_locals_count() {
+    let body = HirBlock::new(vec![declare_literal(LITERAL_ELEMENTS)], Span::dummy());
+    let found = DeclaredCounts::of(&body);
+    let count = u64::try_from(LITERAL_ELEMENTS).expect("a small positive count");
+    assert_eq!(
+        found.literal.get(&LocalId::new(LITERAL_LOCAL)),
+        Some(&count)
+    );
+    assert_eq!(found.frame.get(&LocalId::new(LITERAL_LOCAL)), None);
+    assert_eq!(
+        found.fixed().get(&LocalId::new(LITERAL_LOCAL)),
+        Some(&count)
+    );
+}
+
+/// The literal's count completes an index into it; a re-binding takes the
+/// count away, exactly as it does a `new T[k]`'s.
+#[test]
+fn test_len_source_array_literal_count_completes_an_index_unless_rebound() {
+    let count = u64::try_from(LITERAL_ELEMENTS).expect("a small positive count");
+    assert_eq!(
+        completed(
+            LITERAL_LOCAL,
+            HirLenSource::Header,
+            &[(LITERAL_LOCAL, count)]
+        ),
+        HirLenSource::Const(count)
+    );
+    assert_eq!(
+        completed_rebound(
+            LITERAL_LOCAL,
+            HirLenSource::Header,
+            &[(LITERAL_LOCAL, count)],
+            &[LITERAL_LOCAL]
+        ),
+        HirLenSource::Header
+    );
 }
 
 #[test]

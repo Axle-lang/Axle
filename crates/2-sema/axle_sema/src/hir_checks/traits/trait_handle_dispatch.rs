@@ -9,33 +9,42 @@
 //! # Why the refusal is on the dispatch, not the declaration
 //!
 //! `implements` on a handle class is load-bearing: `Socket` and its streams
-//! declare `: Closeable`, which [`closeable_check`](crate::hir_checks::closeable_check)
-//! reads to know an unreleased local is a leak. No call dispatches *through*
-//! `Closeable`, so rejecting the declaration would remove that check to prevent
-//! a call nobody makes. The gate is the pair: a trait some call site dispatches
-//! through, and an implementor whose receiver is a handle. Without it the pair
-//! fails in `module.verify()` as `Call parameter type does not match function
+//! declare `: Closeable`, which
+//! [`closeable_check`](crate::hir_checks::closeable_check) reads to know an
+//! unreleased local is a leak.
+//!
+//! No call dispatches *through* `Closeable`, so rejecting the declaration would
+//! remove that check to prevent a call nobody makes.
+//!
+//! The gate is the pair: a trait some call site dispatches through, and an
+//! implementor whose receiver is a handle. Without it the pair fails in
+//! `module.verify()` as `Call parameter type does not match function
 //! signature!`, on a mangled symbol, in the unit holding the call.
 //!
 //! # Reach
 //!
 //! The verdict needs both halves in **one** `HirProgram`: the dispatch (this
-//! unit's call targets) and the handle class (its synthesised types). The stdlib
-//! compiles one module per blob, so a trait dispatched from another module is
-//! caught only when the dispatching module also names the handle class. A user
-//! compilation has no such seam.
+//! unit's call targets) and the handle class (its synthesised types).
+//!
+//! The stdlib compiles one module per blob, so a trait dispatched from another
+//! module is caught only when the dispatching module also names the handle
+//! class. A user compilation has no such seam.
 //!
 //! # Why it is ungated
 //!
 //! [`value_trait_use`](crate::hir_checks::value_trait_use) (E0605) and
-//! [`trait_field_gate`](crate::hir_checks::trait_field_gate) (E0709) run only on a
-//! full user compilation: they conclude from an **absence**, which a partial
-//! view cannot establish. This one concludes from a **presence** (a dispatch and
-//! a handle receiver in the unit being compiled), so the stdlib build runs it too.
+//! [`trait_field_gate`](crate::hir_checks::trait_field_gate) (E0709) run only
+//! on a full user compilation: they conclude from an **absence**, which a
+//! partial view cannot establish.
 //!
-//! Entry: a lowered [`HirProgram`] whose `trait_dispatch_rows` are final — hence a
-//! driver statement, not a `checks_schedule` row, as for its neighbours
-//! (`check_pass_is_scheduled.sh`'s allowlist). Exit: diagnostics only.
+//! This one concludes from a **presence** (a dispatch and a handle receiver in
+//! the unit being compiled), so the stdlib build runs it too.
+//!
+//! Entry: a lowered [`HirProgram`] whose `trait_dispatch_rows` are final —
+//! hence a driver statement, not a `checks_schedule` row, as for its neighbours
+//! (`check_pass_is_scheduled.sh`'s allowlist).
+//!
+//! Exit: diagnostics only.
 
 use std::collections::HashMap;
 
@@ -211,5 +220,112 @@ mod tests {
             errors.is_empty(),
             "implementing a trait nothing dispatches through must stand: {errors:?}"
         );
+    }
+
+    /// A call dispatching through `trait_id`: the check reads only the call's
+    /// target, so the receiver and the arguments are left empty.
+    fn call_through(trait_id: TypeId) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::FIRST,
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::TraitMethod {
+                    trait_id,
+                    method_index: 0,
+                },
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// A second handle class implementing `trait_id`, registered as a stdlib
+    /// handle and given the dispatch row the vtable build would have written.
+    fn register_handle_implementor(p: &mut HirProgram, trait_id: TypeId) -> TypeId {
+        let class_id = p.push_type(HirTypeDef::Class {
+            name: "NativeSource".into(),
+            base: None,
+            traits: vec![trait_id],
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            facts: Default::default(),
+            span: sp(),
+        });
+        p.add_stdlib_handle_class(class_id);
+        p.trait_dispatch_rows
+            .insert((trait_id, class_id), Vec::new());
+        class_id
+    }
+
+    /// The verdict is on the pair: a handle set that does not name the class
+    /// holding the dispatched trait's row leaves that row alone.
+    #[test]
+    fn test_dispatched_trait_with_a_non_handle_implementor_is_accepted() {
+        const UNRELATED_CLASS: u32 = 99;
+        let mut p = program_with(true);
+        p.stdlib_handle_classes.clear();
+        p.add_stdlib_handle_class(TypeId::new(UNRELATED_CLASS));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    /// A dispatch through a trait the handle class does not implement leaves
+    /// that class alone: only a row for the dispatched trait is a conflict.
+    #[test]
+    fn test_dispatch_through_an_unrelated_trait_is_accepted() {
+        let mut p = program_with(false);
+        let other = p.push_type(HirTypeDef::Trait {
+            name: "Other".into(),
+            type_params: Vec::new(),
+            methods: Vec::new(),
+            extends: Vec::new(),
+            span: sp(),
+        });
+        let body = vec![HirStmt::new(
+            HirStmtKind::Expression(call_through(other)),
+            sp(),
+        )];
+        p.push_function(HirFunction {
+            name: "g".into(),
+            body: HirBlock::new(body, sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    /// One E0610 per offending pair: two handle implementors of a dispatched trait
+    /// are two conflicts, not one report folded over the trait.
+    #[test]
+    fn test_dispatched_trait_with_two_handle_implementors_emits_two_e0610() {
+        let mut p = program_with(true);
+        let sink = TypeId::new(0);
+        register_handle_implementor(&mut p, sink);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert!(
+            errors.iter().all(|e| e.code == ErrorCode::E0610),
+            "{errors:?}"
+        );
+    }
+
+    /// The row is what the vtable build wrote for a real implementor; with no row
+    /// the handle class has no dispatch to conflict with, so nothing is reported.
+    #[test]
+    fn test_dispatched_trait_without_a_dispatch_row_is_accepted() {
+        let mut p = program_with(true);
+        p.trait_dispatch_rows.clear();
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 }

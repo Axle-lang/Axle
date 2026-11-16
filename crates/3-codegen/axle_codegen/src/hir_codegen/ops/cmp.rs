@@ -1,6 +1,7 @@
-//! Comparison op lowering: the `cmp` dispatcher, the numeric `scalar_cmp` core,
-//! and the pointer-pair `cmp_pointers` path. Nullable-operand and string-content
-//! comparisons live in the `nullable` / `strings` submodules.
+//! Comparison op lowering: the [`cmp()`] dispatcher, the numeric [`scalar_cmp`]
+//! core, and the pointer-pair [`cmp_pointers`] path. Nullable-operand and
+//! string-content comparisons live in the [`nullable`] / [`strings`]
+//! submodules.
 
 mod nullable;
 pub(in crate::hir_codegen) mod strings;
@@ -24,11 +25,13 @@ use crate::labels;
 ///
 /// They travel together so a lowering cannot read one operand's type against the
 /// other's value, which nothing would catch since both sides share Rust types.
+///
 /// Pairing also stops the *value's* shape from being asked what the *type*
 /// knows: `{ i1, T }` and a two-field struct are the same `StructValue`, so "is
-/// this a nullable" only the type can answer. An LLVM integer carries no
-/// signedness either: `4000000000` and `-294967296` are the same bits, and only
-/// the HIR type says which reading was meant.
+/// this a nullable" only the type can answer.
+///
+/// An LLVM integer carries no signedness either: `4000000000` and `-294967296`
+/// are the same bits, and only the HIR type says which reading was meant.
 #[derive(Clone, Copy)]
 pub(super) struct CmpOperand<'ctx, 'a> {
     pub(super) ty: &'a HirType,
@@ -85,17 +88,20 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
             value: r_raw,
         },
     };
+
     // A tagged `Nullable<value-primitive>` operand (`{ i1, T }`): `x == null` is a
     // present-flag test, `x == concrete` folds the flag into the payload compare.
     // Precedes every path below, which assume scalar / pointer operands.
     if let Some(res) = nullable::cmp_nullable(cg, spec, operands)? {
         return Ok(res);
     }
+
     // `string | null` against a `string`: content compare with a null guard.
     // Precedes the pointer shortcut, which would compare the pointers by identity.
     if let Some(res) = strings::cmp_string_nullable(cg, spec.op, operands)? {
         return Ok(res);
     }
+
     // Strings compare by content through the stdlib `__stringEquals`. Read off
     // `unified_ty`, so a monomorphised `HashMap<string, V>` key compare, whose
     // operand `body_subst` rewrites to `String`, takes this path too. Precedes
@@ -103,6 +109,7 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     if matches!(spec.common_ty, HirType::String) {
         return strings::cmp_strings(cg, spec.op, operands);
     }
+
     // `q == null` and `q1 == q2` compare the pointer pair directly, bypassing
     // numeric coercion.
     if l_raw.as_pointer().is_some() || r_raw.as_pointer().is_some() {
@@ -279,3 +286,7 @@ fn as_word<'ctx>(
         None => Ok(downcast::expect_int(source.value, source.invariant)?),
     }
 }
+
+#[cfg(test)]
+#[path = "cmp_tests.rs"]
+mod tests;

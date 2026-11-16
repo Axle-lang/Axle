@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A closure built in a function whose arena rewinds at exit, then called after
+// that function returned. Captures are by value: the scalars read out of a
+// scratch array and a local object, plus a `Shared` handle that the closure's
+// environment co-owns. None of it may point into the frame's arena, or the
+// call reads recycled memory.
+//
+// `churn` runs between the creation and the calls and fills the same arena
+// space with a marker, so a capture that dangled reads the marker instead of
+// the value and the checked results differ.
+
+class Cell {
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+@inline(never)
+fn make_reader(n : i64) : () => i64 {
+    let mut scratch : i64[] = new i64[n];
+    let mut i : i64 = 0;
+    let mut acc : i64 = 0;
+    while (i < n) {
+        scratch[i] = i + 1;
+        acc = acc + scratch[i];
+        i = i + 1;
+    }
+    let total : i64 = acc;
+    let cell : Shared<Cell> = share new Cell(total);
+    return () => cell.v + total;
+}
+
+@inline(never)
+fn make_adder(n : i64) : (i64) => i64 {
+    let mut scratch : i64[] = new i64[n];
+    scratch[0] = 1;
+    scratch[n - 1] = n;
+    let first : i64 = scratch[0];
+    let last : i64 = scratch[n - 1];
+    let local : Cell = new Cell(7);
+    let seven : i64 = local.v;
+    return (x : i64) => x + first + last + seven;
+}
+
+@inline(never)
+fn churn(n : i64) : i64 {
+    let mut junk : i64[] = new i64[n];
+    let mut i : i64 = 0;
+    while (i < n) {
+        junk[i] = -1;
+        i = i + 1;
+    }
+    return junk[n - 1];
+}
+
+fn main() : i32 {
+    let read : () => i64 = make_reader(10);
+    let add : (i64) => i64 = make_adder(10);
+    if (churn(64) != -1) { return 1; }
+    // 55 held by the cell, 55 captured.
+    if (read() != 110) { return 2; }
+    if (read() != 110) { return 3; }
+    // 5 + 1 + 10 + 7
+    if (add(5) != 23) { return 4; }
+    return 0;
+}

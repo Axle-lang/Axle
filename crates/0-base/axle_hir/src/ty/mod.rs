@@ -1,7 +1,7 @@
-//! `HirType` — the fully-resolved type representation used by the
+//! [`HirType`] — the fully-resolved type representation used by the
 //! HIR.
 //!
-//! Unlike `axle_ast::AxleType`, `HirType`:
+//! Unlike `axle_ast::AxleType`, [`HirType`]:
 //!
 //! - Has **no `Inferred` variant** — by the time sema produces HIR,
 //!   every expression carries a concrete type.
@@ -17,21 +17,21 @@
 //!
 //! Internal split:
 //! - this file: enum + struct definitions + tests.
-//! - [`classify`]: boolean type predicates (`is_integer`, `is_float`,
+//! - `classify`: boolean type predicates (`is_integer`, `is_float`,
 //!   `is_pointer_like`, `is_freeable`, …).
-//! - [`dimension`]: ABI mono-dimension, storage size and layout
+//! - `dimension`: ABI mono-dimension, storage size and layout
 //!   classification (`mono_dimension`, `storage_size_bytes`,
 //!   `int_bit_width`, `array_element`, `peel_ownership`).
-//! - [`peel`]: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
+//! - `peel`: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
 //!   `peel_to_addressable_root`) — all *shape* questions.
-//! - [`indexable`]: `peel_indexable`, the element type `v[i]` reads — the one
+//! - `indexable`: `peel_indexable`, the element type `v[i]` reads — the one
 //!   peeler that refuses a wrapper (`Shared<T[]>`) for an address reason.
-//! - [`ownership`]: what a type says about who may release what it names,
+//! - `ownership`: what a type says about who may release what it names,
 //!   which is a different answer for the same type and is kept apart for
 //!   exactly that reason.
-//! - [`param_abi`]: whether a `User(id)` crosses a parameter boundary by
+//! - `param_abi`: whether a `User(id)` crosses a parameter boundary by
 //!   pointer — the one home for the reference-type / record ABI split.
-//! - [`element_class`]: the program facts an array's per-slot classifier needs
+//! - `element_class`: the program facts an array's per-slot classifier needs
 //!   to tell a heap class from an inline value or a stdlib handle.
 
 mod alias;
@@ -54,8 +54,9 @@ mod user_id;
 pub use alias::AliasClass;
 pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
-pub use element_class::{is_heap_class, ClassAnswers, ElementClassFacts};
+pub use element_class::{is_heap_class, is_struct_value, ClassAnswers, ElementClassFacts};
 pub use layout_repr::{LayoutRepr, RecordPacking};
+pub use render::PrintRendering;
 pub use tier::Tier;
 pub use tuple::{TupleLabels, TupleShape};
 
@@ -149,7 +150,7 @@ pub enum HirType {
     ///
     /// They do **not** get their own alias class: `u32` and `i32` name the same
     /// four bytes, so a distinct class would let TBAA reorder a store to one
-    /// past a load of the other. See [`super::alias`].
+    /// past a load of the other. See `super::alias`.
     U8,
     U16,
     U32,
@@ -165,7 +166,7 @@ pub enum HirType {
     /// their declared type.
     #[default]
     Unit,
-    /// Runtime-managed string ({ ptr<i8>, i64 length }).
+    /// Runtime-managed string ({ `ptr<i8>`, i64 length }).
     String,
 
     // === Memory-aware pointer variants ===
@@ -207,10 +208,13 @@ pub enum HirType {
     // === Concurrency ===
     /// A concurrency handle — the single handle type both execution
     /// backings share. It names a claim on a value: `await t` yields the
-    /// `T`, whatever backing minted the handle. `spawn f(args)` mints one
-    /// over a stackful task; calling an `async fn` mints one over a
-    /// coroutine state machine. The runtime door dispatches on the entry's
-    /// kind, so the handle carries no backing discriminator.
+    /// `T`, whatever backing minted the handle.
+    ///
+    /// `spawn f(args)` mints one over a stackful task; calling an `async fn`
+    /// mints one over a coroutine state machine.
+    ///
+    /// The runtime door dispatches on the entry's kind, so the handle carries
+    /// no backing discriminator.
     Future(Box<HirType>),
 
     // === Nullable wrapper ===
@@ -272,21 +276,22 @@ pub enum HirType {
     /// `T` in `<T>`, 0 for `K` and 1 for `V` in `<K, V>`.
     ///
     /// User-call-site sema substitutes `TypeParam(i) → type_args[i]`
-    /// when instantiating a generic class. The substituted clones
-    /// are what codegen lowers; the template bodies still carry
-    /// `TypeParam` but are never called (codegen's `type_mapper`
-    /// renders them as an `i8` placeholder so the template bitcode
-    /// emits without crashing — see
-    /// `axle_codegen::hir_codegen::types`).
+    /// when instantiating a generic class.
+    ///
+    /// The substituted clones are what codegen lowers; the template bodies
+    /// still carry `TypeParam` but are never called (codegen's `type_mapper`
+    /// renders them as an `i8` placeholder so the template bitcode emits
+    /// without crashing — see `axle_codegen::hir_codegen::types`).
     TypeParam(u32),
 
     // === Error recovery ===
     /// Placeholder for already-errored subtrees. Distinct from
-    /// [`HirType::Unit`] so `Unit` can continue to mean "real void"
-    /// for `fn f() : void { … }` signatures. Sema emits this after
-    /// pushing a diagnostic; downstream passes short-circuit on it
-    /// instead of cascading follow-up errors. Codegen must never see
-    /// it — it would have bailed out before then.
+    /// [`HirType::Unit`] so `Unit` can continue to mean "real void" for `fn f()
+    /// : void { … }` signatures.
+    ///
+    /// Sema emits this after pushing a diagnostic; downstream passes
+    /// short-circuit on it instead of cascading follow-up errors. Codegen must
+    /// never see it — it would have bailed out before then.
     Error,
 }
 

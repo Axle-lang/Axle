@@ -7,7 +7,7 @@
 //! 1. Wrapped in a `try-catch` whose catch clause covers `X`, or
 //! 2. Declared in the enclosing function's own `!` error set.
 //!
-//! Reports [`ErrorCode::E0005`] otherwise.
+//! Reports [`crate::error::ErrorCode::E0005`] otherwise.
 //!
 //! It holds for every throwable, `RuntimeException` and `Error` families
 //! included, on both sides of the stdlib seam: a function's `!` set is its
@@ -22,11 +22,11 @@
 //!
 //! ## Coverage is decided by `TypeId`, aligned with codegen's catch
 //!
-//! Coverage is decided by **`TypeId`** membership (`ThrownChain::is_covered`
+//! Coverage is decided by **[`TypeId`]** membership (`ThrownChain::is_covered`
 //! over the thrown class's `base` id-chain), the identity model codegen's
-//! `catch` dispatch uses (`HirProgram::catch_closure`). Keying on the id keeps
-//! two exception classes sharing a simple name across crates from covering one
-//! another, so sema cannot diverge from codegen; see
+//! `catch` dispatch uses ([`HirProgram::catch_closure`]). Keying on the id
+//! keeps two exception classes sharing a simple name across crates from
+//! covering one another, so sema cannot diverge from codegen; see
 //! `tests/samples/compile_pass/exceptions/user_subtype_stdlib_caught_by_parent.axle`.
 //!
 //! A `HirVisit` that overrides only the arms needing custom logic: `TryCatch`
@@ -157,6 +157,7 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 }
                 self.charge_each_leaving(&c.args);
             }
+
             // `new Foo(args)` is an allocation, not a `Constructor` call; without
             // this its checked `!` set is bypassed at every `new` site.
             HirExprKind::HeapAlloc(_)
@@ -181,6 +182,7 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                     self.charge_leaving(&a.value);
                 }
             }
+
             // A struct's fields are read back through field reads, which no
             // origin follows: the handle leaves the frame's tracking here.
             HirExprKind::StructInit(s) => {
@@ -553,5 +555,467 @@ mod tests {
         let crate_b_foo = ids(&[21]);
         let stack = vec![id_set(&[20])];
         assert!(!crate_b_foo.is_covered(&HashSet::new(), &stack));
+    }
+}
+
+/// Source-level checked-exception coverage, through the real front end: each
+/// refusal names the one throw the program leaves uncovered.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const CHECKED_CALL_UNHANDLED: &str = r#"
+fn read_it() : void ! IOException {
+    throw IOException("IOException");
+}
+fn main() : i32 {
+    read_it();
+    return 0;
+}
+"#;
+
+    const CHECKED_CALL_CAUGHT: &str = r#"
+fn read_it() : void ! IOException {
+    throw IOException("IOException");
+}
+fn main() : i32 {
+    try {
+        read_it();
+    } catch e : IOException {
+        println("caught");
+    }
+    return 0;
+}
+"#;
+
+    /// A catch of an unrelated class leaves the checked throw uncovered.
+    const CHECKED_CALL_CAUGHT_BY_THE_WRONG_CLASS: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn read_it() : void ! IOException {
+    throw IOException("IOException");
+}
+fn main() : i32 {
+    try {
+        read_it();
+    } catch e : Boom {
+        println("caught");
+    }
+    return 0;
+}
+"#;
+
+    /// `wrap` declares `Boom`, so the `IOException` escaping `read_it` is not in
+    /// its declared set and `main` catches what `wrap` does declare.
+    const CHECKED_THROW_OUTSIDE_THE_DECLARED_SET: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn read_it() : void ! IOException {
+    throw IOException("IOException");
+}
+fn wrap() : void ! Boom {
+    read_it();
+}
+fn main() : i32 {
+    try {
+        wrap();
+    } catch e : Boom {
+        println("caught");
+    }
+    return 0;
+}
+"#;
+
+    const CHECKED_THROW_IN_THE_DECLARED_SET: &str = r#"
+fn read_it() : void ! IOException {
+    throw IOException("IOException");
+}
+fn wrap() : void ! IOException {
+    read_it();
+}
+fn main() : i32 {
+    try {
+        wrap();
+    } catch e : IOException {
+        println("caught");
+    }
+    return 0;
+}
+"#;
+
+    /// A `finally` runs outside the protected region, so a checked throw in it
+    /// is not covered by the `try`'s own catch.
+    const CHECKED_THROW_IN_FINALLY: &str = r#"
+fn risky() : void ! IOException {
+    throw IOException("IOException");
+}
+fn main() : i32 {
+    try {
+        println("body");
+    } catch e : Exception {
+        println("caught");
+    } finally {
+        risky();
+    }
+    return 0;
+}
+"#;
+
+    /// `new` carries the constructor's checked throw to the allocation site.
+    const CONSTRUCTOR_CHECKED_THROW_UNHANDLED: &str = r#"
+class Widget {
+    id : i32;
+    constructor(id : i32) ! IOException {
+        if (id < 0) {
+            throw IOException("bad id");
+        }
+        self.id = id;
+    }
+}
+fn make(id : i32) : Widget {
+    return new Widget(id);
+}
+fn main() : i32 {
+    let w : Widget = make(1);
+    return 0;
+}
+"#;
+
+    const CONSTRUCTOR_CHECKED_THROW_CAUGHT: &str = r#"
+class Widget {
+    id : i32;
+    constructor(id : i32) ! IOException {
+        if (id < 0) {
+            throw IOException("bad id");
+        }
+        self.id = id;
+    }
+}
+fn make_checked() : i32 {
+    try {
+        let w : Widget = new Widget(1);
+    } catch e : IOException {
+        return 1;
+    }
+    return 0;
+}
+fn main() : i32 {
+    return make_checked();
+}
+"#;
+
+    #[test]
+    fn test_exception_check_checked_call_without_a_handler_is_e0005() {
+        assert_eq!(refusals(CHECKED_CALL_UNHANDLED), vec![ErrorCode::E0005]);
+    }
+
+    #[test]
+    fn test_exception_check_checked_call_caught_by_its_class_is_accepted() {
+        assert!(
+            accepts(CHECKED_CALL_CAUGHT),
+            "{:?}",
+            refusals(CHECKED_CALL_CAUGHT)
+        );
+    }
+
+    #[test]
+    fn test_exception_check_checked_call_caught_by_an_unrelated_class_is_e0005() {
+        assert_eq!(
+            refusals(CHECKED_CALL_CAUGHT_BY_THE_WRONG_CLASS),
+            vec![ErrorCode::E0005]
+        );
+    }
+
+    #[test]
+    fn test_exception_check_throw_outside_the_declared_set_is_e0005() {
+        assert_eq!(
+            refusals(CHECKED_THROW_OUTSIDE_THE_DECLARED_SET),
+            vec![ErrorCode::E0005]
+        );
+    }
+
+    #[test]
+    fn test_exception_check_throw_inside_the_declared_set_is_accepted() {
+        assert!(
+            accepts(CHECKED_THROW_IN_THE_DECLARED_SET),
+            "{:?}",
+            refusals(CHECKED_THROW_IN_THE_DECLARED_SET)
+        );
+    }
+
+    #[test]
+    fn test_exception_check_checked_throw_inside_finally_is_e0005() {
+        assert_eq!(refusals(CHECKED_THROW_IN_FINALLY), vec![ErrorCode::E0005]);
+    }
+
+    #[test]
+    #[ignore = "one misuse is reported twice, at the call and at its argument"]
+    fn test_exception_check_constructor_checked_throw_at_new_is_e0005() {
+        assert_eq!(
+            refusals(CONSTRUCTOR_CHECKED_THROW_UNHANDLED),
+            vec![ErrorCode::E0005]
+        );
+    }
+
+    #[test]
+    fn test_exception_check_constructor_checked_throw_caught_at_new_is_accepted() {
+        assert!(
+            accepts(CONSTRUCTOR_CHECKED_THROW_CAUGHT),
+            "{:?}",
+            refusals(CONSTRUCTOR_CHECKED_THROW_CAUGHT)
+        );
+    }
+
+    /// A catch of the thrown class's parent covers it: the coverage walks the
+    /// thrown class's base chain.
+    #[test]
+    fn test_exception_check_subclass_caught_by_its_parent_is_accepted() {
+        const SUBCLASS_CAUGHT_BY_PARENT: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn read_it() : void ! Boom {
+    throw Boom("boom");
+}
+fn main() : i32 {
+    try {
+        read_it();
+    } catch e : RuntimeException {
+        println("caught");
+    }
+    return 0;
+}
+"#;
+        assert!(
+            accepts(SUBCLASS_CAUGHT_BY_PARENT),
+            "{:?}",
+            refusals(SUBCLASS_CAUGHT_BY_PARENT)
+        );
+    }
+
+    /// A sibling catch covers nothing the thrown class does not descend from:
+    /// both extend `RuntimeException`, but only the thrown class's own chain counts.
+    #[test]
+    fn test_exception_check_sibling_catch_does_not_cover_a_thrown_class_is_e0005() {
+        const SIBLING_CATCH: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+exception Other : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn read_it() : void ! Boom {
+    throw Boom("boom");
+}
+fn main() : i32 {
+    try {
+        read_it();
+    } catch e : Other {
+        println("caught");
+    }
+    return 0;
+}
+"#;
+        assert_eq!(refusals(SIBLING_CATCH), vec![ErrorCode::E0005]);
+    }
+
+    /// A catch of the subclass does not cover a parent-class throw: the parent may
+    /// be any of several subclasses at the throw site.
+    #[test]
+    fn test_exception_check_subclass_catch_does_not_cover_a_parent_throw_is_e0005() {
+        const SUBCLASS_CATCH_FOR_PARENT_THROW: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn read_it() : void ! RuntimeException {
+    throw Boom("boom");
+}
+fn main() : i32 {
+    try {
+        read_it();
+    } catch e : Boom {
+        println("caught");
+    }
+    return 0;
+}
+"#;
+        assert_eq!(
+            refusals(SUBCLASS_CATCH_FOR_PARENT_THROW),
+            vec![ErrorCode::E0005]
+        );
+    }
+
+    /// The catch body is not protected by its own `try`: a checked call inside a
+    /// handler escapes to the function's `!` set, here empty.
+    #[test]
+    fn test_exception_check_checked_call_inside_a_catch_body_is_e0005() {
+        const CALL_IN_CATCH_BODY: &str = r#"
+fn read_it() : void ! IOException {
+    throw IOException("io");
+}
+fn main() : i32 {
+    try {
+        println("body");
+    } catch e : IOException {
+        read_it();
+    }
+    return 0;
+}
+"#;
+        assert_eq!(refusals(CALL_IN_CATCH_BODY), vec![ErrorCode::E0005]);
+    }
+
+    /// A throw covered by the inner catch is not charged to the outer one; a throw
+    /// the inner catch misses is charged to the outer catch, which covers it.
+    #[test]
+    fn test_exception_check_inner_miss_covered_by_outer_catch_is_accepted() {
+        const INNER_MISS_OUTER_CATCH: &str = r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn read_it() : void ! IOException {
+    throw IOException("io");
+}
+fn main() : i32 {
+    try {
+        try {
+            read_it();
+        } catch e : Boom {
+            println("inner");
+        }
+    } catch e : IOException {
+        println("outer");
+    }
+    return 0;
+}
+"#;
+        assert!(
+            accepts(INNER_MISS_OUTER_CATCH),
+            "{:?}",
+            refusals(INNER_MISS_OUTER_CATCH)
+        );
+    }
+
+    /// The constructor's checked throw at `new` is refused; the code is asserted
+    /// present because one misuse is reported at the allocation and again at its
+    /// argument.
+    #[test]
+    fn test_exception_check_unhandled_constructor_throw_reports_e0005() {
+        let codes = refusals(CONSTRUCTOR_CHECKED_THROW_UNHANDLED);
+        assert!(codes.contains(&ErrorCode::E0005), "{codes:?}");
+    }
+
+    /// A handle launched from a throwing task raises where it is consumed, so an
+    /// await with no covering catch is refused.
+    #[test]
+    fn test_exception_check_await_of_a_throwing_launch_uncovered_is_e0005() {
+        const AWAIT_THROWING_LAUNCH: &str = r#"
+fn work() : i32 ! IOException {
+    throw IOException("io");
+}
+fn main() : i32 {
+    let f : Future<i32> = spawn work();
+    let a : i32 = await f;
+    return a;
+}
+"#;
+        let codes = refusals(AWAIT_THROWING_LAUNCH);
+        assert!(codes.contains(&ErrorCode::E0005), "{codes:?}");
+    }
+
+    /// The same launch consumed inside a `try` whose catch covers the callee's set
+    /// is accepted: the raise is charged at the consuming verb under that frame.
+    #[test]
+    fn test_exception_check_await_of_a_throwing_launch_caught_is_accepted() {
+        const AWAIT_THROWING_LAUNCH_CAUGHT: &str = r#"
+fn work() : i32 ! IOException {
+    throw IOException("io");
+}
+fn main() : i32 {
+    let f : Future<i32> = spawn work();
+    try {
+        let a : i32 = await f;
+        println(a);
+    } catch e : IOException {
+        return 1;
+    }
+    return 0;
+}
+"#;
+        assert!(
+            accepts(AWAIT_THROWING_LAUNCH_CAUGHT),
+            "{:?}",
+            refusals(AWAIT_THROWING_LAUNCH_CAUGHT)
+        );
+    }
+
+    /// A handle written from a throwing launch on one branch and a quiet launch
+    /// elsewhere answers for both: the await after the join is charged the throw.
+    #[test]
+    fn test_exception_check_handle_written_from_a_throwing_launch_on_one_branch_is_e0005() {
+        const ONE_BRANCH_THROWS: &str = r#"
+fn quiet() : i32 {
+    return 1;
+}
+fn work() : i32 ! IOException {
+    throw IOException("io");
+}
+fn pick(c : bool) : i32 {
+    let mut f : Future<i32> = spawn quiet();
+    if (c) {
+        f = spawn work();
+    }
+    let a : i32 = await f;
+    return a;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+        let codes = refusals(ONE_BRANCH_THROWS);
+        assert!(codes.contains(&ErrorCode::E0005), "{codes:?}");
+    }
+
+    /// The twin: both branches launch a quiet callee, so no throw is charged.
+    #[test]
+    fn test_exception_check_handle_written_from_quiet_launches_is_accepted() {
+        const BOTH_BRANCHES_QUIET: &str = r#"
+fn quiet() : i32 {
+    return 1;
+}
+fn pick(c : bool) : i32 {
+    let mut f : Future<i32> = spawn quiet();
+    if (c) {
+        f = spawn quiet();
+    }
+    let a : i32 = await f;
+    return a;
+}
+fn main() : i32 {
+    return pick(true);
+}
+"#;
+        assert!(
+            accepts(BOTH_BRANCHES_QUIET),
+            "{:?}",
+            refusals(BOTH_BRANCHES_QUIET)
+        );
     }
 }

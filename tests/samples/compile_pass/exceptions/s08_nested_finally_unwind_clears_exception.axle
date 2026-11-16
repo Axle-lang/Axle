@@ -27,7 +27,7 @@ class Counter {
     }
 }
 
-fn inner(c : Counter) : void ! Exception {
+fn inner(mut c : Counter) : void ! Exception {
     try {
         try {
             throw Exception("boom");

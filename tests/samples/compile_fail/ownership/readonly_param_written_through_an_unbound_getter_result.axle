@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0283
+// The write does not need a local: `h.cell().n = 0` writes through the call
+// result directly, and the result is the parameter's object.
+class Node {
+    pub n : i32;
+
+    constructor() { self.n = 1; }
+
+    pub fn cell(self) : Node { return self; }
+}
+
+fn reset(h : Node) : void {
+    h.cell().n = 0;        // E0283
+}
+
+fn main() : i32 {
+    let h = new Node();
+    reset(h);
+    return h.n;
+}

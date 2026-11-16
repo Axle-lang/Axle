@@ -20,7 +20,8 @@ RUNTIME_NATIVE_IR  (embedded.rs, include! of the generated registry)
    │
    ▼  Compiler::with_native_ir_leaves / with_linkonce_ir_leaves   (-O2 and above)
    ├─ LeafFolding::Inline     ──▶ available_externally  (target features stripped)
-   └─ LeafFolding::OutOfLine  ──▶ linkonce_odr          (kept as a call; LICM may hoist it)
+   ├─ LeafFolding::OutOfLine  ──▶ linkonce_odr          (kept as a call; LICM may hoist it)
+   └─ LeafFolding::LateInline ──▶ internal, by need     (inlined after the loop passes)
    │
    ▼  compiler/fold.rs restamps the runtime_attrs rows the fold replaced
 default<OX> pipeline inlines the leaf at its call site
@@ -47,6 +48,7 @@ target:
 - `axle_string_byte_len` (`ffi/marshal/string_len.rs`)
 - `axle_string_byte_at` (`ffi/marshal/byte_at.rs`) — bounds-checked byte read, backing `String.byteAt`
 - the strength-reduction helper in `src/strength_reduce.rs` (`LeafFolding::OutOfLine`) — carried in `RUNTIME_LINKONCE_IR` and folded as `linkonce_odr`, not `available_externally`
+- the vector math kernels in `src/simd_dispatch/vmath.rs` (`LeafFolding::LateInline`) — carried in `RUNTIME_VECTOR_KERNEL_IR`. Neither of the two modes above fits a kernel: it has no caller until the loop vectoriser makes one, so an `available_externally` body is discarded before it could be inlined, and the inliner has run by the time the call exists. `Compiler::fold_vector_kernels` folds the leaf only into a module that names a kernel, as private bodies (`NativeIrRegistry::fold_into_internal`), holds the named ones external through the pipeline, inlines them in the pipeline's tail and sweeps what is left. The whole path is [`../../simd/cpu-dispatch.md`](../../simd/cpu-dispatch.md#how-a-loop-reaches-a-kernel).
 
 Not folded, deliberately: `axle_string_char_count_prefix`
 (`ffi/marshal/char_count.rs`, backing `String.length`) is a scan over the bytes

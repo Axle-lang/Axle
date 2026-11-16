@@ -42,7 +42,7 @@ pub(crate) fn synchronized(
             &found, span,
         ));
     }
-    let body_hir = block::convert(ctx, body);
+    let body_hir = block::convert_as_statement(ctx, body);
     HirStmt::new(
         HirStmtKind::Synchronized(HirSynchronizedStmt {
             lock: lock_hir,

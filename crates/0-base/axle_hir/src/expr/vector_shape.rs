@@ -63,8 +63,9 @@ impl VectorShape {
         }
     }
 
-    /// Recover a shape from a `HirType::Vec` (the inverse of [`vec`]). `None`
-    /// for any non-vector type, or a lane that is not a numeric primitive.
+    /// Recover a shape from a `HirType::Vec` (the inverse of [`Self::vec`]).
+    /// `None` for any non-vector type, or a lane that is not a numeric
+    /// primitive.
     pub fn from_vec_type(ty: &HirType) -> Option<Self> {
         if let HirType::Vec { elem, lanes } = ty {
             VectorElem::from_hir_type(elem).map(|e| Self::new(e, *lanes))
@@ -179,7 +180,7 @@ impl VectorElem {
     /// Unsigned lanes mangle as their signed-width counterpart (`u8 →
     /// "i8"`) — LLVM integer types are sign-agnostic; the op opcode
     /// carries the signedness, not the type tag. Distinct from
-    /// [`name`], which is the user-facing source spelling (`"u8"`).
+    /// [`Self::name`], which is the user-facing source spelling (`"u8"`).
     pub fn bit_tag(self) -> &'static str {
         match self {
             VectorElem::I8 | VectorElem::U8 => "i8",
@@ -306,5 +307,260 @@ impl VectorElem {
             | HirType::TypeParam(_)
             | HirType::Error => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const I8_MIN: i128 = i8::MIN as i128;
+    const I8_MAX: i128 = i8::MAX as i128;
+    const U8_MAX: i128 = u8::MAX as i128;
+    const I64_MIN: i128 = i64::MIN as i128;
+    const I64_MAX: i128 = i64::MAX as i128;
+    const U64_MAX: i128 = u64::MAX as i128;
+    const F32X8_BITS: u32 = 256;
+    const SHAPE_LANES: u32 = 8;
+    const WIDE_LANES: u32 = 16;
+    const NARROW_MASK_LANES: u32 = 32;
+    const WIDE_MASK_LANES: u32 = NARROW_MASK_LANES + 1;
+    /// Lanes of 64-bit elements whose total width is exactly 2^32 bits, one past
+    /// what a `u32` width holds.
+    const LANES_PAST_U32_BITS: u32 = 1 << 26;
+
+    #[test]
+    fn test_vector_elem_bits_is_the_lane_width() {
+        let widths = [
+            (VectorElem::I8, 8),
+            (VectorElem::U8, 8),
+            (VectorElem::I16, 16),
+            (VectorElem::U16, 16),
+            (VectorElem::I32, 32),
+            (VectorElem::U32, 32),
+            (VectorElem::F32, 32),
+            (VectorElem::I64, 64),
+            (VectorElem::U64, 64),
+            (VectorElem::F64, 64),
+        ];
+        for (elem, width) in widths {
+            assert_eq!(elem.bits(), width, "{elem:?}");
+        }
+    }
+
+    /// Signedness is false only for the unsigned integer lanes; floats answer
+    /// true, which is what the signed-vs-unsigned opcode selection relies on.
+    #[test]
+    fn test_vector_elem_is_signed_is_false_only_for_unsigned_lanes() {
+        for elem in [
+            VectorElem::I8,
+            VectorElem::I16,
+            VectorElem::I32,
+            VectorElem::I64,
+            VectorElem::F32,
+            VectorElem::F64,
+        ] {
+            assert!(elem.is_signed(), "{elem:?}");
+        }
+        for elem in [
+            VectorElem::U8,
+            VectorElem::U16,
+            VectorElem::U32,
+            VectorElem::U64,
+        ] {
+            assert!(!elem.is_signed(), "{elem:?}");
+        }
+    }
+
+    /// The intrinsic mangling tag is the bit type: an unsigned lane mangles as
+    /// its signed-width counterpart, because LLVM types carry no signedness.
+    #[test]
+    fn test_vector_elem_bit_tag_drops_signedness_and_keeps_the_width() {
+        assert_eq!(VectorElem::U8.bit_tag(), "i8");
+        assert_eq!(VectorElem::U64.bit_tag(), "i64");
+        assert_eq!(VectorElem::I32.bit_tag(), "i32");
+        assert_eq!(VectorElem::F32.bit_tag(), "f32");
+        assert_eq!(VectorElem::F64.bit_tag(), "f64");
+    }
+
+    #[test]
+    fn test_vector_elem_int_range_spans_the_window_of_its_width_and_is_none_for_floats() {
+        assert_eq!(VectorElem::I8.int_range(), Some((I8_MIN, I8_MAX)));
+        assert_eq!(VectorElem::U8.int_range(), Some((0, U8_MAX)));
+        assert_eq!(VectorElem::I64.int_range(), Some((I64_MIN, I64_MAX)));
+        assert_eq!(VectorElem::U64.int_range(), Some((0, U64_MAX)));
+        assert_eq!(VectorElem::F32.int_range(), None);
+    }
+
+    #[test]
+    fn test_vector_elem_hir_type_round_trips_every_lane_with_its_signedness() {
+        let every_lane = [
+            VectorElem::I8,
+            VectorElem::I16,
+            VectorElem::I32,
+            VectorElem::I64,
+            VectorElem::U8,
+            VectorElem::U16,
+            VectorElem::U32,
+            VectorElem::U64,
+            VectorElem::F32,
+            VectorElem::F64,
+        ];
+        for elem in every_lane {
+            assert_eq!(
+                VectorElem::from_hir_type(&elem.to_hir_type()),
+                Some(elem),
+                "{elem:?}"
+            );
+        }
+        assert_eq!(VectorElem::U8.to_hir_type(), HirType::U8);
+    }
+
+    #[test]
+    fn test_vector_elem_from_hir_type_refuses_non_numeric_scalars() {
+        for ty in [HirType::Bool, HirType::Char, HirType::String, HirType::Unit] {
+            assert_eq!(VectorElem::from_hir_type(&ty), None, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn test_vector_shape_name_spells_the_element_and_the_lane_count() {
+        assert_eq!(VectorShape::new(VectorElem::U8, WIDE_LANES).name(), "u8x16");
+    }
+
+    #[test]
+    fn test_vector_shape_bits_is_the_lane_count_times_the_lane_width() {
+        assert_eq!(
+            VectorShape::new(VectorElem::F32, SHAPE_LANES).bits(),
+            Some(F32X8_BITS)
+        );
+    }
+
+    #[test]
+    fn test_vector_shape_bits_past_u32_is_none_and_unrepresentable() {
+        let shape = VectorShape::new(VectorElem::F64, LANES_PAST_U32_BITS);
+        assert_eq!(shape.bits(), None);
+        assert!(!shape.is_representable());
+    }
+
+    #[test]
+    fn test_vector_shape_is_nameable_width_accepts_register_widths_and_refuses_others() {
+        for bits in [64, 128, 256, 512] {
+            assert!(VectorShape::is_nameable_width(bits), "{bits}");
+        }
+        for bits in [0, 32, 96, 1024] {
+            assert!(!VectorShape::is_nameable_width(bits), "{bits}");
+        }
+    }
+
+    #[test]
+    fn test_vector_shape_is_representable_follows_the_width_it_occupies() {
+        assert!(VectorShape::new(VectorElem::F32, SHAPE_LANES).is_representable());
+        assert!(!VectorShape::new(VectorElem::F32, 3).is_representable());
+    }
+
+    /// A `movemask` packs one bit per lane into an `i32` up to 32 lanes, and
+    /// needs an `i64` from 33 lanes on.
+    #[test]
+    fn test_vector_shape_mask_word_bits_widens_past_thirty_two_lanes() {
+        let narrow = VectorShape::new(VectorElem::U8, NARROW_MASK_LANES);
+        let wide = VectorShape::new(VectorElem::U8, WIDE_MASK_LANES);
+        assert_eq!(narrow.mask_word_bits(), 32);
+        assert_eq!(wide.mask_word_bits(), 64);
+    }
+
+    #[test]
+    fn test_vector_shape_pair_sums_widens_each_signed_lane_and_keeps_the_width() {
+        let pairs = [
+            (
+                VectorShape::new(VectorElem::I8, WIDE_LANES),
+                VectorShape::new(VectorElem::I16, WIDE_LANES / 2),
+            ),
+            (
+                VectorShape::new(VectorElem::I16, SHAPE_LANES),
+                VectorShape::new(VectorElem::I32, SHAPE_LANES / 2),
+            ),
+            (
+                VectorShape::new(VectorElem::I32, 4),
+                VectorShape::new(VectorElem::I64, 2),
+            ),
+        ];
+        for (shape, widened) in pairs {
+            assert_eq!(shape.pair_sums(), Some(widened), "{shape:?}");
+            assert_eq!(widened.bits(), shape.bits(), "{shape:?}");
+        }
+    }
+
+    #[test]
+    fn test_vector_shape_pair_sums_refuses_a_lane_with_no_wider_signed_integer() {
+        for elem in [
+            VectorElem::I64,
+            VectorElem::U8,
+            VectorElem::U32,
+            VectorElem::F32,
+            VectorElem::F64,
+        ] {
+            assert_eq!(
+                VectorShape::new(elem, SHAPE_LANES).pair_sums(),
+                None,
+                "{elem:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_vector_shape_integer_mask_maps_each_lane_to_its_integer_twin() {
+        let twins = [
+            (VectorElem::F32, VectorElem::I32),
+            (VectorElem::F64, VectorElem::I64),
+            (VectorElem::U8, VectorElem::I8),
+            (VectorElem::U16, VectorElem::I16),
+            (VectorElem::U32, VectorElem::I32),
+            (VectorElem::U64, VectorElem::I64),
+            (VectorElem::I16, VectorElem::I16),
+        ];
+        for (lane, mask) in twins {
+            assert_eq!(
+                VectorShape::new(lane, SHAPE_LANES).integer_mask(),
+                VectorShape::new(mask, SHAPE_LANES),
+                "{lane:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_vector_shape_vec_round_trips_through_from_vec_type() {
+        let shape = VectorShape::new(VectorElem::I64, 2);
+        assert_eq!(
+            shape.vec(),
+            HirType::Vec {
+                elem: Box::new(HirType::I64),
+                lanes: 2,
+            }
+        );
+        assert_eq!(VectorShape::from_vec_type(&shape.vec()), Some(shape));
+    }
+
+    #[test]
+    fn test_vector_shape_from_vec_type_refuses_a_scalar_and_a_non_numeric_lane() {
+        assert_eq!(VectorShape::from_vec_type(&HirType::I32), None);
+        let string_lanes = HirType::Vec {
+            elem: Box::new(HirType::String),
+            lanes: SHAPE_LANES,
+        };
+        assert_eq!(VectorShape::from_vec_type(&string_lanes), None);
+    }
+
+    /// The lane signedness is part of the shape: a `u8x16` value is not the
+    /// `i8x16` vector that shares its bit pattern.
+    #[test]
+    fn test_vector_shape_matches_vec_distinguishes_lane_signedness() {
+        let unsigned = VectorShape::new(VectorElem::U8, WIDE_LANES);
+        assert!(unsigned.matches_vec(&unsigned.vec()));
+        let signed_twin = HirType::Vec {
+            elem: Box::new(HirType::I8),
+            lanes: WIDE_LANES,
+        };
+        assert!(!unsigned.matches_vec(&signed_twin));
     }
 }

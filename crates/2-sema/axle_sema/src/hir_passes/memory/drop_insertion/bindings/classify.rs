@@ -36,11 +36,10 @@ impl Walker<'_> {
         owned_object::owned_object_drop(ty, |id| self.trait_ids.contains(&id))
     }
 
-    /// Returns the class `TypeId` if `decl.init` is a `StackAlloc`
-    /// of a class that owns a user destructor. The cleanup pass
-    /// pairs that binding with a `HirStmtKind::StackDtor` so the
-    /// dtor runs before the frame pops — without this hook the
-    /// dtor would never fire for stack-promoted objects.
+    /// Returns the class [`TypeId`] if `decl.init` is a `StackAlloc` of a class
+    /// that owns a user destructor. The cleanup pass pairs that binding with a
+    /// `HirStmtKind::StackDtor` so the dtor runs before the frame pops —
+    /// without this hook the dtor would never fire for stack-promoted objects.
     pub(in super::super) fn stack_alloc_class_with_dtor(
         &self,
         decl: &axle_hir::HirVariableDecl,
@@ -65,7 +64,7 @@ impl Walker<'_> {
         }
     }
 
-    /// The struct `TypeId` if `decl` binds a **struct value** whose type owns
+    /// The struct [`TypeId`] if `decl` binds a **struct value** whose type owns
     /// heap fields, so the same `StackDtor` releases them before the frame
     /// pops.
     ///
@@ -115,11 +114,13 @@ impl Walker<'_> {
     /// literals, borrows, or aliased into a collection, and only a
     /// collection's stamped backing field owns them (see `synth_dtor`) —
     /// except the one an awaited join minted from children each proven to
-    /// hand its string over. A local `T[]` of an owned class is `Owned`
-    /// exactly when `elements::elem_ownership` proved this binding the only
-    /// route to the objects its slots hold — the buffer's own initialiser,
-    /// every store a fresh owner, and no appearance that could hand a slot on.
-    /// The same set answers both: it holds a `string[]` only by the join.
+    /// hand its string over.
+    ///
+    /// A local `T[]` of an owned class is `Owned` exactly when
+    /// `elements::elem_ownership` proved this binding the only route to the
+    /// objects its slots hold — the buffer's own initialiser, every store a
+    /// fresh owner, and no appearance that could hand a slot on. The same set
+    /// answers both: it holds a `string[]` only by the join.
     ///
     /// Which way it runs: withheld evidence abandons the elements at teardown
     /// (a leak); granted evidence that was wrong is two `free`s on one
@@ -142,6 +143,7 @@ impl Walker<'_> {
                 has_dtor: |class| self.destructors.contains(&class),
                 is_trait: |id| self.trait_ids.contains(&id),
                 is_heap_class: |id| self.is_heap_class(id),
+                is_struct_value: |id| self.struct_values.contains(&id),
             },
             ElementOwnership {
                 strings: slots,

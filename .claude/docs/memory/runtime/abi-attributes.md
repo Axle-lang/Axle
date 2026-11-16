@@ -146,3 +146,10 @@ pattern ([`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-clas
 - [`allocator-routing.md`](allocator-routing.md): the sister decision of storage class.
 - [`../../codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md): what each attribute becomes in LLVM.
 - [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md): the slot-class annotate pass.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The lone-pointer count for structural `noalias` is taken over `param_carries_pointer` only | The count also includes every `ByAddress` parameter, so a `mut` struct parameter beside an `own` pointer denies it `noalias` | missing | `crates/2-sema/axle_sema/src/hir_analyses/abi/param_abi_attrs.rs` (`run`) |
+| `readonly` / `writeonly` rules list only body writes and escapes | A `ByAddress` parameter never earns `readonly` or `writeonly`, whatever the body does | missing | `crates/2-sema/axle_sema/src/hir_analyses/abi/param_ref_attrs.rs` (`run`, `by_address`) |

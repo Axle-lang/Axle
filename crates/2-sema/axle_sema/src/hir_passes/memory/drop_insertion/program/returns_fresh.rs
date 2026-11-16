@@ -3,10 +3,12 @@
 //! A `let m = make();` binding is the caller's to free when `make` returns
 //! fresh-owned storage — but not when it returns an **alias** (`return this;`
 //! builder chaining, a returned borrow): then `m` shares storage the callee's
-//! owner already frees, and a scope-exit teardown double-frees (or `libc::free`s a
-//! stack-promoted receiver). This stamps, per `FunctionId`, whether every return
-//! path yields storage the caller now solely owns, so the drop pass registers the
-//! `Call`-inited binding only when that is proven.
+//! owner already frees, and a scope-exit teardown double-frees (or
+//! `libc::free`s a stack-promoted receiver).
+//!
+//! This stamps, per `FunctionId`, whether every return path yields storage the
+//! caller now solely owns, so the drop pass registers the `Call`-inited binding
+//! only when that is proven.
 //!
 //! # Which way it errs
 //!
@@ -30,20 +32,18 @@
 //! conservative `Unproven`, so an unreached callee's result is never freed by its
 //! caller.
 
-use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirExpr, HirExprKind, HirFunction, HirMatch,
-    HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
-use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc_with;
+use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use axle_hir_facts::place::alias::peel_transparent;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
@@ -76,7 +76,7 @@ pub(in crate::hir_passes) fn compute(
     // The temps a struct literal on a return path may take a buffer over from
     // — the reading `acquisition` gives the same literal bound by a `let`.
     let strings = OwnedStringProducers::build(program);
-    let temps: Vec<SoleUseTemps> = program
+    let temps: Vec<SoleUseTemps<'_>> = program
         .functions
         .iter()
         .map(|f| SoleUseTemps::of(f, facts, &strings))
@@ -131,11 +131,12 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
 /// known, so a call on a return path is `Unproven`.
 #[cfg(test)]
 fn returned_storage(f: &HirFunction) -> ReturnedStorage {
+    let facts = OwnershipFacts::build(&HirProgram::new());
     returned_storage_under(
         f,
-        &SoleUseTemps::default(),
+        &SoleUseTemps::without_temps(&facts),
         CalleeReturns {
-            facts: &OwnershipFacts::build(&HirProgram::new()),
+            facts: &facts,
             proven: &[],
             dispatch: &TraitDispatch::default(),
         },
@@ -148,7 +149,10 @@ fn returned_storage(f: &HirFunction) -> ReturnedStorage {
 /// makes the whole function [`Unproven`](ReturnedStorage::Unproven), and a
 /// single transferred one takes [`FreshAlloc`](ReturnedStorage::FreshAlloc)
 /// down to [`SoleOwner`](ReturnedStorage::SoleOwner).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+///
+/// The variants are declared weakest first: the derived order is the lattice's,
+/// so a path's verdict is the `min` of its parts and a function climbs by `max`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(in crate::hir_passes) enum ReturnedStorage {
     /// Nothing proven. The result may alias storage the callee's owner still
     /// releases (`return this`, a returned field, a native body), so the caller
@@ -192,25 +196,6 @@ impl ReturnedStorage {
     }
 }
 
-impl PartialOrd for ReturnedStorage {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for ReturnedStorage {
-    fn cmp(&self, other: &Self) -> Ordering {
-        fn rank(v: ReturnedStorage) -> u8 {
-            match v {
-                ReturnedStorage::Unproven => 0,
-                ReturnedStorage::SoleOwner => 1,
-                ReturnedStorage::FreshAlloc => 2,
-            }
-        }
-        rank(*self).cmp(&rank(*other))
-    }
-}
-
 /// The declared return types a caller may come to solely own — the shapes the
 /// release ledger files. A `string` is not among them (its ownership is
 /// `returns_owned_string`'s), and a refcounted `Shared<T>` is off the ledger.
@@ -240,7 +225,7 @@ pub(super) fn returns_single_owner(ty: &HirType) -> bool {
 /// [`ReturnedStorage::Unproven`].
 fn returned_storage_under(
     f: &HirFunction,
-    temps: &SoleUseTemps,
+    temps: &SoleUseTemps<'_>,
     callees: CalleeReturns<'_>,
 ) -> ReturnedStorage {
     if !returns_single_owner(&f.return_type) {
@@ -254,12 +239,7 @@ fn returned_storage_under(
     let parked = ParkedLocals::of(&f.body, &|target, position| {
         callees.retains_arg(target, position)
     });
-    let payload_binders: HashSet<LocalId> = f
-        .locals
-        .iter()
-        .filter(|local| local.binder_owns_payload)
-        .map(|local| local.id)
-        .collect();
+    let payload_binders = f.locals_stamped(|local| local.binder_owns_payload);
     let mut ctx = PathCtx {
         callees,
         temps,
@@ -296,7 +276,7 @@ struct PathCtx<'a> {
     callees: CalleeReturns<'a>,
     /// The `string` temps a returned struct literal may take a buffer over
     /// from ([`SoleUseTemps`]).
-    temps: &'a SoleUseTemps,
+    temps: &'a SoleUseTemps<'a>,
     transferred: &'a Transferred,
     written: &'a HashSet<LocalId>,
     /// The locals and parameters the body hands to a second owner: one of them
@@ -309,6 +289,20 @@ struct PathCtx<'a> {
     payload_binders: &'a HashSet<LocalId>,
     /// The verdict of the value each local was declared from.
     fresh_locals: HashMap<LocalId, ReturnedStorage>,
+}
+
+impl FreshTemps for PathCtx<'_> {
+    fn is_sole_use_fresh(&self, local: u32) -> bool {
+        self.temps.is_sole_use_fresh(local)
+    }
+
+    fn owns_nothing(&self, ty: &HirType) -> bool {
+        self.temps.owns_nothing(ty)
+    }
+
+    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
+        self.callees.hands_over(target)
+    }
 }
 
 /// What one return path yields: an allocation made here
@@ -325,8 +319,8 @@ struct PathCtx<'a> {
 /// a reassigned local as unproven keeps the failure on the safe side (a leak).
 /// The same guard covers the transferred names ([`Transferred`]).
 fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
-    let leaf = peel_transparent(e);
-    if is_fresh_owned_alloc_with(leaf, ctx.temps) {
+    let leaf = e.peel_transparent();
+    if is_fresh_owned_alloc_with(leaf, ctx) {
         return ReturnedStorage::FreshAlloc;
     }
     match &leaf.kind {
@@ -369,7 +363,7 @@ fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
 /// `FreshAlloc`, because the enum may itself have arrived from a callee, which
 /// forbids the `noalias` promise.
 fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
-    let scrutinee = peel_transparent(&m.scrutinee);
+    let scrutinee = m.scrutinee.peel_transparent();
     let over_parameter = matches!(
         &scrutinee.kind,
         HirExprKind::Param(_) | HirExprKind::SelfExpr
@@ -383,7 +377,7 @@ fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
         let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
             return ReturnedStorage::Unproven;
         };
-        let body = peel_transparent(&arm.body);
+        let body = arm.body.peel_transparent();
         let yields_binder = match &body.kind {
             HirExprKind::Local(local) => {
                 bindings.iter().any(|(_, binder)| binder == local)

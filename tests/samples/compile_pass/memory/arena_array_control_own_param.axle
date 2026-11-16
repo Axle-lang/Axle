@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// Control: an `own` parameter takes the array, and the callee releases it. A
+// bump-allocated block handed to a callee that frees it would be a `free` of
+// an address the allocator never issued; the array stays on the allocator and
+// is released exactly once, by the callee.
+
+@inline(never)
+fn consume(own xs : i64[]) : i64 {
+    let len : i64 = xs.length;
+    let mut sum : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < len) {
+        sum = sum + xs[i];
+        i = i + 1;
+    }
+    return sum;
+}
+
+@inline(never)
+fn give_away(n : i64) : i64 {
+    let mut xs : i64[] = new i64[n];
+    let mut i : i64 = 0;
+    while (i < n) {
+        xs[i] = i;
+        i = i + 1;
+    }
+    return consume(xs);
+}
+
+fn main() : i32 {
+    let mut s : i64 = 0;
+    while (s < 2000) {
+        let n : i64 = 3 + s % 9;
+        // 0 + ... + (n - 1)
+        if (give_away(n) != n * (n - 1) / 2) { return 1; }
+        s = s + 1;
+    }
+    return 0;
+}

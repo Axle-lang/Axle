@@ -78,13 +78,13 @@ pub(super) struct RuntimeAttrSet {
     /// inlining it into a hot loop would sink that loop inside — unhoistable.
     /// Kept out-of-line, the whole call is a single LICM-hoistable unit.
     pub(super) noinline: bool,
-    /// `allocsize(elt_size_arg [, num_elts_arg])` — tells LLVM the
-    /// allocation size at the call site is computed from the given
-    /// argument indices. `num_elts_arg: None` is the `malloc`-shape
-    /// (a single size argument); naming it is the `calloc`-shape
-    /// (total = arg[num_elts_arg] * arg[elt_size_arg]). Critical for
-    /// malloc-like CSE/DCE/hoist : LLVM can reason about the returned
-    /// buffer's size without re-deriving it from the allocator's body.
+    /// `allocsize(elt_size_arg [, num_elts_arg])` — tells LLVM the allocation
+    /// size at the call site is computed from the given argument indices.
+    /// `num_elts_arg: None` is the `malloc`-shape (a single size argument);
+    /// naming it is the `calloc`-shape (total = arg\[num_elts_arg\] *
+    /// arg\[elt_size_arg\]). Critical for malloc-like CSE/DCE/hoist : LLVM can
+    /// reason about the returned buffer's size without re-deriving it from the
+    /// allocator's body.
     ///
     /// Named rather than a pair of positional `u32`s because the two
     /// indices are *swapped* between the two shapes — `malloc` sizes from
@@ -1023,3 +1023,365 @@ pub(super) const STUB: RuntimeAttrSet = RuntimeAttrSet {
     memory: MemoryEffect::Unknown,
     native_producer: false,
 };
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    /// The row catalogued under `symbol`. A missing row fails the test, because
+    /// the identity row is the conservative default and reading it as a claim
+    /// would hide the omission.
+    fn row_of(symbol: &str) -> RuntimeAttrSet {
+        CATALOG
+            .iter()
+            .find(|(name, _)| *name == symbol)
+            .map(|(_, row)| *row)
+            .expect("the symbol has a catalogued row")
+    }
+
+    /// The symbols whose row satisfies `holds`, in table order.
+    fn symbols_where(holds: impl Fn(&RuntimeAttrSet) -> bool) -> Vec<&'static str> {
+        CATALOG
+            .iter()
+            .filter(|(_, row)| holds(row))
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    /// The identity row claims nothing and states the conservative memory verdict,
+    /// so a row that names only what it means inherits exactly that.
+    #[test]
+    fn test_stub_row_claims_nothing_and_states_unknown_memory() {
+        let stub = STUB;
+        assert!(
+            !stub.nounwind
+                && !stub.returns_noalias
+                && !stub.nofree
+                && !stub.nosync
+                && !stub.willreturn
+                && !stub.cold
+                && !stub.speculatable
+                && !stub.noinline
+                && !stub.native_producer,
+            "the identity row sets no flag"
+        );
+        assert!(
+            stub.allocsize.is_none() && stub.allockind.is_none() && stub.alloc_family.is_none(),
+            "the identity row carries no allocator model"
+        );
+        assert!(
+            matches!(stub.memory, MemoryEffect::Unknown),
+            "an unstated row must inherit the conservative verdict"
+        );
+    }
+
+    /// `row_of` returns the first match, so a second row under one name would be
+    /// dead text that a reader cannot tell from the live one.
+    #[test]
+    fn test_catalogue_names_each_symbol_in_one_row() {
+        let mut seen: HashSet<&str> = HashSet::new();
+        for (symbol, _) in CATALOG {
+            assert!(
+                seen.insert(*symbol),
+                "{symbol} has two rows; the first would shadow the second"
+            );
+        }
+    }
+
+    /// Under `panic = "abort"` no runtime helper unwinds, and an absent flag would
+    /// make every call to it an unwind barrier that blocks folding across it.
+    #[test]
+    fn test_every_row_is_nounwind_under_abort_panics() {
+        let unwinding = symbols_where(|row| !row.nounwind);
+        assert!(unwinding.is_empty(), "rows without nounwind: {unwinding:?}");
+    }
+
+    /// `memory(none)` lets LLVM move a call past every store, so only the pure
+    /// magic prep, whose body reads and writes nothing, may claim it.
+    #[test]
+    fn test_only_the_magic_prep_claims_memory_none() {
+        let pure = symbols_where(|row| matches!(row.memory, MemoryEffect::None));
+        assert_eq!(pure, vec![sym::SDIV_MAGIC]);
+    }
+
+    /// `speculatable` licenses running a call the program might not reach. Only the
+    /// magic prep's body is total enough for that, and its divisor guard is the
+    /// reason it is also kept out of line.
+    #[test]
+    fn test_only_the_magic_prep_is_speculatable_and_stays_out_of_line() {
+        let speculatable = symbols_where(|row| row.speculatable);
+        assert_eq!(speculatable, vec![sym::SDIV_MAGIC]);
+        assert!(
+            row_of(sym::SDIV_MAGIC).noinline,
+            "a speculated call kept inlinable would sink its own loop into the hot one"
+        );
+    }
+
+    /// A pure reader neither frees what the caller holds nor may diverge, and LLVM
+    /// relies on both to CSE and hoist the read.
+    #[test]
+    fn test_read_only_rows_neither_free_nor_may_diverge() {
+        let readers = symbols_where(|row| matches!(row.memory, MemoryEffect::ReadOnly));
+        assert!(!readers.is_empty(), "the reader rows exist");
+        for symbol in readers {
+            let row = row_of(symbol);
+            assert!(
+                row.nofree && row.willreturn,
+                "{symbol} is a reader and must state nofree and willreturn"
+            );
+        }
+    }
+
+    /// The rows that drive user code take the unbounded verdict and withhold
+    /// `willreturn`: a destructor or a coroutine body can loop, and the attribute
+    /// promises that none does.
+    #[test]
+    fn test_drive_user_code_rows_take_the_unbounded_verdict_without_willreturn() {
+        for symbol in [
+            sym::AWAIT,
+            sym::CORO_AWAIT,
+            sym::CORO_WAIT_FOR,
+            sym::JOIN_STEP,
+            sym::ARENA_RUN_FINALIZERS_TO,
+        ] {
+            let row = row_of(symbol);
+            assert!(
+                matches!(row.memory, MemoryEffect::Unknown),
+                "{symbol} drives user code, which reaches whatever it reaches"
+            );
+            assert!(
+                !row.willreturn,
+                "{symbol} may loop in user code, so willreturn is withheld"
+            );
+        }
+    }
+
+    /// A synchronisation edge takes the unbounded verdict: a summary would let LLVM
+    /// sink a store that another thread must see past the release or the launch.
+    #[test]
+    fn test_synchronisation_edges_take_the_unbounded_verdict() {
+        for symbol in [
+            sym::REFCOUNT_INCREMENT,
+            sym::REFCOUNT_DECREMENT,
+            sym::MUTEX_LOCK,
+            sym::TASK_SPAWN,
+            sym::TASK_SPAWN_RELEASING,
+        ] {
+            assert!(
+                matches!(row_of(symbol).memory, MemoryEffect::Unknown),
+                "{symbol} publishes state to another thread"
+            );
+        }
+    }
+
+    /// Synchronising rows never claim `nosync`, which would let LLVM CSE a call
+    /// across another thread's publication.
+    #[test]
+    fn test_synchronising_rows_never_claim_nosync() {
+        for symbol in [
+            sym::MUTEX_LOCK,
+            sym::MUTEX_UNLOCK,
+            sym::REFCOUNT_INCREMENT,
+            sym::REFCOUNT_DECREMENT,
+            sym::TASK_SPAWN,
+            sym::TASK_SPAWN_RELEASING,
+            sym::AWAIT,
+        ] {
+            assert!(!row_of(symbol).nosync, "{symbol} synchronises");
+        }
+    }
+
+    /// A cold refusal ends the program or leaves the frame, so it takes the unbounded
+    /// verdict and the cold attribute that keeps its body off the hot path.
+    #[test]
+    fn test_cold_refusals_are_cold_and_unbounded() {
+        for symbol in [
+            sym::THROW,
+            sym::NATIVE_THROW,
+            sym::UNHANDLED_EXCEPTION,
+            sym::PANIC_MSG,
+            sym::PANIC_OOB,
+            sym::PANIC_NARROW,
+            sym::RAISE_TIMEOUT,
+        ] {
+            let row = row_of(symbol);
+            assert!(
+                row.cold && matches!(row.memory, MemoryEffect::Unknown),
+                "{symbol} must be cold and unbounded"
+            );
+        }
+    }
+
+    /// A row that releases memory leaves `nofree` off, so LLVM keeps the call on the
+    /// free graph and never assumes the released block stays live.
+    #[test]
+    fn test_releasing_rows_never_claim_nofree() {
+        for symbol in [
+            sym::FREE,
+            sym::HUGE_FREE,
+            sym::SHARED_CACHE_FREE,
+            sym::SPAWN_ARGS_FREE,
+            sym::ARENA_RESET,
+            sym::ARENA_RESET_TO_MARK,
+            sym::STRING_POOL_FREE,
+            sym::EXCEPTION_FREE,
+            sym::REFCOUNT_DECREMENT,
+        ] {
+            assert!(!row_of(symbol).nofree, "{symbol} releases memory");
+        }
+    }
+
+    /// Read-write on purpose: a `read` summary would let LLVM fold two clock reads
+    /// into one, or lift a readiness poll out of a spin loop that waits on another
+    /// thread's write.
+    #[test]
+    fn test_clock_and_readiness_peeks_stay_read_write() {
+        for symbol in [sym::NOW, sym::CORO_IS_DONE, sym::TASK_IS_ALIVE] {
+            assert!(
+                matches!(row_of(symbol).memory, MemoryEffect::InaccessibleMem),
+                "{symbol} must not be summarised as read-only"
+            );
+        }
+    }
+
+    /// The arena cursor readers take no pointer and read only allocator-private
+    /// state, so the read summary is exact. Anything weaker reloads the cursor after
+    /// every mark; anything stronger would claim writes that never happen.
+    #[test]
+    fn test_arena_cursor_readers_take_the_read_only_half_of_allocator_state() {
+        for symbol in [sym::ARENA_MARK, sym::ARENA_FINALIZERS_LEN] {
+            assert!(
+                matches!(row_of(symbol).memory, MemoryEffect::InaccessibleMemRead),
+                "{symbol} reads allocator state and writes none"
+            );
+        }
+    }
+
+    /// The malloc shape: a fresh pointer no caller can alias, a size the optimiser
+    /// may reason from, and the allocator model that describes both.
+    #[test]
+    fn test_allocator_rows_carry_the_full_malloc_shape() {
+        for symbol in [
+            sym::MALLOC,
+            sym::CALLOC,
+            sym::HUGE_ALLOC,
+            sym::HUGE_CALLOC,
+            sym::ARENA_ALLOC_SLOW,
+            sym::SPAWN_ARGS_ALLOC,
+        ] {
+            let row = row_of(symbol);
+            assert!(
+                row.returns_noalias && row.nofree,
+                "{symbol} returns a fresh block"
+            );
+            assert!(
+                row.allocsize.is_some() && row.allockind.is_some() && row.alloc_family.is_some(),
+                "{symbol} carries the malloc shape"
+            );
+        }
+    }
+
+    /// These allocators return something other than the libc pair's block: a payload
+    /// past a header, a cache's own free, or the conservative arena bump. An
+    /// allocator model would claim a size and a family that are false for them.
+    #[test]
+    fn test_non_libc_allocators_carry_no_allocator_model() {
+        for symbol in [
+            sym::SHARED_ALLOC,
+            sym::SHARED_CACHE_ALLOC,
+            sym::ARENA_ALLOCATE,
+        ] {
+            let row = row_of(symbol);
+            assert!(
+                row.allocsize.is_none() && row.allockind.is_none() && row.alloc_family.is_none(),
+                "{symbol} must not describe a size or a family"
+            );
+        }
+    }
+
+    /// Two allocators share a family only when one frees what the other hands out:
+    /// the huge tier and the arena each keep their own family, apart from libc's.
+    #[test]
+    fn test_allocator_families_name_the_tier_that_owns_the_block() {
+        assert_eq!(
+            row_of(sym::MALLOC).alloc_family,
+            Some(names::ALLOC_FAMILY_MALLOC)
+        );
+        assert_eq!(
+            row_of(sym::CALLOC).alloc_family,
+            Some(names::ALLOC_FAMILY_MALLOC)
+        );
+        assert_eq!(
+            row_of(sym::HUGE_ALLOC).alloc_family,
+            Some(names::ALLOC_FAMILY_AXLE_HUGE)
+        );
+        assert_eq!(
+            row_of(sym::HUGE_CALLOC).alloc_family,
+            Some(names::ALLOC_FAMILY_AXLE_HUGE)
+        );
+        assert_eq!(
+            row_of(sym::ARENA_ALLOC_SLOW).alloc_family,
+            Some(names::ALLOC_FAMILY_AXLE_ARENA)
+        );
+        assert_eq!(
+            row_of(sym::SPAWN_ARGS_ALLOC).alloc_family,
+            Some(names::ALLOC_FAMILY_AXLE_FRAME)
+        );
+    }
+
+    /// LLVM reads the kind and the family as one allocator description, and a size
+    /// is only meaningful with a kind to attach it to.
+    #[test]
+    fn test_every_row_states_its_allocator_model_as_a_whole() {
+        for (symbol, row) in CATALOG {
+            assert_eq!(
+                row.allockind.is_some(),
+                row.alloc_family.is_some(),
+                "{symbol}: kind and family go together"
+            );
+            assert!(
+                row.allocsize.is_none() || row.allockind.is_some(),
+                "{symbol}: a size needs an allocation kind"
+            );
+        }
+    }
+
+    /// The string producers return a fresh block whose size is a sum of lengths the
+    /// table cannot state, so they carry the fresh-pointer shape and no size.
+    #[test]
+    fn test_string_producers_return_fresh_blocks_without_a_size_model() {
+        for symbol in [
+            stdlib_text::STRING_CONCAT_MANGLED,
+            sym::STRING_CONCAT_N,
+            sym::STRING_CLONE,
+            stdlib_text::STRING_REPEAT_MANGLED,
+            stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
+        ] {
+            let row = row_of(symbol);
+            assert!(
+                row.returns_noalias && row.nofree,
+                "{symbol} returns a fresh block"
+            );
+            assert!(
+                row.allocsize.is_none(),
+                "{symbol} sizes its block from lengths, not from an argument"
+            );
+        }
+    }
+
+    /// Native producers take their producer columns from the bodyless path, which
+    /// reads this flag, so exactly the two bodyless fresh-string natives set it.
+    #[test]
+    fn test_native_producer_flag_marks_exactly_the_bodyless_string_natives() {
+        let mut natives = symbols_where(|row| row.native_producer);
+        natives.sort_unstable();
+        let mut expected = vec![
+            stdlib_text::STRING_REPEAT_MANGLED,
+            stdlib_text::TXT_FORMAT_DECIMAL_MANGLED,
+        ];
+        expected.sort_unstable();
+        assert_eq!(natives, expected);
+    }
+}

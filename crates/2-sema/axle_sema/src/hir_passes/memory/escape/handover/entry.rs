@@ -9,14 +9,14 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
     collect_binding_writes, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    LocalId, TypeId, TypeIndices,
+    LocalId, ParamId, TypeId, TypeIndices,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::fate::FateTables;
-use super::last_use::FunctionFacts;
+use super::last_use::{self, BlockScope, FunctionFacts};
 use super::stamp;
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
@@ -51,6 +51,7 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
         .collect();
     let classes = type_ids(program, |def| matches!(def, HirTypeDef::Class { .. }));
     let structs = type_ids(program, |def| matches!(def, HirTypeDef::Struct { .. }));
+    let traits = type_ids(program, |def| matches!(def, HirTypeDef::Trait { .. }));
     let HirProgram {
         functions,
         stdlib_handle_classes,
@@ -63,13 +64,14 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
         destructors: &destructors,
         classes: &classes,
         structs: &structs,
+        traits: &traits,
         handles: &*stdlib_handle_classes,
         handle_teardowns: &*stdlib_handle_teardowns,
         results: proofs,
     };
     for function in functions.iter_mut() {
         let cx = function_facts(function, &tables);
-        stamp::stamp_block(&mut function.body, &cx);
+        stamp::stamp_block(&mut function.body, BlockScope::Once, &cx);
     }
 }
 
@@ -101,10 +103,22 @@ fn function_facts<'a>(f: &HirFunction, tables: &'a FateTables<'a>) -> FunctionFa
     walk_hir_function(&mut decls, f);
     let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    let receiver = f.receiver_param();
+    let owned_params: HashMap<ParamId, HirType> = f
+        .params
+        .iter()
+        .filter(|p| {
+            p.ownership.retains_argument()
+                && Some(p.id) != receiver
+                && last_use::param_appearances(&f.body, p.id) == 1
+        })
+        .map(|p| (p.id, p.ty.clone()))
+        .collect();
     FunctionFacts {
         tables,
         local_tys,
         obtained: decls.obtained,
+        owned_params,
     }
 }
 

@@ -1,18 +1,21 @@
 //! Declaring a runtime primitive and calling it, as one step.
 //!
 //! [`RuntimeCall::new`] names a catalogued symbol and reads its shape from
-//! `abi::runtime_fn`. The call site supplies values and nothing else: the
-//! return type and the parameter widths both come from the row the runtime's
-//! own `extern "C"` is written against, so a site cannot state a signature the
-//! callee does not have — the linker resolves the symbol either way, nothing
-//! faults at the boundary, and the callee reads a frame the caller never built.
+//! `abi::runtime_fn`.
+//!
+//! The call site supplies values and nothing else: the return type and the
+//! parameter widths both come from the row the runtime's own `extern "C"` is
+//! written against, so a site cannot state a signature the callee does not have
+//! — the linker resolves the symbol either way, nothing faults at the boundary,
+//! and the callee reads a frame the caller never built.
 //!
 //! [`RuntimeCall::shaped`] is the door for the rest — a symbol computed at the
-//! site, or one answering a shape `ReturnTy` cannot spell. There the caller
-//! names what comes back, from the two shapes that arise: a handle, or the
-//! register pair a magic-division constant is returned in. It never answers
-//! `void`, because a `void` return is one the table can hold and a symbol that
-//! has one wants a row.
+//! site, or one answering a shape `ReturnTy` cannot spell.
+//!
+//! There the caller names what comes back, from the two shapes that arise: a
+//! handle, or the register pair a magic-division constant is returned in. It
+//! never answers `void`, because a `void` return is one the table can hold and
+//! a symbol that has one wants a row.
 //!
 //! [`RuntimeCall::arg`] adds one argument, whatever its shape.
 //!
@@ -89,8 +92,8 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// its diagnostic.
     ///
     /// # Errors
-    /// For a catalogued symbol, `msg::runtime_arg_count_off_catalogue` or
-    /// `msg::runtime_arg_type_off_catalogue` when the values do not match the
+    /// For a catalogued symbol, [`msg::runtime_arg_count_off_catalogue`] or
+    /// [`msg::runtime_arg_type_off_catalogue`] when the values do not match the
     /// row — a wrong count, or a width the row does not declare.
     pub(in crate::hir_codegen) fn build(
         self,
@@ -262,11 +265,13 @@ fn emit_guard_with<'ctx, 'hir>(
     let Some(split) = cg.ir().guard_split(bad, blocks)? else {
         return Ok(());
     };
+
     // The builder stands in the panic block; the kernel's receipt moves on to
     // the ok path. The branch itself carries the invariant downstream (a
     // `count <= 0` guard leaves every later `count` known-positive).
     fill_panic(cg)?;
     let br = cg.ir().resume_after_guard(split);
+
     // Without the profile LLVM weighs the abort as likely, leaving the panic
     // block inline and stretching the I-cache window around every check.
     branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
@@ -280,9 +285,53 @@ mod tests {
     use axle_hir::HirProgram;
 
     use axle_codegen_kernel::calls::FnParams;
-    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+    use axle_codegen_kernel::ir::{Addr, Context};
+    use axle_codegen_kernel::widths::SignFill;
 
     use super::*;
+
+    /// The bound a guard compares its loaded value against.
+    const GUARD_LIMIT: u64 = 16;
+
+    /// The two operands of a compare the builder folds to a constant false.
+    const FOLDED_LHS: u64 = 5;
+    const FOLDED_RHS: u64 = 0;
+
+    /// Shaped-call symbols with no catalogue row, one per return shape.
+    const UNCATALOGUED_HANDLE: &str = "axle_test_shaped_handle";
+    const UNCATALOGUED_PAIR: &str = "axle_test_shaped_pair";
+
+    /// Emits a guard on a value loaded at run time, the shape a real bounds or
+    /// overflow check takes, and answers the module's IR.
+    fn guard_on_a_loaded_value<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> String {
+        let null = cg.pointer_type().const_null();
+        let addr = Addr::assume(null, cg.types().int(IntBits::B64));
+        let loaded = cg
+            .ir()
+            .load_int_at(addr, "guard.raw")
+            .expect("the load must lower");
+        let limit = cg
+            .types()
+            .int(IntBits::B64)
+            .const_bits(GUARD_LIMIT, SignFill::Zeroed);
+        let bad = cg
+            .ir()
+            .int_compare(IntCmp::unsigned(OrderRel::Lt), loaded, limit, "guard.bad")
+            .expect("the compare must lower");
+        emit_runtime_guard(
+            cg,
+            bad,
+            GuardLabels {
+                panic: "guard.panic",
+                ok: "guard.ok",
+                abort: "guard.abort",
+            },
+            "boom",
+        )
+        .expect("the guard must lower");
+        cg.mcg.module.ir_text()
+    }
     use crate::hir_codegen::CodegenOptions;
 
     /// Build a bare `ProgramCodegen` over an empty `HirProgram` and
@@ -413,5 +462,242 @@ mod tests {
             1,
             "identical panic text must dedup to one interned global"
         );
+    }
+
+    /// Two calls to one symbol share a single declaration: a second declaration
+    /// would be renamed by the module and the call would reach a different symbol.
+    #[test]
+    fn test_runtime_call_declares_a_symbol_once_across_two_calls() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let ptr = cg.pointer_type().const_null();
+        RuntimeCall::new(&mut cg, symbol::FREE)
+            .arg(ptr)
+            .build(labels::LL_NOOP)
+            .expect("the first free lowers");
+        RuntimeCall::new(&mut cg, symbol::FREE)
+            .arg(ptr)
+            .build(labels::LL_NOOP)
+            .expect("the second free lowers");
+        let ir = cg.mcg.module.ir_text();
+        let declared = ir
+            .lines()
+            .filter(|line| {
+                line.starts_with("declare") && line.contains(&format!("@{}(", symbol::FREE))
+            })
+            .count();
+        assert_eq!(
+            declared, 1,
+            "one declaration per runtime symbol — IR:\n{ir}"
+        );
+    }
+
+    /// A call with fewer values than the catalogue row declares is refused, not
+    /// emitted against a signature the callee does not have.
+    #[test]
+    fn test_runtime_call_with_a_missing_argument_is_refused_as_internal() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let result = RuntimeCall::new(&mut cg, symbol::FREE).build(labels::LL_NOOP);
+        assert!(
+            matches!(result, Err(CodegenError::Internal { .. })),
+            "a free with no pointer is an off-catalogue call"
+        );
+    }
+
+    /// A value of a width the row does not declare is refused: the parameter
+    /// type comes from the row, not from the value.
+    #[test]
+    fn test_runtime_call_with_an_argument_of_the_wrong_width_is_refused() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let flag = cg.types().int(IntBits::B32).const_zero();
+        let result = RuntimeCall::new(&mut cg, symbol::FREE)
+            .arg(flag)
+            .build(labels::LL_NOOP);
+        assert!(
+            matches!(result, Err(CodegenError::Internal { .. })),
+            "an i32 passed where the row declares a pointer is off-catalogue"
+        );
+    }
+
+    /// A catalogued callee with a value return hands that value back to the caller.
+    #[test]
+    fn test_runtime_call_build_returns_the_value_of_a_basic_callee() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let result = RuntimeCall::new(&mut cg, symbol::HAS_EXCEPTION).build(labels::LL_NOOP);
+        assert!(
+            matches!(result, Ok(Some(_))),
+            "the exception poll returns a value"
+        );
+    }
+
+    /// A catalogued void callee answers `None`, not a value the caller would have
+    /// to invent.
+    #[test]
+    fn test_runtime_call_build_returns_none_for_a_void_callee() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let ptr = cg.pointer_type().const_null();
+        let result = RuntimeCall::new(&mut cg, symbol::FREE)
+            .arg(ptr)
+            .build(labels::LL_NOOP);
+        assert!(matches!(result, Ok(None)), "free returns nothing");
+    }
+
+    /// A value beyond the row's parameter count is refused, not appended to a
+    /// signature that has no place for it.
+    #[test]
+    fn test_runtime_call_with_an_extra_argument_is_refused_as_internal() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let ptr = cg.pointer_type().const_null();
+        let result = RuntimeCall::new(&mut cg, symbol::FREE)
+            .arg(ptr)
+            .arg(ptr)
+            .build(labels::LL_NOOP);
+        assert!(
+            matches!(result, Err(CodegenError::Internal { .. })),
+            "a free with two pointers is an off-catalogue call"
+        );
+    }
+
+    /// A shaped call declares the symbol with the pointer return the caller named,
+    /// over the parameter type the argument carries.
+    #[test]
+    fn test_runtime_call_shaped_handle_declares_a_pointer_return() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let ptr = cg.pointer_type().const_null();
+        RuntimeCall::shaped(&mut cg, UNCATALOGUED_HANDLE, ShapedReturn::Handle)
+            .arg(ptr)
+            .build_basic(labels::LL_NOOP)
+            .expect("the shaped call must lower");
+        let ir = cg.mcg.module.ir_text();
+        assert!(
+            ir.contains(&format!("declare ptr @{UNCATALOGUED_HANDLE}(ptr)")),
+            "{ir}"
+        );
+    }
+
+    /// The register-pair return is declared as the two-word aggregate, not as a
+    /// pointer or a single word.
+    #[test]
+    fn test_runtime_call_shaped_word_pair_declares_a_two_word_aggregate() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let ptr = cg.pointer_type().const_null();
+        RuntimeCall::shaped(&mut cg, UNCATALOGUED_PAIR, ShapedReturn::WordPair)
+            .arg(ptr)
+            .build_basic(labels::LL_NOOP)
+            .expect("the shaped call must lower");
+        let ir = cg.mcg.module.ir_text();
+        assert!(
+            ir.contains(&format!("declare {{ i64, i64 }} @{UNCATALOGUED_PAIR}(ptr)")),
+            "{ir}"
+        );
+    }
+
+    /// The panic emitter closes its block with `unreachable`, so nothing after the
+    /// abort is reachable.
+    #[test]
+    fn test_emit_panic_msg_ends_the_block_with_unreachable() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        emit_panic_msg(&mut cg, "boom", labels::LL_NOOP).expect("the panic must lower");
+        let ir = cg.mcg.module.ir_text();
+        assert!(ir.contains("unreachable"), "{ir}");
+        assert!(ir.contains(&format!("@{}(", symbol::PANIC_MSG)), "{ir}");
+    }
+
+    /// Distinct messages each intern one global, and a repeated message reuses its
+    /// own rather than adding a third.
+    #[test]
+    fn test_panic_message_ptr_interns_each_distinct_text_once() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        cg.panic_message_ptr("first message")
+            .expect("the first message interns");
+        cg.panic_message_ptr("second message")
+            .expect("the second message interns");
+        cg.panic_message_ptr("first message")
+            .expect("the repeat resolves");
+        assert_eq!(cg.mcg.cstring_cache.len(), 2);
+    }
+
+    /// The guard branches to its named abort block on the bad edge, so the abort
+    /// is reached only when the condition holds.
+    #[test]
+    fn test_emit_runtime_guard_branches_to_the_panic_block_on_the_bad_edge() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let ir = guard_on_a_loaded_value(&mut cg);
+        assert!(
+            ir.contains("br i1 %guard.bad, label %guard.panic, label %guard.ok"),
+            "{ir}"
+        );
+        assert!(ir.contains(&format!("@{}(", symbol::PANIC_MSG)), "{ir}");
+    }
+
+    /// The guard's branch carries the error profile, which keeps the abort out of
+    /// the hot path.
+    #[test]
+    fn test_emit_runtime_guard_branch_carries_the_error_profile() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let ir = guard_on_a_loaded_value(&mut cg);
+        assert!(
+            ir.lines()
+                .any(|line| line.contains("br i1 %guard.bad") && line.contains("!prof")),
+            "{ir}"
+        );
+    }
+
+    /// A guard whose compare folds to false emits nothing: there is no abort to
+    /// reach, so neither a block nor a call is written.
+    #[test]
+    fn test_emit_runtime_guard_on_a_constant_false_compare_emits_no_abort() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = fresh_in_function(&context, &hir);
+        let lhs = cg
+            .types()
+            .int(IntBits::B64)
+            .const_bits(FOLDED_LHS, SignFill::Zeroed);
+        let rhs = cg
+            .types()
+            .int(IntBits::B64)
+            .const_bits(FOLDED_RHS, SignFill::Zeroed);
+        let bad = cg
+            .ir()
+            .int_compare(IntCmp::unsigned(OrderRel::Lt), lhs, rhs, "guard.bad")
+            .expect("the compare must lower");
+        emit_runtime_guard(
+            &mut cg,
+            bad,
+            GuardLabels {
+                panic: "guard.panic",
+                ok: "guard.ok",
+                abort: "guard.abort",
+            },
+            "boom",
+        )
+        .expect("the guard must lower");
+        let ir = cg.mcg.module.ir_text();
+        assert!(!ir.contains("guard.panic"), "{ir}");
+        assert!(!ir.contains(&format!("@{}(", symbol::PANIC_MSG)), "{ir}");
     }
 }

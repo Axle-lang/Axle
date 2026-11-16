@@ -6,51 +6,13 @@
 
 **How.** Each lowers to one LLVM `extractelement` or `insertelement`.
 
-This page covers the two operations that read from and write to individual lanes: `Extract` and `Insert`.
+| Op | Surface | Trailing args | Result | Lowers to |
+|---|---|---|---|---|
+| `Extract` | `v[k]`, `v.lane(k)` | `k` | the lane scalar `elem` | `extractelement <L x elem> %v, %k` |
+| `Insert` | `v.withLane(k, x)` | `k`, `x` | a new `Vec<elem, L>` | `insertelement <L x elem> %v, %x, %k` |
 
-## `Extract` — `v[k]` / `v.lane(k)`
-
-Pull the scalar in lane `k` out of a vector (`extractelement`).
-
-- **Arity**: the index `v[k]` and instance `v.lane(k)` forms take 1
-  trailing arg (`k`).
-- **Args**: `k` must be an integer that const-folds (via
-  `int_eval::try_eval`) to a value in `[0, lanes)`. A non-integer fires
-  **E0716** (`vector_method_arg_type`); a non-const fires **E0716**
-  (`vector_lane_index_not_const`); out-of-range fires **E0716**
-  (`vector_lane_index_out_of_range`).
-- **Result**: the lane scalar `elem`.
-- **Sema**: `vector_builtins/lane.rs::build_lane_extract` (the SSOT,
-  shared by the index and instance spellings).
-- **Codegen**: `vector_builtins/extract.rs::lower_extract` —
-  `extractelement <lanes x elem> %v, %k`. Codegen reads the already-typed
-  index expression directly; the const-ness was decided in sema
-  (CONV-001).
-
-The index form `v[k]` is sugar for `v.lane(k)`, intercepted in
-`mem::collections::index_access` before the array path.
-
-Two spellings are supported, and the type-name spelling is refused:
-
-| Form | Example | Receiver |
-|---|---|---|
-| Index | `v[2]` | Instance (vector value) |
-| Instance method | `v.lane(0)` | Instance (vector value) |
-
-## `Insert` — `v.withLane(k, x)`
-
-Non-destructive lane insertion: a NEW `Vec<elem, lanes>` equal to `v`
-with lane `k` replaced by `x` (`insertelement`). The original `v` is an
-unchanged SSA value.
-
-- **Arity**: the instance form `v.withLane(k, x)` takes 2 trailing args
-  (`k`, `x`).
-- **Args**: `k` validated identically to `Extract`; `x` must be the lane
-  scalar (`type_matches_scalar`, **E0716** on mismatch).
-- **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
-- **Sema**: `vector_builtins/lane.rs::build_lane_insert` (SSOT).
-- **Codegen**: `vector_builtins/insert.rs::lower_insert` —
-  `insertelement <lanes x elem> %v, %x, %k`.
+Both are **instance** forms: the receiver is a vector value. The type-name
+spelling is **E0714** (`vector_op_needs_instance_receiver`).
 
 ```text
 v : f32x4        [ lane 0 ][ lane 1 ][ lane 2 ][ lane 3 ]
@@ -59,19 +21,53 @@ v[2]              extractelement  ──►  f32            (lane 2, read only)
 v.withLane(2, x)  insertelement   ──►  new f32x4      (lane 2 replaced, v unchanged)
 ```
 
-## Dispatch
+## The lane index
 
-Both lane operations route through the **instance receiver** form:
-`v[k]` (index sugar), `v.lane(k)` (instance method). A static-form spelling
-is rejected with **E0714** (`vector_op_needs_instance_receiver`).
+Sema validates `k` once, in `vector_builtins/lane.rs::validate_lane_index`,
+for both operations:
+
+1. `k` is an integer — otherwise **E0716** (`vector_method_arg_type`);
+2. `k` const-folds through `int_eval::try_eval` — otherwise **E0716**
+   (`vector_lane_index_not_const`);
+3. `k` lies in `[0, lanes)` — otherwise **E0716**
+   (`vector_lane_index_out_of_range`).
+
+A failed check stops HIR construction: an out-of-range lane reaching
+`extractelement` / `insertelement` is poison, so sema is the only guard.
+Codegen reads the already-typed index expression directly; the const-ness was
+decided in sema (CONV-001).
+
+## `Extract` — `v[k]` / `v.lane(k)`
+
+Pulls the scalar in lane `k` out of a vector.
+
+- **Arity**: one trailing arg, `k`; a wrong count is **E0715**.
+- **Sema**: `vector_builtins/lane.rs::build_lane_extract`, the one builder both
+  spellings share. The index form `v[k]` is sugar for `v.lane(k)`, intercepted
+  in `mem::collections::index_access` before the array path.
+- **Codegen**: `vector_builtins/extract.rs::lower_extract`.
+
+## `Insert` — `v.withLane(k, x)`
+
+A NEW `Vec<elem, lanes>` equal to `v` with lane `k` replaced by `x`. The
+original `v` is an unchanged SSA value.
+
+- **Arity**: two trailing args, `k` and `x`.
+- **Args**: `k` validated as above; `x` must be the lane scalar
+  (`type_matches_scalar`, **E0716** on mismatch). A bare integer literal adopts
+  the lane type when it fits.
+- **Sema**: `vector_builtins/lane.rs::build_lane_insert`.
+- **Codegen**: `vector_builtins/insert.rs::lower_insert`.
 
 ## See also
 
 - [`../vec-types.md`](../vec-types.md) — supported `(elem, lanes)` shapes
 
 Samples: `tests/samples/compile_pass/simd/lane_extract.axle` and
-`tests/samples/compile_pass/simd/withlane_roundtrip.axle` (both spellings,
-end to end).
+`tests/samples/compile_pass/simd/withlane_roundtrip.axle` (both spellings, end
+to end); `tests/samples/compile_fail/simd/lane_index_dynamic.axle` and
+`tests/samples/compile_fail/simd/lane_index_out_of_range.axle` (the index
+refusals).
 
 ## Limits / Uncabled
 

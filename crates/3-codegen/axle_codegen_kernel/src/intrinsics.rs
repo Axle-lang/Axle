@@ -16,7 +16,7 @@
 //! applies the same guard to the module-global case.
 //!
 //! Pure inkwell mechanism — the key is a canonical LLVM symbol name plus an
-//! inkwell [`FunctionType`] / [`BasicTypeEnum`], never an Axle / HIR type
+//! inkwell `FunctionType` / `BasicTypeEnum`, never an Axle / HIR type
 //! (R-09). The module is the single source of truth (LLVM interns functions
 //! and globals by name); this module adds the guard, not a competing cache.
 
@@ -26,6 +26,11 @@ use crate::builder::sealed::Wraps;
 use crate::builder::{FnRepr, Function, Global, IrError, IrResult, Repr};
 use crate::globals::GlobalScope;
 use crate::ir_module::Module;
+
+/// A name wanted for one kind of symbol is held by the other kind: LLVM would rename the
+/// newcomer to `name.1` and the caller would hold a symbol nobody asked for.
+const NAME_HELD_BY_OTHER_KIND: &str =
+    "symbol name already held by a symbol of the other kind (function vs global)";
 
 /// Two sites spelled the same intrinsic with different signatures. The
 /// refusal's `detail` names the symbol and both signatures.
@@ -42,12 +47,12 @@ const GLOBAL_TYPE_DRIFT: &str =
 ///
 /// Idempotent: the first call declares `name` (external linkage — an
 /// `llvm.*` intrinsic or a runtime symbol resolved elsewhere); every later
-/// call with the **same** signature returns that same [`FunctionValue`], so
+/// call with the **same** signature returns that same `FunctionValue`, so
 /// a module never carries two declarations of one intrinsic.
 ///
 /// A later call naming an already-declared symbol with a **different**
 /// signature is a drift: two sites disagree on the intrinsic's shape. That
-/// is reported as [`IrError::Shape`](crate::ir::IrError::Shape) rather than silently returning the
+/// is reported as [`IrError::Shape`] rather than silently returning the
 /// existing (wrong-for-this-caller) declaration — which is the whole point
 /// of routing through here. Left to `add_function`, the two spellings only
 /// clash at `module.verify()` / link time with no diagnostic naming the
@@ -62,7 +67,7 @@ const GLOBAL_TYPE_DRIFT: &str =
 /// one-line fix. Rendering stays the back-end's.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::ir::IrError::Shape) when `name` is already declared with a signature
+/// [`IrError::Shape`] when `name` is already declared with a signature
 /// other than `ty`.
 pub fn get_or_declare_fn<'ctx>(
     module: &Module<'ctx>,
@@ -83,6 +88,12 @@ pub fn get_or_declare_fn<'ctx>(
         }
         return Ok(existing);
     }
+    if module.global(name).is_some() {
+        return Err(IrError::shape_detail(
+            NAME_HELD_BY_OTHER_KIND,
+            format!("{name}: held by a global, requested as a function"),
+        ));
+    }
     Ok(module.declare_function(name, ty, None))
 }
 
@@ -91,7 +102,7 @@ pub fn get_or_declare_fn<'ctx>(
 ///
 /// Idempotent: the first call adds the global and stamps the linkage
 /// [`GlobalScope`] asks for; every later call with the **same** value type
-/// returns that same [`GlobalValue`]. The caller installs the initializer —
+/// returns that same `GlobalValue`. The caller installs the initializer —
 /// inkwell leaves a global without one as an external declaration, which is
 /// exactly what [`GlobalScope::BinaryImport`] wants and what the other two
 /// scopes complete (the same division of labour as
@@ -100,12 +111,12 @@ pub fn get_or_declare_fn<'ctx>(
 /// A later call naming an already-created symbol with a **different** value
 /// type is a drift — two sites disagree on the global's shape, and a
 /// wrong-typed `GlobalValue` handed back would GEP / load at the wrong type.
-/// It is reported as [`IrError::Shape`](crate::ir::IrError::Shape) rather than silently returning the
+/// It is reported as [`IrError::Shape`] rather than silently returning the
 /// existing (wrong-for-this-caller) global, mirroring [`get_or_declare_fn`];
 /// an existing global's linkage / initializer stay the first creator's.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::ir::IrError::Shape) when `name` is already created with a value type
+/// [`IrError::Shape`] when `name` is already created with a value type
 /// other than `ty`.
 pub fn get_or_create_global<'ctx>(
     module: &Module<'ctx>,
@@ -124,6 +135,12 @@ pub fn get_or_create_global<'ctx>(
         }
         return Ok(g);
     }
+    if module.function(name).is_some() {
+        return Err(IrError::shape_detail(
+            NAME_HELD_BY_OTHER_KIND,
+            format!("{name}: held by a function, requested as a global"),
+        ));
+    }
     let g = module.declare_global(name, ty);
     g.llvm().set_linkage(scope.linkage());
     Ok(g)
@@ -134,11 +151,12 @@ pub fn get_or_create_global<'ctx>(
 ///
 /// `llvm.cttz` at 32 bits *is* `llvm.cttz.i32` — that is LLVM's own overload
 /// rule, not a spelling a back end gets to choose, so it is written once here
-/// beside the declaration door rather than at each family. A caller that
-/// formats the suffix itself is a caller that can put a different width there
-/// than the one it built the signature at, and an intrinsic whose name and
-/// signature disagree is one LLVM reports only at `module.verify()` — far from
-/// the site that asked.
+/// beside the declaration door rather than at each family.
+///
+/// A caller that formats the suffix itself is a caller that can put a different
+/// width there than the one it built the signature at, and an intrinsic whose
+/// name and signature disagree is one LLVM reports only at `module.verify()` —
+/// far from the site that asked.
 ///
 /// Only the single-integer-overload shape. An intrinsic overloaded on two
 /// types (`llvm.fptosi.sat.i32.f64`) or on a vector (`llvm.vector.reduce.fadd.v8f32`)

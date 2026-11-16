@@ -105,3 +105,10 @@ looked-up value, typically. Anything else is left exactly as written.
 | A `Closeable` stored in a struct field or a global | Not tracked: only locals are. | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`, extended to field and global places. |
 | A discarded fallible resource (`open() catch e { … };` as a statement) | Not reported: the only holder is the internal catch temporary, which the check skips. | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`, reading the catch temporary's obligation from `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/catch_expr.rs`. |
 | An `@upsert` container whose `slot_read` or `slot_write` is not proven | Left alone without a diagnostic: it keeps its two probes, and the trace records the refusal. | A diagnostic in `crates/2-sema/axle_sema/src/hir_passes/idioms/upsert_idiom/roles.rs`, if a user needs to see the refusal. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Any local of a `Closeable` type that reaches scope end unclosed is E0511 | A compiler-named temporary and a stdlib handle class with a registered teardown are skipped | wrong | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs` (`check_function`) |
+| Only the `if`-branch case is listed as unmodelled | A `close()` only inside a loop body, or a `return local` on one path, also clears the local for the whole body | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs` (`CloseableVisitor`) |

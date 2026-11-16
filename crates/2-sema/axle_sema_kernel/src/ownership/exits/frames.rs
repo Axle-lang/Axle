@@ -172,6 +172,19 @@ impl<E, H> ExitFrames<E, H> {
         self.frames.iter().any(|frame| frame.serial == serial)
     }
 
+    /// `true` when `outer` is open and was opened no later than `inner`, which
+    /// is open too: the block `outer` names is still running when the block
+    /// `inner` names finishes. A frame encloses itself. Either serial closed
+    /// or never opened answers `false`, so a caller cannot read an ordering
+    /// into a block that no longer exists.
+    pub fn encloses(&self, outer: FrameSerial, inner: FrameSerial) -> bool {
+        let position = |serial: FrameSerial| self.frames.iter().position(|f| f.serial == serial);
+        match (position(outer), position(inner)) {
+            (Some(outer_depth), Some(inner_depth)) => outer_depth <= inner_depth,
+            (None, _) | (_, None) => false,
+        }
+    }
+
     /// How many frames are open.
     pub fn depth(&self) -> usize {
         self.frames.len()

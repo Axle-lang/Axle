@@ -257,6 +257,12 @@ Rules of reading:
    correctly, the other hands a recycler's block to `libc::free`.)
 4. Leave it true. Same commit. A release ships code + `.claude/docs/` + `docs/`
    + CHANGELOG together or it is incomplete.
+5. Leave it readable. No wall of text: a paragraph is one idea and three
+   sentences at most, with a blank line before the next. The rule comes first.
+   Cases are a table, steps a numbered list, a flow a diagram in box characters
+   (`┌─┐ │ ├──► ▼`, never `+--+` or `-->`), the guard on its own line. The
+   full rules: [`.claude/docs/overview/writing-docs.md`](.claude/docs/overview/writing-docs.md),
+   *It reads without effort*; the checklist: `axle-guide-doc-writer`.
 
 The asymmetry is the whole argument: a page costs one paragraph to fix in the
 commit that invalidated it, and costs every later reader a wrong conclusion held

@@ -11,7 +11,7 @@
 //! visibly non-negative, and a later remainder by a runtime divisor stays the
 //! signed instruction.
 
-use axle_diagnostics::{Span, SyntheticReason};
+use axle_diagnostics::Span;
 use axle_hir::{
     refresh_subtree_ids, ArithOp, BitOp, CmpOp, HirArithBinary, HirBitBinary, HirCmpBinary,
     HirConditional, HirExpr, HirExprKind, HirType, NodeBuilder, NodeIdAllocator, ScalarSignedness,
@@ -34,14 +34,6 @@ impl NodeBuilder for MersenneFold<'_> {
 }
 
 impl MersenneFold<'_> {
-    /// The span every synthesised node carries: the `%` it replaces.
-    pub(super) fn synthetic_span(site: Span) -> Span {
-        Span::Inherited {
-            from: site.primary(),
-            reason: SyntheticReason::StrengthReduce,
-        }
-    }
-
     /// `x % M` for a dividend the divisor admitted. The dividend and the sum are
     /// each read twice, and every second read is a copy owning fresh node ids.
     pub(super) fn build(&mut self, dividend: HirExpr) -> HirExpr {

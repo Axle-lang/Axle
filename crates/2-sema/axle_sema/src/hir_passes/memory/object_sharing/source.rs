@@ -7,7 +7,6 @@ use axle_common::OwnershipKind;
 use axle_hir::{HirExpr, HirExprKind, HirFunction, LocalId};
 use axle_hir_facts::ownership::reclaim::{clean_move_in_locals, is_fresh_owned_alloc};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias::peel_transparent;
 
 use axle_sema_kernel::ownership::Source;
 
@@ -43,7 +42,7 @@ impl<'a> StoredValues<'a> {
     /// parameter, or a call whose callee hands its result over. Everything else
     /// is a read, and the place it reads is the second holder.
     pub(super) fn source_of(&self, value: &HirExpr) -> Source<OwningPlace> {
-        let value = peel_transparent(value);
+        let value = value.peel_transparent();
         if is_fresh_owned_alloc(value) || matches!(value.kind, HirExprKind::NullLiteral) {
             return Source::Fresh;
         }

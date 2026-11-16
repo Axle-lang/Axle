@@ -1,19 +1,17 @@
 //! Statement-list rewriting visitor — [`HirStmtRewrite`].
 //!
-//! `HirVisitMut` walks statements in place and cannot grow a block:
-//! [`super::visit_mut::walk_hir_block_mut`] iterates `&mut block.stmts`
-//! by reference, so a pass that must *insert a sibling* (a
-//! `RefcountInc` before a `let`, a scope-exit `RefcountDec` before a
-//! `return`) has no seam to do it. Those passes consume each
-//! statement by value and push zero-or-more replacements into an
-//! `out` vec.
+//! [`HirVisitMut`] walks statements in place and cannot grow a block:
+//! [`super::visit_mut::walk_hir_block_mut`] iterates `&mut block.stmts` by
+//! reference, so a pass that must *insert a sibling* (a `RefcountInc` before a
+//! `let`, a scope-exit `RefcountDec` before a `return`) has no seam to do it.
+//! Those passes consume each statement by value and push zero-or-more
+//! replacements into an `out` vec.
 //!
-//! This trait factors the exhaustive block-descent skeleton those
-//! rewriters share. The default [`walk_stmt_rewrite`] recurses into
-//! every nested block via [`HirStmtRewrite::rewrite_block`] and then
-//! re-emits the statement verbatim, matching on **every**
-//! `HirStmtKind` (no wildcard) so an added variant breaks the
-//! build until its routing is decided.
+//! This trait factors the exhaustive block-descent skeleton those rewriters
+//! share. The default [`walk_stmt_rewrite`] recurses into every nested block
+//! via [`HirStmtRewrite::rewrite_block`] and then re-emits the statement
+//! verbatim, matching on **every** [`HirStmtKind`] (no wildcard) so an added
+//! variant breaks the build until its routing is decided.
 //!
 //! Descent set: the walker recurses into `If` (then / else / else-if),
 //! `While` (body), `DoWhile` (body), `ForLoop` (init + body; the init's
@@ -21,13 +19,14 @@
 //! re-emitted verbatim), `ForOf` (body only; `iterable` re-emitted
 //! verbatim), `Block`, `TryCatch` (try + catches + finally), and
 //! `Synchronized` (body only; `lock` re-emitted verbatim).
-//! `Defer` is re-emitted without descent — the
-//! statement-list rewriters that use this trait do not insert into those
-//! bodies; a rewriter that needs to reach inside overrides the relevant
-//! arm. Value-position blocks living in the verbatim-re-emitted
-//! expressions (`ForOf.iterable`, `Synchronized.lock`, a loop
-//! `condition`) are reached separately by [`rewrite_value_blocks_in_stmt`]
-//! on the caller side.
+//!
+//! `Defer` is re-emitted without descent — the statement-list rewriters that
+//! use this trait do not insert into those bodies; a rewriter that needs to
+//! reach inside overrides the relevant arm.
+//!
+//! Value-position blocks living in the verbatim-re-emitted expressions
+//! (`ForOf.iterable`, `Synchronized.lock`, a loop `condition`) are reached
+//! separately by [`rewrite_value_blocks_in_stmt`] on the caller side.
 //!
 //! `walk_stmt_rewrite` reaches blocks in *statement* position only. Blocks in
 //! *value* position (a `match` arm body `=> { let s = …; s }`, a `Block` /
@@ -35,6 +34,7 @@
 //! re-emits verbatim. [`rewrite_value_blocks`] / [`rewrite_value_blocks_in_stmt`]
 //! reach those, routing each value-position block to the same `rewrite_block`,
 //! so an owning binding declared in an arm body gets its scope-exit cleanup.
+//!
 //! A `match` is diverted as a whole to [`HirStmtRewrite::rewrite_match`], so a
 //! pass that files cleanup for the bindings a *pattern* introduces has one seam
 //! per arm rather than only the arm bodies that happen to be blocks.
@@ -69,10 +69,11 @@ pub trait HirStmtRewrite {
     ///
     /// A rewriter that reacts to a *statement shape* must implement this too:
     /// `{ self.data[i] = v }` parks that store in the value position, where
-    /// [`walk_stmt_rewrite`] cannot see it, so a pass that inserts before such a
-    /// store (a reclaim, a refcount inc) would silently skip it. The default
-    /// does nothing — a rewriter inserting a sibling prepends to `block.stmts`,
-    /// which the value expression still follows.
+    /// [`walk_stmt_rewrite`] cannot see it, so a pass that inserts before such
+    /// a store (a reclaim, a refcount inc) would silently skip it.
+    ///
+    /// The default does nothing — a rewriter inserting a sibling prepends to
+    /// `block.stmts`, which the value expression still follows.
     fn rewrite_block_result(&mut self, _block: &mut HirBlock) {}
 
     /// Consume one statement and push its replacement(s) onto `out`.
@@ -84,9 +85,11 @@ pub trait HirStmtRewrite {
 
     /// Rewrite a `match` expression's **arm bodies** — the value-position
     /// blocks [`walk_stmt_rewrite`] cannot reach, and the seam an arm-scoped
-    /// binding needs. The default routes the pattern bounds, the scrutinee,
-    /// each guard and each body through [`rewrite_value_blocks`], which is the
-    /// descent a pass that does not care about arms sees.
+    /// binding needs.
+    ///
+    /// The default routes the pattern bounds, the scrutinee, each guard and
+    /// each body through [`rewrite_value_blocks`], which is the descent a pass
+    /// that does not care about arms sees.
     fn rewrite_match(&mut self, m: &mut HirMatch) {
         walk_match_value_blocks(self, m);
     }
@@ -114,28 +117,29 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
     match &mut stmt.kind {
         HirStmtKind::If(i) => {
             v.rewrite_block(&mut i.then_block);
-            match &mut i.else_arm {
-                Some(HirElse::Block(b)) => v.rewrite_block(b),
+            i.else_arm = match i.else_arm.take() {
+                Some(HirElse::Block(mut b)) => {
+                    v.rewrite_block(&mut b);
+                    Some(HirElse::Block(b))
+                }
                 Some(HirElse::ElseIf(else_if)) => {
                     // The `else if` slot holds exactly one statement, so it
-                    // cannot host a prepended sibling: rewrite through a scratch
-                    // vec and reinstall the single result, asserting the count
-                    // rather than dropping any extra a rewriter emits.
-                    let inner =
-                        mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
+                    // cannot host a prepended sibling. A rewriter that emits
+                    // more (a hoisted `let` ahead of the nested `if`) turns the
+                    // arm into a block holding them, which runs the same code in
+                    // the same order and drops nothing.
                     let mut scratch = Vec::new();
-                    v.rewrite_stmt(inner, &mut scratch);
-                    debug_assert!(
-                        scratch.len() <= 1,
-                        "else-if rewrite produced {} statements; the slot holds exactly one",
-                        scratch.len()
-                    );
-                    if let Some(first) = scratch.into_iter().next() {
-                        *else_if.as_mut() = first;
-                    }
+                    v.rewrite_stmt(*else_if, &mut scratch);
+                    Some(match scratch.len() {
+                        1 => scratch
+                            .pop()
+                            .map(|only| HirElse::ElseIf(Box::new(only)))
+                            .unwrap_or_else(|| HirElse::Block(HirBlock::new(Vec::new(), span))),
+                        _ => HirElse::Block(HirBlock::new(scratch, span)),
+                    })
                 }
-                None => {}
-            }
+                None => None,
+            };
         }
         HirStmtKind::While(w) => v.rewrite_block(&mut w.body),
         HirStmtKind::DoWhile(dw) => v.rewrite_block(&mut dw.body),
@@ -282,6 +286,7 @@ impl<V: HirStmtRewrite + ?Sized> HirVisitMut for BlockReacher<'_, V> {
             self.rewriter.rewrite_block(b);
             return;
         }
+
         // A `match` is a scope of its own: a pass that files cleanup per block
         // needs the arm bodies reached as blocks and the arm's bindings known
         // before each one. Same reason as the diversion above, one level up.
@@ -289,6 +294,7 @@ impl<V: HirStmtRewrite + ?Sized> HirVisitMut for BlockReacher<'_, V> {
             self.rewriter.rewrite_match(m);
             return;
         }
+
         // Any other expression: descend into its children, which surfaces every
         // nested value-position block back through this `visit_expr`.
         walk_hir_expr_mut(self, expr);

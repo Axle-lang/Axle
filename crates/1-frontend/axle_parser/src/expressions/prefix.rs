@@ -49,14 +49,21 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::SelfExpr, start))
             }
-            // `share x`, `unshare s`, `downgrade s`, `upgrade w`: words only where
-            // an operand follows, so the same spellings stay ordinary names.
+
+            // `own a`: reserved for the parameter prefix, so in an expression the
+            // word can only be the verb.
+            Token::Own => self.parse_ownership_verb(OwnershipVerb::Own, start),
+
+            // `share x`, `unshare s`, `downgrade s`, `upgrade w`, `copy a`: words
+            // only where an operand follows, so the same spellings stay ordinary
+            // names.
             Token::Identifier(name) if self.at_ownership_verb(&name).is_some() => {
                 match self.at_ownership_verb(&name) {
                     Some(verb) => self.parse_ownership_verb(verb, start),
                     None => self.parse_identifier_expr(),
                 }
             }
+
             // `not x` is Python; two names side by side are never an expression, so
             // the word can be told from a function called `not`.
             Token::Identifier(name)
@@ -68,6 +75,7 @@ impl Parser {
                 ))
             }
             Token::Identifier(_) => self.parse_identifier_expr(),
+
             // `ptr` is also a legal identifier in expression position (a field
             // or a local named `ptr`).
             Token::Ptr => {
@@ -75,26 +83,32 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier(name.to_string()), start))
             }
+
             // Parenthesis or tuple or lambda
             Token::LParen => self.parse_paren_or_tuple_or_lambda(),
+
             // Array literal
             Token::LBracket => self.parse_array_literal(),
+
             // Prefix unary
             Token::Minus => self.parse_unary(UnaryOp::Negate, start),
             Token::Not => self.parse_unary(UnaryOp::LogicalNot, start),
             Token::Tilde => self.parse_unary(UnaryOp::BitNot, start),
+
             // Dereference
             Token::Star => {
                 self.advance();
                 let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::Dereference(Box::new(e)), start))
             }
+
             // Address of
             Token::Ampersand => {
                 self.advance();
                 let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::AddressOf(Box::new(e)), start))
             }
+
             // Pre-increment/decrement
             Token::PlusPlus => {
                 self.advance();
@@ -106,6 +120,7 @@ impl Parser {
                 let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::PreDecrement(Box::new(e)), start))
             }
+
             // Spread in a non-element position: `parse_array_element` consumes a
             // literal's `...` before this runs, so reaching here means it is
             // misplaced (`let x = ...a;`). Parse it as an `ExpressionKind::Spread`
@@ -115,23 +130,30 @@ impl Parser {
                 let e = self.parse_expression()?;
                 Ok(self.make_expr(ExpressionKind::Spread(Box::new(e)), start))
             }
+
             // Spawn
             Token::Spawn => {
                 self.advance();
                 let e = self.parse_expression()?;
                 Ok(self.make_expr(ExpressionKind::Spawn(Box::new(e)), start))
             }
+
             // Layout measurements
             Token::SizeOf => self.parse_sizeof(),
             Token::OffsetOf => self.parse_offsetof(),
+
             // New
             Token::New => self.parse_new(),
+
             // Match expression
             Token::Match => self.parse_match_expr(),
+
             // Await expression
             Token::Await => self.parse_await_expr(start),
+
             // Async block expression: async { ... }
             Token::Async => self.parse_async_block_expr(start),
+
             // Typed array constructor: `T[count]` (zero-init) or
             // `T[count](value)`. Type keywords appear in expression
             // position only here.
@@ -156,15 +178,16 @@ impl Parser {
         }
     }
 
-    /// Parse `await expr` — block until the handle resolves. Also
-    /// recognises the `await all <expr>` sugar (join every handle in
-    /// `<expr>`): `all` is a
+    /// Parse `await expr` — block until the handle resolves. Also recognises
+    /// the `await all <expr>` sugar (join every handle in `<expr>`): `all` is a
     /// **contextual** keyword, never reserved, recognised only right after
     /// `await` when it is itself followed by a token that can start an
-    /// expression. The one theoretical collision — a handle variable
-    /// literally named `all`, written as `await all` with
-    /// nothing after — falls through to the plain-await arm below, since
-    /// `all` is then not followed by an expression.
+    /// expression.
+    ///
+    /// The one theoretical collision — a handle variable literally named `all`,
+    /// written as `await all` with nothing after — falls through to the
+    /// plain-await arm below, since `all` is then not followed by an
+    /// expression.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance(); // consume 'await'
         if self.is_contextual_all() {
@@ -273,9 +296,10 @@ impl Parser {
     /// Parse array literal: `[a, b, c]` (list of elements). An element may
     /// be a `...expr` spread (`[a, ...arr, b]`), which is wrapped in
     /// [`ExpressionKind::Spread`] — sema splices its array source's
-    /// elements into the result. Bulk initialisers use the typed
-    /// constructor `T[count]` (or `T[count](value)`) — see
-    /// `parse_typed_array_constructor`.
+    /// elements into the result.
+    ///
+    /// Bulk initialisers use the typed constructor `T[count]` (or
+    /// `T[count](value)`) — see [`Self::parse_typed_array_constructor`].
     pub(super) fn parse_array_literal(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::LBracket)?;
@@ -306,8 +330,8 @@ impl Parser {
     }
 
     /// `true` when `name` is an ownership verb used as one: spelled `share`,
-    /// `unshare`, `downgrade` or `upgrade` and followed directly by the start of
-    /// an operand (a name, `new` or `self`).
+    /// `unshare`, `downgrade`, `upgrade` or `copy` and followed directly by the
+    /// start of an operand (a name, `new`, `self` or `ptr`).
     ///
     /// Two adjacent operand starts with no operator between them are not an
     /// expression in any other reading, so this takes no valid program from a

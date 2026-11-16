@@ -41,10 +41,11 @@ Callers never reach into `hir_builder` — everything goes through `analyze_with
 | Directory | Covers |
 |---|---|
 | [`pipeline/`](pipeline/) | staged orchestration, pre-passes, configuration |
-| [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval |
+| [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); [method calls and member access](lowering/method-call-dispatch.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval; [`copy` and `own` on a struct](lowering/value-gestures.md) |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
 | [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists all 25 scheduled pass rows (9 pre-check, 16 post-check; 21 `Transform` variants) in order |
 | [`transforms/reach.md`](transforms/reach.md) | The bodies a binary does not analyse: which functions the entry reaches, what a dropped body changes downstream, and why a wrong verdict is a link error |
+| [`transforms/local-nullability.md`](transforms/local-nullability.md) | Which bindings cannot hold a null: what a value needs, the one reading per body, the per-frame and interprocedural proofs solved as conjunctive systems, and which parameter slots are asked |
 | [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0506](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`

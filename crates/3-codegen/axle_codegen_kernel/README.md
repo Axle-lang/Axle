@@ -93,6 +93,7 @@ each. A caller imports one line per namespace it uses.
 |---|---|
 | `ir` | the carrier, and the values it hands back |
 | `regions` | control flow as regions rather than blocks |
+| `unwinding` | the entries of a LIFO stack above a depth floor, released newest first |
 | `bounds` | the guard skeleton, and the proof it mints |
 | `calls` | a call's operands, and the signature they imply |
 | `downcast` | reading a value or an instruction back, fallibly |
@@ -189,8 +190,22 @@ than an empty φ.
 | `cond_branch` | two arms that rejoin (`CondBranch`), and one guarded body (`CondGuard` / `NullGuard`) |
 | `fast_path` | a hot path whose n preconditions share one fallback, sunk behind the hot blocks so a dump reads in the order control takes |
 | `counted_loop` | `for i in 0..bound` — header, latch and the `+1`, with the slot type checked against the bound |
+| `loop_skeleton` | the header, body, optional update and exit of a source loop, appended in source order with no edge wired; refuses a terminated block before appending anything |
 | `tag_switch` | the n-way branch on an integer tag |
 | `synth_fn` | a function the compiler invents mid-emission: declared `Internal`, and the caller's insertion point **restored**, the step whose omission emits the caller's next instruction into the helper and still verifies |
+
+### Releasing down to a floor — `unwinding`
+
+An abrupt exit releases what was registered after its target scope was entered
+and spares the rest. `Floor` is the depth snapshot, and `Pending` lifts the
+entries above it off a stack — copied with `above`, or removed with
+`detach_above` and owed back through `reattach` — then releases them newest
+first with `run_top_down`. A floor at or past the stack's length is an empty
+`Pending`, not an error. `Termination` is the policy, an enum rather than a
+flag: `Ignore` releases every entry, `StopWhen(predicate)` ends the walk once
+the context says the block ended, checked before each entry. A detached entry
+is absent from the stack while it runs, so an exit emitted from inside it sees
+only what lies below the floor.
 
 ### The guard, and the proof it mints — `bounds`, `calls`, `downcast`, `heap`
 
@@ -207,7 +222,9 @@ value and not a `bool`: an unguarded `inbounds` lets the optimiser fold against
 a range nobody established, and a bounds check further down disappears — a clean
 trap becomes a wrong read. `IntWindow` and `WindowGuard` are the same shape for
 a narrowing cast, and `InBounds::assume_static` is the door for a claim the
-front end proved rather than the guard, carrying the reason it was allowed.
+front end proved rather than the guard, carrying the reason it was allowed. Each claim names its `ProofOrigin` (`Guarded`, `ConstChecked`,
+`Asserted`), and what it proves is an index against the length its guard was
+given, not the allocation the address is later formed over.
 
 `calls` keeps a call's operands and its signature from being stated twice:
 `CallArgs` holds the values and derives the parameter types from them, so the

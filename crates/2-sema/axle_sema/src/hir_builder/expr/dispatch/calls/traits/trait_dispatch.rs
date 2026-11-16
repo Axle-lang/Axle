@@ -17,19 +17,15 @@
 use std::iter;
 
 use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
 use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
 
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
-use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::coerce::struct_value;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::{
-    wrap_implicit_widening, wrap_nullable_param, CalledMethod,
-};
+use crate::hir_builder::expr::dispatch::calls::signature::LeadingReceiver;
+use crate::hir_builder::expr::dispatch::calls::{coerce_call_args, CalledMethod};
 use crate::hir_builder::stdlib_class;
 
 /// Lower `receiver.method(args)` against the trait contract of
@@ -155,7 +151,7 @@ fn resolve_in_trait_closure(
     })
 }
 
-/// Arity + per-argument assignability check of `user_args` against the
+/// Arity check, then per-argument coercion of `user_args` into the
 /// trait `contract` (whose `params` carry no implicit `self`).
 /// Emits `wrong_argument_count` / `argument_type_mismatch` rather than
 /// failing the whole call, so one bad arg surfaces one diagnostic.
@@ -178,23 +174,12 @@ fn check_contract_args(
         return;
     }
     let params: Vec<HirType> = contract.params.iter().map(|p| p.ty.clone()).collect();
-    for (arg, pty) in user_args.iter_mut().zip(params.iter()) {
-        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
-            continue;
-        }
-        // Widen a narrower numeric literal/operand to the contract's parameter width (e.g. an
-        // `i32` literal `0` into an `i64` slot). Mirrors the regular-call and `new` sites;
-        // without it the trait call emits an argument whose type disagrees with the callee
-        // signature — invalid IR the stdlib bitcode merge rejects on re-parse.
-        struct_value::read_through_address(ctx, arg, pty);
-        wrap_implicit_widening(ctx.node_ids(), arg, pty);
-        // Materialise the tagged `{ i1, T }` nullable representation when a
-        // bare value flows into a `T | null` contract slot — the same wrap
-        // the regular-call boundary applies. Without it the parameter
-        // receives a raw scalar (a silent miscompile).
-        wrap_nullable_param(ctx.node_ids(), arg, pty);
-    }
+    // The contract carries no `self`, so every slot is a user argument and the
+    // regular-call boundary applies unchanged: boxing, widening to the slot's
+    // width (an `i32` literal into an `i64` slot would otherwise reach the
+    // callee mistyped, invalid IR the stdlib bitcode merge rejects) and the
+    // tagged nullable wrap.
+    coerce_call_args(ctx, &params, user_args, LeadingReceiver::Absent);
 }
 
 #[cfg(test)]

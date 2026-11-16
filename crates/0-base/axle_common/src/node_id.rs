@@ -1,3 +1,8 @@
+//! The AST node identifier, the one id newtype `axle_common` owns.
+//!
+//! Entry: the parser mints it from its own counter. Exit: a plain value every
+//! later phase copies and compares; no phase mints one.
+
 /// Unique identifier for each AST node.
 /// Assigned sequentially by the parser via its own counter.
 /// NodeId is a pure immutable value type; the parser manages the counter separately.

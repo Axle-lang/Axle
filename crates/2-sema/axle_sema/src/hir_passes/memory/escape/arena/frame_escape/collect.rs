@@ -1,5 +1,7 @@
 //! The entry of the frame-escape walk: run it, seal the reassignments, then
-//! close the escape over the container edges.
+//! close the escape over the container edges. A superseded value is not an
+//! escape: it shares the tier of the slot's other values, and the rewind that
+//! drains the slot's last value drains it too.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,15 +15,20 @@ use super::walker::FrameWalker;
 use crate::hir_passes::memory::escape::seal::{seal, SealPlan};
 use crate::hir_passes::memory::escape::{OriginMap, OriginVariants};
 
-/// Collect the `HirNodeId`s of the allocs that escape the **function**. Allocs
-/// whose only escape positions are scope-local (held by a non-frame-escaping
-/// container) end up outside the set, making them eligible for arena promotion.
+/// Collect the `HirNodeId`s of the allocs that escape the **function**: never
+/// arena-eligible. Allocs whose only escape positions are scope-local (held by a
+/// non-frame-escaping container) end up outside the set, making them eligible
+/// for arena promotion.
+///
+/// `child_hosts` are the inlined containers whose owned children the arena takes
+/// with them: a child stored through one is tied to the container's escape.
 pub(in crate::hir_passes::memory::escape::arena) fn collect_frame_escape(
     block: &HirBlock,
     facts: &OwnershipFacts,
+    child_hosts: &HashSet<LocalId>,
 ) -> HashSet<HirNodeId> {
     let local_origins = OriginMap::build(block, OriginVariants::AllFour);
-    let mut walker = FrameWalker::new(&local_origins, facts);
+    let mut walker = FrameWalker::new(&local_origins, facts, child_hosts);
     walker.visit_block(block);
     let FrameWalker {
         direct,

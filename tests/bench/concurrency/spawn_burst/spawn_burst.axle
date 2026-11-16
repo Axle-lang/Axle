@@ -60,7 +60,7 @@ class Round {
     }
 }
 
-fn job(r : Round, k : i32) : i32 {
+fn job(mut r : Round, k : i32) : i32 {
     r.start[k] = monotonicNanos();
     r.tid[k] = osThread();
     let mut acc : i64 = 0;

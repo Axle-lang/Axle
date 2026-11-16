@@ -2,14 +2,18 @@
 //! tagged-union value `{ tag, storage }`.
 //!
 //! Sema stamps the variant index, discriminant and payload expressions; codegen
-//! allocas the enum value, zeroes the union, stores the discriminant into the tag
-//! field and each payload field into the variant's slice of the shared `storage`
-//! union (a GEP of the variant's field struct off the storage pointer; opaque
-//! pointers make the reinterpret free). The layout comes from the variant's
-//! DECLARED field types (`HirTypeDef::Enum`), the same source the read path
-//! (`expr::match_enum`) destructures through, so a payload offset cannot drift
-//! between construction and matching. A nullary variant of a payload-bearing
-//! enum routes here with an empty payload: only the tag is written.
+//! allocas the enum value, zeroes the union, stores the discriminant into the
+//! tag field and each payload field into the variant's slice of the shared
+//! `storage` union (a GEP of the variant's field struct off the storage
+//! pointer; opaque pointers make the reinterpret free).
+//!
+//! The layout comes from the variant's DECLARED field types
+//! (`HirTypeDef::Enum`), the same source the read path (`expr::match_enum`)
+//! destructures through, so a payload offset cannot drift between construction
+//! and matching.
+//!
+//! A nullary variant of a payload-bearing enum routes here with an empty
+//! payload: only the tag is written.
 
 use axle_hir::{HirExpr, TypeId};
 
@@ -356,5 +360,139 @@ mod tests {
             "nullary-variant ctor must zero the enum storage union — IR was:\n{}",
             ir,
         );
+    }
+
+    /// `enum E { A, B(i32) }` with discriminants 7 and 99: the payload variant sits
+    /// at position 1, so a tag written from the position would hold `1`.
+    fn enum_a_b(hir: &mut HirProgram) -> axle_hir::TypeId {
+        hir.add_type(HirTypeDef::Enum {
+            name: "E".into(),
+            backing: HirType::I32,
+            implements: Vec::new(),
+            methods: Vec::new(),
+            variants: vec![
+                HirEnumVariant {
+                    name: "A".into(),
+                    fields: vec![],
+                    discriminant: 7,
+                    span: Span::dummy(),
+                },
+                HirEnumVariant {
+                    name: "B".into(),
+                    fields: vec![HirType::I32],
+                    discriminant: 99,
+                    span: Span::dummy(),
+                },
+            ],
+            span: Span::dummy(),
+        })
+    }
+
+    /// Returns `ctor` from `fn mk() : E`, so its stores stay live in the module.
+    fn push_mk(hir: &mut HirProgram, e_id: axle_hir::TypeId, ctor: HirExpr) {
+        hir.push_function(HirFunction {
+            name: "mk".into(),
+            return_type: HirType::User(e_id),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(ctor)), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+    }
+
+    /// The tag word receives the declared discriminant, not the variant position.
+    #[test]
+    fn test_enum_ctor_tag_stores_the_discriminant_not_the_variant_index() {
+        let mut hir = HirProgram::new();
+        let e_id = enum_a_b(&mut hir);
+        let ctor = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(e_id),
+            HirExprKind::EnumCtor {
+                enum_ty: e_id,
+                variant_index: 1,
+                discriminant: 99,
+                payload: vec![i32_expr(42)],
+            },
+        );
+        push_mk(&mut hir, e_id, ctor);
+
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.ir_text();
+        assert!(
+            ir.contains("store i32 99,"),
+            "the tag must hold the declared discriminant; IR was:\n{ir}"
+        );
+        assert!(
+            !ir.contains("store i32 1,"),
+            "the variant position must not reach the tag; IR was:\n{ir}"
+        );
+    }
+
+    /// The payload operand is stored into the variant's field of the shared storage.
+    #[test]
+    fn test_enum_ctor_payload_store_writes_the_operand_into_the_variant_field() {
+        let mut hir = HirProgram::new();
+        let e_id = enum_e(&mut hir);
+        let ctor = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(e_id),
+            HirExprKind::EnumCtor {
+                enum_ty: e_id,
+                variant_index: 1,
+                discriminant: 1,
+                payload: vec![i32_expr(7)],
+            },
+        );
+        push_mk(&mut hir, e_id, ctor);
+
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.ir_text();
+        assert!(
+            ir.contains("store i32 7,"),
+            "the payload operand must be stored into its field; IR was:\n{ir}"
+        );
+    }
+
+    /// A nullary variant writes its tag and nothing else: the only `i32` store is the
+    /// tag word, so a payload store reached on the empty payload would be counted.
+    #[test]
+    fn test_enum_ctor_nullary_variant_stores_only_the_tag_word() {
+        let mut hir = HirProgram::new();
+        let e_id = enum_e(&mut hir);
+        let ctor = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(e_id),
+            HirExprKind::EnumCtor {
+                enum_ty: e_id,
+                variant_index: 0,
+                discriminant: 0,
+                payload: vec![],
+            },
+        );
+        push_mk(&mut hir, e_id, ctor);
+
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.ir_text();
+        let i32_stores = ir
+            .lines()
+            .filter(|line| line.contains("store i32 "))
+            .count();
+        assert_eq!(
+            i32_stores, 1,
+            "a nullary variant stores its tag and no payload; IR was:\n{ir}"
+        );
+        assert!(ir.contains("store i32 0,"), "IR was:\n{ir}");
     }
 }

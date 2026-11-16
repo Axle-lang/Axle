@@ -1,5 +1,9 @@
 # runtime — the pre-loaded `.axle` modules and `libaxle_runtime.a`
 
+**What this page covers.** The runtime's two halves, the host probes, the
+embedded blobs and the linkage shape; the per-module pages hang off the tables
+below.
+
 **What.** Two things share this name. One is the set of `.axle` modules loaded
 before any `std/*` page, which give the language its root types. The other is
 the Rust crate that becomes `libaxle_runtime.a`, the native code every compiled
@@ -16,9 +20,10 @@ side, the host probes and the linkage shape.
 
 ## The `.axle` side
 
-Loaded **before** any `std/*`, so the exception cascade in `axle_stdlib/axle/lang/lang.axle` can
-extend `Exception` from here. Both are auto-imported via `prelude.toml` — user
-code needs no `use`.
+Loaded **before** any `std/*`, so the exception cascade in
+`crates/5-stdlib/axle_stdlib/axle/lang/lang.axle` can extend `Exception` from
+here. Both are auto-imported through `crates/5-stdlib/axle_stdlib/axle/prelude.toml`,
+so user code needs no `use`.
 
 | Page | Covers |
 |---|---|
@@ -41,13 +46,14 @@ the files under `mem/`, `concurrency/` and `ffi/` mapped to flat module names by
 ```text
 crates/4-runtime/axle_runtime/src/
 ├── lib.rs           wiring; #[path] maps mem/, concurrency/ and ffi/ to flat names
-├── embedded.rs      the runtime bitcode, its metadata and the native-IR leaf registry
+├── embedded.rs      the runtime bitcode, its metadata and the native-IR leaf registries
 ├── mem/             arena, refcount + shared_obj, heap (huge tier), recycle, stats
 ├── concurrency/     carrier, stack, task, thread, coro, sync, wait, channel, ...
 ├── ffi/             printf, marshal, the os_* seams, process_*, fs_shims
-├── exception/       payload, registry, native_throw, panic
-├── host/            cpu_count, llc, cache_query
-├── profile/         the call tree (tree), its per-thread registry, the hooks, the dump
+├── exception/       slot, registry, native_throw, payload, free, stash, panic, verbose
+├── host/            cpu_count, llc, cache_query, largest_cache
+├── profile/         the call tree (tree), its per-thread registry, the hooks, the dump,
+│                    the interrupt and stop-signal plumbing
 ├── simd_dispatch/   CPU multi-version kernels
 └── diag, halt, hash, lazy_slot, stackfmt, strength_reduce, thread_teardown
 ```
@@ -66,7 +72,8 @@ here: [`../simd/cpu-dispatch.md`](../simd/cpu-dispatch.md).
 
 `host/` answers facts that belong to the machine *running* the program, where a
 compile-time constant would answer with the machine that built it. It has two
-occupants.
+occupants, `llc.rs` and `cpu_count.rs`; `cache_query.rs` and `largest_cache.rs`
+are the cache probe's helpers.
 
 `__axle_llc_bytes()` is the size of the host's last-level data-carrying cache,
 read by the gather prefetch's size test — a hint pays above that figure and
@@ -106,10 +113,11 @@ Every query here is **total** (a value or a documented "unknown" sentinel, never
 a failure) and **cached** for the life of the process, and none has an init to
 sequence — which is what distinguishes them from `simd_dispatch`'s tables.
 
-Both reads happen while the process is still single-threaded: they are primed
-from `os_thread::spawn`, the same door the `AXLE_LLC_BYTES` read goes through,
-because a thread creation is the last moment at which reading the environment
-is unambiguously this thread's own act (`ffi/os_env.rs`).
+The environment reads happen while the process is still single-threaded: the
+cache override, the carrier count, `AXLE_VERBOSE` and the profile destination
+are all primed from `os_thread::spawn` before it creates a thread, because a
+thread creation is the last moment at which reading the environment is
+unambiguously this thread's own act (`ffi/os_env.rs`).
 
 `llc` walks four sources and takes the first plausible one: the `AXLE_LLC_BYTES`
 override (so a host nothing else can read may still be told, and so a test can
@@ -122,13 +130,16 @@ is false for every table, so a host that cannot be read emits no hints, as if
 the feature were absent — conservative against the regression below the cache,
 forfeiting the gain above it.
 
-### Three embedded blobs
+### Embedded blobs
+
+`embedded.rs` carries what `build.rs` produces and re-exports it at the crate
+root; the compiler hands each to codegen.
 
 | Blob | Contents |
 |---|---|
 | `RUNTIME_BITCODE` | `include_bytes!` of the bitcode `build.rs` compiles from `axle_runtime/axle/*.axle` |
 | `RUNTIME_METADATA` | bincode-serialised class definitions, merged with `STDLIB_METADATA` in `axle_cli::pipeline` behind a `OnceLock` |
-| `RUNTIME_NATIVE_IR` | the foldable leaves — see [`modules/native-ir-leaves.md`](modules/native-ir-leaves.md) |
+| `RUNTIME_NATIVE_IR`, `RUNTIME_LINKONCE_IR`, `RUNTIME_VECTOR_KERNEL_IR` | the foldable leaves, one registry per folding mode — see [`modules/native-ir-leaves.md`](modules/native-ir-leaves.md) |
 
 ## Linkage shape (R-08)
 

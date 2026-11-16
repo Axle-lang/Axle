@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A temporary handed to an `own` parameter is the callee's to release.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn take(own n : Node) : void {
+}
+
+fn scenario(log : Shared<Log>) : void {
+    take(new Node(1, log));
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

@@ -7,8 +7,7 @@
 //!
 //! Entry: `run`, the whole program, a rewriting pass in the analyses schedule
 //! after `alloc_routing` and `template_body`. Exit: the allocation stamped with
-//! `supersedes`, the copy and the free deleted, and the program's
-//! `has_buffer_realloc` raised.
+//! `supersedes`, the copy and the free deleted.
 //!
 //! The pattern detail lives in `recognise` (the shape) and `places` (the place
 //! holding the buffer).
@@ -66,12 +65,6 @@
 //! carried onward as bitcode alone, and refuses a generic class's method, a
 //! generic function, a trait method and a free function, some because they
 //! travel and the rest because a refusal costs one copy.
-//!
-//! # The hazard this creates
-//!
-//! Recorded by the pass that creates it: a stamped allocation rewrites a live
-//! `[ capacity | length ]` header in place, which is the one thing that makes
-//! a length load non-invariant — see [`HirProgram::has_buffer_realloc`].
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
@@ -96,17 +89,12 @@ pub(crate) fn run(program: &mut HirProgram) {
         .iter()
         .map(|f| may_rewrite(program, f))
         .collect();
-    let mut grew = false;
     for (f, allowed) in program.functions.iter_mut().zip(rewritable) {
         if allowed {
-            grew |= rewrite_block(&mut f.body);
+            rewrite_block(&mut f.body);
         }
     }
-    // Recorded by the pass that creates the hazard: a stamped allocation
-    // rewrites a live `[ capacity | length ]` header in place, which is the one
-    // thing that makes a length load non-invariant.
-    program.has_buffer_realloc |= grew;
-    program.analyses_run.realloc_idiom = true;
+    program.mark_analysis_ran(|ran| &mut ran.realloc_idiom);
 }
 
 /// Whether this body may be rewritten in this compilation.
@@ -147,25 +135,17 @@ fn body_stays_in_this_compilation(program: &HirProgram, f: &HirFunction) -> bool
 /// recogniser cannot quietly stop seeing part of a body. The rewrite runs on the
 /// enclosing block *before* the walk descends, which is the order that matters —
 /// [`find`] reads a flat statement list, and a nested block is a separate one.
-///
-/// Answers whether any stamp landed, so the caller can record that this program
-/// contains a grow — see [`HirProgram::has_buffer_realloc`].
-fn rewrite_block(block: &mut HirBlock) -> bool {
-    let mut folder = Folder { stamped: false };
-    folder.visit_block(block);
-    folder.stamped
+fn rewrite_block(block: &mut HirBlock) {
+    Folder.visit_block(block);
 }
 
 /// The rewrite, as a visitor whose only hook is the block itself.
-struct Folder {
-    /// Whether any allocation in this body was stamped.
-    stamped: bool,
-}
+struct Folder;
 
 impl HirVisitMut for Folder {
     fn visit_block(&mut self, block: &mut HirBlock) {
         if let Some(plan) = find(block) {
-            self.stamped |= apply(block, plan);
+            apply(block, plan);
         }
         walk_hir_block_mut(self, block);
     }
@@ -179,11 +159,9 @@ impl HirVisitMut for Folder {
 /// buffer is precisely the silent miscompile this pass must never produce, and
 /// it would look identical to a successful rewrite from the outside. Leaving the
 /// statements alone costs the optimisation and nothing else.
-///
-/// Answers whether the stamp landed, which is the same answer.
-fn apply(block: &mut HirBlock, plan: Plan) -> bool {
+fn apply(block: &mut HirBlock, plan: Plan) {
     let Some(alloc) = malloc_at_mut(&mut block.stmts[plan.alloc]) else {
-        return false;
+        return;
     };
     alloc.supersedes = Some(Box::new(HirReallocSource {
         old: Box::new(plan.old_expr),
@@ -192,8 +170,10 @@ fn apply(block: &mut HirBlock, plan: Plan) -> bool {
     }));
     // Descending, so the earlier index stays valid.
     block.stmts.remove(plan.free);
+    if let Some(snapshot) = plan.snapshot {
+        block.stmts.remove(snapshot);
+    }
     block.stmts.remove(plan.copy);
-    true
 }
 
 /// The array allocation a statement performs, whichever way it binds the

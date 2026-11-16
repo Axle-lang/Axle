@@ -2,10 +2,12 @@
 //!
 //! A generic stdlib class (`HashMap`, `ArrayList`, …) ships the full lowered
 //! body of each method in the metadata so a user compilation can monomorphise
-//! it locally. The body's ids (`TypeId` / `FunctionId` / `StringId`) are
-//! relative to the *stdlib build* `HirProgram`; this walker records each
-//! reachable id's **name** so user-side synthesis can re-map them by name —
-//! names are the only stable key across the two independent programs.
+//! it locally.
+//!
+//! The body's ids (`TypeId` / `FunctionId` / `StringId`) are relative to the
+//! *stdlib build* `HirProgram`; this walker records each reachable id's
+//! **name** so user-side synthesis can re-map them by name — names are the only
+//! stable key across the two independent programs.
 //!
 //! This is the read-only mirror of the shared `axle_hir::HirTypeIdRewrite`
 //! walker (driven by `axle_sema`'s `stdlib_class::body_remap`): the set of
@@ -27,10 +29,11 @@ use super::metadata::type_name_of;
 /// method body, so user-compilation synthesis can re-map the body's
 /// `User(TypeId)` / call-target / free-fn ids onto the user program by name.
 ///
+///
 /// Panics (failing the build) when the body reaches an id the name table
 /// cannot portably carry — a `LambdaId` (the lambda subprogram lives in a
 /// separate table, not in the carried body) or a `GlobalId` (program-relative,
-/// absent from `GenericBodyRefs`). The guard turns what would be a silent
+/// absent from [`GenericBodyRefs`]). The guard turns what would be a silent
 /// mis-remap into an actionable build error.
 pub(crate) fn collect_generic_body_refs(
     hir: &axle_hir::HirProgram,
@@ -76,7 +79,7 @@ pub(crate) fn collect_generic_body_refs(
     }
 }
 
-/// Accumulator for [`collect_generic_body_refs`]. `BTreeMap` dedups by id
+/// Accumulator for [`collect_generic_body_refs`]. [`BTreeMap`] dedups by id
 /// and keeps a deterministic order so the blob is reproducible.
 struct BodyRefCollector<'a> {
     hir: &'a axle_hir::HirProgram,
@@ -125,7 +128,7 @@ impl<'a> BodyRefCollector<'a> {
         use axle_hir::stmt::ArrayElementCleanup as A;
         match cleanup {
             A::RefcountDec(t, _) => self.note_tid_opt(*t),
-            A::DtorThenFree(t) | A::TraitObject(t) => self.note_tid(*t),
+            A::DtorThenFree(t) | A::TraitObject(t) | A::ValueDtor(t) => self.note_tid(*t),
             // `FreeString` (a bare `string`) and `WeakDec` (a non-owning weak
             // decrement) reference no class id.
             A::None | A::FreeString | A::WeakDec => {}
@@ -173,6 +176,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             K::ArenaAlloc(a) => self.note_tid(a.ty),
             K::StructInit(s) => self.note_tid(s.ty),
             K::NewArray(m) => self.note_type(&m.elem),
+
             // Both binaries carry the type their operands were unified at,
             // and the rewriter retargets it: a body adding two `T`s names
             // `T` here or the instantiation is handed the template's id.
@@ -181,6 +185,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             K::EnumCtor { enum_ty, .. } => self.note_tid(*enum_ty),
             K::ScopedPath { namespace, .. } => self.note_tid(*namespace),
             K::Cast(c) => self.note_type(&c.to),
+
             // A measurement names the type it measures, and that name is a
             // reference like any other: a generic body measuring `T` must
             // carry `T` into the instantiation set, or the clone would be
@@ -193,6 +198,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
                 for arm in &mt.arms {
                     match &arm.pattern {
                         HirMatchTypePattern::Exact(p) => self.note_type(p),
+
                         // An alternation names one type per branch, each
                         // rewritten like an `Exact` — so each is noted.
                         HirMatchTypePattern::AnyOf(ps) => {
@@ -205,6 +211,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             K::RefcountInc { class_id, .. } | K::RefcountDec { class_id, .. } => {
                 self.note_tid_opt(*class_id)
             }
+
             // The per-slot copy-inc class id is a portable class reference —
             // note it so a generic stdlib body carrying an `ArrayConcat`
             // remaps it on instantiation.
@@ -213,13 +220,16 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
                 self.note_tid(cc.frame_type);
                 self.note_fid(cc.resume);
             }
+
             // The join's element result type is a portable type reference —
             // note it so a generic stdlib body carrying a `JoinCreate`
             // remaps it on instantiation.
             K::JoinCreate(jc) => self.note_type(&jc.elem_result),
+
             // A function value references a top-level function by id — a
             // portable reference, remapped like `CoroCreate.resume`.
             K::FnValue(fid) => self.note_fid(*fid),
+
             // A capturing closure references its hoisted body by id (portable)
             // and carries the captured field types.
             K::Closure(c) => {
@@ -228,6 +238,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
                     self.note_type(&capture.ty);
                 }
             }
+
             // No portable name: a `GlobalId` is program-relative and a
             // `LambdaId` indexes a separate subprogram table — neither is
             // carried in `GenericBodyRefs`. Fail the build rather than leak
@@ -335,14 +346,17 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             | S::Synchronized(_)
             | S::Defer(_)
             | S::Free(_)
+
             // Inserted only at instantiation; a template body never carries it.
             | S::ReclaimSlot { .. }
             | S::StringFree(_)
             | S::MutexDestroy(_)
             | S::CloseStdlibHandle { .. }
+
             // Inserted only at instantiation; a template body never carries it.
             | S::CancelFutureHandle { .. }
             | S::DropArray { .. }
+
             // Inserted only at instantiation; a template body never carries it.
             | S::DropClosureEnv { .. }
             | S::Block(_)

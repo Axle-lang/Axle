@@ -119,4 +119,35 @@ mod tests {
         let d = dbc(&[(2, 1, -1), (1, 2, 0)]);
         assert!(!d.is_unsatisfiable(HOPS));
     }
+
+    #[test]
+    fn test_is_unsatisfiable_needs_two_rounds_to_close_a_two_cycle() {
+        // `t − k0 ≤ −1 ∧ k0 − t ≤ 0` closes over two edges, so one round cannot see
+        // the contradiction and the budget decides the answer.
+        let d = dbc(&[(1, 0, -1), (0, 1, 0)]);
+        assert!(!d.is_unsatisfiable(1));
+        assert!(d.is_unsatisfiable(2));
+    }
+
+    #[test]
+    fn test_is_unsatisfiable_with_no_rounds_sees_a_bottom_edge_but_no_cycle() {
+        // A ⊥ edge is read off the store, so no walk is needed. A cycle needs the
+        // walk, and with no rounds it is treated as reachable.
+        assert!(dbc(&[(7, 8, NEG_INF)]).is_unsatisfiable(0));
+        assert!(!dbc(&[(1, 0, -1), (0, 1, 0)]).is_unsatisfiable(0));
+    }
+
+    #[test]
+    fn test_is_unsatisfiable_of_a_self_loop_on_the_zero_key() {
+        // `κ0 − κ0 ≤ −1` reads `0 < 0`; the zero self-loop is the satisfiable equality.
+        assert!(dbc(&[(0, 0, -1)]).is_unsatisfiable(HOPS));
+        assert!(!dbc(&[(0, 0, 0)]).is_unsatisfiable(HOPS));
+    }
+
+    #[test]
+    fn test_is_unsatisfiable_compares_the_cycle_total_against_zero() {
+        // Both cycles carry a +3 and a back-edge; their totals are +1 and −1.
+        assert!(!dbc(&[(1, 0, 3), (0, 1, -2)]).is_unsatisfiable(HOPS));
+        assert!(dbc(&[(1, 0, 3), (0, 1, -4)]).is_unsatisfiable(HOPS));
+    }
 }

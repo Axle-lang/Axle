@@ -8,7 +8,7 @@
 // borrow no implementer can keep, it was placed in `fill`'s frame, and
 // `reg.last` named a dead stack slot by the time `main` read it.
 trait Shape {
-    fn area(self, reg : Registry) : i64;
+    fn area(self, mut reg : Registry) : i64;
 }
 
 class Registry {
@@ -26,13 +26,13 @@ class Circle : Shape {
         self.r = r;
     }
 
-    pub fn area(self, reg : Registry) : i64 {
+    pub fn area(self, mut reg : Registry) : i64 {
         reg.last = self;
         return self.r * self.r;
     }
 }
 
-fn fill(reg : Registry) : i64 {
+fn fill(mut reg : Registry) : i64 {
     let s : Shape = new Circle(3);
     return s.area(reg);
 }

@@ -654,7 +654,7 @@ class Bat : Mob, Flies {
     pub fn flee(mut self) : void { self.hp = 0; }
 }
 
-fn shockwave(mobs : dyn Mob[], n : i32) : void {
+fn shockwave(mut mobs : dyn Mob[], n : i32) : void {
     for (i of 0..n) {
         let m : dyn Mob = mobs[i];
         m.hit();                       // the Mob contract: every element has it
@@ -808,6 +808,10 @@ fn main() : i32 {
 | `Hashable` | `hashCode` |
 | `ToString` | `toString` |
 | `Clone` | `clone` |
+
+`clone` is also what `copy` calls: a struct holding an object is duplicated
+through the `clone()` its class declares, derived or written by hand. See
+[Structs: `copy` and `own`](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied).
 
 A name collision with a hand-written method of the same name is rejected at
 parse time. See [Generics and traits](../language/generics-and-traits.md) for

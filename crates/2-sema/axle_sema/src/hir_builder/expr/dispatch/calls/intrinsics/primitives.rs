@@ -16,13 +16,13 @@
 //! Methods come in through [`try_string_method`]; the `.length`
 //! property comes in through [`lower_property_call`] (the member-access
 //! lowering resolves it against the `builtin_properties` table). Both
-//! share [`lower_to_free_fn`]. The stdlib `axle/text/text.axle` already
+//! share [`FreeFnCall::lower`]. The stdlib `axle/text/text.axle` already
 //! declares those `stringX` free functions; we just pull them into
-//! scope through the same `stdlib_class::synthesize` path that
+//! scope through the same [`stdlib_class::synthesize`] path that
 //! `string_concat` uses.
 
 use axle_diagnostics::Span;
-use axle_hir::{primitive_methods, HirCallTarget, HirExpr, HirType};
+use axle_hir::{primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirType, VectorMath};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::signature;
@@ -50,16 +50,25 @@ pub(crate) fn try_numeric_method(
     call: PrimitiveMethodCall<'_>,
 ) -> Option<HirExpr> {
     let (fn_name, ret_ty) = primitive_methods::numeric_method(&call.receiver.ty, call.method)?;
-    call.into_free_fn(fn_name, ret_ty).lower(ctx)
+    let mut lowered = call.into_free_fn(fn_name, ret_ty).lower(ctx)?;
+    // The method's identity is known here and nowhere later: past this point
+    // the call names a stdlib function like any other.
+    if let HirExprKind::Call(payload) = &mut lowered.kind {
+        payload
+            .effect
+            .set_vector_math(VectorMath::of_method(fn_name));
+    }
+    Some(lowered)
 }
 
 /// Lower a built-in property that resolves to a stdlib free-function call on
 /// the receiver alone (no extra args) — `string.length` →
 /// `__stringLength(receiver)`. The property counterpart of
 /// [`try_string_method`], shared with the member-access lowering
-/// (`hir_builder::expr::access_grp::access`). `None` when the stdlib helper
-/// isn't in scope (bootstrap / prelude-less harness), letting the caller
-/// surface the field-lookup error.
+/// (`hir_builder::expr::access_grp::access`).
+///
+/// `None` when the stdlib helper isn't in scope (bootstrap / prelude-less
+/// harness), letting the caller surface the field-lookup error.
 pub(crate) fn lower_property_call(
     ctx: &mut LowerCtx,
     receiver: HirExpr,
@@ -122,8 +131,10 @@ impl FreeFnCall<'_> {
             span,
             callee_span,
         } = self;
+
         // Pull the stdlib helper into scope (no-op if already there).
         stdlib_class::synthesize(ctx, fn_name, span);
+
         // If the stdlib metadata didn't ship the helper (bootstrap /
         // test harness without prelude), bail and let the regular
         // method dispatch surface `method_not_found`.
@@ -131,6 +142,7 @@ impl FreeFnCall<'_> {
         let mut hir_args = Vec::with_capacity(1 + extra_args.len());
         hir_args.push(receiver);
         hir_args.extend(extra_args);
+
         // The regular call-site signature pass widens each argument to the
         // helper's declared param type; without it `s.byteAt(0)` would pass an
         // `i32` into an `i64` slot, which is invalid IR.

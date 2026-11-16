@@ -175,3 +175,10 @@ went wrong.
 |---|---|---|
 | Tuple patterns in `match` | not parsed into a `Pattern` form, so they never reach this lowering | the parser's `Pattern` grammar, plus a coverage rule for a labelled product so sema can prove exhaustiveness |
 | Float literal patterns in `match` | not parsed into a `Pattern` form | a defined equality for a float match, decided in the parser and sema before `match_pattern.rs` can test it |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Constant patterns (`ConstEq`): "compared with one `icmp eq`" | Only integer, bool and char consts take one `icmp eq`; a `string` const is compared by content through `__stringEquals`, guarded when the scrutinee is nullable | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/expr/match_pattern.rs`, `match_const_eq` |
+| Limits row: float literal patterns are "not parsed into a `Pattern` form" | The parser agrees (no float arm, it refuses with expected-pattern), but `sema/lowering/match-lowering.md` says a float literal reaches `HirPattern::Unsupported` on well-formed source; that sema arm is unreachable from source | contradiction | `crates/1-frontend/axle_parser/src/patterns.rs`, `parse_base_pattern`; `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/match_expr/pattern_lower.rs`, `convert_pattern` |

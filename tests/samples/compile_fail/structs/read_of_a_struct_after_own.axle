@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0501
+// `own a` hands the value to `b`: `a` is dead, and reading it afterwards
+// would read a buffer `b` releases.
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn main() : i32 {
+    let a = Buf { buf: [11, 12], n: 1 };
+    let b = own a;
+    return b.n - a.n;
+}

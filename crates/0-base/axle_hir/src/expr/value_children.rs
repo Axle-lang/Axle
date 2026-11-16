@@ -180,6 +180,24 @@ impl HirExpr {
         }
     }
 
+    /// Withdraw the `branchless` stamp from every `??` `self`'s value is made
+    /// of.
+    ///
+    /// The stamp promises the fallback evaluates harmlessly on the present path.
+    /// A pass that gives a leaf a side effect of its own (a count raised ahead of
+    /// a handle) breaks that promise, and a `select` over both sides would run
+    /// the effect whichever side is chosen.
+    pub fn withdraw_branchless_coalesce(&mut self) {
+        if let HirExprKind::NullCoalesce(nc) = &mut self.kind {
+            nc.branchless = false;
+        }
+        if let Some(children) = self.value_children_mut() {
+            for child in children {
+                child.withdraw_branchless_coalesce();
+            }
+        }
+    }
+
     /// Run `visit` on every leaf of `self`'s value, mutably.
     pub fn for_each_value_leaf_mut(&mut self, visit: &mut impl FnMut(&mut HirExpr)) {
         if let Some(children) = self.value_children_mut() {

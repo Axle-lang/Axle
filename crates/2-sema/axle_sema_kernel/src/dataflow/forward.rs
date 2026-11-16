@@ -21,11 +21,13 @@ use crate::dataflow::{iterate_to_fixpoint, Fixpoint};
 ///
 /// `pred >= node` **is** the back edge in a structurally forward-numbered
 /// reducible CFG (a header is built, hence numbered, before its body), the same
-/// test [`back_edge_targets`] uses to place the widening points. Splitting a
-/// header's in-state along it is what makes a co-inductive proof a proof: the
-/// **base case** reads [`EdgeKind::Entry`] (the loop's entry path, untouched by
-/// any assumption) and the **inductive step** reads [`EdgeKind::Back`] (what the
-/// body re-establishes). Read both together and the base case restates itself.
+/// test [`back_edge_targets`] uses to place the widening points.
+///
+/// Splitting a header's in-state along it is what makes a co-inductive proof a
+/// proof: the **base case** reads [`EdgeKind::Entry`] (the loop's entry path,
+/// untouched by any assumption) and the **inductive step** reads
+/// [`EdgeKind::Back`] (what the body re-establishes). Read both together and
+/// the base case restates itself.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EdgeKind {
     /// Every predecessor — the ordinary in-state at a node.
@@ -124,31 +126,41 @@ pub struct ForwardSolve<'a, S, M, T> {
 /// node id): `out[n] = transfer(n, in[n])`.
 ///
 /// # Method
-/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each round
-/// recomputes every node's out-state from the *previous* round's (so the result
-/// is independent of node numbering) until a round changes nothing or `max_iters`
-/// elapse. `init` seeds round zero — the lattice bottom, so successive rounds
+/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each
+/// round recomputes every node's out-state from the *previous* round's (so the
+/// result is independent of node numbering) until a round changes nothing or
+/// `max_iters` elapse.
+///
+/// `init` seeds round zero — the lattice bottom, so successive rounds
 /// only widen toward the fixpoint.
 ///
 /// # Contract
-/// `meet` and `transfer` SHOULD be monotone for the result to be well-defined and
-/// order-independent, and `init` SHOULD be the lattice bottom. Termination is
-/// *structural* (the round cap): a non-monotone caller still returns, at a state
-/// that depends on the round count. Hitting `max_iters` without convergence is
-/// sound — the caller receives the last full-round widening, never a half-updated
-/// state. `meet` is never called with an empty slice (a no-predecessor node takes
-/// `entry` directly). A monotone lattice of height `h` converges within `h + 1`
-/// rounds, so `max_iters` need only exceed the height — `k * d + 1` for a per-key
-/// map lattice over `k` slots each of height `d`.
+/// `meet` and `transfer` SHOULD be monotone for the result to be well-defined
+/// and order-independent, and `init` SHOULD be the lattice bottom.
+///
+/// Termination is *structural* (the round cap): a non-monotone caller still
+/// returns, at a state that depends on the round count.
+///
+/// Hitting `max_iters` without convergence is sound — the caller receives the
+/// last full-round widening, never a half-updated state.
+///
+/// `meet` is never called with an empty slice (a no-predecessor node takes
+/// `entry` directly).
+///
+/// A monotone lattice of height `h` converges within `h + 1` rounds, so
+/// `max_iters` need only exceed the height — `k * d + 1` for a per-key map
+/// lattice over `k` slots each of height `d`.
 ///
 /// # An out-of-range predecessor contributes nothing
 /// A predecessor id that is not a node has no out-state to contribute, so it is
-/// dropped — the reading [`in_state_from`] gives it too, and both spellings of one
-/// malformed input must not diverge. A node whose *every* listed predecessor is
-/// out of range keeps `init` (⊥), "nothing reaches here": the fail-closed answer a
-/// must-analysis needs, where `entry` would assert the function's entry facts at
-/// an arbitrary node. [`crate::graph::cfg::CfgGraph`] rejects such an id before it
-/// enters a predecessor list, so this is the second line, not the first.
+/// dropped — the reading [`in_state_from`] gives it too, and both spellings of
+/// one malformed input must not diverge.
+///
+/// A node whose *every* listed predecessor is out of range keeps `init` (⊥),
+/// "nothing reaches here": the fail-closed answer a must-analysis needs, where
+/// `entry` would assert the function's entry facts at an arbitrary node.
+/// [`crate::graph::cfg::CfgGraph`] rejects such an id before it enters a
+/// predecessor list, so this is the second line, not the first.
 pub fn forward_dataflow<S, M, T>(solve: ForwardSolve<'_, S, M, T>) -> Vec<S>
 where
     S: Clone + PartialEq,
@@ -158,11 +170,12 @@ where
     forward_dataflow_converged(solve).widened()
 }
 
-/// [`forward_dataflow`] retaining the whole [`Fixpoint`] — the per-node out-states
-/// **plus** the `converged` flag and round count. A **must**-analysis (one whose
-/// facts are only sound when the solve reached a fixpoint) reads
-/// [`Fixpoint::trusted`] to trust the result only when it converged: a solve
-/// capped out mid-widening must be discarded, not consumed.
+/// [`forward_dataflow`] retaining the whole [`Fixpoint`] — the per-node
+/// out-states **plus** the `converged` flag and round count.
+///
+/// A **must**-analysis (one whose facts are only sound when the solve reached a
+/// fixpoint) reads [`Fixpoint::trusted`] to trust the result only when it
+/// converged: a solve capped out mid-widening must be discarded, not consumed.
 /// `forward_dataflow` is this with `widened`.
 pub fn forward_dataflow_converged<S, M, T>(solve: ForwardSolve<'_, S, M, T>) -> Fixpoint<Vec<S>>
 where
@@ -205,11 +218,13 @@ where
 }
 
 /// The nodes that are the target of a **back edge** — a predecessor whose index
-/// is `>= n`. In a structurally forward-numbered reducible CFG (a loop header is
-/// built, hence numbered, before its body, so the latch edge runs high → low),
-/// these are exactly the loop headers — the widening points
-/// [`forward_dataflow_widened`] must widen at. A pure structural property of
-/// `preds`, so the widening set is derived, never guessed.
+/// is `>= n`. In a structurally forward-numbered reducible CFG (a loop header
+/// is built, hence numbered, before its body, so the latch edge runs high →
+/// low), these are exactly the loop headers — the widening points
+/// [`forward_dataflow_widened`] must widen at.
+///
+/// A pure structural property of `preds`, so the widening set is derived, never
+/// guessed.
 pub fn back_edge_targets(preds: &[Vec<usize>]) -> Vec<bool> {
     preds
         .iter()
@@ -246,23 +261,27 @@ pub struct WidenedSolve<'a, S, M, W, T> {
 /// instead of iterating on hope and reporting `converged == false` when a
 /// loosening chain never stabilises.
 ///
-/// For the first `widen_delay` rounds the solve is the plain join fixpoint, so a
-/// loop that reaches its precise fixed point quickly (the overwhelming common
+/// For the first `widen_delay` rounds the solve is the plain join fixpoint, so
+/// a loop that reaches its precise fixed point quickly (the overwhelming common
 /// case) is left **exactly** as `forward_dataflow_converged` would leave it.
 /// From round `widen_delay` on, each widening node's new out-state is
 /// `widen(prev_out, candidate)` rather than `candidate`: a bound that keeps
 /// loosening is forced up the lattice (a difference bound jumps straight to ⊤,
-/// dropped) so the ascending chain stabilises. `widen` is supplied as a closure
-/// — the kernel names no lattice detail, exactly as `meet` is a closure — and it
-/// MUST over-approximate the join (`join(a,b) ⊑ widen(a,b)`) and have finite
-/// height for the termination guarantee to hold.
+/// dropped) so the ascending chain stabilises.
+///
+/// `widen` is supplied as a closure — the kernel names no lattice detail,
+/// exactly as `meet` is a closure — and it MUST over-approximate the join
+/// (`join(a,b) ⊑ widen(a,b)`) and have finite height for the termination
+/// guarantee to hold.
 ///
 /// `widen_at[node]` selects the widening points (see [`back_edge_targets`]); a
-/// node absent / `false` there never widens. When no state loosens, the result
-/// is bit-identical to the plain solve — widening only ever changes a bound that
-/// would otherwise not converge, and a difference-bound widen only ever *loosens*
-/// (toward ⊤), so a **must**-analysis reading the result stays sound: a widened
-/// bound proves strictly less, never more.
+/// node absent / `false` there never widens.
+///
+/// When no state loosens, the result is bit-identical to the plain solve —
+/// widening only ever changes a bound that would otherwise not converge, and a
+/// difference-bound widen only ever *loosens* (toward ⊤), so a
+/// **must**-analysis reading the result stays sound: a widened bound proves
+/// strictly less, never more.
 ///
 /// # Widening sees the node too
 ///
@@ -270,6 +289,7 @@ pub struct WidenedSolve<'a, S, M, W, T> {
 /// injects a *separately verified* fact at a node needs it: widening compares
 /// against the previous round, so a fact the current round introduced is absent
 /// from `prev` and gets discarded — permanently, since widening is never undone.
+///
 /// Knowing the node lets the caller exempt exactly the facts it has discharged
 /// elsewhere, which neither loosens the others nor risks the termination the
 /// widening provides (a re-asserted constant cannot drift).
@@ -277,14 +297,18 @@ pub struct WidenedSolve<'a, S, M, W, T> {
 /// # The meet sees which edge each state arrived on
 ///
 /// `meet(node, &[(pred, state)])` receives the merging node and each incoming
-/// state **paired with the predecessor it came from**, rather than a bare list of
-/// states. A merge is not always edge-blind: proving a loop invariant
-/// co-inductively means assuming it on the **back edge** while leaving the
-/// entry path an independent reading — assume it on both and the base case
-/// becomes a restatement of itself, which proves nothing. The caller can tell the
-/// two apart only if it knows the provenance, and `pred >= node` is exactly the
-/// back-edge test [`back_edge_targets`] already uses. Keeping the pairing in the
-/// kernel means no caller has to reconstruct the adjacency it was built from.
+/// state **paired with the predecessor it came from**, rather than a bare list
+/// of states.
+///
+/// A merge is not always edge-blind: proving a loop invariant co-inductively
+/// means assuming it on the **back edge** while leaving the entry path an
+/// independent reading — assume it on both and the base case becomes a
+/// restatement of itself, which proves nothing. The caller can tell the two
+/// apart only if it knows the provenance, and `pred >= node` is exactly the
+/// back-edge test [`back_edge_targets`] already uses. Keeping the pairing in
+/// the kernel means no caller has to reconstruct the adjacency it was built
+/// from.
+///
 /// The states are lent, not copied: a merge that needs a state of its own clones
 /// the one it keeps, and the transfer takes its in-state by value.
 ///
@@ -294,8 +318,10 @@ pub struct WidenedSolve<'a, S, M, W, T> {
 /// Given that, a node none of whose predecessors changed since its last
 /// evaluation would recompute exactly the out-state it already holds, so it is
 /// skipped — the rounds, the `stable` verdict and every state are those of the
-/// full sweep. A widening point is always recomputed once widening is on,
-/// because its result also reads its own previous value.
+/// full sweep.
+///
+/// A widening point is always recomputed once widening is on, because its
+/// result also reads its own previous value.
 pub fn forward_dataflow_widened<S, M, W, T>(solve: WidenedSolve<'_, S, M, W, T>) -> Fixpoint<Vec<S>>
 where
     S: Clone + PartialEq,
@@ -319,6 +345,7 @@ where
     let mut state = vec![init; n];
     let mut iterations = 0;
     let mut converged = false;
+
     // A logical clock: `changed_at[p]` is when `p`'s out-state last moved,
     // `evaluated_at[node]` when `node` last read its inputs.
     let mut clock: u64 = 0;
@@ -328,6 +355,7 @@ where
         iterations += 1;
         let widening = r >= widen_delay;
         let mut stable = true;
+
         // Ascending node order, updating **in place** (Gauss–Seidel): a fact
         // crosses a straight-line region in one round, where a snapshot-per-round
         // sweep (Jacobi) would advance it one node at a time. Only a back edge
@@ -360,6 +388,7 @@ where
                 }
             };
             let cand = transfer(node, in_state);
+
             // Widen against this node's value from the previous round — the
             // in-place write below is what makes `state[node]` still hold it.
             let next = if widens_here {
@@ -731,5 +760,93 @@ mod solver_tests {
             max_iters: 8,
         });
         assert_eq!(out[3], meet_all(&[facts(1), facts(5)]));
+    }
+
+    #[test]
+    fn test_back_edge_targets_marks_a_header_whose_back_edge_is_a_self_loop() {
+        let preds = vec![vec![], vec![1], vec![0]];
+        assert_eq!(back_edge_targets(&preds), vec![false, true, false]);
+    }
+
+    #[test]
+    fn test_in_state_from_an_unknown_node_is_bottom_on_the_back_selection_only() {
+        let preds = vec![vec![], vec![0]];
+        let out = vec![facts(0), facts(4)];
+        assert_eq!(
+            in_state_from(&preds, &out, &facts(99), 7, EdgeKind::Back),
+            Lifted::Unreached
+        );
+        assert_eq!(
+            in_state_from(&preds, &out, &facts(99), 7, EdgeKind::Entry),
+            facts(99)
+        );
+    }
+
+    #[test]
+    fn test_forward_dataflow_never_hands_the_meet_an_empty_predecessor_slice() {
+        let preds = preds_with_a_fabricated_id();
+        let out = forward_dataflow(ForwardSolve {
+            preds: &preds,
+            entry: facts(7),
+            init: Lifted::Unreached,
+            meet: |states: &[S]| {
+                assert!(
+                    !states.is_empty(),
+                    "a node with no live predecessor takes the seed"
+                );
+                meet_all(states)
+            },
+            transfer: |_, s: &S| s.clone(),
+            max_iters: 8,
+        });
+        assert_eq!(out[2], Lifted::Unreached);
+    }
+
+    #[test]
+    fn test_forward_dataflow_widened_never_hands_the_meet_an_empty_input_list() {
+        let preds = preds_with_a_fabricated_id();
+        let widen_at = back_edge_targets(&preds);
+        let fx = forward_dataflow_widened(WidenedSolve {
+            preds: &preds,
+            entry: facts(7),
+            init: Lifted::Unreached,
+            widen_at: &widen_at,
+            widen_delay: 1,
+            meet: |_, ins: &[(usize, &S)]| {
+                assert!(
+                    !ins.is_empty(),
+                    "a node reached only by a fabricated id takes the seed"
+                );
+                let states: Vec<&S> = ins.iter().map(|&(_, s)| s).collect();
+                meet_all(&states)
+            },
+            widen: |_, prev: &S, cand: &S| prev.widen(cand),
+            transfer: |_, s: S| s,
+            max_iters: 8,
+        });
+        assert_eq!(fx.state[2], Lifted::Unreached);
+    }
+
+    #[test]
+    fn test_forward_dataflow_widened_a_zero_budget_returns_the_bottom_state_unconverged() {
+        let preds = vec![vec![], vec![0]];
+        let widen_at = back_edge_targets(&preds);
+        let fx = forward_dataflow_widened(WidenedSolve {
+            preds: &preds,
+            entry: facts(7),
+            init: Lifted::Unreached,
+            widen_at: &widen_at,
+            widen_delay: 0,
+            meet: |_, ins: &[(usize, &S)]| {
+                let states: Vec<&S> = ins.iter().map(|&(_, s)| s).collect();
+                meet_all(&states)
+            },
+            widen: |_, prev: &S, cand: &S| prev.widen(cand),
+            transfer: |_, s: S| s,
+            max_iters: 0,
+        });
+        assert!(!fx.converged);
+        assert_eq!(fx.iterations, 0);
+        assert_eq!(fx.state, vec![Lifted::Unreached, Lifted::Unreached]);
     }
 }

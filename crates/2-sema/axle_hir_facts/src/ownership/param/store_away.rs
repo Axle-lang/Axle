@@ -8,27 +8,29 @@
 //!
 //! ```axle
 //! class Box { pub(file) data : i64[]; constructor(data : i64[]) { self.data = data; } }
-//! fn keep(bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
+//! fn keep(mut bx : Box, xs : i64[]) { bx.data = xs; }   // `xs` outlives the call
 //! ```
 //!
 //! # Which way it runs conservative
 //!
 //! `true` costs a leak at worst; `false` makes the caller release a block the
-//! callee still holds, a double free landing on an innocent line. So **anything
-//! unrecognised widens the set**: a store target is matched by what it is *not*
-//! (a plain local), both halves of a store are followed (a value reaches a field
-//! through a binding or a cast as often as bare), and a callee this pass cannot
-//! **name** (a vtable slot, a function value, a cross-module import) marks its
-//! arguments retained. Only a compiler intrinsic is dropped, since it enters no
-//! Axle body.
+//! callee still holds, a double free landing on an innocent line.
+//!
+//! So **anything unrecognised widens the set**: a store target is matched by
+//! what it is *not* (a plain local), both halves of a store are followed (a
+//! value reaches a field through a binding or a cast as often as bare), and a
+//! callee this pass cannot **name** (a vtable slot, a function value, a
+//! cross-module import) marks its arguments retained. Only a compiler intrinsic
+//! is dropped, since it enters no Axle body.
 //!
 //! # Two stages
 //!
 //! Each body settles what it can alone and records the argument positions it
-//! forwards a parameter into. Those edges over `(function, parameter)` pairs are
-//! flattened to node numbers by `ParamIndex` (the kernel driver never learns what
-//! a node stands for, R-09) and saturated by `dataflow::propagate_joined`, from
-//! the callee's parameter to the caller's, the direction inheritance flows.
+//! forwards a parameter into. Those edges over `(function, parameter)` pairs
+//! are flattened to node numbers by [`ParamIndex`] (the kernel driver never
+//! learns what a node stands for, R-09) and saturated by
+//! `dataflow::propagate_joined`, from the callee's parameter to the caller's,
+//! the direction inheritance flows.
 //!
 //! The label is a [`Keep`], not a bit: an owned buffer is taken, a `Shared<T>` is
 //! only co-owned, and a consumer on the boolean would reject every
@@ -49,7 +51,6 @@ use crate::call::resolve::{
     resolve_alloc, resolve_target, CtorIndex, FunctionIndex, ALLOC_SELF_OFFSET,
 };
 use crate::call::trait_rows::TraitRows;
-use crate::place::alias;
 use crate::place::escape::trivial_struct_types;
 
 use super::keep::Keep;
@@ -92,21 +93,7 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
         let mut scan = Scan::new(f.params.len(), program, &tables)
             .with_payload_binders(f)
             .with_imported_keeps(f);
-        // Both tables only gain entries, so re-walking until a round adds nothing
-        // terminates and lets a store be seen before the binding it reads; the
-        // edges are those of the last round, whose alias table is complete.
-        //
-        // **No round cap, deliberately**: a cap would stop at a table *smaller*
-        // than the truth, a retention never learned and then released twice.
-        // Monotonicity bounds the rounds by the body's bindings.
-        loop {
-            scan.grew = false;
-            scan.forwards.clear();
-            walk_hir_block(&mut scan, &f.body);
-            if !scan.grew {
-                break;
-            }
-        }
+        scan.walk_until_aliases_settle(f);
         for (param, &keep) in scan.stored.iter().enumerate() {
             if keep.retains() {
                 if let Some(n) = index.of(fid, param) {
@@ -114,6 +101,7 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
                 }
             }
         }
+
         // The edge runs callee → our parameter (`add_edge(from, to)` makes `to`
         // inherit). `forwards` names its callee by id and `ParamIndex` is
         // positional, so the conversion goes through `FunctionIndex`, not dense
@@ -159,8 +147,8 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
 
 /// A frame slot a value can be parked in on its way to the store.
 ///
-/// A `LocalId` and a `ParamId` index disjoint spaces; a map keyed on the raw
-/// integer would answer about local 3 what was proven about parameter 3.
+/// A [`LocalId`] and a [`ParamId`] index disjoint spaces; a map keyed on the
+/// raw integer would answer about local 3 what was proven about parameter 3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Slot {
     /// A `let` binding of the callee.
@@ -188,8 +176,8 @@ struct Scan<'a> {
     /// The parameters each frame slot may hold; the commonest way a parameter
     /// reaches a field unspelled at the store.
     aliases: HashMap<Slot, BTreeSet<ParamId>>,
-    /// Whether the round added anything, which [`build`] iterates on.
-    grew: bool,
+    /// Whether the round added an alias, which is what a walk reads back.
+    aliases_grew: bool,
     /// One per argument position this body forwards a parameter into.
     forwards: Vec<Forward>,
     /// The shared call-site resolver every interprocedural pass reads, so none
@@ -208,14 +196,14 @@ struct Scan<'a> {
     self_param: Option<ParamId>,
     /// Each local's declared type, so a field store can tell a struct **value**
     /// — a frame aggregate — from storage the call can reach.
-    local_tys: HashMap<LocalId, HirType>,
+    local_tys: HashMap<LocalId, &'a HirType>,
     /// Each parameter's declared type, for the same question about a parameter
     /// or a `self` receiver.
-    param_tys: Vec<HirType>,
+    param_tys: Vec<&'a HirType>,
     /// The struct value types with no registered teardown. A value of one dies
     /// with the frame; a struct in a type outside this set owns what it holds,
     /// so a write into its field outlives the call. The set is
-    /// [`trivial_struct_types`]', the same fact the escape analysis reads.
+    /// [`trivial_struct_types`], the same fact the escape analysis reads.
     trivial_structs: &'a HashSet<TypeId>,
 }
 
@@ -245,7 +233,7 @@ impl<'a> Scan<'a> {
         Self {
             stored: vec![Keep::Nothing; params],
             aliases: HashMap::new(),
-            grew: false,
+            aliases_grew: false,
             forwards: Vec::new(),
             program,
             ctors: &tables.ctors,
@@ -272,7 +260,7 @@ impl<'a> Scan<'a> {
     /// Seed the binders whose declared type owns a payload — the arm values
     /// whose yield takes a payload out of its enum — and the receiver slot a
     /// `self` scrutinee names.
-    fn with_payload_binders(mut self, f: &HirFunction) -> Self {
+    fn with_payload_binders(mut self, f: &'a HirFunction) -> Self {
         self.payload_binders = f
             .locals
             .iter()
@@ -280,13 +268,31 @@ impl<'a> Scan<'a> {
             .map(|local| local.id)
             .collect();
         self.self_param = f.receiver_param();
-        self.param_tys = f.params.iter().map(|p| p.ty.clone()).collect();
-        self.local_tys = f
-            .locals
-            .iter()
-            .map(|local| (local.id, local.ty.clone()))
-            .collect();
+        self.param_tys = f.params.iter().map(|p| &p.ty).collect();
+        self.local_tys = f.locals.iter().map(|local| (local.id, &local.ty)).collect();
         self
+    }
+
+    /// Walk `f`'s body until a round adds no alias.
+    ///
+    /// The alias table is the only thing a walk reads back: a store seen
+    /// before the binding it reads misses the parameters that binding holds.
+    /// A round that adds no alias saw the complete table at every node, so
+    /// what it stored and the edges it recorded are final; the edges are
+    /// cleared first because an earlier round recorded them under less.
+    ///
+    /// **No round cap, deliberately**: a cap would stop at a table *smaller*
+    /// than the truth, a retention never learned and then released twice.
+    /// The table only gains entries, so the body's bindings bound the rounds.
+    fn walk_until_aliases_settle(&mut self, f: &HirFunction) {
+        loop {
+            self.aliases_grew = false;
+            self.forwards.clear();
+            walk_hir_block(self, &f.body);
+            if !self.aliases_grew {
+                break;
+            }
+        }
     }
 
     /// Raise one of *this* body's parameters to `keep`.
@@ -300,11 +306,7 @@ impl<'a> Scan<'a> {
     /// dropping it would leave `Nothing`, the double-free direction.
     fn mark_stored(&mut self, param: ParamId, keep: Keep) {
         if let Some(slot) = self.stored.get_mut(param.0 as usize) {
-            let raised = slot.join(keep);
-            if raised != *slot {
-                *slot = raised;
-                self.grew = true;
-            }
+            *slot = slot.join(keep);
         }
     }
 
@@ -312,12 +314,12 @@ impl<'a> Scan<'a> {
     /// unchanged; one that computes a new value yields nothing.
     ///
     /// Neither carrier family is spelled here: the wrappers come from
-    /// [`alias::peel_transparent`] and the value-out branches from
+    /// [`HirExpr::peel_transparent`] and the value-out branches from
     /// `ControlFlowRef::for_each_branch`, both total. A hand-kept list leaves a
     /// value-position `match` unfollowed, answering `false`, the double-free
     /// direction.
     fn params_carried_by(&self, value: &HirExpr, out: &mut BTreeSet<ParamId>) {
-        let value = alias::peel_transparent(value);
+        let value = value.peel_transparent();
         match &value.kind {
             HirExprKind::Param(id) => {
                 out.insert(*id);
@@ -355,7 +357,7 @@ impl<'a> Scan<'a> {
         }
         let known = self.aliases.entry(slot).or_default();
         for p in carried {
-            self.grew |= known.insert(p);
+            self.aliases_grew |= known.insert(p);
         }
     }
 
@@ -374,7 +376,8 @@ impl<'a> Scan<'a> {
         }
         let mut carried = BTreeSet::new();
         self.params_carried_by(value, &mut carried);
-        // The rung comes from the **stored** value's type, not the peeled form's, which a cast may have changed.
+        // The rung comes from the **stored** value's type, not the peeled
+        // form's, which a cast may have changed.
         let keep = Keep::of_stored_type(&value.ty, self.program);
         for p in carried {
             self.mark_stored(p, keep);
@@ -439,8 +442,6 @@ mod tests {
     use super::*;
     use crate::test_support::analyze_code;
 
-    /// The hand-built scans below exercise the intra-procedural half, which
-    /// resolves no call target: an empty table is the whole callee universe.
     /// The hand-built scans below exercise the intra-procedural half, which
     /// resolves no call target: an empty program is the whole callee universe.
     fn empty_program() -> HirProgram {
@@ -654,7 +655,7 @@ mod tests {
     pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
-fn keep(bx : Box, xs : i64[]) : void {
+fn keep(mut bx : Box, xs : i64[]) : void {
     bx.data = xs;
 }
 ";
@@ -721,7 +722,7 @@ fn main() : void {
     pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
-fn keep(bx : Box, xs : i64[]) : void {
+fn keep(mut bx : Box, xs : i64[]) : void {
     let mut t : i64[] = xs;
     bx.data = t;
 }
@@ -742,7 +743,7 @@ fn keep(bx : Box, xs : i64[]) : void {
     pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
-fn keep(bx : Box, xs : i64[]) : void {
+fn keep(mut bx : Box, xs : i64[]) : void {
     let mut a : i64[] = xs;
     let mut b : i64[] = a;
     bx.data = b;
@@ -765,7 +766,7 @@ fn keep(bx : Box, xs : i64[]) : void {
         let src = "class Box {
     pub(file) len : i64;
 }
-fn record(bx : Box, xs : i64[]) : void {
+fn record(mut bx : Box, xs : i64[]) : void {
     bx.len = xs.length;
 }
 ";
@@ -787,7 +788,7 @@ fn record(bx : Box, xs : i64[]) : void {
     pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
-fn keep(bx : Box, xs : i64[], k : i64) : void {
+fn keep(mut bx : Box, xs : i64[], k : i64) : void {
     bx.data = match (k) {
         0 => xs,
         _ => xs,
@@ -811,7 +812,7 @@ fn keep(bx : Box, xs : i64[], k : i64) : void {
     pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
-fn keep(bx : Box, xs : i64[], ys : i64[]) : void {
+fn keep(mut bx : Box, xs : i64[], ys : i64[]) : void {
     ys = xs;
     bx.data = ys;
 }
@@ -868,13 +869,13 @@ fn main() : void {
     pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
-fn park(bx : Box, xs : i64[]) : void {
+fn park(mut bx : Box, xs : i64[]) : void {
     bx.data = xs;
 }
-fn middle(bx : Box, ys : i64[]) : void {
+fn middle(mut bx : Box, ys : i64[]) : void {
     park(bx, ys);
 }
-fn outer(bx : Box, zs : i64[]) : void {
+fn outer(mut bx : Box, zs : i64[]) : void {
     middle(bx, zs);
 }
 ";
@@ -926,7 +927,7 @@ fn outer(ys : i64[]) : i64 {
     pub(file) data : i64[];
     constructor(data : i64[]) { self.data = data; }
 }
-fn park(bx : Box, xs : i64[], n : i64) : void {
+fn park(mut bx : Box, xs : i64[], n : i64) : void {
     if (n <= 0) {
         bx.data = xs;
     } else {
@@ -1000,16 +1001,17 @@ fn readShared(h : Shared<Holder>) : i64 { return h.n; }
 fn readNumber(n : i64) : i64 { return n; }
 fn readBuffer(xs : i32[]) : i64 { return xs.length; }
 fn direct(h : Holder) : i64 { return read(h); }
-fn start(h : Holder) : Future<i64> { return spawn read(h); }
+fn start(own h : Holder) : Future<i64> { return spawn read(h); }
 fn startShared(h : Shared<Holder>) : Future<i64> { return spawn readShared(h); }
 fn startNumber(n : i64) : Future<i64> { return spawn readNumber(n); }
-fn startBuffer(xs : i32[]) : Future<i64> { return spawn readBuffer(xs); }
-fn forward(h : Holder) : Future<i64> { return start(h); }
+fn startBuffer(own xs : i32[]) : Future<i64> { return spawn readBuffer(xs); }
+fn forward(own h : Holder) : Future<i64> { return start(h); }
 ";
 
     /// A task reads the object it was launched on for its whole run, so the
-    /// borrowed parameter handed to a `spawn` is kept past the call — and not
-    /// taken: `Retained`, since the caller still owns the binding.
+    /// parameter handed to a `spawn` is kept past the call: `Retained`, never
+    /// `Sole` — the task takes the object by `own` at the launch, not by a
+    /// store the table would prove.
     #[test]
     fn test_build_marks_a_borrowed_parameter_handed_to_a_spawn_as_retained() {
         let hir = analyze_code(LAUNCH_FIXTURE).expect("the guard program must compile");
@@ -1086,7 +1088,7 @@ class Box : Sink {
         self.data = xs;
     }
 }
-fn mid(s : Sink, xs : i64[]) {
+fn mid(mut s : Sink, xs : i64[]) {
     s.take(xs);
 }
 fn main() : i32 {
@@ -1152,7 +1154,7 @@ fn main() : i32 {
     fn test_build_a_trait_slot_retains_a_receiver_one_implementer_parks() {
         let program = analyze_code(
             "trait Shape {
-    fn area(self, reg : Registry) : i64;
+    fn area(self, mut reg : Registry) : i64;
 }
 class Registry {
     pub last : Circle | null;
@@ -1165,18 +1167,18 @@ class Circle : Shape {
     constructor(r : i64) {
         self.r = r;
     }
-    pub fn area(self, reg : Registry) : i64 {
+    pub fn area(self, mut reg : Registry) : i64 {
         reg.last = self;
         return self.r;
     }
 }
 class Dot : Shape {
     constructor() {}
-    pub fn area(self, reg : Registry) : i64 {
+    pub fn area(self, mut reg : Registry) : i64 {
         return 0;
     }
 }
-fn measure(s : Shape, reg : Registry) : i64 {
+fn measure(s : Shape, mut reg : Registry) : i64 {
     return s.area(reg);
 }
 fn main() : i32 {
@@ -1202,7 +1204,7 @@ fn main() : i32 {
             "trait Sink {
     fn take(mut self, xs : i64[]);
 }
-fn mid(s : Sink, xs : i64[]) {
+fn mid(mut s : Sink, xs : i64[]) {
     s.take(xs);
 }
 ",

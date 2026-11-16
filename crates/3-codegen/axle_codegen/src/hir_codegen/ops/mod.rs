@@ -3,12 +3,12 @@
 //! Logic (`&&` / `||`) lives in a separate module because short-circuit
 //! semantics need basic-block branching.
 //!
-//! - [`arith`]: `+ - * / %`, integer / float dispatch, per-block CSE cache.
+//! - [`mod@arith`]: `+ - * / %`, integer / float dispatch, per-block CSE cache.
 //! - [`div_guard`]: the div / rem UB guards and the reading of the node's
 //!   stamped division facts into an emission plan.
-//! - [`cmp`]: comparisons (numeric + pointer-pair shortcut).
-//! - [`bit_vector`]: bitwise, shift and `~` over integer-lane vectors.
-//! - `atomic`, `float_intrinsic`: the stdlib atomic-cell methods and float
+//! - [`mod@cmp`]: comparisons (numeric + pointer-pair shortcut).
+//! - [`mod@bit_vector`]: bitwise, shift and `~` over integer-lane vectors.
+//! - [`mod@atomic`], [`mod@float_intrinsic`]: the stdlib atomic-cell methods and float
 //!   intrinsics lowered inline.
 //! - this file: scalar bitwise + unary ops (small, no auxiliary state).
 
@@ -22,6 +22,7 @@ mod float_intrinsic;
 mod guard_msg;
 mod magic_div;
 mod vector_div_guard;
+mod vector_math;
 
 pub(in crate::hir_codegen) use arith::{
     arith, arith_float, arith_int, arith_vector, ArithOperands,
@@ -31,6 +32,9 @@ pub(in crate::hir_codegen) use bit_vector::{bit_vector, complement_vector, Vecto
 pub(in crate::hir_codegen) use cmp::cmp;
 pub(in crate::hir_codegen) use div_guard::{DivGuardClauses, DivPlan};
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
+pub(in crate::hir_codegen) use vector_math::{
+    lower as lower_vector_math, offered as offered_vector_math,
+};
 
 use axle_hir::{BitOp, HirBitBinary, HirType, HirUnaryExpr, UnaryOp};
 
@@ -61,7 +65,7 @@ struct IntOperands<'ctx> {
 /// `sext` for the symmetric ops (by `reading`) and `zext` for a shift count,
 /// which is never negative.
 ///
-/// A `Vec` result lowers through [`bit_vector`], where sema has already made
+/// A `Vec` result lowers through [`bit_vector()`], where sema has already made
 /// both operands the same vector.
 pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -102,6 +106,7 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
             let r = match_shift_width(cg.ir(), operands)?;
             cg.ir().left_shift(l, r, labels::LL_SHL)?.into()
         }
+
         // The *type* decides `>>`: keep the sign on a signed value, shift in
         // zeros on an unsigned one. `ashr` regardless would answer
         // `u32(4000000000) >> 1` with 4147483648.
@@ -113,6 +118,7 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
             };
             cg.ir().right_shift(l, r, reading, label)?.into()
         }
+
         // `>>>` asks for the logical shift outright, on both signednesses.
         BitOp::Ushr => {
             let r = match_shift_width(cg.ir(), operands)?;

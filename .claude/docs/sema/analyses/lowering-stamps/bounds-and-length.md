@@ -83,7 +83,7 @@ is never re-bound, so `.length` on it is stamped `Const(k)`:
 
 - **Why not a header load.** A load of a slot shared by every iteration of an
   enclosing loop may be hoisted above the store that writes it.
-- **Same guard as element access.** `FrameLengths` reads the `rebound` set too: a
+- **Same guard as element access.** `FixedLengths` reads the `rebound` set too: a
   local the body writes keeps its lowering `Header` stamp, because the count
   belongs to the first buffer.
 - **Premise check.** `run` in
@@ -91,6 +91,23 @@ is never re-bound, so `.length` on it is stamped `Const(k)`:
   asserts in debug builds that the frame count table and the re-bound set are
   disjoint, so a broken premise fails loudly instead of stamping the first
   buffer's size on the second.
+
+### Array literals
+
+A local declared by an array literal (`let a = [1, 2, 3, 4]`) holds that many
+elements while it names the first buffer. No builtin changes an array's length
+in place, so the premise is the one a declaring count rests on: only a
+re-binding, or an address taken, can hand the local another buffer.
+
+| The literal's local is… | Element access and `.length` |
+|---|---|
+| single-assignment | `Const(n)`, `n` the element count |
+| re-bound or address-taken | `Header`, as any re-bound local |
+
+A spread (`[...a, 1]`) is an `ArrayConcat`, not a literal: its length is known
+only at run time and it fixes no count. The count is collected in `len_source`
+itself (`DeclaredCounts`), not stamped on `HirLocal::static_buf_count`, which the
+tier and slot passes read for another question.
 
 ### Why the downgrade stops at `Header`
 

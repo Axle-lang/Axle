@@ -35,7 +35,7 @@ class Log {
     }
 }
 
-fn record(log : Shared<Log>, id : i32) : void {
+fn record(mut log : Shared<Log>, id : i32) : void {
     if (log.count == 0) {
         log.first = id;
     } else {

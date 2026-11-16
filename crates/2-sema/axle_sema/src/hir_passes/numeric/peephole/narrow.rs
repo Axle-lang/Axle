@@ -93,15 +93,16 @@ fn chained_truncation_source(outer: &HirCastExpr) -> Option<(HirExpr, ScalarSign
 ///    business, not ours.
 /// 4. Every cast operand widens from the **same** narrow type, so a single
 ///    narrow width exists to compare at.
-/// 5. Every cast operand carries the **same** signedness witness. This is
-///    what preserves `==` / `!=`: each extension is injective on its own,
+/// 5. Every cast operand carries the **same** extension. This is what
+///    preserves `==` / `!=`: each extension is injective on its own,
 ///    but `sext` and `zext` are not injective *together* — `sext(i8 -1)` is
 ///    `-1` and `zext(i8 0xFF)` is `255`, two distinct wide values for one
 ///    narrow bit pattern, so a mixed pair that compares unequal wide
 ///    compares equal narrow.
-/// 6. For an **ordered** predicate, that witness also equals the
-///    comparison's own signedness. `sext` preserves the *signed* order and
-///    `zext` the *unsigned* one, so an `slt` over two zero extensions is
+/// 6. For an **ordered** predicate, that extension also equals the
+///    signedness of the type the comparison reads at. `sext` preserves the
+///    *signed* order and `zext` the *unsigned* one, so an `slt` over two zero
+///    extensions is
 ///    really an unsigned narrow comparison; re-emitting it as a signed
 ///    narrow `slt` would flip the answer for every operand whose narrow
 ///    sign bit is set. Equality imposes nothing here — it does not order
@@ -119,6 +120,14 @@ fn chained_truncation_source(outer: &HirCastExpr) -> Option<(HirExpr, ScalarSign
 /// The SwissTable control-byte test is the shape this exists for:
 /// `meta[slot] as i32 != -128` on an `i8` byte, run once per probe,
 /// becomes `meta[slot] != -128` at `i8` and the `sext` disappears.
+///
+/// **Both signednesses are read off the types, never off the stamps.** This
+/// fold runs before `scalar_signedness` has written the casts' and the
+/// comparison's witnesses, so the stamps still hold the builder's default
+/// (`Signed`). An extension is a property of its source type and an order of
+/// the type compared at, and both types are final here: reading the stamps
+/// instead took a `u8` widened to `i32` for a sign extension and folded
+/// `(x as i32) < -1` into the always-true `x < 255`.
 fn fold_widened_comparison(expr: &mut HirExpr) {
     let HirExprKind::CmpBinary(cb) = &expr.kind else {
         return;
@@ -135,7 +144,8 @@ fn fold_widened_comparison(expr: &mut HirExpr) {
     let Some((narrow_ty, extension)) = common_narrow_source(&lhs, &rhs) else {
         return;
     };
-    if is_ordered(cb.op) && extension != cb.signedness {
+    let compared_as = cb.unified_ty.scalar_signedness();
+    if is_ordered(cb.op) && extension != compared_as {
         return;
     }
     let Some(narrow_bits) = narrow_ty.int_bit_width() else {
@@ -146,9 +156,9 @@ fn fold_widened_comparison(expr: &mut HirExpr) {
         return;
     }
     let narrowed = HirCmpBinary {
-        // Narrowing changes the width the predicate reads, never which
-        // predicate it is: the comparison keeps its own witness.
-        signedness: cb.signedness,
+        // `scalar_signedness` restamps this from `unified_ty` when it runs;
+        // stating the narrow type's answer keeps the node true until then.
+        signedness: narrow_ty.scalar_signedness(),
         op: cb.op,
         lhs: Box::new(lhs.into_narrow(narrow_ty.clone())),
         rhs: Box::new(rhs.into_narrow(narrow_ty.clone())),
@@ -160,7 +170,8 @@ fn fold_widened_comparison(expr: &mut HirExpr) {
 /// One comparison operand, seen through the widening the promotion added.
 enum NarrowView<'a> {
     /// An `IntWidening` cast to the comparison type: the operand really
-    /// lives at `source.ty`, and `extension` is how it was widened.
+    /// lives at `source.ty`, and `extension` is how it was widened — the
+    /// signedness of `source.ty`, which is what decides `sext` or `zext`.
     Widened {
         source: &'a HirExpr,
         extension: ScalarSignedness,
@@ -220,7 +231,7 @@ fn narrow_view<'a>(operand: &'a HirExpr, unified_ty: &HirType) -> Option<NarrowV
     cast.expr.ty.int_bit_width()?;
     Some(NarrowView::Widened {
         source: &cast.expr,
-        extension: cast.signedness,
+        extension: cast.expr.ty.scalar_signedness(),
     })
 }
 
@@ -551,12 +562,7 @@ mod tests {
     /// The witnesses disagree, so the widening stays.
     #[test]
     fn test_fold_widened_comparison_refuses_an_ordered_signedness_mismatch() {
-        let widened = cast_extended(
-            CastKind::IntWidening,
-            HirType::I32,
-            local(HirType::I8, 0),
-            ScalarSignedness::Unsigned,
-        );
+        let widened = cast(CastKind::IntWidening, HirType::I32, local(HirType::U8, 0));
         let mut e = cmp(CmpOp::Less, widened, lit(HirType::I32, 5), HirType::I32);
         fold(&mut e);
         let c = cmp_of(&e).expect("the node stays a comparison");
@@ -565,20 +571,19 @@ mod tests {
     }
 
     /// The same disagreement is harmless for equality, which does not order
-    /// its operands: `zext(x) == 5` and `x == 5` at `i8` agree, because a
+    /// its operands: `zext(x) == 5` and `x == 5` at `u8` agree, because a
     /// zero extension is injective and `5` is reachable through it.
     #[test]
     fn test_fold_widened_comparison_narrows_equality_despite_the_witness() {
-        let widened = cast_extended(
-            CastKind::IntWidening,
-            HirType::I32,
-            local(HirType::I8, 0),
-            ScalarSignedness::Unsigned,
-        );
+        let widened = cast(CastKind::IntWidening, HirType::I32, local(HirType::U8, 0));
         let mut e = cmp(CmpOp::Eq, widened, lit(HirType::I32, 5), HirType::I32);
         fold(&mut e);
         let c = cmp_of(&e).expect("the node stays a comparison");
-        assert_eq!(c.unified_ty, HirType::I8);
+        assert_eq!(
+            c.unified_ty,
+            HirType::U8,
+            "the compare moves to the source type"
+        );
         assert!(matches!(c.lhs.kind, HirExprKind::Local(_)));
     }
 
@@ -588,16 +593,36 @@ mod tests {
     #[test]
     fn test_fold_widened_comparison_refuses_mixed_extensions() {
         let l = cast(CastKind::IntWidening, HirType::I32, local(HirType::I8, 0));
-        let r = cast_extended(
-            CastKind::IntWidening,
-            HirType::I32,
-            local(HirType::I8, 1),
-            ScalarSignedness::Unsigned,
-        );
+        let r = cast(CastKind::IntWidening, HirType::I32, local(HirType::U8, 1));
         let mut e = cmp(CmpOp::Eq, l, r, HirType::I32);
         fold(&mut e);
         let c = cmp_of(&e).expect("the node stays a comparison");
         assert_eq!(c.unified_ty, HirType::I32);
+        assert!(matches!(c.lhs.kind, HirExprKind::Cast(_)));
+    }
+
+    /// The miscompile the type-read extension closes: the builder stamps every
+    /// cast `Signed` before `scalar_signedness` runs, so a `u8` widened to `i32`
+    /// looked sign-extended and `(x as i32) < -1` became the always-true
+    /// `x < 255` at `u8`. The source type says `zext`, which disagrees with the
+    /// signed order, and the fold must refuse whatever the stamp holds.
+    #[test]
+    fn test_fold_widened_comparison_reads_the_extension_off_the_source_type() {
+        let stamped_signed = cast_extended(
+            CastKind::IntWidening,
+            HirType::I32,
+            local(HirType::U8, 0),
+            ScalarSignedness::Signed,
+        );
+        let mut e = cmp(
+            CmpOp::Less,
+            stamped_signed,
+            lit(HirType::I32, -1),
+            HirType::I32,
+        );
+        fold(&mut e);
+        let c = cmp_of(&e).expect("the node stays a comparison");
+        assert_eq!(c.unified_ty, HirType::I32, "the compare stays at i32");
         assert!(matches!(c.lhs.kind, HirExprKind::Cast(_)));
     }
 

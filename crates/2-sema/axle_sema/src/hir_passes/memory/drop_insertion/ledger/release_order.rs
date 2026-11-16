@@ -52,9 +52,9 @@ impl Walker<'_> {
     /// The identity of the cleanup list `entries` produces, for the sites that
     /// replay it.
     ///
-    /// A batch that is nothing but releases takes an id its twins share; a batch
-    /// holding a `defer` body does not — that body is user code, and a second
-    /// site would run it against its own frame — so it answers
+    /// A batch that is nothing but releases takes an id its twins share;
+    /// a batch holding a `defer` body does not — that body is user code, and a
+    /// second site would run it against its own frame — so it answers
     /// [`CleanupSetId::UNSHAREABLE`] and codegen gives it an arm of its own.
     pub(in super::super) fn cleanup_set_of(&mut self, entries: &[CleanupEntry]) -> CleanupSetId {
         let mut key: Vec<LocalId> = Vec::with_capacity(entries.len());
@@ -83,7 +83,7 @@ impl Walker<'_> {
     /// Two bindings that alias one `Shared<T>` allocation each hold a share, so
     /// the count is at least two at the first of their releases and only the
     /// last of them can reach zero. The batch is emitted in the order
-    /// [`Self::entries_to_emit`] returns and a popped frame is emitted whole —
+    /// `entries_to_emit` returns and a popped frame is emitted whole —
     /// nothing can withdraw an entry once the frame is gone — so "released
     /// later in this batch" is exactly "its share is still counted here".
     ///
@@ -192,6 +192,8 @@ impl AliasRoots<'_> {
 mod tests {
     use axle_diagnostics::Span;
 
+    use axle_hir::{HirExpr, HirNodeId};
+
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
 
@@ -231,6 +233,168 @@ mod tests {
         let mut w = aliasing_walker(&mut fx);
         let emitted = w.batch(vec![release(0), returning_defer(), release(1)]);
         assert_eq!(emitted.len(), 2, "the batch ends at the leaving defer");
+        assert!(w.ruled_out.is_empty());
+    }
+
+    /// A defer whose body falls through, so the batch runs past it.
+    fn falls_through_defer() -> CleanupEntry {
+        CleanupEntry::Defer(Box::new(HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::new(0, 1),
+                HirType::I32,
+                HirExprKind::IntLiteral(0),
+            )),
+            Span::new(0, 1),
+        )))
+    }
+
+    /// A defer whose body is a `break`, which leaves the frame it sits in.
+    fn leaving_defer() -> CleanupEntry {
+        CleanupEntry::Defer(Box::new(HirStmt::new(HirStmtKind::Break, Span::new(0, 1))))
+    }
+
+    /// Each alias link hands its share to the next, so every release but the one
+    /// at the end of the chain is counted through a co-owner. A one-step root
+    /// would hold the middle link as the last of its root and rule nothing out.
+    #[test]
+    fn test_batch_rules_out_every_release_in_an_alias_chain_but_the_last() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
+        w.shared_roots.insert(LocalId::new(1), LocalId::new(2));
+        w.batch(vec![release(0), release(1), release(2)]);
+        assert!(w.ruled_out.contains(&LocalId::new(0)));
+        assert!(w.ruled_out.contains(&LocalId::new(1)));
+        assert!(
+            !w.ruled_out.contains(&LocalId::new(2)),
+            "the last share in the chain is the one that can reach zero"
+        );
+    }
+
+    /// Without any alias edge no two releases share an allocation, so none can be
+    /// the one a co-owner still counts.
+    #[test]
+    fn test_batch_rules_out_nothing_when_no_releases_share_an_allocation() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        w.batch(vec![release(0), release(1)]);
+        assert!(w.ruled_out.is_empty());
+    }
+
+    /// When the root is released after its alias, the alias is the earlier
+    /// release and the one ruled out.
+    #[test]
+    fn test_batch_rules_out_the_alias_when_the_root_is_released_after_it() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        w.shared_roots.insert(LocalId::new(1), LocalId::new(0));
+        w.batch(vec![release(1), release(0)]);
+        assert!(w.ruled_out.contains(&LocalId::new(1)));
+        assert!(
+            !w.ruled_out.contains(&LocalId::new(0)),
+            "the root's release is the last of its allocation and keeps its test"
+        );
+    }
+
+    /// A defer that falls through does not end the batch, so a co-owner after it
+    /// is still counted against the release before it.
+    #[test]
+    fn test_batch_does_not_cut_at_a_defer_that_falls_through() {
+        let mut fx = Fixture::new();
+        let mut w = aliasing_walker(&mut fx);
+        let emitted = w.batch(vec![release(0), falls_through_defer(), release(1)]);
+        assert_eq!(emitted.len(), 3, "only a defer that leaves cuts the batch");
+        assert!(w.ruled_out.contains(&LocalId::new(0)));
+    }
+
+    /// A batch replaces the verdict of the one before it: a release that is the
+    /// last of its allocation in the new batch is no longer ruled out.
+    #[test]
+    fn test_batch_clears_the_verdict_of_an_earlier_batch() {
+        let mut fx = Fixture::new();
+        let mut w = aliasing_walker(&mut fx);
+        w.batch(vec![release(0), release(1)]);
+        assert!(w.ruled_out.contains(&LocalId::new(0)));
+        w.batch(vec![release(0)]);
+        assert!(
+            w.ruled_out.is_empty(),
+            "a stale verdict would strip the release of its test"
+        );
+    }
+
+    /// An alias released alone has no co-owner later in its batch, so its release
+    /// keeps its test.
+    #[test]
+    fn test_batch_leaves_an_alias_released_alone_unruled() {
+        let mut fx = Fixture::new();
+        let mut w = aliasing_walker(&mut fx);
+        w.batch(vec![release(0)]);
+        assert!(w.ruled_out.is_empty());
+    }
+
+    /// The same release order names the same cleanup list, so two sites that
+    /// replay it share one identity.
+    #[test]
+    fn test_cleanup_set_of_gives_one_release_order_one_id() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        let first = w.cleanup_set_of(&[release(0), release(1)]);
+        let second = w.cleanup_set_of(&[release(0), release(1)]);
+        assert_eq!(first, second);
+    }
+
+    /// Codegen replays a set in the order it names, so the same locals in another
+    /// order are a different list and a different identity.
+    #[test]
+    fn test_cleanup_set_of_distinguishes_a_reordered_release_list() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        let forward = w.cleanup_set_of(&[release(0), release(1)]);
+        let reverse = w.cleanup_set_of(&[release(1), release(0)]);
+        assert_ne!(forward, reverse);
+    }
+
+    /// A list holding a defer body is user code, which a second site must not
+    /// replay against its own frame.
+    #[test]
+    fn test_cleanup_set_of_a_list_holding_a_defer_is_unshareable() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        assert_eq!(
+            w.cleanup_set_of(&[release(0), falls_through_defer()]),
+            CleanupSetId::UNSHAREABLE
+        );
+    }
+
+    /// An empty list releases nothing, so it has no set for a site to replay.
+    #[test]
+    fn test_cleanup_set_of_an_empty_list_is_unshareable() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        assert_eq!(w.cleanup_set_of(&[]), CleanupSetId::UNSHAREABLE);
+    }
+
+    /// Sets are numbered from one in the order they are first interned, which is
+    /// what keeps every id non-zero.
+    #[test]
+    fn test_cleanup_set_of_numbers_each_new_list_from_one() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        let first = w.cleanup_set_of(&[release(0)]);
+        let second = w.cleanup_set_of(&[release(1)]);
+        assert_eq!(first, CleanupSetId::shared(1));
+        assert_eq!(second, CleanupSetId::shared(2));
+    }
+
+    /// A defer that leaves at the head of the batch cuts it before anything else
+    /// runs, so the release after it is never emitted.
+    #[test]
+    fn test_batch_cuts_at_a_leaving_defer_at_the_head() {
+        let mut fx = Fixture::new();
+        let mut w = Fixture::walker(&mut fx);
+        let emitted = w.batch(vec![leaving_defer(), release(0)]);
+        assert_eq!(emitted.len(), 1, "the batch ends at the leaving defer");
         assert!(w.ruled_out.is_empty());
     }
 }

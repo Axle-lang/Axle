@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0283
+// Calling a `mut self` method on a parameter writes the caller's object as a
+// field store would, so it asks for the same `mut` on the parameter.
+class Counter {
+    pub n : i32;
+    constructor() { self.n = 0; }
+    pub fn inc(mut self) : void { self.n = self.n + 1; }
+}
+
+fn twice(c : Counter) : void {
+    c.inc();   // E0283: declare `mut c`
+    c.inc();
+}
+
+fn main() : i32 {
+    let c = new Counter();
+    twice(c);
+    return c.n;
+}

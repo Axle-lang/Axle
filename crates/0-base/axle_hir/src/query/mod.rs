@@ -12,6 +12,8 @@ pub mod control_flow;
 pub mod exception_coverage;
 pub mod indices;
 pub mod local_collect;
+pub mod local_mentions;
+pub mod place_peel;
 pub mod probes;
 pub mod return_sites;
 pub mod span_index;

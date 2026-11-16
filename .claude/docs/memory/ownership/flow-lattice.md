@@ -66,14 +66,19 @@ tests in `flow/state.rs` pin both properties.
 
 ## Codes the walker emits
 
+A use after a move or a drop is reported **once, at the read**: the argument,
+constructor operand or stored value is read before its transfer is charged, so
+the charge itself stays silent on a binding already dead. A binding read as
+partially dropped is reported at that read, and its exit report is withheld.
+
 | Code | Trigger |
 |---|---|
-| E0501 | `own<T>` consumed on multiple paths (branch-aware). Includes collection-element moves: `HashMap.put` / `HashSet.add` / `ArrayList.add` with `string` / owned / `Weak<U>` args consume like `own` params. `string` arguments are cloned first (`__string_clone` in `string_acquire`), so `m.put(s, v); s.length` does not consume. Includes a store that outlives the source — a constructor parking the value in a field, `h.w = mine` written by hand, and a read of the vacated field of a live object. Includes the loop variable of a slot-cursor `for … of` (`flow/element_views.rs`), dead after a call that may write the iterated container, since it views an element the call can release |
+| E0501 | `own<T>` consumed on multiple paths (branch-aware). Includes collection-element moves: `HashMap.put` / `HashSet.add` / `ArrayList.add` with `string` / owned / `Weak<U>` args consume like `own` params. `string` arguments are cloned first (`__string_clone` in `string_acquire`), so `m.put(s, v); s.length` does not consume. Includes a store that outlives the source — a constructor parking the value in a field, `h.w = mine` written by hand, and a read of the vacated field of a live object. Includes one binding given to two consuming positions of the same call or constructor (`pair(b, b)`, `new Pair(b, b)`): every argument is read against the entry state, so the site itself remembers the binding it already took and reports the second hand-over at its operand. Includes the loop variable of a slot-cursor `for … of` (`flow/element_views.rs`), dead after a call that may write the iterated container, since it views an element the call can release |
 | E0502 | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Raised once per still-charged field when its object's binding is torn down (block end, loop turn, `return`, end of body), at the span of the transfer. The transfer is keyed on the **field chain** (`h.buf`, `p.l.buf` ≠ `p.r.buf`), so the object stays readable and a refilled field is cleared; a read of the vacated field afterwards is E0501 |
 | E0504 | `own<T>` argument transferred from a borrowed binding (same guard for `Consumes` container params) |
 | E0505 | Conditional consume — one path taken, another bypassed, later read merges to `MaybeConsumed` |
 | E0506 | A `drop` that covers some paths only — `if (c) { drop a; }` — reported where `a` leaves its scope or the function returns, and on any read of it. The release a `drop` withdraws is withdrawn on every path, so the path that did not drop would release nothing. An early `return` placed before the `drop`, and a `drop` inside an arm that itself returns, are not seen |
-| E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, or of the alias/field pair after `drop` through the other spelling |
+| E0506 | Use after free — read after `drop x`, of a field place after `drop h.f`, of a constant-index slot after `drop a[0]`, of the alias/field pair after `drop` through the other spelling, or of a **name for the same storage**: `let b = a;` (or `b = a;`) and the result of a getter returning `a` or a field of it are released with `a`, and a field object read out of `h` is released with `h` (`flow/dependents.rs`). A rebinding of either name ends the relation, so `let old = head; head = head.next; drop old;` leaves `head` readable. A binding of a counted handle (`Shared<T>`, `Weak<T>`) states no relation |
 
 **Reserved in the same range, never minted**: E0503, E0507 and E0508. The slots are held because the refcount nodes they would count are inserted after this walk, so the walk cannot see them. The authoritative source is `axle_sema::error::code::ErrorCode` (`crates/2-sema/axle_sema/src/error/code.rs`, mirrored in [`../../errors/catalogue.md`](../../errors/catalogue.md)).
 
@@ -82,6 +87,15 @@ tests in `flow/state.rs` pin both properties.
 `defer { stmt }` registers the statement on the tracker's `deferred_frames` stack, one frame per block, drained LIFO when the block is left.
 
 **Execution model**: the defer body does **not** run at registration — it runs at scope exit. The walker drains the frame LIFO and walks each body on the post-scope state. A `defer { consume(x); }` after a path that consumed `x` surfaces **E0501** (double-consume).
+
+## `finally` and a `drop` target
+
+`finally` runs on every exit path, so it is walked on the merged state of the
+try and its catches, and its own locals are forgotten afterwards. A `drop` is
+charged to the place it releases: a binding and the field it aliases, a field
+and every local aliasing it, or an array slot. The right to release belongs to
+the root (the object, the array), and a second release of the same constant
+slot is a double free the lattice can name.
 
 ## If / match branch joins
 
@@ -173,3 +187,9 @@ The counter-based pre-cursor (`E0280` — own parameter referenced > 1) caught n
 | Value-blind branches | Conditions are not evaluated symbolically, so both arms of every `if` are walked. | A value-aware domain in `flow/`. |
 | Loop fixpoint cap | A loop cycle that does not converge within 8 rounds widens to the last state. A diagnostic may be missed; none is invented. | Raise `MAX_LOOP_ITERS` once a cycle needs it, with a sample that proves the need. |
 | Exception classes vs `catch` clauses | A nested `try` with clauses is taken to answer everything its protected block raises, so a class it does not cover is not forwarded to the enclosing handler. | Match each raising site's class against the clauses, once the walk reads the same throws sets `may_throw` does. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The flow walker emits E0501 to E0506 | The walker also emits E0514, a `drop` of a parameter the callee only borrows | missing | `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs` (`reject_drop_of_borrowed_param`); `crates/2-sema/axle_sema/src/error/msg/ownership.rs` (`drop_of_borrowed_param`) |

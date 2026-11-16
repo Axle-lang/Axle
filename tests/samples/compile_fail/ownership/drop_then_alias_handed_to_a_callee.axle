@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0506
+// Passing the alias on is a read of the released block.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn peek(n : Node) : i32 {
+    return n.v;
+}
+
+fn main() : i32 {
+    let mut a : Node = new Node(1);
+    let b = a;
+    drop a;
+    return peek(b);
+}

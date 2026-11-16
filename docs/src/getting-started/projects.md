@@ -391,6 +391,20 @@ use crate::clamp::clampI32;      // pulls src/clamp.axle into the library surfac
 use crate::interp::lerp;         // … and src/interp.axle
 ```
 
+### What a build checks in a dependency
+
+`axle build` checks your own crate in full: a function nobody calls is still
+refused when it is wrong. In a dependency it checks, and compiles, only what
+your program reaches.
+
+| Code | Checked by `axle build` of your program |
+|---|---|
+| a function of your crate, called or not | yes |
+| a dependency function your program reaches | yes |
+| a dependency function nothing reaches | no |
+
+To check a library in full, run `axle check` on it, or build it on its own.
+
 ## Linking a native library
 
 The same flags are available ad hoc on the command line, and combine

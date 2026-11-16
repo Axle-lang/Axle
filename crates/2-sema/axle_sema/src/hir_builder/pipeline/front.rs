@@ -16,25 +16,31 @@ use super::orchestrate::SemaPipeline;
 use super::support::{type_decl_name, CrateFront};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::expr::mem::value_gestures;
+use crate::hir_builder::stdlib_class;
 use crate::hir_builder::tables::NameView;
 use crate::hir_builder::{declaration_visitor, passes, synthesis};
 
 impl SemaPipeline<'_> {
     /// Synthesis + name registration + body lowering for every crate,
-    /// dependency-first. The stdlib prelude is synthesised once into the
-    /// shared `base` view; each crate's user names live in a fresh
-    /// `local` view that is discarded before the next crate, so two
-    /// crates' identically-named items never collide. A single-crate
-    /// build runs the loop once with everything in `local` — byte-for-byte
-    /// the single-crate behaviour.
+    /// dependency-first.
+    ///
+    /// The stdlib prelude is synthesised once into the shared `base` view; each
+    /// crate's user names live in a fresh `local` view that is discarded before
+    /// the next crate, so two crates' identically-named items never collide.
+    ///
+    /// A single-crate build runs the loop once with everything in `local` —
+    /// byte-for-byte the single-crate behaviour.
     pub(super) fn lower_all_crates(&mut self) {
         let crates = mem::take(&mut self.crates);
+
         // Before the prelude, the one pass that asks (`ctx::type_declarations`).
         self.ctx.set_declared_types(declared_type_names(&crates));
         self.synthesising_stdlib(synthesis::synthesize_prelude);
 
         for cf in &crates {
             self.ctx.enter_crate(cf.id, &cf.deps);
+
             // `use` / `extends`-base synthesis pulls in stdlib symbols; the
             // crate's own names come next, in `local`.
             self.synthesising_stdlib(|ctx| {
@@ -77,15 +83,18 @@ impl SemaPipeline<'_> {
     fn register_names(&mut self, ast: &Program) {
         passes::preregister_ids(&mut self.ctx, ast);
         passes::preregister_signatures(&mut self.ctx, ast);
+
         // Record every user class's flattened field layout in base-first
         // order so a subclass declared before its base still resolves
         // inherited field access during body lowering (pass 3).
         passes::preregister_field_layouts(&mut self.ctx, ast);
+
         // Install every class's method table before any body lowers, so a
         // call reaches a method of a class declared further down the file —
         // the same availability guarantee the field layouts above give
         // inherited access.
         passes::preregister_method_tables(&mut self.ctx, ast);
+
         // Validate the inheritance graph once every class id is
         // registered, so the extends-Exception guard (E0001) and the
         // inheritance-cycle check (E0032) see the complete base chain
@@ -97,6 +106,10 @@ impl SemaPipeline<'_> {
     /// register nested-function names discovered in bodies).
     fn lower_bodies(&mut self, ast: &Program) {
         passes::lower_declarations(&mut self.ctx, ast);
+        // Every struct of this crate now has its fields, which a copy's body
+        // is written from, and which an owned collection element is judged by.
+        value_gestures::settle(&mut self.ctx);
+        stdlib_class::settle_awaited_elements(&mut self.ctx);
     }
 }
 

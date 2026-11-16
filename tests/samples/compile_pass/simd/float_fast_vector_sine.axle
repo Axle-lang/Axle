@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// A sine and a cosine in a `@float(fast)` loop are computed four lanes at a
+// time by the runtime's vector kernels, which round within a few units in the
+// last place of the scalar routines. `main` is not `@float(fast)`, so its own
+// loop calls the scalar routines: the two must agree within a tolerance on
+// every lane, across both signs and several turns of the circle.
+//
+// The second pass feeds arguments past the magnitude the kernel's argument
+// fold serves, and a lane beside them that it does serve: the kernel hands the
+// first to the scalar routine and keeps its own answer for the second.
+
+@float(fast)
+fn waves(mut b : f32[], a : f32[]) : void {
+    for (i of 0..4096) { b[i] = a[i].sin() + a[i].cos(); }
+}
+
+fn worstGap(b : f32[], a : f32[]) : f32 {
+    let mut worst : f32 = 0.0;
+    for (i of 0..4096) {
+        let exact : f32 = a[i].sin() + a[i].cos();
+        let gap : f32 = (b[i] - exact).abs();
+        if (gap > worst) { worst = gap; }
+    }
+    return worst;
+}
+
+fn main() : i32 {
+    let mut a : f32[] = new f32[4096];
+    let mut b : f32[] = new f32[4096];
+
+    for (i of 0..4096) { a[i] = (i as f32) * (0.37 as f32) - (700.0 as f32); }
+    waves(b, a);
+    if (worstGap(b, a) > (0.00001 as f32)) { return 1; }
+
+    for (i of 0..4096) {
+        if (i % 4 == 0) { a[i] = (20000.0 as f32) + (i as f32); }
+        else { a[i] = (i as f32) * (0.001 as f32); }
+    }
+    waves(b, a);
+    if (worstGap(b, a) > (0.00001 as f32)) { return 2; }
+    return 0;
+}

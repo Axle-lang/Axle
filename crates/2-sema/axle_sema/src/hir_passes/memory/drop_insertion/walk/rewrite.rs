@@ -9,7 +9,7 @@
 use std::mem;
 
 use axle_hir::visitor::{self, HirStmtRewrite};
-use axle_hir::{HirBlock, HirMatch, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirMatch, HirStmt, HirStmtKind};
 
 use super::block_tail::ArmPosition;
 use super::walker::{BlockPosition, Walker};
@@ -23,16 +23,22 @@ impl Walker<'_> {
         self.block_position = outer;
     }
 
-    /// Lift a store parked in `block`'s tail into its statements, when the
-    /// statement walk owes something around it: the release of the value it
-    /// supersedes, or the clearing of the handle it gives away. Left in the tail
-    /// those stores would reach neither.
+    /// Lift a store parked in `block`'s tail into its statements when the
+    /// statement walk owes it an epilogue. Left in the tail it would get none.
     fn settle_tail_stores(&self, block: &mut HirBlock) {
-        block.settle_result_as_statement(|store| {
-            self.string_accumulators.store_target(store).is_some()
-                || self.superseding_shared_store(store).is_some()
-                || self.handle_stores.surrounds(store)
-        });
+        block.settle_result_as_statement(|store| self.store_owes_an_epilogue(store));
+    }
+
+    /// `true` when the statement walk emits something around `store`: the
+    /// release of the value it supersedes — a string accumulator's, a shared
+    /// handle's, a shared field's or an owned field's — or the clearing of the
+    /// handle it gives away.
+    fn store_owes_an_epilogue(&self, store: &HirExpr) -> bool {
+        self.string_accumulators.store_target(store).is_some()
+            || self.superseding_shared_store(store).is_some()
+            || self.superseded_shared_field(store).is_some()
+            || self.displaces_owned_field_value(store)
+            || self.handle_stores.surrounds(store)
     }
 }
 
@@ -93,11 +99,9 @@ impl HirStmtRewrite for Walker<'_> {
             // the statement walk never sees the store: file the acquisition it
             // hands a value-less buffer here, before the ledger move.
             self.claim_store_release(result);
-            if let Some(serial) = self.exits.innermost() {
-                self.defuse_tail_realiased_assigns(result, serial);
-            }
+            self.defuse_realiased_assigns(result);
             self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
-            self.handle_field_store(result, &mut rewritten);
+            self.handle_block_value_field_store(result, &mut rewritten);
             // A statement block's tail is discarded, so an element store parked
             // there owes the same release the statement arm emits. A value
             // block's tail is consumed by its caller, and releasing the slot
@@ -116,6 +120,10 @@ impl HirStmtRewrite for Walker<'_> {
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             if let Some(local) = self.superseding_shared_store(expr) {
                 self.release_superseded_shared(local, stmt, out);
+                return;
+            }
+            if let Some(held) = self.superseded_shared_field(expr) {
+                self.release_superseded_shared_field(held, stmt, out);
                 return;
             }
         }

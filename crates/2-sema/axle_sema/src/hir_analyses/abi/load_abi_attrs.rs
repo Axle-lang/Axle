@@ -75,8 +75,9 @@ pub(crate) fn run(program: &mut HirProgram) {
     p.visit_program(program);
     for f in program.functions.iter_mut() {
         for local in f.locals.iter_mut() {
-            local.load_nonnull =
+            let load_nonnull =
                 local.ty.is_nonnull_pointer() && local.nullability == PointerNullability::NonNull;
+            local.set_load_nonnull(load_nonnull);
         }
     }
 }

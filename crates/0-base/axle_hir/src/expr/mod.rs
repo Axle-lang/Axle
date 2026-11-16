@@ -1,7 +1,7 @@
 //! `HirExpr` — typed expression nodes produced by sema and consumed
 //! by codegen / memory analyses.
 //!
-//! Every `HirExpr` carries:
+//! Every [`HirExpr`] carries:
 //! - `id: HirNodeId` — stable identifier, distinct from AST NodeId.
 //! - `span: Span` — source location (may be anonymous for synthesised nodes).
 //! - `ty: HirType` — **always present**, never `Option`. Sema
@@ -20,23 +20,26 @@
 //! - Allocation is split by storage (`StackAlloc`, `ArenaAlloc`,
 //!   `HeapAlloc`, `NewArray`). Codegen dispatches on the variant;
 //!   it doesn't re-derive the decision.
-//! - A call's target is an enum (`HirCallTarget`) already resolved by
+//! - A call's target is an enum ([`HirCallTarget`]) already resolved by
 //!   sema — function / method / builtin / constructor / lambda / import.
 //!
-//! The payload structs (`HirArithBinary`, `HirCallExpr`, …) live in
-//! [`payloads`]; the call-site enum and lvalue shape live in
-//! [`call_target`]. Both are re-exported here so consumers keep
-//! their `use axle_hir::expr::HirArithBinary` etc. imports
-//! unchanged.
+//! The payload structs (`HirArithBinary`, `HirCallExpr`, …) live in `payloads`;
+//! the call-site enum and lvalue shape live in `call_target`. Both are
+//! re-exported here so consumers keep their `use
+//! axle_hir::expr::HirArithBinary` etc. imports unchanged.
 
 mod access_bytes;
 mod allocation;
+mod arena_placement;
 mod arg_mem;
+mod branching;
 mod call_effect;
 mod call_target;
 mod closure;
 mod effect;
 mod evaluation;
+mod field_leaves;
+mod field_write;
 mod new_array;
 mod payloads;
 mod predicates;
@@ -46,6 +49,7 @@ mod pure_leaf;
 mod realloc;
 mod roundtrip;
 mod signedness;
+mod trivial_leaf;
 mod unwind_edge;
 mod value_children;
 mod vector_op;
@@ -60,6 +64,7 @@ pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
 };
 pub use effect::NodeEffect;
+pub use field_write::FieldWrite;
 pub use payloads::{
     ArgHandover, CompoundOp, CountSource, HandedRelease, HirAllocation, HirArenaAllocation,
     HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,
@@ -69,7 +74,7 @@ pub use payloads::{
     HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
     HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
 };
-pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
+pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
 pub use roundtrip::FoldedRoundTrip;
 pub use signedness::{
@@ -115,9 +120,10 @@ impl HirExpr {
 
     /// Move this node out, leaving an `Error` placeholder that keeps its id and
     /// span, for a rewrite that rebuilds the node around its own content and
-    /// writes the result back. A placeholder with a fresh or a zero id would be
-    /// a second node as far as an id-keyed table is concerned, for as long as it
-    /// stands.
+    /// writes the result back.
+    ///
+    /// A placeholder with a fresh or a zero id would be a second node as far as
+    /// an id-keyed table is concerned, for as long as it stands.
     pub fn detach(&mut self) -> HirExpr {
         let placeholder = HirExpr::error(self.id, self.span, HirType::Unit);
         std::mem::replace(self, placeholder)
@@ -171,9 +177,10 @@ pub enum HirExprKind {
     },
     /// `Enum::Variant(payload…)` — construct a payload-carrying variant.
     /// `variant_index` / `discriminant` are stamped by sema; `payload`
-    /// holds the already-lowered, type-checked field expressions. Codegen
-    /// builds the `{ tag, storage }` value, sets the tag, and stores the
-    /// payload into the variant's slice of the inline union.
+    /// holds the already-lowered, type-checked field expressions.
+    ///
+    /// Codegen builds the `{ tag, storage }` value, sets the tag, and stores
+    /// the payload into the variant's slice of the inline union.
     EnumCtor {
         enum_ty: TypeId,
         variant_index: u32,
@@ -226,9 +233,11 @@ pub enum HirExprKind {
     /// buffer carrying the `[ capacity | length ]` header exactly like
     /// `new T[n]`, typed `Array { size: Dynamic }` so it flows into a
     /// `T[]` parameter / return / field and is bounds-checked off the header.
+    ///
     /// Sema (`hir_builder::expr::mem::collections`) produces this only when the
     /// target type is `Array { size: Dynamic }`; codegen allocates via
     /// `mem::new_array` (count = element count) and stores each element.
+    ///
     /// The owning local is freed once at scope exit via the dynamic-array
     /// `FreeArray` / `DropArray` path (`hir_passes::drop_insertion`).
     HeapArrayInit {
@@ -265,32 +274,37 @@ pub enum HirExprKind {
         /// constant (`Some(b)` ⇒ the buffer is filled with a single
         /// `memset` of `b`), or `None` when the fill is not
         /// byte-replicable (codegen emits the open-coded element loop
-        /// over `value`) or is elided (`uninit_ok`). Stamped by
-        /// `alloc_routing` alongside `strategy` so codegen reads the
+        /// over `value`) or is elided (`uninit_ok`).
+        ///
+        /// Stamped by `alloc_routing` alongside `strategy` so codegen reads the
         /// byte instead of re-classifying the lowered value — one
         /// byte-replicability decision, no sema↔codegen drift (CONV-001).
         fill_byte: Option<u8>,
-        /// `true` when this buffer flows into a dynamic `T[]`
-        /// (`Array { size: Dynamic, .. }`) slot — a class field, or any
-        /// place whose bounds-check and free assume the
-        /// `[ capacity | length ]` header (`ARRAY_HEADER_SIZE`) that
-        /// `new T[n]` writes. Stamped by `hir_builder` at the store
-        /// site (an inline `T[N]` is otherwise headerless / stack-promoted,
-        /// so a `FreeArray` on the field would free `ptr - 16` on a buffer
-        /// with no header — heap corruption). When set, `alloc_routing`
-        /// forces the libc-heap tier (never stack / calloc) and codegen
-        /// lays out the header exactly like `new T[n]`, returning the
-        /// user pointer past it. Default `false`: a local `let x = T[N]`
-        /// stays headerless (its `HeapOwned<T>` local is freed at `ptr`).
+        /// `true` when this buffer flows into a dynamic `T[]` (`Array { size:
+        /// Dynamic, .. }`) slot — a class field, or any place whose
+        /// bounds-check and free assume the `[ capacity | length ]` header
+        /// (`ARRAY_HEADER_SIZE`) that `new T[n]` writes.
+        ///
+        /// Stamped by `hir_builder` at the store site (an inline `T[N]` is
+        /// otherwise headerless / stack-promoted, so a `FreeArray` on the field
+        /// would free `ptr - 16` on a buffer with no header — heap corruption).
+        /// When set, `alloc_routing` forces the libc-heap tier (never stack /
+        /// calloc) and codegen lays out the header exactly like `new T[n]`,
+        /// returning the user pointer past it.
+        ///
+        /// Default `false`: a local `let x = T[N]` stays headerless (its
+        /// `HeapOwned<T>` local is freed at `ptr`).
         headered: bool,
     },
     /// `[a, ...b, c]` / `a + b` / `a.concat(b)` — build a fresh
     /// runtime-sized heap `T[]` (`Array { size: Dynamic }`) by
     /// concatenating segments. Total length is computed at run time (each
     /// [`HirArraySegment::Spread`] contributes its source's header length).
+    ///
     /// Codegen allocates via `mem::new_array_core` (the same
     /// header-bearing runtime-count path `new T[n]` uses), copies each
     /// segment in order, and returns the user pointer past the header.
+    ///
     /// Freed once at scope exit by `drop_insertion` (element cleanup
     /// classified off the element type).
     ArrayConcat {
@@ -331,8 +345,9 @@ pub enum HirExprKind {
     Block(Box<HirBlock>),
     /// `c ? a : b` — the only conditional in value position. An `if` in
     /// value position is lowered to this same variant by the front-end;
-    /// the statement form lives in `HirStmtKind::If`. There is no
-    /// expression-level `If` variant: every conditional value is a
+    /// the statement form lives in `HirStmtKind::If`.
+    ///
+    /// There is no expression-level `If` variant: every conditional value is a
     /// `Ternary`, so a walker handles one shape, not two.
     Ternary(HirConditional),
     Match(HirMatch),
@@ -446,9 +461,11 @@ pub enum HirExprKind {
     /// number is the target's, not the compiler's**: the struct is laid
     /// out by LLVM from the module's datalayout, and computing the same
     /// bytes on the sema side would be a second table to keep in step
-    /// with the one that actually decides. Sema's job is to say *which*
-    /// type may be measured at all (E0752) — a promise nothing outside
-    /// the program may read is not a number a program may write down.
+    /// with the one that actually decides.
+    ///
+    /// Sema's job is to say *which* type may be measured at all (E0752) — a
+    /// promise nothing outside the program may read is not a number a program
+    /// may write down.
     LayoutQuery(HirLayoutQuery),
 
     // === Cast / type-check ===
@@ -494,9 +511,10 @@ pub enum HirExprKind {
     /// suspending. Storable, passable, awaitable later exactly like any
     /// other `Future` handle (no dedicated consume node: the ordinary
     /// `Await` and `AwaitTimeout` nodes consume it, since it is a real handle
-    /// in the shared handle space). Minted by sema recognising
-    /// the `Async::all` static method or the `await all` sugar; never
-    /// re-derived by codegen (CONV-001).
+    /// in the shared handle space).
+    ///
+    /// Minted by sema recognising the `Async::all` static method or the
+    /// `await all` sugar; never re-derived by codegen (CONV-001).
     JoinCreate(HirJoinCreate),
 
     // === Lambdas ===
@@ -537,7 +555,7 @@ pub enum HirExprKind {
     /// nothing. What keeps the address sane is the pass that mints it, which
     /// clamps the lookahead into the receiver's own range.
     ///
-    /// Minted only by [`hir_passes::gather_prefetch`], never written by a user:
+    /// Minted only by `hir_passes::gather_prefetch`, never written by a user:
     /// the premise is proven, not annotated.
     ///
     /// **It has no effect of its own**, and that is what an analysis reads
@@ -602,5 +620,34 @@ mod tests {
         } else {
             panic!("expected Local");
         }
+    }
+
+    const DETACHED_ID: u32 = 5;
+    const DETACHED_VALUE: i128 = 7;
+
+    /// The rewrite that calls `detach` rebuilds the node around the content it
+    /// took. The placeholder left behind keeps the id, because an id-keyed table
+    /// would otherwise see a second node where there is one.
+    #[test]
+    fn test_detach_takes_the_content_and_leaves_an_error_under_the_same_id() {
+        let mut expr = HirExpr::new(
+            HirNodeId::new(DETACHED_ID),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(DETACHED_VALUE),
+        );
+        let original_span = expr.span;
+        let taken = expr.detach();
+        assert!(matches!(
+            taken.kind,
+            HirExprKind::IntLiteral(DETACHED_VALUE)
+        ));
+        assert_eq!(taken.ty, HirType::I32);
+        assert_eq!(taken.id, HirNodeId::new(DETACHED_ID));
+        assert_eq!(taken.span, original_span);
+        assert!(matches!(expr.kind, HirExprKind::Error));
+        assert_eq!(expr.id, HirNodeId::new(DETACHED_ID));
+        assert_eq!(expr.span, original_span);
+        assert_eq!(expr.ty, HirType::Unit);
     }
 }

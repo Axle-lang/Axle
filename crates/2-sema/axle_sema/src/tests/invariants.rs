@@ -611,7 +611,9 @@ fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
     // cleanups when the call throws past a try-less frame; a missing stamp
     // silently leaks the owned buffer on every propagated exception.
     // 10000 `i32` slots: past what a frame slot may hold, so `buf` is a heap
-    // block with a release rather than a slot the frame reclaims.
+    // block with a release rather than a slot the frame reclaims. The alias
+    // names `buf` as a whole value: a buffer only indexed lives in the frame's
+    // arena, which the frame reclaims too.
     let src = "
         fn boom() : i32 ! ArithmeticException {
             throw ArithmeticException(\"boom\");
@@ -619,6 +621,7 @@ fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
         fn holder() : void ! ArithmeticException {
             let mut buf : i32[] = new i32[10000];
             buf[0] = 7;
+            let pinned : i32[] = buf;
             let v : i32 = boom();
             buf[1] = v;
         }

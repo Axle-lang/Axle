@@ -21,6 +21,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_expression(visitor, object);
             walk_expression(visitor, index);
         }
+
         // The label is not a child; only the value it labels is walked, so a
         // named argument is visited exactly as the same argument written
         // positionally.
@@ -49,7 +50,10 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::Share(inner)
         | ExpressionKind::Unshare(inner)
         | ExpressionKind::Downgrade(inner)
-        | ExpressionKind::Upgrade(inner) => walk_expression(visitor, inner),
+        | ExpressionKind::Upgrade(inner)
+        | ExpressionKind::Copy(inner)
+        | ExpressionKind::Own(inner) => walk_expression(visitor, inner),
+
         // Both measurements name a type and hold no sub-expression. The
         // field of an `offsetof` is a name resolved against that type, not
         // a binding, so there is nothing under it for a walk to reach.
@@ -68,6 +72,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             for field in fields {
                 walk_expression(visitor, &field.value);
             }
+
             // Walked last, matching the order the desugar evaluates in: the
             // written fields, then the base the rest are read from.
             if let Some(base) = spread {
@@ -162,6 +167,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             for arm in arms {
                 use super::walk_pattern;
                 walk_pattern(visitor, &arm.pattern);
+
                 // The guard (`pat if cond => body`) runs after the pattern
                 // binds and before the body; its condition is a real
                 // sub-expression a pass must see, so descend into it.
@@ -171,6 +177,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 walk_expression(visitor, &arm.body);
             }
         }
+
         // The scrutinee is the matched type; each arm carries a type
         // pattern (with its own type references) and, for `Expr` arms, a
         // value body. `Unsupported` arms hold only a message string.
@@ -192,6 +199,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         | ExpressionKind::RefcountDecrement { object } => {
             walk_expression(visitor, object);
         }
+
         // Leaves: literals and simple identifiers carry no sub-nodes.
         // Enumerated explicitly (no `_`) so a future sub-node-bearing
         // variant breaks the build instead of being silently skipped.
@@ -596,11 +604,13 @@ mod tests {
     /// the formatter and the editor.
     #[test]
     fn test_walk_expression_ownership_verbs_visit_their_operand() {
-        let verbs: [fn(Box<Expression>) -> ExpressionKind; 4] = [
+        let verbs: [fn(Box<Expression>) -> ExpressionKind; 6] = [
             ExpressionKind::Share,
             ExpressionKind::Unshare,
             ExpressionKind::Downgrade,
             ExpressionKind::Upgrade,
+            ExpressionKind::Copy,
+            ExpressionKind::Own,
         ];
         for build in verbs {
             let expr = Expression::new(build(Box::new(int(7))), Span::new(0, 1), NodeId::new(0));

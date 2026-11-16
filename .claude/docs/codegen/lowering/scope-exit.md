@@ -148,3 +148,9 @@ must be emitted at the same position on the loop edge.
 None recorded on this page. The loop edge and the function exit share their
 order by reference, through the comment in `stmt/break_continue.rs` that names
 `cleanup::steps` as its owner.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The terminator is `ret`, `ret void` or `__axle_exit(code)` in `main` | a function that takes a failure slot ends in a tagged return (`FailureTag::Answered`), and a coroutine resume widens its value to `i64` first | missing | `crates/3-codegen/axle_codegen/src/hir_codegen/exit/clean.rs` (`emit_function_exit`, `emit_valued_terminator`) |

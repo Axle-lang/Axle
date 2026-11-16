@@ -38,6 +38,7 @@ ALLOWLIST=(
     'analysis::ffi_string_ownership::compute'   # needs the pre-async `let x = <native call>` shape
     'analysis::ffi_string_ownership::compute_array_elems'  # after drop_insertion emitted the release it upgrades
     'transforms::async_lowering::run'           # between the checks (natural bodies) and slot_class (final shape)
+    'transforms::reach::drop_unjudged'          # before the blocking checks, after the last step that mints a call to an uncalled body; only for a binary of several crates
     'transforms::reach::run'                    # right after async_lowering, whose machines are reached through their creation sites; only when the driver asked for a binary
     'checks::value_trait_use::check'            # E0605, needs the analyses' trait_dispatch_rows
     'checks::trait_field_gate::check'           # E0709, same dependency

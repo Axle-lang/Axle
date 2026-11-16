@@ -8,6 +8,7 @@
 
 mod access;
 mod alloc;
+mod arena_finalizer;
 mod call;
 mod concurrency;
 mod control;

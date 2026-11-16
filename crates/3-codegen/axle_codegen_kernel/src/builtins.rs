@@ -201,6 +201,90 @@ mod tests {
         )
     }
 
+    type Row = (u32, Arity, LowerFn<Ctx, i32, i32, String>);
+
+    /// A table naming one id twice ends with the later row, as `register` does: the
+    /// rows are applied in order, so the second replaces the first.
+    #[test]
+    fn test_from_entries_keeps_the_last_row_written_for_an_id() {
+        let rows: [Row; 2] = [(0, Arity::Exact(1), double), (0, Arity::Variadic, sum)];
+        let reg: BuiltinDispatcher<Ctx, i32, i32, String> = BuiltinDispatcher::from_entries(rows);
+        let mut ctx = Ctx::default();
+
+        assert_eq!(
+            dispatch(&reg, &mut ctx, 0, &[1, 2, 3]),
+            Ok(6),
+            "the later row's lowering (sum) must answer, not the earlier (double)"
+        );
+    }
+
+    /// `lookup` answers for a registered id and for no other: a hole in the table is
+    /// not an entry.
+    #[test]
+    fn test_lookup_answers_none_for_an_unregistered_id_and_the_arity_for_a_registered_one() {
+        let mut reg = BuiltinDispatcher::new();
+        reg.register(0, Arity::Exact(1), double);
+
+        assert_eq!(reg.lookup(0).map(|(arity, _)| arity), Some(Arity::Exact(1)));
+        assert!(reg.lookup(1).is_none(), "id 1 was never registered");
+    }
+
+    /// The lowering `lookup` hands back is the one registered for that id, and it runs
+    /// the registered body.
+    #[test]
+    fn test_lookup_hands_back_a_lowering_that_runs_the_registered_body() {
+        let mut reg = BuiltinDispatcher::new();
+        reg.register(0, Arity::Exact(1), double);
+        let (_, lower) = reg.lookup(0).expect("id 0 is registered");
+        let mut ctx = Ctx::default();
+
+        assert_eq!(lower(&mut ctx, &[21]), Ok(42));
+        assert_eq!(
+            ctx.calls, 1,
+            "the handed-back lowering must be the registered one"
+        );
+    }
+
+    /// An arity refusal names the id and the contract it broke, and the count it got,
+    /// so the caller's diagnostic can say what was expected.
+    #[test]
+    fn test_dispatch_arity_error_names_the_id_and_the_contract_it_broke() {
+        let mut reg = BuiltinDispatcher::new();
+        reg.register(0, Arity::Exact(1), double);
+        let mut ctx = Ctx::default();
+
+        let err = dispatch(&reg, &mut ctx, 0, &[1, 2]).expect_err("two arguments against Exact(1)");
+
+        assert!(err.contains("id=0"), "the id is named: {err}");
+        assert!(
+            err.contains("Exact(1)"),
+            "the broken contract is named: {err}"
+        );
+        assert!(err.contains("got 2"), "the count received is named: {err}");
+    }
+
+    /// `Exact(0)` admits no argument and `AtLeast(0)` admits none too: the bound is
+    /// inclusive at zero on both sides.
+    #[test]
+    fn test_arity_exact_zero_and_atleast_zero_admit_no_arguments() {
+        assert!(Arity::Exact(0).accepts(0));
+        assert!(!Arity::Exact(0).accepts(1));
+        assert!(Arity::AtLeast(0).accepts(0));
+    }
+
+    /// A registration past an empty slot leaves that slot unregistered: the id below
+    /// the one registered is unknown, not routed to a neighbour.
+    #[test]
+    fn test_dispatch_leaves_an_unregistered_id_below_a_registered_one_unknown() {
+        let mut reg = BuiltinDispatcher::new();
+        reg.register(2, Arity::Variadic, sum);
+        let mut ctx = Ctx::default();
+
+        let err = dispatch(&reg, &mut ctx, 1, &[1]).expect_err("id 1 is a hole");
+        assert_eq!(err, "unknown: id=1");
+        assert_eq!(dispatch(&reg, &mut ctx, 2, &[]), Ok(0));
+    }
+
     #[test]
     fn test_arity_accepts_exact_atleast_variadic() {
         assert!(Arity::Exact(2).accepts(2));

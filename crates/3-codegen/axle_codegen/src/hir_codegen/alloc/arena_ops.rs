@@ -15,7 +15,8 @@
 //! The runtime holds the blob as a `*mut u8` and reads no field of it, so the
 //! layout is checked by nothing but this module: `save` and `load` must agree
 //! on the five slots, and a transposition swaps two arena words while the
-//! module verifies. The field order is named once, in [`field`].
+//! module verifies. So the words are one table, [`blob_words`]: the blob's
+//! layout, the save and the load are all read off it.
 //!
 //! # Entry / exit invariants
 //!
@@ -28,51 +29,108 @@
 //! also materialises the globals these operations move.
 
 use axle_common::abi::{program_symbol, symbol};
-use axle_common::IntBits;
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_kernel::ir::{Function, Pointer};
+use axle_codegen_kernel::ir::{Addr, Function, Pointer};
 use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
-use axle_codegen_kernel::types::{Packing, Repr, StructRepr};
+use axle_codegen_kernel::types::{Packing, StructRepr};
 use axle_codegen_kernel::{calls, downcast};
 
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
 
-/// The blob's field order, shared by `save` and `load`: the globals'
-/// declaration order, which a reader of `--emit=llvm` can check both against.
-mod field {
-    /// `@axle_arena_cursor` — bytes used in the active chunk.
-    pub(super) const CURSOR: u32 = 0;
-    /// `@axle_arena_chunk_base` — start of the active chunk.
-    pub(super) const CHUNK_BASE: u32 = 1;
-    /// `@axle_arena_chunk_end` — the active chunk's offset cap.
-    pub(super) const CHUNK_END: u32 = 2;
-    /// `@axle_arena_chunks_len` — live chunk count.
-    pub(super) const CHUNKS_LEN: u32 = 3;
-    /// `@axle_arena_bigs_len` — live big-allocation count.
-    pub(super) const BIGS_LEN: u32 = 4;
-    /// How many slots the blob holds.
-    pub(super) const COUNT: usize = 5;
+/// How many words the blob holds: the five arena globals.
+const BLOB_WORDS: usize = 5;
+
+/// One arena word of the blob: the live global it mirrors, and the names of
+/// the instructions that move it each way.
+struct BlobWord<'ctx> {
+    global: Addr<'ctx>,
+    labels: WordLabels,
 }
 
-/// The layout of one blob: the five arena globals, in [`field`]'s order.
+/// The instruction names of one word's two moves.
+struct WordLabels {
+    /// The read of the global, on a save.
+    saved: &'static str,
+    /// The store into the blob's field, on a save.
+    saved_slot: &'static str,
+    /// The address of the blob's field, on a load.
+    loaded_slot: &'static str,
+    /// The read out of the blob's field, on a load.
+    loaded: &'static str,
+}
+
+/// The blob's words in field order: word `n` is field `n`. The order is the
+/// globals' declaration order, which a reader of `--emit=llvm` can check the
+/// save and the load against.
+fn blob_words<'ctx>(g: &ArenaGlobals<'ctx>) -> [BlobWord<'ctx>; BLOB_WORDS] {
+    [
+        // Bytes used in the active chunk.
+        BlobWord {
+            global: g.cursor,
+            labels: WordLabels {
+                saved: labels::LL_ARENA_OPS_SAVE_CURSOR,
+                saved_slot: labels::LL_ARENA_OPS_SAVE_CURSOR_SLOT,
+                loaded_slot: labels::LL_ARENA_OPS_LOAD_CURSOR_SLOT,
+                loaded: labels::LL_ARENA_OPS_LOAD_CURSOR,
+            },
+        },
+        // Start of the active chunk.
+        BlobWord {
+            global: g.chunk_base,
+            labels: WordLabels {
+                saved: labels::LL_ARENA_OPS_SAVE_CHUNK_BASE,
+                saved_slot: labels::LL_ARENA_OPS_SAVE_CHUNK_BASE_SLOT,
+                loaded_slot: labels::LL_ARENA_OPS_LOAD_CHUNK_BASE_SLOT,
+                loaded: labels::LL_ARENA_OPS_LOAD_CHUNK_BASE,
+            },
+        },
+        // The active chunk's offset cap.
+        BlobWord {
+            global: g.chunk_end,
+            labels: WordLabels {
+                saved: labels::LL_ARENA_OPS_SAVE_CHUNK_END,
+                saved_slot: labels::LL_ARENA_OPS_SAVE_CHUNK_END_SLOT,
+                loaded_slot: labels::LL_ARENA_OPS_LOAD_CHUNK_END_SLOT,
+                loaded: labels::LL_ARENA_OPS_LOAD_CHUNK_END,
+            },
+        },
+        // Live chunk count.
+        BlobWord {
+            global: g.chunks_len,
+            labels: WordLabels {
+                saved: labels::LL_ARENA_OPS_SAVE_CHUNKS_LEN,
+                saved_slot: labels::LL_ARENA_OPS_SAVE_CHUNKS_LEN_SLOT,
+                loaded_slot: labels::LL_ARENA_OPS_LOAD_CHUNKS_LEN_SLOT,
+                loaded: labels::LL_ARENA_OPS_LOAD_CHUNKS_LEN,
+            },
+        },
+        // Live big-allocation count.
+        BlobWord {
+            global: g.bigs_len,
+            labels: WordLabels {
+                saved: labels::LL_ARENA_OPS_SAVE_BIGS_LEN,
+                saved_slot: labels::LL_ARENA_OPS_SAVE_BIGS_LEN_SLOT,
+                loaded_slot: labels::LL_ARENA_OPS_LOAD_BIGS_LEN_SLOT,
+                loaded: labels::LL_ARENA_OPS_LOAD_BIGS_LEN,
+            },
+        },
+    ]
+}
+
+/// The layout of one blob: what each word's global holds, in table order.
 ///
 /// The allocation size is read off this type
-/// ([`ProgramCodegen::emit_struct_malloc`]), so a sixth field cannot be added
-/// here and left out of the malloc.
-fn blob_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructRepr<'ctx> {
-    let i64_ty = cg.types().int(IntBits::B64);
-    let ptr_ty = cg.pointer_type();
-    let fields: [Repr<'ctx>; field::COUNT] = [
-        i64_ty.into(),
-        ptr_ty.into(),
-        i64_ty.into(),
-        i64_ty.into(),
-        i64_ty.into(),
-    ];
+/// ([`ProgramCodegen::emit_struct_malloc`]), so a sixth word cannot be added
+/// to the table and left out of the malloc.
+fn blob_type<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    words: &[BlobWord<'ctx>; BLOB_WORDS],
+) -> StructRepr<'ctx> {
+    let fields = words.each_ref().map(|word| word.global.holds());
     cg.types().struct_of(&fields, Packing::Padded)
 }
 
@@ -84,14 +142,16 @@ fn blob_type<'ctx>(cg: &ProgramCodegen<'ctx, '_>) -> StructRepr<'ctx> {
 pub(in crate::hir_codegen) fn emit_registration(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
-    let blob_ty = blob_type(cg);
+    let globals = arena_inline::arena_globals(cg)?;
+    let words = blob_words(&globals);
+    let blob_ty = blob_type(cg, &words);
     // Under a state of their own: the entry function's arena cursor slot and
     // caches name values of that function, not of the four being defined.
     let (blob_new, save, load, release) = cg.emit_under_fresh_state(|cg| {
         Ok((
             build_blob_new(cg, blob_ty)?,
-            build_save(cg, blob_ty)?,
-            build_load(cg, blob_ty)?,
+            build_save(cg, blob_ty, &words)?,
+            build_load(cg, blob_ty, &words)?,
             build_blob_release(cg)?,
         ))
     })?;
@@ -143,70 +203,15 @@ fn build_blob_new<'ctx, 'hir>(
 fn build_save<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     blob_ty: StructRepr<'ctx>,
+    words: &[BlobWord<'ctx>; BLOB_WORDS],
 ) -> Result<Function<'ctx>, CodegenError> {
-    let ptr_ty = cg.pointer_type();
-    let synth = SynthFn::open(
-        &cg.ir(),
-        &cg.mcg.module,
-        SynthFnPlan {
-            name: program_symbol::ARENA_OPS_SAVE,
-            signature: FnParams::new().and(ptr_ty).fn_type_void(cg.types()),
-            entry: labels::LL_ENTRY_BB,
-        },
-    )?;
-    let blob = blob_parameter(synth.function())?;
-    let g = arena_inline::arena_globals(cg)?;
+    let (synth, blob) = open_blob_operation(cg, program_symbol::ARENA_OPS_SAVE)?;
 
-    let cursor = cg
-        .ir()
-        .load_int_at(g.cursor, labels::LL_ARENA_OPS_SAVE_CURSOR)?;
-    cg.ir().store_field(
-        blob_ty,
-        blob,
-        field::CURSOR,
-        cursor,
-        labels::LL_ARENA_OPS_SAVE_CURSOR_SLOT,
-    )?;
-    let base = cg
-        .ir()
-        .load_at(g.chunk_base, labels::LL_ARENA_OPS_SAVE_CHUNK_BASE)?;
-    cg.ir().store_field(
-        blob_ty,
-        blob,
-        field::CHUNK_BASE,
-        base,
-        labels::LL_ARENA_OPS_SAVE_CHUNK_BASE_SLOT,
-    )?;
-    let end = cg
-        .ir()
-        .load_int_at(g.chunk_end, labels::LL_ARENA_OPS_SAVE_CHUNK_END)?;
-    cg.ir().store_field(
-        blob_ty,
-        blob,
-        field::CHUNK_END,
-        end,
-        labels::LL_ARENA_OPS_SAVE_CHUNK_END_SLOT,
-    )?;
-    let chunks = cg
-        .ir()
-        .load_int_at(g.chunks_len, labels::LL_ARENA_OPS_SAVE_CHUNKS_LEN)?;
-    cg.ir().store_field(
-        blob_ty,
-        blob,
-        field::CHUNKS_LEN,
-        chunks,
-        labels::LL_ARENA_OPS_SAVE_CHUNKS_LEN_SLOT,
-    )?;
-    let bigs = cg
-        .ir()
-        .load_int_at(g.bigs_len, labels::LL_ARENA_OPS_SAVE_BIGS_LEN)?;
-    cg.ir().store_field(
-        blob_ty,
-        blob,
-        field::BIGS_LEN,
-        bigs,
-        labels::LL_ARENA_OPS_SAVE_BIGS_LEN_SLOT,
-    )?;
+    for (word, field) in words.iter().zip(0u32..) {
+        let value = cg.ir().load_at(word.global, word.labels.saved)?;
+        cg.ir()
+            .store_field(blob_ty, blob, field, value, word.labels.saved_slot)?;
+    }
 
     cg.ir().ret(None)?;
     Ok(synth.close(&cg.ir()))
@@ -219,70 +224,17 @@ fn build_save<'ctx, 'hir>(
 fn build_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     blob_ty: StructRepr<'ctx>,
+    words: &[BlobWord<'ctx>; BLOB_WORDS],
 ) -> Result<Function<'ctx>, CodegenError> {
-    let ptr_ty = cg.pointer_type();
-    let synth = SynthFn::open(
-        &cg.ir(),
-        &cg.mcg.module,
-        SynthFnPlan {
-            name: program_symbol::ARENA_OPS_LOAD,
-            signature: FnParams::new().and(ptr_ty).fn_type_void(cg.types()),
-            entry: labels::LL_ENTRY_BB,
-        },
-    )?;
-    let blob = blob_parameter(synth.function())?;
-    let g = arena_inline::arena_globals(cg)?;
+    let (synth, blob) = open_blob_operation(cg, program_symbol::ARENA_OPS_LOAD)?;
 
-    let cursor = cg.ir().load_at(
-        cg.ir().struct_gep(
-            blob_ty,
-            blob,
-            field::CURSOR,
-            labels::LL_ARENA_OPS_LOAD_CURSOR_SLOT,
-        )?,
-        labels::LL_ARENA_OPS_LOAD_CURSOR,
-    )?;
-    cg.ir().store_at(g.cursor, cursor)?;
-    let base = cg.ir().load_at(
-        cg.ir().struct_gep(
-            blob_ty,
-            blob,
-            field::CHUNK_BASE,
-            labels::LL_ARENA_OPS_LOAD_CHUNK_BASE_SLOT,
-        )?,
-        labels::LL_ARENA_OPS_LOAD_CHUNK_BASE,
-    )?;
-    cg.ir().store_at(g.chunk_base, base)?;
-    let end = cg.ir().load_at(
-        cg.ir().struct_gep(
-            blob_ty,
-            blob,
-            field::CHUNK_END,
-            labels::LL_ARENA_OPS_LOAD_CHUNK_END_SLOT,
-        )?,
-        labels::LL_ARENA_OPS_LOAD_CHUNK_END,
-    )?;
-    cg.ir().store_at(g.chunk_end, end)?;
-    let chunks = cg.ir().load_at(
-        cg.ir().struct_gep(
-            blob_ty,
-            blob,
-            field::CHUNKS_LEN,
-            labels::LL_ARENA_OPS_LOAD_CHUNKS_LEN_SLOT,
-        )?,
-        labels::LL_ARENA_OPS_LOAD_CHUNKS_LEN,
-    )?;
-    cg.ir().store_at(g.chunks_len, chunks)?;
-    let bigs = cg.ir().load_at(
-        cg.ir().struct_gep(
-            blob_ty,
-            blob,
-            field::BIGS_LEN,
-            labels::LL_ARENA_OPS_LOAD_BIGS_LEN_SLOT,
-        )?,
-        labels::LL_ARENA_OPS_LOAD_BIGS_LEN,
-    )?;
-    cg.ir().store_at(g.bigs_len, bigs)?;
+    for (word, field) in words.iter().zip(0u32..) {
+        let slot = cg
+            .ir()
+            .struct_gep(blob_ty, blob, field, word.labels.loaded_slot)?;
+        let value = cg.ir().load_at(slot, word.labels.loaded)?;
+        cg.ir().store_at(word.global, value)?;
+    }
 
     cg.ir().ret(None)?;
     Ok(synth.close(&cg.ir()))
@@ -295,17 +247,7 @@ fn build_load<'ctx, 'hir>(
 fn build_blob_release<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<Function<'ctx>, CodegenError> {
-    let ptr_ty = cg.pointer_type();
-    let synth = SynthFn::open(
-        &cg.ir(),
-        &cg.mcg.module,
-        SynthFnPlan {
-            name: program_symbol::ARENA_OPS_BLOB_RELEASE,
-            signature: FnParams::new().and(ptr_ty).fn_type_void(cg.types()),
-            entry: labels::LL_ENTRY_BB,
-        },
-    )?;
-    let blob = blob_parameter(synth.function())?;
+    let (synth, blob) = open_blob_operation(cg, program_symbol::ARENA_OPS_BLOB_RELEASE)?;
 
     let free_fn = cg.declare_runtime(symbol::FREE)?;
     cg.ir().call(
@@ -318,10 +260,180 @@ fn build_blob_release<'ctx, 'hir>(
     Ok(synth.close(&cg.ir()))
 }
 
+/// Opens one of the three `void (ptr blob)` operations and answers its `blob`
+/// parameter; the caller emits the body and closes the [`SynthFn`].
+fn open_blob_operation<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    name: &str,
+) -> Result<(SynthFn<'ctx>, Pointer<'ctx>), CodegenError> {
+    let ptr_ty = cg.pointer_type();
+    let synth = SynthFn::open(
+        &cg.ir(),
+        &cg.mcg.module,
+        SynthFnPlan {
+            name,
+            signature: FnParams::new().and(ptr_ty).fn_type_void(cg.types()),
+            entry: labels::LL_ENTRY_BB,
+        },
+    )?;
+    let blob = blob_parameter(synth.function())?;
+    Ok((synth, blob))
+}
+
 /// The `blob` parameter of one of the four operations, as a pointer.
-fn blob_parameter<'ctx>(f: Function<'ctx>) -> Result<Pointer<'ctx>, CodegenError> {
+fn blob_parameter(f: Function) -> Result<Pointer, CodegenError> {
     Ok(downcast::expect_ptr(
         calls::nth_param(f, 0)?,
         msg::ARENA_OPS_BLOB_PARAM_NOT_PTR,
     )?)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::abi::{program_symbol, symbol};
+    use axle_diagnostics::Span;
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType};
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::{fn_from_stmts, function_body};
+
+    /// The number of operations the runtime is handed: new, save, load and release.
+    const OPERATION_COUNT: usize = 4;
+
+    /// `fn main() : i32 { return 0; }`, with `uses_arena` as the program-level fact
+    /// that makes the entry register the operations.
+    fn program_ir(uses_arena: bool) -> String {
+        let mut hir = HirProgram::new();
+        let zero = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let main = fn_from_stmts(
+            "main",
+            HirType::I32,
+            vec![HirStmt::new(HirStmtKind::Return(Some(zero)), Span::dummy())],
+        );
+        hir.push_function(main);
+        hir.uses_arena = uses_arena;
+
+        let ctx = Context::new();
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("the program compiles");
+        module.verify().expect("the program verifies");
+        module.ir_text()
+    }
+
+    /// An arena program passes all four operations to the runtime in its entry, before
+    /// any user statement can switch contexts.
+    #[test]
+    fn test_arena_ops_registration_passes_all_four_operations_to_the_runtime() {
+        let ir = program_ir(true);
+        let main = function_body(&ir, "main");
+        assert!(
+            main.contains(&format!("@{}(", symbol::ARENA_OPS_REGISTER)),
+            "the entry must register the operations; main was:\n{main}"
+        );
+        let operands = main
+            .matches(&format!("@{}", program_symbol::ARENA_OPS_PREFIX))
+            .count();
+        assert_eq!(
+            operands, OPERATION_COUNT,
+            "the registration must hand over all four operations; main was:\n{main}"
+        );
+    }
+
+    /// A program with no arena use leaves the runtime alone, so no operation is
+    /// emitted for it.
+    #[test]
+    fn test_arena_ops_registration_is_absent_without_arena_use() {
+        let ir = program_ir(false);
+        assert!(
+            !ir.contains(&format!("@{}(", symbol::ARENA_OPS_REGISTER)),
+            "a program without arena use must not register:\n{ir}"
+        );
+        assert!(
+            !ir.contains(&format!("@{}(", program_symbol::ARENA_OPS_SAVE)),
+            "a program without arena use must not define the save operation:\n{ir}"
+        );
+    }
+
+    /// The blob's words are the five arena globals in declaration order, the chunk base
+    /// second, so a reordered field would swap two words in the blob.
+    #[test]
+    fn test_arena_ops_blob_layout_is_the_five_globals_in_declaration_order() {
+        let ir = program_ir(true);
+        let save = function_body(&ir, program_symbol::ARENA_OPS_SAVE);
+        assert!(
+            save.contains("{ i64, ptr, i64, i64, i64 }"),
+            "the blob must be cursor, chunk base, chunk end, chunk count, big count; save was:\n{save}"
+        );
+    }
+
+    /// The save writes the four integer words and the chunk base pointer, five in all.
+    #[test]
+    fn test_arena_ops_save_writes_each_of_the_five_words() {
+        let ir = program_ir(true);
+        let save = function_body(&ir, program_symbol::ARENA_OPS_SAVE);
+        assert_eq!(
+            save.lines()
+                .filter(|line| line.contains("store i64"))
+                .count(),
+            4,
+            "the cursor, chunk end and both counts are integer words; save was:\n{save}"
+        );
+        assert_eq!(
+            save.lines()
+                .filter(|line| line.contains("store ptr"))
+                .count(),
+            1,
+            "the chunk base is the one pointer word; save was:\n{save}"
+        );
+    }
+
+    /// The load restores the same five words the save wrote, into the live globals.
+    #[test]
+    fn test_arena_ops_load_restores_each_of_the_five_words() {
+        let ir = program_ir(true);
+        let load = function_body(&ir, program_symbol::ARENA_OPS_LOAD);
+        assert_eq!(
+            load.lines()
+                .filter(|line| line.contains("store i64"))
+                .count(),
+            4,
+            "the four integer words go back into their globals; load was:\n{load}"
+        );
+        assert_eq!(
+            load.lines()
+                .filter(|line| line.contains("store ptr"))
+                .count(),
+            1,
+            "the chunk base goes back into its global; load was:\n{load}"
+        );
+    }
+
+    /// A fresh blob describes an empty arena, so it is zero-initialised rather than
+    /// handed the previous occupant's chunk table.
+    #[test]
+    fn test_arena_ops_blob_new_zero_initialises_the_blob() {
+        let ir = program_ir(true);
+        let blob_new = function_body(&ir, program_symbol::ARENA_OPS_BLOB_NEW);
+        assert!(
+            blob_new.contains("zeroinitializer"),
+            "a new blob must be zeroed; blob_new was:\n{blob_new}"
+        );
+    }
+
+    /// The release hands the blob back to the allocator it came from.
+    #[test]
+    fn test_arena_ops_blob_release_frees_the_blob() {
+        let ir = program_ir(true);
+        let release = function_body(&ir, program_symbol::ARENA_OPS_BLOB_RELEASE);
+        assert!(
+            release.contains(&format!("@{}(", symbol::FREE)),
+            "the release must free the blob; release was:\n{release}"
+        );
+    }
 }

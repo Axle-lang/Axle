@@ -1,75 +1,90 @@
 //! HIR rewriter — converts a `HirExprKind::HeapAlloc` whose id is
 //! **not** in the frame-escape set to a `HirExprKind::ArenaAlloc`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::mem;
 
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    ArenaId, Finalization, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr,
-    HirExprKind, HirNodeId, TypeId,
+    ArenaId, Finalization, FunctionId, HirAllocStrategy, HirAllocation, HirArenaAllocation,
+    HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, LocalId, TypeId,
 };
 
-use super::super::owned_util::{finalization_of, ClassTeardown};
+use super::super::owned_util::ClassTeardowns;
+
+/// What the arena owes the objects an allocation site's class holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SiteRole {
+    /// An ordinary site.
+    Plain,
+    /// The site of an inlined container whose owned children the arena takes with
+    /// it: promoted with nothing to register, because the rewind that reclaims it
+    /// reclaims the children its destructor would have freed.
+    HostsChildren,
+}
 
 pub(super) struct ArenaPromoter<'h> {
-    frame_escaped: HashSet<HirNodeId>,
-    teardown: &'h HashMap<TypeId, ClassTeardown>,
-    stdlib_handle_classes: &'h HashSet<TypeId>,
+    pub(super) frame_escaped: HashSet<HirNodeId>,
+    pub(super) teardowns: &'h ClassTeardowns,
+    pub(super) stdlib_handle_classes: &'h HashSet<TypeId>,
+    /// The bindings the plan admitted as hosts. A binding is unique in its
+    /// function, where the allocation node of a spliced container is not.
+    pub(super) child_hosts: HashSet<LocalId>,
 }
 
-impl<'h> ArenaPromoter<'h> {
-    pub(super) fn new(
-        frame_escaped: HashSet<HirNodeId>,
-        teardown: &'h HashMap<TypeId, ClassTeardown>,
-        stdlib_handle_classes: &'h HashSet<TypeId>,
-    ) -> Self {
-        Self {
-            frame_escaped,
-            teardown,
-            stdlib_handle_classes,
-        }
-    }
+/// What the arena does about the teardown of a class it takes.
+enum SiteTeardown {
+    /// Nothing to register: the rewind reclaims everything the class owns.
+    Nothing,
+    /// The destructor the rewinding scope drains.
+    Register(FunctionId),
+    /// The class's teardown does something and no destructor is named, so
+    /// nothing would run it: the site keeps the heap.
+    KeepHeap,
 }
 
-impl<'h> HirVisitMut for ArenaPromoter<'h> {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        // Walk children first so nested allocs are promoted too.
-        walk_hir_expr_mut(self, expr);
-
-        let alloc_ty = match &expr.kind {
-            HirExprKind::HeapAlloc(a) => Some(a.ty),
-            _ => None,
-        };
-        let Some(ty) = alloc_ty else { return };
-
-        // Three reasons to leave the alloc on the heap:
-        //   1. It frame-escapes — caller may read after the reset.
-        //   2. Stdlib handle class — value is an i64 registry handle,
-        //      not a real struct.
-        //   3. Tearing it down does something the reset would skip.
-        if self.frame_escaped.contains(&expr.id) {
-            return;
-        }
-        if self.stdlib_handle_classes.contains(&ty) {
-            return;
-        }
-        // Not a refusal but a **registration**: a rewind runs nothing of its own,
-        // so a class whose teardown does something is promoted with an
-        // `axle_arena_push_finalizer` at the site, drained by the rewinding
-        // scope; `Trivial` registers nothing, keeping the plain-data rewind
-        // O(chunks).
-        let finalizer = match finalization_of(self.teardown, ty) {
-            Finalization::Trivial => None,
+impl ArenaPromoter<'_> {
+    /// What a site of `class` owes the arena.
+    ///
+    /// A user `drop()` runs at the rewind of the scope that owns the site,
+    /// newest first, whether or not a store superseded the object before: the
+    /// arena is late by contract, and a superseded value shares the tier of
+    /// the slot's other values so that one rewind drains them all.
+    fn teardown_for(&self, class: TypeId, role: SiteRole) -> SiteTeardown {
+        match self.teardowns.finalization_of(class) {
+            Finalization::Trivial => SiteTeardown::Nothing,
+            // The destructor of a container that hosts its children would free
+            // them; the rewind already reclaims them.
+            Finalization::FieldRelease if role == SiteRole::HostsChildren => SiteTeardown::Nothing,
+            // A rewind runs nothing of its own, so a class whose teardown does
+            // something registers its destructor at the site.
             Finalization::FieldRelease | Finalization::UserEffecting => {
-                // A `ClassFacts` that calls a class non-trivial without naming
-                // its destructor is an internal disagreement: keep the heap
-                // rather than promote an object nothing would tear down.
-                match self.teardown.get(&ty).and_then(|t| t.dtor) {
-                    Some(f) => Some(f),
-                    None => return,
+                match self.teardowns.get(class).and_then(|teardown| teardown.dtor) {
+                    Some(dtor) => SiteTeardown::Register(dtor),
+                    None => SiteTeardown::KeepHeap,
                 }
             }
+        }
+    }
+
+    /// Promote `expr` and everything under it.
+    fn promote(&mut self, expr: &mut HirExpr, role: SiteRole) {
+        // Children first, so nested allocations are promoted too.
+        walk_hir_expr_mut(self, expr);
+
+        let class = match &expr.kind {
+            HirExprKind::HeapAlloc(alloc) => alloc.ty,
+            _ => return,
+        };
+        // A frame-escaping value may be read after the rewind, and a stdlib
+        // handle is an `i64` registry handle, not a real struct.
+        if self.frame_escaped.contains(&expr.id) || self.stdlib_handle_classes.contains(&class) {
+            return;
+        }
+        let finalizer = match self.teardown_for(class, role) {
+            SiteTeardown::Nothing => None,
+            SiteTeardown::Register(dtor) => Some(dtor),
+            SiteTeardown::KeepHeap => return,
         };
 
         let old = mem::replace(&mut expr.kind, HirExprKind::Error);
@@ -78,16 +93,14 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
             args,
             unwind,
             ctor_fid,
+            ctor,
             ..
         }) = old
         {
             expr.kind = HirExprKind::ArenaAlloc(HirArenaAllocation {
                 ty,
                 args,
-                // A single per-function arena — codegen ignores the
-                // `arena` field and uses the one `arena_allocate`
-                // lowering, so id 0 is the only valid value.
-                arena: ArenaId::new(0),
+                arena: ArenaId::FRAME,
                 strategy: HirAllocStrategy::ArenaBump,
                 // The tier changes; the raising site does not. Rebuilding the
                 // node with a fresh edge would drop whatever cleanups the
@@ -95,13 +108,30 @@ impl<'h> HirVisitMut for ArenaPromoter<'h> {
                 unwind,
                 finalizer,
                 // The promotion moves the storage, not the constructor: the
-                // same site runs the same resolved one, so the tier change
-                // carries it over rather than re-resolving (CONV-001).
+                // same site runs the same resolved one.
                 ctor_fid,
+                // A spliced constructor stays spliced: the arena site must not
+                // invoke it again over arguments the splice already consumed.
+                ctor,
             });
-            // Type annotation stays as the original `HeapOwned<T>`
-            // — codegen dispatches on `kind`, not `ty`, mirroring
-            // the StackPromoter contract.
         }
+    }
+}
+
+impl HirVisitMut for ArenaPromoter<'_> {
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &mut stmt.kind {
+            if self.child_hosts.contains(&decl.local) {
+                if let Some(init) = decl.init.as_mut() {
+                    self.promote(init, SiteRole::HostsChildren);
+                }
+                return;
+            }
+        }
+        walk_hir_stmt_mut(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        self.promote(expr, SiteRole::Plain);
     }
 }

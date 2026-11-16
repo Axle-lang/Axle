@@ -3,14 +3,15 @@
 //! A precheck speaks for the array's length and for every value it reads at the
 //! preheader, for the whole nest. A call keeps that true when its callee can
 //! neither move an array nor change a value the precheck read — and, because
-//! the precheck traps before iterations the loop might not reach, when the
-//! call also returns normally. This is a different claim from the LLVM
-//! `memory(...)` summary [`axle_hir::analysis::PurityInfo`] holds, and weaker in
-//! one respect: an abort that never returns is irrelevant to an array's length
-//! (it is the fatal trap the precheck already stands in for), whereas the
-//! summary must not call a body that may abort read-only. So the two are kept
-//! apart, and nothing here reads or writes a purity stamp it does not already
-//! trust.
+//! the precheck traps before iterations the loop might not reach, when the call
+//! also returns normally. This is a different claim from the LLVM `memory(...)`
+//! summary [`axle_hir::analysis::PurityInfo`] holds, and weaker in one respect:
+//! an abort that never returns is irrelevant to an array's length (it is the
+//! fatal trap the precheck already stands in for), whereas the summary must not
+//! call a body that may abort read-only.
+//!
+//! So the two are kept apart, and nothing here reads or writes a purity stamp
+//! it does not already trust.
 //!
 //! # What a stable callee is
 //!
@@ -28,11 +29,12 @@
 //!   * stores only what [`super::callee_stores`] admits;
 //!   * calls only stable callees.
 //!
-//! The last clause is a **least** fixpoint (`grow_fixpoint`): a function joins
-//! once every callee it names has, so a call cycle never joins. A cycle holding
-//! no unsafe operation would be sound to admit (nothing in it can run one), but
-//! `will_return` already refuses recursion, so admitting it here would add
-//! nothing it could not justify.
+//! The last clause is a **least** fixpoint ([`dataflow::grow_fixpoint`]): a
+//! function joins once every callee it names has, so a call cycle never joins.
+//!
+//! A cycle holding no unsafe operation would be sound to admit (nothing in it
+//! can run one), but `will_return` already refuses recursion, so admitting it
+//! here would add nothing it could not justify.
 //!
 //! A callee already proven by [`axle_hir::analysis::PurityInfo`] to write
 //! nothing and free nothing is stable with no store to report: that stamp is
@@ -562,5 +564,48 @@ mod tests {
         let stable = derive(&program);
         assert_eq!(stable.stored_slots(FunctionId::new(2)), None);
         assert!(stable.stored_slots(FunctionId::new(3)).is_some());
+    }
+
+    /// A body with no write and no unwinding is still refused when the termination
+    /// analysis does not prove it returns: a call that never returns would turn a
+    /// hang into the trap the precheck raises.
+    #[test]
+    fn test_derive_callee_not_proven_to_return_is_refused_even_with_no_writes() {
+        let mut program = program_of(vec![function(0, vec![])]);
+        program.termination.insert(
+            FunctionId::new(0),
+            TerminationInfo {
+                will_return: false,
+                must_progress: true,
+            },
+        );
+        assert_eq!(derive(&program).stored_slots(FunctionId::new(0)), None);
+    }
+
+    /// A throwing caller is itself refused, and the callee it calls is judged on
+    /// its own body: the caller's unwinding does not taint the callee.
+    #[test]
+    fn test_derive_throwing_caller_does_not_taint_the_stable_callee_it_calls() {
+        let mut program = program_of(vec![
+            function(0, vec![scalar_field_store(2)]),
+            function(1, vec![call(0)]),
+        ]);
+        program.may_throw.insert(FunctionId::new(1));
+        let stable = derive(&program);
+        assert_eq!(
+            stable.stored_slots(FunctionId::new(0)),
+            Some(&HashSet::from([slot(2)]))
+        );
+        assert_eq!(stable.stored_slots(FunctionId::new(1)), None);
+    }
+
+    /// A callee that resets an arena is refused, and so is every caller of it: the
+    /// reset is a free the caller's precheck cannot see.
+    #[test]
+    fn test_derive_caller_of_an_arena_resetting_callee_is_refused() {
+        let mut arena = function(0, vec![]);
+        arena.uses_arena = true;
+        let program = program_of(vec![arena, function(1, vec![call(0)])]);
+        assert_eq!(derive(&program).stored_slots(FunctionId::new(1)), None);
     }
 }

@@ -38,6 +38,10 @@ Sema chooses the statement; the page named in the last column explains the choic
 | owned object (`HeapOwned`) | `DropOwnedObject`: the class destructor, then `free` at the raw pointer, under a null guard when the binding is nullable | [`synthesised-destructors.md`](synthesised-destructors.md) |
 | dynamic `T[]` | `FreeArray` or `DropArray`, with the element walk when the elements own something | [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md#element-cleanup-walk) |
 | stack object of a class with `drop()` | `StackDtor`: a direct call to the destructor at frame pop, no `free` (the frame reclaims the storage) | [`synthesised-destructors.md`](synthesised-destructors.md) |
+| struct local whose fields hold storage | `StackDtor` over the local's **address**: the fields' storage is released, the value itself dies with the frame | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |
+| `T[]` of such structs | `FreeArray` with `ValueDtor`: the destructor on each slot's address, then the buffer | [`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs) |
+| `T[N]` of such structs, laid out in the frame | one `StackDtor` per slot, on that slot's address | [`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs) |
+| struct taken by an `own` parameter and not handed on | `StackDtor` on the parameter's entry binding, at every exit | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |
 | `string` binding | `StringFree`; a reassigned accumulator frees each superseded value | [`exit-chain.md`](exit-chain.md) |
 | arena object with a finalizer | registered at allocation, run by the rewind, LIFO | [`exit-chain.md`](exit-chain.md) |
 | thread entry result | released on the worker by the launch thunk | [`task-and-thread-results.md`](task-and-thread-results.md) |

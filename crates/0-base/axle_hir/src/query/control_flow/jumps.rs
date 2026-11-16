@@ -23,12 +23,14 @@ impl HirBlock {
     ///
     /// Definite-assignment uses this to decide which arms of a branch join
     /// still reach the merge point: an arm that leaves the join cannot
-    /// constrain the merged assigned-set. Unlike [`HirBlock::can_break`] (which
+    /// constrain the merged assigned-set. Unlike `HirBlock::can_break` (which
     /// finds a `break` *anywhere* in the block), this only fires when the
     /// jump is in **terminal** position — code after a mid-block `break` still
-    /// reaches the join. The predicate is conservative: it claims "leaves"
-    /// only when it can prove control never falls through, so a dropped arm is
-    /// always genuinely divergent (never masking a real read-of-uninitialised).
+    /// reaches the join.
+    ///
+    /// The predicate is conservative: it claims "leaves" only when it can prove
+    /// control never falls through, so a dropped arm is always genuinely
+    /// divergent (never masking a real read-of-uninitialised).
     pub fn leaves_join(&self) -> bool {
         self.terminates(TailExpression::FallsThrough)
             || self.stmts.last().is_some_and(HirStmt::leaves_via_jump)
@@ -79,8 +81,10 @@ impl HirStmt {
     fn leaves_via_jump(&self) -> bool {
         match &self.kind {
             HirStmtKind::Break | HirStmtKind::Continue => true,
+
             // A nested block leaves iff its own tail leaves.
             HirStmtKind::Block(b) => b.leaves_join(),
+
             // An `if` leaves only when *every* arm leaves (then + else / else-if).
             HirStmtKind::If(i) => {
                 i.then_block.leaves_join()
@@ -90,6 +94,7 @@ impl HirStmt {
                         None => false,
                     }
             }
+
             // Everything else does not unconditionally break/continue out of the
             // enclosing block. Enumerated explicitly (no wildcard) so a new
             // `HirStmtKind` forces a decision here, matching the sibling walks.
@@ -143,16 +148,19 @@ impl HirStmt {
             }
             HirStmtKind::Synchronized(s) => s.body.can_jump(jumps),
             HirStmtKind::Defer(inner) => inner.can_jump(jumps),
+
             // Statement-position expressions can carry a control-flow shape
             // whose own statements include a `Break` (`let _ = { break; 0 };`).
             HirStmtKind::Expression(e) => e.can_jump(jumps),
             HirStmtKind::Return(Some(e)) => e.can_jump(jumps),
             HirStmtKind::VariableDecl(v) => v.init.as_ref().is_some_and(|e| e.can_jump(jumps)),
+
             // Nested loops swallow their own `break` / `continue`.
             HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_) => false,
+
             // Cannot reach a `break` / `continue` that targets this loop.
             // Enumerated explicitly (no wildcard) so a new `HirStmtKind` forces a
             // decision here.
@@ -217,5 +225,236 @@ impl HirExpr {
             ControlFlowRef::NullCoalesce(nc) => go(&nc.lhs) || go(&nc.rhs),
             ControlFlowRef::MatchType(m) => m.arms.iter().any(|a| go(&a.body)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::expr::{HirExprKind, HirMatchType, HirMatchTypeArm, HirMatchTypePattern};
+    use crate::ids::{HirNodeId, LocalId, TypeId};
+    use crate::stmt::{
+        HirCatchClause, HirElse, HirIfStmt, HirSynchronizedStmt, HirTryCatchStmt, HirWhileStmt,
+    };
+    use crate::ty::HirType;
+
+    fn int_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    fn unit_expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::Unit, kind)
+    }
+
+    fn stmt(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, Span::dummy())
+    }
+
+    fn block(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn break_stmt() -> HirStmt {
+        stmt(HirStmtKind::Break)
+    }
+
+    fn continue_stmt() -> HirStmt {
+        stmt(HirStmtKind::Continue)
+    }
+
+    fn return_stmt() -> HirStmt {
+        stmt(HirStmtKind::Return(Some(int_expr())))
+    }
+
+    fn if_stmt(then_block: HirBlock, else_arm: Option<HirElse>) -> HirStmt {
+        stmt(HirStmtKind::If(HirIfStmt {
+            condition: int_expr(),
+            then_block,
+            else_arm,
+        }))
+    }
+
+    fn while_stmt(body: HirBlock) -> HirStmt {
+        stmt(HirStmtKind::While(HirWhileStmt {
+            condition: int_expr(),
+            body,
+            bounds_prechecks: Vec::new(),
+            meta: Default::default(),
+        }))
+    }
+
+    fn catch_clause(body: HirBlock) -> HirCatchClause {
+        HirCatchClause {
+            exception_types: vec![HirType::User(TypeId::new(1))],
+            variable: LocalId::new(0),
+            variable_name: "e".into(),
+            body,
+            span: Span::dummy(),
+            frame_field: None,
+            binding_owned: false,
+        }
+    }
+
+    /// A branch whose arms both leave the join is itself a jump out of the block.
+    #[test]
+    fn test_block_leaves_join_if_with_both_arms_jumping_is_true() {
+        let branch = if_stmt(
+            block(vec![break_stmt()]),
+            Some(HirElse::Block(block(vec![continue_stmt()]))),
+        );
+        assert!(block(vec![branch]).leaves_join());
+    }
+
+    /// Without an `else` the false edge falls through to the join.
+    #[test]
+    fn test_block_leaves_join_if_without_else_is_false() {
+        let branch = if_stmt(block(vec![break_stmt()]), None);
+        assert!(!block(vec![branch]).leaves_join());
+    }
+
+    #[test]
+    fn test_block_leaves_join_if_with_a_falling_else_arm_is_false() {
+        let branch = if_stmt(
+            block(vec![break_stmt()]),
+            Some(HirElse::Block(block(vec![]))),
+        );
+        assert!(!block(vec![branch]).leaves_join());
+    }
+
+    #[test]
+    fn test_block_leaves_join_else_if_chain_with_every_arm_jumping_is_true() {
+        let inner = if_stmt(
+            block(vec![continue_stmt()]),
+            Some(HirElse::Block(block(vec![break_stmt()]))),
+        );
+        let chain = if_stmt(
+            block(vec![break_stmt()]),
+            Some(HirElse::ElseIf(Box::new(inner))),
+        );
+        assert!(block(vec![chain]).leaves_join());
+    }
+
+    #[test]
+    fn test_block_leaves_join_else_if_chain_missing_final_else_is_false() {
+        let inner = if_stmt(block(vec![continue_stmt()]), None);
+        let chain = if_stmt(
+            block(vec![break_stmt()]),
+            Some(HirElse::ElseIf(Box::new(inner))),
+        );
+        assert!(!block(vec![chain]).leaves_join());
+    }
+
+    #[test]
+    fn test_block_leaves_join_nested_block_ending_in_break_is_true() {
+        let nested = stmt(HirStmtKind::Block(block(vec![break_stmt()])));
+        assert!(block(vec![nested]).leaves_join());
+    }
+
+    /// A loop's own `break` leaves that loop, not the block around it, so a loop
+    /// statement never makes its enclosing block leave the join.
+    #[test]
+    fn test_block_leaves_join_while_loop_is_false() {
+        let looping = while_stmt(block(vec![break_stmt()]));
+        assert!(!block(vec![looping]).leaves_join());
+    }
+
+    /// A `continue` is a jump for the do-while question and not for the
+    /// `break`-only one, because it returns to the loop head rather than leaving.
+    #[test]
+    fn test_block_can_break_or_continue_sees_continue_where_break_does_not() {
+        let body = block(vec![continue_stmt()]);
+        assert!(!body.can_break());
+        assert!(body.can_break_or_continue());
+    }
+
+    /// A nested loop swallows its own `break`, so it never reaches the enclosing body.
+    #[test]
+    fn test_block_can_break_nested_loop_swallows_its_break_is_false() {
+        let body = block(vec![while_stmt(block(vec![break_stmt()]))]);
+        assert!(!body.can_break());
+    }
+
+    #[test]
+    fn test_block_can_break_inside_try_catch_handler_is_true() {
+        let guarded = HirTryCatchStmt {
+            try_block: block(vec![]),
+            catches: vec![catch_clause(block(vec![break_stmt()]))],
+            finally_block: None,
+            rethrow: Default::default(),
+        };
+        assert!(block(vec![stmt(HirStmtKind::TryCatch(guarded))]).can_break());
+    }
+
+    #[test]
+    fn test_block_can_break_inside_finally_is_true() {
+        let guarded = HirTryCatchStmt {
+            try_block: block(vec![]),
+            catches: vec![],
+            finally_block: Some(block(vec![break_stmt()])),
+            rethrow: Default::default(),
+        };
+        assert!(block(vec![stmt(HirStmtKind::TryCatch(guarded))]).can_break());
+    }
+
+    #[test]
+    fn test_block_can_break_inside_defer_is_true() {
+        let deferred = stmt(HirStmtKind::Defer(Box::new(break_stmt())));
+        assert!(block(vec![deferred]).can_break());
+    }
+
+    #[test]
+    fn test_block_can_break_inside_synchronized_is_true() {
+        let locked = HirSynchronizedStmt {
+            lock: int_expr(),
+            body: block(vec![break_stmt()]),
+            exclusion: Default::default(),
+        };
+        assert!(block(vec![stmt(HirStmtKind::Synchronized(locked))]).can_break());
+    }
+
+    #[test]
+    fn test_block_can_break_inside_else_if_arm_is_true() {
+        let nested = if_stmt(
+            block(vec![]),
+            Some(HirElse::Block(block(vec![break_stmt()]))),
+        );
+        let chain = if_stmt(block(vec![]), Some(HirElse::ElseIf(Box::new(nested))));
+        assert!(block(vec![chain]).can_break());
+    }
+
+    #[test]
+    fn test_block_can_break_inside_match_type_arm_is_true() {
+        let dispatch = unit_expr(HirExprKind::MatchType(HirMatchType {
+            scrutinee_ty: HirType::I32,
+            arms: vec![HirMatchTypeArm {
+                pattern: HirMatchTypePattern::Wildcard,
+                body: unit_expr(HirExprKind::Block(Box::new(block(vec![break_stmt()])))),
+                unsupported: None,
+            }],
+        }));
+        assert!(block(vec![stmt(HirStmtKind::Expression(dispatch))]).can_break());
+    }
+
+    #[test]
+    fn test_block_can_break_empty_block_is_false() {
+        assert!(!block(vec![]).can_break());
+    }
+
+    /// One arm returns and the other breaks: each leaves the join by a different
+    /// route, and the branch as a whole leaves it.
+    #[test]
+    fn test_stmt_leaves_join_if_arms_mixing_return_and_break_is_true() {
+        let branch = if_stmt(
+            block(vec![return_stmt()]),
+            Some(HirElse::Block(block(vec![break_stmt()]))),
+        );
+        assert!(branch.leaves_join());
     }
 }

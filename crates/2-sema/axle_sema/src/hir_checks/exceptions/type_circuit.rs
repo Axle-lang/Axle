@@ -19,6 +19,7 @@
 //!
 //! It reads the stamped variant ([`HirProgram::class_is_throwable`]), never a name,
 //! so a stdlib-synthesised base is seen like a declared one.
+//!
 //! `hir_builder::passes::inheritance_check` rejects a base *cycle* earlier; this
 //! owns the circuit question, since only the lowered program knows which circuit
 //! a cross-crate base belongs to.
@@ -66,8 +67,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     }
 }
 
-/// Reject an exception whose field at `EXCEPTION_MESSAGE_FIELD_INDEX` is not a
-/// `string`. A field-less throwable has no slot to misread and passes.
+/// Reject an exception whose field at [`EXCEPTION_MESSAGE_FIELD_INDEX`] is not
+/// a `string`. A field-less throwable has no slot to misread and passes.
 fn check_message_slot(program: &HirProgram, def: &HirTypeDef, errors: &mut Vec<SemanticError>) {
     let HirTypeDef::Exception {
         name, fields, span, ..
@@ -220,6 +221,39 @@ mod tests {
             errors.is_empty(),
             "neither chain crosses: {:?}",
             errors.len()
+        );
+    }
+
+    /// The first slot is read as the message whatever type it carries, so a
+    /// `bool` there is refused exactly as an integer is.
+    #[test]
+    fn test_type_circuit_exception_with_a_bool_first_field_is_rejected() {
+        let mut p = HirProgram::default();
+        p.push_type(exception_with_fields(
+            "Flagged",
+            vec![("flag", HirType::Bool), ("message", HirType::String)],
+        ));
+
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    /// The diagnostic names the class that crossed, so the user sees which class
+    /// to declare as an `exception` instead.
+    #[test]
+    fn test_type_circuit_class_crossing_names_the_class() {
+        let mut p = HirProgram::default();
+        let root = p.push_type(exception("Exception", None));
+        p.push_type(class("Smuggler", Some(root)));
+
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].message.contains("`class Smuggler`"),
+            "{}",
+            errors[0].message
         );
     }
 }

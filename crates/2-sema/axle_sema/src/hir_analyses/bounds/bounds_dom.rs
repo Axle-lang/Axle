@@ -5,14 +5,16 @@
 //! ran*, reasoning about no value at all — which is why it reaches indices no
 //! interval can bound.
 //!
-//! A proof is a signature ([`sig::Sig`]) — the predicate codegen emits, in the terms
-//! that decide it — reduced from the receiver and the index by [`sig::note_index`].
-//! The two guard shapes give two signatures: a `Const(n)` guard is `icmp uge idx, n`,
-//! so the base pointer is not part of it and one guard covers a row of
-//! same-capacity buffers, while a `Header` guard reads the base's header, so the base
-//! place *is* part of it. A signature is recorded only for an access whose length
-//! `len_source` already stamped — the pass reads that stamp, not a length. An access
-//! already `Elided` records nothing: it emits no predicate, so seeding from it would
+//! A proof is a signature ([`sig::Sig`]) — the predicate codegen emits, in the
+//! terms that decide it — reduced from the receiver and the index by
+//! [`sig::note_index`]. The two guard shapes give two signatures: a `Const(n)`
+//! guard is `icmp uge idx, n`, so the base pointer is not part of it and one
+//! guard covers a row of same-capacity buffers, while a `Header` guard reads
+//! the base's header, so the base place *is* part of it.
+//!
+//! A signature is recorded only for an access whose length `len_source` already
+//! stamped — the pass reads that stamp, not a length. An access already
+//! `Elided` records nothing: it emits no predicate, so seeding from it would
 //! let an unchecked access disarm the guard of a plain `a[i]` below it.
 //!
 //! [`DomElision`] threads one dominator set of `(base, index)` signatures along a
@@ -26,15 +28,18 @@
 //! branch sits outside and survives. Invalidation runs the other way — a write inside
 //! an arm sweeps **every** frame — so the pop cannot resurrect a stale dominator.
 //!
-//! A statement threads the set only when it evaluates its expressions unconditionally
-//! and exactly once: an `Expression`, a `VariableDecl` (whose rebinding drops the
-//! proofs naming that local) and a nested `Block` continue the region; an `If` threads
-//! its condition and brackets each arm; `Break` / `Continue` change nothing. Every
-//! other statement — a loop, `return` / `throw`, `try`, a compiler-inserted release —
-//! clears the set and re-enters its children through `walk_hir_stmt_mut`. An
-//! expression threads along its unconditionally-evaluated spine: leaves, the
-//! left-then-right operands of an eager binary, a single-child wrapper, a field or
-//! deref receiver; everything else is a barrier re-entered through `walk_hir_expr_mut`.
+//! A statement threads the set only when it evaluates its expressions
+//! unconditionally and exactly once: an `Expression`, a `VariableDecl` (whose
+//! rebinding drops the proofs naming that local) and a nested `Block` continue
+//! the region; an `If` threads its condition and brackets each arm; `Break` /
+//! `Continue` change nothing. Every other statement — a loop, `return` /
+//! `throw`, `try`, a compiler-inserted release — clears the set and re-enters
+//! its children through `walk_hir_stmt_mut`.
+//!
+//! An expression threads along its unconditionally-evaluated spine: leaves, the
+//! left-then-right operands of an eager binary, a single-child wrapper, a field
+//! or deref receiver; everything else is a barrier re-entered through
+//! `walk_hir_expr_mut`.
 //!
 //! The traversal descends children in the order codegen evaluates them (an `Assign` /
 //! `Compound` resolves the target place — and its guard — before the value), and a
@@ -127,6 +132,7 @@ impl DomElision {
                 self.process_expr(seen, e);
                 return;
             }
+
             // The initialiser runs in the region; the declaration then
             // rebinds `d.local`, so every proof reading it stops holding.
             HirStmtKind::VariableDecl(d) => {
@@ -136,6 +142,7 @@ impl DomElision {
                 drop_proofs_reading(seen, d.local);
                 return;
             }
+
             // A nested block is straight-line: its statements continue the
             // enclosing region, and what they prove still dominates what
             // follows the block.
@@ -143,6 +150,7 @@ impl DomElision {
                 self.process_block(seen, b);
                 return;
             }
+
             // The condition is evaluated before either arm, so both arms
             // inherit it; each arm proves only for itself, hence the frame.
             HirStmtKind::If(i) => {
@@ -165,6 +173,7 @@ impl DomElision {
                 }
                 return;
             }
+
             // Neither evaluates anything nor invalidates anything — it only
             // makes the rest of the block unreachable, which cannot make an
             // earlier guard stop dominating a later access.
@@ -198,6 +207,7 @@ impl DomElision {
             | HirStmtKind::ArrayMove(_)
             | HirStmtKind::NestedItem(_) => {}
         }
+
         // Barrier: a loop, a `return` / `throw`, a `try`, a compiler-inserted
         // release — any statement whose control flow this walk does not
         // model. Drop the dominators and re-enter its children fresh through
@@ -234,6 +244,7 @@ impl DomElision {
                 note_index(seen, &i.receiver, &i.idx, i.len_source, &mut i.check);
                 return;
             }
+
             // Eager binaries evaluate both operands, left then right.
             HirExprKind::ArithBinary(b) => {
                 self.process_expr(seen, &mut b.lhs);
@@ -250,6 +261,7 @@ impl DomElision {
                 self.process_expr(seen, &mut b.rhs);
                 return;
             }
+
             // Single-child, unconditionally-evaluated wrappers.
             HirExprKind::Unary(u) => {
                 self.process_expr(seen, &mut u.operand);
@@ -263,6 +275,7 @@ impl DomElision {
                 self.process_expr(seen, base);
                 return;
             }
+
             // The field load may be null-guarded (`SafeField`), but the
             // receiver is always evaluated, so threading it is sound.
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
@@ -273,6 +286,7 @@ impl DomElision {
                 self.process_expr(seen, inner);
                 return;
             }
+
             // Codegen resolves the target place (and its guard) before the
             // value, so walk the target first. A write to a binding or
             // through a `Field`/`Deref` place can change a tracked base or
@@ -300,6 +314,7 @@ impl DomElision {
                 }
                 return;
             }
+
             // Taking an address opens an invisible write channel.
             HirExprKind::AddrOf(inner) => {
                 self.process_expr(seen, inner);
@@ -350,6 +365,7 @@ impl DomElision {
             | HirExprKind::EnvCapture(_)
             | HirExprKind::Prefetch(_) => {}
         }
+
         // Barrier: a conditional / call / block / allocation / any node not
         // handled above. Its subtree does not share this straight-line
         // region — drop the dominators and re-enter each child fresh (the
@@ -387,9 +403,11 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirAssignExpr,
-        HirCmpBinary, HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId,
-        HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ScalarSignedness, TypeId,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, CompoundOp, FunctionId,
+        HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirCompoundExpr,
+        HirFieldExpr, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId,
+        HirType, HirVariableDecl, HirWhileStmt, IncDecOp, IndexSignedness, LocalId,
+        ScalarSignedness, TypeId,
     };
 
     use super::*;
@@ -1037,6 +1055,440 @@ mod tests {
             check_of(after),
             BoundsCheckPolicy::Elided,
             "an unrelated rebinding leaves the proof intact"
+        );
+    }
+
+    /// `l++;` — the increment form that writes its binding.
+    fn inc_stmt(l: u32) -> HirStmt {
+        expr_stmt(node(
+            HirType::I32,
+            HirExprKind::IncDec(HirIncDecExpr {
+                target: HirLValue::Local(LocalId::new(l)),
+                op: IncDecOp::PostInc,
+            }),
+        ))
+    }
+
+    /// `l += value;` on a binding.
+    fn compound_local_stmt(l: u32, value: HirExpr) -> HirStmt {
+        expr_stmt(node(
+            HirType::I32,
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(LocalId::new(l)),
+                value: Box::new(value),
+            }),
+        ))
+    }
+
+    /// `recv[idx] += value;` — a compound store into an element, with a fresh
+    /// `Checked` guard on its own target.
+    fn compound_element_stmt(recv: HirExpr, idx: HirExpr, value: HirExpr) -> HirStmt {
+        let len_source = stamped_len(&recv);
+        expr_stmt(node(
+            HirType::I32,
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Index {
+                    receiver: Box::new(recv),
+                    idx: Box::new(idx),
+                    idx_signedness: IndexSignedness::default(),
+                    check: BoundsCheckPolicy::Checked,
+                    len_source,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(value),
+            }),
+        ))
+    }
+
+    /// `&l;` — the address of a binding is taken, opening a write channel
+    /// nothing in the walk can see.
+    fn addr_of_stmt(l: u32) -> HirStmt {
+        expr_stmt(node(
+            HirType::I32,
+            HirExprKind::AddrOf(Box::new(local(l, HirType::I32))),
+        ))
+    }
+
+    /// `*p = value;` — a store through a pointer binding.
+    fn deref_store_stmt(p: u32, value: HirExpr) -> HirStmt {
+        expr_stmt(node(
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Deref(Box::new(local(p, HirType::I32))),
+                value: Box::new(value),
+            }),
+        ))
+    }
+
+    /// `f();` — a call with no arguments.
+    fn call_stmt() -> HirStmt {
+        expr_stmt(node(
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        ))
+    }
+
+    /// `if (cond) { then_stmts } else <else_arm>`.
+    fn if_else_stmt(cond: HirExpr, then_stmts: Vec<HirStmt>, else_arm: HirElse) -> HirStmt {
+        stmt(HirStmtKind::If(HirIfStmt {
+            condition: cond,
+            then_block: block(then_stmts),
+            else_arm: Some(else_arm),
+        }))
+    }
+
+    /// The constant `true`, a condition whose evaluation reads nothing.
+    fn truth() -> HirExpr {
+        node(HirType::Bool, HirExprKind::BoolLiteral(true))
+    }
+
+    /// The `check` of the expression statement at `k`, which must be a bare
+    /// read `arr[i]`.
+    fn read_check_at(b: &HirBlock, k: usize) -> BoundsCheckPolicy {
+        let HirStmtKind::Expression(e) = &b.stmts[k].kind else {
+            panic!("expected an expression statement at {k}");
+        };
+        check_of(e)
+    }
+
+    #[test]
+    fn test_dom_elision_increment_between_reads_stays_checked() {
+        // `arr[i]; i++; arr[i]` — the increment writes the index binding, so the
+        // second read names an element the proof does not cover.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            inc_stmt(1),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "an increment of the index binding drops the proof that reads it"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_read_of_another_element_keeps_the_proof() {
+        // The positive twin of the increment case: a read writes nothing, so an
+        // unrelated read between two identical ones must not disarm the proof.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            expr_stmt(index(a(), int(0))),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Elided,
+            "a read is not a write, so the proof of `arr[i]` survives it"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_compound_assign_to_index_stays_checked() {
+        // `i += 1` is a write to the binding, not an element store.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            compound_local_stmt(1, int(1)),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "a compound write to the index binding invalidates the proof"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_compound_store_to_element_keeps_the_proof() {
+        // `arr[0] += 1` writes an element: base, index and length are untouched,
+        // so the earlier proof of `arr[i]` still holds.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            compound_element_stmt(a(), int(0), int(1)),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Elided,
+            "an element store does not move the base, the index or the length"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_address_taken_between_reads_stays_checked() {
+        // `&i` opens a write channel the walk cannot follow, so it must clear
+        // every proof, including the one on `i` that precedes it.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            addr_of_stmt(1),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "taking the index's address is an invisible write"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_address_taken_in_a_branch_kills_the_outer_proof() {
+        // The address is taken inside an arm, so the clear must reach the frame
+        // the proof was made in, not only the arm's own frame.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            if_stmt(truth(), vec![addr_of_stmt(1)]),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "a write inside a branch sweeps the enclosing region's proofs too"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_array_rebound_between_dynamic_reads_stays_checked() {
+        // `a = b;` rebinds the array, so the header the second guard loads is
+        // another buffer's: the proof on `a` must not survive.
+        let a = || local(0, dyn_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            assign_local_stmt(0, local(2, dyn_arr_ty())),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "a rebinding of the array drops the header proof that reads it"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_store_through_pointer_between_reads_stays_checked() {
+        // `*p = 9` may write the index binding through an alias taken earlier,
+        // so a store through a deref is a barrier like any other binding write.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            deref_store_stmt(2, int(9)),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "a store through a pointer can rewrite the index"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_call_between_reads_stays_checked() {
+        // A call may write any binding reachable from the callee, so it is a
+        // barrier even when its arguments are empty.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            call_stmt(),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "a call is a barrier to every proof"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_read_in_else_block_does_not_dominate_the_join() {
+        // The else arm may not run, so its read cannot cover the read after the
+        // join, which runs on either path.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            if_else_stmt(
+                truth(),
+                vec![],
+                HirElse::Block(block(vec![expr_stmt(index(a(), i()))])),
+            ),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 1),
+            BoundsCheckPolicy::Checked,
+            "a proof made inside an else block must not escape it"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_read_in_else_if_arm_does_not_dominate_the_join() {
+        // The `else if` arm is a nested `if`: its frame has to die at the pop
+        // just as a plain else block's does.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let inner = if_stmt(truth(), vec![expr_stmt(index(a(), i()))]);
+        let mut b = block(vec![
+            if_else_stmt(truth(), vec![], HirElse::ElseIf(Box::new(inner))),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 1),
+            BoundsCheckPolicy::Checked,
+            "a proof made inside an `else if` arm must not escape it"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_condition_read_reaches_the_else_arm() {
+        // `if (0 < arr[i]) {…} else { arr[i]; }` — the condition is evaluated
+        // before either arm, so the else arm's read is dominated by it.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![if_else_stmt(
+            less(int(0), index(a(), i())),
+            vec![],
+            HirElse::Block(block(vec![expr_stmt(index(a(), i()))])),
+        )]);
+        run_on_block(&mut b);
+        assert_eq!(
+            cond_index_check(&b.stmts[0]),
+            BoundsCheckPolicy::Checked,
+            "the condition's own guard stays"
+        );
+        let HirStmtKind::If(branch) = &b.stmts[0].kind else {
+            panic!("expected an if statement");
+        };
+        let Some(HirElse::Block(else_block)) = &branch.else_arm else {
+            panic!("expected a terminal else block");
+        };
+        assert_eq!(
+            read_check_at(else_block, 0),
+            BoundsCheckPolicy::Elided,
+            "the condition ran before either arm, so the else read is dominated"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_reassignment_in_a_nested_block_kills_the_outer_proof() {
+        // A bare `{ i = 0; }` continues the enclosing region, so its write must
+        // reach the proof made before it.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            stmt(HirStmtKind::Block(block(vec![assign_local_stmt(
+                1,
+                int(0),
+            )]))),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Checked,
+            "a nested block shares the region, so its write kills the proof"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_different_index_local_stays_checked() {
+        // `arr[i]; arr[j];` with `j` a distinct binding — the same array and the
+        // same constant length, but a different value, so no proof covers it.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let j = || local(3, HirType::I32);
+        let mut b = block(vec![expr_stmt(index(a(), i())), expr_stmt(index(a(), j()))]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 1),
+            BoundsCheckPolicy::Checked,
+            "a different index binding names a different value"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_index_expression_differs_stays_checked() {
+        // `arr[i]; arr[i + 1];` — the wider index is not the same predicate, and
+        // keying the sum by its left operand alone would wrongly match it.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            expr_stmt(index(a(), add(i(), int(1)))),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 1),
+            BoundsCheckPolicy::Checked,
+            "`arr[i + 1]` is a different comparison from `arr[i]`"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_store_guard_dominates_a_later_read() {
+        // The write's own guard runs first on every path, so a later read of the
+        // same element is covered by it: the positive twin of the write cases.
+        let a = || local(0, static_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(store(a(), i(), int(1))),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 1),
+            BoundsCheckPolicy::Elided,
+            "a store's guard establishes the proof for later reads"
+        );
+    }
+
+    #[test]
+    fn test_dom_elision_element_store_keeps_the_header_proof() {
+        // On a runtime-length array the element store leaves the header word
+        // alone, so the proof a read made on that header survives the store.
+        let a = || local(0, dyn_arr_ty());
+        let i = || local(1, HirType::I32);
+        let mut b = block(vec![
+            expr_stmt(index(a(), i())),
+            expr_stmt(store(a(), int(0), int(5))),
+            expr_stmt(index(a(), i())),
+        ]);
+        run_on_block(&mut b);
+        assert_eq!(
+            read_check_at(&b, 2),
+            BoundsCheckPolicy::Elided,
+            "a store into a dynamic array does not rewrite its header"
         );
     }
 }

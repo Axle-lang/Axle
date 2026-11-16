@@ -19,11 +19,12 @@
 //! file's folder is purely organisational and changes no call site.
 //!
 //! Hot native leaves are not merely linked: `build.rs` compiles a handful
-//! standalone to textual LLVM IR and `RUNTIME_NATIVE_IR` carries the blobs, so
-//! `axle_codegen` folds each as `available_externally` and LLVM inlines it at
-//! `-O ≥ 2` rather than crossing the opaque archive (host builds only). A leaf
-//! stays out when its body would be identical to another's — `mergefunc` cannot
-//! alias an `available_externally` definition (`axle_weak_decrement` is the one).
+//! standalone to textual LLVM IR and [`RUNTIME_NATIVE_IR`] carries the blobs,
+//! so `axle_codegen` folds each as `available_externally` and LLVM inlines it
+//! at `-O ≥ 2` rather than crossing the opaque archive (host builds only). A
+//! leaf stays out when its body would be identical to another's — `mergefunc`
+//! cannot alias an `available_externally` definition (`axle_weak_decrement` is
+//! the one).
 
 /// The IO reactor, linked into this crate's **test binary** only.
 ///
@@ -62,14 +63,14 @@ pub mod alloc_stats;
 
 /// The address tracker the counting shims sit on — double-free detection and
 /// the per-call-path memory charge. Private: its surface is the two calls
-/// `alloc_stats` makes.
+/// [`alloc_stats`] makes.
 #[path = "mem/stats/alloc_track.rs"]
 mod alloc_track;
 #[allow(unsafe_code)]
 #[path = "mem/arena/mod.rs"]
 pub mod arena;
 /// Thread-local size-classed block recycler — the mechanism behind
-/// `shared_cache` and the string-buffer pool, with no user of its own.
+/// [`shared_cache`] and the string-buffer pool, with no user of its own.
 #[allow(unsafe_code)]
 #[path = "mem/recycle/block_cache.rs"]
 pub(crate) mod block_cache;
@@ -121,7 +122,7 @@ pub mod refcount;
 #[path = "mem/recycle/shared_cache.rs"]
 pub mod shared_cache;
 /// Shared-object header + free/weak leaves, single-sourced here and folded
-/// into user code as inlinable bitcode (see `RUNTIME_NATIVE_IR`).
+/// into user code as inlinable bitcode (see [`RUNTIME_NATIVE_IR`]).
 #[allow(unsafe_code)]
 #[path = "mem/shared/shared_obj.rs"]
 pub mod shared_obj;
@@ -265,7 +266,7 @@ pub(crate) mod settle;
 #[path = "concurrency/shard.rs"]
 pub(crate) mod shard;
 /// The block a spawn's arguments and a coroutine's frame travel in — owned
-/// here rather than by `thread`, because a frame never involves a thread.
+/// here rather than by [`thread`], because a frame never involves a thread.
 #[allow(unsafe_code)]
 #[path = "concurrency/thread/spawn_args.rs"]
 pub(crate) mod spawn_args;
@@ -342,10 +343,10 @@ pub mod fs_shims;
 #[path = "ffi/marshal/mod.rs"]
 pub mod marshal;
 /// Environment-variable lookup, taken from the OS rather than from `std` —
-/// one seam for the whole crate, for the same reason `os_time` is one.
+/// one seam for the whole crate, for the same reason [`os_time`] is one.
 #[path = "ffi/os_env.rs"]
 pub(crate) mod os_env;
-/// Thread sleep, taken from the OS for the reason `os_time` is.
+/// Thread sleep, taken from the OS for the reason [`os_time`] is.
 ///
 /// Public because `axle_stdlib`'s `std::sys` sleep native takes
 /// [`os_sleep::sleep_millis`] for the reason it takes the clocks of `os_time`.
@@ -367,7 +368,7 @@ pub mod os_time;
 pub mod printf;
 /// The command line this process was started with, taken from the platform
 /// rather than from `std::env::args` — one seam for the whole workspace, for
-/// the same reason `os_time` is one.
+/// the same reason [`os_time`] is one.
 #[allow(unsafe_code)]
 #[path = "ffi/process_args/mod.rs"]
 pub mod process_args;
@@ -418,7 +419,10 @@ pub mod strength_reduce;
 
 #[path = "embedded.rs"]
 mod embedded;
-pub use embedded::{RUNTIME_BITCODE, RUNTIME_LINKONCE_IR, RUNTIME_METADATA, RUNTIME_NATIVE_IR};
+pub use embedded::{
+    RUNTIME_BITCODE, RUNTIME_LINKONCE_IR, RUNTIME_METADATA, RUNTIME_NATIVE_IR,
+    RUNTIME_VECTOR_KERNEL_IR,
+};
 
 pub mod profile;
 

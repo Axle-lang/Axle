@@ -25,7 +25,9 @@
 //!    `assign` materialises the target address, which stores nothing, and
 //!    then lowers the value whose leftmost leaf is the re-read), so a place
 //!    inside that grammar yields the same value and the same trap on both
-//!    evaluations. Dropping the second is invisible. A side-effecting index
+//!    evaluations. Dropping the second is invisible.
+//!
+//!    A side-effecting index
 //!    (`a[f()] = a[f()] + 1`) falls outside the grammar and keeps both
 //!    evaluations — under a plain `=` calling `f` twice is the semantics.
 //! 2. **The bounds guard still fires on the same inputs.** The surviving
@@ -399,5 +401,191 @@ mod tests {
         let lv = HirLValue::Local(LocalId::new(1));
         let mut rhs = add(local(1, HirType::I32), int(1));
         assert_eq!(fold(&lv, &HirType::I32, &mut rhs), None);
+    }
+}
+
+/// The fold read through a whole program: the shapes a source spells, not the
+/// hand-built HIR the unit tests above assemble.
+#[cfg(test)]
+mod source_fixtures {
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+    use axle_hir::{BitOp, CompoundOp, HirExpr, HirExprKind, HirFunction, HirProgram};
+
+    use crate::tests::{analyze_code, analyze_code_uninlined};
+
+    /// Every stable diagnostic code the fixture raises; empty when it lowers clean.
+    fn codes(source: &str) -> Vec<&'static str> {
+        match analyze_code(source) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.iter().map(|e| e.code.stable_id()).collect(),
+        }
+    }
+
+    struct Count {
+        matching: fn(&HirExpr) -> bool,
+        hits: usize,
+    }
+
+    impl HirVisit for Count {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if (self.matching)(expr) {
+                self.hits += 1;
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    fn user_function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
+        program
+            .iter_user_functions()
+            .find(|f| f.name == name)
+            .expect("the fixture declares the function under test")
+    }
+
+    fn count_in_main(source: &str, matching: fn(&HirExpr) -> bool) -> usize {
+        let program = analyze_code_uninlined(source);
+        let mut count = Count { matching, hits: 0 };
+        walk_hir_block(&mut count, &user_function(&program, "main").body);
+        count.hits
+    }
+
+    fn is_compound(expr: &HirExpr) -> bool {
+        matches!(expr.kind, HirExprKind::Compound(_))
+    }
+
+    fn is_assign(expr: &HirExpr) -> bool {
+        matches!(expr.kind, HirExprKind::Assign(_))
+    }
+
+    fn is_call(expr: &HirExpr) -> bool {
+        matches!(expr.kind, HirExprKind::Call(_))
+    }
+
+    fn is_compound_of_literal_one(expr: &HirExpr) -> bool {
+        match &expr.kind {
+            HirExprKind::Compound(c) => matches!(c.value.kind, HirExprKind::IntLiteral(1)),
+            _ => false,
+        }
+    }
+
+    fn is_bit_and_compound(expr: &HirExpr) -> bool {
+        matches!(&expr.kind, HirExprKind::Compound(c) if c.op == CompoundOp::Bit(BitOp::And))
+    }
+
+    #[test]
+    fn test_rmw_mistyped_repeat_still_refused_e0001() {
+        // The fold runs after the assignability gate, so a repeated place whose
+        // value does not fit the slot is refused rather than rebuilt into a compound
+        // that would hide the mismatch.
+        let source = "fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          let i : i32 = 1; \
+                          a[i] = a[i] + 2.5; \
+                      }";
+        let found = codes(source);
+        assert!(
+            found.contains(&"E0001"),
+            "a repeated place assigned a `f64` into `i32` must be refused with E0001, got {found:?}"
+        );
+    }
+
+    #[test]
+    fn test_rmw_repeated_index_read_folds_to_one_compound() {
+        // `a[i] = a[i] + 1` spells one place twice over pure reads, so the fold
+        // leaves a single compound and no plain assignment.
+        let source = "fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          let i : i32 = 1; \
+                          a[i] = a[i] + 1; \
+                      }";
+        assert_eq!(count_in_main(source, is_compound), 1);
+        assert_eq!(count_in_main(source, is_assign), 0);
+    }
+
+    #[test]
+    fn test_rmw_folded_value_is_the_operand_alone() {
+        // The compound keeps only the right operand of the binary; a fold that kept
+        // the whole `a[i] + 1` would re-read the element it was meant to drop.
+        let source = "fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          let i : i32 = 1; \
+                          a[i] = a[i] + 1; \
+                      }";
+        assert_eq!(count_in_main(source, is_compound_of_literal_one), 1);
+    }
+
+    #[test]
+    fn test_rmw_side_effecting_index_keeps_both_calls() {
+        // `a[f()] = a[f()] + 1` calls `f` twice under a plain `=`; folding would
+        // drop one of the two observable calls.
+        let source = "fn f() : i32 { return 1; } \
+                      fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          a[f()] = a[f()] + 1; \
+                      }";
+        assert_eq!(count_in_main(source, is_assign), 1);
+        assert_eq!(count_in_main(source, is_call), 2);
+    }
+
+    #[test]
+    fn test_rmw_different_index_stays_a_plain_assign() {
+        // `a[i] = a[j] + 1` reads a different element than it writes, so it is not
+        // the read-modify-write idiom.
+        let source = "fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          let i : i32 = 1; \
+                          let j : i32 = 2; \
+                          a[i] = a[j] + 1; \
+                      }";
+        assert_eq!(count_in_main(source, is_assign), 1);
+        assert_eq!(count_in_main(source, is_compound), 0);
+    }
+
+    #[test]
+    fn test_rmw_division_stays_a_plain_assign() {
+        // Division is excluded from the fold: its compound form would hardcode the
+        // signed witness and the divisor guard.
+        let source = "fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          let i : i32 = 1; \
+                          a[i] = a[i] / 2; \
+                      }";
+        assert_eq!(count_in_main(source, is_assign), 1);
+        assert_eq!(count_in_main(source, is_compound), 0);
+    }
+
+    #[test]
+    fn test_rmw_place_on_the_right_stays_a_plain_assign() {
+        // `a[i] = 1 + a[i]` re-reads the place after another operand; folding it
+        // would move the load ahead of that operand.
+        let source = "fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          let i : i32 = 1; \
+                          a[i] = 1 + a[i]; \
+                      }";
+        assert_eq!(count_in_main(source, is_assign), 1);
+        assert_eq!(count_in_main(source, is_compound), 0);
+    }
+
+    #[test]
+    fn test_rmw_local_binding_stays_a_plain_assign() {
+        // A bare binding is its own slot and recomputes no address, so `x = x + 1`
+        // keeps the `Assign` shape the binding-oriented passes read.
+        let source = "fn main() : void { let mut x : i32 = 1; x = x + 1; }";
+        assert_eq!(count_in_main(source, is_assign), 1);
+        assert_eq!(count_in_main(source, is_compound), 0);
+    }
+
+    #[test]
+    fn test_rmw_bitwise_repeated_index_read_folds_to_bit_compound() {
+        // `a[i] = a[i] & 3` has the same single-evaluation shape as the arithmetic
+        // family and must fold into the bitwise compound with the same operator.
+        let source = "fn main() : void { \
+                          let mut a : i32[4] = i32[4](0); \
+                          let i : i32 = 1; \
+                          a[i] = a[i] & 3; \
+                      }";
+        assert_eq!(count_in_main(source, is_bit_and_compound), 1);
+        assert_eq!(count_in_main(source, is_assign), 0);
     }
 }

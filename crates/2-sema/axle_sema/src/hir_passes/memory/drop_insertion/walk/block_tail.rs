@@ -234,10 +234,13 @@ impl Walker<'_> {
             self.pop_block_frame();
             return;
         }
-        if self.tail_must_run_first(block) {
+        // The release of a displaced local value follows the store that parks in
+        // the result, so the store must run ahead of the frame's exit entries.
+        let after_store = mem::take(&mut self.store_epilogue);
+        if self.tail_must_run_first(block) || !after_store.is_empty() {
             self.stamp_tail_throw(block);
             let entries = self.pop_block_frame();
-            self.hoist_result_past_decs(block, entries, rewritten);
+            self.hoist_result_past_decs(block, entries, after_store, rewritten);
         } else {
             let entries = self.pop_block_frame();
             self.stamp_tail_throw(block);
@@ -293,6 +296,7 @@ impl Walker<'_> {
         &mut self,
         block: &mut HirBlock,
         entries: Vec<CleanupEntry>,
+        after_store: Vec<HirStmt>,
         rewritten: &mut Vec<HirStmt>,
     ) {
         let Some(result) = block.result.take() else {
@@ -301,9 +305,10 @@ impl Walker<'_> {
         if result.ty == HirType::Unit {
             let span = result.span;
             rewritten.push(HirStmt::new(HirStmtKind::Expression(*result), span));
+            rewritten.extend(after_store);
             self.push_entries(rewritten, entries, block.span);
         } else {
-            self.hoist_value_into_temp(block, *result, entries, rewritten);
+            self.hoist_value_into_temp(block, *result, entries, after_store, rewritten);
         }
     }
 
@@ -314,12 +319,14 @@ impl Walker<'_> {
         block: &mut HirBlock,
         result: HirExpr,
         entries: Vec<CleanupEntry>,
+        after_store: Vec<HirStmt>,
         rewritten: &mut Vec<HirStmt>,
     ) {
         let ty = result.ty.clone();
         let kept = self.kept_alive_by(&result);
         let (tmp, decl) = self.hoist_into_temp(result, block.span);
         rewritten.push(decl);
+        rewritten.extend(after_store);
         let released = entries
             .into_iter()
             .filter(|e| !matches!(e, CleanupEntry::Release(local) if kept.contains(local)))

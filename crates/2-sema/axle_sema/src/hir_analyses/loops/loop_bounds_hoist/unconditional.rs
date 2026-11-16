@@ -16,7 +16,7 @@
 //! this module returns, and a conditional access may only ride inside it.
 //!
 //! The premise is post-dominance of the body's entry, on the graph
-//! [`axle_hir_facts::cfg::descent`] builds, with the kernel's `PostDomTree`.
+//! [`axle_hir_facts::cfg::descent`] builds, with the kernel's [`PostDomTree`].
 //! Each graph node carries the accesses its own statement evaluates, so nothing
 //! is keyed back afterwards: an access is named by the address of its index
 //! node, which is stable for as long as the pass does not rewrite the body.
@@ -141,11 +141,13 @@ pub(super) fn checked_word_read(call: &HirCallExpr) -> Option<WordRead<'_>> {
 
 /// Whether `kind` may leave part of its subtree unevaluated. A wrong `false`
 /// admits an access the precheck would trap for and the program would not.
+///
 /// `Await` defers too but already abandons the loop in `scan::BodyScan`. A
 /// `Call` reaches here only to a stable callee, which always returns
-/// (`stable_callees`), so it leaves nothing after it unevaluated. A `Block` is
-/// here because post-dominance is computed over the loop body's statements, not
-/// one nested in an expression.
+/// (`stable_callees`), so it leaves nothing after it unevaluated.
+///
+/// A `Block` is here because post-dominance is computed over the loop body's
+/// statements, not one nested in an expression.
 pub(super) fn defers(kind: &HirExprKind) -> bool {
     matches!(
         kind,
@@ -227,6 +229,7 @@ mod tests {
     };
 
     use super::*;
+    use axle_hir::HirElse;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -291,5 +294,34 @@ mod tests {
             HirStmt::new(HirStmtKind::Return(None), Span::dummy()),
         ]);
         assert!(unconditional_accesses(&body).is_none());
+    }
+
+    /// The condition of an `if` is evaluated whichever arm runs, so an access in it
+    /// is one every iteration makes.
+    #[test]
+    fn test_unconditional_accesses_access_in_an_if_condition_runs_every_iteration() {
+        let body = block(vec![HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: indexed(),
+                then_block: block(vec![]),
+                else_arm: None,
+            }),
+            Span::dummy(),
+        )]);
+        assert_eq!(unconditional_accesses(&body).map(|u| u.len()), Some(1));
+    }
+
+    /// An access in each arm of an `if` is on one path or the other, never both.
+    #[test]
+    fn test_unconditional_accesses_access_in_both_arms_of_an_if_is_not_a_premise() {
+        let body = block(vec![HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
+                then_block: block(vec![stmt(indexed())]),
+                else_arm: Some(HirElse::Block(block(vec![stmt(indexed())]))),
+            }),
+            Span::dummy(),
+        )]);
+        assert_eq!(unconditional_accesses(&body).map(|u| u.len()), Some(0));
     }
 }

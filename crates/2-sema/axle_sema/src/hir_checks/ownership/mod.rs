@@ -6,6 +6,7 @@
 pub mod borrow_escape;
 pub mod closeable_check;
 pub mod flow;
+pub mod launch_borrow;
 pub mod mut_struct;
 pub mod mutate;
 mod projection;
@@ -14,6 +15,7 @@ pub mod receiver_mut;
 
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::result_sources::ResultSources;
 
 use super::harness;
 use crate::error::SemanticError;
@@ -23,6 +25,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     // Built once for the whole program: the tables cover every callee, so a
     // per-function build would re-derive them once per function checked.
     let facts = OwnershipFacts::build(program);
+    // Likewise one table of what each callee's result names.
+    let sources = ResultSources::of_program(program);
     harness::for_each_user_function(program, errors, |f, errors| {
         // A carried generic-collection body was ownership-checked at the stdlib
         // build; its per-instance clone carries compiler-managed refcount (a
@@ -31,11 +35,12 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         if f.carried_body {
             return;
         }
-        mutate::check_function(program, f, errors);
-        flow::check_function(&facts, program, f, errors);
+        mutate::check_function(program, &sources, f, errors);
+        flow::check_function(&facts, &sources, program, f, errors);
         borrow_escape::check_function(program, f, errors);
+        launch_borrow::check_function(program, f, errors);
         receiver_move::check_function(program, &facts, f, errors);
-        receiver_mut::check_function(program, f, errors);
+        receiver_mut::check_function(program, &sources, f, errors);
         mut_struct::check_function(program, f, errors);
     });
 }

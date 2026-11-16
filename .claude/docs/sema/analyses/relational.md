@@ -1,5 +1,10 @@
 # Relational bounds-check elision — `hir_analyses/bounds/relational/`
 
+**This page covers** the relational bounds pass: what it proves that the
+constant-based tiers cannot, where it sits in the schedule, which file owns which
+mechanism, and which tests pin it. The mechanisms themselves live in the sub-pages
+listed under [Pages](#pages).
+
 ## What, why, how
 
 An array access `arr[i]` is guarded by a runtime check `0 ≤ i < arr.length`
@@ -13,9 +18,8 @@ When the chain proves the index in range, the pass stamps
 `BoundsCheckPolicy::Elided` on that access. Codegen reads the stamp and emits
 a bare GEP, following *sema decides, codegen transcribes* (CONV-001). The pass
 only ever upgrades a still-`Checked` access, so a pass that never runs leaves
-every guard in place.
-
-The pass is optional: a missing run costs performance, never correctness.
+every guard in place. The pass is optional: a missing run costs performance,
+never correctness.
 
 ## Worked example
 
@@ -49,19 +53,12 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 
 ## What it closes that the others cannot
 
-- **Transitive chains** — an outer guard `if (n <= a.length)` and a loop guard
-  `i < n` compose to `i < a.length` on a *runtime-length* `a`. The constant
-  reasoning of [`range`](value-range/range.md) cannot relate two variables.
-- **Merges** — a relation that *both* arms of a branch establish survives the
-  merge: the forward must-dataflow meets predecessor states by intersection
-  (`meet_states` in `bounds/relational/dataflow/flow.rs`). The `ArrayList`
-  `size <= cap` tier is not closed this way; it is a class invariant, see
-  [`relational/invariants.md`](relational/invariants.md).
-- **Variable AND-masks** — `arr[i & self.mask]` against a runtime buffer, where
-  `bounds::infer` handles only a *constant* `a & C`.
-- **Container class invariants** — the SwissTable `self.keys[h & self.mask]`,
-  which rests on a non-local `mask == cap - 1 ∧ keys.length == cap ∧ cap >= 1`
-  spanning the constructor, the grow method, and the accessor.
+| Shape | Why the other tiers miss it | How this pass reaches it |
+|---|---|---|
+| **Transitive chains** — outer guard `if (n <= a.length)` plus loop guard `i < n` on a runtime-length `a` | [`range`](value-range/range.md) bounds against constants and cannot relate two variables | the two edges compose to `i < a.length` |
+| **Merges** — a relation both arms of a branch establish | a per-edge join drops a relation held in two spellings | the forward must-dataflow meets predecessor states by intersection (`meet_states` in `relational/dataflow/flow.rs`). The `ArrayList` `size <= cap` tier is a class invariant, not a merge: see [`relational/invariants.md`](relational/invariants.md) |
+| **Variable AND-masks** — `arr[i & self.mask]` against a runtime buffer | `bounds::infer` handles only a *constant* `a & C` | `close_masks`, fed by the class invariants |
+| **Container class invariants** — the SwissTable `self.keys[h & self.mask]` | needs the non-local `mask == cap - 1 ∧ keys.length == cap ∧ cap >= 1`, spanning the constructor, the grow method and the accessor | the invariant tier infers, verifies and spends it |
 
 ---
 
@@ -72,97 +69,163 @@ strict loop bound `i < n` contributes the `−1`; the outer guard
 | [domain.md](relational/domain.md) | The sparse difference-bound kernel, the Axle→kernel vocabulary mapping (`Term`, `KeyMap`, `decompose`), and the kernel's primitive transfers |
 | [dataflow.md](relational/dataflow.md) | The CFG, forward must-dataflow transfer, `close_fields` / `close_masks` / `close_selections` / `close_products`, the fault-elision bridge, and width stamping |
 | [invariants.md](relational/invariants.md) | Class-invariant inference and verification, the positivity tier for container grow methods, the `ArrayList` grow transfer, and soundness discipline |
-| [interprocedural.md](relational/interprocedural.md) | Entry facts, the dijkstra wall that motivated the whole-program fixpoint, and what the co-inductive engine proved |
+| [interprocedural.md](relational/interprocedural.md) | Entry facts, the dijkstra wall that motivated the whole-program fixpoint, and what the co-inductive engine proves |
 | [limits.md](relational/limits.md) | Where composition succeeds but the local engine cannot, what requires data invariants, and why an alias oracle does not pay here |
 
 ---
 
 ## Schedule
 
-The relational row sits in the fault rows of the analyses table, after the
-bounds rows (`range`, `bounds_dom`, `bounds_redundancy`):
+The three relational rows are the `fault_rows` of the analyses table
+(`crates/2-sema/axle_sema/src/hir_analyses/schedule_bounds.rs`). They come after
+the bounds rows (`range`, `bounds_dom`, `bounds_redundancy`) and after
+`template_body` and `realloc_idiom`:
 
-| Row | Requires (must run first) |
-|---|---|
-| `relational` (`relational::run`) | `range`, `purity`, `index_signedness` |
-| `accessor_shape` (`relational::stamp_accessor_shapes`) | `relational` |
-| `fault_lower` (`relational::elide_conditional_faults`) | `relational`, `accessor_shape`, `index_signedness` |
+| Row | Function | Requires (must run first) |
+|---|---|---|
+| `relational` | `relational::run` | `range`, `purity`, `index_signedness` |
+| `accessor_shape` | `relational::stamp_accessor_shapes` | `relational` |
+| `fault_lower` | `relational::elide_conditional_faults` | `relational`, `accessor_shape`, `index_signedness` |
 
-All three rows are `optional`. See [`lowering-stamps.md`](lowering-stamps.md)
-for the full order.
+All three rows are `optional`. The rows that follow (`accessor_coalesce`,
+`narrowing_roundtrip`, the `*_post_fault` recomputations) are described in
+[`conditional-fault-elision.md`](conditional-fault-elision.md); the full order is
+in [`lowering-stamps.md`](lowering-stamps.md).
 
 ---
 
 ## Files & tests
 
-Seven folders, one per mechanism the pass is made of: `domain` the vocabulary,
-`graph` the CFG build, `dataflow` the solve, `invariant` the class invariants,
-`container` the capacity tiers, `interproc` what crosses a call, `fault` the
-conditional-fault elision. `mod.rs` declares them and re-exports every member,
-so `crate::hir_analyses::relational::<module>` still names a module wherever it
-sat before; that re-export list is the one place the layout meets the paths.
+Seven folders, one per mechanism the pass is made of:
+
+| Folder | Mechanism |
+|---|---|
+| `domain` | the vocabulary and the constraint policy |
+| `graph` | the CFG build |
+| `dataflow` | the solve and the read-back |
+| `invariant` | the class invariants |
+| `container` | the capacity tiers the invariants rest on |
+| `interproc` | what crosses a call |
+| `fault` | the conditional-fault elision |
+
+`mod.rs` declares them and re-exports every member, so
+`crate::hir_analyses::relational::<module>` names a module wherever it sits; that
+re-export list is the one place the layout meets the paths. Every path below is
+under `crates/2-sema/axle_sema/src/hir_analyses/bounds/` unless it starts with
+`crates/`.
+
+### Entry and support
 
 | File | Role |
 |---|---|
-| `axle_sema_kernel/src/relational/{mod,tests}.rs` | the difference-bound domain (L0) + its unit/property tests |
-| `relational/run.rs` | the pass entry `run`, the phase sequence from program-wide inputs to the stamped elisions |
+| `crates/2-sema/axle_sema_kernel/src/relational/` | the difference-bound domain (L0): `mod.rs` (store, `query_diff`, `relax_from`), `graph.rs` and `graph/` (layout, walk, row), `rows.rs`, `zone.rs` (transfers), `summary.rs`, `step.rs`, `guarantee.rs`, `access_fact.rs`, `feasibility.rs`, `keys.rs`, plus `tests.rs` |
+| `relational/run.rs` | the pass entry `run`: the phase sequence from program-wide inputs to the stamped elisions |
 | `relational/mod.rs` | the folder's wiring and re-export surface, plus the test probes |
-| `relational/domain/terms.rs` | `Term` (incl. `PlaceField`/`ContainerSize`) / `Rel` / `KeyMap` (the vocabulary) |
-| `relational/domain/decompose/` | HIR condition → difference constraints: `conditions.rs` (the condition split), `operands.rs` (`operand_affine`, `is_self`) — the policy split out of `terms.rs` |
-| `relational/domain/ty_facts.rs` | the two type questions the rest of the pass asks (element width, cast peel) |
-| `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,tests}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine) |
-| `relational/graph/cfg_types.rs` | the per-node [`Payload`] the builder produces and the solver reads — data only |
-| `relational/graph/{extract,record,seed}.rs` | shape extraction, access records, assign seeds |
-| `relational/dataflow/flow.rs` | the forward-dataflow engine — `run_dataflow` + transfer, meet/widen, `node_kills`, `solve_unit`, the `cs >= 0` floor |
+| `relational/methods.rs` | the program-wide `(class, method-slot) → FunctionId` table every phase resolves a `Method` call through |
+| `relational/trace.rs` | the env-gated trace (`AXLE_REL_TRACE`), zero cost when off |
+
+### `domain/` and `graph/`
+
+| File | Role |
+|---|---|
+| `relational/domain/terms.rs` | `Term` (incl. `PlaceField` / `ContainerSize`), `Place`, `Rel`, `KeyMap` — the vocabulary |
+| `relational/domain/decompose.rs` + `decompose/{conditions,operands}.rs` | HIR condition → difference constraints: `conditions.rs` is the condition split, `operands.rs` holds `operand_affine` and `is_self` |
+| `relational/domain/ty_facts.rs` | the two type questions the rest of the pass asks: the width of a machine integer, the class behind a container-typed value |
+| `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,tests}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine / the relation a checked access leaves behind) |
+| `relational/graph/cfg_types.rs` | the per-node `Payload` the builder produces and the solver reads — data only |
+| `relational/graph/{extract,record,seed,field_barrier}.rs` | shape extraction, access records, assign seeds, the constructs that could rebind a `self` field unseen |
+
+### `dataflow/`
+
+| File | Role |
+|---|---|
+| `relational/dataflow/flow.rs` | the forward-dataflow engine — `run_dataflow`, transfer, meet and widen, `node_kills`, `solve_unit`, the `cs >= 0` floor |
 | `relational/dataflow/merge.rs` | the pinned merge and `in_state`, the in-state read the solve and `read_solved` share |
 | `relational/dataflow/units.rs` | which bodies are analysed and what each may assume at entry — the tier split and the invariant-seeding filters, both **cost** decisions |
 | `relational/dataflow/read_solved.rs` | the single reader of a converged unit state (`solve` = access elision) |
 | `relational/dataflow/nonneg.rs` | the nonneg fixpoint — the lower-bound witness the upper bound needs |
 | `relational/dataflow/width_stamp.rs` | the width witness projected onto the narrowing casts it justifies |
-| `relational/invariant/invariant.rs` | class-invariant inference + assume-guarantee verify |
-| `relational/invariant/invariant_solve.rs` | the dataflow plumbing the invariant tiers share |
+
+### `invariant/` and `container/`
+
+| File | Role |
+|---|---|
+| `relational/invariant/invariant.rs` | the edge vocabulary, and the walk over the program's classes |
+| `relational/invariant/class_derivation.rs` | one class, from its constructor's candidates to the published edges |
+| `relational/invariant/verify.rs` | one round of the assume-guarantee descent: which methods are asked, what each assumes, what a refusal withdraws |
+| `relational/invariant/template_instances.rs` | which instance of a generic class derives the invariant its siblings share, on the kernel's `ClaimTable` |
+| `relational/invariant/edge_fields.rs` | which fields an invariant edge names |
+| `relational/invariant/invariant_solve.rs` | solving one body and reading its exits; a constructor solved once per class |
 | `relational/invariant/class_invariant.rs` | publishing the verified invariants onto `HirProgram::class_invariants` |
-| `relational/invariant/consume.rs` | Stage 2 seeding + `close_masks` |
+| `relational/invariant/consume.rs` | seeding a consumer with the invariants + `close_masks` |
 | `relational/invariant/{external_write,field_mutation,place_inv}.rs` | the soundness gates on which writers the fixpoint may trust, and the `self`-rooted → place-rooted instantiation |
+| `relational/invariant/{literal_writes,static_lengths}.rs` | edges kept without modelling the writer (a field only ever given an admitted literal) and the length a static-array field has by its type |
 | `relational/container/positivity.rs` + `{positivity_discharge,positivity_local}.rs` | interprocedural `cap >= 1` (write path), gated on `is_private`; the caller-side and the local-definition halves of its discharge |
 | `relational/container/grow.rs` | grow-helper recognition + the capacity-doubling transfer |
 | `relational/container/grow_precondition.rs` | the `len <= newCap` discharge that transfer leaves behind |
+| `relational/container/{field_write,bare_term}.rs` | the one "which fields does this body rewrite?" walk, and the one bare-read → `Term` mapping, shared by the tiers above |
+
+### `interproc/` and `fault/`
+
+| File | Role |
+|---|---|
 | `relational/interproc/interface.rs` | the interface term set and the canonical key layout every stored summary is written in |
-| `relational/interproc/size_ctx.rs` + `interproc/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size-effects (`mod.rs` = the effect lattice and its `is_non_shrinking` gate, `derive.rs` = the per-callee derivation) |
-| `relational/interproc/whole_program.rs` + `interproc/whole_program/{keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together — candidate proposal, per-round solve, summary derivation, verification |
+| `relational/interproc/sealed_callees.rs` | the gate for which functions' entry facts may be concluded from the recorded call sites |
+| `relational/interproc/size_ctx.rs` + `interproc/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size effects (`mod.rs` = the effect lattice and its `is_non_shrinking` gate, `derive.rs` = the per-callee derivation) |
+| `relational/interproc/whole_program.rs` + `whole_program/{fixpoint,keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together: the driver, the key layout, candidate proposal, call-site reading |
 | `relational/interproc/accessor_stamp.rs` | recognises each container-accessor shape once and stamps it on `HirFunction::accessor` (`HirAccessor::{Length, BoundedRead, BoundedWrite}`), so the three consumers read a field instead of each walking every body |
 | `relational/fault/fault_summary.rs` | the general leading-fault-guard extraction |
-| `relational/fault/interproc_fault/` + `fault/fault_lower/` | the interprocedural entry **facts** (one `Dbc` per function, the kernel `intersect` over its call sites) + the `recv.get(i) ?? d` retarget (`fault_lower/guard.rs` = the discharge proof, incl. the `discharged_faults` dataflow bridge) and the `recv.set(i, v)` write channel (`fault_lower/write.rs`) |
-| `relational/methods.rs` | the program-wide `(class, method-slot) → FunctionId` table every phase resolves a `Method` call through |
-| `relational/trace.rs` | the env-gated trace (`AXLE_REL_TRACE`), zero cost when off |
+| `relational/fault/interproc_fault/{entry,call_site,receiver}.rs` | the interprocedural entry **facts** (one `Dbc` per function, the kernel `intersect` over its call sites), what one call site proves, and the length-read metadata |
+| `relational/fault/fault_lower/` | the `recv.get(i) ?? d` retarget and the `recv.set(i, v)` write channel: `guard.rs` is the discharge proof (incl. the `discharged_faults` dataflow bridge), `lower.rs` + `route.rs` the retargeting walk, `kill.rs` the guard invalidation, `recognise.rs` the shape predicates, `splice.rs` the graft helpers, `write.rs` the write channel |
 
-Tests: `axle_sema/src/tests/relational_{invariant,consume,interproc,whole_program,write_shape}.rs`
-(sema e2e via the real front-end — `write_shape` pins the accessor recogniser
-directly, because the proof half and the recognition half fail invisibly through
-each other), `axle_cli/tests/integration/relational_bound_ir.rs` (IR guards,
-covered < uncovered), and the sample pairs
-`tests/samples/compile_pass/optimize/relational_{transitive,stencil,downneighbour,modulo,maskfield,writepath,forof,forloop,dowhile}_*.axle`.
-Privacy rung: `tests/samples/compile_fail/classes/private_method_external_call.axle`
-and `tests/samples/compile_pass/oop/private_method_internal_call.axle`.
+### Tests
+
+| Where | What it pins |
+|---|---|
+| `crates/2-sema/axle_sema/src/tests/relational_{invariant,consume,interproc,whole_program,write_shape,class_invariant_stamp,unsat_state}.rs` | sema end to end through the real front end. `write_shape` pins the accessor recogniser directly, because the proof half and the recognition half fail invisibly through each other |
+| `crates/6-tools/axle_cli/tests/integration/relational_*_ir.rs`, `relational_bound_ir.rs` | IR guards: the covered sample carries fewer traps than its uncovered twin |
+| `tests/samples/compile_pass/optimize/relational_*.axle` | the `_covered` / `_uncovered` sample pairs (for example `relational_transitive_*`, `relational_stencil*`, `relational_downneighbour_*`, `relational_modulo_*`, `relational_maskfield_*`, `relational_writepath_*`, `relational_forof_*`, `relational_forloop_*`, `relational_dowhile_*`) |
+| `tests/samples/compile_fail/classes/private_method_external_call.axle`, `tests/samples/compile_pass/oop/private_method_internal_call.axle` | the privacy rung the positivity tier rests on |
 
 ---
 
-## See also
+## Foundational concepts
 
-### Foundational concepts
-
-- **Three-term queries: a sum is asked, never stored** — the domain stores `x − y ≤ c` and nothing wider, so a constraint over a **sum** of two tracked terms is not representable. It is still answerable, because κ0 is the constant zero and a sum splits into two ordinary differences:
+- **Three-term queries: a sum is asked, never stored.** The domain stores
+  `x − y ≤ c` and nothing wider, so a constraint over a **sum** of two tracked
+  terms is not representable. It is still answerable, because κ0 is the constant
+  zero and a sum splits into two ordinary differences:
   ```text
   (a + b) − lo  =  (a − κ0) + (b − lo)  =  (b − κ0) + (a − lo)
   hi − (a + b)  =  (hi − a) + (κ0 − b)  =  (hi − b) + (κ0 − a)
   ```
-  Either split bounds it, so the tightest is the min of the two. The kernel obligation module `axle_sema_kernel::bounds` answers the upper half in `sum_ub`, and the lower half through the mirrored κ0 split inside `lower_holds`. Both are reached through the single `discharge` / `verdict` entry.
+  Either split bounds it, so the tightest is the min of the two. The kernel
+  obligation module `axle_sema_kernel::bounds` answers the upper half in `sum_ub`
+  and the lower half through the mirrored κ0 split inside `lower_holds`. Both are
+  reached through the single `discharge` / `verdict` entry.
 
-- **Two soundness gates worth naming** — (1) A field's address escaping the class: `&t.mask` is a legal same-module borrow, so `external_write::collect_stores` treats it as a write of that field. It is collected once for the whole program into `FieldWrites`, which each class then asks for its own fields. (2) The receiver of a static method: `decompose::is_self` reads the receiver from the function's `receiver_param`, never from position, because a static method's `Param(0)` is an ordinary argument. A static method that breaks a candidate is caught by the verify pass itself. One that only *reads* an instance is sound, because a verified class invariant holds for every instance.
+- **Two soundness gates worth naming.**
+  1. A field's address escaping the class: `&t.mask` is a legal same-module
+     borrow, so `external_write::collect_stores` treats it as a write of that
+     field. It is collected once for the whole program into `FieldWrites`, which
+     each class then asks for its own fields.
+  2. The receiver of a static method: `decompose::is_self` reads the receiver
+     from the function's `receiver_param`, never from position, because a static
+     method's `Param(0)` is an ordinary argument. A static method that breaks a
+     candidate is caught by the verify pass itself. One that only *reads* an
+     instance is sound, because a verified class invariant holds for every
+     instance.
 
-- **Container internals — what the tier needs from the domain** — four things the domain must handle before the container tier is sound: (1) an index may be a field, (2) a relation may be stated across a cast, (3) an array alias binds two names to one buffer, so the equality edge carries the length across, and (4) a field rebind retires that field's length term, which is projected rather than forgotten.
+- **Container internals — what the tier needs from the domain.** Four things the
+  domain must handle before the container tier is sound:
+  1. an index may be a field;
+  2. a relation may be stated across a cast;
+  3. an array alias binds two names to one buffer, so the equality edge carries
+     the length across;
+  4. a field rebind retires that field's length term, which is projected rather
+     than forgotten.
 
-### Related analyses
+## See also
 
 - [`value-range.md`](value-range.md) — the per-value `range` interpreter and `div_guard` this pass runs after, plus `loop_bounds_hoist`, the preheader-precheck tier that runs later in the same schedule.
 - [`../typing/bounds-analysis.md`](../typing/bounds-analysis.md) — the lowering-time `bounds::infer` (constant AND-mask, static `T[N]`) and the `BoundsCheckPolicy` field codegen reads.

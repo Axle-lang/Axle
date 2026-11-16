@@ -19,7 +19,7 @@ class Quantizer {
     }
 }
 
-fn quantizeAll(d : i32[], s : i32[], q : Quantizer, n : i32) : i32 {
+fn quantizeAll(mut d : i32[], s : i32[], q : Quantizer, n : i32) : i32 {
     for (i of 0..n) {
         d[i] = q.apply(s[i]);
     }

@@ -1,11 +1,12 @@
 //! `throw`, `try/catch`, `try(resources)` — exception-related
 //! statements.
 //!
-//! `throw` is a one-to-one wrapper. `try/catch` walks the try body
-//! plus each catch clause; each clause allocates a fresh `LocalId`
-//! for the exception variable and registers it in the catch body's
-//! scope. `try(resources)` is a desugar into plain `let` + `defer`,
-//! so nothing downstream needs a node for it.
+//! `throw` constructs the exception when its operand is a call to a
+//! class name, and refuses an operand that is not a throwable object.
+//! `try/catch` walks the try body plus each catch clause; each clause
+//! allocates a fresh `LocalId` for the exception variable and registers
+//! it in the catch body's scope. `try(resources)` is a desugar into
+//! plain `let` + `defer`, so nothing downstream needs a node for it.
 
 use axle_ast::{
     AxleType, Block as AstBlock, CatchClause, Expression as AstExpression, ExpressionKind,
@@ -25,15 +26,23 @@ use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
 use crate::hir_builder::{expr, stdlib_class};
 
+/// Lower `throw value;`.
+///
+/// The operand must be a throwable object — a pointer, which the
+/// `__axle_throw` runtime stub requires — so anything else is refused here, on
+/// the source line. An `Error`-typed operand is exempt: the inner expression
+/// already diagnosed it. Whether the statement owns the thrown value is
+/// `drop_insertion`'s decision, taken once the drop plan says who owns what;
+/// the node leaves here unowned.
+///
+/// Flips the program-wide exception flag so codegen's
+/// `main_prologue::emit_class_registry` knows the throwable-class table is
+/// queried at runtime; without it every binary pays the class-registration
+/// prologue though pure compute programs never throw. [`try_catch`], the
+/// consumer side of the registry, flips it too.
 pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
-    // Flip the program-wide exception flag so codegen's `main_prologue::emit_class_registry`
-    // knows the throwable-class table is queried at runtime; without it every binary pays the
-    // class-registration prologue though pure compute programs never throw.
     ctx.program.record_uses_exceptions();
     let v = lower_thrown(ctx, value);
-    // `throw` only makes sense for a throwable object — a pointer, which the `__axle_throw`
-    // runtime stub requires. Reject non-pointer throws here so compilation stops on the source
-    // line; `Error`-typed operands skip the check, the inner expression already diagnosed.
     if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
         let found = ctx.pretty_type(&v.ty);
         ctx.err(SemanticError::throw_not_throwable(&found, v.span));
@@ -43,7 +52,6 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
         HirStmtKind::Throw(axle_hir::HirThrowStmt {
             value: v,
             thrown_class,
-            // `drop_insertion` decides this, once the drop plan says who owns what.
             value_owned: false,
             withheld: Vec::new(),
         }),
@@ -53,14 +61,18 @@ pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> Hi
 
 /// Lower the thrown expression. The canonical form is `throw X(args)`:
 /// in throw position a call to an exception class name **constructs**
-/// and throws it — a redundant `new` is rejected. `throw e` /
-/// `throw makeError()` (an existing value or a function result) lower
-/// normally.
+/// and throws it. A redundant `new` is rejected, then lowered as if it
+/// were absent. `throw e` / `throw makeError()` (an existing value or a
+/// function result) lower normally.
+///
+/// A throwable caught locally can be the first mention of its name, and
+/// [`new_expr`] needs the type registered. The name resolved through the
+/// stdlib metadata, so synthesising the class completes that lookup; it
+/// is idempotent for one already synthesised.
 fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
     match &value.kind {
         ExpressionKind::New { class_name, .. } => {
             ctx.err(SemanticError::throw_new_redundant(class_name, value.span));
-            // Recover by lowering as if the `new` weren't there.
             expr::convert_expression(ctx, value)
         }
         ExpressionKind::FunctionCall {
@@ -70,10 +82,6 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
         } => {
             if let ExpressionKind::Identifier(name) = &callee.kind {
                 if is_constructible_type(ctx, name) {
-                    // A throwable caught locally is the first mention of its name,
-                    // and `new_expr` needs the type registered first. The name
-                    // resolved through the metadata above, so this completes that
-                    // lookup; it is idempotent for one already synthesised.
                     if ctx.naming.ids.lookup_type(name).is_none() {
                         let _ = stdlib_class::synthesize(ctx, name, value.span);
                     }
@@ -86,8 +94,8 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
     }
 }
 
-/// `true` when `name` is a declared type (a user class — including a
-/// an `exception` — struct, or enum) or a synthesisable stdlib
+/// `true` when `name` is a declared type (a user class — including an
+/// `exception` — struct, or enum) or a synthesisable stdlib
 /// class, i.e. a constructor target rather than a function. A function
 /// and a type never share a name, so this cleanly separates
 /// `throw X(args)` (construct) from `throw f(args)` (call the function).
@@ -96,6 +104,11 @@ fn is_constructible_type(ctx: &LowerCtx, name: &str) -> bool {
         || ctx.stdlib_meta.find_class_any_module(name).is_some()
 }
 
+/// Lower `try { … } catch … finally { … }`.
+///
+/// Flips the exception flag for the reason [`throw`] gives. The `finally`
+/// block is a scoped block like the try block: `block::convert` pushes its own
+/// frame, so its bindings stay confined to it.
 pub(crate) fn try_catch(
     ctx: &mut LowerCtx,
     try_block: &AstBlock,
@@ -103,15 +116,10 @@ pub(crate) fn try_catch(
     finally: Option<&AstBlock>,
     span: Span,
 ) -> HirStmt {
-    // See `throw` for the rationale — try/catch is the consumer side
-    // of the exception class registry, same gate.
     ctx.program.record_uses_exceptions();
-    let try_hir = block::convert(ctx, try_block);
+    let try_hir = block::convert_as_statement(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
-    // The finally block is a scoped block like the try block —
-    // `block::convert` pushes its own scope frame, so finally-local
-    // bindings stay confined to it and are not visible after.
-    let finally_block = finally.map(|fb| block::convert(ctx, fb));
+    let finally_block = finally.map(|fb| block::convert_as_statement(ctx, fb));
     HirStmt::new(
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt {
             try_block: try_hir,
@@ -129,10 +137,12 @@ pub(crate) fn try_catch(
 /// This is the shape a program writes by hand (`let f = open(); defer
 /// f.close(); …`), so nothing downstream needs a node for try-with-resources:
 /// `drop_insertion` splices each deferred close at every exit of the block, on
-/// the throw path as well as the normal one. The closes run in reverse
-/// declaration order — LIFO among the entries of one frame — and a resource
-/// whose own initialiser throws still has the resources bound before it closed,
-/// because each `defer` is registered before the next binding.
+/// the throw path as well as the normal one.
+///
+/// The closes run in reverse declaration order — LIFO among the entries of one
+/// frame — and a resource whose own initialiser throws still has the resources
+/// bound before it closed, because each `defer` is registered before the next
+/// binding.
 ///
 /// A `catch` / `finally` tail guards that same block, so the releases run
 /// before the first matching catch and before the `finally` — the order a Java
@@ -147,7 +157,8 @@ pub(crate) fn try_resources(
 ) -> HirStmt {
     let guarded = guarded_block(resources, body);
     if catches.is_empty() && finally_block.is_none() {
-        return HirStmt::new(HirStmtKind::Block(block::convert(ctx, &guarded)), span);
+        let guarded_hir = block::convert_as_statement(ctx, &guarded);
+        return HirStmt::new(HirStmtKind::Block(guarded_hir), span);
     }
     try_catch(ctx, &guarded, catches, finally_block, span)
 }
@@ -213,16 +224,26 @@ fn resource_close(r: &ResourceDecl) -> AstStatement {
     )
 }
 
+/// Lower one `catch` clause, binding the caught exception in the handler's
+/// scope only.
+///
+/// - **Type of the binding**: the single caught type, or for a multi-catch
+///   `X | Y` the common `Exception` base — the only fields and methods every
+///   member guarantees.
+/// - **Storage**: the binding joins the function's locals, the list codegen
+///   reads to emit the slot the handler stores the unwound exception pointer
+///   into. Declared in scope alone, the name would resolve and have no slot.
+/// - **Ownership**: the handler owns the exception object, and codegen frees
+///   it at the handler's exit, only when the binding does not escape the
+///   handler. One that may escape is left unfreed — a leak, never a dangling
+///   alias.
 fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
-    let exception_types: Vec<axle_hir::HirType> = c
+    let exception_types: Vec<HirType> = c
         .exception_types
         .iter()
         .map(|t| resolve_type(ctx, t, c.span))
         .collect();
-    // The bound variable's type: the single caught type, or — for a
-    // multi-catch `X | Y` — the common `Exception` base (the only
-    // fields/methods guaranteed across every union member).
-    let exc_ty = if exception_types.len() == 1 {
+    let bound_type = if exception_types.len() == 1 {
         exception_types[0].clone()
     } else {
         resolve_type(
@@ -236,26 +257,18 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         )
     };
     let local = ctx.alloc_local_id();
-    // Push onto `current_locals` so the function's HirFunction.locals list carries the catch
-    // binding — codegen reads that list to emit the alloca slot the catch handler stores the
-    // unwound exception pointer into. Without it the bound name resolves in scope but has no
-    // backing storage at codegen time, so a read of the caught variable addresses an undeclared slot.
-    ctx.push_local(local, &c.variable_name, exc_ty.clone(), c.span);
+    ctx.push_local(local, &c.variable_name, bound_type.clone(), c.span);
     let body = ctx.with_scope(|ctx| {
         ctx.fn_ctx.scope.declare(
             c.variable_name.clone(),
             Symbol {
                 kind: SymbolKind::Local(local),
-                ty: exc_ty.clone(),
+                ty: bound_type.clone(),
                 mutability: Mutability::Mutable,
             },
         );
-        block::convert(ctx, &c.body)
+        block::convert_as_statement(ctx, &c.body)
     });
-    // Sema decides ownership of the caught exception object: codegen frees it
-    // at the handler's scope exit only when the binding does not escape the
-    // handler (never aliased into storage outliving the catch). A binding that
-    // may escape leaves the object unfreed — a leak, never a dangling alias.
     let binding_owned = !axle_hir::value_escapes_block(&body, local);
     HirCatchClause {
         exception_types,
@@ -270,34 +283,236 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::expression::{Expression, ExpressionKind};
-    use axle_ast::types::AxleType;
-    use axle_common::NodeId;
+    use axle_hir::HirProgram;
 
     use super::*;
+    use crate::error::ErrorCode;
+    use crate::tests::{analyze_code_recovering, user_fn};
+
+    const HANDLE_WITH_CLOSE: &str = "class Handle {\n    pub(file) id : i32;\n\n    constructor(i : i32) {\n        self.id = i;\n    }\n\n    pub fn close(self) : void { }\n}\n";
+    const HANDLE_WITHOUT_CLOSE: &str = "class Handle {\n    pub(file) id : i32;\n\n    constructor(i : i32) {\n        self.id = i;\n    }\n}\n";
+    const EMPTY_ARMS: &str =
+        "exception ErrA {}\nfn main() : void { try { } catch e : ErrA { } finally { } }\n";
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
+    /// The literal `1`, an operand no `throw` accepts.
+    fn integer_one() -> AstExpression {
+        AstExpression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0))
+    }
+
+    /// The error codes a refused program carries.
+    fn refused_with(source: &str) -> Vec<ErrorCode> {
+        analyze_code_recovering(source)
+            .1
+            .iter()
+            .map(|e| e.code)
+            .collect()
+    }
+
+    /// A `try (h : Handle = new Handle(1))` over a `Handle` declared by `handle`.
+    fn resource_program(handle: &str) -> String {
+        format!(
+            "{handle}\nfn main() : void {{\n    try (h : Handle = new Handle(1)) {{\n        println(h.id);\n    }}\n}}\n"
+        )
+    }
+
+    fn resource(name: &str) -> ResourceDecl {
+        ResourceDecl {
+            name: name.into(),
+            resource_type: AxleType::I32,
+            initializer: AstExpression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
+            span: sp(),
+        }
+    }
+
+    /// `catch e : Error { }`, the clause the lowering tests wrap around empty
+    /// bodies.
+    fn catch_of_error() -> CatchClause {
+        CatchClause {
+            exception_types: vec![AxleType::Named {
+                name: "Error".into(),
+                generic_args: vec![],
+                is_dyn: false,
+            }],
+            variable_name: "e".into(),
+            body: AstBlock::empty(sp()),
+            span: sp(),
+        }
+    }
+
+    /// The lowered program of the empty-arms fixture, which must be accepted.
+    fn empty_arms_program() -> HirProgram {
+        let (program, errors) = analyze_code_recovering(EMPTY_ARMS);
+        assert!(errors.is_empty(), "{errors:?}");
+        program
+    }
+
+    /// The first statement of the named function's body.
+    fn first_statement<'a>(program: &'a HirProgram, function: &str) -> &'a HirStmt {
+        let Some(first) = user_fn(program, function).body.stmts.first() else {
+            panic!("`{function}` has no statement");
+        };
+        first
+    }
+
+    /// In throw position a call to an exception class already constructs and throws,
+    /// so the `new` is refused rather than silently dropped.
     #[test]
-    fn throw_wraps_expression() {
-        // `throw 1` still builds a HIR node — we don't stop compilation
-        // — but sema records a type-mismatch diagnostic (see
-        // `throw_primitive_emits_diagnostic`).
+    fn test_throw_new_of_an_exception_class_is_refused_e0001() {
+        assert!(
+            refused_with("exception MyError {}\nfn main() : void { throw new MyError(1); }\n")
+                .contains(&ErrorCode::E0001)
+        );
+    }
+
+    /// A throw operand that is not a heap object has no class to carry, so it is
+    /// refused at the throw site.
+    #[test]
+    fn test_throw_of_an_integer_is_refused_e0001() {
+        assert!(refused_with("fn main() : void { throw 1; }\n").contains(&ErrorCode::E0001));
+    }
+
+    /// The desugared release is `r.close()`, so a resource type with no `close`
+    /// method is refused at that call.
+    #[test]
+    fn test_try_resource_type_without_close_is_refused_e0015() {
+        assert!(refused_with(&resource_program(HANDLE_WITHOUT_CLOSE)).contains(&ErrorCode::E0015));
+    }
+
+    #[test]
+    fn test_try_resource_type_with_close_is_accepted() {
+        let codes = refused_with(&resource_program(HANDLE_WITH_CLOSE));
+        assert!(!codes.contains(&ErrorCode::E0015), "{codes:?}");
+    }
+
+    /// The resource binding is an ordinary `let`: the body may read it and may not
+    /// rebind it, because the deferred `close()` must name the object acquired.
+    #[test]
+    fn test_try_resource_binding_rebound_in_the_body_is_refused_e0004() {
+        let source = format!(
+            "{HANDLE_WITH_CLOSE}\nfn main() : void {{\n    try (h : Handle = new Handle(1)) {{\n        h = new Handle(2);\n    }}\n}}\n"
+        );
+        assert!(refused_with(&source).contains(&ErrorCode::E0004));
+    }
+
+    /// Every member of a multi-catch must derive from `Exception`; a plain class in the
+    /// union is refused.
+    #[test]
+    fn test_multi_catch_with_a_non_exception_member_is_refused_e0001() {
+        let source = "exception ErrA {}\n\nclass Plain {\n    v: i32,\n    constructor(v: i32) {\n        self.v = v;\n    }\n}\n\nfn main() : i32 {\n    try {\n        throw ErrA(\"Msg\");\n    } catch e : ErrA | Plain {\n        return 1;\n    }\n    return 0;\n}\n";
+        assert!(refused_with(source).contains(&ErrorCode::E0001));
+    }
+
+    #[test]
+    fn test_multi_catch_of_two_exception_classes_is_accepted() {
+        let codes = refused_with(
+            "exception ErrA {}\nexception ErrB {}\nfn main() : void { try { } catch e : ErrA | ErrB { } }\n",
+        );
+        assert!(!codes.contains(&ErrorCode::E0001), "{codes:?}");
+    }
+
+    /// Empty arms still lower every part: one catch clause carrying its bound name,
+    /// and a finally block present although it holds nothing.
+    #[test]
+    fn test_try_catch_finally_with_empty_arms_lowers_each_part() {
+        let program = empty_arms_program();
+        let HirStmtKind::TryCatch(stmt) = &first_statement(&program, "main").kind else {
+            panic!("expected a try statement");
+        };
+        assert_eq!(stmt.catches.len(), 1);
+        assert_eq!(stmt.catches[0].variable_name, "e");
+        assert!(
+            stmt.finally_block.is_some(),
+            "an empty finally is still a block"
+        );
+    }
+
+    /// A caught exception that never leaves its handler is owned by that handler, so
+    /// the handler's scope exit is what releases it.
+    #[test]
+    fn test_catch_binding_that_does_not_escape_is_owned_by_the_handler() {
+        let program = empty_arms_program();
+        let HirStmtKind::TryCatch(stmt) = &first_statement(&program, "main").kind else {
+            panic!("expected a try statement");
+        };
+        assert!(
+            stmt.catches.first().is_some_and(|c| c.binding_owned),
+            "a binding no statement carries out of the handler is owned"
+        );
+    }
+
+    /// With a `catch` on it, a try-with-resources puts the binding inside the try, so
+    /// the catch covers the acquisition as well as the body.
+    #[test]
+    fn test_try_resources_with_a_catch_places_the_binding_inside_the_try() {
         let mut ctx = LowerCtx::new();
-        let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
-        let s = throw(&mut ctx, &v, sp());
+        let catch = catch_of_error();
+        let s = try_resources(
+            &mut ctx,
+            &[resource("f")],
+            &AstBlock::empty(sp()),
+            &[catch],
+            None,
+            sp(),
+        );
+        let HirStmtKind::TryCatch(stmt) = s.kind else {
+            panic!("a try-with-resources with a catch must lower to a try");
+        };
+        assert!(
+            matches!(
+                stmt.try_block.stmts.first().map(|s| &s.kind),
+                Some(HirStmtKind::VariableDecl(_))
+            ),
+            "the binding is the first statement of the guarded try body"
+        );
+    }
+
+    /// Each close is registered before the next binding, so the closes run in the
+    /// reverse of acquisition order.
+    #[test]
+    fn test_try_resources_arms_each_close_before_the_next_binding() {
+        let mut ctx = LowerCtx::new();
+        let s = try_resources(
+            &mut ctx,
+            &[resource("a"), resource("b")],
+            &AstBlock::empty(sp()),
+            &[],
+            None,
+            sp(),
+        );
+        let HirStmtKind::Block(block) = s.kind else {
+            panic!("a try-with-resources without a catch lowers to a block");
+        };
+        let shape: Vec<&str> = block
+            .stmts
+            .iter()
+            .map(|s| match &s.kind {
+                HirStmtKind::VariableDecl(_) => "let",
+                HirStmtKind::Defer(_) => "defer",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(shape, ["let", "defer", "let", "defer"]);
+    }
+
+    /// The refusal does not stop lowering: the `Throw` node is still built, so
+    /// the rest of the body is checked.
+    #[test]
+    fn test_throw_of_a_primitive_still_builds_the_node() {
+        let mut ctx = LowerCtx::new();
+        let s = throw(&mut ctx, &integer_one(), sp());
         assert!(matches!(s.kind, HirStmtKind::Throw(_)));
     }
 
     /// A non-pointer-like throw operand must produce a sema
     /// diagnostic rather than crashing codegen.
     #[test]
-    fn throw_primitive_emits_diagnostic() {
+    fn test_throw_of_a_primitive_reports_one_throwable_error() {
         let mut ctx = LowerCtx::new();
-        let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
-        let _ = throw(&mut ctx, &v, sp());
+        let _ = throw(&mut ctx, &integer_one(), sp());
         assert_eq!(ctx.errors.len(), 1);
         assert!(
             ctx.errors[0].message.contains("throwable"),
@@ -307,41 +522,25 @@ mod tests {
     }
 
     #[test]
-    fn try_catch_binds_exception_in_catch_body_only() {
+    fn test_try_catch_binding_is_visible_in_its_handler_only() {
         let mut ctx = LowerCtx::new();
-        let catch = CatchClause {
-            exception_types: vec![AxleType::Named {
-                name: "Error".into(),
-                generic_args: vec![],
-                is_dyn: false,
-            }],
-            variable_name: "e".into(),
-            body: AstBlock::empty(sp()),
-            span: sp(),
-        };
+        let catch = catch_of_error();
         let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[catch], None, sp());
         let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { catches, .. }) = s.kind else {
             panic!();
         };
         assert_eq!(catches.len(), 1);
         assert_eq!(catches[0].variable_name, "e");
-        // Outside the clause, `e` must not be visible.
-        assert!(ctx.fn_ctx.scope.lookup("e").is_none());
+        assert!(
+            ctx.fn_ctx.scope.lookup("e").is_none(),
+            "outside the clause, `e` is not visible"
+        );
     }
 
     #[test]
-    fn try_catch_lowers_finally_block_when_present() {
+    fn test_try_catch_with_a_finally_lowers_the_block() {
         let mut ctx = LowerCtx::new();
-        let catch = CatchClause {
-            exception_types: vec![AxleType::Named {
-                name: "Error".into(),
-                generic_args: vec![],
-                is_dyn: false,
-            }],
-            variable_name: "e".into(),
-            body: AstBlock::empty(sp()),
-            span: sp(),
-        };
+        let catch = catch_of_error();
         let finally = AstBlock::empty(sp());
         let s = try_catch(
             &mut ctx,
@@ -360,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn try_catch_without_finally_leaves_field_none() {
+    fn test_try_catch_without_a_finally_leaves_the_field_empty() {
         let mut ctx = LowerCtx::new();
         let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[], None, sp());
         let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { finally_block, .. }) = s.kind else {
@@ -370,15 +569,16 @@ mod tests {
     }
 
     #[test]
-    fn try_resources_desugars_binding_and_close_into_one_block() {
+    fn test_try_resources_without_a_catch_desugars_to_one_block() {
         let mut ctx = LowerCtx::new();
-        let r = ResourceDecl {
-            name: "f".into(),
-            resource_type: AxleType::I32,
-            initializer: Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
-            span: sp(),
-        };
-        let s = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), &[], None, sp());
+        let s = try_resources(
+            &mut ctx,
+            &[resource("f")],
+            &AstBlock::empty(sp()),
+            &[],
+            None,
+            sp(),
+        );
         let HirStmtKind::Block(block) = s.kind else {
             panic!("try-with-resources must desugar to a block");
         };
@@ -396,8 +596,10 @@ mod tests {
                 .any(|s| matches!(s.kind, HirStmtKind::Defer(_))),
             "the close is a `defer` in the same block, so it fires at the block's exit"
         );
-        // The binding is confined to the desugared block.
-        assert!(ctx.fn_ctx.scope.lookup("f").is_none());
+        assert!(
+            ctx.fn_ctx.scope.lookup("f").is_none(),
+            "the binding is confined to the desugared block"
+        );
     }
 
     /// `try_resources` must push and pop a `bounds_scope` frame
@@ -406,16 +608,17 @@ mod tests {
     /// (asymmetry vs `block` / `if` / `while` / `for_loop` /
     /// `for_of`).
     #[test]
-    fn try_resources_preserves_bounds_scope_depth() {
+    fn test_try_resources_leaves_the_bounds_scope_depth_balanced() {
         let mut ctx = LowerCtx::new();
         let depth_before = ctx.fn_ctx.bounds_scope.frame_count();
-        let r = ResourceDecl {
-            name: "f".into(),
-            resource_type: AxleType::I32,
-            initializer: Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
-            span: sp(),
-        };
-        let _ = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), &[], None, sp());
+        let _ = try_resources(
+            &mut ctx,
+            &[resource("f")],
+            &AstBlock::empty(sp()),
+            &[],
+            None,
+            sp(),
+        );
         let depth_after = ctx.fn_ctx.bounds_scope.frame_count();
         assert_eq!(
             depth_before, depth_after,

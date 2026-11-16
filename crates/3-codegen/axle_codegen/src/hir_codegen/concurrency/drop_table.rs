@@ -320,4 +320,149 @@ mod tests {
         let entries = [value_entry(2), value_entry(3), value_entry(4)];
         assert_eq!(duplicate_field(&entries), None);
     }
+
+    fn frame_drop(field: u32) -> AsyncFrameDrop {
+        AsyncFrameDrop {
+            field,
+            kind: AsyncDropKind::String,
+        }
+    }
+
+    /// The refusal names the first field the walk meets twice.
+    #[test]
+    fn test_duplicate_field_names_the_first_repeat() {
+        let entries = [
+            value_entry(2),
+            value_entry(3),
+            value_entry(2),
+            value_entry(3),
+        ];
+        assert_eq!(duplicate_field(&entries), Some(2));
+    }
+
+    #[test]
+    fn test_duplicate_field_on_an_empty_list_is_none() {
+        assert_eq!(duplicate_field(&[]), None);
+    }
+
+    /// The descriptor lists the slots in the order the frame gives them.
+    #[test]
+    fn test_of_frame_keeps_the_value_order() {
+        let values = [frame_drop(4), frame_drop(2)];
+        let entries = DropEntry::of_frame(&values, &[]);
+        let fields: Vec<u32> = entries.iter().map(|entry| entry.field).collect();
+        assert_eq!(fields, vec![4, 2]);
+    }
+
+    /// A join collector is released by its own `Drop`, so the runtime must be
+    /// told the join-state primitive, not a value one.
+    #[test]
+    fn test_join_collector_is_released_as_join_state() {
+        assert_eq!(
+            SlotRelease::JoinCollector.abi_discriminant(),
+            ASYNC_DROP_JOIN_STATE
+        );
+    }
+
+    #[test]
+    fn test_value_slot_is_released_by_its_kinds_discriminant() {
+        assert_eq!(
+            SlotRelease::Value(AsyncDropKind::String).abi_discriminant(),
+            AsyncDropKind::String.abi_discriminant()
+        );
+    }
+
+    /// A join collector names no class: its `Drop` does the releasing.
+    #[test]
+    fn test_join_collector_names_no_class_destructor() {
+        assert!(SlotRelease::JoinCollector.class().is_none());
+    }
+
+    /// A frame with no owned slot publishes the null descriptor and mints no table.
+    #[test]
+    fn test_define_with_no_entries_mints_no_table() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let frame_st = cg.types().struct_of(&[i64_ty.into()], Packing::Padded);
+
+        let defined = define(&mut cg, "no_frame_drops", frame_st, &[]);
+
+        assert!(defined.is_ok());
+        assert!(cg.mcg.module.global("no_frame_drops").is_none());
+    }
+
+    #[test]
+    fn test_define_mints_the_table_under_its_name_for_an_owned_slot() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let frame_st = cg
+            .types()
+            .struct_of(&[i64_ty.into(), i64_ty.into()], Packing::Padded);
+
+        let defined = define(&mut cg, "owned_slot_drops", frame_st, &[value_entry(1)]);
+
+        assert!(defined.is_ok());
+        assert!(cg.mcg.module.global("owned_slot_drops").is_some());
+    }
+
+    /// Offset 0 is the frame's state word; an entry there would release it as a payload.
+    #[test]
+    fn test_define_refuses_an_entry_on_the_state_word() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let frame_st = cg
+            .types()
+            .struct_of(&[i64_ty.into(), i64_ty.into()], Packing::Padded);
+
+        let Err(err) = define(&mut cg, "state_word_drops", frame_st, &[value_entry(0)]) else {
+            panic!("an entry on the state word must be refused");
+        };
+
+        assert!(err
+            .to_string()
+            .contains(msg::CORO_FRAME_DROP_FIELD_IS_STATE_WORD));
+    }
+
+    #[test]
+    fn test_define_refuses_a_field_past_the_end_of_the_frame() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let mut cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let frame_st = cg.types().struct_of(&[i64_ty.into()], Packing::Padded);
+
+        let Err(err) = define(&mut cg, "past_end_drops", frame_st, &[value_entry(1)]) else {
+            panic!("a field past the frame must be refused");
+        };
+
+        assert!(err
+            .to_string()
+            .contains(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE));
+    }
+
+    /// Two words is shorter than the three-word entry the runtime strides by.
+    #[test]
+    fn test_pin_entry_layout_rejects_an_entry_without_a_destructor_word() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = codegen(&context, &hir);
+        let i64_ty = cg.types().int(IntBits::B64);
+        let entry_ty = cg
+            .types()
+            .struct_of(&[i64_ty.into(), i64_ty.into()], Packing::Padded);
+
+        let Err(err) = pin_entry_layout(&cg, entry_ty) else {
+            panic!("a two-word entry must be refused");
+        };
+
+        assert!(err
+            .to_string()
+            .contains(msg::CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT));
+    }
 }

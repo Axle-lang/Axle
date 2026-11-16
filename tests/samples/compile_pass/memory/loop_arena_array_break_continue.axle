@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// A loop-body scratch buffer bumped in the arena, left early by `continue` on
+// every third turn and by `break` once the total passes a bound. Each edge out
+// of the body rewinds to the turn's mark, so the next turn's buffer reuses the
+// same bytes: a `continue` that skipped the rewind would pile its buffer up,
+// and one that rewound below the mark would hand `kept`'s bytes to the next
+// turn's scratch.
+//
+// `kept` is bumped before the loop and records every turn that ran to its end;
+// it is read after the loop, once every scratch buffer has been rewound over.
+
+use std::sys::process::argc;
+
+@inline(never)
+fn skipping(n : i64, limit : i64) : i64 {
+    let mut kept : i64[] = new i64[n];
+    let mut total : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let mut scratch : i64[] = new i64[8 + r % 5];
+        let len : i64 = scratch.length;
+        let mut j : i64 = 0;
+        while (j < len) {
+            scratch[j] = r + j;
+            j = j + 1;
+        }
+        r = r + 1;
+        if (r % 3 == 0) {
+            continue;
+        }
+        let first : i64 = scratch[0];
+        let last : i64 = scratch[len - 1];
+        total = total + first + last;
+        kept[r - 1] = first + last;
+        if (total > limit) {
+            break;
+        }
+    }
+    let mut check : i64 = 0;
+    let mut i : i64 = 0;
+    while (i < n) {
+        check = check + kept[i];
+        i = i + 1;
+    }
+    if (check != total) { return -1; }
+    return total;
+}
+
+fn main() : i32 {
+    let n : i64 = 499 + (argc() as i64);
+    let limit : i64 = 60000;
+    let mut want : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let len : i64 = 8 + r % 5;
+        let s : i64 = r;
+        r = r + 1;
+        if (r % 3 == 0) {
+            continue;
+        }
+        // first + last = s + (s + len - 1)
+        want = want + 2 * s + len - 1;
+        if (want > limit) {
+            break;
+        }
+    }
+    if (skipping(n, limit) != want) { return 1; }
+    return 0;
+}

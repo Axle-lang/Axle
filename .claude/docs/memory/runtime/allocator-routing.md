@@ -106,7 +106,8 @@ All four share a common tail (`alloc/heap.rs::lower_alloc`):
    — sema's `ctor_inline` pass already spliced the constructor body in as
    explicit statements at the site (the owned-graph arena promotion), so
    re-invoking it would double-construct; the alloca / zero-init / RTTI
-   stamp still run.
+   stamp still run. An arena site reads the same disposition off
+   `HirArenaAllocation::ctor`, which the promotion copies from the heap node.
 
 ## Per-variant detail
 
@@ -210,3 +211,10 @@ from. See [`block-cache.md`](block-cache.md).
 | Storage-only strategies on a heap-buffer site | Refused by `resolve_tier` with a typed internal error, not routed to libc. | Sema stamping the right tier at the site. |
 | Dynamic `T[]` literal tier | The router stamps `LibcMalloc` unconditionally, since a literal is always a header-bearing libc buffer. A spread or concatenation is stamped by `strategy::decide_array_concat`, and the libc-or-huge split of that buffer is chosen at run time. | the `HeapArrayInit` and `ArrayConcat` arms of `alloc_routing/router.rs` |
 | Arena rewind per iteration | Only for a loop body that proves its arena values stay inside the iteration. | `loop_arena_scope`'s qualification rule in `hir_analyses`. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| The classifier picks stack, libc, calloc or huge for a `NewArray`; `ArenaBump` is listed but its trigger is not | A frame-confined `NewArray` whose shape no frame slot holds is stamped `ArenaBump` | missing | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`); `crates/0-base/axle_hir/src/expr/new_array.rs` (`lives_in_arena`) |
+| `SharedAlloc` is described as a class-object variant | A `Shared<T[]>` holder routes its `NewArray` to the shared tier whatever its size | missing | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`, `ArrayHolder::Shared`); `crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/shared_call.rs` (`share_array_allocation`) |

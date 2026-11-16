@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A growing buffer: each turn builds a bigger block in the loop body, copies
+// the old contents across and stores it into the outer name. The block-local
+// does not own what the outer name holds, so its exit must not release it, and
+// the buffer the store displaces is released at the store. A release left on
+// the block-local reads back as a wrong byte; a missing one shows as a leak in
+// the allocation-balance sweep that holds every sample.
+
+fn grow(total : i32) : i32 {
+    let mut buf : i8[] = new i8[64];
+    buf[0] = 7;
+    let mut used : i32 = 1;
+    while (used < total) {
+        let mut bigger : i8[] = new i8[(used + 128) as i64];
+        for (i of 0..used) { bigger[i] = buf[i]; }
+        buf = bigger;
+        used = used + 64;
+    }
+    if (buf[0] != 7) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut bad : i32 = 0;
+    for (k of 0..10) { bad = bad + grow(1000); }
+    return bad;
+}

@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0794
+// A field returned by value stays inside the value it was read from, and the
+// caller would name its buffer a second time. A returned local is a move and
+// asks for nothing; a returned field is copied, in writing.
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+struct Outer {
+    pub inner : Buf;
+    pub k     : i32;
+}
+
+fn inner(o : Outer) : Buf {
+    return o.inner;
+}
+
+fn main() : i32 {
+    let o = Outer { inner: Buf { buf: [1], n: 0 }, k: 2 };
+    return inner(o).n;
+}

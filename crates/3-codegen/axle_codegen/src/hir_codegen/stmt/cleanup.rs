@@ -5,8 +5,10 @@
 //! runtime call / destructor invocation each. They live here, beside the
 //! `dispatcher`, so the dispatcher stays a pure router (the `free_stmt` /
 //! `array_free` siblings already own `Free` / `FreeArray` / `DropArray` /
-//! `DropOwnedObject`). Each `lower_*` handler returns `Result<(), …>`
-//! (the dispatcher-handler exception to the `lower_`/`emit_` naming rule).
+//! `DropOwnedObject`).
+//!
+//! Each `lower_*` handler returns `Result<(), …>` (the dispatcher-handler
+//! exception to the `lower_`/`emit_` naming rule).
 
 use axle_common::abi::symbol;
 use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
@@ -53,9 +55,11 @@ pub(in crate::hir_codegen) fn lower_mutex_destroy<'ctx, 'hir>(
 /// (`expr::calls::lower_call` on the teardown's `FunctionId`) so the
 /// throwing FFI's exception slot and its post-call poll are handled exactly
 /// as for a user-written `handle.close()` — the poll is dead code here since
-/// `close` never actually throws. The statement is a dedicated cleanup node
-/// (not an `Expression(Call)`), so sema's non-silence exception checker never
-/// sees it, mirroring how a throwing user `~T()` rides [`lower_stack_dtor`].
+/// `close` never actually throws.
+///
+/// The statement is a dedicated cleanup node (not an `Expression(Call)`), so
+/// sema's non-silence exception checker never sees it, mirroring how a throwing
+/// user `~T()` rides [`lower_stack_dtor`].
 pub(in crate::hir_codegen) fn lower_close_stdlib_handle<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     handle: &axle_hir::HirExpr,
@@ -127,7 +131,7 @@ mod tests {
 
     use axle_codegen_kernel::ir::Context;
 
-    use crate::error::CodegenError;
+    use crate::error::{msg, CodegenError};
     use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
@@ -330,5 +334,98 @@ mod tests {
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "expected a typed internal error, got {errs:?}"
         );
+    }
+
+    /// Lowers `hir` and returns the errors it was refused with.
+    fn refusals(hir: &HirProgram, name: &str) -> Vec<CodegenError> {
+        let ctx = Context::new();
+        compile_hir_to_module(hir, &ctx, name).expect_err("the operand must be refused")
+    }
+
+    /// A `string_free` operand is a pointer; an integer there is a sema↔codegen
+    /// type disagreement, refused rather than handed to the runtime.
+    #[test]
+    fn test_lower_string_free_on_an_integer_operand_returns_internal_err() {
+        let stmt = HirStmt::new(HirStmtKind::StringFree(handle_param_expr()), sp());
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_i64_param("f", stmt));
+        let errs = refusals(&hir, "string_free_integer");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "{errs:?}"
+        );
+    }
+
+    /// A `mutex_destroy` operand is the lock pointer; an integer is refused the
+    /// same way as for `string_free`.
+    #[test]
+    fn test_lower_mutex_destroy_on_an_integer_operand_returns_internal_err() {
+        let stmt = HirStmt::new(HirStmtKind::MutexDestroy(handle_param_expr()), sp());
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_i64_param("f", stmt));
+        let errs = refusals(&hir, "mutex_destroy_integer");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "{errs:?}"
+        );
+    }
+
+    /// A cancelled future crosses as its `i64` index; a pointer there is refused
+    /// with the message that states that contract.
+    #[test]
+    fn test_lower_cancel_future_handle_on_a_pointer_operand_returns_the_handle_message() {
+        let stmt = HirStmt::new(
+            HirStmtKind::CancelFutureHandle {
+                handle: ptr_param_expr(),
+            },
+            sp(),
+        );
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_ptr_param("f", stmt));
+        let errs = refusals(&hir, "cancel_handle_pointer");
+        assert!(
+            errs.iter().any(|e| matches!(
+                e,
+                CodegenError::Internal { message } if message == msg::CANCEL_HANDLE_NOT_INT
+            )),
+            "{errs:?}"
+        );
+    }
+
+    /// `CloseStdlibHandle` is one call to the handle's teardown with the handle as
+    /// its only argument: a second call would release a registry slot twice.
+    #[test]
+    fn test_lower_close_stdlib_handle_calls_the_teardown_once_with_the_handle() {
+        let mut hir = HirProgram::new();
+        let teardown = hir.push_function(HirFunction {
+            name: "Handle::close".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "h".into(),
+                ty: HirType::I64,
+                ..Default::default()
+            }],
+            return_type: HirType::Unit,
+            effective_return_type: HirType::Unit,
+            body: HirBlock::new(Vec::new(), sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        let stmt = HirStmt::new(
+            HirStmtKind::CloseStdlibHandle {
+                handle: handle_param_expr(),
+                teardown,
+            },
+            sp(),
+        );
+        hir.push_function(fn_with_i64_param("f", stmt));
+        let ir = compile(&hir, "close_stdlib_handle");
+        let calls = ir
+            .lines()
+            .filter(|line| line.contains("call") && line.contains("@\"Handle::close\"(i64"))
+            .count();
+        assert_eq!(calls, 1, "{ir}");
     }
 }

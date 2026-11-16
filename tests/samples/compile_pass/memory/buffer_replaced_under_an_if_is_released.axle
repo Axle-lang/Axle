@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// The replacement sits under an `if`, taken on some turns only. The store is
+// the last statement of the branch, so it is parked in the block result; the
+// buffer it displaces and the one it stores are both released exactly once,
+// on the turns where the branch runs and on the turns where it does not.
+
+fn grow(total : i32) : i32 {
+    let mut buf : i8[] = new i8[256];
+    buf[0] = 7;
+    let mut used : i32 = 1;
+    while (used < total) {
+        if (used + 64 > buf.length) {
+            let mut bigger : i8[] = new i8[(used + 512) as i64];
+            for (i of 0..used) { bigger[i] = buf[i]; }
+            buf = bigger;
+        }
+        used = used + 64;
+    }
+    if (buf[0] != 7) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut bad : i32 = 0;
+    for (k of 0..10) { bad = bad + grow(1024); }
+    for (k of 0..10) { bad = bad + grow(100); }
+    return bad;
+}

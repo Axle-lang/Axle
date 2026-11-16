@@ -1068,3 +1068,123 @@ fn test_upsert_the_emitted_statements_keep_the_source_spans() {
         "every emitted statement must carry a source span: {out:?}"
     );
 }
+
+/// A call one level down, inside a branch the pair straddles. A walk that did not
+/// descend into the arm would see only the constant condition and fuse.
+#[test]
+fn test_upsert_a_call_nested_in_a_branch_between_the_two_is_refused() {
+    let mut stmts = counting_pair();
+    let arm_call = HirStmt::new(
+        HirStmtKind::Expression(call(MAP + 1, 0, HirType::Unit, vec![])),
+        sp(),
+    );
+    let branch = HirStmt::new(
+        HirStmtKind::If(HirIfStmt {
+            condition: expr(HirType::Bool, HirExprKind::BoolLiteral(true)),
+            then_block: HirBlock::new(vec![arm_call], sp()),
+            else_arm: None,
+        }),
+        sp(),
+    );
+    stmts.insert(1, branch);
+    refused(stmts);
+}
+
+/// A declaration whose initialiser calls something is not inert, even though the
+/// declaration itself is an allowed shape.
+#[test]
+fn test_upsert_a_declaration_calling_something_between_the_two_is_refused() {
+    let decl = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(20),
+            name: "t".into(),
+            ty: HirType::I64,
+            init: Some(call(MAP + 1, 0, HirType::I64, vec![])),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    let mut stmts = counting_pair();
+    stmts.insert(1, decl);
+    refused(stmts);
+}
+
+/// A default that is a cast around a call is not pure, so it cannot move behind
+/// the probe. The cast around a literal is the control: casts are transparent.
+#[test]
+fn test_upsert_a_cast_around_a_call_default_is_refused() {
+    let cast_over = |inner: HirExpr| {
+        expr(
+            HirType::I64,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(inner),
+                to: HirType::I64,
+                kind: CastKind::IntWidening,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+        )
+    };
+    accepted(vec![
+        lookup_stmt(2, 0, 1, cast_over(int(0))),
+        update_stmt(0, 1, incremented(2)),
+    ]);
+    refused(vec![
+        lookup_stmt(2, 0, 1, cast_over(call(MAP, 42, HirType::I64, vec![]))),
+        update_stmt(0, 1, incremented(2)),
+    ]);
+}
+
+/// A field write through the probed container, between the two. The write's
+/// receiver is a child of the assignment's target, so only a walk that visits the
+/// lvalue sees the container named.
+#[test]
+fn test_upsert_a_field_write_through_the_map_between_the_two_is_refused() {
+    let target = HirLValue::Field {
+        receiver: Box::new(local_expr(0, HirType::Unit)),
+        index: 0,
+        origin: TypeId::new(MAP),
+        bytes: AccessBytes::default(),
+    };
+    let write = expr(
+        HirType::Unit,
+        HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target,
+            value: Box::new(int(1)),
+        }),
+    );
+    let mut stmts = counting_pair();
+    stmts.insert(1, HirStmt::new(HirStmtKind::Expression(write), sp()));
+    refused(stmts);
+}
+
+/// A write to the looked-up binding between the two is inert, and the update
+/// reads it: the updated value must be computed after the write, or the arm
+/// inserts the value the lookup produced rather than the one the source computed.
+#[test]
+fn test_upsert_a_write_to_the_looked_up_value_between_the_two_is_read_by_the_update() {
+    let rebind_bound = expr(
+        HirType::I64,
+        HirExprKind::Assign(axle_hir::HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(2)),
+            value: Box::new(int(100)),
+        }),
+    );
+    let mut stmts = counting_pair();
+    stmts.insert(1, HirStmt::new(HirStmtKind::Expression(rebind_bound), sp()));
+    let out = accepted(stmts);
+    let straddled = out
+        .iter()
+        .position(|st| {
+            matches!(&st.kind, HirStmtKind::Expression(e) if matches!(e.kind, HirExprKind::Assign(_)))
+        })
+        .expect("the straddled write must survive");
+    let updated = out
+        .iter()
+        .position(|st| matches!(&st.kind, HirStmtKind::VariableDecl(d) if d.name == "__upd"))
+        .expect("the updated value is bound");
+    assert!(
+        updated > straddled,
+        "the update value must be computed after the write it reads: {out:?}"
+    );
+}

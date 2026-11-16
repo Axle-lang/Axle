@@ -3,10 +3,10 @@
 //! Entry: a thrown `new X()` object is `libc::malloc`'d by codegen and handed
 //! to [`super::slot::__axle_throw`] (or, for a stdlib native throw, the
 //! per-thread [`super::native_throw`] placeholder is stashed instead). The
-//! runtime never freed either — every `throw` leaked its object, caught or
-//! not. Exit: whoever *consumes* the exception without passing it on owns the
-//! free — a `catch (e)` binding on every handler exit that abandons the object
-//! (normal completion, `return`, `break`, `continue`, and a `throw` / raising
+//! throw itself frees nothing. Exit: whoever *consumes* the exception without
+//! passing it on owns the free — a `catch (e)` binding on every handler exit
+//! that abandons the object (normal completion, `return`, `break`, `continue`,
+//! and a `throw` / raising
 //! call that leaves the handler; codegen emits [`axle_exception_free`]), and the
 //! runtime discard paths (`Async::all` non-first child, a cancelled
 //! resolved-with-exception future) call [`free_exception`] directly.

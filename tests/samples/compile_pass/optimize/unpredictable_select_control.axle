@@ -24,7 +24,7 @@ fn running_minimum(a : i64[], n : i64) : i64 {
     return best;
 }
 
-fn store_arm(a : i64[], out : i64[], n : i64) : void {
+fn store_arm(a : i64[], mut out : i64[], n : i64) : void {
     let mut i : i64 = 0;
     while (i + 1 < n) {
         if (a[i] > a[i + 1]) {
@@ -54,7 +54,7 @@ fn outside_a_loop(a : i64[], left : i64, right : i64) : i64 {
     return pick;
 }
 
-fn fill_descending(a : i64[], n : i64) : void {
+fn fill_descending(mut a : i64[], n : i64) : void {
     let mut i : i64 = 0;
     while (i < n) {
         a[i] = (n - 1 - i) * 3 + 1;

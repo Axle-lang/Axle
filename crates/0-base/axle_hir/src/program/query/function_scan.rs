@@ -8,18 +8,17 @@
 use crate::program::{HirFunction, HirProgram};
 
 impl HirProgram {
-    /// Iterate user-defined (non-native) functions by shared borrow.
-    /// Every sema analysis/check that skips `is_native` fns can drop
-    /// its `for f in &program.functions { if f.is_native { continue } }`
-    /// boilerplate and use this filter directly.
+    /// Iterate the functions whose body this build holds: not a native, which
+    /// has none, and not a function no run can reach, which lost its own when
+    /// it was stamped ([`crate::Reach::Unreached`]). A check that walked the emptied
+    /// body would refuse it for what it no longer says.
     pub fn iter_user_functions(&self) -> impl Iterator<Item = &HirFunction> {
-        self.functions.iter().filter(|f| !f.is_native)
+        self.functions.iter().filter(|f| f.holds_a_body())
     }
 
-    /// Mutable counterpart of [`Self::iter_user_functions`] — same
-    /// `is_native` skip semantics.
+    /// Mutable counterpart of [`Self::iter_user_functions`].
     pub fn iter_user_functions_mut(&mut self) -> impl Iterator<Item = &mut HirFunction> {
-        self.functions.iter_mut().filter(|f| !f.is_native)
+        self.functions.iter_mut().filter(|f| f.holds_a_body())
     }
 
     /// Iterate the functions [`HirFunction::is_rewritable_body`] admits, for a

@@ -160,6 +160,26 @@ fn test_char_with_escape() {
 }
 
 #[test]
+fn test_char_unicode_escape_lexes_to_its_scalar() {
+    assert_lex("'\\u{41}'", Token::CharLiteral('A'));
+    assert_lex("'\\u{1F600}'", Token::CharLiteral('😀'));
+}
+
+#[test]
+fn test_char_malformed_escape_is_a_lex_error() {
+    assert!(tokenize("'\\q'").is_err(), "an undefined escape");
+    assert!(tokenize("'\\u{110000}'").is_err(), "past the last scalar");
+    assert!(tokenize("'\\u{D800}'").is_err(), "a surrogate");
+    assert!(tokenize("'\\u{}'").is_err(), "empty braces");
+}
+
+#[test]
+fn test_string_malformed_unicode_escape_is_a_lex_error() {
+    assert!(tokenize("\"a\\u{110000}b\"").is_err());
+    assert!(tokenize("\"\\u{}\"").is_err());
+}
+
+#[test]
 fn test_negative_numbers_are_tokens() {
     // Note: -42 is a minus operator followed by an integer, not a single token
     let tokens = tokenize("-42").unwrap();

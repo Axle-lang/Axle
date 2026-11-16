@@ -13,7 +13,7 @@ use axle_diagnostics::Span;
 
 use crate::ids::{LocalId, ParamId, TypeId};
 use crate::naming;
-use crate::program::{HirLocal, HirParameter};
+use crate::program::{HirLocal, HirParameter, ParamAbiAttrs};
 use crate::ty::HirType;
 
 impl HirParameter {
@@ -84,7 +84,10 @@ impl HirParameter {
     /// Carry the source `@noalias` annotation — the sole ABI attribute set
     /// from syntax, not derived from the type by `param_abi_attrs::run`.
     pub fn with_noalias(mut self, noalias: bool) -> Self {
-        self.abi_attrs.noalias = noalias;
+        self.set_abi_attrs(ParamAbiAttrs {
+            noalias,
+            ..self.abi_attrs
+        });
         self
     }
 }

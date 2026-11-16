@@ -123,9 +123,9 @@ It tells a genuine class implementer from a box by `HirProgram::trait_box_rows`
 recorded box is a real implementer. Partitioned against E0605 (a trait with no
 implementor at all in a value position). The full owned/borrow-field lowering
 (carry a 3-way ownership on the field through the parser/AST, wrap the field
-type by tier in `lower_field`, hook `try_box_coercion` at `assignment::assign`
-mirroring `stmt::return_stmt`, and the `own`-field single-free via the deferred
-owned-trait representation) is listed under [Limits / Uncabled](#limits--uncabled).
+type by tier in `lower_field`, and the `own`-field single-free via the deferred
+owned-trait representation; the boxing at `assignment::assign` is already in
+place through `slot_fit::fit_to_declared_slot`) is listed under [Limits / Uncabled](#limits--uncabled).
 
 ### `dyn Trait[]` — heterogeneous trait-object arrays
 
@@ -161,10 +161,16 @@ and routes to `trait_method_call` (`HirCallTarget::TraitMethod`) just as a
 `Local` / `Param` / `Field` receiver would. The only new part is that the
 receiver came from an array index.
 
-**Ownership.** A `[a, b, c]` literal is a stack `[N x ptr]` value (no heap
-buffer, no length header), so it owns nothing itself and never double-frees.
-Class elements stay owned by their own locals and are dropped once at scope
-exit — leak-free. A **boxed** value element (`HeapAlloc<box>`) reached
+**Ownership.** A `[a, b, c]` literal bound to a `dyn Trait[]` is a heap
+buffer (`HeapArrayInit`). The escape pass marks each class element it takes
+as escaping, so the element's own local files no scope-exit release; the
+array's per-slot walk releases it instead, dispatching the destructor off the
+slot's `__type_id`. That walk is named only when `elem_ownership` proves the
+binding the sole owner, which for a literal means every element is a fresh
+allocation or a clean temp (`clean_move_in_locals`: one allocation, read
+nowhere else, taken by exactly one literal, once per execution: a move under a
+loop its allocation is outside of, or a read after the move, refuses it). An element that fails the test
+leaves the whole array unreleased — a leak, never a double free. A **boxed** value element (`HeapAlloc<box>`) reached
 through the trait-typed array slot is a borrow-view neither `drop_insertion`
 nor `synth_dtor` claims, so it is **conservatively leaked** (memory-safe),
 exactly as an escaping boxed value through any trait-typed binding is.
@@ -187,6 +193,11 @@ fields:
 | `Hashable` | `hashCode() : i64` |
 | `ToString` | `toString() : string` |
 | `Clone` | `clone()` |
+
+`clone` has a second reader besides the author: `copy` of a struct holding an object duplicates that object by
+calling the `clone()` its class declares, derived or hand-written
+([`value-gestures.md`](../../lowering/value-gestures.md#an-object-is-copied-by-its-class)). The derived body rebuilds
+the receiver through the positional constructor, so it is a fresh object the copy owns.
 
 Each synthesiser also posts the matching capability trait as a `:` supertype.
 The five traits (`Eq`, `Ord`, `Hashable`, `ToString`, `Clone`) are declared in
@@ -237,3 +248,9 @@ implementer set (`trait_impl_closure`).
 | `String` as a boxed primitive | not a boxable primitive (`boxable_shape` in `trait_box/mod.rs`): the box has no destructor, so an escaping box would free the buffer at the creating scope | the owned-trait representation above |
 | `dyn Trait` as a fat pointer | deferred: the spelling resolves to the named trait and reuses the dispatch-row machinery | a separate representation, with an ABI change |
 | `@derive` on a generic class | refused at parse time (`ERR_DERIVE_ON_GENERIC_CLASS`) | the derive synthesisers would thread the class's type arguments through |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Dispatch diagram: `HirCallTarget::TraitMethod { trait: Mob, method_index }` | The variant's field is named `trait_id`, not `trait` | stale | `crates/0-base/axle_hir/src/expr/call_target.rs`: `HirCallTarget::TraitMethod` |

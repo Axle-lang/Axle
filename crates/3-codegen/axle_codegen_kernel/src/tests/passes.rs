@@ -133,3 +133,62 @@ fn test_run_pipeline_refuses_a_tail_llvm_cannot_parse() {
     )
     .expect_err("an unparseable tail must not pass silently");
 }
+
+/// An external definition is part of the module's interface: nothing in the module
+/// calls it, and dead-function elimination must still keep it.
+#[test]
+fn test_run_pipeline_keeps_an_external_definition_under_globaldce() {
+    let ctx = Context::new();
+    let module = ctx.open_module("public");
+    let signature = FnParams::new().fn_type_void(ctx.types());
+    let public = module.declare_function("public_entry", signature, None);
+    let builder = ctx.open_builder();
+    let ir = builder.ir();
+    ir.position(ir.append_in(public, "entry"));
+    ir.ret(None).expect("a void return");
+
+    run_pipeline(&module, &host_machine(), PassPipeline::plain("globaldce"))
+        .expect("globaldce is a pipeline LLVM parses");
+
+    assert!(
+        module.function("public_entry").is_some(),
+        "an external definition is not dead code, whatever nothing in the module calls"
+    );
+}
+
+/// A refused spec runs nothing: the dead function the spec would have removed is
+/// still present, and the module still verifies.
+#[test]
+fn test_run_pipeline_refusal_leaves_the_dead_function_in_place() {
+    let ctx = Context::new();
+    let module = module_with_dead_internal(&ctx);
+
+    let refusal = run_pipeline(
+        &module,
+        &host_machine(),
+        PassPipeline::plain("not-a-pass-name"),
+    )
+    .err();
+
+    assert!(refusal.is_some(), "the unparseable spec is refused");
+    assert!(
+        module.function("unreferenced").is_some(),
+        "a refused pipeline must not have run any pass"
+    );
+    assert!(
+        module.verify().is_ok(),
+        "the module is untouched by the refusal:\n{}",
+        module.ir_text()
+    );
+}
+
+/// A plain request leaves every option at LLVM's default: no tail, and no function
+/// merging, which is a choice a caller has to state.
+#[test]
+fn test_pipeline_plain_leaves_every_option_at_its_default() {
+    let pipeline = PassPipeline::plain("default<O2>");
+
+    assert_eq!(pipeline.spec, "default<O2>");
+    assert_eq!(pipeline.tail, None);
+    assert_eq!(pipeline.merge_functions, MergeFunctions::No);
+}

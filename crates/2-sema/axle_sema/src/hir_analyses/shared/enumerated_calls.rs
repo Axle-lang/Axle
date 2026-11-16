@@ -223,12 +223,13 @@ fn trait_slot_methods(program: &HirProgram) -> HashSet<FunctionId> {
         if traits.is_empty() {
             continue;
         }
-        let slots: HashSet<&str> = traits
-            .iter()
-            .flat_map(|t| trait_method_names(program, *t))
-            .collect();
+        let slots = trait_slot_names(program, traits);
         for (name, fid) in class_methods(program, *id) {
-            if slots.contains(name) {
+            let fills_a_slot = match &slots {
+                Some(slots) => slots.contains(name),
+                None => true,
+            };
+            if fills_a_slot {
                 out.insert(fid);
             }
         }
@@ -236,16 +237,27 @@ fn trait_slot_methods(program: &HirProgram) -> HashSet<FunctionId> {
     out
 }
 
-/// The method names a trait requires. An unreadable entry contributes none,
-/// which is safe only because the caller pairs it with the conservative
-/// direction: a trait whose slots cannot be read leaves its implementers
-/// *included*, so the enumeration is claimed complete where it may not be —
-/// hence the lookup is a plain table read that cannot fail for a registered
-/// trait, and a non-trait id contributes nothing because a class cannot list one
-/// in `traits`.
-fn trait_method_names(program: &HirProgram, trait_id: TypeId) -> Vec<&str> {
+/// The slot names of every trait in `traits`, joined; `None` as soon as one
+/// entry is not a trait, for the reason [`trait_method_names`] gives.
+fn trait_slot_names<'p>(program: &'p HirProgram, traits: &[TypeId]) -> Option<HashSet<&'p str>> {
+    let mut slots = HashSet::new();
+    for trait_id in traits {
+        slots.extend(trait_method_names(program, *trait_id)?);
+    }
+    Some(slots)
+}
+
+/// The method names a trait requires, or `None` when the entry is not a trait.
+///
+/// `None` makes the caller count every method of the implementing class as a
+/// slot: an entry whose slots cannot be read could be reached through any of
+/// them, and counting too many only costs a bound, where counting too few
+/// claims an enumeration complete that is not.
+fn trait_method_names(program: &HirProgram, trait_id: TypeId) -> Option<Vec<&str>> {
     match program.type_def(trait_id) {
-        HirTypeDef::Trait { methods, .. } => methods.iter().map(|m| m.name.as_str()).collect(),
-        _ => Vec::new(),
+        HirTypeDef::Trait { methods, .. } => {
+            Some(methods.iter().map(|m| m.name.as_str()).collect())
+        }
+        _ => None,
     }
 }

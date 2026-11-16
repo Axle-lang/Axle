@@ -8,6 +8,7 @@ use axle_codegen_kernel::types::Repr;
 /// values (int↔int, float↔float, ptr↔ptr). Any other shape is a
 /// sema bug — the type checker should have routed to
 /// `IntToFloat` / `FloatToInt` / `Upcast` / `Downcast` instead.
+///
 /// Refusing here surfaces the bug loudly instead of producing
 /// IR with mismatched value/type categories that the LLVM
 /// verifier rejects (or worse, silently UB).
@@ -38,4 +39,22 @@ pub fn callee_void_but_non_unit(result_ty: impl Debug) -> String {
          — sema should have rejected this call",
         result_ty
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The void-callee refusal renders the expected HIR type in its debug form
+    /// and blames sema, because a void callee for a value-typed call is a
+    /// front-end disagreement, not a user error to be reported as one.
+    #[test]
+    fn test_callee_void_but_non_unit_renders_the_type_and_blames_sema() {
+        let text = callee_void_but_non_unit(7u8);
+        assert!(
+            text.contains("non-Unit result type 7 "),
+            "the expected type must follow the wording; got: {text}"
+        );
+        assert!(text.contains("sema should have rejected"), "got: {text}");
+    }
 }

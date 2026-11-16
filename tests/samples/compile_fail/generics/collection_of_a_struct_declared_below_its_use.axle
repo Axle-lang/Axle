@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0604
+// The struct is declared below the collection that holds it, so its fields are
+// not lowered when the collection is instantiated. The refusal must hold for
+// either order of the declarations, as it does for a struct declared above.
+
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let xs = new ArrayList<Buf>();
+    return 0;
+}
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}

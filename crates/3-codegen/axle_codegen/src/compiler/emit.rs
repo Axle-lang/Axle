@@ -1,9 +1,9 @@
 //! The [`Compiler`] entry points: HIR → IR text / binary / bitcode /
 //! assembly / object.
 //!
-//! Each lowers through `prepare_user_module` and emits through
-//! `crate::binary`; the bitcode path bypasses it because it produces the blobs
-//! user compiles later fold in.
+//! Each lowers through [`prepare_user_module`](Compiler::prepare_user_module)
+//! and emits through [`crate::binary`]; the bitcode path bypasses it because it
+//! produces the blobs user compiles later fold in.
 
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
@@ -30,7 +30,8 @@ use crate::units::{self, EmittedSet, UnitPlan};
 impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text, after
     /// the `extra_bitcodes` fold and the level's pass pipeline, so it matches
-    /// what `compile_hir_to_binary` feeds the backend.
+    /// what [`compile_hir_to_binary`](Self::compile_hir_to_binary) feeds the
+    /// backend.
     pub fn compile_hir_to_ir_str(
         &self,
         hir: &axle_hir::HirProgram,
@@ -47,9 +48,10 @@ impl Compiler {
     /// [`compile_hir_to_ir_str`](Self::compile_hir_to_ir_str) prints the module
     /// after the pass pipeline, which from `-O1` is at least
     /// `always-inline,inline,mem2reg,sroa,early-cse,simplifycfg`
-    /// ([`OptLevel::pass_pipeline_spec`](crate::config::OptLevel::pass_pipeline_spec)),
-    /// so promoted allocas and folded callees hide how good the emitted module
-    /// was. This is the artefact to measure what Axle hands LLVM: a redundant
+    /// (`OptLevel::pass_pipeline_spec`), so promoted allocas and folded callees
+    /// hide how good the emitted module was.
+    ///
+    /// This is the artefact to measure what Axle hands LLVM: a redundant
     /// instruction visible here and absent there was cleaned up by the
     /// optimiser, not avoided by the compiler.
     ///
@@ -84,7 +86,7 @@ impl Compiler {
     ///
     /// `prof` records codegen's stages under `axle build --verbose`: the HIR→IR
     /// build, the LLVM pipeline, object emit + link, and the reachability probe
-    /// when the program is split across units ([`crate::timings`] holds the
+    /// when the program is split across units (`crate::timings` holds the
     /// rows). `None` costs nothing.
     pub fn compile_hir_to_binary(
         &self,
@@ -93,13 +95,16 @@ impl Compiler {
         prof: Option<&Profiler>,
     ) -> Result<(), Vec<CodegenError>> {
         let target = self.effective_target();
+
         // A typed `RuntimeLibNotFound` before a full codegen pass that would
         // only fail at lld.
         target
             .verify_runtime_libs_available()
             .map_err(|e| vec![e])?;
+
         // Likewise for an `AXLE_SYSROOT` that cannot serve the link.
         target.verify_system_libs_located().map_err(|e| vec![e])?;
+
         // Otherwise a missing `dist/` in `-o dist/app` surfaces as a low-level
         // lld error instead of `failed_to_create_dir`.
         ensure_parent_dir(output)?;
@@ -112,11 +117,13 @@ impl Compiler {
             reloc: self.reloc_mode(),
             prof,
         };
+
         // A program sema pruned already says which bodies are reached, so a
         // split is planned from the HIR and no module is built to find out.
         if let Some(units) = self.units_from_stamped_reach(hir) {
             return self.emit_split_binary(hir, &units, &plan);
         }
+
         // Otherwise the whole-program module is built first whatever the unit
         // count: it is the single-module build, and the reachability probe a
         // split needs when nothing was stamped, since then only
@@ -137,6 +144,7 @@ impl Compiler {
         if units.len() <= 1 {
             return self.finish_single_module(&module, &plan);
         }
+
         // Nothing from the probe survives into the split build but the
         // partition: each unit lowers its own module in its own context.
         drop(module);
@@ -145,7 +153,7 @@ impl Compiler {
     }
 
     /// Optimise and emit the whole-program module the binary path built: the
-    /// single-module build from `run_passes` onwards.
+    /// single-module build from [`run_passes`](Self::run_passes) onwards.
     fn finish_single_module(
         &self,
         module: &Module<'_>,
@@ -383,18 +391,20 @@ fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::{env, fs, process, thread};
 
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
     use axle_codegen_kernel::machine::Reloc;
 
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType,
+        HirType, Reach,
     };
 
-    use super::ensure_parent_dir;
+    use super::{defined_symbols, ensure_parent_dir};
     use crate::compiler::{Compiler, DefaultLinkage, FinalArtifact};
     use crate::error::CodegenError;
     use crate::target::{Arch, Platform, TargetSpec};
@@ -502,5 +512,233 @@ mod tests {
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "{errors:?}"
         );
+    }
+
+    /// The first bytes of a raw LLVM bitcode module.
+    const BITCODE_MAGIC: [u8; 4] = [b'B', b'C', 0xC0, 0xDE];
+
+    /// The first bytes of an ELF object, the form `--emit=object` takes on Linux.
+    #[cfg(target_os = "linux")]
+    const ELF_MAGIC: [u8; 4] = [0x7f, b'E', b'L', b'F'];
+
+    /// A function `name` that returns the literal seven, with the reachability
+    /// the test sets: the unit planner counts only what is reached.
+    fn seven_returning(name: &str, reach: Reach) -> HirFunction {
+        let seven = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(7),
+        );
+        HirFunction {
+            name: name.into(),
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(seven)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            reach,
+            ..Default::default()
+        }
+    }
+
+    /// A program holding `functions` in declaration order.
+    fn program_of(functions: Vec<HirFunction>) -> HirProgram {
+        let mut hir = HirProgram::new();
+        for function in functions {
+            hir.push_function(function);
+        }
+        hir
+    }
+
+    /// A Linux x86-64 compiler, so the output format does not follow the host.
+    fn linux_compiler(module_name: &str) -> Compiler {
+        Compiler::new(module_name).with_target(TargetSpec::new(Platform::Linux, Arch::X86_64))
+    }
+
+    /// A directory unique to this test process, emptied before use; the test
+    /// that makes it removes it.
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("axle_emit_{name}_{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// A pinned single unit answers "no split" whatever the program weighs, so
+    /// the whole-program module keeps its own timing row.
+    #[test]
+    fn test_may_split_pinned_single_unit_is_false() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        assert!(!Compiler::new("pin_one")
+            .with_codegen_units(Some(1))
+            .may_split(&hir));
+    }
+
+    /// A pinned count above one splits whatever the program weighs.
+    #[test]
+    fn test_may_split_pinned_several_units_is_true() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        assert!(Compiler::new("pin_two")
+            .with_codegen_units(Some(2))
+            .may_split(&hir));
+    }
+
+    /// Without stamped reachability there is no split to plan from the HIR, so
+    /// the built module is probed instead.
+    #[test]
+    fn test_units_from_stamped_reach_unstamped_program_is_none() {
+        let hir = program_of(vec![
+            seven_returning("a", Reach::Reached),
+            seven_returning("b", Reach::Reached),
+        ]);
+        let units = Compiler::new("unstamped")
+            .with_codegen_units(Some(2))
+            .units_from_stamped_reach(&hir);
+        assert!(
+            units.is_none(),
+            "a program with no stamped reach has no plan"
+        );
+    }
+
+    /// A body sema dropped is not emitted, so two reached bodies plan two units
+    /// and the dropped one takes no place in either.
+    #[test]
+    fn test_units_from_stamped_reach_plans_only_the_reached_bodies() {
+        let hir = program_of(vec![
+            seven_returning("a", Reach::Reached),
+            seven_returning("dropped", Reach::Unreached),
+            seven_returning("c", Reach::Reached),
+        ]);
+        let units = Compiler::new("stamped")
+            .with_codegen_units(Some(2))
+            .units_from_stamped_reach(&hir);
+        assert_eq!(units.map(|units| units.len()), Some(2));
+    }
+
+    /// The single-module pin answers the whole program without reading the
+    /// probe, so a `--codegen-units=1` build never depends on what it holds.
+    #[test]
+    fn test_unit_plans_pinned_single_unit_is_the_whole_program() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        let context = Context::new();
+        let probe = context.open_module("probe");
+        let plans = Compiler::new("pin_plan")
+            .with_codegen_units(Some(1))
+            .unit_plans(&hir, &probe);
+        assert_eq!(plans.len(), 1);
+        assert!(plans[0].is_whole_program());
+    }
+
+    /// Only a defined symbol is a body the binary holds: a bodyless declaration
+    /// in the module is not counted.
+    #[test]
+    fn test_defined_symbols_excludes_bodyless_declarations() {
+        let context = Context::new();
+        let module = context.open_module("symbols");
+        module.declare_function(
+            "declared_only",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let defined = module.declare_function(
+            "defined_here",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let builder = context.open_builder();
+        let entry = builder.ir().append_in(defined, "entry");
+        builder.ir().position(entry);
+        builder.ir().ret(None).expect("ret must build");
+
+        let symbols = defined_symbols(&module);
+        assert!(symbols.contains("defined_here"));
+        assert!(!symbols.contains("declared_only"));
+    }
+
+    /// Raw IR is the module as this crate emits it: the defined function and its
+    /// constant return are present.
+    #[test]
+    fn test_compile_hir_to_ir_str_raw_prints_the_emitted_return() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        let ir = Compiler::new("raw_ir")
+            .compile_hir_to_ir_str_raw(&hir)
+            .expect("the program lowers");
+        assert!(ir.contains("define "), "{ir}");
+        assert!(ir.contains("ret i32 7"), "{ir}");
+    }
+
+    /// The bitcode door writes LLVM bitcode, whose first bytes are the magic
+    /// every bitcode reader checks.
+    #[test]
+    fn test_compile_hir_to_bitcode_starts_with_the_bitcode_magic() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        let bytes = linux_compiler("bitcode_magic")
+            .compile_hir_to_bitcode(&hir)
+            .expect("the program lowers");
+        assert!(bytes.starts_with(&BITCODE_MAGIC), "{bytes:02x?}");
+    }
+
+    /// A program only codegen refuses is refused by the bitcode door as well, not
+    /// written out as a blob.
+    #[test]
+    fn test_compile_hir_to_bitcode_refuses_an_error_node() {
+        let hir = returning(HirExpr::error(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+        ));
+        assert!(Compiler::new("bitcode_refused")
+            .compile_hir_to_bitcode(&hir)
+            .is_err());
+    }
+
+    /// The bitcode file door creates the missing parent directory before it
+    /// writes, as the other output doors do.
+    #[test]
+    fn test_compile_hir_to_bitcode_file_creates_its_parent_directory() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        let dir = scratch_dir("bitcode_file");
+        let output = dir.join("nested").join("module.bc");
+        linux_compiler("bitcode_file")
+            .compile_hir_to_bitcode_file(&hir, &output)
+            .expect("the file is written");
+        let bytes = fs::read(&output).expect("the bitcode file exists");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(bytes.starts_with(&BITCODE_MAGIC));
+    }
+
+    /// `--emit=object` on Linux is an ELF file, the form a linker consumes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_compile_hir_to_object_writes_an_elf_object() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        let dir = scratch_dir("object");
+        let output = dir.join("out.o");
+        linux_compiler("object")
+            .compile_hir_to_object(&hir, &output)
+            .expect("the object emits");
+        let bytes = fs::read(&output).expect("the object file is written");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(bytes.starts_with(&ELF_MAGIC));
+    }
+
+    /// `--emit=asm` writes text in which the function's return is spelled as an
+    /// instruction, a form an object file never carries.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_compile_hir_to_asm_writes_text_with_a_return_instruction() {
+        let hir = program_of(vec![seven_returning("f", Reach::Reached)]);
+        let dir = scratch_dir("asm");
+        let output = dir.join("out.s");
+        linux_compiler("asm")
+            .compile_hir_to_asm(&hir, &output)
+            .expect("the assembly emits");
+        let text = fs::read_to_string(&output).expect("the assembly is UTF-8 text");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(text.contains("\tret"), "{text}");
     }
 }

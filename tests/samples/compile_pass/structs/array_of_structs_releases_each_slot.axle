@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A `new T[n]` of structs owns what each slot's fields hold. The buffers are
+// released at scope exit, slot by slot; a slot written twice releases what it
+// held before the second value lands; a slot never written holds nothing and
+// costs the teardown nothing.
+//
+// exit codes:
+//   1 — a slot lost the value stored last
+//   2 — the literal store was lost
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn make(n : i32) : Buf {
+    return Buf { buf: [n, n], n: n };
+}
+
+fn main() : i32 {
+    let mut xs = new Buf[4];
+    xs[0] = make(1);
+    xs[0] = make(5);
+    xs[1] = Buf { buf: [2], n: 2 };
+    xs[2] = make(3);
+    if (xs[0].n + xs[2].n != 8) { return 1; }
+    if (xs[1].n != 2) { return 2; }
+    return 0;
+}

@@ -345,3 +345,28 @@ fn test_fold_of_a_product_dividend_keeps_the_site_id_and_mints_fresh_ones() {
         );
     }
 }
+
+/// A dividend read at one type and reduced into a result of another is not
+/// the one-type shape the fold reads, so it keeps its remainder. The
+/// same-type twin, identical in every other respect, is folded.
+#[test]
+fn test_gate_refuses_a_dividend_of_a_different_type_from_its_result() {
+    let m = PARK_MILLER_MODULUS;
+    let mut narrower = remainder(
+        dividend_local(&HirType::I32),
+        m,
+        &HirType::I64,
+        Some(Interval::range(0, 100)),
+    );
+    run_fold(&mut narrower);
+    assert!(is_remainder(&narrower));
+
+    let mut same_type = remainder(
+        dividend_local(&HirType::I64),
+        m,
+        &HirType::I64,
+        Some(Interval::range(0, 100)),
+    );
+    run_fold(&mut same_type);
+    assert!(!is_remainder(&same_type));
+}

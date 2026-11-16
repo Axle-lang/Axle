@@ -3,10 +3,9 @@
 //!
 //! `hir_passes::idioms::realloc_idiom` folds a `while` spelling of that copy
 //! into a `realloc` in a user compile, and a stdlib build refuses to rewrite the
-//! outlined growth tail. The fold would withdraw `!invariant.load` from length
-//! loads only in the compilation that holds it, while a user program reads the
-//! builder's buffer length under the claim that the header never changes. The
-//! guard pins the absence from both sides: the tail is in the module, and no
+//! outlined growth tail: the rewrite is destructive and a compilation that
+//! carries the body onward as bitcode expects the shape whole. The guard pins
+//! the absence from both sides: the tail is in the module, and no
 //! grow call is. The copy itself is a counted `for` over a buffer nothing else
 //! holds yet, which `array_idioms` lowers to a bulk `memcpy` instead of an
 //! element loop the vectoriser can only guard with a runtime alias check.

@@ -30,7 +30,7 @@ fn pos(c : Shared<Counter>) : i64 {
     return c.hits as i64;
 }
 
-fn make(c : Shared<Counter>) : Shared<Store> {
+fn make(mut c : Shared<Counter>) : Shared<Store> {
     c.hits = c.hits + 1;
     return share new Store(9);
 }

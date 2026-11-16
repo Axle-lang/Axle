@@ -124,7 +124,7 @@ fn main() : i32 {
 #[test]
 fn test_write_through_array_param_survives_o2_o3() {
     let src = "\
-fn fill(a : i32[]) { a[0] = 42; }
+fn fill(mut a : i32[]) { a[0] = 42; }
 fn main() : i32 {
     let mut a : i32[] = [1, 2, 3];
     fill(a);
@@ -155,7 +155,7 @@ class Box {
     pub(file) n : i32,
     constructor(v : i32) { self.n = v; }
 }
-fn incr(p : Box) { p.n = p.n + 1; }
+fn incr(mut p : Box) { p.n = p.n + 1; }
 fn main() : i32 {
     let mut b : Box = new Box(10);
     incr(b);
@@ -188,7 +188,7 @@ class Pt {
     pub(file) y : i32,
     constructor(x : i32, y : i32) { self.x = x; self.y = y; }
 }
-fn init(p : Pt) { p.x = 7; p.y = 9; }
+fn init(mut p : Pt) { p.x = 7; p.y = 9; }
 fn main() : i32 {
     let mut p : Pt = new Pt(0, 0);
     init(p);

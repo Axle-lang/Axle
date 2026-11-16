@@ -266,3 +266,10 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 - [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)
 - [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — the index of every stamp the rows above read, and the pass that wrote each
 - [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — `may_throw` / `purity` / `termination`, the sema verdicts behind the attribute sets here
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| No call site remains for `axle_string_byte_len`; length reads lower to an inline header load | The stdlib still binds the symbol with `@link(symbol = "axle_string_byte_len")`, and the runtime leaf's doc names codegen as a caller for `String.length` and `byteAt` | wrong | `crates/5-stdlib/axle_stdlib/axle/ffi/libc/cstr.axle` (the `axle_string_byte_len` link), `crates/4-runtime/axle_runtime/src/ffi/marshal/string_len.rs` (`axle_string_byte_len`) |
+| The leaves folded are the shared, string and `axle_sdiv_magic` ones (`RUNTIME_NATIVE_IR`, `RUNTIME_LINKONCE_IR`) | A third folding, `LateInline`, carries the `vmath` vector kernels (`RUNTIME_VECTOR_KERNEL_IR`, `with_vector_kernel_leaves`), folded only into a module that names them and inlined after the loop passes; this page never mentions it | missing | `crates/4-runtime/axle_runtime/build/native_ir.rs` (`LeafFolding::LateInline`), `crates/3-codegen/axle_codegen/src/compiler/mod.rs` |

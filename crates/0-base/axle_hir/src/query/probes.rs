@@ -7,8 +7,17 @@
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{HirBlock, HirExpr, HirExprKind};
 
-/// `true` when `block` contains at least one `ArenaAlloc` expression.
+/// `true` when `block` allocates into the arena: an `ArenaAlloc` object, or a
+/// `new T[n]` buffer that lives in the arena ([`crate::HirNewArray::lives_in_arena`]).
 /// Short-circuits at the first hit (arena-heavy code bails immediately).
+///
+/// The buffer is asked for its verdict, not its stamped tier, so the answer is
+/// the same before `alloc_routing` runs as after: `arena_usage` and the
+/// `branch_outline` candidate filter both run ahead of it, and a frame that
+/// bumps a buffer without its mark and rewind would never hand the bytes back.
+/// The verdict covers every buffer the router sends to `ArenaBump` and, for a
+/// shared holder the router keeps on its own tier, one more — an unneeded
+/// rewind, which restores a cursor that never moved.
 pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
     #[derive(Default)]
     struct Detector {
@@ -19,7 +28,9 @@ pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
             if self.found {
                 return;
             }
-            if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
+            let bumps = matches!(expr.kind, HirExprKind::ArenaAlloc(_))
+                || matches!(&expr.kind, HirExprKind::NewArray(buffer) if buffer.lives_in_arena());
+            if bumps {
                 self.found = true;
                 return;
             }
@@ -83,6 +94,7 @@ mod tests {
                 unwind: Default::default(),
                 finalizer: None,
                 ctor_fid: None,
+                ctor: Default::default(),
             }),
         )
     }
@@ -101,6 +113,45 @@ mod tests {
     fn test_top_level_arena_alloc_is_found() {
         let block = HirBlock::new(vec![expr_stmt(arena_expr())], Span::dummy());
         assert!(block_contains_arena_alloc(&block));
+    }
+
+    fn new_array_stmt(confinement: crate::FrameConfinement) -> HirStmt {
+        let count = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Local(crate::LocalId::new(0)),
+        );
+        expr_stmt(HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::NewArray(crate::HirNewArray {
+                elem: HirType::I64,
+                count: Box::new(count),
+                strategy: HirAllocStrategy::default(),
+                runtime_check: Default::default(),
+                data_init: Default::default(),
+                supersedes: None,
+                confinement,
+            }),
+        ))
+    }
+
+    /// A buffer bumped in the arena needs the frame's mark and rewind as much
+    /// as an object does; one that escapes takes the heap and needs neither.
+    #[test]
+    fn test_a_buffer_living_in_the_arena_is_found() {
+        let arena = HirBlock::new(
+            vec![new_array_stmt(crate::FrameConfinement::Confined)],
+            Span::dummy(),
+        );
+        assert!(block_contains_arena_alloc(&arena));
+        let heap = HirBlock::new(
+            vec![new_array_stmt(crate::FrameConfinement::Escapes)],
+            Span::dummy(),
+        );
+        assert!(!block_contains_arena_alloc(&heap));
     }
 
     #[test]

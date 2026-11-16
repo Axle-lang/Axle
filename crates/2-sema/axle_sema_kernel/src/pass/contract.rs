@@ -143,7 +143,7 @@ impl<U, S, Inv: Clone> ScheduledPass<U, S, Inv> for FnPass<U, S, Inv> {
 pub struct RewritePass<U, S, Inv> {
     run: fn(&mut U),
     invalidates: Inv,
-    /// `PhantomData` over the sink, which this adapter's body never touches.
+    /// [`PhantomData`] over the sink, which this adapter's body never touches.
     sink: PhantomData<fn(&mut S)>,
 }
 
@@ -171,13 +171,15 @@ impl<U, S, Inv: Clone> ScheduledPass<U, S, Inv> for RewritePass<U, S, Inv> {
 
 /// A [`ScheduledPass`] that only **reads** the unit, reporting into the sink.
 ///
-/// Takes no invalidation because `run` receives `&U`: a pass that cannot reach a
-/// `&mut U` cannot have rewritten anything, so [`Changed::No`] is a consequence of
-/// the type. `Inv: Default` supplies the value the trait demands and the driver
+/// Takes no invalidation because `run` receives `&U`: a pass that cannot reach
+/// a `&mut U` cannot have rewritten anything, so [`Changed::No`] is a
+/// consequence of the type.
+///
+/// `Inv: Default` supplies the value the trait demands and the driver
 /// never reads (only on [`Changed::Yes`]).
 pub struct VerifyPass<U, S, Inv> {
     run: fn(&U, &mut S),
-    /// `PhantomData` over the invalidation domain: this adapter names no
+    /// [`PhantomData`] over the invalidation domain: this adapter names no
     /// invalidation, but the trait it implements is generic over one.
     invalidation: PhantomData<fn() -> Inv>,
 }
@@ -212,8 +214,8 @@ impl<U, S, Inv: Default> ScheduledPass<U, S, Inv> for VerifyPass<U, S, Inv> {
 /// both derives and rewrites, or has something to *report*, is a [`FnPass`].
 pub struct StampPass<U, S, Inv> {
     run: fn(&mut U),
-    /// `PhantomData` over the sink and the invalidation domain, neither of which
-    /// this adapter names.
+    /// [`PhantomData`] over the sink and the invalidation domain, neither of
+    /// which this adapter names.
     unused: PhantomData<fn(&mut S) -> Inv>,
 }
 
@@ -315,5 +317,46 @@ mod tests {
         assert_eq!(pass.run(&mut unit, &mut Vec::new()), Changed::No);
         assert_eq!(unit, 1);
         assert!(ScheduledPass::<u32, Vec<u32>, Vec<&'static str>>::invalidates(&pass).is_empty());
+    }
+
+    #[test]
+    fn test_rewrite_pass_answers_yes_even_when_its_body_changes_nothing() {
+        fn body(_unit: &mut u32) {}
+        let mut pass: RewritePass<u32, Vec<u32>, &'static str> =
+            RewritePass::new(body, "ownership");
+        assert_eq!(
+            pass.run(&mut 0, &mut Vec::new()),
+            Changed::Yes,
+            "a body with no verdict is taken as a rewrite"
+        );
+    }
+
+    #[test]
+    fn test_rewrite_pass_runs_its_body_on_every_call_and_keeps_its_declaration() {
+        fn body(unit: &mut u32) {
+            *unit += 1;
+        }
+        let mut pass: RewritePass<u32, Vec<u32>, &'static str> =
+            RewritePass::new(body, "ownership");
+        let mut unit = 0u32;
+        assert_eq!(pass.run(&mut unit, &mut Vec::new()), Changed::Yes);
+        assert_eq!(pass.run(&mut unit, &mut Vec::new()), Changed::Yes);
+        assert_eq!(unit, 2, "the body was entered on each run");
+        assert_eq!(pass.invalidates(), "ownership");
+    }
+
+    #[test]
+    fn test_changed_or_is_associative_and_yes_absorbs_every_triple() {
+        let both = [Changed::No, Changed::Yes];
+        for a in both {
+            for b in both {
+                for c in both {
+                    assert_eq!(a.or(b).or(c), a.or(b.or(c)), "{a:?} {b:?} {c:?}");
+                    let any_yes = [a, b, c].contains(&Changed::Yes);
+                    let expected = if any_yes { Changed::Yes } else { Changed::No };
+                    assert_eq!(a.or(b).or(c), expected, "{a:?} {b:?} {c:?}");
+                }
+            }
+        }
     }
 }

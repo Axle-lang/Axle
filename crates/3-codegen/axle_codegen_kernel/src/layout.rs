@@ -60,6 +60,11 @@ impl AbiLayout {
     /// Byte offset of struct element `idx` within `st`, or `None` when
     /// `idx` is out of range for the struct.
     pub fn offset_of_element(&self, st: StructRepr<'_>, idx: u32) -> Option<u64> {
+        // Checked here: the engine below computes `count - 1` unsigned, which
+        // wraps for a struct with no field.
+        if idx >= st.llvm().count_fields() {
+            return None;
+        }
         self.target_data.offset_of_element(&st.llvm(), idx)
     }
 }

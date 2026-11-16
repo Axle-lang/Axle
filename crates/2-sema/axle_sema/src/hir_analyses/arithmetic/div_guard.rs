@@ -18,19 +18,24 @@
 //! A *variable* divisor proven `>= 1` by arithmetic reasoning is NOT accepted
 //! **by this stamp**: it reads the literal shape alone. Axle integers wrap in
 //! two's complement, so a "monotone" local (`let d = 1; d += C`) can wrap past
-//! `INT_MAX` back to `0` / `-1`, at which point the elided guard would have been
-//! the only thing standing between the program and a `SIGFPE` / an `INT_MIN / -1`
-//! overflow. That case is recovered soundly by [`super::positive_range`], which
-//! reads the divisor's two's-complement-aware interval out of `range`'s
-//! [`HirProgram::nonneg_values`] and raises the same `ProvenPositiveDivisor` half
-//! when the interval excludes both `0` and `-1`. [`super::positive_range`] runs
-//! **after** this stamp — the schedule's `requires` names `div_guard` first — and
-//! folds its verdict into what this stamp wrote rather than assigning over it, so
-//! the literal proof and the interval proof coexist on one node.
+//! `INT_MAX` back to `0` / `-1`, at which point the elided guard would have
+//! been the only thing standing between the program and a `SIGFPE` / an
+//! `INT_MIN / -1` overflow.
+//!
+//! That case is recovered soundly by [`super::positive_range`], which reads the
+//! divisor's two's-complement-aware interval out of `range`'s
+//! [`HirProgram::nonneg_values`] and raises the same `ProvenPositiveDivisor`
+//! half when the interval excludes both `0` and `-1`.
+//!
+//! [`super::positive_range`] runs **after** this stamp — the schedule's
+//! `requires` names `div_guard` first — and folds its verdict into what this
+//! stamp wrote rather than assigning over it, so the literal proof and the
+//! interval proof coexist on one node.
 //!
 //! Absence of proof keeps the guard: an un-run pass leaves the set empty
-//! and every guard is emitted, which is correct (just unoptimised). Note a
-//! literal divisor is usually strength-reduced to a magic multiply by
+//! and every guard is emitted, which is correct (just unoptimised).
+//!
+//! Note a literal divisor is usually strength-reduced to a magic multiply by
 //! `codegen::ops::const_div` (no guard at all), so this stamp is the
 //! belt-and-braces path for the residual literal `idiv` sites.
 
@@ -541,5 +546,104 @@ mod tests {
     /// A local operand, for the non-literal divisor above.
     fn local_i64(id: u32, slot: u32) -> HirExpr {
         node(id, HirType::I64, HirExprKind::Local(LocalId::new(slot)))
+    }
+
+    /// `compute` walks every user function. A positive-literal division in a
+    /// later function is stamped while the zero-divisor division before it is not,
+    /// so a stamper that reads only the first body fails here.
+    #[test]
+    fn test_div_guard_positive_division_in_a_second_function_is_stamped() {
+        let mut p = HirProgram::new();
+        p.push_function(fn_with(vec![ret(div_mod(
+            1,
+            ArithOp::Div,
+            int_lit(2, 100),
+            int_lit(3, 0),
+        ))]));
+        p.push_function(fn_with(vec![ret(div_mod(
+            4,
+            ArithOp::Div,
+            int_lit(5, 100),
+            int_lit(6, 4),
+        ))]));
+        compute(&mut p);
+        let safe = proven_positive_nodes(&p);
+        assert!(safe.contains(&HirNodeId::new(4)));
+        assert!(!safe.contains(&HirNodeId::new(1)));
+    }
+
+    /// The stamper descends the dividend: an inner division by a positive literal
+    /// is stamped while the outer division by zero keeps its guard.
+    #[test]
+    fn test_div_guard_inner_division_in_the_dividend_is_stamped_outer_zero_divisor_kept() {
+        let inner = div_mod(11, ArithOp::Div, int_lit(12, 100), int_lit(13, 2));
+        let outer = div_mod(10, ArithOp::Div, inner, int_lit(14, 0));
+        let safe = run(fn_with(vec![ret(outer)]));
+        assert!(safe.contains(&HirNodeId::new(11)));
+        assert!(!safe.contains(&HirNodeId::new(10)));
+    }
+
+    /// A divisor that is itself a `Mod` is not a literal, so the outer division
+    /// keeps its guard, even though the inner `Mod` by `3` is stamped and its
+    /// result can never be zero.
+    #[test]
+    fn test_div_guard_divisor_that_is_a_mod_by_a_literal_keeps_the_outer_guard() {
+        let modulo = div_mod(11, ArithOp::Mod, local_i64(12, 0), int_lit(13, 3));
+        let outer = div_mod(10, ArithOp::Div, int_lit(14, 100), modulo);
+        let safe = run(fn_with(vec![ret(outer)]));
+        assert!(safe.contains(&HirNodeId::new(11)));
+        assert!(!safe.contains(&HirNodeId::new(10)));
+    }
+
+    /// A literal divisor that is present but not `>= 1` is declined with the
+    /// blocker that names the missing premise. The generic "not a literal"
+    /// blocker would hide that the literal was seen and refused.
+    #[test]
+    fn test_run_records_a_non_positive_literal_divisor_as_not_proven_positive() {
+        use axle_hir::decision::{recorder, Blocker, Outcome};
+
+        let f = fn_with(vec![ret(div_mod(
+            1,
+            ArithOp::Div,
+            int_lit(2, 100),
+            int_lit(3, -5),
+        ))]);
+        let r = recorder().expect("nothing else is recording");
+        let _ = run(f);
+        let log = r.take();
+
+        let decided: Vec<_> = log
+            .iter()
+            .filter(|d| d.node == Some(HirNodeId::new(1)))
+            .collect();
+        assert_eq!(decided.len(), 1, "one division, one verdict: {log:?}");
+        assert_eq!(
+            decided[0].outcome,
+            Outcome::Declined(Blocker::DivisorNotProvenPositive)
+        );
+    }
+
+    /// A positive-literal divisor is recorded as applied on the division's own node,
+    /// so the journal answers "why is this unguarded" with the proof.
+    #[test]
+    fn test_run_records_a_positive_literal_divisor_as_applied_on_its_node() {
+        use axle_hir::decision::recorder;
+
+        let f = fn_with(vec![ret(div_mod(
+            1,
+            ArithOp::Div,
+            int_lit(2, 100),
+            int_lit(3, 4),
+        ))]);
+        let r = recorder().expect("nothing else is recording");
+        let _ = run(f);
+        let log = r.take();
+
+        let decided: Vec<_> = log
+            .iter()
+            .filter(|d| d.node == Some(HirNodeId::new(1)))
+            .collect();
+        assert_eq!(decided.len(), 1, "one division, one verdict: {log:?}");
+        assert!(decided[0].outcome.applied());
     }
 }

@@ -427,3 +427,250 @@ fn start() : Future<i32[]> {
     let hir = tests::analyze_code(src).expect("the fixture compiles");
     assert_eq!(result_walks(&hir, "start"), vec![None]);
 }
+
+/// A launch argument that is a call handing its caller a fresh object is that
+/// object's only holder, so the task is handed its release.
+#[test]
+fn test_handover_call_result_argument_is_transferred() {
+    let src = "class Box { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+fn read(b : Box) : i32 { return b.v; }
+fn make(v : i32) : Box { return new Box(v); }
+fn start() : Future<i32> {
+    return spawn read(make(3));
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert!(
+        matches!(
+            stamped.first().and_then(|h| h.first()),
+            Some(ArgHandover::Transferred(HandedRelease::Object(Some(_))))
+        ),
+        "{stamped:?}"
+    );
+}
+
+/// The same buffer launched twice: each task reads it while the frame still
+/// names it, so neither launch is the frame's last use and neither hands it over.
+#[test]
+fn test_handover_buffer_launched_twice_is_lent_to_both_tasks() {
+    let src = format!(
+        "{SUM}fn start(n : i32) : i32 {{
+    let mut a : i32[] = new i32[n];
+    for (i of 0..n) {{ a[i] = 1; }}
+    let mut f : Future<i32> = spawn sum(a);
+    let mut g : Future<i32> = spawn sum(a);
+    let r : i32 = await f;
+    let s : i32 = await g;
+    return r + s;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert_eq!(stamped.len(), 2, "{stamped:?}");
+    assert!(
+        stamped
+            .iter()
+            .all(|h| h.first() == Some(&ArgHandover::Lent)),
+        "{stamped:?}"
+    );
+}
+
+/// A shared value created at the launch is one fresh reference, and the task is
+/// handed that one count.
+#[test]
+fn test_handover_fresh_shared_argument_hands_its_one_count_over() {
+    let src = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+fn read(c : Shared<Cell>) : i32 { return c.v; }
+fn start() : Future<i32> {
+    return spawn read(share new Cell(4));
+}
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "start");
+    assert!(
+        matches!(
+            stamped.first().and_then(|h| h.first()),
+            Some(ArgHandover::CoOwned {
+                count: CountSource::Handed,
+                ..
+            })
+        ),
+        "a fresh reference is handed, not raised: {stamped:?}"
+    );
+}
+
+/// Every statement of `function` that releases an owned object, a `dyn Trait`
+/// value or a raw allocation.
+fn object_releases(program: &HirProgram, function: &str) -> usize {
+    struct Releases(usize);
+    impl HirVisit for Releases {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if matches!(
+                stmt.kind,
+                HirStmtKind::Free(_)
+                    | HirStmtKind::DropOwnedObject { .. }
+                    | HirStmtKind::DropTraitObject { .. }
+            ) {
+                self.0 += 1;
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let f = tests::user_fn(program, function);
+    let mut releases = Releases(0);
+    releases.visit_block(&f.body);
+    releases.0
+}
+
+const CELL: &str = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+fn read(c : Cell) : i32 { return c.v; }
+fn take(own c : Cell) : i32 { return c.v; }
+";
+
+/// The one stamp of the one launch of `start`.
+fn only_handover(program: &HirProgram) -> ArgHandover {
+    let stamped = handovers(program, "start");
+    assert_eq!(stamped.len(), 1, "one launch expected: {stamped:?}");
+    assert_eq!(stamped[0].len(), 1, "one argument expected: {stamped:?}");
+    stamped[0][0].clone()
+}
+
+/// An `own` parameter whose only appearance is the launch is the task's: the
+/// worker releases it, and the frame — which withholds an `own` parameter handed
+/// to any launch — releases nothing.
+#[test]
+fn test_handover_own_param_launched_once_is_transferred() {
+    let src = format!("{CELL}fn start(own c : Cell) : Future<i32> {{ return spawn read(c); }}\n");
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert!(
+        matches!(
+            only_handover(&hir),
+            ArgHandover::Transferred(HandedRelease::Object(_))
+        ),
+        "{:?}",
+        handovers(&hir, "start")
+    );
+    assert_eq!(object_releases(&hir, "start"), 0);
+}
+
+/// The same hand-over to a platform thread.
+#[test]
+fn test_handover_own_param_given_to_a_thread_is_transferred() {
+    let src = format!(
+        "use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+{CELL}fn start(own c : Cell) : Thread ! IllegalStateException {{ return Thread::run(read, c); }}\n"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert!(matches!(
+        only_handover(&hir),
+        ArgHandover::Transferred(HandedRelease::Object(_))
+    ));
+}
+
+/// The launch need not be at the function's top: a branch runs at most once.
+#[test]
+fn test_handover_own_param_launched_in_a_branch_is_transferred() {
+    let src = format!(
+        "{CELL}fn pick(own c : Cell, flag : bool) : i32 {{
+    if (flag) {{
+        let f : Future<i32> = spawn read(c);
+        return await f;
+    }}
+    return 0;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    let stamped = handovers(&hir, "pick");
+    assert!(
+        matches!(
+            stamped.first().and_then(|h| h.first()),
+            Some(ArgHandover::Transferred(HandedRelease::Object(_)))
+        ),
+        "{stamped:?}"
+    );
+}
+
+/// A parameter the body reads again is not given away: the frame would be
+/// reading what the worker may already have released.
+#[test]
+fn test_handover_own_param_read_after_the_launch_stays_lent() {
+    let src = format!(
+        "{CELL}fn start(own c : Cell) : i32 {{
+    let f : Future<i32> = spawn read(c);
+    let r : i32 = await f;
+    return r + c.v;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(only_handover(&hir), ArgHandover::Lent);
+}
+
+/// A read before the launch counts too: the question is asked of the whole
+/// body, not of the statements after the launch.
+#[test]
+fn test_handover_own_param_read_before_the_launch_stays_lent() {
+    let src = format!(
+        "{CELL}fn start(own c : Cell) : i32 {{
+    let v : i32 = c.v;
+    let f : Future<i32> = spawn read(c);
+    return await f;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(only_handover(&hir), ArgHandover::Lent);
+}
+
+/// A launch in a loop runs again, and a worker releasing the parameter once per
+/// turn would release it more than once.
+#[test]
+fn test_handover_own_param_launched_in_a_loop_stays_lent() {
+    let src = format!(
+        "{CELL}fn start(own c : Cell) : i32 {{
+    let mut total : i32 = 0;
+    for (i of 0..3) {{
+        let f : Future<i32> = spawn read(c);
+        total = total + await f;
+    }}
+    return total;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(only_handover(&hir), ArgHandover::Lent);
+}
+
+/// A target that takes the parameter `own` releases it itself: the worker must
+/// not, or the object is released twice.
+#[test]
+fn test_handover_own_param_to_an_own_target_stays_lent() {
+    let src = format!("{CELL}fn start(own c : Cell) : Future<i32> {{ return spawn take(c); }}\n");
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(only_handover(&hir), ArgHandover::Lent);
+}
+
+/// A `dyn Trait` parameter is released by the tag dispatch the frame's scope
+/// exit would run.
+#[test]
+fn test_handover_own_trait_param_is_transferred_as_a_trait_release() {
+    let src = "trait Job { fn run(self) : i32; }
+class Impl : Job { pub fn run(self) : i32 { return 3; } }
+fn execute(j : Job) : i32 { return j.run(); }
+fn start(own j : Job) : Future<i32> { return spawn execute(j); }
+";
+    let hir = tests::analyze_code(src).expect("the fixture compiles");
+    assert!(
+        matches!(
+            only_handover(&hir),
+            ArgHandover::Transferred(HandedRelease::Trait(_))
+        ),
+        "{:?}",
+        handovers(&hir, "start")
+    );
+    assert_eq!(object_releases(&hir, "start"), 0);
+}

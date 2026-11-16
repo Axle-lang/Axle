@@ -31,9 +31,6 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `EmitFnCtx::new` resets the per-function state and `Drop` resets it again,
     // tying the reset to the body's scope.
     let mut emit = EmitFnCtx::new(cg);
-    // Entry-block defs dominate every block, so `record_heap_ptr` can promote a
-    // cache entry whose def site is the entry block.
-    emit.state.bindings.entry_block = Some(entry);
 
     seed_per_function_state(&mut emit, f)?;
 

@@ -111,7 +111,7 @@ trait InputStream : Closeable {
      * @param len     maximum bytes to read
      * @return bytes read, or -1 at EOF
      */
-    fn readBytes(self, buf : i8[], offset : i64, len : i64) : i64 ! IOException;
+    fn readBytes(self, mut buf : i8[], offset : i64, len : i64) : i64 ! IOException;
 
     /**
      * Skip up to `n` bytes forward in the stream.
@@ -323,7 +323,7 @@ class FileInputStream : InputStream {
      * @return bytes read, or -1 at EOF
      * @throws IOException if the stream is closed or a read error occurs.
      */
-    pub fn readBytes(self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+    pub fn readBytes(self, mut buf : i8[], offset : i64, len : i64) : i64 ! IOException {
         if (self.handle == 0) {
             throw IOException("FileInputStream.readBytes: stream closed");
         }
@@ -560,7 +560,7 @@ class ByteArrayInputStream : InputStream {
      *         caller miscount rather than a stream condition and so is
      *         refused as the file streams refuse it.
      */
-    pub fn readBytes(mut self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
+    pub fn readBytes(mut self, mut buf : i8[], offset : i64, len : i64) : i64 ! IOException {
         if (len <= 0) { return 0; }
         if (!spanFits(buf, offset, len)) {
             throw IOException("ByteArrayInputStream.readBytes: window is outside the buffer");

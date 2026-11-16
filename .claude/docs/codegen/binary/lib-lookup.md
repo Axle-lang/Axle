@@ -15,7 +15,10 @@ unzipping a release archive anywhere on disk works.
 ## Search order — `find_axle_lib(target, stem, env_var_full)`
 
 The per-archive full-path override first, then the relocatable layouts
-around the running executable, then the directory override:
+around the running executable, then the directory override. Steps 2 to 6 are
+one list, `search_directories`, that the set rule and the per-archive search
+both read, so a layout is added in one place and the diagnostic names it from
+the same row.
 
 The four archives are resolved **as a set**: the first directory below that
 holds all of them answers for all of them. Resolved one at a time, a tree

@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A read whose handle is thrown away as the last statement of a try body adds no count that outlives it.
+
+use std::collections::ArrayList;
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Item {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn make(v : i32, log : Shared<Log>) : Shared<Item> {
+    return share new Item(v, log);
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let l : ArrayList<Shared<Item>> = new ArrayList<Shared<Item>>();
+    l.add(make(0, log));
+    try {
+        l.get(0);
+    } catch e : IndexOutOfBoundsException {
+        return;
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

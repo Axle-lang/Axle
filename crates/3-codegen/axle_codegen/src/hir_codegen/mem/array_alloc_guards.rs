@@ -10,10 +10,11 @@
 //! `emit_null_guard(cg, ptr)` a caller has to remember to call is a guard that
 //! holds until someone adds an allocator tier or a second emitter — and it did
 //! not hold: it stood in front of one of the two heap-array emitters while the
-//! other stored through the pointer with nothing between. So allocating is now
-//! [`ProgramCodegen::emit_checked_alloc`], which returns the pointer *after*
-//! branching on null. There is no call that yields an unchecked one, so there
-//! is nothing left to forget.
+//! other stored through the pointer with nothing between.
+//!
+//! So allocating is now [`ProgramCodegen::emit_checked_alloc`], which returns
+//! the pointer *after* branching on null. There is no call that yields an
+//! unchecked one, so there is nothing left to forget.
 //!
 //! Each aborts rather than continues, because every one of them stands in front
 //! of a write through the returned pointer: a wrapped size under-allocates a
@@ -21,7 +22,7 @@
 //! the header store into a store to address zero. Both are heap-corruption
 //! primitives, so neither may be allowed to proceed.
 //!
-//! All three route through `emit_runtime_guard`, which owns the panic block,
+//! All three route through [`emit_runtime_guard`], which owns the panic block,
 //! the continuation, and the `RuntimeErrorGuard` branch-weight profile — so an
 //! abort path is laid out off the hot path and every guard site here reads the
 //! same way.
@@ -110,9 +111,11 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     /// Every allocator this compiler calls answers null when the machine
     /// refuses, and every caller writes through the pointer next; the tiers
     /// differ only in which message the abort prints and which labels the
-    /// guard carries. The arena's slow path is the other caller — it hands
-    /// back null on a refused chunk, and the constructor stores that follow
-    /// would otherwise run on address zero.
+    /// guard carries.
+    ///
+    /// The arena's slow path is the other caller — it hands back null on a
+    /// refused chunk, and the constructor stores that follow would otherwise
+    /// run on address zero.
     pub(in crate::hir_codegen) fn emit_refusable_alloc(
         &mut self,
         req: AllocRequest<'ctx, '_>,
@@ -171,3 +174,7 @@ const ARRAY_REFUSAL: Refusal = Refusal {
     ok_block: labels::LL_ARR_ALLOC_NULL_OK,
     abort_call: labels::LL_ARR_ALLOC_NULL_ABORT,
 };
+
+#[cfg(test)]
+#[path = "array_alloc_guards_tests.rs"]
+mod tests;

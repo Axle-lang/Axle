@@ -8,7 +8,9 @@
 //! T) { … item.mark() … } }`) a method call on the type parameter is lowered
 //! to [`HirCallTarget::TraitMethod`]: in the template the receiver is
 //! `TypeParam(idx)`, so the only thing known is the bound trait's contract
-//! slot. Instantiation clones that body and substitutes the receiver type to
+//! slot.
+//!
+//! Instantiation clones that body and substitutes the receiver type to
 //! the concrete type argument, but leaves the call **target** untouched — so
 //! `Caller<i32>.apply`'s body still carries `TraitMethod(Marker, …)` with an
 //! `i32` receiver.
@@ -256,6 +258,7 @@ mod tests {
             type_params: vec![],
             methods: vec![HirTraitMethod {
                 name: "mark".into(),
+                receiver: None,
                 params: vec![],
                 return_type: HirType::Unit,
                 throws: vec![],
@@ -474,6 +477,32 @@ mod tests {
     #[test]
     fn test_run_keeps_the_dispatch_of_a_class_a_descendant_overrides() {
         let (mut p, _) = class_program(true);
+        run(&mut p);
+        assert!(matches!(
+            call_target_of(&p),
+            HirCallTarget::TraitMethod { .. }
+        ));
+    }
+
+    /// A struct receiver answers only through an impl-block row for its own
+    /// type. The one row here is for `i32`, so the struct call keeps its
+    /// dispatch: retargeting it would send the call to a body that does not
+    /// take this receiver.
+    #[test]
+    fn test_run_struct_receiver_without_its_own_impl_row_keeps_its_dispatch() {
+        let mut p = program_with_impl(|_| HirType::I32, struct_receiver);
+        run(&mut p);
+        assert!(matches!(
+            call_target_of(&p),
+            HirCallTarget::TraitMethod { .. }
+        ));
+    }
+
+    /// A `string` receiver with an `i32` row is the value-side twin of the
+    /// case above: a row names one receiver type, and no other value matches it.
+    #[test]
+    fn test_run_string_receiver_with_a_primitive_row_keeps_its_dispatch() {
+        let mut p = program_with_impl(|_| HirType::I32, |_| HirType::String);
         run(&mut p);
         assert!(matches!(
             call_target_of(&p),

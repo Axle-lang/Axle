@@ -164,3 +164,10 @@ export LLVM_SYS_211_PREFIX=$(brew --prefix llvm@21)
 - [`pipeline.md`](pipeline.md) — how the crates fit together
 - [`kernels.md`](kernels.md) — the two L0 kernels in detail (R-09 mechanism)
 - Detailed setup: project root `README.md`
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `axle_sema_kernel` row lists its modules as `pass`, `dataflow`, `interval`, `scope`, `graph`, `relational`, `bounds` | The crate also publishes `ownership`, `induction`, `annotation`, `provenance` and `claim` | missing | `crates/2-sema/axle_sema_kernel/src/lib.rs` · `ownership`, `induction`, `annotation`, `provenance`, `claim` |
+| `axle_codegen_kernel` row lists the regions `CondBranch`, `CondGuard`, `NullGuard`, `CountedLoop`, `TagSwitch`, `FastPath`, `SynthFn` | The `regions` module also exports `GuardChain` and its labels | missing | `crates/3-codegen/axle_codegen_kernel/src/lib.rs` · `regions`, `GuardChain` |

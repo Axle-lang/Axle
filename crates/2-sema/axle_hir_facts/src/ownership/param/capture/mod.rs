@@ -583,6 +583,31 @@ mod tests {
         assert!(captured(vec![stmt], Some(7)).contains(&3));
     }
 
+    /// A launch's arguments are kept for the task's whole run: a policy that
+    /// proves the callee non-retaining must not clear them.
+    #[test]
+    fn test_captured_params_launch_argument_is_captured_under_a_read_through_policy() {
+        let launch = ex(HirExprKind::Spawn(axle_hir::HirSpawn::launch(
+            Box::new(call_with(vec![param(0)])),
+            axle_hir::SpawnRuntime::OsThread,
+        )));
+        let body = HirBlock::new(vec![expr_stmt(launch)], sp());
+        let cap = captured_params_with(&body, None, &|_, _| true);
+        assert!(
+            cap.contains(&0),
+            "the task reads the parameter after return"
+        );
+    }
+
+    /// The same policy still clears a plain call argument, so the launch arm is
+    /// what captures and not a policy that stopped relaxing.
+    #[test]
+    fn test_captured_params_read_through_policy_still_clears_a_plain_call() {
+        let body = HirBlock::new(vec![expr_stmt(call_with(vec![param(0)]))], sp());
+        let cap = captured_params_with(&body, None, &|_, _| true);
+        assert!(!cap.contains(&0));
+    }
+
     fn channels(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HashMap<u32, CaptureChannel> {
         let mut block = HirBlock::new(stmts, sp());
         block.result = result.map(Box::new);

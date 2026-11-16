@@ -10,6 +10,10 @@
 //! verbatim — exactly one iteration of `alloc::array_free::emit_element_walk`
 //! without the loop.
 //!
+//! A slot holding a struct is the exception to the load: the value lies in the
+//! slot, so its destructor is handed the slot's address and nothing is loaded
+//! or tested — one iteration of the walk a `ValueDtor` teardown runs.
+//!
 //! Entry invariant: `place` already carries the store's signedness / bounds
 //! policy, and the disposition is already decided by sema (CONV-001) — codegen
 //! re-derives nothing and keeps no `EmitState` mirror (CONV-004). Exit
@@ -32,9 +36,11 @@ use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, emit_free_string_slot, FreeDoor};
+use crate::hir_codegen::alloc::dtor;
 use crate::hir_codegen::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::hir_codegen::alloc::trait_drop;
 use crate::hir_codegen::alloc::transitions::emit_weak_dec_slot;
+use crate::hir_codegen::assignment;
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -50,6 +56,13 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // element, but guard defensively so the load / null-check is skipped.
     if matches!(cleanup, ArrayElementCleanup::None) {
         return Ok(());
+    }
+
+    // A struct slot is the value: its destructor takes the slot's address, and
+    // an unwritten slot holds null handles each field release skips.
+    if let ArrayElementCleanup::ValueDtor(struct_id) = cleanup {
+        let slot = assignment::addr_of(cg, place)?.expect_pointer("reclaim_slot")?;
+        return dtor::emit_if_any(cg, *struct_id, slot);
     }
 
     // Load the value currently in the slot through the same addressing the
@@ -70,7 +83,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     )?;
     match cleanup {
         // Handled above; enumerated so a new disposition variant breaks here.
-        ArrayElementCleanup::None => {}
+        ArrayElementCleanup::None | ArrayElementCleanup::ValueDtor(_) => {}
         ArrayElementCleanup::FreeString => emit_free_string_slot(cg, elem)?,
         ArrayElementCleanup::RefcountDec(class, atomicity) => {
             // A displaced slot may be unwritten capacity (zero-initialised),
@@ -86,10 +99,12 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         ArrayElementCleanup::DtorThenFree(class) => {
             emit_dtor_then_free(cg, Some(*class), elem, FreeDoor::Frame)?
         }
+
         // A displaced `Weak<U>` slot: release only its weak reference
         // (null-safe), never a strong dtor/free — the pointed-to `U` a live
         // strong owner still holds must survive the overwrite.
         ArrayElementCleanup::WeakDec => emit_weak_dec_slot(cg, elem)?,
+
         // A displaced `dyn Trait` slot: the object's class — and therefore its
         // destructor — is a run-time fact, so the release is the tag dispatch.
         ArrayElementCleanup::TraitObject(trait_id) => {

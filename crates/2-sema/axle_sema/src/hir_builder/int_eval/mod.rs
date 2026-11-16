@@ -36,9 +36,10 @@ use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, HirType, UnaryOp};
 /// abandoned (`None`). Axle integer overflow wraps at runtime, so
 /// `(100000 * 100000) / 100000 : i32` produces `14100` on the machine,
 /// not the `100000` an unchecked `i128` fold would yield — collapsing to
-/// that constant would be a silent miscompile. Only the **outermost**
-/// result is left unchecked here: the caller owns that decision
-/// (`const_fold` gates the fold on its own `fits`, `var_decl` turns an
+/// that constant would be a silent miscompile.
+///
+/// Only the **outermost** result is left unchecked here: the caller owns that
+/// decision (`const_fold` gates the fold on its own `fits`, `var_decl` turns an
 /// out-of-range top-level value into an E0001).
 pub(crate) fn try_eval(expr: &HirExpr) -> Option<i128> {
     match &expr.kind {
@@ -99,10 +100,11 @@ fn eval_operand(expr: &HirExpr) -> Option<i128> {
     }
 }
 
-/// Combine two evaluated integers through an arithmetic op. Each
-/// arm uses checked arithmetic; a wrap propagates `None` so the
-/// caller doesn't see a silently-wrapped result. Division and
-/// modulo with `rhs == 0` also return `None` — sema's E0019 path
+/// Combine two evaluated integers through an arithmetic op. Each arm uses
+/// checked arithmetic; a wrap propagates `None` so the caller doesn't see a
+/// silently-wrapped result.
+///
+/// Division and modulo with `rhs == 0` also return `None` — sema's E0019 path
 /// already diagnoses literal-zero divisors elsewhere.
 fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
     match op {
@@ -135,6 +137,7 @@ fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
         BitOp::And => Some(lhs & rhs),
         BitOp::Or => Some(lhs | rhs),
         BitOp::Xor => Some(lhs ^ rhs),
+
         // `<<` is a bit operation: the run-time instruction drops the bits that
         // leave the width, so the folded value does the same (`1 << 31` over an
         // `i32` is the sign bit, not an overflow).
@@ -147,6 +150,7 @@ fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
             .ok()
             .filter(|&s| s < bits)
             .and_then(|s| lhs.checked_shr(s)),
+
         // `>>>` is logical: mask to the operand's own width first, shift zeros
         // in from the top, read the result back at that type. Without the mask a
         // narrower operand would fold at `i64` width and the result would lie.
@@ -163,6 +167,8 @@ mod tests {
     use axle_hir::{HirArithBinary, HirNodeId, HirUnaryExpr, LocalId, ScalarSignedness};
 
     use super::*;
+    use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -369,5 +375,262 @@ mod tests {
     fn test_apply_arith_mod_by_zero_returns_none() {
         assert_eq!(apply_arith(ArithOp::Mod, 7, 0), None);
         assert_eq!(apply_arith(ArithOp::Mod, 7, 3), Some(1));
+    }
+
+    const NEGATIVE_DIVIDEND: i128 = -7;
+    const DIVISOR: i128 = 2;
+    const DIVISOR_FOR_REMAINDER: i128 = 3;
+    const QUOTIENT_TRUNCATED: i128 = -3;
+    const REMAINDER_WITH_DIVIDEND_SIGN: i128 = -1;
+    const ALL_ONES_I8: i128 = -1;
+    const SHIFT_BY_ONE: i128 = 1;
+    const LOGICAL_RESULT_I8: i128 = 127;
+    const I8_MINIMUM: i128 = -128;
+    const SHIFT_BY_SEVEN: i128 = 7;
+    const SIGN_EXTENDED_RESULT_I8: i128 = -1;
+    const SIGN_SHIFT_I64: i128 = 63;
+    const I8_WIDTH: i128 = 8;
+
+    /// A literal typed at `ty`, so the width a nested operation is folded at is the
+    /// one the test names.
+    fn lit_of(value: i128, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    fn neg_of(operand: HirExpr, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(operand),
+            }),
+        )
+    }
+
+    /// The error codes a program sema refuses carries, in the order they were raised.
+    fn refused_with(source: &str) -> Vec<ErrorCode> {
+        analyze_code_recovering(source)
+            .1
+            .iter()
+            .map(|e| e.code)
+            .collect()
+    }
+
+    /// Division truncates toward zero, as the instruction does. A floor division
+    /// would fold `-7 / 2` to `-4` and miscompile the program that computes it.
+    #[test]
+    fn test_try_eval_division_truncates_toward_zero() {
+        assert_eq!(
+            try_eval(&arith(ArithOp::Div, lit(NEGATIVE_DIVIDEND), lit(DIVISOR))),
+            Some(QUOTIENT_TRUNCATED)
+        );
+    }
+
+    /// The remainder takes the sign of the dividend, not the Euclidean sign.
+    #[test]
+    fn test_try_eval_remainder_takes_the_sign_of_the_dividend() {
+        assert_eq!(
+            try_eval(&arith(
+                ArithOp::Mod,
+                lit(NEGATIVE_DIVIDEND),
+                lit(DIVISOR_FOR_REMAINDER)
+            )),
+            Some(REMAINDER_WITH_DIVIDEND_SIGN)
+        );
+    }
+
+    /// `>>>` on an `i8` masks the operand to eight bits before it shifts, so an
+    /// all-ones byte shifted by one is `127`, not the sign-extended `-1`.
+    #[test]
+    fn test_apply_bit_ushr_masks_a_narrow_operand_to_its_width() {
+        assert_eq!(
+            apply_bit(BitOp::Ushr, ALL_ONES_I8, SHIFT_BY_ONE, &HirType::I8),
+            Some(LOGICAL_RESULT_I8)
+        );
+    }
+
+    /// `>>` on a negative `i8` keeps the sign: `-128 >> 7` is `-1`. A logical shift
+    /// would give `1`.
+    #[test]
+    fn test_apply_bit_shr_on_a_negative_i8_sign_extends() {
+        assert_eq!(
+            apply_bit(BitOp::Shr, I8_MINIMUM, SHIFT_BY_SEVEN, &HirType::I8),
+            Some(SIGN_EXTENDED_RESULT_I8)
+        );
+    }
+
+    /// `1 << 63` over an `i64` is the sign bit, the value the instruction produces.
+    /// An unwrapped fold would carry `2^63`, outside the type.
+    #[test]
+    fn test_apply_bit_shl_into_the_i64_sign_bit_wraps_to_minimum() {
+        assert_eq!(
+            apply_bit(BitOp::Shl, SHIFT_BY_ONE, SIGN_SHIFT_I64, &HirType::I64),
+            Some(i128::from(i64::MIN))
+        );
+    }
+
+    /// A shift count equal to the width is poison in LLVM, so it does not fold. The
+    /// count one below the width still does.
+    #[test]
+    fn test_apply_bit_shift_count_at_the_width_is_refused_for_i8() {
+        assert_eq!(
+            apply_bit(BitOp::Shr, SHIFT_BY_ONE, I8_WIDTH, &HirType::I8),
+            None
+        );
+        assert_eq!(
+            apply_bit(BitOp::Shr, SHIFT_BY_ONE, SHIFT_BY_SEVEN, &HirType::I8),
+            Some(0)
+        );
+    }
+
+    /// A bitwise operation needs an integer type to fold against. Without one the
+    /// fold answers "not a constant" instead of guessing a width.
+    #[test]
+    fn test_apply_bit_bitwise_op_without_an_integer_type_does_not_fold() {
+        assert_eq!(apply_bit(BitOp::And, 1, 1, &HirType::Bool), None);
+    }
+
+    /// `-(-128)` at `i8` has its inner negation already out of the width, so the
+    /// nested fold refuses rather than handing the outer negation an out-of-range
+    /// operand.
+    #[test]
+    fn test_try_eval_nested_negation_of_i8_minimum_refuses() {
+        let inner = neg_of(lit_of(I8_MINIMUM, HirType::I8), HirType::I8);
+        assert_eq!(try_eval(&neg_of(inner, HirType::I8)), None);
+    }
+
+    /// An intermediate is checked against its own operation's width, not against the
+    /// width of the expression that consumes it. `i32::MAX + 1` computed at `i64`
+    /// fits, and the `i32` outer subtraction is the one that answers.
+    #[test]
+    fn test_try_eval_nested_operand_checks_its_own_operation_width() {
+        let inner = arith_ty(
+            ArithOp::Add,
+            lit(i128::from(i32::MAX)),
+            lit(1),
+            HirType::I64,
+        );
+        let outer = arith_ty(ArithOp::Sub, inner, lit(1), HirType::I32);
+        assert_eq!(try_eval(&outer), Some(i128::from(i32::MAX)));
+    }
+
+    /// A non-constant operand nested under an arithmetic node makes the whole tree
+    /// non-constant, not a constant with the unknown operand read as zero.
+    #[test]
+    fn test_try_eval_non_const_operand_under_arith_refuses() {
+        let local = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        assert_eq!(try_eval(&arith(ArithOp::Add, lit(1), local)), None);
+    }
+
+    /// The magnitude of `i32::MIN` alone is one past `i32::MAX`, so a bare literal
+    /// refuses it at an `i32` slot.
+    #[test]
+    fn test_literal_2147483648_at_an_i32_slot_is_refused_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : i32 = 2147483648; }")
+                .contains(&ErrorCode::E0001)
+        );
+    }
+
+    /// The negation folds before the magnitude is range-checked, so `i32::MIN` is
+    /// writable. The refusal above is what proves the range check runs at all.
+    #[test]
+    fn test_literal_minus_2147483648_at_an_i32_slot_is_accepted() {
+        let codes = refused_with("fn main() : void { let x : i32 = -2147483648; }");
+        assert!(
+            !codes.contains(&ErrorCode::E0001),
+            "the smallest i32 is writable: {codes:?}"
+        );
+    }
+
+    #[test]
+    fn test_literal_minus_2147483649_at_an_i32_slot_is_refused_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : i32 = -2147483649; }")
+                .contains(&ErrorCode::E0001)
+        );
+    }
+
+    /// The fold of `i32::MAX + 1` is the value the slot cannot hold, so the
+    /// top-level range check refuses it.
+    #[test]
+    fn test_i32_sum_past_max_is_refused_by_the_fold_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : i32 = 2147483647 + 1; }")
+                .contains(&ErrorCode::E0001)
+        );
+    }
+
+    #[test]
+    fn test_hex_literal_0x100_at_a_u8_slot_is_refused_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : u8 = 0x100; }").contains(&ErrorCode::E0001)
+        );
+    }
+
+    #[test]
+    fn test_hex_literal_0xff_at_a_u8_slot_is_accepted() {
+        let codes = refused_with("fn main() : void { let x : u8 = 0xFF; }");
+        assert!(!codes.contains(&ErrorCode::E0001), "{codes:?}");
+    }
+
+    #[test]
+    fn test_binary_literal_256_at_a_u8_slot_is_refused_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : u8 = 0b100000000; }")
+                .contains(&ErrorCode::E0001)
+        );
+    }
+
+    /// Digit separators are stripped before the value is read, so `1_000` is the
+    /// number `1000`, which an `i8` slot refuses.
+    #[test]
+    fn test_underscored_literal_1000_at_an_i8_slot_is_refused_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : i8 = 1_000; }").contains(&ErrorCode::E0001)
+        );
+    }
+
+    #[test]
+    fn test_underscored_literal_1000000_at_an_i32_slot_is_accepted() {
+        let codes = refused_with("fn main() : void { let x : i32 = 1_000_000; }");
+        assert!(!codes.contains(&ErrorCode::E0001), "{codes:?}");
+    }
+
+    /// `0 - 1` folds to `-1`, which an unsigned slot cannot hold.
+    #[test]
+    fn test_unsigned_difference_below_zero_is_refused_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : u8 = 0 - 1; }").contains(&ErrorCode::E0001)
+        );
+    }
+
+    #[test]
+    fn test_i64_max_plus_one_is_refused_e0001() {
+        assert!(
+            refused_with("fn main() : void { let x : i64 = 9223372036854775807 + 1; }")
+                .contains(&ErrorCode::E0001)
+        );
+    }
+
+    /// Division and modulo by a literal zero are both refused before codegen sees
+    /// the trap.
+    #[test]
+    fn test_modulo_by_literal_zero_is_refused_e0019() {
+        assert!(
+            refused_with("fn main() : void { let x : i32 = 5 % 0; }").contains(&ErrorCode::E0019)
+        );
     }
 }

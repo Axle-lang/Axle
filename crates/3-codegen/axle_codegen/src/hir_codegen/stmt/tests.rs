@@ -267,3 +267,183 @@ fn do_while_with_continue_compiles() {
     ];
     run(mk("f", HirType::I32, stmts));
 }
+
+/// Lowers `f`, verifies the module and returns its IR text.
+fn ir_of(f: HirFunction) -> String {
+    let ctx = Context::new();
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+    m.verify().expect("valid IR");
+    m.ir_text()
+}
+
+/// Lowers `f` and returns the errors it must produce.
+fn errors_of(f: HirFunction) -> Vec<CodegenError> {
+    let ctx = Context::new();
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    compile_hir_to_module(&hir, &ctx, "t").expect_err("the function must fail to lower")
+}
+
+/// `let dead : i32 = 2;`, the store a dead statement would leave behind.
+fn dead_let_two() -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+            local: axle_hir::LocalId::new(0),
+            name: "dead".into(),
+            ty: HirType::I32,
+            init: Some(int_lit(2)),
+            mutability: Mutability::Mutable,
+        }),
+        Span::dummy(),
+    )
+}
+
+/// `while (true) { body }`.
+fn while_true(body: HirBlock) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::While(axle_hir::HirWhileStmt {
+            condition: bool_lit(true),
+            body,
+            bounds_prechecks: Vec::new(),
+            meta: Default::default(),
+        }),
+        Span::dummy(),
+    )
+}
+
+/// A block stops at its terminator: the `let` after `return` is never lowered,
+/// so its store cannot follow the `ret`.
+#[test]
+fn test_lower_block_drops_a_let_after_return() {
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(1))), Span::dummy()),
+        dead_let_two(),
+    ];
+    let ir = ir_of(mk("f", HirType::I32, stmts));
+    assert!(ir.contains("ret i32 1"), "IR was:\n{ir}");
+    assert!(
+        !ir.contains("store i32 2"),
+        "a statement after a return must not be lowered — IR was:\n{ir}"
+    );
+}
+
+/// The same stop applies to a `break` inside a loop body.
+#[test]
+fn test_lower_block_drops_a_let_after_break_in_a_while() {
+    let body = HirBlock::new(
+        vec![
+            HirStmt::new(HirStmtKind::Break, Span::dummy()),
+            dead_let_two(),
+        ],
+        Span::dummy(),
+    );
+    let ir = ir_of(mk("f", HirType::Unit, vec![while_true(body)]));
+    assert!(
+        !ir.contains("store i32 2"),
+        "a statement after a break must not be lowered — IR was:\n{ir}"
+    );
+}
+
+/// `break` outside any loop is drift: sema rejects it, so codegen must answer
+/// with a typed internal error.
+#[test]
+fn test_break_outside_loop_is_internal_err() {
+    let errs = errors_of(mk(
+        "f",
+        HirType::Unit,
+        vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+    ));
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, CodegenError::Internal { .. })),
+        "got {errs:?}"
+    );
+}
+
+/// `continue` outside any loop is drift in the same way as `break`.
+#[test]
+fn test_continue_outside_loop_is_internal_err() {
+    let errs = errors_of(mk(
+        "f",
+        HirType::Unit,
+        vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())],
+    ));
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, CodegenError::Internal { .. })),
+        "got {errs:?}"
+    );
+}
+
+/// The preheader enters `while.header`, and the `continue` is the only other edge
+/// into it: the body ends there, so the latch emits no second branch.
+#[test]
+fn test_continue_in_while_branches_back_to_the_header() {
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())],
+        Span::dummy(),
+    );
+    let ir = ir_of(mk("f", HirType::Unit, vec![while_true(body)]));
+    assert_eq!(
+        ir.matches("br label %while.header").count(),
+        2,
+        "the preheader and the continue each branch to the header — IR was:\n{ir}"
+    );
+}
+
+/// `break` is the one unconditional edge into `while.exit`: the header reaches
+/// the exit through a conditional branch, which this text does not match.
+#[test]
+fn test_break_in_while_branches_to_the_exit() {
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+        Span::dummy(),
+    );
+    let ir = ir_of(mk("f", HirType::Unit, vec![while_true(body)]));
+    assert_eq!(
+        ir.matches("br label %while.exit").count(),
+        1,
+        "the break must be the unconditional edge to the exit — IR was:\n{ir}"
+    );
+}
+
+/// In a `do`-`while`, `continue` goes to the post-body test, not to the body.
+#[test]
+fn test_continue_in_do_while_branches_to_the_condition() {
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())],
+        Span::dummy(),
+    );
+    let stmts = vec![HirStmt::new(
+        HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
+            body,
+            condition: bool_lit(true),
+            meta: Default::default(),
+        }),
+        Span::dummy(),
+    )];
+    let ir = ir_of(mk("f", HirType::Unit, stmts));
+    assert_eq!(
+        ir.matches("br label %do.cond").count(),
+        1,
+        "the continue must branch to do.cond — IR was:\n{ir}"
+    );
+}
+
+/// The error statement is never a lowerable shape: reaching codegen is sema
+/// drift, which must surface as a typed internal error.
+#[test]
+fn test_error_stmt_reaching_codegen_is_internal_err() {
+    let errs = errors_of(mk(
+        "f",
+        HirType::Unit,
+        vec![HirStmt::new(HirStmtKind::Error, Span::dummy())],
+    ));
+    assert!(
+        errs.iter()
+            .any(|e| matches!(e, CodegenError::Internal { .. })),
+        "got {errs:?}"
+    );
+}

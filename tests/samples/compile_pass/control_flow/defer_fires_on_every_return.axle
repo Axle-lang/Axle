@@ -30,7 +30,7 @@ class Tally {
 }
 
 /// Two exits: the guard clause and the fall-through return.
-fn guard(t : Tally, n : i32) : i32 {
+fn guard(mut t : Tally, n : i32) : i32 {
     defer t.bump();
     if (n < 0) {
         return 0;
@@ -39,7 +39,7 @@ fn guard(t : Tally, n : i32) : i32 {
 }
 
 /// Two exits, no fall-through: one per `if` arm.
-fn pick(t : Tally, n : i32) : i32 {
+fn pick(mut t : Tally, n : i32) : i32 {
     defer t.bump();
     if (n < 0) {
         return -n;

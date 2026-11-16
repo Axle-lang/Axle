@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0001
+// A `T[N]` is laid out where it is declared. A `T[]` field holds a buffer of
+// its own, so the fixed array cannot be stored into it: `[...a]` copies the
+// elements into a new buffer the field then owns.
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn main() : i32 {
+    let a = [7, 8];
+    let b = Buf { buf: a, n: 2 };
+    return b.n - 2;
+}

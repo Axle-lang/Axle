@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// The throw leaves the coroutine after it resumed: the frame's object is still
+// released, on the throwing and on the returning call alike.
+
+class Log {
+    pub n : i32 = 0;
+}
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+exception Boom {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+async fn run(log : Shared<Log>, fail : bool) : i32 ! Boom {
+    let n : Node = new Node(1, log);
+    await Async::sleep(0);
+    if (fail) {
+        throw Boom("a");
+    }
+    return n.v;
+}
+
+async fn scenario(log : Shared<Log>) : i32 {
+    let f = run(log, true);
+    try {
+        let r : i32 = await f;
+    } catch e : Boom {
+    }
+    let g = run(log, false);
+    try {
+        let r2 : i32 = await g;
+        return r2 - 1;
+    } catch e : Boom {
+        return 5;
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let v : i32 = await scenario(log);
+    if (v != 0) {
+        return 10 + v;
+    }
+    if (log.n != 2) {
+        return 1;
+    }
+    return 0;
+}

@@ -171,9 +171,9 @@ fn product_factor(a: &HirArithBinary, var: LocalId) -> Option<u32> {
     if !matches!(a.op, ArithOp::Mul) {
         return None;
     }
-    let k = if is_local(&a.lhs, var) {
+    let k = if a.lhs.is_local(var) {
         a.rhs.as_int_literal()?
-    } else if is_local(&a.rhs, var) {
+    } else if a.rhs.is_local(var) {
         a.lhs.as_int_literal()?
     } else {
         return None;
@@ -183,17 +183,13 @@ fn product_factor(a: &HirArithBinary, var: LocalId) -> Option<u32> {
 
 /// The multiplier `1 << S` of `var << S`, with `S` within [`MAX_SHIFT`].
 fn shift_factor(b: &HirBitBinary, var: LocalId) -> Option<u32> {
-    if !matches!(b.op, BitOp::Shl) || !is_local(&b.lhs, var) {
+    if !matches!(b.op, BitOp::Shl) || !b.lhs.is_local(var) {
         return None;
     }
     let s = u32::try_from(b.rhs.as_int_literal()?)
         .ok()
         .filter(|s| (1..=MAX_SHIFT).contains(s))?;
     Some(1u32 << s)
-}
-
-fn is_local(e: &HirExpr, var: LocalId) -> bool {
-    matches!(e.kind, HirExprKind::Local(id) if id == var)
 }
 
 /// The proven-positive value `var` holds on entry to the loop.
@@ -232,7 +228,7 @@ fn floor_value(i: &HirIfStmt, var: LocalId) -> Option<i128> {
     let HirExprKind::CmpBinary(c) = &i.condition.kind else {
         return None;
     };
-    if !matches!(c.op, CmpOp::Less) || !is_local(&c.lhs, var) {
+    if !matches!(c.op, CmpOp::Less) || !c.lhs.is_local(var) {
         return None;
     }
     let floor = c.rhs.as_int_literal()?;

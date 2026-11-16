@@ -1,11 +1,11 @@
 //! Code generator that consumes [`HirProgram`] directly.
 //!
 //! Three passes — declare LLVM struct types for every user type
-//! ([`decl_types`]), declare every `HirFunction`'s signature, then emit each
+//! (`decl_types`), declare every `HirFunction`'s signature, then emit each
 //! body through the exhaustive expression / statement dispatchers. Runtime
-//! symbols are declared lazily on first use ([`runtime`], [`builtins`]). The
+//! symbols are declared lazily on first use (`runtime`, `builtins`). The
 //! carrier types (`ProgramCodegen`, `EmitState`, `EmitFnCtx`, side tables) live
-//! in [`ctx`] and are re-exported so sub-modules can `use super::Foo`.
+//! in `ctx` and are re-exported so sub-modules can `use super::Foo`.
 //!
 //! [`compile_hir_to_module`] is the entry point; it returns once the module is
 //! populated with a frozen function table and verified IR. Every lowerer reads
@@ -18,9 +18,10 @@
 //! **`lower_*`** is HIR → LLVM value (returns `Value` / `Function` / another
 //! kernel handle the caller threads on); the per-`HirStmtKind` handlers
 //! (`lower_if`, `lower_return`) are also `lower_*` for dispatcher consistency
-//! even though they return `()`. **`emit_*`** is a pure side-effect on the
-//! builder (unit or `Result<(), CodegenError>`). A `fn emit_*` returning a
-//! value is a rename candidate.
+//! even though they return `()`.
+//!
+//! **`emit_*`** is a pure side-effect on the builder (unit or `Result<(),
+//! CodegenError>`). A `fn emit_*` returning a value is a rename candidate.
 
 // The public surface of `axle_codegen::hir_codegen` is the
 // `compile_hir_to_module*` functions below; downstream crates drive codegen
@@ -76,7 +77,7 @@ use crate::config::OptLevel;
 use crate::error::CodegenError;
 use crate::units::UnitPlan;
 
-/// Codegen tunables threaded into [`ProgramCodegen`]. The default emits the
+/// Codegen tunables threaded into `ProgramCodegen`. The default emits the
 /// plain whole-program build, with every optional mechanism off.
 #[derive(Debug, Default, Clone)]
 pub struct CodegenOptions {
@@ -96,9 +97,10 @@ pub struct CodegenOptions {
     /// kernel reads it. The default claims nothing, so the dispatched path stays.
     pub simd: axle_common::SimdCapabilities,
     /// The requested optimisation level, gating transforms whose payoff depends
-    /// on the LLVM pipeline (the loop-invariant divisor magic-multiply wins only
-    /// once LICM hoists its prep, see `OptLevel::wants_runtime_div_magic`).
-    /// Defaults to `O0`, where those stay off.
+    /// on the LLVM pipeline (the loop-invariant divisor magic-multiply wins
+    /// only once LICM hoists its prep, see
+    /// [`OptLevel::wants_runtime_div_magic`]). Defaults to `O0`, where those
+    /// stay off.
     pub opt_level: OptLevel,
     /// True when it is safe to call the `axle_sdiv_magic` linkonce native-IR leaf
     /// (the loop-invariant divisor magic-multiply). Both conditions are needed:
@@ -112,6 +114,9 @@ pub struct CodegenOptions {
     ///
     /// Defaults to `false`.
     pub runtime_div_magic_ok: bool,
+    /// Whether a call may name the runtime's vector math kernels; see
+    /// [`VectorKernels`].
+    pub vector_kernels: VectorKernels,
     /// The target this module is emitted for, when the caller resolved one.
     /// `ProgramCodegen::new_with_opts` pins the triple and data layout from it
     /// **before** any IR exists: LLVM bakes the ABI alignment into each load and
@@ -129,6 +134,19 @@ pub struct CodegenOptions {
     pub profile: bool,
     /// Whether an array release states the byte size it gives back.
     pub freed_size: ReleaseSize,
+}
+
+/// Whether the runtime's vector math kernels are folded into this module.
+///
+/// A call names a kernel only when its body will be in the module: a kernel
+/// left as a declaration is a call into the runtime archive.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum VectorKernels {
+    /// No call names a kernel.
+    #[default]
+    Absent,
+    /// The compiler folds in the kernels this module names.
+    Folded,
 }
 
 /// Whether an array release computes and passes the byte size it gives back.
@@ -158,7 +176,7 @@ pub fn compile_hir_to_module<'ctx>(
 }
 
 /// [`compile_hir_to_module`] with explicit stdlib metadata, through which the
-/// [`crate::abi_resolver::AbiResolver`] routes internal roles
+/// `crate::abi_resolver::AbiResolver` routes internal roles
 /// (`internal_functions`).
 pub fn compile_hir_to_module_with_meta<'ctx>(
     hir: &HirProgram,
@@ -189,12 +207,18 @@ pub fn compile_hir_to_module_with_meta_and_opts<'ctx>(
     Ok(cg.into_module())
 }
 
-/// Fixtures shared by the codegen unit-test modules, so the per-construct modules
-/// (`expr`, `ops`, `stmt`, `builtins`, …) share one `HirFunction` builder.
+/// Fixtures shared by the codegen unit-test modules: one `HirFunction` builder,
+/// and the readers that pick a function, a block or an instruction out of a
+/// module's printed IR, so every suite asks the text the same question.
 #[cfg(test)]
 pub(crate) mod test_support {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirStmt, HirType};
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirStmt, HirType};
+
+    use axle_codegen_kernel::ir::Context;
+
+    use super::compile_hir_to_module;
+    use crate::error::CodegenError;
 
     /// A free `HirFunction` named `name` returning `ret` with `stmts` as its body;
     /// analysis-phase fields keep their defaults.
@@ -205,6 +229,73 @@ pub(crate) mod test_support {
             body: HirBlock::new(stmts, Span::dummy()),
             ..Default::default()
         }
+    }
+
+    /// What compiling `hir` refuses, empty when it compiles.
+    pub(crate) fn compile_errors(hir: &HirProgram) -> Vec<CodegenError> {
+        let ctx = Context::new();
+        // Bound first: the module borrows the context, which must outlive it.
+        let outcome = compile_hir_to_module(hir, &ctx, "t");
+        outcome.err().unwrap_or_default()
+    }
+
+    /// The body of `@name`, from its `define` line to the closing brace.
+    pub(crate) fn function_body(ir: &str, name: &str) -> String {
+        let header = format!("@{name}(");
+        let mut inside = false;
+        let mut body = String::new();
+        for line in ir.lines() {
+            if !inside {
+                inside = line.starts_with("define ") && line.contains(&header);
+                continue;
+            }
+            if line == "}" {
+                break;
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+        assert!(
+            !body.is_empty(),
+            "no definition of @{name} in the IR:\n{ir}"
+        );
+        body
+    }
+
+    /// The instructions of the block labelled `label`, up to the next label.
+    pub(crate) fn block_text(body: &str, label: &str) -> String {
+        let header = format!("{label}:");
+        let mut inside = false;
+        let mut text = String::new();
+        for line in body.lines() {
+            if !inside {
+                inside = line.starts_with(&header);
+                continue;
+            }
+            let starts_next_block = !line.is_empty() && !line.starts_with(' ');
+            if starts_next_block {
+                break;
+            }
+            text.push_str(line);
+            text.push('\n');
+        }
+        assert!(!text.is_empty(), "no block `{label}` in the body:\n{body}");
+        text
+    }
+
+    /// The line that defines the named value `register`.
+    pub(crate) fn defining_line<'a>(ir: &'a str, register: &str) -> &'a str {
+        let prefix = format!("%{register} = ");
+        ir.lines()
+            .map(str::trim_start)
+            .find(|line| line.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("no instruction defines %{register} — IR:\n{ir}"))
+    }
+
+    /// The byte offset of `needle` in `text`, which orders two instructions.
+    pub(crate) fn position_of(text: &str, needle: &str) -> usize {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` is missing — text:\n{text}"))
     }
 }
 

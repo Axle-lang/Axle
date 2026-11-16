@@ -335,6 +335,10 @@ impl StringId {
 pub struct ArenaId(pub u32);
 
 impl ArenaId {
+    /// The one arena every function owns: codegen bumps a single per-frame arena
+    /// and ignores the id, so this is the only value a node carries.
+    pub const FRAME: ArenaId = ArenaId(0);
+
     pub const fn new(id: u32) -> Self {
         Self(id)
     }

@@ -1,14 +1,24 @@
 # `monotonic_break` — early-exit rewriting
 
+**What this page covers.** The `monotonic_break` transform: which loops it
+rewrites, the exact body shape it recognises, the premises that make the rewrite
+sound, and where it sits in the post-check schedule.
+
 A **monotonic flag** is a boolean that is set to `true` once and never goes back
 to `false`. A loop that tests such a flag on every turn, to decide whether to do
 any work, is still a loop that runs to its bound. `monotonic_break` rewrites the
 flag test into an explicit `break`, so the loop exits as soon as the flag is set.
 
-Module: `crates/2-sema/axle_sema/src/hir_passes/loops/monotonic_break/`. The row
-is `PassTier::Optimise`. It runs after `inline_trivial` and `dce`, and before
-`auto_vectorize`, so the predicate it reads has not been folded away and the
-loop shape the vectoriser sees is the rewritten one.
+| | |
+|---|---|
+| Module | `crates/2-sema/axle_sema/src/hir_passes/loops/monotonic_break/` (`mod.rs` walk, `pattern.rs` detection, `rewrite.rs` rewrite) |
+| Tier | `PassTier::Optimise`, gated by the `monotonic_break` toggle |
+| Row | `crates/2-sema/axle_sema/src/hir_passes/transforms_schedule/post_check.rs`, `requires = ["inline_trivial", "dce"]` |
+| Neighbours | after `unzeroed_alloc`, before `auto_vectorize` (which requires it) |
+
+The row follows `dce`, so a constant-folded predicate is not yet visible as
+`Unary(LogicalNot, …)`, and precedes `auto_vectorize`, so the loop shape the
+vectoriser sees is the rewritten one.
 
 ```text
   before                                        after
@@ -20,6 +30,16 @@ loop shape the vectoriser sees is the rewritten one.
       }                                         }
   }
 ```
+
+## How the pass runs
+
+1. `process_function` scans the whole function once with `ForbiddenLocals::scan`
+   to learn which locals are not monotonic.
+2. A `Rewriter` visits statements post-order, so the loops of a nest
+   (`y` / `x` / `iter`) are rewritten inside-out, including loops inside `try`
+   and `synchronized` bodies.
+3. At each loop it checks the loop kind, runs `detect_monotonic_flag_pattern` on
+   the body, and on a match calls `rewrite_body_with_break`.
 
 ## Loop kinds
 
@@ -40,9 +60,10 @@ body, outside the `if (!flag)` guard, so the body is never wholly the guard.
 
 ## The pattern
 
-The rewrite fires on a loop body that is exactly one `if` statement, with no
-result and no `else` arm. The condition must be `!flag`, and the then-block must
-set `flag = true`:
+The rewrite fires on a loop body that is exactly one `if` statement with no body
+`result` and no `else` arm. The condition must be `!flag` over a `bool` local,
+and the then-block, which has no `result` of its own, must set `flag = true`
+somewhere in its reachable statements:
 
 ```axle
 fn mandelbrot(c : Complex, maxIter : i32) : i32 {
@@ -86,47 +107,32 @@ The explicit `break` is a real early-exit edge in the control-flow graph. LLVM
 can use that edge in its scheduling, unrolling and cost model. Without it, the
 exit condition is a value it must re-test on every iteration.
 
+The injected `if (flag) break` is built with a `Span::Inherited` stamped
+`SyntheticReason::MonotonicBreak`. That tag is distinct from `StrengthReduce`,
+`TailCallElim` and `AsyncLowering`, so a diagnostic can attribute the
+synthesised `break` to this pass and not to user source.
+
 ## Soundness conditions
 
-The rewrite is sound **only if** all of the following hold:
+The rewrite is sound **only if** all of the following hold. If any fails, the
+loop is left as written.
 
-- **The body is wholly the guard.** The loop body is exactly one `if (!flag)`
-  statement, so no side effect sits outside it.
-- **`flag` is provably monotonic.** Every write to `flag` is the literal
-  `flag = true`. A write of `false`, a dynamic boolean, or a compound assignment
-  disqualifies it, because any of those can drop the flag back to `false`.
-- **`flag` is never borrowed.** An `&flag` anywhere in the function disqualifies
-  it, since a pointer could then write it.
-- **No closure captures `flag`.** A closure's out-of-line body could reset the
-  flag where the walker cannot see it. A capture of an unrelated local does not
-  disqualify this flag. An opaque lambda with no capture set disqualifies every
-  local in the function.
-- **The then-block sets the flag.** A guard whose then-block never sets `flag`
-  would never break, so the rewrite is refused.
-
-These are the premises checked by `pattern::ForbiddenLocals` and
-`detect_monotonic_flag_pattern`. If any of them fails, the loop is left as
-written.
+| Premise | Checked by | Why |
+|---|---|---|
+| The body is wholly the guard: one `if (!flag)` statement, no `else`, no `result` | `detect_monotonic_flag_pattern` | no side effect sits outside the guard |
+| The guard operand is a `bool` local | `detect_monotonic_flag_pattern` | `!x` over an integer is not a flag test |
+| Every write to `flag` is the literal `flag = true` | `ForbiddenLocals` | a `false`, a dynamic boolean or a compound assignment can drop the flag back to `false` |
+| `flag` is never borrowed (`&flag` anywhere in the function) | `ForbiddenLocals` | a pointer could write it |
+| No closure captures `flag`; an opaque lambda with no capture set disqualifies every local | `ForbiddenLocals` | a closure's out-of-line body could reset the flag where the walker cannot see it; a capture of an unrelated local does not disqualify this flag |
+| The then-block sets the flag | `detect_monotonic_flag_pattern` | a guard that never sets it would never break |
 
 ## What it buys
 
 The rewrite replaces a per-iteration predicate with an explicit early exit, so
-LLVM can shorten the loop once the flag is set. Before the rewrite, LLVM must
-assume the flag can fall back to `false` at any point. The pass supplies the
-monotonicity that LLVM cannot prove from the IR.
-
-## Synthetic provenance
-
-The injected `if (flag) break` guard is built with a `Span::Inherited` stamped
-`SyntheticReason::MonotonicBreak`. That tag is distinct from `StrengthReduce`,
-`TailCallElim` and `AsyncLowering`. A diagnostic can therefore attribute the
-synthesised `break` to this pass and not to user source.
-
-## Why LLVM doesn't do this alone
-
-LLVM has no monotonicity information. Monotonicity is an invariant of the source
-program, and it has to be proven there. At the IR level `flag` is an ordinary
-mutable variable, so LLVM must assume it can be rewritten to `false` somewhere.
+LLVM can shorten the loop once the flag is set. Monotonicity is an invariant of
+the source program, and it has to be proven there: at the IR level `flag` is an
+ordinary mutable variable that LLVM must assume can be rewritten to `false`
+anywhere. The pass supplies the fact LLVM cannot prove from the IR.
 
 ## Guards
 

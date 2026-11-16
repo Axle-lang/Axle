@@ -21,9 +21,7 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
-use axle_hir::{
-    HirFunction, HirFunctionKind, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups,
-};
+use axle_hir::{HirFunction, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups};
 
 use super::ledger::release_audit;
 use super::program::join_ownership;
@@ -53,11 +51,12 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         unwind_stamps: HashMap::new(),
     };
     for f in &mut program.functions {
-        // A destructor decrementing `self` would re-enter the free path: codegen
-        // invokes it with the receiver as a borrow.
-        if matches!(f.kind, HirFunctionKind::Destructor { .. }) {
-            continue;
-        }
+        // A destructor body is walked like any other: its locals and its
+        // `drop` statements owe their releases here. Its receiver is a borrowed
+        // `self` (`HirParameter::self_ptr`), which the walk never releases, so
+        // nothing re-enters the free path codegen invokes it from; the fields
+        // are the destructor's tail (`synth_dtor`), not a scope exit's.
+        //
         // A body rebuilt from a generic stdlib class already carries its drop
         // statements, substituted per instance: inserting them again would
         // double-free.

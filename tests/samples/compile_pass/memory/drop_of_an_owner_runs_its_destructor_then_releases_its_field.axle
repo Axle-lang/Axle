@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// The owner's destructor runs before the owned field is released.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Outer {
+    inner : Node;
+    log : Shared<Log>;
+
+    constructor(log : Shared<Log>) {
+        self.log = log;
+        self.inner = new Node(5, log);
+    }
+
+    drop() {
+        self.log.n = self.log.n + 100;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let o : Outer = new Outer(log);
+    drop o;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 101) {
+        return 1;
+    }
+    return 0;
+}

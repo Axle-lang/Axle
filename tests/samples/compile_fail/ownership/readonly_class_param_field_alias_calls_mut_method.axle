@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0283
+// A local bound to an object held by a read-only parameter's field names that
+// same object, so a `mut self` call on the local mutates it through the
+// parameter.
+class Cell {
+    pub n : i32;
+
+    constructor(n : i32) { self.n = n; }
+
+    pub fn bump(mut self) : void { self.n = self.n + 1; }
+}
+
+class Holder {
+    pub cell : Cell;
+
+    constructor(own cell : Cell) { self.cell = cell; }
+}
+
+fn touch(h : Holder) : void {
+    let mut inner = h.cell;
+    inner.bump();   // E0283 — `inner` is part of `h`: declare `mut h`
+}
+
+fn main() : i32 {
+    let holder = new Holder(new Cell(1));
+    touch(holder);
+    return holder.cell.n;
+}

@@ -52,7 +52,9 @@ axle_ast::Program  +  Vec<ParseError>        no semantic checks: sema starts her
 
 A word is **reserved** only when it can never be a name. A modifier or verb that is a word only where the
 grammar needs it stays an ordinary identifier everywhere else — `share`, `unshare`, `downgrade`, `upgrade`
-before an operand, `drop` as a statement head, and `unzeroed` between `new` and an array head. The guard is a
+and `copy` before an operand, `drop` as a statement head, and `unzeroed` between `new` and an array head.
+`own` is the exception among the verbs: it is reserved for the parameter prefix, so `own a` in an expression
+is read from its token and has no reading as a name. The guard is a
 negative test: a class, an element type or a variable of that name must keep working
 (`new unzeroed(1)` is a construction, `new unzeroed[4]` an array of `unzeroed`).
 
@@ -133,3 +135,13 @@ a fixed point.
 - [`../fmt/README.md`](../fmt/README.md) — the main consumer of the extents
 - [`../overview/pipeline.md`](../overview/pipeline.md) — where the front end sits
 - [`../../../crates/1-frontend/axle_lexer/README.md`](../../../crates/1-frontend/axle_lexer/README.md) and [`../../../crates/1-frontend/axle_parser/README.md`](../../../crates/1-frontend/axle_parser/README.md) — the two crates as shipped
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Reserved and contextual words: `drop` as a statement head stays an ordinary identifier everywhere else | `drop` is a reserved keyword token; the lexer lists it in `KEYWORDS` and its reserved-word test requires it | wrong | `crates/1-frontend/axle_lexer/src/token.rs` (`Token::Drop`), `crates/1-frontend/axle_lexer/src/keywords.rs` (`KEYWORDS`) |
+| Main path and Recovery: block errors go to `synchronize_in_block`, top-level errors to `synchronize` | `parse_block` dispatches on `Recovery`: `DiscardStatement` drops the whole statement, `AlreadyConsumed` skips nothing; `parse_program` synchronises only when the error resynchronises | missing | `crates/1-frontend/axle_parser/src/statements/mod.rs` (`parse_block`), `crates/1-frontend/axle_parser/src/parser/mod.rs` (`parse_program`), `crates/1-frontend/axle_parser/src/error.rs` (`Recovery`) |
+| Invariants: "precedence lives in one table"; Main path: "precedence in `operator.rs`" | `operator.rs` holds the infix and postfix tables; prefix operands bind at `PREFIX_BINDING_POWER` and catch at `CATCH_BINDING_POWER`, both in `expressions/mod.rs`; `prefix_binding_power` is `#[allow(dead_code)]`, read only by unit tests | wrong | `crates/1-frontend/axle_parser/src/operator.rs` (`prefix_binding_power`), `crates/1-frontend/axle_parser/src/expressions/mod.rs` (`PREFIX_BINDING_POWER`, `CATCH_BINDING_POWER`) |
+| Bounded depth: `Nesting::Expression` counted around `parse_expression_bp` and `parse_type` only | Pattern parsing is also counted under `Nesting::Expression` | missing | `crates/1-frontend/axle_parser/src/patterns.rs` (`with_depth`) |
+| Invariants: depth guard "(see below)" | The Bounded depth section sits above the Invariants list | stale | `crates/1-frontend/axle_parser/src/parser/mod.rs` (`with_depth`) |

@@ -168,6 +168,14 @@ impl StatementWriter<'_> {
                             trait_id.0
                         );
                     }
+                    ArrayElementCleanup::ValueDtor(id) => {
+                        let _ = writeln!(
+                            self.out,
+                            "free_array({}) [value_dtor class#{}];",
+                            expr_to_str(self.program, ptr),
+                            id.0
+                        );
+                    }
                 }
             }
             HirStmtKind::ReclaimSlot { place, cleanup } => {
@@ -179,6 +187,7 @@ impl StatementWriter<'_> {
                     ArrayElementCleanup::FreeString => "free_string",
                     ArrayElementCleanup::WeakDec => "weak_dec",
                     ArrayElementCleanup::TraitObject(_) => "trait_object",
+                    ArrayElementCleanup::ValueDtor(_) => "value_dtor",
                 };
                 let _ = writeln!(
                     self.out,

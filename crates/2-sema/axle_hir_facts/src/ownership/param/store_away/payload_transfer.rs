@@ -5,8 +5,6 @@ use std::collections::BTreeSet;
 
 use axle_hir::{HirExprKind, HirMatch, HirPattern};
 
-use crate::place::alias;
-
 use super::{Keep, Scan};
 
 impl Scan<'_> {
@@ -24,7 +22,7 @@ impl Scan<'_> {
             let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
                 return false;
             };
-            let HirExprKind::Local(body) = &alias::peel_transparent(&arm.body).kind else {
+            let HirExprKind::Local(body) = &arm.body.peel_transparent().kind else {
                 return false;
             };
             let owns_payload = self.payload_binders.contains(body);

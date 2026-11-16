@@ -3,14 +3,18 @@
 //! # Pipeline role
 //!
 //! Three analyses answer two independent questions about the same operand.
-//! [`crate::hir_analyses::div_guard`] and [`crate::hir_analyses::positive_range`] prove the divisor `>= 1`
-//! (no guard needed); [`crate::hir_analyses::loop_invariant_divisor`] proves it loop-invariant
-//! (a hoisted reciprocal pays off). [`DivGuard`] is the four-way answer to both
-//! at once, so neither half may *assign* it — a second writer that assigned
-//! would erase the first's proof and emit a guard-free magic multiply, or a
-//! guarded one where none was needed.
+//! [`crate::hir_analyses::div_guard`] and
+//! [`crate::hir_analyses::positive_range`] prove the divisor `>= 1` (no guard
+//! needed); [`crate::hir_analyses::loop_invariant_divisor`] proves it
+//! loop-invariant (a hoisted reciprocal pays off).
+//!
+//! [`DivGuard`] is the four-way answer to both at once, so neither half may
+//! *assign* it — a second writer that assigned would erase the first's proof
+//! and emit a guard-free magic multiply, or a guarded one where none was
+//! needed.
 //!
 //! Entry: a program whose divisions carry whatever earlier halves proved.
+//!
 //! Exit: the same divisions, each carrying the fusion of that with `half`.
 //! Nothing outside the named node set is touched, and no node is ever moved
 //! back towards a *weaker* guard by a fusion — only [`stamp_proven_positive`],
@@ -99,9 +103,11 @@ pub(in crate::hir_analyses) fn refine(
 /// proven-positive plan for a node in `nodes`, and the fully-guarded default for
 /// every other one.
 ///
-/// Assigning rather than refining is what makes [`crate::hir_analyses::div_guard`]'s
-/// documented "rebuilt from scratch each run" true of the node as well as of the
-/// set. It is the first writer in the schedule, so there is no other half to
+/// Assigning rather than refining is what makes
+/// [`crate::hir_analyses::div_guard`]'s documented "rebuilt from scratch each
+/// run" true of the node as well as of the set.
+///
+/// It is the first writer in the schedule, so there is no other half to
 /// erase; a later rerun that dropped a node from the set would otherwise leave
 /// the node claiming a proof the set no longer makes.
 pub(in crate::hir_analyses) fn stamp_proven_positive(
@@ -166,6 +172,11 @@ impl HirVisitMut for Authority<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirArithBinary, HirBlock, HirFunction, HirStmt, HirStmtKind, HirType, ScalarSignedness,
+    };
+
     use super::*;
 
     #[test]
@@ -221,5 +232,104 @@ mod tests {
         // And the *shape* of what a `Checked` node emits comes from the stamp.
         assert!(!ScalarSignedness::Unsigned.is_signed());
         assert!(ScalarSignedness::Signed.is_signed());
+    }
+
+    /// `100 / 4` at node `id`, with its operands on the nodes after it.
+    fn division(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Div,
+                lhs: Box::new(HirExpr::new(
+                    HirNodeId::new(id + 100),
+                    Span::dummy(),
+                    HirType::I64,
+                    HirExprKind::IntLiteral(100),
+                )),
+                rhs: Box::new(HirExpr::new(
+                    HirNodeId::new(id + 200),
+                    Span::dummy(),
+                    HirType::I64,
+                    HirExprKind::IntLiteral(4),
+                )),
+                unified_ty: HirType::I64,
+                signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// [`division`] with a plan already written, as an earlier writer leaves it.
+    fn division_planned(id: u32, guard: DivGuard) -> HirExpr {
+        let mut expr = division(id);
+        if let HirExprKind::ArithBinary(a) = &mut expr.kind {
+            a.div_mut().guard =
+                Stamped::new(guard, PassId::DivGuard, Reason::ProvenPositiveDivisorRange);
+        }
+        expr
+    }
+
+    /// A program whose one function holds each division as a statement.
+    fn program_of(divisions: Vec<HirExpr>) -> HirProgram {
+        let stmts = divisions
+            .into_iter()
+            .map(|expr| HirStmt::new(HirStmtKind::Expression(expr), Span::dummy()))
+            .collect();
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            body: HirBlock::new(stmts, Span::dummy()),
+            ..Default::default()
+        });
+        program
+    }
+
+    /// The plan of the only division a [`program_of`] program holds.
+    fn only_guard(program: &HirProgram) -> DivGuard {
+        let HirStmtKind::Expression(e) = &program.functions[0].body.stmts[0].kind else {
+            panic!("the fixture body is one division statement");
+        };
+        let HirExprKind::ArithBinary(a) = &e.kind else {
+            panic!("the fixture statement is an arithmetic binary");
+        };
+        *a.div_facts().guard
+    }
+
+    fn node_set(ids: &[u32]) -> HashSet<HirNodeId> {
+        ids.iter().map(|&id| HirNodeId::new(id)).collect()
+    }
+
+    #[test]
+    fn test_stamp_proven_positive_marks_a_division_in_the_set() {
+        let mut p = program_of(vec![division(10)]);
+        stamp_proven_positive(&mut p, &node_set(&[10]));
+        assert_eq!(only_guard(&p), DivGuard::ProvenPositiveDivisor);
+    }
+
+    /// The authority is the first writer, so a plan left on a division no longer
+    /// proven must not survive a rerun.
+    #[test]
+    fn test_stamp_proven_positive_clears_a_stale_claim_outside_the_set() {
+        let mut p = program_of(vec![division_planned(10, DivGuard::ProvenPositiveDivisor)]);
+        stamp_proven_positive(&mut p, &node_set(&[]));
+        assert_eq!(only_guard(&p), DivGuard::Checked);
+    }
+
+    #[test]
+    fn test_refine_leaves_a_division_outside_the_set_unchanged() {
+        let mut p = program_of(vec![division(10)]);
+        refine(&mut p, &node_set(&[11]), GuardHalf::ProvenPositive);
+        assert_eq!(only_guard(&p), DivGuard::Checked);
+    }
+
+    /// The door folds the half into the plan the node already holds, through the
+    /// shared fuse rule, rather than overwriting it.
+    #[test]
+    fn test_refine_folds_the_positive_half_into_an_invariant_plan_in_the_set() {
+        let mut p = program_of(vec![division_planned(10, DivGuard::MagicMultiplyInvariant)]);
+        refine(&mut p, &node_set(&[10]), GuardHalf::ProvenPositive);
+        assert_eq!(only_guard(&p), DivGuard::MagicMultiplyProvenPositive);
     }
 }

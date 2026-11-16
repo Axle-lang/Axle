@@ -194,3 +194,9 @@ no new code is minted for them:
 | E0706 | not a slot, no variant | held for a codegen leak marker on top-level globals; constants are materialised directly and a constant initialiser is required (E0720), so no site raises it |
 | E0732 | retired, no variant | a lambda capturing a `Shared<T>` value is co-owned into the environment and balanced by escape and drop insertion, so nothing fires |
 | E0607 | reserved, no variant | open for a future monomorphisation diagnostic (ambiguous or orphan trait impl, a non-dyn-compatible `dyn Trait`); nothing mints it yet |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| a capturing lambda holds only by-value scalars; E0731 and E0733 "capture by value and only scalars" | the E0731 hint admits `Shared<T>` handles too, and the E0732 row above says a `Shared<T>` capture is co-owned | contradiction | `crates/2-sema/axle_sema/src/error/msg/unsupported.rs` (`closure_capture_owning_value`) |

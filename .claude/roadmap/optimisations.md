@@ -492,6 +492,23 @@ externe.
 **Coût** : 🟢 (gain en taille d'IR et de binaire, pas en temps d'exécution).
 **Dépendances** : aucune.
 
+**Mesure (blockland, 2026-11-12).** Le cas n'est pas traité, et il se compose : la directive est
+posée à **chaque niveau** d'un nid, donc les facteurs se multiplient. `McLight.copyNibble`
+(`ludax/games/blockland/src/render/render_light.axle`, 17 lignes : quatre boucles imbriquées
+`sec`, `ly`, `lz`, `lx`, les trois internes de compte 16, un corps de deux accès) sort de codegen
+en 194 lignes d'IR dont les quatre latches portent `!{!"llvm.loop.unroll.count", i32 8}`. Après
+`-O 3` : 284 527 lignes, 25 914 blocs, 8^4 = 4 096 copies du corps (8 194 gardes
+`axle_panic_oob`, 17 408 stores). C'est 36 % des lignes du module et, passé par `llc -O3`,
+1 501 793 octets de code sur les 3 285 653 du programme entier, soit 46 % du texte pour une
+fonction qui tourne deux fois par colonne éclairée. Même forme, plus petite : `pkShrink`
+(`ludax/src/render/pathlight/pathlight_post.axle`, deux latches stampés) passe de 184 à 15 632
+lignes et 100 Ko ; `McView.fillCache` (trois latches stampés) de 403 à 27 509 lignes. Relevé sur
+`axle 0.20.0-dev` (`cc52237` puis `9dff274`) et identique sur la release `0.20.0`. Le coût n'est
+donc pas que de la taille : le temps de build (`-O 3` : 59 s pour le binaire) et le cache
+d'instructions du fil qui exécute 1,5 Mo de code linéaire sont à mesurer, et la ligne **Coût**
+ci-dessus à relever en conséquence. Règle minimale que la mesure suggère : ne pas stamper un
+compte sur une boucle qui contient une boucle elle-même stampée.
+
 ### 2.4 — Fusion de boucles
 
 `nucleotides` relit `seq` dans chacune de ses boucles : une passe à
@@ -945,7 +962,7 @@ Gardé pour que la raison ne soit pas redécouverte à chaque audit.
 | Item | Raison |
 |---|---|
 | `SharedAlloc` → `HeapOwned` | L'escape est function-local ; un alias hors-vue casserait le refcount (UAF / double-free). |
-| `NewArray` → tier arène | Le codegen n'a **pas** de tier array-arène : `aggregates/array/repeat.rs` hard-error sur `HirAllocStrategy::ArenaBump` (verrouillé par test). Stamper `ArenaBump` serait un miscompile, et violerait CONV-001. |
+| `NewArray` → tier arène, hors du cas confiné scalaire | Seul un `new T[n]` confiné à sa trame (`HirNewArray::lives_in_arena` : éléments scalaires, jamais agrandi, déclaré hors de toute boucle, taille hors du créneau de pile) va à l'arène ; tout autre garde libc. Une boucle est refusée parce que le rembobinage par itération est décidé après la libération ; des éléments qui se libèrent attendent un finaliseur par tableau (`§671`). `ArrayRepeat` reste refusé : `aggregates/array/repeat.rs` hard-error sur `ArenaBump` (verrouillé par test). |
 | `x * (2^k ± 1)` → shift+add | Exact sous wrap, mais le gain dépend de la cible : un `imul` pipeliné bat souvent shift+add sur un cœur OoO. À gater derrière un bench. |
 | Réductions flottantes | Réassociation illégale sous `FpMode::Contract` ; `@float(fast)` l'ouvre à la source qui l'écrit. |
 | `unzeroed_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |

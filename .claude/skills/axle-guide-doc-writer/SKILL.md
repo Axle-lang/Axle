@@ -63,6 +63,25 @@ that protection is part of the change, not a detail it can leave behind.
 An absent page sends a reader to the source. A wrong page sends them to a
 conclusion, with confidence, and that is the only difference that matters.
 
+## The form — before you save the page
+
+A page that is true and hard to read is still not read. The rules are in
+@.claude/docs/overview/writing-docs.md, section *It reads without effort*; the
+checklist below is what to run against the text you just wrote.
+
+1. No paragraph over three sentences. A blank line between every two.
+2. The rule is the first sentence of its section, not the last.
+3. Every list of cases, variants or fields is a table. Every procedure is a
+   numbered list.
+4. A flow is a diagram in box characters (`┌─┐ │ ├──► ▼`). Never `+--+` or
+   `-->`. An existing diagram is not redrawn.
+5. The guard (sample or test) sits on its own `Guard:` line.
+6. A page you rewrote is compared with its previous version before the commit:
+   nothing it held is gone, except what you can show was wrong.
+
+When you brief an agent to write or rewrite a page, give it these six lines and
+ask for box-drawn diagrams by name: an agent told "ASCII diagram" draws `+--+`.
+
 ## Beyond the design tree
 
 - @CONTRIBUTING.md — the definition of done, where the doc half of a change is a

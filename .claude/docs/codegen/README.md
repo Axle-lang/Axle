@@ -192,3 +192,10 @@ a bounds-checked table lookup decides nothing.
 |---|---|---|
 | Zero-length constant array fill | `emit_memset_fill` has no early return for a zero count, so a constant zero fill still emits `@llvm.memset.inline` with length 0. No IR test was located that pins it. | `hir_codegen/aggregates/array/fill.rs` (`emit_memset_fill`) and an IR test in `aggregates/array/` |
 | `compile_hir_to_binary` linking on Unix in-process | Unix links through a `cc` driver (`cc`, then `gcc`, then `clang`) that runs `ld.lld`; only the Windows link runs in this process | `binary/linker.rs` and `axle_codegen_kernel::machine::lld_link` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `CodegenError` has five variants (`LlvmError`, `EmitError`, `Unsupported`, `Internal`, `RuntimeLibNotFound`) | The enum has six; `SystemLibsNotFound { missing, searched }` is the sixth | stale | `crates/3-codegen/axle_codegen/src/error/mod.rs`, `SystemLibsNotFound` |
+| Builder list and native-leaf routes name `with_native_ir_leaves` and `with_linkonce_ir_leaves` only | A third registry exists: `with_vector_kernel_leaves` (`RUNTIME_VECTOR_KERNEL_IR`), folded late by `fold_vector_kernels` under the same gate | missing | `crates/3-codegen/axle_codegen/src/compiler/mod.rs`, `with_vector_kernel_leaves` |

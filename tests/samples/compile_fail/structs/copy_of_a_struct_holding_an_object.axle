@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0796
+// A copy gives the new value a buffer of its own for each array. An object has
+// no duplicate unless its class declares `clone()`, so the struct holding one
+// is handed over with `own`, or the field is held as a `Shared<T>`.
+
+class Cell {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+struct Holder {
+    pub cell : Cell;
+    pub n    : i32;
+}
+
+fn main() : i32 {
+    let h = Holder { cell: new Cell(11), n: 1 };
+    let g = copy h;
+    return g.n - h.n;
+}

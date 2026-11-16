@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use axle_common::OwnershipKind;
+
 use super::function_export::GenericBodyRefs;
 use super::type_ref::{HirTypeRef, Visibility};
 
@@ -56,7 +58,8 @@ pub struct HirClassExport {
     /// Carried here rather than read back from the module function exports
     /// because a constructor is not one of them: they are filtered to names
     /// the AST declares at top level, and `Class::__ctor` is not. Carried as
-    /// **names** for the reason [`HirFunctionExport::throws`] is: a stdlib
+    /// **names** for the reason
+    /// [`super::function_export::HirFunctionExport::throws`] is: a stdlib
     /// module is compiled alone, so a cross-module exception degrades to
     /// `HirType::Error` in the HIR and only the name survives the trip.
     ///
@@ -71,10 +74,17 @@ pub struct HirClassExport {
     pub ctor_throws: Vec<String>,
     /// What the constructor's body does with each argument past the call,
     /// index-aligned with `ctor_params` (no receiver). It shares the reason
-    /// and the default of `HirFunctionExport::kept_params`, and is carried
-    /// here because a constructor is not one of the module's function exports.
+    /// and the default of
+    /// [`super::function_export::HirFunctionExport::kept_params`], and is
+    /// carried here because a constructor is not one of the module's function
+    /// exports.
     #[serde(default)]
     pub ctor_kept_params: Vec<crate::BodyKeep>,
+    /// The convention each constructor argument is declared with,
+    /// index-aligned with `ctor_params` (no receiver); see
+    /// [`super::function_export::HirFunctionExport::param_ownership`].
+    #[serde(default)]
+    pub ctor_param_ownership: Vec<OwnershipKind>,
     /// Raw `/** … */` doc text of the explicit `constructor(...)`
     /// declaration. Backs the LSP's `new ClassName(` popup: its
     /// description becomes the signature-level documentation and each
@@ -105,10 +115,12 @@ pub struct HirClassExport {
     /// generic class's carried body addresses an internal `self.method(…)`
     /// call by `MethodId` (the slot), which is stdlib-build-relative; the
     /// user side filters the ctor out of [`Self::methods`] and appends it,
-    /// so the slots shift. Synthesis re-maps each `MethodId` by matching
-    /// this slot→name table against the user method table
-    /// (`generic_template::remap_template_method_slots`). Empty for
-    /// non-generic classes (their bodies link externally, no remap needed).
+    /// so the slots shift.
+    ///
+    /// Synthesis re-maps each `MethodId` by matching this slot→name table
+    /// against the user method table
+    /// (`generic_template::remap_template_method_slots`). Empty for non-generic
+    /// classes (their bodies link externally, no remap needed).
     #[serde(default)]
     pub method_slots: Vec<String>,
     /// The abstract instances the class's carried bodies, fields and signatures
@@ -162,7 +174,7 @@ pub struct AbstractInstanceExport {
     /// The generic class it instantiates.
     pub template: String,
     /// Its arguments, naming the enclosing class's parameters as
-    /// `HirTypeRef::TypeParam` and an earlier entry by its `name`.
+    /// [`HirTypeRef::TypeParam`] and an earlier entry by its `name`.
     pub args: Vec<HirTypeRef>,
     /// Its method names in the stdlib build's slot order: what the `MethodId`
     /// of a call on it indexes, which the user-side table does not share.
@@ -202,21 +214,33 @@ pub struct HirTraitExport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HirTraitMethodExport {
     pub name: String,
+    /// The convention the contract declares for its receiver, `None` for a
+    /// contract with no receiver.
+    #[serde(default)]
+    pub receiver: Option<OwnershipKind>,
     pub params: Vec<HirTypeRef>,
+    /// The convention each value parameter is declared with, index-aligned
+    /// with `params`. An implementer is held to it, so a contract rebuilt
+    /// without it would refuse the class that honours the real one.
+    #[serde(default)]
+    pub param_ownership: Vec<OwnershipKind>,
     pub return_type: HirTypeRef,
     pub throws: Vec<String>,
     /// Full lowered body of the trait's default method (`None` for a
     /// required, signature-only method). It travels whole so a user
     /// compilation can graft it onto a class that `implements` the trait
     /// and omits the method — the cross-crate mirror of the in-unit
-    /// `TraitDecl` default graft (`type_def::trait_default`). The body's
-    /// `self`-receiver and embedded ids are stdlib-build-relative; the
-    /// companion `default_body_refs` records the names so user-side
-    /// synthesis can re-map them (see `HirFunctionExport::generic_body`
-    /// for the same mechanism on generic class methods). `#[serde(default)]`
-    /// only keeps the derive total — the blob is positional bincode, so a
-    /// field change is gated by the `CURRENT_SCHEMA_VERSION` bump, not by
-    /// this default.
+    /// `TraitDecl` default graft (`type_def::trait_default`).
+    ///
+    /// The body's `self`-receiver and embedded ids are stdlib-build-relative;
+    /// the companion `default_body_refs` records the names so user-side
+    /// synthesis can re-map them (see
+    /// [`super::function_export::HirFunctionExport::generic_body`] for the same
+    /// mechanism on generic class methods).
+    ///
+    /// `#[serde(default)]` only keeps the derive total — the blob is positional
+    /// bincode, so a field change is gated by the `CURRENT_SCHEMA_VERSION`
+    /// bump, not by this default.
     #[serde(default)]
     pub default_body: Option<crate::HirFunction>,
     /// Name table for the stdlib-relative ids `default_body` references —

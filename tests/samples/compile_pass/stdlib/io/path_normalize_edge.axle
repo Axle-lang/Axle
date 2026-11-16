@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // std/path::Path — normalize edge cases: `..` beyond the start is
 // kept, a path that collapses to nothing becomes ".", roots survive.
 use std::io::path::Path;

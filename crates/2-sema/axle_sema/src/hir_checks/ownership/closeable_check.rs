@@ -23,7 +23,9 @@
 //! and collapses every alias onto it. The skip is keyed on the registered
 //! teardown, not on being a handle class: one *without* a release is left
 //! un-torn-down on purpose (a leak, never a double free) and is the case to
-//! report. Parameters are never tracked: the caller keeps the duty to release.
+//! report.
+//!
+//! Parameters are never tracked: the caller keeps the duty to release.
 //!
 //! Out of scope, silently: **branch-aware analysis** (a release on one branch
 //! clears the local; `ownership::flow` would sharpen it) and **a resource stored
@@ -85,9 +87,11 @@ fn check_function(
 ) {
     let mut tracked: HashMap<LocalId, Tracked> = HashMap::new();
     for l in &f.locals {
-        // `expr catch e` desugars to a temp the author cannot close; tracking it
-        // would report the resource twice.
-        if naming::is_internal(&l.name) {
+        // A local the compiler minted has no binding of the author's to close:
+        // `expr catch e` desugars to one the author cannot name, and an inline
+        // `new Wrapper(new Stream())` parks its stream in an ownership temporary
+        // that `drop_insertion` releases at scope exit.
+        if naming::is_compiler_temporary(&l.name) {
             continue;
         }
         if let Some(class) = l.ty.peel_class_id() {
@@ -116,35 +120,21 @@ fn check_function(
         closed: Default::default(),
     };
     walk_hir_block(&mut visitor, &f.body);
-    let mut closed = visitor.closed;
+
     // An implicit tail-return transfers the resource like `return f;` but lives
     // in `f.body.result`, which the walker never routes through the
     // `Return`-clearing `visit_stmt`. Only the function's own result counts.
     if let Some(result) = &f.body.result {
-        if let Some(local_id) = receiver_local_id(result) {
-            if tracked.contains_key(&local_id) {
-                closed.insert(local_id);
-            }
-        }
+        visitor.release_if_tracked(result);
     }
+    let closed = visitor.closed;
+
     // `f.locals` is source-ordered, so the output is stable.
     for l in &f.locals {
         if let Some(t) = tracked.get(&l.id) {
             if !closed.contains(&l.id) {
                 errors.push(SemanticError::closeable_not_closed(&t.name, t.span));
             }
-        }
-    }
-}
-
-/// The local a method call's receiver addresses, through `Cast` wrappers.
-fn receiver_local_id(expr: &HirExpr) -> Option<LocalId> {
-    let mut cur = expr;
-    loop {
-        match &cur.kind {
-            HirExprKind::Local(id) => return Some(*id),
-            HirExprKind::Cast(c) => cur = &c.expr,
-            _ => return None,
         }
     }
 }
@@ -156,6 +146,16 @@ struct CloseableVisitor<'a> {
 }
 
 impl<'a> CloseableVisitor<'a> {
+    /// Clears the tracked local `expr` reads, through casts: the resource is
+    /// handed to the caller, so the release is no longer this function's duty.
+    fn release_if_tracked(&mut self, expr: &HirExpr) {
+        if let Some(local_id) = expr.peel_casts().reads_local() {
+            if self.tracked.contains_key(&local_id) {
+                self.closed.insert(local_id);
+            }
+        }
+    }
+
     fn observe_call(&mut self, call: &axle_hir::HirCallExpr) {
         let HirCallTarget::Method { class, method } = &call.target else {
             return;
@@ -163,7 +163,7 @@ impl<'a> CloseableVisitor<'a> {
         let Some(receiver) = call.args.first() else {
             return;
         };
-        let Some(local_id) = receiver_local_id(receiver) else {
+        let Some(local_id) = receiver.peel_casts().reads_local() else {
             return;
         };
         if !self.tracked.contains_key(&local_id) {
@@ -217,11 +217,7 @@ impl<'a> HirVisit for CloseableVisitor<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // `return local` transfers ownership; still recurse into the expression.
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            if let Some(local_id) = receiver_local_id(e) {
-                if self.tracked.contains_key(&local_id) {
-                    self.closed.insert(local_id);
-                }
-            }
+            self.release_if_tracked(e);
         }
         visitor::walk_hir_stmt(self, stmt);
     }
@@ -267,6 +263,7 @@ mod tests {
         // Trait Closeable — index 0.
         let close_member = HirTraitMethod {
             name: "close".to_string(),
+            receiver: None,
             params: vec![],
             return_type: HirType::Unit,
             throws: vec![],
@@ -390,6 +387,20 @@ mod tests {
         assert_eq!(errs[0].code, ErrorCode::E0511);
     }
 
+    /// An inline stream handed to a wrapper lives in an ownership temporary the
+    /// author never wrote; the wrapper owns it, so there is nothing to report.
+    #[test]
+    fn test_closeable_ownership_temporary_is_not_tracked() {
+        for name in [
+            naming::own_argument_temp(LocalId::new(0)),
+            naming::own_discarded_temp(LocalId::new(0)),
+            naming::own_tail_temp(LocalId::new(0)),
+        ] {
+            let prog = program_with_user_fn(vec![], vec![file_local(0, &name)]);
+            assert!(run(&prog).is_empty(), "{name}");
+        }
+    }
+
     #[test]
     fn closeable_local_closed_is_clean() {
         let stmts = vec![HirStmt::new(
@@ -474,6 +485,7 @@ mod tests {
 
         let close_member = HirTraitMethod {
             name: "close".to_string(),
+            receiver: None,
             params: vec![],
             return_type: HirType::Unit,
             throws: vec![],
@@ -673,5 +685,257 @@ mod tests {
         let errs = run(&prog);
         assert_eq!(errs.len(), 1, "{:?}", errs);
         assert_eq!(errs[0].code, ErrorCode::E0511);
+    }
+
+    /// The stdlib build owns its own resources and is checked by its own program
+    /// shape; the same unclosed local is not reported there.
+    #[test]
+    fn test_closeable_check_skips_a_stdlib_build() {
+        let mut prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
+        prog.is_stdlib_build = true;
+        assert!(run(&prog).is_empty());
+    }
+
+    /// `Closeable` reaches a subclass through its base, so a local of the subclass
+    /// is a resource the rule tracks exactly as it tracks the base's.
+    #[test]
+    fn test_closeable_local_of_a_subclass_of_a_closeable_class_is_reported() {
+        let mut prog = program_with_user_fn(vec![], vec![file_local(0, "f")]);
+        let sub = prog.add_type(HirTypeDef::Class {
+            name: "BufferedFile".into(),
+            base: Some(TypeId::new(1)),
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        });
+        let user_fn = prog
+            .functions
+            .last_mut()
+            .expect("program_with_user_fn always pushes the user function");
+        user_fn.locals[0].ty = HirType::HeapOwned(Box::new(HirType::User(sub)));
+        let errs = run(&prog);
+        assert_eq!(errs.len(), 1, "{:?}", errs);
+        assert_eq!(errs[0].code, ErrorCode::E0511);
+    }
+}
+
+/// Source-level refusals of the closeable rule, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const PIPE_NEVER_CLOSED: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn leak() : void {
+    let p : Pipe = new Pipe(3);
+}
+"#;
+
+    const PIPE_CLOSED_BEFORE_SCOPE_END: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn use_pipe() : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    p.close();
+}
+"#;
+
+    /// A stdlib resource reaches the check through the metadata rather than a
+    /// class declared in the source.
+    const STDLIB_FILE_NEVER_CLOSED: &str = r#"
+use std::io::File;
+fn leak_file() : i32 {
+    let f : File = new File("axle_sample_resource.txt");
+    return 0;
+}
+"#;
+
+    #[test]
+    fn test_closeable_check_local_never_closed_is_e0511() {
+        assert_eq!(refusals(PIPE_NEVER_CLOSED), vec![ErrorCode::E0511]);
+    }
+
+    #[test]
+    fn test_closeable_check_local_closed_before_scope_end_is_accepted() {
+        assert!(
+            accepts(PIPE_CLOSED_BEFORE_SCOPE_END),
+            "{:?}",
+            refusals(PIPE_CLOSED_BEFORE_SCOPE_END)
+        );
+    }
+
+    #[test]
+    fn test_closeable_check_stdlib_file_never_closed_is_e0511() {
+        assert_eq!(refusals(STDLIB_FILE_NEVER_CLOSED), vec![ErrorCode::E0511]);
+    }
+
+    /// The release runs on one path only: when `c` is false the resource leaves
+    /// the function open. The rule must not accept a close that a branch may skip.
+    #[test]
+    #[ignore = "a close on one branch only is accepted"]
+    fn test_closeable_check_release_on_one_branch_only_is_e0511() {
+        const RELEASE_ON_ONE_BRANCH: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn use_pipe(c : bool) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    if (c) {
+        p.close();
+    }
+}
+"#;
+        assert_eq!(refusals(RELEASE_ON_ONE_BRANCH), vec![ErrorCode::E0511]);
+    }
+
+    /// The loop body may run zero times, so a release inside it does not close the
+    /// resource on every path.
+    #[test]
+    #[ignore = "a close inside a loop only is accepted"]
+    fn test_closeable_check_release_inside_a_loop_only_is_e0511() {
+        const RELEASE_IN_LOOP: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn use_pipe(n : i32) : void ! IOException {
+    let p : Pipe = new Pipe(3);
+    let mut i : i32 = 0;
+    while (i < n) {
+        p.close();
+        i = i + 1;
+    }
+}
+"#;
+        let codes = refusals(RELEASE_IN_LOOP);
+        assert!(codes.contains(&ErrorCode::E0511), "{codes:?}");
+    }
+
+    /// The second value is written into the same local and never released; the
+    /// rule reads the local's close calls, so an unreleased final value is open.
+    #[test]
+    fn test_closeable_check_reassigned_local_never_closed_is_e0511() {
+        const REASSIGNED_NEVER_CLOSED: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn rebind() : void {
+    let mut p : Pipe = new Pipe(3);
+    p = new Pipe(4);
+}
+"#;
+        let codes = refusals(REASSIGNED_NEVER_CLOSED);
+        assert!(codes.contains(&ErrorCode::E0511), "{codes:?}");
+    }
+
+    /// A return on one path transfers the resource there; the fall-through path
+    /// past the `if` still holds it and must be reported.
+    #[test]
+    #[ignore = "a return on one path clears the tracking of the whole body"]
+    fn test_closeable_check_return_on_one_path_only_is_e0511() {
+        const RETURN_ON_ONE_PATH: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn pick(c : bool) : Pipe {
+    let p : Pipe = new Pipe(3);
+    if (c) {
+        return p;
+    }
+    return new Pipe(4);
+}
+"#;
+        let codes = refusals(RETURN_ON_ONE_PATH);
+        assert!(codes.contains(&ErrorCode::E0511), "{codes:?}");
+    }
+
+    /// A class that does not implement `Closeable` owns nothing the rule tracks,
+    /// so an unclosed local of it is not reported.
+    #[test]
+    fn test_closeable_check_local_of_a_non_closeable_class_is_accepted() {
+        const PLAIN_LOCAL: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+class Plain {
+    constructor() {}
+}
+fn keep() : void {
+    let q : Plain = new Plain();
+}
+"#;
+        assert!(accepts(PLAIN_LOCAL), "{:?}", refusals(PLAIN_LOCAL));
+    }
+
+    /// A parameter is never tracked: the caller keeps the duty to release it.
+    #[test]
+    fn test_closeable_check_parameter_is_not_tracked_and_is_accepted() {
+        const PARAMETER_HOLDS_A_RESOURCE: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn take(p : Pipe) : void {
+}
+"#;
+        assert!(
+            accepts(PARAMETER_HOLDS_A_RESOURCE),
+            "{:?}",
+            refusals(PARAMETER_HOLDS_A_RESOURCE)
+        );
+    }
+
+    /// Returning the local hands the resource to the caller, which is then the one
+    /// that must close it: the local is not reported here.
+    #[test]
+    fn test_closeable_check_local_returned_by_name_is_accepted() {
+        const RETURNED_BY_NAME: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+fn open() : Pipe {
+    let p : Pipe = new Pipe(3);
+    return p;
+}
+"#;
+        assert!(
+            accepts(RETURNED_BY_NAME),
+            "{:?}",
+            refusals(RETURNED_BY_NAME)
+        );
     }
 }

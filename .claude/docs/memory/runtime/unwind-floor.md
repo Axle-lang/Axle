@@ -100,10 +100,16 @@ A site with no live owned binding is stamped with an empty list.
 
 ## What a `throw` releases
 
-`emit_throw_exit_decs` releases the bindings above the floor of the `try` that
+`Walker::handle_throw` releases the bindings above the floor of the `try` that
 receives the thrown class. A thrown value's own reads are left out, because one of
 them may be the exception in flight. A `throw` that no `try` of the frame receives
 leaves the function, and every binding goes.
+
+A thrown value with a raising site that a `try` of the frame receives is evaluated
+before those releases, since that handler reads what they free. A site that leaves
+the frame stays in the `throw`, and its unwind edge replays only what the releases
+left
+([`exits.md`](../../sema/transforms/drop-insertion/exits.md#where-the-value-of-an-exit-runs)).
 
 ## Guards
 

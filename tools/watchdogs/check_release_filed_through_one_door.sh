@@ -12,10 +12,10 @@
 #
 # So:
 #   * `originate(` — `drop_insertion/ledger/release.rs`, plus `own_params.rs`.
-#   * `claim(` — the same door, plus `field_store.rs`.
+#   * `claim(` — the same door, plus `field_store.rs` and `store_generation.rs`.
 #
-# Two allowed sites, each with its reason, and a third must justify itself the
-# same way:
+# Three allowed sites, each with its reason, and a fourth must justify itself
+# the same way:
 #
 #   * `own_params.rs` states the origin of an `own` parameter's backing. The
 #     transfer *is* the acquisition, and it is known before the walk begins —
@@ -27,6 +27,13 @@
 #     door, because the door registers the cleanup in the *innermost* block and
 #     this release is owed at the reader's own — a different question, not a
 #     different answer.
+#   * `store_generation.rs`'s `pass_release_to` hands the release of one
+#     backing from the name that was its last word to the name that joined it
+#     (`buf = bigger;`). The origin was stated when the source was declared,
+#     so there is nothing to derive, and the cleanup is owed in the target's
+#     own declaring block — where a declaration's entry, when the target has
+#     one, already releases whatever the name holds at exit, so none is added
+#     a second time.
 #
 # The other ledger operations are deliberately not gated. `alias`, `repoint`,
 # `withhold`, `withdraw` and `rebind` state what happened to a *name*, and the
@@ -51,6 +58,7 @@ TARGET_DIR="${ROOT}/crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion
 DOOR="drop_insertion/ledger/release.rs"  # the one door
 ORIGIN_ALSO="drop_insertion/bindings/own_params.rs"
 CLAIM_ALSO="drop_insertion/fields/field_store.rs"
+CLAIM_ALSO_PASSED="drop_insertion/reclaim/store_generation.rs"
 
 if [[ ! -d "$TARGET_DIR" ]]; then
     echo "OK: nothing to scan."
@@ -69,7 +77,7 @@ if [[ -n "${offenders//[[:space:]]/}" ]]; then
 fi
 
 claims=$(scan_production_hits '\.claim\(' "${TARGET_DIR}" || true)
-offenders=$(printf '%s\n' "$claims" | grep -v "${DOOR}" | grep -v "${CLAIM_ALSO}" || true)
+offenders=$(printf '%s\n' "$claims" | grep -v "${DOOR}" | grep -v "${CLAIM_ALSO}" | grep -v "${CLAIM_ALSO_PASSED}" || true)
 if [[ -n "${offenders//[[:space:]]/}" ]]; then
     echo "A release is claimed outside the release door:"
     printf '%s\n' "$offenders" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'

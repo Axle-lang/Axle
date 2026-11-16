@@ -9,7 +9,7 @@ async fn one() : i32 {
     return 1;
 }
 
-async fn put(a : i32[]) : i32 {
+async fn put(mut a : i32[]) : i32 {
     a[await one()] = 5;
     return a[1];
 }

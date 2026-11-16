@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0509
+// A local bound to a borrowed field names the same object without owning it,
+// so launching the local is launching the field.
+class Node {
+    pub n : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+    }
+}
+
+fn read(h : Node) : i64 {
+    return h.n;
+}
+
+class Holder {
+    pub node : Node;
+
+    constructor(own n : Node) {
+        self.node = n;
+    }
+
+    pub fn go(self) : i64 {
+        let alias : Node = self.node;
+        let f : Future<i64> = spawn read(alias);
+        return await f;
+    }
+}
+
+fn main() : i32 {
+    let holder : Holder = new Holder(new Node(3));
+    let got : i64 = holder.go();
+    return 0;
+}

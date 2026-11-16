@@ -45,15 +45,11 @@ pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
     )
 }
 
-/// An arena-bump construction. `HirArenaAllocation` carries no splice
-/// disposition (`ctor_inline` never rewrites an arena site), so its constructor
-/// is always invoked.
+/// An arena-bump construction; the node's own constructor disposition says
+/// whether `ctor_inline` already spliced the body in.
 pub(in crate::hir_codegen) fn arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     node: &HirArenaAllocation,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let site =
-        allocation::AllocSite::invoked(node.ty, &node.args, node.unwind.replay(), node.ctor_fid)
-            .with_finalizer(node.finalizer);
-    allocation::arena_alloc(cg, site)
+    allocation::arena_alloc(cg, allocation::AllocSite::arena(node))
 }

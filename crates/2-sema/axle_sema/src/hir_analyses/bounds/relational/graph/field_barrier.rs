@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::analysis::PurityInfo;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, ParamId};
 
 use super::extract::{is_bare_binding, is_self_or_alias, self_alias_locals};
@@ -72,25 +72,31 @@ impl<'a> WriteFacts<'a> {
 /// `self` scalar / buffer-length field behind the analysis's back, invalidating
 /// a class invariant (`keys.length == cap`, `mask == cap - 1`).
 ///
-/// A call can only change `cap` / `mask` / a buffer's `.length` by **rebinding**
-/// it (`self.cap = …`, `self.keys = malloc(…)`), which requires the callee to
-/// receive the receiver itself — as the method receiver (lowered to `args[0]`)
-/// or a direct argument. A bare binding of a **reference** type (a handle or a
-/// buffer) passed as an argument counts too: it may alias a tracked place (an
-/// alias the analysis did not prove) or be another instance of the same class,
-/// so the callee could rebind a field the guard names. This mirrors the
-/// store-side rule, which kills a field through any bare-binding receiver
-/// (`lvalue_binding`). A *scalar* binding is excluded — a value cannot alias an
-/// object — exactly as a call handed only *field values*
-/// (`i8x16.load(self.meta, pos)` — both a pointer field and an `i64` index)
-/// cannot rebind a scalar field or resize a buffer, so it is **not** a field
-/// barrier: this is what lets a read-only probe loop (`get`, `containsKey`) keep
-/// its `probed < cap` guard across its SIMD calls. An `Indirect` (closure) call
-/// is opaque — conservatively a barrier. So are closure/lambda captures, a
-/// launch or a suspension (`spawn`, `await`, a coroutine hand-off, which may run
-/// another task before the guarded access), and an escaping `&x`. A call the
-/// caller can resolve to a function whose stamped purity writes nothing and frees
-/// none is not a barrier whatever it was handed — see [`WriteFacts`].
+/// A call can only change `cap` / `mask` / a buffer's `.length` by
+/// **rebinding** it (`self.cap = …`, `self.keys = malloc(…)`), which requires
+/// the callee to receive the receiver itself — as the method receiver (lowered
+/// to `args[0]`) or a direct argument. A bare binding of a **reference** type
+/// (a handle or a buffer) passed as an argument counts too: it may alias a
+/// tracked place (an alias the analysis did not prove) or be another instance
+/// of the same class, so the callee could rebind a field the guard names. This
+/// mirrors the store-side rule, which kills a field through any bare-binding
+/// receiver (`lvalue_binding`).
+///
+/// A *scalar* binding is excluded — a value cannot alias an object — exactly as
+/// a call handed only *field values* (`i8x16.load(self.meta, pos)` — both a
+/// pointer field and an `i64` index) cannot rebind a scalar field or resize a
+/// buffer, so it is **not** a field barrier: this is what lets a read-only
+/// probe loop (`get`, `containsKey`) keep its `probed < cap` guard across its
+/// SIMD calls.
+///
+/// An `Indirect` (closure) call is opaque — conservatively a barrier. So are
+/// closure/lambda captures, a launch or a suspension (`spawn`, `await`, a
+/// coroutine hand-off, which may run another task before the guarded access),
+/// and an escaping `&x`.
+///
+/// A call the caller can resolve to a function whose stamped purity writes
+/// nothing and frees none is not a barrier whatever it was handed — see
+/// [`WriteFacts`].
 pub(crate) fn contains_field_barrier<'a>(
     expr: &HirExpr,
     self_aliases: &'a HashSet<u32>,
@@ -108,10 +114,13 @@ pub(crate) fn contains_field_barrier<'a>(
 }
 
 /// `true` when `body` (statements + tail) contains a field barrier — a call /
-/// closure / spawn / `&x` that could rebind a `self` field behind a direct-store
-/// scan. A grow helper whose body has one cannot be trusted to have a *complete*
+/// closure / spawn / `&x` that could rebind a `self` field behind a
+/// direct-store scan.
+///
+/// A grow helper whose body has one cannot be trusted to have a *complete*
 /// `rebound` set (a sub-call could resize a buffer the direct scan never sees),
-/// so its capacity-doubling exclusion set would be unsound — it is not validated.
+/// so its capacity-doubling exclusion set would be unsound — it is not
+/// validated.
 pub(crate) fn body_has_field_barrier(body: &HirBlock, recv: Option<ParamId>) -> bool {
     let aliases = self_alias_locals(body, recv);
     let mut walk = BodyBarrier {
@@ -119,12 +128,7 @@ pub(crate) fn body_has_field_barrier(body: &HirBlock, recv: Option<ParamId>) -> 
         self_aliases: &aliases,
         recv,
     };
-    for s in &body.stmts {
-        walk_hir_stmt(&mut walk, s);
-    }
-    if let Some(r) = &body.result {
-        walk.visit_expr(r);
-    }
+    walk_hir_block(&mut walk, body);
     walk.found
 }
 
@@ -256,6 +260,7 @@ impl FieldBarrierScan<'_> {
     /// An `Indirect` call is opaque — it is a barrier however its arguments read.
     /// A direct callee whose stamped summary writes nothing and frees nothing is
     /// not a barrier whatever it was handed: it provably cannot rebind a field.
+    ///
     /// Otherwise the argument test decides — the receiver or a reference-typed
     /// bare binding may alias a tracked place the callee rebinds.
     fn call_hands_over_self(&self, call: &HirCallExpr) -> bool {
@@ -278,11 +283,12 @@ impl FieldBarrierScan<'_> {
     ///
     /// A call can rebind a field by receiving the receiver itself or any
     /// reference-typed bare binding (a possible unseen alias); a closure /
-    /// lambda capture or an escaping `&x` can too. A control hand-off — a
-    /// launch, a suspension or a scheduler registration — may run another task
-    /// that rebinds a field the guard still names, so those kinds are barriers
-    /// on the one list [`hands_off_to_another_task`] holds. No other kind
-    /// touches foreign state.
+    /// lambda capture or an escaping `&x` can too.
+    ///
+    /// A control hand-off — a launch, a suspension or a scheduler registration
+    /// — may run another task that rebinds a field the guard still names, so
+    /// those kinds are barriers on the one list [`hands_off_to_another_task`]
+    /// holds. No other kind touches foreign state.
     fn is_barrier(&self, kind: &HirExprKind) -> bool {
         match kind {
             HirExprKind::Call(call) => self.call_hands_over_self(call),
@@ -311,12 +317,15 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        CallEffect, FunctionId, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr, HirCallTarget,
-        HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId, TypeId, UnwindEdge,
+        CallEffect, FunctionId, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr,
+        HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirLValue,
+        HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId,
+        ParamId, SpawnRuntime, TypeId, UnwindEdge,
     };
 
-    use super::{contains_field_barrier, WriteFacts};
+    use super::{
+        body_has_field_barrier, contains_field_barrier, hands_off_to_another_task, WriteFacts,
+    };
     use crate::hir_analyses::relational::graph::extract::self_alias_locals;
     use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -535,5 +544,264 @@ mod tests {
             ),
             "a callee that may write keeps the barrier"
         );
+    }
+
+    /// A reference-typed binding, the shape a call may alias a field through.
+    fn handle_local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn statement(kind: HirExprKind) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(node(kind)), Span::dummy())
+    }
+
+    /// A launched task passed as a call argument runs before the call returns, so
+    /// the scan must reach into an argument rather than stop at the call. Reddens
+    /// when the call arm does not walk its arguments.
+    #[test]
+    fn test_field_barrier_spawn_nested_in_a_call_argument_is_a_barrier() {
+        let spawn = node(HirExprKind::Spawn(HirSpawn::launch(
+            Box::new(node(HirExprKind::IntLiteral(1))),
+            SpawnRuntime::Task,
+        )));
+        let call = node(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: vec![spawn],
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        }));
+        assert!(contains_field_barrier(&call, &HashSet::new(), None, None));
+    }
+
+    /// An `async` block starts a task that may run before the guarded access.
+    /// Reddens when `AsyncBlock` leaves the hand-off list.
+    #[test]
+    fn test_field_barrier_async_block_is_a_barrier() {
+        let block = node(HirExprKind::AsyncBlock(Box::new(HirBlock::new(
+            vec![],
+            Span::dummy(),
+        ))));
+        assert!(contains_field_barrier(&block, &HashSet::new(), None, None));
+    }
+
+    /// Creating a join registers work with the scheduler, which may run it at once.
+    /// Reddens when `JoinCreate` leaves the hand-off list.
+    #[test]
+    fn test_field_barrier_join_create_is_a_barrier() {
+        let join = node(HirExprKind::JoinCreate(HirJoinCreate::new(
+            Box::new(node(HirExprKind::IntLiteral(1))),
+            HirType::I64,
+        )));
+        assert!(contains_field_barrier(&join, &HashSet::new(), None, None));
+    }
+
+    /// `&x` hands out a write the scan cannot follow, so it is a barrier even with
+    /// no call in sight. Reddens when the `AddrOf` arm is removed.
+    #[test]
+    fn test_field_barrier_address_of_is_a_barrier_without_any_call() {
+        let addr = node(HirExprKind::AddrOf(Box::new(local(3))));
+        assert!(contains_field_barrier(&addr, &HashSet::new(), None, None));
+    }
+
+    /// An indirect call is opaque: its callee is unknown, so it stays a barrier
+    /// whatever its arguments are, even with a purity table in hand. Reddens when
+    /// the `Indirect` short-circuit is dropped, since its scalar arguments would
+    /// then read as harmless.
+    #[test]
+    fn test_field_barrier_indirect_call_is_a_barrier_whatever_its_arguments_are() {
+        let call = node(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Indirect(Box::new(local(3))),
+            args: vec![local(4)],
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        }));
+        let table = MethodTable::default();
+        let pure = HashMap::new();
+        assert!(contains_field_barrier(&call, &HashSet::new(), None, None));
+        assert!(contains_field_barrier(
+            &call,
+            &HashSet::new(),
+            None,
+            Some(WriteFacts::new(&table, &pure))
+        ));
+    }
+
+    /// A proven no-write callee that may still free is not lifted: `no_free` is
+    /// the other half of the proof. Reddens when `proves_no_write` drops `no_free`.
+    #[test]
+    fn test_field_barrier_writes_nothing_without_no_free_keeps_the_barrier() {
+        let fid = FunctionId::new(0);
+        let table = MethodTable::default();
+        let pure = HashMap::from([(
+            fid,
+            PurityInfo {
+                memory_effect: MemoryEffect::None,
+                no_free: false,
+                no_sync: true,
+            },
+        )]);
+        let call = self_alias_call(handle_local(7));
+        assert!(contains_field_barrier(
+            &call,
+            &HashSet::new(),
+            None,
+            Some(WriteFacts::new(&table, &pure))
+        ));
+    }
+
+    /// The no-write proof belongs to the callee it names: a proof for function 0
+    /// does not lift the barrier of a call to function 1. Reddens when the lookup
+    /// ignores the callee id.
+    #[test]
+    fn test_field_barrier_no_write_proof_for_another_callee_keeps_the_barrier() {
+        let table = MethodTable::default();
+        let pure = HashMap::from([(
+            FunctionId::new(0),
+            PurityInfo {
+                memory_effect: MemoryEffect::None,
+                no_free: true,
+                no_sync: true,
+            },
+        )]);
+        let call = node(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(1)),
+            args: vec![handle_local(7)],
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        }));
+        assert!(contains_field_barrier(
+            &call,
+            &HashSet::new(),
+            None,
+            Some(WriteFacts::new(&table, &pure))
+        ));
+    }
+
+    /// `self` as an argument can rebind a field only when there is a receiver to
+    /// call it: without one, `SelfExpr` names nothing. Reddens when `is_self` stops
+    /// consulting the receiver.
+    #[test]
+    fn test_field_barrier_self_argument_is_a_barrier_only_with_a_receiver() {
+        let call = self_alias_call(node(HirExprKind::SelfExpr));
+        assert!(contains_field_barrier(
+            &call,
+            &HashSet::new(),
+            Some(ParamId::new(0)),
+            None
+        ));
+        assert!(!contains_field_barrier(&call, &HashSet::new(), None, None));
+    }
+
+    /// A bare `Local` of a reference type is a possible alias, exactly as a bare
+    /// `Param` is. Reddens when `is_bare_binding` admits only parameters.
+    #[test]
+    fn test_field_barrier_bare_handle_local_argument_is_a_barrier() {
+        let call = self_alias_call(handle_local(7));
+        assert!(contains_field_barrier(&call, &HashSet::new(), None, None));
+    }
+
+    /// The hand-off list is exactly the six control transfers: a launch, an async
+    /// block, two suspensions, a coroutine and a join. Reddens when one is dropped,
+    /// and when a plain value or a block is read as a hand-off.
+    #[test]
+    fn test_hands_off_to_another_task_names_exactly_the_control_transfers() {
+        let transfers = [
+            HirExprKind::Spawn(HirSpawn::launch(
+                Box::new(node(HirExprKind::IntLiteral(1))),
+                SpawnRuntime::Task,
+            )),
+            HirExprKind::AsyncBlock(Box::new(HirBlock::new(vec![], Span::dummy()))),
+            HirExprKind::Await(HirAwait {
+                future: Box::new(local(0)),
+                unwind: UnwindEdge::default(),
+            }),
+            HirExprKind::AwaitTimeout(HirAwaitTimeout {
+                future: Box::new(local(0)),
+                millis: Box::new(node(HirExprKind::IntLiteral(1))),
+                unwind: UnwindEdge::default(),
+            }),
+            HirExprKind::CoroCreate(HirCoroCreate {
+                resume: FunctionId::new(0),
+                frame_type: TypeId::new(1),
+                args: Vec::new(),
+            }),
+            HirExprKind::JoinCreate(HirJoinCreate::new(
+                Box::new(node(HirExprKind::IntLiteral(1))),
+                HirType::I64,
+            )),
+        ];
+        for kind in &transfers {
+            assert!(hands_off_to_another_task(kind));
+        }
+        let plain = [
+            HirExprKind::IntLiteral(1),
+            HirExprKind::NullLiteral,
+            HirExprKind::SelfExpr,
+            HirExprKind::Block(Box::new(HirBlock::new(vec![], Span::dummy()))),
+        ];
+        for kind in &plain {
+            assert!(!hands_off_to_another_task(kind));
+        }
+    }
+
+    /// A barrier in a body's tail expression is part of the body. Reddens when the
+    /// body walk ignores `result`.
+    #[test]
+    fn test_body_has_field_barrier_finds_a_barrier_in_the_tail_expression() {
+        let mut body = HirBlock::new(vec![], Span::dummy());
+        body.result = Some(Box::new(self_alias_call(handle_local(7))));
+        assert!(body_has_field_barrier(&body, None));
+    }
+
+    /// A barrier in a statement of the body is found too. Reddens when the body
+    /// walk skips the statements.
+    #[test]
+    fn test_body_has_field_barrier_finds_a_barrier_in_a_statement() {
+        let body = HirBlock::new(
+            vec![statement(HirExprKind::AddrOf(Box::new(local(3))))],
+            Span::dummy(),
+        );
+        assert!(body_has_field_barrier(&body, None));
+    }
+
+    /// A body of scalar arithmetic and reads has no barrier, so its relations stand.
+    /// Reddens when a scalar argument is read as a barrier.
+    #[test]
+    fn test_body_has_field_barrier_is_false_for_a_scalar_body() {
+        let mut body = HirBlock::new(vec![statement_call_with_scalar_argument()], Span::dummy());
+        body.result = Some(Box::new(node(HirExprKind::IntLiteral(0))));
+        assert!(!body_has_field_barrier(&body, None));
+    }
+
+    fn statement_call_with_scalar_argument() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(self_alias_call(local(3))),
+            Span::dummy(),
+        )
+    }
+
+    /// A suspension on the right-hand side of an assignment is reached through the
+    /// assignment, so the store does not hide it. Reddens when the assignment arm
+    /// stops descending into its value.
+    #[test]
+    fn test_field_barrier_suspension_in_an_assigned_value_is_a_barrier() {
+        let assigned = node(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(1)),
+            value: Box::new(node(HirExprKind::Await(HirAwait {
+                future: Box::new(local(0)),
+                unwind: UnwindEdge::default(),
+            }))),
+        }));
+        assert!(contains_field_barrier(
+            &assigned,
+            &HashSet::new(),
+            None,
+            None
+        ));
     }
 }

@@ -8,9 +8,10 @@
 //! A flat body over a whitelist of effect-free expression shapes maps to one of
 //! three refined effects; anything that assigns, calls, indexes for write,
 //! allocates, throws, or branches falls back to `Unknown` — the conservative
-//! attribute LLVM treats as full r/w. The refined effects ride sound
-//! over-approximations, so a body they classify provably performs no more than
-//! the named effect.
+//! attribute LLVM treats as full r/w.
+//!
+//! The refined effects ride sound over-approximations, so a body they classify
+//! provably performs no more than the named effect.
 //!
 //! `no_free` / `no_sync` are claimed only for a body with **no observed side
 //! effect at all**: every freeing operation (`Free`, the drop-insertion
@@ -19,18 +20,22 @@
 //! off a field-freeing destructor (a use-after-free the optimiser would be free
 //! to introduce) and `nosync` off a thread-shared atomic refcount (a racy
 //! reorder). A side-effecting body simply loses the two flags — the memory-safe
-//! direction. The broader call-graph `nofree` is a separate stamp raised by
+//! direction.
+//!
+//! The broader call-graph `nofree` is a separate stamp raised by
 //! [`super::nofree`]; this pass owns only the body-local classification.
 //!
 //! ## Native whitelist
 //!
-//! A **native** (`@link(symbol = …)` / runtime) declaration has no analysable body,
-//! so `classify_function` cannot classify it. [`native_purity`] is the
+//! A **native** (`@link(symbol = …)` / runtime) declaration has no analysable
+//! body, so [`classify_function`] cannot classify it. [`native_purity`] is the
 //! per-symbol whitelist that vouches for the ones whose foreign effect IS
 //! known, and it holds exactly two families, both libm: the faithful ops the
 //! compiler lowers to a pure `@llvm.<op>.f64` intrinsic, and the operations
 //! whose only effect is an `errno` write ([`libm_symbol::ERRNO_ONLY`]). Both
-//! are `memory(none)`. The runtime symbols are the codegen-side catalogue's
+//! are `memory(none)`.
+//!
+//! The runtime symbols are the codegen-side catalogue's
 //! (`runtime_attrs`) and are deliberately absent here — a declaration stamped
 //! from two catalogues is a drift channel with no diagnostic.
 //!
@@ -38,9 +43,11 @@
 //! so codegen leaves it with just the `nounwind` every native carries. An
 //! attribute that over-states a foreign body's purity is a miscompile the
 //! verifier cannot catch, so a symbol is whitelisted only when its effect is
-//! provably no more than the claim. The `errno` family earns it because
-//! nothing Axle compiles can observe the write (see [`libm_symbol::ERRNO_ONLY`]);
-//! a libm function with any other effect would stay out.
+//! provably no more than the claim.
+//!
+//! The `errno` family earns it because nothing Axle compiles can observe the
+//! write (see [`libm_symbol::ERRNO_ONLY`]); a libm function with any other
+//! effect would stay out.
 
 use std::collections::HashMap;
 
@@ -80,7 +87,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     // A body's summary reads its direct callees' (`purity_compose`), so the
     // table is iterated to its fixed point. It starts from "nothing is known"
     // and each round can only improve an entry, so it stops; the bound is the
-    // longest call chain, which the function count caps.
+    // longest call chain, which the function count caps. The table is updated
+    // in place rather than through the kernel's round-by-round fixpoint: a
+    // caller classified after its callee in the same round reads the callee's
+    // new entry, so a chain declared bottom-up settles in one round instead of
+    // one per link, and no round copies the table.
     for _ in 0..=program.functions.len() {
         let mut changed = false;
         for f in program.iter_user_functions() {
@@ -146,12 +157,13 @@ pub(in crate::hir_analyses) fn raise_no_free(
 ///
 /// It covers the libm bindings and nothing else. The **runtime** symbols
 /// (`__axle_*`) have their own catalogue on the codegen side (`runtime_attrs`),
-/// and the two sets are disjoint by construction: the runtime string readers are
-/// `memory(read)` and already stamped there, so listing them here would
-/// double-stamp them and reopen a drift channel. Nothing mechanical ties
-/// a row here to a runtime implementation, because nothing here describes one:
-/// every row names a symbol whose body is libm's, vouched for by the IEEE
-/// contract and pinned to
+/// and the two sets are disjoint by construction: the runtime string readers
+/// are `memory(read)` and already stamped there, so listing them here would
+/// double-stamp them and reopen a drift channel.
+///
+/// Nothing mechanical ties a row here to a runtime implementation, because
+/// nothing here describes one: every row names a symbol whose body is libm's,
+/// vouched for by the IEEE contract and pinned to
 /// [`axle_hir::IntrinsicLowering::for_symbol`](axle_hir::IntrinsicLowering::for_symbol)
 /// by a test below. A symbol whose body this repository *ships* does not belong
 /// here — the catalogue that can be checked against the implementation is the
@@ -186,6 +198,7 @@ fn classify_function(f: &HirFunction, callees: &HashMap<FunctionId, PurityInfo>)
     };
     PurityInfo {
         memory_effect,
+
         // `no_free` / `no_sync` are claimed only for a body with no observed side
         // effect: a freeing body carries a `Drop*` / `Free*` statement and a
         // thread-shared one an atomic refcount. Claiming either wrongly is a
@@ -297,13 +310,14 @@ impl<'a> PurityWalker<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         // A ternary touches no memory itself; its parts fold into the same
-        // `observed_*` flags (see the module doc).
+        // `observed_*` flags.
         if let HirExprKind::Ternary(t) = &expr.kind {
             self.visit_expr(&t.cond);
             self.visit_expr(&t.then_expr);
             self.visit_expr(&t.else_expr);
             return;
         }
+
         // Both predicates are themselves recursive, so a single
         // top-level test settles the whole sub-tree: a pure-arith leaf
         // touches no memory; a read-only tree reads but never writes;
@@ -313,6 +327,7 @@ impl<'a> PurityWalker<'a> {
         }
         if expr.is_read_only_expr() {
             self.observed_memory_read = true;
+
             // A read reached through anything but the function's own
             // pointer parameters (`self` included) forbids the sharper
             // `argmem` claim — claiming argmem on a global / local-rooted
@@ -349,9 +364,11 @@ impl<'a> PurityWalker<'a> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, CmpOp, GlobalId, HirArithBinary, HirCmpBinary, HirConditional,
-        HirExprKind, HirFieldExpr, HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirStmt,
-        HirStmtKind, HirType, HirUnaryExpr, LocalId, ParamId, ScalarSignedness, TypeId, UnaryOp,
+        AccessBytes, ArithOp, CmpOp, GlobalId, HirArithBinary, HirAssignExpr, HirCallExpr,
+        HirCallTarget, HirCmpBinary, HirConditional, HirExprKind, HirFieldExpr, HirFunction,
+        HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirStmt,
+        HirStmtKind, HirType, HirUnaryExpr, HirWhileStmt, IncDecOp, LocalId, ParamId,
+        ScalarSignedness, TypeId, UnaryOp,
     };
 
     use super::*;
@@ -802,5 +819,234 @@ mod tests {
             classify_function(&f, &HashMap::new()).memory_effect,
             MemoryEffect::Unknown
         );
+    }
+
+    /// A chain three bodies deep reaches its top only through the fixpoint: the
+    /// leaf is classified first and each caller after it, whatever order the
+    /// bodies were pushed in. A single classification round would leave `top`
+    /// unclassified.
+    #[test]
+    fn test_purity_run_composes_a_call_chain_to_its_fixpoint() {
+        let mut program = HirProgram::new();
+        let leaf = program.push_function(function_returning(i32_expr(HirExprKind::IntLiteral(1))));
+        let mid = program.push_function(function_returning(call_to(leaf.0, Vec::new())));
+        let top = program.push_function(function_returning(call_to(mid.0, Vec::new())));
+        run(&mut program);
+        for id in [leaf, mid, top] {
+            let info = program
+                .purity
+                .get(&id)
+                .expect("every body of a pure chain is classified");
+            assert_eq!(info.memory_effect, MemoryEffect::None, "{id:?}");
+            assert!(info.no_free && info.no_sync, "{id:?}");
+        }
+    }
+
+    fn param_at(id: u32) -> HirExpr {
+        i32_expr(HirExprKind::Param(ParamId::new(id)))
+    }
+
+    fn call_to(callee: u32, args: Vec<HirExpr>) -> HirExpr {
+        i32_expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(callee)),
+            args,
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }))
+    }
+
+    fn function_returning(expr: HirExpr) -> HirFunction {
+        HirFunction {
+            body: make_block(vec![HirStmt::new(
+                HirStmtKind::Return(Some(expr)),
+                Span::dummy(),
+            )]),
+            ..Default::default()
+        }
+    }
+
+    /// `return p = 1;` writes the parameter. An assignment is not a read, so the
+    /// body must not be classified as touching no memory.
+    #[test]
+    fn test_classify_assign_to_param_is_unknown() {
+        let write = i32_expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Param(ParamId::new(0)),
+            value: Box::new(i32_expr(HirExprKind::IntLiteral(1))),
+        }));
+        assert_eq!(classify_return(write), MemoryEffect::Unknown);
+    }
+
+    /// `return i++;` writes a local through its increment.
+    #[test]
+    fn test_classify_incdec_of_local_is_unknown() {
+        let bump = i32_expr(HirExprKind::IncDec(HirIncDecExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            op: IncDecOp::PostInc,
+        }));
+        assert_eq!(classify_return(bump), MemoryEffect::Unknown);
+    }
+
+    /// A `while` loop may never end: it must not be read as a pure body, since a
+    /// `memory(none)` claim would let LLVM delete it.
+    #[test]
+    fn test_classify_infinite_while_is_unknown() {
+        let spin = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: i32_expr(HirExprKind::BoolLiteral(true)),
+                body: make_block(vec![]),
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta::default(),
+            }),
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            body: make_block(vec![spin]),
+            ..Default::default()
+        };
+        assert_eq!(
+            classify_function(&f, &HashMap::new()).memory_effect,
+            MemoryEffect::Unknown
+        );
+    }
+
+    /// A call through a function value names no body the table can summarise,
+    /// so it taints the caller.
+    #[test]
+    fn test_classify_call_through_function_value_is_unknown() {
+        let indirect = i32_expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Indirect(Box::new(param_at(0))),
+            args: vec![],
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }));
+        assert_eq!(classify_return(indirect), MemoryEffect::Unknown);
+    }
+
+    /// Freeing a string is a release, so the body may not be claimed `nofree`.
+    #[test]
+    fn test_classify_string_free_is_unknown_and_forbids_nofree() {
+        let release = HirStmt::new(HirStmtKind::StringFree(param_at(0)), Span::dummy());
+        let f = HirFunction {
+            body: make_block(vec![release]),
+            ..Default::default()
+        };
+        let info = classify_function(&f, &HashMap::new());
+        assert_eq!(info.memory_effect, MemoryEffect::Unknown);
+        assert!(!info.no_free, "a body that frees a string is not nofree");
+    }
+
+    /// A callee that writes memory must not be composed as a read: the caller
+    /// would then claim `memory(read)` over a write it performs.
+    #[test]
+    fn test_classify_call_to_a_writing_callee_is_not_read_only() {
+        let writer = PurityInfo {
+            memory_effect: MemoryEffect::Unknown,
+            no_free: true,
+            no_sync: true,
+        };
+        let f = function_returning(call_to(1, vec![]));
+        let known = HashMap::from([(FunctionId::new(1), writer)]);
+        assert_eq!(
+            classify_function(&f, &known).memory_effect,
+            MemoryEffect::Unknown
+        );
+    }
+
+    /// A callee that only reads keeps its read on the caller.
+    #[test]
+    fn test_classify_call_to_a_read_only_callee_keeps_the_read() {
+        let reader = PurityInfo {
+            memory_effect: MemoryEffect::ReadOnly,
+            no_free: true,
+            no_sync: true,
+        };
+        let f = function_returning(call_to(1, vec![]));
+        let known = HashMap::from([(FunctionId::new(1), reader)]);
+        assert_eq!(
+            classify_function(&f, &known).memory_effect,
+            MemoryEffect::ReadOnly
+        );
+    }
+
+    /// A composed callee that may free denies `nofree` to its caller.
+    #[test]
+    fn test_classify_call_to_a_freeing_callee_taints_no_free() {
+        let frees = PurityInfo {
+            memory_effect: MemoryEffect::None,
+            no_free: false,
+            no_sync: true,
+        };
+        let f = function_returning(call_to(1, vec![]));
+        let known = HashMap::from([(FunctionId::new(1), frees)]);
+        assert!(!classify_function(&f, &known).no_free);
+    }
+
+    /// A composed callee that synchronises denies `nosync` to its caller.
+    #[test]
+    fn test_classify_call_to_a_synchronising_callee_taints_no_sync() {
+        let syncs = PurityInfo {
+            memory_effect: MemoryEffect::None,
+            no_free: true,
+            no_sync: false,
+        };
+        let f = function_returning(call_to(1, vec![]));
+        let known = HashMap::from([(FunctionId::new(1), syncs)]);
+        assert!(!classify_function(&f, &known).no_sync);
+    }
+
+    /// `return pure(i++);`: the argument of a composed call is still evaluated
+    /// by the caller, so its write must be seen.
+    #[test]
+    fn test_classify_side_effect_in_a_pure_callees_argument_is_unknown() {
+        let pure = PurityInfo {
+            memory_effect: MemoryEffect::None,
+            no_free: true,
+            no_sync: true,
+        };
+        let bump = i32_expr(HirExprKind::IncDec(HirIncDecExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            op: IncDecOp::PostInc,
+        }));
+        let f = function_returning(call_to(1, vec![bump]));
+        let known = HashMap::from([(FunctionId::new(1), pure)]);
+        assert_eq!(
+            classify_function(&f, &known).memory_effect,
+            MemoryEffect::Unknown
+        );
+    }
+
+    /// `return c ? (p = 1) : p;` — the write is in one arm of a ternary, and
+    /// each arm feeds the same flags.
+    #[test]
+    fn test_classify_ternary_branch_that_writes_is_unknown() {
+        let write = i32_expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Param(ParamId::new(0)),
+            value: Box::new(i32_expr(HirExprKind::IntLiteral(1))),
+        }));
+        let ternary = i32_expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(i32_expr(HirExprKind::BoolLiteral(true))),
+            then_expr: Box::new(write),
+            else_expr: Box::new(param_at(0)),
+        }));
+        assert_eq!(classify_return(ternary), MemoryEffect::Unknown);
+    }
+
+    /// `f` calls `g` and `g` calls `f`: neither has a summary to compose, so
+    /// both stay unclassified rather than being read as pure.
+    #[test]
+    fn test_run_mutual_recursion_is_never_classified_pure() {
+        let mut caller = function_returning(call_to(1, vec![]));
+        caller.id = FunctionId::new(0);
+        let mut callee = function_returning(call_to(0, vec![]));
+        callee.id = FunctionId::new(1);
+        let mut program = HirProgram::new();
+        program.functions = vec![caller, callee];
+        run(&mut program);
+        for id in [0, 1] {
+            assert!(
+                !program.purity.contains_key(&FunctionId::new(id)),
+                "f{id} is part of a call cycle and stays unclassified"
+            );
+        }
     }
 }

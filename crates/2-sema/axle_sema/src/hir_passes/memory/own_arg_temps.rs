@@ -8,12 +8,14 @@
 //! names decide, including withholding a release for an argument the callee takes
 //! with `own` (a move out of the temp).
 //!
-//! A `new T(…)` argument is that same position for a strong `Shared`, and only
-//! for one: a constructor stores what it is handed, so the field co-owns the
-//! count it raises while the caller's own end has no name —
-//! `new Holder(share new G())` leaks that end. An owning allocation passed to a
-//! constructor is the object's from that point, and naming it would release it
-//! twice.
+//! A `new T(…)` argument is that same position, and what the constructor does
+//! with it decides the rest. One it only reads is lent, like a function's:
+//! `new Holder(new Tag(5))` over a constructor that copies `t.v` leaves the
+//! `Tag` with the caller, who releases it. One it parks in a field outlives the
+//! call and is the object's from then on, so naming an owning allocation there
+//! would release it twice; a strong `Shared` is the exception, since the field
+//! co-owns the count it raises and the caller's own end has no name —
+//! `new Holder(share new G())` leaks that end.
 //!
 //! # Where it may lift, and where it declines
 //!
@@ -43,6 +45,9 @@
 //! against it has the same shape the analysis files for a `let`-bound value —
 //! the point is naming, not changing what the teardown does.
 //!
+//! A call statement whose value it discards is the same position with nothing
+//! around it (`make();`), and its result is named too.
+//!
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
 
@@ -51,20 +56,25 @@ use std::mem;
 use axle_common::lang::Mutability;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    naming, ArraySize, CastKind, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator,
+    naming, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl, LocalId, NodeIdAllocator,
 };
 
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument};
 use crate::hir_passes::LocalMinter;
 
 /// Bind every owned rvalue argument of a root-position call.
 pub(crate) fn run(program: &mut HirProgram) {
+    let facts = OwnershipFacts::build(program);
     let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
         let mut minter = LocalMinter::for_function(f);
         let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
+            facts: &facts,
         };
         binder.rewrite_block(&mut f.body);
         minter.commit_to(f);
@@ -90,6 +100,7 @@ enum Lift {
 struct Binder<'a> {
     minter: &'a mut LocalMinter,
     ids: &'a mut NodeIdAllocator,
+    facts: &'a OwnershipFacts,
 }
 
 impl Binder<'_> {
@@ -152,18 +163,40 @@ impl Binder<'_> {
         if Self::has_acting_callee(call) {
             return Vec::new();
         }
+        let constructor_arguments = self.constructor_arguments(call);
         let Some((args, owner)) = Self::root_args(call) else {
             return Vec::new();
         };
         let mut decls = Vec::new();
         for (index, arg) in args.iter_mut().enumerate() {
+            let owner = owner.seen_by(constructor_arguments.get(index).copied());
             match self.lift_argument(arg, owner, index) {
-                Lift::Named(decl) => decls.push(*decl),
+                Lift::Named(mut decl) => {
+                    // What the named value is itself built from is argument
+                    // position too, and nothing else names it.
+                    if let Some(inner) = Self::root_with_args(&mut decl) {
+                        decls.extend(self.bind_args(inner));
+                    }
+                    decls.push(*decl);
+                }
                 Lift::Passed => {}
                 Lift::Closes => break,
             }
         }
         decls
+    }
+
+    /// What the constructor `allocation` runs does with each argument, in
+    /// order; empty for anything that is not a `new T(…)`.
+    fn constructor_arguments(&self, allocation: &HirExpr) -> Vec<CtorArgument> {
+        self.facts
+            .allocation_ctor_args(allocation)
+            .into_iter()
+            .map(|argument| match argument.retains() {
+                true => CtorArgument::Kept,
+                false => CtorArgument::Lent,
+            })
+            .collect()
     }
 
     /// Decide `arg`, argument number `index` of a call owned by `owner`.
@@ -232,6 +265,25 @@ impl Binder<'_> {
         )
     }
 
+    /// The declaration that names an owned value a statement computes and
+    /// throws away, standing in for the statement.
+    ///
+    /// `make();` for a `make` handing back a `Shared<T>` or an object is the
+    /// argument position with nothing around it: the value is owed a release
+    /// and has no name to file it under, so every such call leaked what it
+    /// returned. Bound to a local, it is released at the scope exit, when
+    /// `drop_insertion` proves the caller owns it.
+    fn name_discarded_result(&mut self, stmt: &mut HirStmt) -> Option<HirStmt> {
+        let HirStmtKind::Expression(value) = &mut stmt.kind else {
+            return None;
+        };
+        let is_call = matches!(value.kind, HirExprKind::Call(_));
+        if !is_call || !ArgsOwner::Call.owes_release_for(value) {
+            return None;
+        }
+        Some(self.bind_to_temp(value, naming::own_discarded_temp))
+    }
+
     /// A call in the block's **value position** is a root call too, and the
     /// statements its arguments need have nowhere to go: the tail is
     /// materialised into a binding, which gives the declarations a place and
@@ -265,6 +317,9 @@ impl HirStmtRewrite for Binder<'_> {
         if let Some(call) = Binder::root_with_args(&mut stmt) {
             let decls = self.bind_args(call);
             out.extend(decls);
+        }
+        if let Some(named) = self.name_discarded_result(&mut stmt) {
+            stmt = named;
         }
         walk_stmt_rewrite(self, stmt, out);
     }
@@ -316,105 +371,12 @@ fn is_inert(e: &HirExpr) -> bool {
     )
 }
 
-/// What receives the arguments an expression carries, which decides whether an
-/// owning rvalue handed there still owes its caller a release.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ArgsOwner {
-    /// A function or method. It may only borrow what it is handed, so an owning
-    /// rvalue outlives the call and its temporary owes the release.
-    Call,
-    /// A method. Owns like [`Self::Call`], and additionally its first argument
-    /// is the receiver: a `Shared<T>` handle seen as its payload, whose
-    /// underlying handle is named when it is an unbound rvalue.
-    Method,
-    /// A `new T(…)`. A constructor stores what it is handed, so an owning
-    /// allocation is the object's from that point and a temporary named for it
-    /// would be released a second time — by the temp, then by the field's own
-    /// teardown.
-    Constructor,
-}
-
-impl ArgsOwner {
-    /// `true` for an argument that owns a reference the caller owes a release
-    /// for, and has no name to file it under.
-    ///
-    /// Two halves, and both are necessary. The **type** must be one whose count
-    /// the caller holds: an owning allocation `drop_insertion` reclaims by naming
-    /// it, and a strong `Shared`, whose discipline is exactly-*balanced* — a
-    /// balance needs both ends named, and an rvalue handed straight to a
-    /// **co-owning** callee is the case that proves it: the container inc's what
-    /// it stores, so the caller's count is left with no owner, the count never
-    /// returns to zero, and the element is never destructed. Naming the temp
-    /// balances both — a borrowing callee leaves the temp's count to its scope
-    /// exit, a co-owning one has already raised it.
-    ///
-    /// And the expression must not already have an owner: [`has_an_owner`] for
-    /// the names and views, and a value **assigned somewhere** is owned by that
-    /// destination — `depth(self.a = share new Node(1))` stores a count into a
-    /// field, and naming the store's value again would file a second release for
-    /// it.
-    ///
-    /// The **receiver** settles the rest. A function may borrow, so an owning
-    /// rvalue outlives the call and its temporary owes the release; a constructor
-    /// stores what it is handed, so an owning allocation is the object's from that
-    /// point. Only the balanced discipline still owes the caller an end there,
-    /// which is why the `Constructor` arm is `Shared`-only.
-    fn owes_release_for(self, arg: &HirExpr) -> bool {
-        let owned = matches!(
-            arg.ty,
-            HirType::Array {
-                size: ArraySize::Dynamic,
-                ..
-            } | HirType::HeapOwned(_)
-                | HirType::HeapShared(_)
-        );
-        if !owned || has_an_owner(arg) {
-            return false;
-        }
-        self != ArgsOwner::Constructor || matches!(arg.ty, HirType::HeapShared(_))
-    }
-}
-
-/// Whether a cast projects a `Shared<T>` handle to its payload.
-fn is_payload_cast(kind: CastKind) -> bool {
-    matches!(kind, CastKind::SharedPayload | CastKind::SharedArrayPayload)
-}
-
-/// Whether the expression's value already has an owner — a place the program
-/// holds it under, or a view of one.
-///
-/// A name (a local, a parameter, a global), a projection naming storage its
-/// container owns, a `Shared<T>` handle seen as its payload (the handle's object
-/// lent for one call, whose count the handle keeps), and a **store** — an
-/// `Assign`'s value belongs to its lvalue, and that store is what files the
-/// acquisition. Naming any of them again would file a second release for one
-/// value. The address of such a place (`&a`, a struct lent to a by-address
-/// parameter) is a view of it, owned by whoever owns the place; the address of an
-/// unowned value (`&make()`) is not.
-fn has_an_owner(e: &HirExpr) -> bool {
-    match &e.kind {
-        HirExprKind::Cast(c) => is_payload_cast(c.kind),
-        HirExprKind::AddrOf(place) => has_an_owner(place),
-        kind => matches!(
-            kind,
-            HirExprKind::Local(_)
-                | HirExprKind::Param(_)
-                | HirExprKind::SelfExpr
-                | HirExprKind::Field(_)
-                | HirExprKind::SafeField(_)
-                | HirExprKind::Index(_)
-                | HirExprKind::Global(_)
-                | HirExprKind::Assign(_)
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, LocalId,
-        ParamId, TypeId,
+        AccessBytes, ArraySize, CastKind, FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr,
+        HirNodeId, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -454,6 +416,17 @@ mod tests {
         let shared_ty = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
         assert!(ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), shared_ty)));
         assert!(!ArgsOwner::Constructor.owes_release_for(&a_call(Vec::new(), owned_ty())));
+    }
+
+    /// `list.get(i)` hands back a count even though the slot may be empty, so a
+    /// `Shared<T> | null` call result owes its release exactly as a plain
+    /// handle does; a `null` literal holds nothing and owes none.
+    #[test]
+    fn test_owes_release_accepts_a_nullable_shared_call_result_and_refuses_null() {
+        let handle = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
+        let nullable = HirType::Nullable(Box::new(handle));
+        assert!(ArgsOwner::Call.owes_release_for(&a_call(Vec::new(), nullable.clone())));
+        assert!(!ArgsOwner::Call.owes_release_for(&node(HirExprKind::NullLiteral, nullable)));
     }
 
     /// The half that keeps it from naming everything: a bare local already is
@@ -586,9 +559,11 @@ mod tests {
     fn bind(call: &mut HirExpr) -> Vec<HirStmt> {
         let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
+        let facts = OwnershipFacts::build(&HirProgram::new());
         Binder {
             minter: &mut minter,
             ids: &mut ids,
+            facts: &facts,
         }
         .bind_args(call)
     }
@@ -716,5 +691,110 @@ mod tests {
             payload_of(make),
         );
         assert!(bind(&mut call).is_empty());
+    }
+
+    // ── constructor arguments, read from the front end ──────────────────
+
+    /// The prefix of every local this pass mints for an owned argument.
+    const TEMP_PREFIX: &str = "own$arg$";
+
+    const TAG: &str = "class Tag {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() {}
+}
+fn make(v : i32) : Tag { return new Tag(v); }
+";
+
+    /// How many arguments `function` of `source` had named, after the whole
+    /// schedule ran: the pass reads what each constructor does with its
+    /// parameters, which only a program resolved end to end can answer.
+    fn named_arguments(source: &str, function: &str) -> usize {
+        let program = crate::tests::analyze_code_uninlined(&format!("{TAG}{source}"));
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture declares the function");
+        f.locals
+            .iter()
+            .filter(|local| local.name.starts_with(TEMP_PREFIX))
+            .count()
+    }
+
+    /// A constructor that only reads its argument lends it, exactly as a
+    /// function does: the temporary is the caller's to release.
+    #[test]
+    fn test_bind_args_names_a_temporary_a_constructor_only_reads() {
+        let source = "class Holder {
+    pub n : i32;
+    constructor(t : Tag) { self.n = t.v; }
+}
+fn scenario() : void { let h : Holder = new Holder(new Tag(5)); }
+";
+        assert_eq!(named_arguments(source, "scenario"), 1);
+    }
+
+    /// The same for a call result: it owns an allocation nobody names.
+    #[test]
+    fn test_bind_args_names_a_call_result_a_constructor_only_reads() {
+        let source = "class Holder {
+    pub n : i32;
+    constructor(t : Tag) { self.n = t.v; }
+}
+fn scenario() : void { let h : Holder = new Holder(make(5)); }
+";
+        assert_eq!(named_arguments(source, "scenario"), 1);
+    }
+
+    /// A constructor that parks its `own` argument in a field owns it from then
+    /// on: naming the temporary would release it a second time.
+    #[test]
+    fn test_bind_args_leaves_a_temporary_a_constructor_parks() {
+        let source = "class Keeper {
+    pub t : Tag;
+    constructor(own t : Tag) { self.t = t; }
+}
+fn scenario() : void { let k : Keeper = new Keeper(new Tag(5)); }
+";
+        assert_eq!(named_arguments(source, "scenario"), 0);
+    }
+
+    /// A parameter declared `own` is taken, whatever the body does with it.
+    #[test]
+    fn test_bind_args_leaves_a_temporary_an_own_constructor_parameter_takes() {
+        let source = "class Taker {
+    pub n : i32;
+    constructor(own t : Tag) { self.n = t.v; }
+}
+fn scenario() : void { let k : Taker = new Taker(new Tag(5)); }
+";
+        assert_eq!(named_arguments(source, "scenario"), 0);
+    }
+
+    /// What a lent argument is itself built from is argument position too: the
+    /// inner temporary has no other name.
+    #[test]
+    fn test_bind_args_names_the_temporaries_of_nested_constructors() {
+        let source = "class Mid {
+    pub n : i32;
+    constructor(t : Tag) { self.n = t.v; }
+}
+class Outer {
+    pub n : i32;
+    constructor(m : Mid) { self.n = m.n; }
+}
+fn scenario() : void { let o : Outer = new Outer(new Mid(new Tag(5))); }
+";
+        assert_eq!(named_arguments(source, "scenario"), 2);
+    }
+
+    /// The control: a function borrowing its argument was already named.
+    #[test]
+    fn test_bind_args_names_a_temporary_a_function_only_reads() {
+        let source = "fn peek(t : Tag) : i32 { return t.v; }
+fn scenario() : void { let n : i32 = peek(new Tag(5)); }
+";
+        assert_eq!(named_arguments(source, "scenario"), 1);
     }
 }

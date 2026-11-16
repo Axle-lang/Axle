@@ -11,16 +11,19 @@
 //! The one thing a raw access may state is an alignment sema **proved** for its
 //! address ([`AccessBytes::ReinterpretedAligned`]);
 //! `hir_analyses::layout::access_align` owns that proof, and this pass carries
-//! its verdict onto each index access. A
-//! field's byte offset is the target's record layout, which sema does not own
+//! its verdict onto each index access.
+//!
+//! A field's byte offset is the target's record layout, which sema does not own
 //! (`hir_analyses::layout::field_layout`), so a field access through a raw
 //! pointer states no alignment — the conservative direction.
 //!
 //! Entry: final bodies — every transform that builds a field or index access
 //! has run. Exit: every `Field`, `SafeField` and `Index` expression, every
 //! `Field` / `Index` lvalue and every vector builtin that addresses a buffer
-//! (`CallEffect::buffer_bytes`) carries its verdict. The walk is post-order, so a
-//! receiver's own stamp is already the answer for the chain beneath it.
+//! (`CallEffect::buffer_bytes`) carries its verdict.
+//!
+//! The walk is post-order, so a receiver's own stamp is already the answer for
+//! the chain beneath it.
 //!
 //! Which way conservative runs: a node this pass never reached keeps the
 //! `Reinterpreted` default, which costs an optimisation and states nothing
@@ -105,7 +108,7 @@ fn stamp_lane_buffer(call: &mut HirCallExpr) {
         return;
     }
     if let Some(buffer) = call.args.first() {
-        call.effect.buffer_bytes = projected_from(buffer);
+        call.effect.set_buffer_bytes(projected_from(buffer));
     }
 }
 
@@ -225,10 +228,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisit;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, CallEffect, CastKind, DataInit, HirAssignExpr, HirCastExpr,
-        HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, IndexSignedness, LocalId, ProvenAlign, ScalarSignedness, TypeId,
-        VectorElem, VectorOp, VectorShape,
+        ArraySize, BoundsCheckPolicy, CallEffect, CastKind, DataInit, FunctionId, HirAssignExpr,
+        HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr, HirIndexExpr, HirLenSource,
+        HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IndexSignedness, LocalId,
+        ProvenAlign, ScalarSignedness, TypeId, VectorElem, VectorOp, VectorShape,
     };
 
     use super::*;
@@ -657,5 +660,68 @@ mod tests {
             Span::dummy(),
         );
         assert_eq!(stamped_index_in(&mut body), AccessBytes::Reinterpreted);
+    }
+
+    fn raw_int_pointer() -> HirExpr {
+        local(HirType::Ptr(Some(Box::new(HirType::I32))))
+    }
+
+    fn call_result(ty: HirType) -> HirExpr {
+        expr(
+            ty,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    /// `(*p)[k]`: the element's storage is the pointee's, whatever the element
+    /// type says, so the chain through `*p` decides.
+    #[test]
+    fn test_access_bytes_index_of_a_dereferenced_raw_pointer_is_reinterpreted() {
+        assert_eq!(
+            stamped(index(deref(raw_int_pointer()))),
+            AccessBytes::Reinterpreted
+        );
+    }
+
+    /// A borrow keeps its promises, so indexing through `*b` states the declared bytes.
+    #[test]
+    fn test_access_bytes_index_of_a_dereferenced_borrow_is_declared() {
+        let borrowed = local(HirType::Borrow(Box::new(class())));
+        assert_eq!(stamped(index(deref(borrowed))), AccessBytes::Declared);
+    }
+
+    /// A tuple element of a value reached through a raw pointer addresses the
+    /// same bytes as that value.
+    #[test]
+    fn test_access_bytes_field_of_a_tuple_element_through_a_raw_pointer_is_reinterpreted() {
+        let element = expr(
+            class(),
+            HirExprKind::TupleAccess {
+                base: Box::new(deref(raw_pointer_to_a_class())),
+                index: 0,
+            },
+        );
+        assert_eq!(stamped(field(element)), AccessBytes::Reinterpreted);
+    }
+
+    /// A field of a field reached through a raw pointer inherits the raw verdict
+    /// of its receiver.
+    #[test]
+    fn test_access_bytes_field_of_a_raw_field_is_reinterpreted() {
+        assert_eq!(
+            stamped(field(field(deref(raw_pointer_to_a_class())))),
+            AccessBytes::Reinterpreted
+        );
+    }
+
+    /// A call's result has storage of its own, whatever pointer it was computed from.
+    #[test]
+    fn test_access_bytes_field_of_a_call_result_is_declared() {
+        assert_eq!(stamped(field(call_result(class()))), AccessBytes::Declared);
     }
 }

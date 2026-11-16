@@ -27,6 +27,7 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
 | `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `optimization::attrs::call_conv::is_fastcc_eligible` | which functions must keep the C calling convention |
 | `intrinsic_lowering` | `HirFunction.intrinsic` | `hir_analyses::dispatch::intrinsic_lowering` | the function-call lowerer (`ops::float_intrinsic`) | which libm bindings lower to an `@llvm` intrinsic |
+| primitive method dispatch | `CallSiteFacts.vector_math` | `hir_builder` (`try_numeric_method`) | the function-call lowerer (`ops::vector_math`) | which method calls compute a routine the runtime also carries as a vector kernel |
 | `atomic_lowering` | `HirFunction.atomic_lowering` | `hir_analyses::dispatch::atomic_lowering` | the call lowerer | which stdlib atomic-cell stubs lower to a hardware atomic |
 | `upsert_role` | `HirFunction.upsert_role` | `hir_builder::function::upsert_role` (from the author's annotation) | `hir_passes::idioms::upsert_idiom` (a transform, not codegen) | which container method plays which part of an upsert |
 | `owns_ffi_string` | `HirLocal.owns_ffi_string` | `hir_analyses::memory::ffi_string_ownership` | `read::local::owns_ffi_string` | the scope owns an `AxleString` and must free it on exit |
@@ -324,6 +325,31 @@ precision contract, so there is no speed win and a real risk of semantic drift.
 They are not left unattributed: the `purity` stamp files them as `memory(none)`
 (see [effects.md](../effects.md)), which lets LLVM merge and hoist the unchanged
 call.
+
+A transcendental the runtime also carries as a vector kernel is a fact of the
+**call**, not of a binding: see
+[`CallSiteFacts::vector_math`](#callsitefactsvector_math) below.
+
+## `CallSiteFacts::vector_math`
+
+Stamped where a primitive method is resolved
+(`hir_builder/expr/dispatch/calls/intrinsics/primitives.rs`,
+`try_numeric_method`), from `VectorMath::of_method` on the stdlib function the
+method resolves to. That door is the one place that knows `x.sin()` on an `f32`
+is the sine routine: past it, the call names a stdlib function
+(`__f32Sin`) whose body forwards to libm, and nothing in the HIR tells it from
+any other call. The table is `axle_hir::tables::vector_math`.
+
+Codegen reads it through `CallEffect::vector_math`. From a function in
+`FpMode::Fast`, in a module the compiler folds the kernels into, the call goes
+to the libm routine itself and carries the list of kernels, so the loop
+vectoriser widens it into one kernel call per vector
+([`../../../simd/cpu-dispatch.md`](../../../simd/cpu-dispatch.md#how-a-loop-reaches-a-kernel)).
+Anywhere else the call is the ordinary one to the stdlib function.
+
+The stamp lives on the node, in the boxed site facts, so a clone carries it.
+It is not persisted: a carried stdlib body re-read in another build offers no
+kernel, which costs speed and nothing else.
 
 ## `atomic_lowering`
 

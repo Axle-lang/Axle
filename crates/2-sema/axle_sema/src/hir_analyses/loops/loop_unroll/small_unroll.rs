@@ -25,7 +25,7 @@ pub(super) fn is_small_const_zero_to_n(iter: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType, RangeSignedness};
+    use axle_hir::{HirNodeId, HirType, LocalId, RangeSignedness};
 
     use super::*;
 
@@ -86,5 +86,31 @@ mod tests {
     #[test]
     fn test_is_small_const_zero_to_n_non_range_is_false() {
         assert!(!is_small_const_zero_to_n(&expr(HirExprKind::IntLiteral(4))));
+    }
+
+    /// `0..1` is the lowest trip count the window admits: one iteration is still
+    /// a loop whose unroll decision the caller must make.
+    #[test]
+    fn test_is_small_const_zero_to_n_one_trip_is_true() {
+        assert!(is_small_const_zero_to_n(&range(0, 1, false)));
+    }
+
+    /// A bound that is a variable has no literal trip count, so the window cannot
+    /// place it. A pass that accepted any `hi` would call every `0..n` small.
+    #[test]
+    fn test_is_small_const_zero_to_n_variable_upper_bound_is_false() {
+        let iter = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(expr(HirExprKind::IntLiteral(0))),
+            hi: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
+            signedness: RangeSignedness::MixedSigned,
+        }));
+        assert!(!is_small_const_zero_to_n(&iter));
+    }
+
+    /// A negative literal bound is below the window, not a small positive count.
+    #[test]
+    fn test_is_small_const_zero_to_n_negative_upper_bound_is_false() {
+        assert!(!is_small_const_zero_to_n(&range(0, -1, false)));
     }
 }

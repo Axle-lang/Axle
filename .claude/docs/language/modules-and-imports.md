@@ -275,3 +275,10 @@ either — they are part of the type's surface. See
 | Brace groups nested deeper than one level | Refused by the parser, which asks for the outer segments to be hoisted. | `parse_use_item` in the same file. |
 | Unused import of a name that exists nowhere | Silent: only a use reaches a check. | The `crate::`-rooted check that `register_refusals::stdlib_path_holds` does not yet make. |
 | Re-exporting a module namespace (`pub use crate::math;`) | Re-exports no member: the export table is keyed by bare name. | A namespace key in `CrateExports`, filled by `record_reexports` in `crates/2-sema/axle_sema/src/hir_builder/pipeline/exports.rs`. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Prelude names are refused "wherever a top-level `fn` declares them" | The refusal also covers a nested `fn` | wrong | `crates/2-sema/axle_sema/src/hir_builder/passes/register_refusals.rs` (`reject_reserved_fn_name`) |
+| Only prelude and `__`-prefixed names are reserved | `getUnchecked` / `setUnchecked`, word-access intrinsics and SIMD literal constructors (`f32x8`) are refused too, as E0003 `reserved_intrinsic_name`; the page never lists them | missing | `crates/2-sema/axle_sema/src/hir_builder/passes/register_refusals.rs` (`reject_reserved_fn_name`); `.claude/docs/errors/codes/unimplemented.md` |

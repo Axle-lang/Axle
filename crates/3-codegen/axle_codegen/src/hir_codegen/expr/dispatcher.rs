@@ -1,7 +1,8 @@
 //! HIR expression dispatcher: a pure `match HirExprKind` router.
 //!
-//! Every variant routes to a focused lowerer in a sibling module (`ops`, `mem`,
-//! `aggregates`, `casts`, …) or, for leaves, to `expr::leaves`. It emits no IR.
+//! Every variant routes to a focused lowerer in a sibling module ([`ops`],
+//! [`mem`], [`aggregates`], [`casts`], …) or, for leaves, to `expr::leaves`. It
+//! emits no IR.
 
 use axle_hir::{HirExpr, HirExprKind};
 
@@ -17,12 +18,14 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
 use crate::hir_codegen::closures;
 
-/// Lowers a `HirExpr` into an LLVM value.
+/// Lowers a [`HirExpr`] into an LLVM value.
 ///
-/// Observed when, and only when, an [`attribution`](crate::attribution) recorder
-/// is live on this thread, so the node that produced each emitted SSA value can
-/// be named afterwards. The observation reads the builder's position and emits
-/// nothing: the module is byte-identical with the recorder on.
+/// Observed when, and only when, an [`attribution`](crate::attribution)
+/// recorder is live on this thread, so the node that produced each emitted SSA
+/// value can be named afterwards.
+///
+/// The observation reads the builder's position and emits nothing: the module
+/// is byte-identical with the recorder on.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
@@ -36,8 +39,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     Ok(value)
 }
 
-/// The routing table: one arm per `HirExprKind`, no wildcard, so a new variant
-/// breaks the build here.
+/// The routing table: one arm per [`HirExprKind`], no wildcard, so a new
+/// variant breaks the build here.
 fn lower_kind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
@@ -54,6 +57,7 @@ fn lower_kind<'ctx, 'hir>(
 
         HirExprKind::Local(id) => leaves::locals::load_local(cg, *id),
         HirExprKind::Param(id) => leaves::locals::load_param(cg, *id),
+
         // Top-level `let`/`const` globals are compile-time constants stamped on
         // the `HirGlobal`; a read materialises the constant inline.
         HirExprKind::Global(id) => leaves::globals::load_global(cg, *id),
@@ -134,6 +138,7 @@ fn lower_kind<'ctx, 'hir>(
         ),
 
         HirExprKind::Field(f) => mem::field(cg, f, &expr.ty),
+
         // `?.` is a null-guard diamond: null yields null, else GEP + load.
         HirExprKind::SafeField(f) => mem::safe_field(cg, f, &expr.ty),
         HirExprKind::Index(i) => payload_lowerers::index(cg, i, &expr.ty),
@@ -191,12 +196,15 @@ fn lower_kind<'ctx, 'hir>(
         // Sema hoists a non-capturing lambda to a top-level function and rewrites
         // it to `FnValue`; a surviving `Lambda` was rejected.
         HirExprKind::Lambda(_) => stubs::lambda(cg),
+
         // The fat `{ code, null_env }` struct; `fn_value` builds the env-leading
         // code pointer, with an adapter for a bare named fn.
         HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid, &expr.ty),
+
         // A capturing closure: the environment (each capture read in this frame)
         // and the fat `{ code, env }` value.
         HirExprKind::Closure(c) => closures::lower_closure(cg, c),
+
         // Inside a hoisted body: the i-th capture out of the trailing env parameter.
         HirExprKind::EnvCapture(i) => closures::lower_env_capture(cg, *i),
 
@@ -211,7 +219,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-        HirType, LambdaId,
+        HirType, LambdaId, LocalId, ParamId,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -289,6 +297,78 @@ mod tests {
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "AsyncBlock node must produce a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// A read of a local no binding declared is refused as an internal error: a
+    /// silent default would hide a sema table that lost the binding.
+    #[test]
+    fn test_dispatch_undeclared_local_read_is_internal_err() {
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(9)),
+        );
+        let errs = compile_returning(read)
+            .expect_err("a read of an undeclared local must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "undeclared local must produce a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// A read of a parameter the signature does not declare is refused the same way.
+    #[test]
+    fn test_dispatch_undeclared_param_read_is_internal_err() {
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(4)),
+        );
+        let errs = compile_returning(read)
+            .expect_err("a read of an undeclared parameter must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "undeclared parameter must produce a typed internal error, got {errs:?}"
+        );
+    }
+
+    /// An `Error` operand nested inside a binary op still surfaces as the internal
+    /// error, not as an arithmetic over a placeholder.
+    #[test]
+    fn test_dispatch_error_operand_inside_arithmetic_is_internal_err() {
+        let sum = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                div: Default::default(),
+                signedness: axle_hir::ScalarSignedness::default(),
+                op: axle_hir::ArithOp::Add,
+                lhs: Box::new(HirExpr::error(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                )),
+                rhs: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(1),
+                )),
+                unified_ty: HirType::I32,
+                exactness: Default::default(),
+            }),
+        );
+        let errs = compile_returning(sum).expect_err("an Error operand must bail out of codegen");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
+            "an Error operand must produce a typed internal error, got {errs:?}"
         );
     }
 }

@@ -197,6 +197,7 @@ fn lower_named_alloc(
                     // tier the source asked for, not what teardown costs.
                     finalizer: None,
                     ctor_fid: ctor,
+                    ctor: Default::default(),
                 }),
             )
         }

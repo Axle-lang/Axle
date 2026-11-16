@@ -37,7 +37,7 @@ pub const SENTINEL_KEY: u32 = 0;
 /// A term → `u32` interning table with a reserved sentinel and a hard capacity.
 ///
 /// Backed by a `Vec` for key → term (the key *is* the index, so iteration is in
-/// mint order and therefore deterministic) plus a `HashMap` for the reverse
+/// mint order and therefore deterministic) plus a [`HashMap`] for the reverse
 /// lookup.
 #[derive(Clone, Debug)]
 pub struct KeyIntern<T> {
@@ -71,7 +71,9 @@ impl<T: Clone + Eq + Hash> KeyIntern<T> {
     ///
     /// [`None`] once the cap is reached — the **conservative** answer: a caller
     /// that cannot key a term must not relate it, so its accesses keep their
-    /// checks. Never evicts: a key, once handed out, denotes the same term for
+    /// checks.
+    ///
+    /// Never evicts: a key, once handed out, denotes the same term for
     /// the table's whole life, because edges already stored name it.
     pub fn intern(&mut self, t: T) -> Option<u32> {
         if let Some(&k) = self.to_key.get(&t) {
@@ -243,5 +245,32 @@ mod tests {
             )
         };
         assert_eq!(build(), build());
+    }
+
+    #[test]
+    fn test_intern_a_cap_of_one_holds_only_the_sentinel() {
+        let mut t: KeyIntern<T> = KeyIntern::new(T::Zero, 1);
+        assert_eq!(
+            t.intern(T::Var(0)),
+            None,
+            "the sentinel fills the only slot"
+        );
+        assert!(t.is_full());
+        assert_eq!(t.get(&T::Zero), Some(SENTINEL_KEY));
+    }
+
+    #[test]
+    fn test_is_empty_flips_once_a_real_term_is_interned() {
+        let mut t: KeyIntern<T> = KeyIntern::new(T::Zero, 8);
+        assert!(t.is_empty());
+        assert_eq!(t.intern(T::Len(0)), Some(1));
+        assert!(!t.is_empty());
+    }
+
+    #[test]
+    fn test_keys_of_a_fresh_table_is_the_sentinel_alone() {
+        let t: KeyIntern<T> = KeyIntern::new(T::Zero, 8);
+        assert_eq!(t.keys().collect::<Vec<_>>(), vec![SENTINEL_KEY]);
+        assert_eq!(t.keys_where(|_| true), vec![SENTINEL_KEY]);
     }
 }

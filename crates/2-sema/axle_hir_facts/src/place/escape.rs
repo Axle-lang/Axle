@@ -20,13 +20,15 @@
 //! - an argument to a callee that retains it (the caller's own predicate);
 //! - anything it feeds a local that escapes (see below).
 //!
-//! The last point is a **dependence edge**. `let f = after.field(1)` hands `f` a
-//! struct the callee copied out of `after`, so if `f` escapes, `after` did too —
-//! and with it the string `after` copied. A call whose result is a fresh value
-//! is not an edge: a concat's result is a new buffer, and treating it as one
-//! would pin every operand of every concatenation. Nor is a value whose type
-//! owns no resource, transitively — a `Size` of two floats a call hands back
-//! carries no pointer, so the receiver it read does not leave the frame with it.
+//! The last point is a **dependence edge**. `let f = after.field(1)` hands `f`
+//! a struct the callee copied out of `after`, so if `f` escapes, `after` did
+//! too — and with it the string `after` copied.
+//!
+//! A call whose result is a fresh value is not an edge: a concat's result is a
+//! new buffer, and treating it as one would pin every operand of every
+//! concatenation. Nor is a value whose type owns no resource, transitively — a
+//! `Size` of two floats a call hands back carries no pointer, so the receiver
+//! it read does not leave the frame with it.
 //!
 //! Language-level value semantics, not layering: this module names Axle's HIR
 //! but decides nothing codegen reads.
@@ -38,8 +40,7 @@ use axle_hir::{
     collect_local_reads, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
     HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, TypeId,
 };
-
-use super::alias;
+use axle_sema_kernel::ownership::Reach;
 
 /// A body's escaping locals, answerable by id.
 #[derive(Debug, Default)]
@@ -71,7 +72,7 @@ impl FrameEscapes {
         let mut scan = Scan {
             local_tys: f.locals.iter().map(|l| (l.id, l.ty.clone())).collect(),
             facts,
-            deps: HashMap::new(),
+            deps: Reach::new(),
             seeds: HashSet::new(),
         };
         walk_hir_block(&mut scan, &f.body);
@@ -122,7 +123,7 @@ struct Scan<'a, 'b> {
     local_tys: HashMap<LocalId, HirType>,
     facts: &'a FrameFacts<'b>,
     /// `dst` may carry what `sources` carry.
-    deps: HashMap<LocalId, HashSet<LocalId>>,
+    deps: Reach<LocalId>,
     /// Locals whose value reaches an outliving position outright.
     seeds: HashSet<LocalId>,
 }
@@ -130,9 +131,8 @@ struct Scan<'a, 'b> {
 impl Scan<'_, '_> {
     /// Record that `dst` may carry everything `value` carries.
     fn depend(&mut self, dst: LocalId, value: &HirExpr) {
-        for source in self.carried_locals(value) {
-            self.deps.entry(dst).or_default().insert(source);
-        }
+        let sources = self.carried_locals(value);
+        self.deps.record(dst, sources);
     }
 
     /// Record that everything `value` carries outlives the call.
@@ -165,7 +165,7 @@ impl Scan<'_, '_> {
     /// storage, and a value copy's escape is the retention pass's question, so
     /// both fall to the conservative side and seed instead.
     fn frame_struct_root(&self, receiver: &HirExpr) -> Option<LocalId> {
-        let receiver = alias::peel_transparent(receiver);
+        let receiver = receiver.peel_transparent();
         match &receiver.kind {
             HirExprKind::Local(id) if self.is_trivial_struct_ty(self.local_tys.get(id)) => {
                 Some(*id)
@@ -191,7 +191,7 @@ impl Scan<'_, '_> {
     /// for the same reason. Every other expression is followed, because it may
     /// be an alias of what it reads.
     fn carried_locals(&self, value: &HirExpr) -> HashSet<LocalId> {
-        let value = alias::peel_transparent(value);
+        let value = value.peel_transparent();
         if value.ty.is_value_primitive() {
             return HashSet::new();
         }
@@ -211,23 +211,15 @@ impl Scan<'_, '_> {
     }
 
     /// Close the dependence graph: a local that escapes hands its escape to
-    /// everything it may carry, to a fixpoint.
+    /// everything it may carry, transitively.
     fn escaping(self) -> FrameEscapes {
-        let mut escaping: HashSet<u32> = self.seeds.iter().map(|id| id.0).collect();
-        loop {
-            let mut grew = false;
-            for (dst, sources) in &self.deps {
-                if !escaping.contains(&dst.0) {
-                    continue;
-                }
-                for source in sources {
-                    grew |= escaping.insert(source.0);
-                }
-            }
-            if !grew {
-                return FrameEscapes { escaping };
-            }
-        }
+        let escaping = self
+            .deps
+            .closure_of(self.seeds)
+            .into_iter()
+            .map(|id| id.0)
+            .collect();
+        FrameEscapes { escaping }
     }
 }
 

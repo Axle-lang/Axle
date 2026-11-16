@@ -26,7 +26,7 @@ class Trace {
     }
 }
 
-fn record(t : Trace) : void {
+fn record(mut t : Trace) : void {
     defer {
         t.value = t.value * 10 + 1; // registered first -> fires last
     }
@@ -36,7 +36,7 @@ fn record(t : Trace) : void {
     t.value = 0;
 }
 
-fn record_early(t : Trace, bail : i32) : void {
+fn record_early(mut t : Trace, bail : i32) : void {
     defer {
         t.value = t.value * 10 + 1;
     }

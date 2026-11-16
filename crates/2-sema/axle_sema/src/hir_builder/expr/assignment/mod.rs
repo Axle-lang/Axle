@@ -20,8 +20,8 @@ use axle_hir::{
     IncDecOp,
 };
 
-use super::coerce::into_slot;
-use super::{convert_expression, lvalue, thin_fn};
+use super::coerce::{into_slot, slot_fit};
+use super::{convert_expression, lvalue};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -57,15 +57,12 @@ pub(crate) fn assign(
     // dangling) buffer, corrupting the heap. Route the constructor through the
     // headered heap path so its layout matches `new T[n]`.
     let mut rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
-    // A named function stored into a thin `extern "C"` slot takes that shape, for
-    // the reason the declaration and argument paths do: the two types differ only
-    // by the ABI, so the ordinary rule would report a mismatch. This store half
-    // (`wc.lpfnWndProc = windowProc`) stands in for that check either way.
-    let thin = !matches!(
-        thin_fn::adopt_thin_fn_type(ctx, &mut rhs, &lv_ty),
-        thin_fn::Adoption::NotApplicable
-    );
-    if !thin {
+    // The same door a `let` and an argument go through: a header-less value
+    // stored into a trait slot is boxed, and a named function stored into a thin
+    // `extern "C"` slot (`wc.lpfnWndProc = windowProc`) takes that shape. Either
+    // stands in for the assignability check.
+    let fit = slot_fit::fit_to_declared_slot(ctx, &mut rhs, &lv_ty);
+    if !fit.settles_assignability() {
         check_assignable(ctx, &rhs.ty, &lv_ty, span);
     }
     invalidate_narrowing(ctx, &lv, Some(&rhs));

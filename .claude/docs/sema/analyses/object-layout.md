@@ -74,6 +74,8 @@ Through one reader, `read::class::inlined_child` (called directly, or through
 | `assignment` (write) | allocate, then store the pointer | `alloc::construct_in_place` at the GEP — this is where the allocation disappears |
 | `alloc::free` (`lower_free`, `lower_drop_owned_object`) | `drop self.f` | nothing: a sub-object goes away with its parent |
 
+An arena child folded into its parent registers no finalizer: `field_inline` clears it on the constructing node (`field_inline/fold.rs`), so the assignment path constructs the sub-object from the node as it stands.
+
 > **Unverified:** that a constructor's arguments are evaluated before the storage
 > is zeroed. `alloc::heap::construct_into` confirms the order zero-init, RTTI
 > tag, constructor, but not the argument order.
@@ -92,7 +94,7 @@ a dangling pointer.
 | neither side is in a class hierarchy | a flattened layout shared with another class, and a base-typed field holding a subclass |
 | every write gives it a **fresh** allocation | a value somebody else may still hold |
 | the child has no destructor | an overwrite skipping a teardown the pointer field performed |
-| never read except **through**, or *lent* | `return p.a`, `q.x = p.a`, `&p.a`, `p?.a`, `let w = p.a` |
+| never read except **through**, or *lent* | `return p.a`, `q.x = p.a`, `&p.a`, `p?.a`, `let w = p.a`, and the snapshot a field store takes of the displaced child to release it |
 | no type cycle | a class containing itself by value — unbounded size |
 
 The cycle filter (`gate::drop_cycles`) removes **one edge at a time**, rebuilding
@@ -339,3 +341,10 @@ need the finished type table):
 | User-written `drop()` releasing an inlined child | refused: the child can escape into the drop body | `field_inline/gate.rs` destructor clause |
 | Packing of a record with a declared layout | not done: `extern "C"` and `@layout(packed)` keep declaration order | `field_layout` skip on `HirProgram::layout_repr` |
 | Measuring an ordinary record | refused (E0752): its size is a density choice, not a promise | `hir_builder/expr/layout_query.rs` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `field_layout` exclusions: stdlib, throwable, `async fn` frames, `layout_repr`, fewer than two fields | `run` also skips every class on either end of an inheritance edge (`inheritance_chains`), a sixth exclusion the page never states | missing | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_layout/slots.rs`, `inheritance_chains` |
+| `field_inline` gate: neither side stdlib, throwable, async frame or `extern "C"` | `child_admits` also refuses a stdlib handle class as the child (`stdlib_handle_classes`) | missing | `crates/2-sema/axle_sema/src/hir_analyses/layout/field_inline/gate.rs`, `child_admits` |

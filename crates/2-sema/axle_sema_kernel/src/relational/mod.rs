@@ -4,9 +4,11 @@
 //! Pure, language-agnostic mechanism (L0, R-09): a sparse set of **difference
 //! constraints** `hi − lo ≤ c` over opaque `u32` keys, and a hop-capped query
 //! that composes them transitively (`i−n ≤ −1` ∧ `n−len ≤ 0` ⟹ `i−len ≤ −1`,
-//! i.e. `i < len`). `axle_sema` maps HIR terms onto the keys and reads the
-//! query answer to stamp a bounds fact; the kernel never learns what a key
-//! *means* — it holds only the arithmetic of the constraint graph.
+//! i.e. `i < len`).
+//!
+//! `axle_sema` maps HIR terms onto the keys and reads the query answer to stamp
+//! a bounds fact; the kernel never learns what a key *means* — it holds only
+//! the arithmetic of the constraint graph.
 //!
 //! **Encoding.** A constraint `hi − lo ≤ c` is the weighted edge `lo →(c) hi`
 //! (the standard zone half-encoding). The store is a [`MapLattice`] keyed by
@@ -39,6 +41,7 @@ mod feasibility;
 mod graph;
 mod guarantee;
 mod keys;
+mod rows;
 mod step;
 mod summary;
 mod zone;
@@ -46,8 +49,11 @@ pub use access_fact::checked_access_edges;
 pub use graph::{Graph, Row};
 pub use guarantee::loosest_guarantee;
 pub use keys::{KeyIntern, SENTINEL_KEY};
+pub use rows::StoreRows;
 pub use step::shifted_wrapping_edges;
-pub use summary::{close_over, instantiate_into, intersect, rename, summarize, tighten_into};
+pub use summary::{
+    close_over, instantiate_into, intersect, rename, summarize, tighten_into, KeyClosure,
+};
 pub use zone::{
     eliminate_key, forget_keys, lower_edges, meet_pinned, pin_pairs, scale_bound, shifted_edges,
     tighten, tighten_all, widen_pinned, ScaleOutcome,
@@ -76,11 +82,12 @@ impl DiffKey {
 ///
 /// A **weaker** (larger) bound is **higher** in the lattice: ⊤ = [`POS_INF`]
 /// (no constraint, the [`MapLattice`] absent default) and ⊥ = [`NEG_INF`] (a
-/// contradictory difference). A control-flow merge therefore takes the **max**
-/// (only a bound proven on *both* paths survives, and the looser of the two
-/// bounds it), and a bound that loosens under widening jumps straight to ⊤ and
-/// is dropped — the exact discipline [`MapLattice`] already property-tests as
-/// terminating.
+/// contradictory difference).
+///
+/// A control-flow merge therefore takes the **max** (only a bound proven on
+/// *both* paths survives, and the looser of the two bounds it), and a bound
+/// that loosens under widening jumps straight to ⊤ and is dropped — the exact
+/// discipline [`MapLattice`] already property-tests as terminating.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MaxBound {
     /// The bound `c`, or one of the [`NEG_INF`] / [`POS_INF`] sentinels.
@@ -160,10 +167,12 @@ pub fn query_diff(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> i128 {
 ///
 /// [`query_diff`] answers the constraint graph literally, which is the right
 /// contract for the graph algebra built on it (a summary projection, a closure,
-/// a pin all want the number the edges give). It is the wrong contract for a
-/// **proof**: an unsatisfiable state entails every bound, so read as a number it
-/// discharges every obligation naming the key — the vacuous reading
-/// [`crate::bounds`] refuses on the interval side and must refuse here too.
+/// a pin all want the number the edges give).
+///
+/// It is the wrong contract for a **proof**: an unsatisfiable state entails
+/// every bound, so read as a number it discharges every obligation naming the
+/// key — the vacuous reading [`crate::bounds`] refuses on the interval side and
+/// must refuse here too.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DiffBound {
     /// A sound upper bound on `hi − lo`, from a satisfiable set of constraints.
@@ -191,10 +200,12 @@ pub enum DiffBound {
 ///
 /// A negative cycle that the row never routes *through its source* is not
 /// detected: within the hop budget it yields a finite bound, genuinely entailed
-/// by the (unsatisfiable) constraint set. Detecting every one of those is a
-/// whole-store feasibility check, `O(V · E)` at every discharge site; the two
-/// witnesses above are free. So this narrows the vacuous reading to what a
-/// single row can see, and does not claim to close it.
+/// by the (unsatisfiable) constraint set.
+///
+/// Detecting every one of those is a whole-store feasibility check, `O(V · E)`
+/// at every discharge site; the two witnesses above are free. So this narrows
+/// the vacuous reading to what a single row can see, and does not claim to
+/// close it.
 pub fn query_diff_bound(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> DiffBound {
     query_diff_bound_traced(dbc, hi, lo, max_hops).0
 }
@@ -204,6 +215,7 @@ pub fn query_diff_bound(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> DiffBound
 /// Read beside a [`DiffBound::Unproven`], this is the difference between "ask
 /// again with more budget" and "no budget helps": an answer the *budget* cut
 /// short may tighten under a larger one, an answer that **converged** cannot.
+///
 /// Both collapse to [`POS_INF`] in the numeric API, which is why a caller that
 /// wants to retry has to be told here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -252,24 +264,27 @@ pub fn query_diff_bound_traced(
 ///
 /// A one-shot row over a store read once: it lays the store out as a [`Graph`]
 /// and relaxes it ([`Graph::relax`]). [`query_diff`] reads it; [`summarize`],
-/// [`close_over`] and [`pin_pairs`] relax one shared [`Graph`] instead. One
-/// relaxation answers every target from its source, so a `K × K` closure costs
-/// `K` relaxations rather than `K²` pair queries. A round touches only the
-/// edges leaving a node the previous round improved — at most every edge, so
-/// a relaxation is `O(max_hops · E)` in the worst case and stops at the first
-/// round that improves nothing.
+/// [`close_over`] and [`pin_pairs`] relax one shared [`Graph`] instead.
+///
+/// One relaxation answers every target from its source, so a `K × K` closure
+/// costs `K` relaxations rather than `K²` pair queries. A round touches only
+/// the edges leaving a node the previous round improved — at most every edge,
+/// so a relaxation is `O(max_hops · E)` in the worst case and stops at the
+/// first round that improves nothing.
 ///
 /// The answers equal a per-pair query's: the ≤ `max_hops`-edge shortest path
 /// to every node, which is what a per-pair query computes for its one node.
 ///
 /// **Each round reads the previous round's distances**, so after `k` rounds
 /// `dist[v]` is exactly the tightest bound composable from a walk of **≤ k
-/// edges** — no more. Relaxing in place instead would let one round cascade an
-/// arbitrarily long chain whenever the edge iteration order happened to run
-/// along it, making the answer depend on how the caller numbered its keys: the
-/// same program could elide a check or not according to the order terms were
-/// interned. An optimisation that flickers with an unrelated implementation
-/// detail is untestable, so the hop budget is a real budget.
+/// edges** — no more.
+///
+/// Relaxing in place instead would let one round cascade an arbitrarily long
+/// chain whenever the edge iteration order happened to run along it, making the
+/// answer depend on how the caller numbered its keys: the same program could
+/// elide a check or not according to the order terms were interned. An
+/// optimisation that flickers with an unrelated implementation detail is
+/// untestable, so the hop budget is a real budget.
 ///
 /// Several rows over one unchanged store should share a [`Graph`] instead: it
 /// is the layout this builds and discards on every call.

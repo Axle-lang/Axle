@@ -107,3 +107,12 @@ reports one instead of retrying another reading of the same text.
 
 - [`README.md`](README.md) — the front end as a whole
 - [`../errors/README.md`](../errors/README.md) — the diagnostic rules sema's errors follow
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Constructs of another language table: every row is "refused in `statements/foreign.rs`" | `and`, `or`, `not` and `println!` are refused in `expressions/`, not in `foreign.rs` | wrong | `crates/1-frontend/axle_parser/src/expressions/mod.rs` (`WORD_OPERATORS`, `parse_expression_bp_inner`), `crates/1-frontend/axle_parser/src/expressions/prefix.rs` (`parse_prefix`) |
+| Stray `}` row is refused in `foreign.rs` | The stray-brace refusal is a top-level declaration arm | wrong | `crates/1-frontend/axle_parser/src/declarations/mod.rs` (`parse_annotated_declaration`) |
+| `new shared C(…)`: shape is "`new` followed by `shared`" | Refused only when `shared` is followed by a second identifier; `new shared(1)` builds a class named `shared` | wrong | `crates/1-frontend/axle_parser/src/expressions/alloc.rs` (`refuse_retired_new_shared`) |
+| Stray `}`: hint column reads "the brace is not open" | The hint is "an earlier `}` already closed it, or a `{` is missing above"; "not open" is the message text | wrong | `crates/1-frontend/axle_parser/src/messages.rs` (`HINT_UNMATCHED_CLOSING_BRACE`, `ERR_UNMATCHED_CLOSING_BRACE`) |

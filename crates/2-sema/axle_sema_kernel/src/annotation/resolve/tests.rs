@@ -292,3 +292,190 @@ fn test_resolve_refused_fields_annotation_states_none_of_its_fields() {
     ));
     assert_eq!(resolution.resolved.field("link", "symbol"), None);
 }
+
+/// A field written twice inside one annotation is refused, and the annotation
+/// is refused whole, so its valid first field is not stated either.
+#[test]
+fn test_resolve_field_repeated_inside_one_annotation_refuses_the_whole_annotation() {
+    let written = [at(
+        0,
+        "link",
+        vec![field("symbol", "read"), field("symbol", "write")],
+    )];
+    let resolution = on_function(&written);
+    assert!(matches!(
+        resolution.refusals.as_slice(),
+        [Refusal::RepeatedField {
+            field: "symbol",
+            at: 0,
+            ..
+        }]
+    ));
+    assert_eq!(resolution.resolved.field("link", "symbol"), None);
+}
+
+/// A refused annotation contributes no field, even one that would have been
+/// fine on its own: the second `lib` is not stated because `symbol` repeats.
+#[test]
+fn test_resolve_refused_repeat_across_annotations_states_none_of_its_other_fields() {
+    let written = [
+        at(0, "link", vec![field("symbol", "read")]),
+        at(1, "link", vec![field("symbol", "x"), field("lib", "c")]),
+    ];
+    let resolution = on_function(&written);
+    assert!(matches!(
+        resolution.refusals.as_slice(),
+        [Refusal::RepeatedField {
+            field: "symbol",
+            at: 1,
+            ..
+        }]
+    ));
+    assert_eq!(resolution.resolved.field("link", "symbol"), Some("read"));
+    assert_eq!(resolution.resolved.field("link", "lib"), None);
+}
+
+/// Fields accumulate across annotations of one name: `symbol` from the first and
+/// `lib` from the second are both stated.
+#[test]
+fn test_resolve_fields_across_annotations_of_one_name_accumulate() {
+    let written = [
+        at(0, "link", vec![field("symbol", "read")]),
+        at(1, "link", vec![field("lib", "c")]),
+    ];
+    let resolution = on_function(&written);
+    assert!(resolution.refusals.is_empty(), "{:?}", resolution.refusals);
+    assert_eq!(resolution.resolved.field("link", "symbol"), Some("read"));
+    assert_eq!(resolution.resolved.field("link", "lib"), Some("c"));
+}
+
+/// A refused annotation of a name leaves the name free: a later valid one of the
+/// same name still states its fields.
+#[test]
+fn test_resolve_a_refused_fields_annotation_does_not_block_a_later_valid_one() {
+    let written = [
+        at(0, "link", vec![field("bogus", "x")]),
+        at(1, "link", vec![field("symbol", "write")]),
+    ];
+    let resolution = on_function(&written);
+    assert!(matches!(
+        resolution.refusals.as_slice(),
+        [Refusal::UnknownField { at: 0, .. }]
+    ));
+    assert_eq!(resolution.resolved.field("link", "symbol"), Some("write"));
+}
+
+/// A field whose value is empty refuses the whole annotation, so the valid
+/// `symbol` written beside it is not stated.
+#[test]
+fn test_resolve_empty_field_value_refuses_the_whole_annotation_including_siblings() {
+    let written = [at(
+        0,
+        "link",
+        vec![field("symbol", "read"), field("lib", "")],
+    )];
+    let resolution = on_function(&written);
+    assert!(matches!(
+        resolution.refusals.as_slice(),
+        [Refusal::BadFieldValue { field: "lib", .. }]
+    ));
+    assert_eq!(resolution.resolved.field("link", "symbol"), None);
+}
+
+/// An axis's word is a bare identifier; a string literal in its place is a
+/// missing word, not a word spelled differently.
+#[test]
+fn test_resolve_axis_given_a_string_literal_is_missing_its_word() {
+    let written = [at(
+        0,
+        "float",
+        vec![WrittenArg {
+            name: None,
+            value: Literal::Text("fast"),
+        }],
+    )];
+    assert!(matches!(
+        on_function(&written).refusals.as_slice(),
+        [Refusal::MissingWord { name: "float", .. }]
+    ));
+}
+
+/// A field value that is neither a string nor a word is refused as a bad value,
+/// not taken as text.
+#[test]
+fn test_resolve_field_given_an_expression_is_a_bad_field_value() {
+    let written = [at(
+        0,
+        "link",
+        vec![WrittenArg {
+            name: Some("symbol"),
+            value: Literal::Other,
+        }],
+    )];
+    assert!(matches!(
+        on_function(&written).refusals.as_slice(),
+        [Refusal::BadFieldValue {
+            name: "link",
+            field: "symbol",
+            ..
+        }]
+    ));
+}
+
+/// Refusals come back in the order the annotations were written, each carrying
+/// its own position, so a checker reports them where they occur.
+#[test]
+fn test_resolve_refusals_come_back_in_source_order() {
+    let written = [
+        at(0, "pure", vec![word("yes")]),
+        at(1, "float", vec![word("bogus")]),
+        at(2, "link", vec![]),
+    ];
+    assert!(matches!(
+        on_function(&written).refusals.as_slice(),
+        [
+            Refusal::UnexpectedArguments { at: 0, .. },
+            Refusal::UnknownWord { at: 1, .. },
+            Refusal::NoFields { at: 2, .. },
+        ]
+    ));
+}
+
+#[test]
+fn test_resolve_an_empty_list_of_annotations_states_and_refuses_nothing() {
+    let resolution = on_function(&[]);
+    assert!(resolution.refusals.is_empty());
+    assert_eq!(resolution.resolved, Resolved::default());
+}
+
+/// Each accessor answers only for the shape it reads: a marker has no word and
+/// an axis has no field.
+#[test]
+fn test_resolved_accessors_answer_only_for_the_shape_they_read() {
+    let written = [at(0, "pure", vec![]), at(1, "float", vec![word("fast")])];
+    let resolved = on_function(&written).resolved;
+    assert_eq!(resolved.word("pure"), None, "a marker states no word");
+    assert_eq!(
+        resolved.field("float", "symbol"),
+        None,
+        "an axis states no field"
+    );
+    assert_eq!(resolved.word("float"), Some("fast"));
+}
+
+/// An unknown annotation does not stop the ones after it: it is refused on its
+/// own and the valid annotation still states its value.
+#[test]
+fn test_resolve_an_unknown_name_does_not_stop_the_annotations_after_it() {
+    let written = [at(0, "fast", vec![]), at(1, "float", vec![word("fast")])];
+    let resolution = on_function(&written);
+    assert!(matches!(
+        resolution.refusals.as_slice(),
+        [Refusal::Unknown {
+            name: "fast",
+            at: 0,
+            ..
+        }]
+    ));
+    assert_eq!(resolution.resolved.word("float"), Some("fast"));
+}

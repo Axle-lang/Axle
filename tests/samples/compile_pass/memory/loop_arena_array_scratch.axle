@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// A scratch `new i64[k]` declared in a loop body, only indexed and measured, in
+// a loop whose iteration keeps its arena storage to itself. It is bumped in the
+// arena and the loop rewinds at the end of every turn, so the footprint stays
+// one iteration's worth and no allocator call is made per turn.
+//
+// `hist` is bumped once, before the loop, under the function's own mark, and
+// every turn writes one slot of it after filling its scratch buffer. A turn
+// that rewound below its own mark would hand the next turn's scratch the bytes
+// `hist` lives in, and the final sum would read the scratch values instead.
+// The scratch buffer is read back in full before the turn ends, so a rewind
+// that ran too early shows as a wrong per-turn sum.
+//
+// The count varies per turn and the turns together span many arena chunks, so
+// a rewind that never ran would grow the arena by a chunk every few turns.
+
+use std::sys::process::argc;
+
+@inline(never)
+fn rounds(n : i64, k : i64) : i64 {
+    let mut hist : i64[] = new i64[n];
+    let mut r : i64 = 0;
+    while (r < n) {
+        let mut scratch : i64[] = new i64[k + r % 7];
+        let len : i64 = scratch.length;
+        let mut j : i64 = 0;
+        while (j < len) {
+            scratch[j] = r * 1000 + j;
+            j = j + 1;
+        }
+        let mut sum : i64 = 0;
+        j = 0;
+        while (j < len) {
+            sum = sum + scratch[j];
+            j = j + 1;
+        }
+        hist[r] = sum;
+        r = r + 1;
+    }
+    let mut total : i64 = 0;
+    r = 0;
+    while (r < n) {
+        total = total + hist[r];
+        r = r + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    // With argc() == 1, n == 3000 and k == 40.
+    let n : i64 = 2999 + (argc() as i64);
+    let k : i64 = 39 + (argc() as i64);
+    let mut want : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < n) {
+        let len : i64 = k + r % 7;
+        // len terms r * 1000 + j, j in [0, len)
+        want = want + len * r * 1000 + len * (len - 1) / 2;
+        r = r + 1;
+    }
+    if (rounds(n, k) != want) { return 1; }
+    return 0;
+}

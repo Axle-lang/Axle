@@ -1,9 +1,9 @@
 //! What the program knows about a class-shaped value, for the element
 //! classifier that must tell a heap class from an inline type or a handle.
 //!
-//! The three answers travel together — every caller that can answer one holds
+//! The four answers travel together — every caller that can answer one holds
 //! the program's type table, its trait set and its destructor registry — so
-//! they are one named group rather than three positionals of the same closure
+//! they are one named group rather than four positionals of the same closure
 //! type (CONV-014). The struct lives under `ty` because each field answers a
 //! **type** question; [`crate::ArrayElementCleanup`] consumes them.
 //!
@@ -30,34 +30,48 @@ pub fn is_heap_class(
         )
 }
 
+/// `true` when `id` names a struct: a value laid out where it is held, with no
+/// allocation of its own behind it.
+pub fn is_struct_value(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
+    matches!(
+        types.get(id.0 as usize).map(|(_, def)| def),
+        Some(HirTypeDef::Struct { .. })
+    )
+}
+
 /// What the program knows about a class-shaped element.
-pub struct ElementClassFacts<D, T, H> {
+pub struct ElementClassFacts<D, T, H, V> {
     /// Whether the class owns a destructor, explicit or synthesised.
     pub has_dtor: D,
     /// Whether the id names a trait rather than a concrete class.
     pub is_trait: T,
     /// Whether the id names a heap class whose instance lives behind a pointer
-    /// — a `HirTypeDef::Class` that is not a stdlib handle.
+    /// — a [`HirTypeDef::Class`] that is not a stdlib handle.
     pub is_heap_class: H,
+    /// Whether the id names a struct, whose value is laid out in the slot
+    /// itself — [`is_struct_value`].
+    pub is_struct_value: V,
 }
 
-impl<D, T, H> ElementClassFacts<D, T, H>
+impl<D, T, H, V> ElementClassFacts<D, T, H, V>
 where
     D: Fn(TypeId) -> bool,
     T: Fn(TypeId) -> bool,
     H: Fn(TypeId) -> bool,
+    V: Fn(TypeId) -> bool,
 {
-    /// Apply the three answers to one class id.
+    /// Apply the four answers to one class id.
     pub fn answers(&self, id: TypeId) -> ClassAnswers {
         ClassAnswers {
             has_dtor: (self.has_dtor)(id),
             is_trait: (self.is_trait)(id),
             is_heap_class: (self.is_heap_class)(id),
+            is_struct_value: (self.is_struct_value)(id),
         }
     }
 }
 
-/// The three answers for one class id.
+/// The four answers for one class id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClassAnswers {
     /// The class owns a destructor.
@@ -66,4 +80,6 @@ pub struct ClassAnswers {
     pub is_trait: bool,
     /// The id names a heap class rather than an inline type or a handle.
     pub is_heap_class: bool,
+    /// The id names a struct, laid out in the slot that holds it.
+    pub is_struct_value: bool,
 }

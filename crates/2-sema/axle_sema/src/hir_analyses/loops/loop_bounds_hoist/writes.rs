@@ -1,11 +1,12 @@
 //! What a loop body writes, in the terms the invalidation asks about.
 //!
-//! A binding is rebound only under its own name. A field slot is written
-//! through whatever receiver the store names, and two receivers can be one
-//! object (`sum(p, p)` binds both parameters to it), so a store is recorded
-//! against the storage it reaches — the root class of the receiver's hierarchy
-//! and the field's position in the flattened layout, which a base and a
-//! subclass view share — never against the receiver spelled.
+//! A binding is rebound only under its own name.
+//!
+//! A field slot is written through whatever receiver the store names, and two
+//! receivers can be one object (`sum(p, p)` binds both parameters to it), so a
+//! store is recorded against the storage it reaches — the root class of the
+//! receiver's hierarchy and the field's position in the flattened layout, which
+//! a base and a subclass view share — never against the receiver spelled.
 
 use std::collections::{HashMap, HashSet};
 
@@ -137,5 +138,28 @@ mod tests {
         mutated.record(ArrayKey::Local(LocalId::new(2)));
         assert!(mutated.rebinds(&ArrayKey::Local(LocalId::new(2))));
         assert!(!mutated.rebinds(&ArrayKey::Local(LocalId::new(3))));
+    }
+
+    /// A store named through the base class reaches the subclass view of the same
+    /// field, and a store to a neighbouring slot of that view does not.
+    #[test]
+    fn test_mutated_store_named_by_the_root_reaches_the_subclass_view() {
+        let families = ClassFamilies {
+            roots: HashMap::from([(TypeId::new(4), TypeId::new(3))]),
+        };
+        let mut mutated = Mutated::new(&families);
+        mutated.record_slot(slot(3, 0));
+        assert!(mutated.stores_to(slot(4, 0)));
+        assert!(!mutated.stores_to(slot(4, 1)));
+    }
+
+    /// A parameter's rebinding is not a local's of the same number.
+    #[test]
+    fn test_mutated_param_binding_does_not_answer_for_a_local_of_the_same_number() {
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record(ArrayKey::Param(axle_hir::ParamId::new(1)));
+        assert!(mutated.rebinds(&ArrayKey::Param(axle_hir::ParamId::new(1))));
+        assert!(!mutated.rebinds(&ArrayKey::Local(LocalId::new(1))));
     }
 }

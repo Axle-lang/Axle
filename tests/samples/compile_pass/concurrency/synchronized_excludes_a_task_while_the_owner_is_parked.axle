@@ -22,7 +22,7 @@ class Counter {
     }
 }
 
-fn slowBump(c : Shared<Counter>, gate : UnboundedChannel, inside : AtomicI32) : i32 ! InterruptedException {
+fn slowBump(mut c : Shared<Counter>, gate : UnboundedChannel, inside : AtomicI32) : i32 ! InterruptedException {
     synchronized (c) {
         inside.set(1);
         let seen : i32 = c.n;
@@ -33,7 +33,7 @@ fn slowBump(c : Shared<Counter>, gate : UnboundedChannel, inside : AtomicI32) : 
     return 0;
 }
 
-fn fastBump(c : Shared<Counter>, inside : AtomicI32, overlap : AtomicI32) : i32 {
+fn fastBump(mut c : Shared<Counter>, inside : AtomicI32, overlap : AtomicI32) : i32 {
     synchronized (c) {
         if (inside.get() != 0) { overlap.set(1); }
         c.n = c.n + 1;

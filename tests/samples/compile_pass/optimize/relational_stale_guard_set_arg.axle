@@ -36,7 +36,7 @@ class Vec {
     }
 }
 
-fn shrink_value(v : Vec) : i64 {
+fn shrink_value(mut v : Vec) : i64 {
     v.clear();
     return 7;
 }

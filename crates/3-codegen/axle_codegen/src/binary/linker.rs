@@ -5,7 +5,7 @@
 //!
 //! The platforms reach lld differently, on purpose. A Windows image is linked
 //! **in this process** through [`axle_codegen_kernel::machine::lld_link`]: the
-//! argv from `argv::windows` is already the complete `lld-link` command line,
+//! argv from [`argv::windows`] is already the complete `lld-link` command line,
 //! and not spawning a subprocess lets a user compile without `lld-link.exe` on
 //! `PATH`.
 //!
@@ -31,9 +31,10 @@ mod flags;
 pub use flags::ENV_AXLE_DEBUG_INFO;
 
 /// External libraries to link beyond the always-present runtime/system set,
-/// and the directories searched for them (`Compiler::with_link_lib` /
-/// `with_lib_path`, fed by `--link-lib` / `--lib-path` and the manifest's
-/// `[link]` table).
+/// and the directories searched for them
+/// ([`Compiler::with_link_lib`](crate::Compiler::with_link_lib) /
+/// [`with_lib_path`](crate::Compiler::with_lib_path), fed by `--link-lib` /
+/// `--lib-path` and the manifest's `[link]` table).
 #[derive(Clone, Debug, Default)]
 pub struct LinkConfig {
     /// Library names without platform decoration: `SDL2` becomes
@@ -47,11 +48,12 @@ pub struct LinkConfig {
 
 const UNIX_DRIVERS: &[&str] = &["cc", "gcc", "clang"];
 
-/// `ld.lld` candidates, preference order. Distros split the LLD
-/// binary across versioned names: `lld-NN` ships only `ld.lld-NN`,
-/// the meta `lld` package owns the unversioned alias. LLD is
-/// version-independent at the ELF link level (a v14 lld links v18
-/// LLVM object files fine), so we accept any version on PATH.
+/// `ld.lld` candidates, preference order. Distros split the LLD binary across
+/// versioned names: `lld-NN` ships only `ld.lld-NN`, the meta `lld` package
+/// owns the unversioned alias.
+///
+/// LLD is version-independent at the ELF link level (a v14 lld links v18 LLVM
+/// object files fine), so we accept any version on PATH.
 const LD_LLD_CANDIDATES: &[&str] = &[
     "ld.lld",
     "ld.lld-25",
@@ -264,33 +266,5 @@ fn find_on_path(candidates: &[&str]) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unversioned_ld_lld_is_recognised_by_filename() {
-        // The aliasing decision is `file_name() == "ld.lld"`.
-        let p = PathBuf::from("/usr/local/bin/ld.lld");
-        assert_eq!(
-            p.file_name().and_then(|n| n.to_str()),
-            Some(LD_LLD_UNVERSIONED)
-        );
-
-        let p = PathBuf::from("/usr/bin/ld.lld-18");
-        assert_ne!(
-            p.file_name().and_then(|n| n.to_str()),
-            Some(LD_LLD_UNVERSIONED)
-        );
-    }
-
-    /// A candidate on no `$PATH` entry resolves to `None`, the branch behind
-    /// `cc_driver_not_found` / `ld_lld_not_found`.
-    #[test]
-    fn find_on_path_returns_none_for_absent_candidate() {
-        let found = find_on_path(&["axle_definitely_not_a_real_binary_xyz_42"]);
-        assert!(
-            found.is_none(),
-            "an absent candidate must resolve to None, got {found:?}"
-        );
-    }
-}
+#[path = "linker_tests.rs"]
+mod tests;

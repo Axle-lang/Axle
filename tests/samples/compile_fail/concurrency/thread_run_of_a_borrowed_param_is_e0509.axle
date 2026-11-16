@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0509
+// `Thread::run` is a launch like `spawn`: the thread outlives the call that
+// lent the parameter, so the object it reads must be `own` or a `Shared<T>`.
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+
+class Kernel {
+    pub value : i32 = 0;
+}
+
+fn work(k : Kernel) : void {
+    let v : i32 = k.value;
+}
+
+fn start(k : Kernel) : Thread ! IllegalStateException {
+    return Thread::run(work, k);
+}
+
+fn main() : i32 ! IllegalStateException {
+    let k : Kernel = new Kernel();
+    let t : Thread = start(k);
+    t.join();
+    return 0;
+}

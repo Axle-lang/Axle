@@ -51,6 +51,7 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
         guard.close(&cg.ir())?;
         return Ok(());
     }
+
     // A raw pointer or a single owned object is the libc allocation itself.
     emit_buffer_free(cg, arg, None)
 }
@@ -126,6 +127,7 @@ pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
 /// `DropArray { ptr, has_header, free_size }`: the scope-exit release of a heap
 /// array buffer local (`T[N](v)` or `new T[n]`). The allocation base is
 /// `ptr - ARRAY_HEADER_SIZE` when `has_header` (`new T[n]`), else `ptr`.
+///
 /// `free_size = Some(n)` is the mmap'd huge tier
 /// (`__axle_runtime_huge_free(base, n)`); `None` is the libc tier.
 pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(
@@ -163,3 +165,7 @@ pub(in crate::hir_codegen) fn lower_drop_array_ptr<'ctx, 'hir>(
     guard.close(&cg.ir())?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "free_tests.rs"]
+mod tests;

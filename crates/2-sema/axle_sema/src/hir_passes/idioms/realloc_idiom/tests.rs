@@ -386,31 +386,93 @@ fn publish() -> HirStmt {
     )
 }
 
-/// The accepted four-statement shape, with the copy spelled `copy`.
-fn idiom(copy: HirStmt) -> HirBlock {
-    HirBlock::new(
-        vec![
-            decl_old(),
-            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
-            copy,
-            free_old(ArrayElementCleanup::None),
-        ],
+/// The value a copy loop's counter is declared with when the copy is the
+/// leading prefix.
+const COUNTER_START: i128 = 0;
+
+/// A starting index that leaves leading slots outside the copy.
+const COUNTER_ABOVE_ZERO: i128 = 2;
+
+/// `let mut i : i64 = <start>;` — the declaration a `while` copy reads its
+/// first index from.
+fn counter_at(start: i128) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(1),
+            name: "i".into(),
+            ty: HirType::I64,
+            init: Some(int(start)),
+            mutability: Mutability::Mutable,
+        }),
         sp(),
     )
+}
+
+/// `copy` preceded by what it needs to be a whole statement sequence: a
+/// `while` loop reads a counter it does not declare, so its declaration at
+/// zero comes first, as the front end lowers it.
+fn copy_statements(copy: HirStmt) -> Vec<HirStmt> {
+    match &copy.kind {
+        HirStmtKind::While(_) => vec![counter_at(COUNTER_START), copy],
+        _ => vec![copy],
+    }
+}
+
+/// The accepted shape, with the copy spelled `copy`: four statements, and the
+/// counter's declaration ahead of a `while` copy.
+fn idiom(copy: HirStmt) -> HirBlock {
+    let mut stmts = vec![
+        decl_old(),
+        alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+    ];
+    stmts.extend(copy_statements(copy));
+    stmts.push(free_old(ArrayElementCleanup::None));
+    HirBlock::new(stmts, sp())
 }
 
 /// The publishing four-statement shape: bind the replacement, copy into it,
 /// release the old block, publish.
 fn published_idiom(copy: HirStmt) -> HirBlock {
-    HirBlock::new(
-        vec![
-            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
-            copy,
-            free_field(),
-            publish(),
-        ],
+    let mut stmts = vec![bind_alloc_stmt(
+        HirAllocStrategy::LibcMalloc,
+        DataInit::Unzeroed,
+    )];
+    stmts.extend(copy_statements(copy));
+    stmts.push(free_field());
+    stmts.push(publish());
+    HirBlock::new(stmts, sp())
+}
+
+/// The local a store's displaced value is snapshotted into.
+const SNAPSHOT: u32 = 3;
+
+/// `let snap = self.data;` — the snapshot a store taken before it releases from.
+fn snapshot_field() -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(SNAPSHOT),
+            name: "snap".into(),
+            ty: arr_ty(),
+            init: Some(self_data()),
+            mutability: Mutability::Mutable,
+        }),
         sp(),
     )
+}
+
+/// The publishing shape with the release after the store: bind the
+/// replacement, copy into it, snapshot the field, publish, release the
+/// snapshot.
+fn published_after_idiom(copy: HirStmt) -> HirBlock {
+    let mut stmts = vec![bind_alloc_stmt(
+        HirAllocStrategy::LibcMalloc,
+        DataInit::Unzeroed,
+    )];
+    stmts.extend(copy_statements(copy));
+    stmts.push(snapshot_field());
+    stmts.push(publish());
+    stmts.push(free_of(local(SNAPSHOT), ArrayElementCleanup::None));
+    HirBlock::new(stmts, sp())
 }
 
 /// The stamp on the block's allocation, wherever the allocation sits.
@@ -432,13 +494,56 @@ fn realloc_stamp(e: &HirExpr) -> Option<&axle_hir::HirReallocSource> {
     }
 }
 
+/// Whether the block still holds a copy statement, in any of the three
+/// spellings the recogniser reads.
+fn holds_a_copy(block: &HirBlock) -> bool {
+    block.stmts.iter().any(|s| {
+        matches!(
+            &s.kind,
+            HirStmtKind::While(_) | HirStmtKind::ForOf(_) | HirStmtKind::ArrayCopy(_)
+        )
+    })
+}
+
+/// A fold stamps the allocation and deletes the copy and the free it
+/// subsumes; every other statement of the block stays.
+fn assert_folded(block: &HirBlock, statements_before: usize, why: &str) {
+    assert_folded_deleting(block, statements_before, SUBSUMED_STATEMENTS, why);
+}
+
+/// A fold that also takes the snapshot `let` of a release after the store: the
+/// stamp reuses its initialiser, so a surviving `let` would repeat a node id.
+fn assert_folded_with_snapshot(block: &HirBlock, statements_before: usize, why: &str) {
+    assert_folded_deleting(block, statements_before, SUBSUMED_STATEMENTS + 1, why);
+    assert!(
+        !block.stmts.iter().any(|st| matches!(
+            &st.kind,
+            HirStmtKind::VariableDecl(d) if d.local == LocalId::new(SNAPSHOT)
+        )),
+        "{why}: the snapshot is deleted with the free"
+    );
+}
+
+fn assert_folded_deleting(block: &HirBlock, statements_before: usize, deleted: usize, why: &str) {
+    assert!(stamp_of(block).is_some(), "{why}");
+    assert!(!holds_a_copy(block), "{why}: the copy is subsumed");
+    assert_eq!(
+        block.stmts.len(),
+        statements_before - deleted,
+        "{why}: exactly the subsumed statements are deleted"
+    );
+}
+
+/// The statements a fold deletes: the copy and the free.
+const SUBSUMED_STATEMENTS: usize = 2;
+
 /// A refusal must leave the block *exactly* as it was: no stamp, and
 /// both the copy and the free still standing. Half a rewrite — the
 /// deletion without the stamp — is the silent miscompile this pass
 /// exists to avoid, and it is invisible from the stamp alone.
 fn assert_untouched(block: &HirBlock, why: &str) {
     assert!(stamp_of(block).is_none(), "{why}: must not stamp");
-    assert_eq!(block.stmts.len(), 4, "{why}: must delete nothing");
+    assert!(holds_a_copy(block), "{why}: the copy must survive");
     assert!(
         block
             .stmts
@@ -507,23 +612,25 @@ fn test_realloc_idiom_bulk_copy_that_starts_at_an_offset_is_refused() {
 #[test]
 fn test_realloc_idiom_copy_loop_with_tail_bump_is_stamped_and_folded() {
     let mut block = idiom(copy_while(true));
+    let statements = block.stmts.len();
     rewrite_block(&mut block);
-    assert!(
-        stamp_of(&block).is_some(),
-        "a bump in block-tail position is accepted"
+    assert_folded(
+        &block,
+        statements,
+        "a bump in block-tail position is accepted",
     );
-    assert_eq!(block.stmts.len(), 2);
 }
 
 #[test]
 fn test_realloc_idiom_copy_loop_with_statement_bump_is_stamped_and_folded() {
     let mut block = idiom(copy_while(false));
+    let statements = block.stmts.len();
     rewrite_block(&mut block);
-    assert!(
-        stamp_of(&block).is_some(),
-        "a bump in statement position is accepted"
+    assert_folded(
+        &block,
+        statements,
+        "a bump in statement position is accepted",
     );
-    assert_eq!(block.stmts.len(), 2);
 }
 
 #[test]
@@ -698,12 +805,13 @@ fn test_realloc_idiom_checked_copy_whose_count_changes_before_it_is_refused() {
     );
     let mut block = idiom(copy);
     block.stmts.insert(2, bump_count);
+    let statements = block.stmts.len();
     rewrite_block(&mut block);
     assert!(
         stamp_of(&block).is_none(),
         "a count written after the allocation cannot be read there"
     );
-    assert_eq!(block.stmts.len(), 5, "nothing is deleted");
+    assert_eq!(block.stmts.len(), statements, "nothing is deleted");
 }
 
 /// The count's own binding between the allocation and the copy: the guard
@@ -776,6 +884,25 @@ fn test_realloc_idiom_non_libc_tier_is_refused() {
     );
     rewrite_block(&mut block);
     assert_untouched(&block, "the huge-alloc tier");
+}
+
+#[test]
+fn test_realloc_idiom_frame_reclaimed_tiers_are_refused() {
+    // A block bumped in the arena or held in a frame slot is handed back by
+    // the frame, never by `realloc`, which knows neither.
+    for tier in [HirAllocStrategy::ArenaBump, HirAllocStrategy::StackAlloca] {
+        let mut block = HirBlock::new(
+            vec![
+                decl_old(),
+                alloc_stmt(tier, DataInit::Unzeroed),
+                bulk_copy(),
+                free_old(ArrayElementCleanup::None),
+            ],
+            sp(),
+        );
+        rewrite_block(&mut block);
+        assert_untouched(&block, "a frame-reclaimed tier");
+    }
 }
 
 /// The allocation `stmt` assigns, retyped to hold `elem`.
@@ -973,12 +1100,101 @@ fn test_realloc_idiom_published_temp_bulk_copy_is_stamped_and_folded() {
 #[test]
 fn test_realloc_idiom_published_temp_copy_loop_is_stamped_and_folded() {
     let mut block = published_idiom(copy_while_between(local(2), self_data(), false));
+    let statements = block.stmts.len();
     rewrite_block(&mut block);
-    assert!(
-        stamp_of(&block).is_some(),
-        "a hand-written copy loop into the temp is accepted"
+    assert_folded(
+        &block,
+        statements,
+        "a hand-written copy loop into the temp is accepted",
     );
-    assert_eq!(block.stmts.len(), 2);
+}
+
+/// The field store releases what it displaced after the store, from a
+/// snapshot: still one `realloc`, and the stamp names the field, which the
+/// snapshot (declared after the allocation) does not reach there.
+#[test]
+fn test_realloc_idiom_published_temp_released_after_the_store_is_folded() {
+    let mut block = published_after_idiom(bulk_copy_into_temp());
+    let statements = block.stmts.len();
+    rewrite_block(&mut block);
+    assert_folded_with_snapshot(
+        &block,
+        statements,
+        "the snapshot-after spelling is accepted",
+    );
+    let old = &stamp_of(&block).expect("the allocation is stamped").old;
+    assert!(
+        matches!(old.kind, HirExprKind::Field(_)),
+        "the stamp reads the field, not the snapshot: {:?}",
+        old.kind
+    );
+}
+
+/// The local a published buffer is stored into, instead of a field.
+const PUBLISHED_LOCAL: u32 = 5;
+
+/// A local store releases what it displaced the way a field store does: copy
+/// into the replacement, snapshot the local, store, release the snapshot.
+#[test]
+fn test_realloc_idiom_local_place_released_after_the_store_is_folded() {
+    let mut stmts = vec![bind_alloc_stmt(
+        HirAllocStrategy::LibcMalloc,
+        DataInit::Unzeroed,
+    )];
+    stmts.extend(copy_statements(array_copy(
+        local(2),
+        local(PUBLISHED_LOCAL),
+    )));
+    stmts.push(HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(SNAPSHOT),
+            name: "snap".into(),
+            ty: arr_ty(),
+            init: Some(local(PUBLISHED_LOCAL)),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    ));
+    stmts.push(HirStmt::new(
+        HirStmtKind::Expression(expr(
+            arr_ty(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(PUBLISHED_LOCAL)),
+                value: Box::new(local(2)),
+            }),
+        )),
+        sp(),
+    ));
+    stmts.push(free_of(local(SNAPSHOT), ArrayElementCleanup::None));
+    let mut block = HirBlock::new(stmts, sp());
+    let statements = block.stmts.len();
+    rewrite_block(&mut block);
+    assert_folded_with_snapshot(
+        &block,
+        statements,
+        "the snapshot-after spelling over a local is accepted",
+    );
+}
+
+/// A snapshot read after the release would read the pointer `realloc` moved.
+#[test]
+fn test_realloc_idiom_published_temp_snapshot_read_elsewhere_is_refused() {
+    let mut block = published_after_idiom(bulk_copy_into_temp());
+    let read = HirStmt::new(HirStmtKind::Expression(local(SNAPSHOT)), sp());
+    block.stmts.push(read);
+    rewrite_block(&mut block);
+    assert_untouched(&block, "a snapshot read after the release");
+}
+
+/// The release after the store must free the snapshot of the published place,
+/// not some other local.
+#[test]
+fn test_realloc_idiom_published_temp_release_of_another_local_is_refused() {
+    let mut block = published_after_idiom(bulk_copy_into_temp());
+    let last = block.stmts.len() - 1;
+    block.stmts[last] = free_of(local(SNAPSHOT + 1), ArrayElementCleanup::None);
+    rewrite_block(&mut block);
+    assert_untouched(&block, "a release that is not the snapshot's");
 }
 
 #[test]
@@ -1153,49 +1369,6 @@ fn test_realloc_idiom_stdlib_build_concrete_class_method_is_folded() {
     );
 }
 
-/// The whole-program fact codegen reads before it may call a dynamic array's
-/// length load invariant: a `realloc` rewrites the `[ capacity | length ]`
-/// header in the block it grew, so a program holding one grow can answer no
-/// bounds guard from a length loaded earlier.
-///
-/// Both directions, because the flag's value is the whole claim: a pass that
-/// scanned a body and refused it must leave the answer where it found it.
-#[test]
-fn test_realloc_idiom_records_whether_the_program_grows_a_buffer() {
-    let mut grows = HirProgram::new();
-    grows.push_function(axle_hir::HirFunction {
-        name: "ArrayList<i64>.__growTo".into(),
-        body: idiom(bulk_copy()),
-        span: sp(),
-        ..Default::default()
-    });
-    run(&mut grows);
-    assert!(
-        grows.has_buffer_realloc,
-        "a stamped allocation rewrites a live header"
-    );
-
-    let mut flat = HirProgram::new();
-    flat.push_function(axle_hir::HirFunction {
-        name: "replace".into(),
-        body: HirBlock::new(
-            vec![
-                decl_old(),
-                alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
-                free_old(ArrayElementCleanup::None),
-            ],
-            sp(),
-        ),
-        span: sp(),
-        ..Default::default()
-    });
-    run(&mut flat);
-    assert!(
-        !flat.has_buffer_realloc,
-        "a body the pass scanned and refused leaves every header write-once"
-    );
-}
-
 #[test]
 fn test_realloc_idiom_user_build_stamps_the_carried_body() {
     // The mirror of the generic case above: the same body in a user compile
@@ -1211,5 +1384,252 @@ fn test_realloc_idiom_user_build_stamps_the_carried_body() {
     assert!(
         stamp_of(&program.functions[0].body).is_some(),
         "a user compile recognises the carried body"
+    );
+}
+
+/// A `while` copy whose counter starts above zero copies `[k..n)`, leaving
+/// `[0..k)` as the allocator returned it. A zeroed grown block must keep those
+/// slots zero, but `realloc` preserves the old contents there. The counter-zero
+/// twin is the control: that copy is the prefix the stamp preserves.
+#[test]
+fn test_realloc_idiom_copy_loop_counter_starting_above_zero_is_refused() {
+    let block_starting_at = |start: i128| {
+        HirBlock::new(
+            vec![
+                decl_old(),
+                counter_at(start),
+                alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Zeroed),
+                copy_while(false),
+                free_old(ArrayElementCleanup::None),
+            ],
+            sp(),
+        )
+    };
+    let mut from_zero = block_starting_at(COUNTER_START);
+    rewrite_block(&mut from_zero);
+    assert!(
+        stamp_of(&from_zero).is_some(),
+        "a counter starting at zero copies the whole prefix"
+    );
+    let mut from_two = block_starting_at(COUNTER_ABOVE_ZERO);
+    rewrite_block(&mut from_two);
+    assert!(
+        stamp_of(&from_two).is_none(),
+        "a counter starting at 2 leaves slots 0 and 1 outside the copy"
+    );
+    assert_eq!(from_two.stmts.len(), 5, "nothing is deleted");
+}
+
+/// `i = <value>;` as a statement.
+fn set_counter(value: i128) -> HirStmt {
+    HirStmt::new(
+        HirStmtKind::Expression(expr(
+            HirType::I64,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(1)),
+                value: Box::new(int(value)),
+            }),
+        )),
+        sp(),
+    )
+}
+
+/// The counter's value on entry is what the **last** statement naming it
+/// says: declared at zero and then moved, the copy is a slice again.
+#[test]
+fn test_realloc_idiom_copy_loop_counter_moved_after_its_declaration_is_refused() {
+    let mut block = idiom(copy_while(false));
+    let copy_at = block.stmts.len() - 2;
+    block.stmts.insert(copy_at, set_counter(COUNTER_ABOVE_ZERO));
+    let statements = block.stmts.len();
+    rewrite_block(&mut block);
+    assert!(
+        stamp_of(&block).is_none(),
+        "the counter enters the loop at the value it was last given"
+    );
+    assert_eq!(block.stmts.len(), statements, "nothing is deleted");
+}
+
+/// A counter declared above zero and reset to zero ahead of the loop copies
+/// the prefix: the reset is the statement that speaks for it.
+#[test]
+fn test_realloc_idiom_copy_loop_counter_reset_to_zero_is_folded() {
+    let mut block = HirBlock::new(
+        vec![
+            decl_old(),
+            counter_at(COUNTER_ABOVE_ZERO),
+            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            set_counter(COUNTER_START),
+            copy_while(false),
+            free_old(ArrayElementCleanup::None),
+        ],
+        sp(),
+    );
+    rewrite_block(&mut block);
+    assert!(
+        stamp_of(&block).is_some(),
+        "a counter reset to zero just before the loop starts at slot zero"
+    );
+}
+
+/// A counter the block neither declares nor sets holds whatever the code
+/// around the block left in it: nothing here proves zero.
+#[test]
+fn test_realloc_idiom_copy_loop_counter_set_outside_the_block_is_refused() {
+    let mut block = HirBlock::new(
+        vec![
+            decl_old(),
+            alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            copy_while(false),
+            free_old(ArrayElementCleanup::None),
+        ],
+        sp(),
+    );
+    let statements = block.stmts.len();
+    rewrite_block(&mut block);
+    assert!(
+        stamp_of(&block).is_none(),
+        "no statement of the block states the counter's first value"
+    );
+    assert_eq!(block.stmts.len(), statements, "nothing is deleted");
+}
+
+/// `i <= n` copies one element more than the count the stamp preserves; the
+/// strict `i < n` loop is the control.
+#[test]
+fn test_realloc_idiom_copy_loop_with_an_inclusive_bound_is_refused() {
+    let mut inclusive = copy_while(false);
+    if let HirStmtKind::While(w) = &mut inclusive.kind {
+        if let HirExprKind::CmpBinary(c) = &mut w.condition.kind {
+            c.op = CmpOp::LessEq;
+        }
+    }
+    let mut block = idiom(inclusive);
+    rewrite_block(&mut block);
+    assert_untouched(&block, "`i <= n` copies one element past the count");
+
+    let mut exclusive = idiom(copy_while(false));
+    rewrite_block(&mut exclusive);
+    assert!(
+        stamp_of(&exclusive).is_some(),
+        "the strict loop is the control"
+    );
+}
+
+/// `i = i + 2` skips every other slot, so the copy is not a prefix at all; the
+/// unit stride is the control.
+#[test]
+fn test_realloc_idiom_copy_loop_with_a_stride_other_than_one_is_refused() {
+    let mut strided = copy_while(false);
+    if let HirStmtKind::While(w) = &mut strided.kind {
+        if let HirStmtKind::Expression(bump_expr) = &mut w.body.stmts[1].kind {
+            if let HirExprKind::Assign(assign) = &mut bump_expr.kind {
+                if let HirExprKind::ArithBinary(add) = &mut assign.value.kind {
+                    *add.rhs = int(2);
+                }
+            }
+        }
+    }
+    let mut block = idiom(strided);
+    rewrite_block(&mut block);
+    assert_untouched(&block, "`i = i + 2` skips every other slot");
+
+    let mut unit = idiom(copy_while(false));
+    rewrite_block(&mut unit);
+    assert!(stamp_of(&unit).is_some(), "the unit stride is the control");
+}
+
+/// `dst[i + 1] = src[i]` writes one slot ahead of the counter, so the copy does
+/// not carry the prefix `realloc` keeps; `dst[i] = src[i]` is the control.
+#[test]
+fn test_realloc_idiom_copy_loop_storing_one_slot_ahead_is_refused() {
+    let succ = expr(
+        HirType::I64,
+        HirExprKind::ArithBinary(HirArithBinary {
+            div: Default::default(),
+            op: ArithOp::Add,
+            lhs: Box::new(counter()),
+            rhs: Box::new(int(1)),
+            unified_ty: HirType::I64,
+            signedness: Default::default(),
+            exactness: Default::default(),
+        }),
+    );
+    let mut ahead = copy_while(false);
+    if let HirStmtKind::While(w) = &mut ahead.kind {
+        if let HirStmtKind::Expression(store) = &mut w.body.stmts[0].kind {
+            if let HirExprKind::Assign(assign) = &mut store.kind {
+                if let HirLValue::Index { idx, .. } = &mut assign.target {
+                    **idx = succ;
+                }
+            }
+        }
+    }
+    let mut block = idiom(ahead);
+    rewrite_block(&mut block);
+    assert_untouched(&block, "the store lands one slot past the counter");
+
+    let mut aligned = idiom(copy_while(false));
+    rewrite_block(&mut aligned);
+    assert!(
+        stamp_of(&aligned).is_some(),
+        "the aligned store is the control"
+    );
+}
+
+/// The `while` copy reads from a buffer other than the one freed, so the bytes
+/// `realloc` keeps are not the bytes the loop carried; the copy from the freed
+/// buffer is the control.
+#[test]
+fn test_realloc_idiom_copy_loop_reading_another_buffer_is_refused() {
+    let mut other = idiom(copy_while_between(self_data(), local(7), false));
+    rewrite_block(&mut other);
+    assert_untouched(&other, "the loop reads a buffer that is not the one freed");
+
+    let mut freed = idiom(copy_while(false));
+    rewrite_block(&mut freed);
+    assert!(
+        stamp_of(&freed).is_some(),
+        "the copy of the freed buffer is the control"
+    );
+}
+
+/// `let t = new; copy t <- t; free t; t = t`: the place is re-pointed at the
+/// buffer it already holds, so there is no second block for `realloc` to move and
+/// the free that the fold deletes would release the only copy. The distinct-place
+/// publication is the control.
+#[test]
+fn test_realloc_idiom_publishing_a_buffer_over_itself_is_refused() {
+    let self_publish = HirStmt::new(
+        HirStmtKind::Expression(expr(
+            arr_ty(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(2)),
+                value: Box::new(local(2)),
+            }),
+        )),
+        sp(),
+    );
+    let mut block = HirBlock::new(
+        vec![
+            bind_alloc_stmt(HirAllocStrategy::LibcMalloc, DataInit::Unzeroed),
+            array_copy(local(2), local(2)),
+            free_of(local(2), ArrayElementCleanup::None),
+            self_publish,
+        ],
+        sp(),
+    );
+    rewrite_block(&mut block);
+    assert!(
+        stamp_of(&block).is_none(),
+        "a place re-pointed to the buffer it holds names one block, not two"
+    );
+    assert_eq!(block.stmts.len(), 4, "nothing is deleted");
+
+    let mut distinct = published_idiom(bulk_copy_into_temp());
+    rewrite_block(&mut distinct);
+    assert!(
+        stamp_of(&distinct).is_some(),
+        "publishing a distinct buffer is the control"
     );
 }

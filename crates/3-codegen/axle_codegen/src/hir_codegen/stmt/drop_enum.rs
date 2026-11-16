@@ -61,14 +61,16 @@ struct OwningField<'hir> {
 struct OwningVariant<'ctx, 'hir> {
     /// The tag value the active variant stored.
     ///
-    /// Bounded by the backing's own range, sign included: a signed `i32` backing
-    /// reaches here carrying `-1` (`enum E : i32 { Red = -1 }`). The case
-    /// constant goes through `const_exact` at the tag's width, the door
-    /// `aggregates::enum_ctor` writes the tag with, and `expr::match_enum`
-    /// compares the same backing-width bit pattern, so the two's-complement bits
-    /// reproduce the stored tag. A value outside the range would desync the case
-    /// and leak the variant's owning fields; sema admits only what
-    /// `limits::fits` accepts.
+    /// Bounded by the backing's own range, sign included: a signed `i32`
+    /// backing reaches here carrying `-1` (`enum E : i32 { Red = -1 }`).
+    ///
+    /// The case constant goes through `const_exact` at the tag's width, the
+    /// door `aggregates::enum_ctor` writes the tag with, and `expr::match_enum`
+    /// compares the same backing-width bit pattern, so the two's-complement
+    /// bits reproduce the stored tag.
+    ///
+    /// A value outside the range would desync the case and leak the variant's
+    /// owning fields; sema admits only what `limits::fits` accepts.
     discriminant: i64,
     /// The LLVM types of every payload field, for the variant-struct GEP.
     field_tys: Vec<Repr<'ctx>>,
@@ -138,6 +140,7 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
                 labels::LL_ENUM_FIELD_GEP,
             )?;
             let sv = cg.ir().load_ptr_at(f_ptr, labels::LL_ENUM_PAYLOAD_LOAD)?;
+
             // A slot a `match` binder took the payload out of was cleared to
             // null when that arm body started (`clear_moved_payload_slots`).
             // The tag still names this variant, so the teardown must read the
@@ -230,6 +233,7 @@ fn emit_dyn_array_free<'ctx>(
             has_dtor: |c| read::class::destructor(cg, c).is_some(),
             is_trait: |c| matches!(cg.type_def(c), Some(HirTypeDef::Trait { .. })),
             is_heap_class: |c| read::class::is_heap_class(cg, c),
+            is_struct_value: |c| matches!(cg.type_def(c), Some(HirTypeDef::Struct { .. })),
         },
         ElementOwnership::owns_objects(),
     );

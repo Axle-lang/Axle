@@ -11,6 +11,7 @@ pub(crate) mod ctor_check;
 pub(crate) mod ownership_verbs;
 pub(crate) mod shared_array;
 pub mod struct_literal;
+pub(crate) mod value_gestures;
 
 // `allocation_tests.rs` is included by `allocation.rs` via
 // `#[cfg(test)] #[path = "allocation_tests.rs"] mod tests;` —

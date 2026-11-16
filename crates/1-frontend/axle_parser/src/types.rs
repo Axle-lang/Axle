@@ -229,7 +229,7 @@ impl Parser {
                     is_dyn: false,
                 })
             }
-            _ => Err(self.error("Expected type")),
+            _ => Err(self.error(messages::ERR_EXPECTED_TYPE)),
         }
     }
 
@@ -366,11 +366,9 @@ impl Parser {
                 let size_expr = self.parse_expression()?;
                 match &size_expr.kind {
                     ExpressionKind::IntLiteral(n) => u64::try_from(*n)
-                        .map_err(|_| self.error("Array size must be non-negative"))?,
+                        .map_err(|_| self.error(messages::ERR_ARRAY_SIZE_NEGATIVE))?,
                     _ => {
-                        return Err(self.error(
-                            "Array size must be an integer literal, not a computed expression",
-                        ));
+                        return Err(self.error(messages::ERR_ARRAY_SIZE_NOT_LITERAL));
                     }
                 }
             } else {

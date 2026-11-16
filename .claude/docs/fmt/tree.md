@@ -118,7 +118,7 @@ src/
   doc/                                       318  (2 fichiers)
     layout.rs                                209
     mod.rs                                   109
-  lower/                                    3894  (20 fichiers)
+  lower/                                    3931  (20 fichiers)
     align.rs                                  33
     braces.rs                                 64
     decls.rs                                 349
@@ -134,12 +134,12 @@ src/
       extern_block.rs                        233
       member_span.rs                          38
       members.rs                             244
-    exprs/                                  1147  (6 fichiers)
-      atoms.rs                               189
-      calls.rs                               352
+    exprs/                                  1184  (6 fichiers)
+      atoms.rs                               201
+      calls.rs                               353
       from_source.rs                         117
       matching.rs                             59
-      mod.rs                                 377
+      mod.rs                                 401
       patterns.rs                             53
 ```
 

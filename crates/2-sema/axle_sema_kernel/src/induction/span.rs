@@ -12,9 +12,10 @@
 //!   max = base + hi + Σ_{stride>0} stride · (T_l − 1)
 //! ```
 //!
-//! (`covered_range`, the oracle the exhaustive tests check the precheck against). A precheck that traps unless `0 ≤ min` and
-//! `max + extent ≤ len` replaces every per-access guard — provided each formed
-//! index *is* its true value.
+//! (`covered_range`, the oracle the exhaustive tests check the precheck
+//! against). A precheck that traps unless `0 ≤ min` and `max + extent ≤ len`
+//! replaces every per-access guard — provided each formed index *is* its true
+//! value.
 //!
 //! # Wrapping arithmetic
 //!
@@ -431,5 +432,144 @@ mod tests {
             ),
             Some((1, 6))
         );
+    }
+
+    const NO_STRIDES: [i128; 0] = [];
+    const NO_LEVELS: [SpanLevel; 0] = [];
+    const OPERAND_BITS: u32 = 61;
+    const TWO_TO_THE_63: i128 = 1i128 << 63;
+
+    #[test]
+    fn test_wrap_exact_limit_width_outside_two_to_sixty_four_is_refused() {
+        assert_eq!(
+            wrap_exact_limit(0, NO_STRIDES, (0, 0)),
+            Err(SpanRefusal::Width)
+        );
+        assert_eq!(
+            wrap_exact_limit(1, NO_STRIDES, (0, 0)),
+            Err(SpanRefusal::Width)
+        );
+        assert_eq!(
+            wrap_exact_limit(65, NO_STRIDES, (0, 0)),
+            Err(SpanRefusal::Width)
+        );
+    }
+
+    #[test]
+    fn test_wrap_exact_limit_is_two_to_the_width_minus_one_at_both_ends() {
+        assert_eq!(wrap_exact_limit(2, NO_STRIDES, (0, 0)), Ok(2));
+        assert_eq!(wrap_exact_limit(64, NO_STRIDES, (0, 0)), Ok(TWO_TO_THE_63));
+    }
+
+    #[test]
+    fn test_wrap_exact_limit_admits_a_stride_of_exactly_the_limit_in_either_direction() {
+        assert_eq!(wrap_exact_limit(4, [-8], (0, 0)), Ok(8));
+        assert_eq!(wrap_exact_limit(4, [8], (0, 0)), Ok(8));
+    }
+
+    #[test]
+    fn test_wrap_exact_limit_refuses_the_most_negative_stride_without_overflow() {
+        assert_eq!(
+            wrap_exact_limit(64, [i128::MIN], (0, 0)),
+            Err(SpanRefusal::StridePastLimit)
+        );
+    }
+
+    #[test]
+    fn test_wrap_exact_limit_inverted_window_is_refused_inside_the_limit() {
+        assert_eq!(
+            wrap_exact_limit(4, NO_STRIDES, (5, 2)),
+            Err(SpanRefusal::Window)
+        );
+    }
+
+    #[test]
+    fn test_admit_a_one_bit_index_is_refused_as_a_width() {
+        assert_eq!(admit(Some(1), &[1], (0, 0)), Err(SpanRefusal::Width));
+    }
+
+    #[test]
+    fn test_admit_a_window_of_exactly_the_window_bound_is_admitted() {
+        assert_eq!(admit(None, &NO_STRIDES, (0, WINDOW_BOUND)), Ok(None));
+    }
+
+    #[test]
+    fn test_admit_a_stride_at_the_stride_bound_is_admitted_in_both_directions() {
+        assert_eq!(admit(None, &[STRIDE_BOUND], (0, 0)), Ok(None));
+        assert_eq!(admit(None, &[-STRIDE_BOUND], (0, 0)), Ok(None));
+    }
+
+    #[test]
+    fn test_admit_a_nest_of_exactly_the_depth_cap_is_admitted() {
+        assert_eq!(admit(None, &[1; MAX_DEPTH], (0, 0)), Ok(None));
+    }
+
+    #[test]
+    fn test_span_width_counts_the_extent_and_the_check_in_its_sum() {
+        let reach = TWO_TO_THE_63 - (1i128 << OPERAND_BITS) - 2;
+        assert_eq!(
+            span_width(OPERAND_BITS, &NO_STRIDES, (0, reach), 0),
+            SpanWidth::Bits64
+        );
+        assert_eq!(
+            span_width(OPERAND_BITS, &NO_STRIDES, (0, reach + 1), 0),
+            SpanWidth::Bits128
+        );
+    }
+
+    #[test]
+    fn test_span_width_reads_the_larger_window_endpoint_by_magnitude() {
+        let reach = TWO_TO_THE_63 - (1i128 << OPERAND_BITS) - 2;
+        assert_eq!(
+            span_width(OPERAND_BITS, &NO_STRIDES, (-reach, 0), 0),
+            SpanWidth::Bits64
+        );
+        assert_eq!(
+            span_width(OPERAND_BITS, &NO_STRIDES, (-(reach + 1), 0), 0),
+            SpanWidth::Bits128
+        );
+    }
+
+    #[test]
+    fn test_span_width_a_stride_of_i128_min_is_wide_without_overflowing() {
+        assert_eq!(span_width(8, &[i128::MIN], (0, 0), 0), SpanWidth::Bits128);
+    }
+
+    #[test]
+    fn test_covered_range_past_i128_is_none_not_a_wrapped_span() {
+        assert_eq!(covered_range(i128::MAX, &NO_LEVELS, (0, 1)), None);
+    }
+
+    #[test]
+    fn test_covered_range_negative_reach_lowers_the_minimum_and_positive_raises_the_maximum() {
+        let levels = [
+            SpanLevel {
+                stride: -3,
+                trips: 4,
+            },
+            SpanLevel {
+                stride: 2,
+                trips: 5,
+            },
+        ];
+        assert_eq!(covered_range(10, &levels, (0, 1)), Some((1, 19)));
+    }
+
+    #[test]
+    fn test_covered_range_a_single_trip_level_adds_no_reach() {
+        let once = [SpanLevel {
+            stride: -7,
+            trips: 1,
+        }];
+        assert_eq!(covered_range(4, &once, (0, 2)), Some((4, 6)));
+    }
+
+    #[test]
+    fn test_covered_range_a_negative_trip_count_forms_no_index() {
+        let backwards = [SpanLevel {
+            stride: 1,
+            trips: -1,
+        }];
+        assert_eq!(covered_range(0, &backwards, (0, 0)), None);
     }
 }

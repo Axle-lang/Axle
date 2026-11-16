@@ -5,7 +5,7 @@
 //! the door names its writer: `git grep set_<fact>` lists the pass that
 //! concludes it.
 
-use super::binding::{HirLocal, HirParameter, ParamRcConvention, SlotClass};
+use super::binding::{HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass};
 use super::body_keep::BodyKeep;
 use super::param_passing::ParamPassing;
 use crate::verdict::PointerNullability;
@@ -33,6 +33,12 @@ impl HirLocal {
     /// `hir_passes::escape::owned_stack` is the single pass that concludes it.
     pub fn set_frame_reclaims_owned_graph(&mut self, reclaims: bool) {
         self.frame_reclaims_owned_graph = reclaims;
+    }
+
+    /// Stamp [`Self::load_nonnull`] — the fact's one write door.
+    /// `hir_analyses::load_abi_attrs` is the single pass that concludes it.
+    pub fn set_load_nonnull(&mut self, load_nonnull: bool) {
+        self.load_nonnull = load_nonnull;
     }
 
     /// Stamp [`Self::binder_owns_payload`] — the fact's one write door.
@@ -72,6 +78,16 @@ impl HirParameter {
     /// `hir_passes::local_nullability` is the single pass that concludes it.
     pub fn set_nullability(&mut self, nullability: PointerNullability) {
         self.nullability = nullability;
+    }
+
+    /// Stamp [`Self::abi_attrs`] whole — the fact's one write door, which three
+    /// passes go through, each owning a disjoint part and handing back the
+    /// whole value with only its part changed: `with_noalias` carries the source `@noalias`,
+    /// `hir_analyses::param_abi_attrs` derives `nonnull` / `noundef` /
+    /// `noalias`, and `hir_analyses::param_ref_attrs` derives `readonly` /
+    /// `writeonly` / `nocapture`, in that order.
+    pub fn set_abi_attrs(&mut self, abi_attrs: ParamAbiAttrs) {
+        self.abi_attrs = abi_attrs;
     }
 
     /// Stamp [`Self::rc_convention`] — the fact's one write door.

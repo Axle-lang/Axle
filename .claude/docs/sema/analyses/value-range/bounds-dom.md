@@ -1,11 +1,25 @@
 # Identical-guard elision — dominance-based bounds check (`bounds_dom`)
 
-`hir_analyses/bounds/bounds_dom/` writes the same `check: BoundsCheckPolicy` field
+**What this page covers.** The pass that drops an `arr[i]` bounds guard when an
+identical guard already ran on every path to it: the rule, the signature that
+defines "identical", the region the proof travels through, what invalidates it,
+and why a `Header` length can be trusted.
+
+`hir_analyses/bounds/bounds_dom.rs` (the walk) and
+`hir_analyses/bounds/bounds_dom/sig.rs` (the signature algebra and the
+invalidation primitives) write the same `check: BoundsCheckPolicy` field
 as `range`, from a different kind of proof. `range` proves *what the index
 is*; `bounds_dom` proves *that the guard already ran*. It never reasons
 about a value at all, which is why it reaches indices no interval can bound
 — an element loaded out of another array, a hash, a value read from a
 parameter.
+
+| | |
+|---|---|
+| Schedule row | optional; `requires` `range` and `len_source` (`hir_analyses/schedule_bounds.rs`), runs before `bounds_redundancy` |
+| Reads | the `HirLenSource` that `len_source` stamped on each access; the `check` already on it |
+| Writes | `check`, only ever to `Elided` |
+| Codegen reader | `mem/index/gep.rs`, exactly as for the interval pass |
 
 A **dominating** access is one that every path reaching a later access must
 pass first. If that earlier access emitted a guard and did not trap, the later
@@ -76,7 +90,7 @@ Three kinds of write touch a live proof:
 
 | Write | Effect | Primitive (`bounds_dom/sig.rs`) |
 |---|---|---|
-| a binding (`Local` / `Param`), a store through a `Field` / `Deref` place, an `&x` | every proof is dropped | `clear_all` |
+| a binding (`Local` / `Param`), a store through a `Field` / `Deref` place (plain, compound or `++` / `--`), an `&x` | every proof is dropped | `clear_all` |
 | a `let` rebinding one local | only the proofs that read that local are dropped | `drop_proofs_reading` |
 | an element store `arr[i] = …` | nothing: it moves neither the base pointer, the index, nor the compile-time length | `target_invalidates` returns `false` |
 
@@ -92,18 +106,29 @@ facts make that true:
 
 1. The base place is identical by construction, since it is in the signature.
 2. No path between the sites may rewrite it (see *Invalidation*).
-3. A buffer's header length is written once at allocation and never again.
+3. A buffer's header length is written only by the allocation that produced it,
+   and an allocation rebinds the place, which clears the set.
 
-Codegen asserts the same premise to LLVM by marking that load
-`!invariant.load`, but only where `read::program::array_header_is_write_once`
-holds. That premise stops holding once the program contains a superseding
-allocation. The claim made here is no stronger than the one codegen already
-ships, so it adds no new risk.
+Codegen asserts nothing to LLVM about that word (no `!invariant.load`), so this
+proof stands on facts 1 to 3 alone.
 
 `Const` needs none of that: the comparison holds no memory.
 
 Like every stamp on this page it only ever writes `Elided`, so an un-run
-pass keeps every guard.
+pass keeps every guard. An access that is already `Elided` records nothing:
+it emits no predicate, and the stamp does not say whether a proof or an
+`unsafe` unchecked access removed the guard, so seeding from it could disarm
+the guard of a plain `a[i]` below it.
+
+## Evaluation order is an assumption about codegen
+
+The walk descends children in the order codegen evaluates them (an assignment
+resolves its target place, and so its guard, before its value), and a
+signature enters the set only *after* the access it names. A codegen that
+swapped that order would have the walk eliding a guard for an access that now
+runs second.
+`tests/samples/compile_pass/bounds/assignment_resolves_its_target_before_its_value.axle`
+makes the order observable through an exit code.
 
 ---
 
@@ -111,8 +136,7 @@ pass keeps every guard.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Dominance across a loop back edge | not modelled: a loop body opens a fresh region, because the latch may move the index | `bounds_dom.rs` `DomElision` `visit_mut` block arm |
-| `Header` proof after a superseding allocation | codegen withholds `!invariant.load` (the premise fails); the sema-side stamp is the same | `read/program.rs` `array_header_is_write_once` |
+| Dominance across a loop back edge | not modelled: a loop body opens a fresh region, because the latch may move the index | `bounds_dom.rs` `DomElision::process_stmt`, the loop arms of the barrier list |
 | A call, `&&`, `??`, a ternary or a `match` inside an expression | a barrier: it clears the set and re-enters each child as a fresh region | `process_expr` barrier arm |
 
 ---

@@ -52,6 +52,7 @@ mod unwind_carrier_tests {
             unwind: Default::default(),
             finalizer: None,
             ctor_fid: None,
+            ctor: Default::default(),
         };
         let await_expr = HirAwait {
             future: Box::new(an_expr()),

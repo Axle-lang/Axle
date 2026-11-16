@@ -126,6 +126,24 @@ the low bits and consults no sign; the widened comparison
 one common narrower type (or a literal that type represents) *and* the widening
 is sign-consistent with the predicate — its full condition lives in the file.
 
+### Order of the gates
+
+`try_rewrite_in_place` tries its folds in a fixed order, because a node's type
+decides which arm may read it.
+
+| Gate | Why it sits there | What goes wrong otherwise |
+|---|---|---|
+| vector and narrowing folds first | they match a `Call` typed `i32` and a cast, which no scalar arm reads; a narrowed comparison stays a `CmpBinary` | the catalogue never sees them |
+| `c ? x : x` and `x ?? c` before the type gates | a ternary is typed by its branches, not bool; `??` turns branchless only when the fallback is droppable | the fold is skipped, or a trapping fallback runs on the non-null path |
+| bool patterns before the integer gate | they hold whatever the operand type | a bool pattern is skipped as non-integer |
+| `-(-x)` before the integer gate | double negation is exact on IEEE floats, NaN payloads and ±0.0 included | floats keep a pair of negations |
+| `!cmp` inverts before `!!b` collapses | `!(!cmp)` then folds in two bottom-up visits | one fold is left for another pass |
+| inversion and the reflexive fold are non-float only | `!(x < y)` is true for a NaN `x` and `x >= y` is not; `x == x` is false for a NaN | a changed result on NaN |
+
+`-1` is the all-ones mask at every gated width, since an `IntLiteral` is stored
+sign-extended. A fold that erases an operand needs it droppable; `x - x`,
+`x & x`, `x | x` and `x ^ x` need a pure leaf.
+
 ### Where the catalogue is worth having
 
 It stops at simplifications LLVM's instcombine also performs. The pre-check
@@ -183,6 +201,12 @@ It accepts literals, locals, params and `self`, recursively through `Unary`,
 effect). It refuses `Field`, `Index` and `Call` outright. The identity
 rewrites that keep their operand (`x + 0`, `x * 1`) use the weaker
 `is_pure_arith_leaf`, which the inliner shares.
+
+The refusal ignores the division's `DivGuard` stamp, where
+`HirExpr::can_be_discarded` (used by `dce`) reads it. The two agree today:
+the stamp is written by the analyses, which run after both peephole rows, so
+every division these rewrites meet is still `Checked`. The blanket refusal is
+kept so that an early stamp cannot make a trapping division disappear.
 
 The gate guards the rewrites that *drop* an operand: `x % 1 → 0` may only
 erase a droppable `x` (an impure one might carry a bound check or call),

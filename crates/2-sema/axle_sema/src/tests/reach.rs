@@ -195,3 +195,73 @@ fn test_reach_unreached_generic_instance_does_not_stand_for_its_siblings() {
         "the list `main` builds keeps the invariant its bounds proofs rest on"
     );
 }
+
+/// A constructor runs at every allocation that names it, so a helper it calls
+/// is reached through the allocation, though `main` never writes that call.
+/// Dropping it would leave the constructor's call to a body the link lacks.
+#[test]
+fn test_reach_function_called_only_by_a_constructor_is_kept() {
+    let program = analyze_for_a_binary(
+        "fn helper() : i32 { let k : i32 = 3; return k; }
+class Holder {
+    pub(file) n : i32;
+    constructor() { self.n = helper(); }
+}
+fn main() : i32 {
+    let h : Holder = new Holder();
+    return h.n;
+}
+",
+    );
+
+    assert_eq!(reach_of(&program, "helper"), Reach::Reached);
+}
+
+/// The closure starts at the entry and follows calls, not names: a function
+/// only an unreached function calls is unreached as well. Following the call
+/// out of a body nothing runs would keep code the program can never reach.
+#[test]
+fn test_reach_callee_of_an_unreached_function_is_dropped_too() {
+    let program = analyze_for_a_binary(
+        "fn leaf() : i32 { let k : i32 = 4; return k; }
+fn orphan() : i32 { let k : i32 = leaf(); return k; }
+fn main() : i32 { return 0; }
+",
+    );
+
+    assert_eq!(reach_of(&program, "orphan"), Reach::Unreached);
+    assert_eq!(reach_of(&program, "leaf"), Reach::Unreached);
+}
+
+/// The positive twin of the case above: a chain the entry calls is kept to its
+/// last link, because the closure follows each reached body's calls in turn.
+#[test]
+fn test_reach_chain_called_from_the_entry_is_kept_to_its_last_link() {
+    let program = analyze_for_a_binary(
+        "fn leaf() : i32 { let k : i32 = 4; return k; }
+fn middle() : i32 { let k : i32 = leaf(); return k; }
+fn main() : i32 { return middle(); }
+",
+    );
+
+    assert_eq!(reach_of(&program, "middle"), Reach::Reached);
+    assert_eq!(reach_of(&program, "leaf"), Reach::Reached);
+}
+
+/// A constructor of a class no allocation names is never run, so the helper it
+/// calls is unreached too; the constructor's edges are followed only from a
+/// reached allocation.
+#[test]
+fn test_reach_helper_of_a_never_allocated_constructor_is_dropped() {
+    let program = analyze_for_a_binary(
+        "fn helper() : i32 { let k : i32 = 3; return k; }
+class Holder {
+    pub(file) n : i32;
+    constructor() { self.n = helper(); }
+}
+fn main() : i32 { return 0; }
+",
+    );
+
+    assert_eq!(reach_of(&program, "helper"), Reach::Unreached);
+}

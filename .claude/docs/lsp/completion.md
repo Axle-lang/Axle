@@ -169,3 +169,9 @@ Every context in the table is implemented. Two points constrain them:
 |---|---|---|
 | Built-in array methods | Not in the member-items producer. Only the built-in properties (`arr.length`) are offered. | `members::items_for_type`, next to the `builtin_properties` call. |
 
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Module decomposition has no row for the `@` completion module. | `completion/doc_tags.rs` serves the `AfterAt` context through `at_items`; `completion/mod.rs` declares it as `mod doc_tags`. | missing | `crates/6-tools/axle_lsp/src/completion/doc_tags.rs` (`at_items`) |
+

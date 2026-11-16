@@ -29,13 +29,19 @@ pub(in crate::hir_codegen) enum UpperBound {
 }
 
 impl UpperBound {
-    /// The bound `range` is written with.
-    pub(in crate::hir_codegen) fn of(range: &HirRangeBinary) -> Self {
-        if range.inclusive {
+    /// The bound a stamped `inclusive` flag names, whether on a range
+    /// expression or on a range pattern.
+    pub(in crate::hir_codegen) fn from_inclusive(inclusive: bool) -> Self {
+        if inclusive {
             Self::Inclusive
         } else {
             Self::Exclusive
         }
+    }
+
+    /// The bound `range` is written with.
+    pub(in crate::hir_codegen) fn of(range: &HirRangeBinary) -> Self {
+        Self::from_inclusive(range.inclusive)
     }
 }
 
@@ -135,6 +141,8 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
+
+    use super::UpperBound;
 
     fn sp() -> Span {
         Span::dummy()
@@ -313,6 +321,124 @@ mod tests {
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "expected a typed internal error, got {errs:?}"
+        );
+    }
+
+    fn float_lit(v: f64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(v),
+        )
+    }
+
+    fn typed_range(elem: HirType, lo: HirExpr, hi: HirExpr, inclusive: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Range(Box::new(elem)),
+            HirExprKind::RangeBinary(HirRangeBinary {
+                inclusive,
+                lo: Box::new(lo),
+                hi: Box::new(hi),
+                signedness: Default::default(),
+            }),
+        )
+    }
+
+    fn n_param() -> HirParameter {
+        HirParameter {
+            id: ParamId::new(0),
+            name: "n".into(),
+            ty: HirType::I32,
+            ..Default::default()
+        }
+    }
+
+    fn i32_param() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        )
+    }
+
+    fn range_fn(range: HirExpr, params: Vec<HirParameter>) -> HirFunction {
+        HirFunction {
+            name: "f".into(),
+            params,
+            return_type: range.ty.clone(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(range)), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    fn binary_range(inclusive: bool) -> HirRangeBinary {
+        HirRangeBinary {
+            inclusive,
+            lo: Box::new(int_lit(0)),
+            hi: Box::new(int_lit(10)),
+            signedness: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_upper_bound_of_an_inclusive_range_is_inclusive() {
+        assert_eq!(UpperBound::of(&binary_range(true)), UpperBound::Inclusive);
+    }
+
+    #[test]
+    fn test_upper_bound_of_an_exclusive_range_is_exclusive() {
+        assert_eq!(UpperBound::of(&binary_range(false)), UpperBound::Exclusive);
+    }
+
+    /// Folding needs both bounds constant, so a runtime start spills even when
+    /// the end is a literal.
+    #[test]
+    fn test_range_binary_runtime_start_spills_with_a_constant_end() {
+        let range = typed_range(HirType::I32, i32_param(), int_lit(10), false);
+        let ir = compile(range_fn(range, vec![n_param()]), "range_runtime_start");
+        assert!(
+            ir.contains("range.tmp = alloca"),
+            "a runtime start must spill into the entry alloca:\n{ir}"
+        );
+        assert!(
+            ir.contains("range.load = load"),
+            "the struct must be loaded back as the result value:\n{ir}"
+        );
+    }
+
+    /// `constant_value` accepts float constants, so float bounds fold like
+    /// integer ones.
+    #[test]
+    fn test_range_binary_float_const_bounds_fold_without_a_spill() {
+        let range = typed_range(HirType::F64, float_lit(0.0), float_lit(1.5), false);
+        let ir = compile(range_fn(range, vec![]), "range_float_const");
+        assert!(
+            !ir.contains("alloca"),
+            "two float constants must fold to a struct literal:\n{ir}"
+        );
+        assert!(
+            ir.contains("i1 false }"),
+            "the folded float range must carry its exclusive flag:\n{ir}"
+        );
+    }
+
+    /// The fields take the element type the range's payload names, not the
+    /// type the bounds were written with.
+    #[test]
+    fn test_range_binary_fields_take_the_payload_element_type() {
+        let range = typed_range(HirType::I64, int_lit(0), int_lit(10), false);
+        let ir = compile(range_fn(range, vec![]), "range_i64_payload");
+        assert!(
+            ir.contains("{ i64, i64, i1 } { i64 0, i64 10, i1 false }"),
+            "the i32 literals must widen to the i64 payload before folding:\n{ir}"
         );
     }
 }

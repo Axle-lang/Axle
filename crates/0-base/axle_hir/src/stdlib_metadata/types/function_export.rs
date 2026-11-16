@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use axle_common::OwnershipKind;
+
 use super::type_ref::{HirTypeRef, Visibility};
 use crate::{PassId, Reason, Stamped};
 
@@ -15,10 +17,12 @@ pub struct HirFunctionExport {
     /// Source parameter names, index-aligned with `params` (the
     /// receiver slot of an instance method is `"self"`). Lets the LSP
     /// render `sin(x: f64)` instead of `sin(arg0: f64)` on hover /
-    /// signature help. `#[serde(default)]` so older `stdlib_meta.bin`
-    /// blobs without this field deserialise as "no names" — consumers
-    /// then fall back to `naming::synthetic_arg_name`. May be shorter
-    /// than `params`; index defensively.
+    /// signature help.
+    ///
+    /// `#[serde(default)]` so older `stdlib_meta.bin` blobs without this field
+    /// deserialise as "no names" — consumers then fall back to
+    /// `naming::synthetic_arg_name`. May be shorter than `params`; index
+    /// defensively.
     #[serde(default)]
     pub param_names: Vec<String>,
     pub return_type: HirTypeRef,
@@ -56,12 +60,14 @@ pub struct HirFunctionExport {
     /// class locally for any `K`/`V`, emitting the instantiated method into
     /// its own module instead of linking a hand-written per-(K, V) factory
     /// symbol out of `stdlib.bc`. `None` for native fns and non-generic
-    /// methods (their bodies stay in `stdlib.bc`). `#[serde(default)]` only
-    /// keeps the derive total (an export built without this field still
-    /// constructs); it is not a wire-compat mechanism — the blob is bincode
-    /// (positional, not self-describing), so any field change is gated by
-    /// the `CURRENT_SCHEMA_VERSION` bump that makes `decode_checked` reject
-    /// an older blob outright rather than default this field.
+    /// methods (their bodies stay in `stdlib.bc`).
+    ///
+    /// `#[serde(default)]` only keeps the derive total (an export built without
+    /// this field still constructs); it is not a wire-compat mechanism — the
+    /// blob is bincode (positional, not self-describing), so any field change
+    /// is gated by the `CURRENT_SCHEMA_VERSION` bump that makes
+    /// `decode_checked` reject an older blob outright rather than default this
+    /// field.
     #[serde(default)]
     pub generic_body: Option<crate::HirFunction>,
     /// Names of the ids that `generic_body` references, relative to the
@@ -70,12 +76,13 @@ pub struct HirFunctionExport {
     /// opaque index — meaningless in the user program. This table records
     /// the source-level name behind each such id so user-compilation
     /// synthesis can re-map `stdlib_id → user_id` by name. `None` (and
-    /// empty) whenever `generic_body` is `None`. `#[serde(default)]` only
-    /// keeps the derive total (an export built without this field still
-    /// constructs); it is not a wire-compat mechanism — the bincode blob is
-    /// positional, so a field change is gated by the `CURRENT_SCHEMA_VERSION`
-    /// bump that has `decode_checked` reject an older blob rather than
-    /// default this field.
+    /// empty) whenever `generic_body` is `None`.
+    ///
+    /// `#[serde(default)]` only keeps the derive total (an export built without
+    /// this field still constructs); it is not a wire-compat mechanism — the
+    /// bincode blob is positional, so a field change is gated by the
+    /// `CURRENT_SCHEMA_VERSION` bump that has `decode_checked` reject an older
+    /// blob rather than default this field.
     #[serde(default)]
     pub generic_body_refs: Option<GenericBodyRefs>,
     /// `true` when the method's body hands back a field of its own receiver
@@ -118,6 +125,16 @@ pub struct HirFunctionExport {
     /// that has the body must fill the row.
     #[serde(default)]
     pub kept_params: Vec<crate::BodyKeep>,
+    /// The convention each parameter is declared with (`mut`, `own`, or
+    /// neither), index-aligned with `params`, the receiver slot included.
+    ///
+    /// A consumer rebuilds the declaration from this export. Without the
+    /// prefixes every parameter comes back borrowed: a caller could not be
+    /// told that `readBytes(mut buf)` writes its buffer, nor that a
+    /// `mut self` method writes the object it is called on. A missing entry
+    /// reads as borrowed.
+    #[serde(default)]
+    pub param_ownership: Vec<OwnershipKind>,
     /// Whether calling the function may park the caller's task — a native's
     /// `@wait(parks)`, or, for a function with a body, what the stdlib build's
     /// frame-suspension fact found that body reaching.
@@ -130,6 +147,12 @@ pub struct HirFunctionExport {
 }
 
 impl HirFunctionExport {
+    /// The convention parameter `index` is declared with, borrowed where the
+    /// row carries no entry.
+    pub fn ownership_of_param(&self, index: usize) -> OwnershipKind {
+        self.param_ownership.get(index).copied().unwrap_or_default()
+    }
+
     /// What the body does with parameter `index`, `Nothing` where the row
     /// carries no entry.
     pub fn kept_param(&self, index: usize) -> crate::BodyKeep {

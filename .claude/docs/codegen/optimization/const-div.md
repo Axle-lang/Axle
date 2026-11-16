@@ -290,3 +290,10 @@ the answer, never a default.
 |---|---|---|
 | Runtime magic on Win64 and on cross targets | Gated off by `runtime_div_magic_ok`: the leaf returns a pair that Win64 passes through `sret`, and cross builds would pull the monolithic archive | a register-pair return path or an `sret` lowering in `ops::magic_div`, read against `CodegenOptions::runtime_div_magic_ok` |
 | Compound `x /= y` and `x %= y` guard elision | No arithmetic node carries a `DivGuard`, so the compound path always emits the guard | the compound assignment lowering in `assignment/assign.rs` would need a node that carries `DivFacts` |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| Both are called from `ops::arith::arith_int` | Only the constant path and `emit_div_guard` are; `magic_div::try_lower` is called from `lower_int_node`, so the compound `x /= y` path, which calls `arith_int` directly, never reaches the magic path | miswired | `crates/3-codegen/axle_codegen/src/hir_codegen/ops/arith.rs` (`lower_int_node`, `arith_int`), `crates/3-codegen/axle_codegen/src/hir_codegen/assignment/assign.rs` |
+| `const_int_div_strength_reduce(cg, op, l, r, signed)` | The signature is `(cg, operands: ArithOperands<Int>, signedness: ScalarSignedness)` | stale | `crates/3-codegen/axle_codegen/src/hir_codegen/ops/const_div.rs` (`const_int_div_strength_reduce`) |

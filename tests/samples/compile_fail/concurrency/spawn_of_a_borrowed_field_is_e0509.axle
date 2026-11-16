@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0509
+// A field read out of the borrowed receiver belongs to the receiver, not to the
+// launch: `self.node` is released by whoever owns the holder, while the task
+// still reads it.
+class Node {
+    pub n : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+    }
+}
+
+fn read(h : Node) : i64 {
+    return h.n;
+}
+
+class Holder {
+    pub node : Node;
+
+    constructor(own n : Node) {
+        self.node = n;
+    }
+
+    pub fn go(self) : Future<i64> {
+        return spawn read(self.node);
+    }
+}
+
+fn main() : i32 {
+    let holder : Holder = new Holder(new Node(3));
+    let f : Future<i64> = holder.go();
+    let got : i64 = await f;
+    return 0;
+}

@@ -40,7 +40,6 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use axle_hir_facts::place::alias::peel_transparent;
 use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
 
 use crate::error::SemanticError;
@@ -79,11 +78,12 @@ impl<'a> LaunchFacts<'a> {
         }
     }
 
-    /// Whether argument `index` of `target`, of type `ty`, stays with the caller
-    /// while the call's coroutine frame keeps reading it. An `own` or parked
-    /// parameter is the callee's, a `Shared<T>` co-owned and a handle class an
-    /// index — all answered by [`OwnershipFacts::retains_arg`], as in the caller's
-    /// release.
+    /// Whether argument `index` of `target`, of type `ty`, stays with the
+    /// caller while the call's coroutine frame keeps reading it.
+    ///
+    /// An `own` or parked parameter is the callee's, a `Shared<T>` co-owned and
+    /// a handle class an index — all answered by
+    /// [`OwnershipFacts::retains_arg`], as in the caller's release.
     fn async_frame_borrows(&self, target: &HirCallTarget, index: usize, ty: &HirType) -> bool {
         let names_handle = ty
             .sole_owned_class_id()
@@ -138,7 +138,7 @@ impl LaunchOrigins for LentLaunches<'_> {
             {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = root_binding_of_expr(peel_transparent(arg)) {
+            if let Some(RootBinding::Local(id)) = root_binding_of_expr(arg.peel_transparent()) {
                 out.insert(LocalId::new(id));
             }
         }
@@ -156,7 +156,7 @@ impl LaunchOrigins for LentLaunches<'_> {
             if !self.facts.async_frame_borrows(&call.target, index, &arg.ty) {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = root_binding_of_expr(peel_transparent(arg)) {
+            if let Some(RootBinding::Local(id)) = root_binding_of_expr(arg.peel_transparent()) {
                 out.insert(LocalId::new(id));
             }
         }

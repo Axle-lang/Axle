@@ -133,7 +133,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         uses_hash_key,
         uses_arena,
         uses_exceptions,
-        has_buffer_realloc,
         program_weak_free,
         is_stdlib_build,
         // Published by the sema entry point after the schedule this hash
@@ -236,7 +235,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     debug_hash(uses_hash_key, h);
     debug_hash(uses_arena, h);
     debug_hash(uses_exceptions, h);
-    debug_hash(has_buffer_realloc, h);
     debug_hash(program_weak_free, h);
     debug_hash(is_stdlib_build, h);
 }
@@ -697,7 +695,6 @@ mod tests {
         moves("uses_hash_key", |p| p.uses_hash_key = true);
         moves("uses_arena", |p| p.uses_arena = true);
         moves("uses_exceptions", |p| p.uses_exceptions = true);
-        moves("has_buffer_realloc", |p| p.has_buffer_realloc = true);
     }
 
     /// A type added to the program.

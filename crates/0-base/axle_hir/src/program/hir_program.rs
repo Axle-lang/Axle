@@ -347,16 +347,6 @@ pub struct HirProgram {
     /// uncaught native throw still aborts through `axle_unhandled_exception`,
     /// since the registry is consulted only when a catch site needs a class id.
     pub uses_exceptions: bool,
-    /// `true` once `realloc_idiom` stamped at least one
-    /// `HirNewArray::supersedes` — an allocation that grows a buffer and
-    /// rewrites its `[ capacity | length ]` header in place.
-    ///
-    /// Codegen reads it to decide whether a dynamic array's length load may carry
-    /// `!invariant.load`; a grow rewrites exactly that word, so asserting it in a
-    /// program that grows lets LLVM answer a post-grow bounds guard from a
-    /// pre-grow load. `false` is the *permissive* answer, so the pass that creates
-    /// the hazard sets the flag, never the consumer.
-    pub has_buffer_realloc: bool,
     /// `true` when the whole program provably creates **no** `Weak<T>` (no
     /// `HirExprKind::Downgrade`, no `HeapWeak` type, a `Weak`-free stdlib). Every
     /// weak count is then invariably `1`, and the last-strong drop releases
@@ -444,4 +434,78 @@ pub struct HirProgram {
     /// which reads as "no class was found to need a count". Written through
     /// [`HirProgram::set_sharing_witnesses`]; read by the introspection tools.
     pub sharing_witnesses: Vec<crate::SharingWitness>,
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::ids::FunctionId;
+    use crate::program::{DeclaredKind, HirFunction};
+    use crate::stmt::HirBlock;
+
+    fn named_function(name: &str) -> HirFunction {
+        HirFunction {
+            name: name.to_string(),
+            body: HirBlock::empty(Span::dummy()),
+            ..Default::default()
+        }
+    }
+
+    /// The fact tables whose empty value is the conservative answer: a consumer
+    /// reading one that no pass filled drops no check and loses no release. A
+    /// program that no analysis has touched must read exactly this way.
+    #[test]
+    fn test_default_program_holds_no_stamped_fact_in_its_conservative_tables() {
+        let p = HirProgram::default();
+        assert!(p.thread_local_shared_classes.is_empty());
+        assert!(p.address_taken.is_empty());
+        assert!(p.nonneg_values.is_empty());
+        assert!(p.discharged_faults.is_empty());
+        assert!(p.cold_functions.is_empty());
+        assert!(p.reserved_types.is_empty());
+    }
+
+    /// The program flag whose `false` is the answer that keeps the safe path:
+    /// no weak-free release.
+    #[test]
+    fn test_default_program_keeps_the_safe_refcount_answer() {
+        let p = HirProgram::default();
+        assert!(!p.program_weak_free);
+    }
+
+    /// The dedup index is a private field kept in step with `strings`. A clone that
+    /// lost it would hold the same literal twice under two ids.
+    #[test]
+    fn test_clone_keeps_the_string_index_in_step_with_the_strings() {
+        let mut p = HirProgram::new();
+        let held = p.intern_string("hello".to_string());
+        let mut copy = p.clone();
+        assert_eq!(copy.intern_string("hello".to_string()), held);
+        assert_eq!(copy.strings.len(), 1);
+    }
+
+    /// A clone is an independent program: a function pushed into it takes the next
+    /// id of the copy and leaves the original's table as it was.
+    #[test]
+    fn test_clone_pushes_into_its_own_function_table() {
+        let mut p = HirProgram::new();
+        p.push_function(named_function("a"));
+        let mut copy = p.clone();
+        let second = copy.push_function(named_function("b"));
+        assert_eq!(second, FunctionId::new(1));
+        assert_eq!(copy.functions.len(), 2);
+        assert_eq!(p.functions.len(), 1);
+    }
+
+    /// A reservation is still unresolved in a clone, so a rule reading the copy
+    /// cannot take the reserved emptiness as the declaration's contents.
+    #[test]
+    fn test_clone_keeps_a_reserved_slot_unresolved() {
+        let mut p = HirProgram::new();
+        let id = p.reserve_type(DeclaredKind::Enum, "Later", Span::dummy());
+        let copy = p.clone();
+        assert!(copy.resolved_def(id).is_none());
+    }
 }

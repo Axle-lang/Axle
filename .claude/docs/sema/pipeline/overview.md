@@ -37,12 +37,13 @@ run_recovering()
      ├─ site_constructor → synth_dtor → bound_dispatch → object_sharing → [stamp_crate_symbols, workspace only]
      ├─ pre-check transforms  (param_passing, const_fold … escape_promote)
      ├─ returns_owned_string → upsert_idiom → string_acquire → returns_owned_string → materialize_temps
+     ├─ reach, first verdict  (a binary of several crates: drops the dependency bodies nothing reaches)
      ├─ blocking checks       (35 rows, ⟂ rows are mutating transforms)
      ├─ ffi_string_ownership::compute
      └─ gate 2: no errors after the blocking checks?
          ├─ ffi_string_ownership::compute_array_elems
          ├─ async lowering    (skipped when no code is emitted, e.g. LSP)
-         ├─ reach             (a binary only: drops the bodies `main` cannot reach)
+         ├─ reach, second verdict (a binary only: drops the bodies `main` cannot reach)
          ├─ post-check transforms
          ├─ analyses          (hir_analyses::run_all)
          ├─ debug invariants  (debug builds only)
@@ -361,7 +362,7 @@ here with `exception_check`, the one check whose position depends on one of
 them:
 
 - `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
-- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
+- `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one — including the `Shared<T>` handle under a method receiver's payload cast (`make().getVox(1)`), which is named so its count is given back, and a `Shared<T> | null` call result (`list.get(i)` as a statement), whose count is owed whether or not the slot was empty. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
 - `local_nullability` `requires: ["ownership"]`: stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. **Before** `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard.
 - `refcount_balance` `requires: ["param_rc_convention", "local_nullability"]`: runs **after** the convention and nullability stamps and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
 - `shared_trait_call` `requires: ["refcount_balance"]`: synthesizes one

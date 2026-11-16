@@ -8,17 +8,19 @@
 //! The number itself is not computed here and cannot be: the struct is
 //! laid out by LLVM from the target's datalayout, and a second
 //! computation on this side would be a table to keep in step with the one
-//! that decides. What sema owns is the question one step up — *may this
-//! type be measured at all* — and that is a question about promises, not
-//! about bytes.
+//! that decides.
+//!
+//! What sema owns is the question one step up — *may this type be measured at
+//! all* — and that is a question about promises, not about bytes.
 //!
 //! # The rule, and which way it is conservative
 //!
 //! A number a program can write down has to be a number the compiler is
-//! bound to keep. An ordinary record is packed by a heuristic that is free
-//! to improve, so its size is a decision, not a contract — measuring it
-//! would hand the program a value that a later release is entitled to
-//! change. So:
+//! bound to keep.
+//!
+//! An ordinary record is packed by a heuristic that is free to improve, so its
+//! size is a decision, not a contract — measuring it would hand the program a
+//! value that a later release is entitled to change. So:
 //!
 //! * **`sizeof<T>()`** accepts what has a fixed footprint on every
 //!   supported target: the scalars, `ptr`, a static array of those, and a
@@ -81,7 +83,7 @@ pub(in crate::hir_builder) fn offset_of(
     let index = match field_index(ctx, id, field) {
         Some(i) => i,
         None => {
-            ctx.err(SemanticError::field_not_found(field, &rendered, span));
+            ctx.err(SemanticError::field_not_found(&rendered, field, span));
             0
         }
     };
@@ -101,7 +103,7 @@ fn query(ctx: &mut LowerCtx, span: Span, ty: HirType, field: Option<u32>) -> Hir
 
 /// Whether `ty` has a size that is fixed on every supported target.
 ///
-/// Deliberately the same set `hir_checks::extern_layout` admits inside a
+/// Deliberately the same set `hir_checks::ffi::extern_layout` admits inside a
 /// promised record, and for the same reason: a shape C has a declaration
 /// for is a shape whose footprint does not depend on a decision the
 /// compiler is free to revisit.
@@ -151,4 +153,103 @@ fn field_index(ctx: &LowerCtx, id: TypeId, field: &str) -> Option<u32> {
         .iter()
         .position(|e| e.name == field)
         .map(|i| i as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code_recovering;
+
+    fn errors_of(source: &str) -> Vec<SemanticError> {
+        analyze_code_recovering(source).1
+    }
+
+    fn count_code(errors: &[SemanticError], code: ErrorCode) -> usize {
+        errors.iter().filter(|e| e.code == code).count()
+    }
+
+    // An ordinary record is arranged by a heuristic the compiler may change, so
+    // measuring it is refused: the number would become a promise it cannot keep.
+    #[test]
+    fn test_sizeof_ordinary_struct_is_refused_e0752() {
+        let errors = errors_of(
+            r#"struct Point { x : i32; y : i32; }
+               fn main() : void { let size : i64 = sizeof<Point>(); }"#,
+        );
+        assert_eq!(count_code(&errors, ErrorCode::E0752), 1, "{errors:?}");
+    }
+
+    // The promised-layout check comes before the field lookup, so the reader is
+    // told about the layout and not sent to hunt for a misspelt field.
+    #[test]
+    fn test_offsetof_ordinary_struct_is_refused_before_the_field_is_looked_up() {
+        let errors = errors_of(
+            r#"struct Point { x : i32; y : i32; }
+               fn main() : void { let off : i64 = offsetof(Point, y); }"#,
+        );
+        assert_eq!(count_code(&errors, ErrorCode::E0752), 1, "{errors:?}");
+        assert_eq!(count_code(&errors, ErrorCode::E0016), 0, "{errors:?}");
+    }
+
+    #[test]
+    fn test_sizeof_extern_struct_is_silent() {
+        let errors = errors_of(
+            r#"extern "C" struct Point { x : i32; y : i32; }
+               fn main() : void { let size : i64 = sizeof<Point>(); }"#,
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn test_offsetof_extern_struct_declared_field_is_silent() {
+        let errors = errors_of(
+            r#"extern "C" struct Point { x : i32; y : i32; }
+               fn main() : void { let off : i64 = offsetof(Point, y); }"#,
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn test_offsetof_unknown_field_on_extern_struct_is_e0016() {
+        let errors = errors_of(
+            r#"extern "C" struct Point { x : i32; y : i32; }
+               fn main() : void { let off : i64 = offsetof(Point, z); }"#,
+        );
+        assert_eq!(count_code(&errors, ErrorCode::E0016), 1, "{errors:?}");
+    }
+
+    // The factory takes `(type_name, field)`. `offset_of` passes `(field, rendered)`,
+    // so the message renders the field where the type belongs; this asserts the
+    // correct text and fails while the arguments stay in that order.
+    #[test]
+    fn test_offsetof_unknown_field_message_names_the_field_then_the_type() {
+        let errors = errors_of(
+            r#"extern "C" struct Point { x : i32; y : i32; }
+               fn main() : void { let off : i64 = offsetof(Point, z); }"#,
+        );
+        let missing = errors
+            .iter()
+            .find(|e| e.code == ErrorCode::E0016)
+            .expect("an undeclared field must be reported as E0016");
+        assert_eq!(missing.message, "Field `z` not found on type `Point`");
+    }
+
+    #[test]
+    fn test_sizeof_string_is_refused_e0752() {
+        let errors = errors_of("fn main() : void { let size : i64 = sizeof<string>(); }");
+        assert_eq!(count_code(&errors, ErrorCode::E0752), 1, "{errors:?}");
+    }
+
+    // A dynamic array's length is decided at run time, so it has no fixed footprint.
+    #[test]
+    fn test_sizeof_dynamic_array_is_refused_e0752() {
+        let errors = errors_of("fn main() : void { let size : i64 = sizeof<i32[]>(); }");
+        assert_eq!(count_code(&errors, ErrorCode::E0752), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn test_sizeof_scalar_i32_is_silent() {
+        let errors = errors_of("fn main() : void { let size : i64 = sizeof<i32>(); }");
+        assert!(errors.is_empty(), "{errors:?}");
+    }
 }

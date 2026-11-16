@@ -10,11 +10,13 @@
 //! already given away (`let c = xs; drop xs;` exits 127).
 //!
 //! Both are one fact filed against the wrong thing, so both are one fact filed
-//! against the right one: a parameter's verdict is written into the ledger under
-//! [`Backed::Param`] before the walk — a **claim** when this scope is sole owner,
-//! a **withholding** when the body hands it on — and every later name collapses
-//! onto that backing and gets that verdict rather than a fresh release nobody
-//! refused. A solely-owned parameter the body **writes** is retargeted onto its
+//! against the right one: a parameter's verdict is written into the ledger
+//! under [`Backed::Param`] before the walk — a **claim** when this scope is
+//! sole owner, a **withholding** when the body hands it on — and every later
+//! name collapses onto that backing and gets that verdict rather than a fresh
+//! release nobody refused.
+//!
+//! A solely-owned parameter the body **writes** is retargeted onto its
 //! entry binding, so each value it holds is an ordinary local's — the one shape
 //! every reclaim already releases.
 //!
@@ -42,6 +44,7 @@ use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::Origin;
 
+use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::owned_object::is_drop_owned_object;
 use crate::hir_passes::memory::drop_insertion::reclaim::local_reclaim::ReclaimInputs;
@@ -71,6 +74,11 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 /// only producer that could file for it — which is why `let c = b; return c.v;`
 /// on an `own` object leaked while the same shape on an `own i64[]` did not.
 ///
+/// A struct value whose fields hold storage is one of these types. The value
+/// has no header to say who releases its buffers, so the declared `own` is the
+/// only statement that this body does, and the entry binding's teardown the
+/// only place it can.
+///
 /// Three types stay out. A `Shared<T>` is off the ledger entirely (its
 /// discipline is exactly-*balanced*, and a parameter's convention is
 /// `rc_convention`'s to settle); a `Weak<T>` is released by a `WeakDec` that has
@@ -80,6 +88,7 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 fn owned_param_verdicts(
     f: &HirFunction,
     trait_ids: &HashSet<TypeId>,
+    value_destructors: &HashSet<TypeId>,
     facts: &OwnershipFacts,
 ) -> Vec<OwnedParam> {
     let captured = capture::captured_params_policy(
@@ -101,7 +110,9 @@ fn owned_param_verdicts(
         .iter()
         .filter(|p| p.ownership.retains_argument())
         .filter(|p| {
-            p.ty.is_dynamic_array() || is_drop_owned_object(&p.ty, |id| trait_ids.contains(&id))
+            p.ty.is_dynamic_array()
+                || is_drop_owned_object(&p.ty, |id| trait_ids.contains(&id))
+                || matches!(&p.ty, HirType::User(id) if value_destructors.contains(id))
         })
         .map(|p| OwnedParam {
             id: p.id,
@@ -151,9 +162,7 @@ impl SurrenderedScrutinees<'_> {
         scan.visit_block(&f.body);
         scan.params
     }
-}
 
-impl SurrenderedScrutinees<'_> {
     /// `true` when `pattern` binds a payload the binder took over.
     fn hands_a_binder_on(&self, pattern: &HirPattern) -> bool {
         let HirPattern::EnumVariant { bindings, .. } = pattern else {
@@ -248,7 +257,9 @@ impl Walker<'_> {
     ///
     /// A withholding needs no binding: it says nothing here releases the
     /// storage, and the ledger enforces that against every later name by
-    /// itself. A claim needs one, because a scope releases what it holds
+    /// itself.
+    ///
+    /// A claim needs one, because a scope releases what it holds
     /// through a **declaration** — the ledger is filed at one and the scope
     /// stack is keyed by one. So the binding an author writes to obtain the
     /// release (`let b = xs;`) is written by the pass instead, and every exit
@@ -273,16 +284,19 @@ impl Walker<'_> {
             let name = naming::owned_param_binding_name(&p.name);
             let local = self.minter.fresh(|_| name.clone(), p.ty.clone(), span);
             self.local_tys.insert(local, p.ty.clone());
+
             // A scrutinised parameter is read through its binding alone, so no
             // exit value can reach it by a name the local-keyed tests miss.
             if p.naming != ParamNaming::Scrutinised {
                 self.adopted_params.insert(local);
             }
+
             // The transfer is the acquisition: `own` handed the storage in, so
             // the parameter's backing is this body's to release, and every
             // name that reaches it — the entry binding first — inherits that.
             self.releases
                 .originate(Backed::Param(p.id), Origin::Acquired);
+
             // No claim against the parameter itself: the entry binding below is
             // a declaration, and the declaration path files the claim through
             // `join_backing`, which `alias`es the local onto this backing.
@@ -328,7 +342,12 @@ impl Walker<'_> {
     /// what the author wrote. The retarget runs before the splice, so the
     /// bindings' own `Param` initialisers stay the one reading of each slot.
     pub(in super::super) fn enter_body(&mut self, f: &mut HirFunction) {
-        let owned_params = owned_param_verdicts(f, self.trait_ids, self.exit_retention.facts);
+        let owned_params = owned_param_verdicts(
+            f,
+            self.trait_ids,
+            self.value_destructors,
+            self.exit_retention.facts,
+        );
         let entry = self.file_owned_params(&owned_params);
         let through_binding: HashMap<ParamId, LocalId> = entry
             .retargeted
@@ -353,8 +372,11 @@ impl Walker<'_> {
             facts: self.exit_retention.facts,
             returns_owned_fresh: self.returns_owned_fresh,
             moved_out: &self.moved_out,
-            value_dtors: &self.value_destructors,
-            traits: self.trait_ids,
+            types: ReclaimableTypes {
+                value_destructors: self.value_destructors,
+                traits: self.trait_ids,
+                owning_enums: self.owning_enums,
+            },
         };
         self.reclaim_locals
             .extend(reclaim.eligible_retargeted_params(f, retargeted));
@@ -394,5 +416,186 @@ impl HirVisitMut for Retarget {
             }
         }
         visitor::walk_hir_lvalue_mut(self, lvalue);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::visitor::walk_hir_stmt;
+    use axle_hir::HirProgram;
+
+    use super::*;
+    use crate::tests;
+
+    /// A holder class whose destructor releases the buffer it holds.
+    const HOLD: &str = "class Hold {
+    pub(file) data : i64[];
+
+    constructor(xs : i64[]) {
+        self.data = xs;
+    }
+
+    drop() {
+        drop self.data;
+    }
+}
+";
+
+    /// Counts the release statements of a body at any depth, whatever the type
+    /// released.
+    #[derive(Default)]
+    struct Releases {
+        count: usize,
+    }
+
+    impl HirVisit for Releases {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if matches!(
+                stmt.kind,
+                HirStmtKind::FreeArray { .. }
+                    | HirStmtKind::DropArray { .. }
+                    | HirStmtKind::DropOwnedObject { .. }
+                    | HirStmtKind::StackDtor { .. }
+                    | HirStmtKind::DropTraitObject { .. }
+            ) {
+                self.count += 1;
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+
+    /// How many release statements the function `name` carries.
+    fn releases_in(program: &HirProgram, name: &str) -> usize {
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the fixture declares the function");
+        let mut releases = Releases::default();
+        releases.visit_block(&f.body);
+        releases.count
+    }
+
+    /// An `own` array parameter the body only reads is claimed by the callee and
+    /// released once.
+    #[test]
+    fn test_own_array_param_read_in_place_is_released_once_by_the_callee() {
+        let program = tests::analyze_code_uninlined(
+            "fn readInPlace(own xs : i64[]) : i64 {
+    return xs[0];
+}
+",
+        );
+        assert_eq!(releases_in(&program, "readInPlace"), 1);
+    }
+
+    /// A borrowed parameter was never handed to this scope, so nothing in the body
+    /// may release it.
+    #[test]
+    fn test_borrowed_array_param_is_never_released_by_the_callee() {
+        let program = tests::analyze_code_uninlined(
+            "fn peekBorrowed(xs : i64[]) : i64 {
+    return xs[0];
+}
+",
+        );
+        assert_eq!(releases_in(&program, "peekBorrowed"), 0);
+    }
+
+    /// An `own` parameter the body returns is handed on: the caller receives the
+    /// buffer, so the callee releases nothing.
+    #[test]
+    fn test_own_array_param_returned_is_withheld_from_the_callee() {
+        let program = tests::analyze_code_uninlined(
+            "fn passThrough(own xs : i64[]) : i64[] {
+    return xs;
+}
+",
+        );
+        assert_eq!(releases_in(&program, "passThrough"), 0);
+    }
+
+    /// An `own` parameter passed on to an `own` callee is withheld here, and the
+    /// callee it reached releases it once.
+    #[test]
+    fn test_own_array_param_handed_to_an_own_callee_is_released_only_by_the_callee() {
+        let program = tests::analyze_code_uninlined(
+            "fn sink(own xs : i64[]) : i64 {
+    return xs[0];
+}
+fn relaySink(own xs : i64[]) : i64 {
+    return sink(xs);
+}
+",
+        );
+        assert_eq!(releases_in(&program, "relaySink"), 0);
+        assert_eq!(releases_in(&program, "sink"), 1);
+    }
+
+    /// `let b = xs` renames the parameter; the rename shares its backing, so the
+    /// buffer is released once and not once per name.
+    #[test]
+    fn test_own_array_param_rebound_by_a_declaration_is_released_once() {
+        let program = tests::analyze_code_uninlined(
+            "fn aliasOnce(own xs : i64[]) : i64 {
+    let b : i64[] = xs;
+    return b[0];
+}
+",
+        );
+        assert_eq!(releases_in(&program, "aliasOnce"), 1);
+    }
+
+    /// A parameter parked in a constructor is owned by the object, whose
+    /// destructor releases it. The callee therefore releases only the object.
+    #[test]
+    fn test_own_array_param_parked_in_a_constructor_is_withheld_from_the_callee() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{HOLD}fn parkInCtor(own xs : i64[]) : i64 {{
+    let h : Hold = new Hold(xs);
+    return h.data[0];
+}}
+"
+        ));
+        assert_eq!(releases_in(&program, "parkInCtor"), 1);
+    }
+
+    /// The same parking through a rename: the second name reaches the parameter's
+    /// backing, so the buffer is withheld for the whole body.
+    #[test]
+    fn test_own_array_param_parked_through_a_rename_is_withheld_from_the_callee() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{HOLD}fn aliasParked(own xs : i64[]) : i64 {{
+    let c : i64[] = xs;
+    let h : Hold = new Hold(c);
+    return h.data[0];
+}}
+"
+        ));
+        assert_eq!(releases_in(&program, "aliasParked"), 1);
+    }
+
+    /// An `own` object parameter the body only reads is torn down by the callee,
+    /// once.
+    #[test]
+    fn test_own_object_param_read_in_place_is_torn_down_once_by_the_callee() {
+        let program = tests::analyze_code_uninlined(
+            "class Res {
+    pub(file) a : i64[];
+
+    constructor(n : i64) {
+        self.a = new i64[n];
+    }
+
+    drop() {
+        drop self.a;
+    }
+}
+fn readObject(own r : Res) : i64 {
+    return r.a[0];
+}
+",
+        );
+        assert_eq!(releases_in(&program, "readObject"), 1);
     }
 }

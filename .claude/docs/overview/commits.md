@@ -2,10 +2,20 @@
 
 **What it is.** The discipline for turning a branch into commits. **Why it matters.** A history that mixes subjects cannot be bisected or reverted. **How to use it.** Write the plan first, then check each commit on its own.
 
-> How a branch becomes a history somebody can read, bisect and revert. The rules
-> here are not stylistic: each one is the answer to a branch that had to be
-> rebuilt because a commit mixed two subjects, or because the commit that broke
-> the build was not the commit that was blamed for it.
+**This page covers** how a branch becomes a history somebody can read, bisect
+and revert, in the order a session meets it:
+
+| Step | Section |
+|---|---|
+| 1. Decide the commits | The plan comes first; One subject per commit |
+| 2. Order them | Order: the code, then the docs, then the tooling |
+| 3. Prove each one | Each commit compiles alone |
+| 4. Word it | The message |
+| 5. Repair | What a commit never does; Rebuilding a branch that got it wrong |
+
+The rules are not stylistic: each one is the answer to a branch that had to be
+rebuilt because a commit mixed two subjects, or because the commit that broke
+the build was not the commit that was blamed for it.
 
 ## The plan comes first
 
@@ -130,6 +140,7 @@ repair, not a failure: it is cheaper than reading a history nobody can revert.
 - [`../../../CONTRIBUTING.md`](../../../CONTRIBUTING.md) — prerequisites and the definition of done
 - [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — `CONV-035`, the doc duty of a change
 - [`watchdogs.md`](watchdogs.md) — the gates a commit must leave green
+- [`../../skills/axle-guide-commit/SKILL.md`](../../skills/axle-guide-commit/SKILL.md) — the same procedure as a task-shaped entry
 
 ## Limits / Uncabled
 

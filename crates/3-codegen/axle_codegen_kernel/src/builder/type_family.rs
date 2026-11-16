@@ -7,9 +7,9 @@
 //! that would hand the holder every door LLVM has, which is the reach this
 //! vocabulary exists to close.
 //!
-//! [`FnBuilder`](super::FnBuilder)'s type doors are one line over this family
-//! each, so a lowerer holding a carrier and a mapper holding only [`Types`]
-//! cannot name two different widths for one kind.
+//! [`FnBuilder`]'s type doors are one line over this family each, so a lowerer
+//! holding a carrier and a mapper holding only [`Types`] cannot name two
+//! different widths for one kind.
 
 use std::num::NonZeroU32;
 
@@ -49,13 +49,13 @@ impl<'ctx> Types<'ctx> {
         self.ctx
     }
 
-    /// The integer representation of `bits`. See [`int_type`].
+    /// The integer representation of `bits`. See `int_type`.
     #[must_use]
     pub fn int(&self, bits: IntBits) -> IntRepr<'ctx> {
         int_type(self.ctx, bits)
     }
 
-    /// The integer representation `kind` lowers to. See [`int_type_of`].
+    /// The integer representation `kind` lowers to. See `int_type_of`.
     #[must_use]
     pub fn int_of(&self, kind: IntKind) -> IntRepr<'ctx> {
         int_type_of(self.ctx, kind)
@@ -82,7 +82,7 @@ impl<'ctx> Types<'ctx> {
             .map(|llvm| IntRepr { llvm })
     }
 
-    /// The address representation. See [`pointer_type`].
+    /// The address representation. See `pointer_type`.
     #[must_use]
     pub fn pointer(&self) -> PointerRepr<'ctx> {
         pointer_type(self.ctx)
@@ -111,7 +111,7 @@ impl<'ctx> Types<'ctx> {
     }
 
     /// `values` as one constant run of `element`, or `None` when any of them is
-    /// not a constant of that kind.
+    /// not a constant of exactly that type.
     ///
     /// The kind test is here rather than at the call site because LLVM hangs
     /// `const_array` off the *element* type: folding a literal means recovering
@@ -148,6 +148,10 @@ impl<'ctx> Types<'ctx> {
     /// `element` is an aggregate, which has no vector form.
     #[must_use]
     pub fn vector(&self, element: impl Into<Repr<'ctx>>, lanes: u32) -> Option<VectorRepr<'ctx>> {
+        // A vector of no lanes is not a type LLVM can build.
+        if lanes == 0 {
+            return None;
+        }
         let lanes_of = match element.into().llvm {
             BasicTypeEnum::IntType(t) => t.vec_type(lanes),
             BasicTypeEnum::FloatType(t) => t.vec_type(lanes),
@@ -173,12 +177,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         Types::of(self.ctx)
     }
 
-    /// The integer representation of `bits`. See [`int_type`].
+    /// The integer representation of `bits`. See `int_type`.
     pub fn int_type(&self, bits: IntBits) -> IntRepr<'ctx> {
         self.types().int(bits)
     }
 
-    /// The integer representation `kind` lowers to. See [`int_type_of`].
+    /// The integer representation `kind` lowers to. See `int_type_of`.
     pub fn int_type_of(&self, kind: IntKind) -> IntRepr<'ctx> {
         self.types().int_of(kind)
     }
@@ -189,7 +193,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         self.types().bool()
     }
 
-    /// The address representation. See [`pointer_type`].
+    /// The address representation. See `pointer_type`.
     pub fn pointer_type(&self) -> PointerRepr<'ctx> {
         self.types().pointer()
     }

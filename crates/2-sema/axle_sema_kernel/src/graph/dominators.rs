@@ -20,13 +20,15 @@
 //! # Invariants
 //!
 //! The entry block has no immediate dominator, so [`DomTree::idom`] returns
-//! `None` for it. A block not reachable from entry likewise has
-//! `idom == None`, is reported unreachable by [`DomTree::reachable`], and is
-//! dominated by nothing but itself. Predecessor ids are `< preds.len()` —
+//! `None` for it. A block not reachable from entry likewise has `idom == None`,
+//! is reported unreachable by [`DomTree::reachable`], and is dominated by
+//! nothing but itself.
+//!
+//! Predecessor ids are `< preds.len()` —
 //! [`CfgGraph`](crate::graph::cfg::CfgGraph) validates every id as it enters a
-//! predecessor list — and an adjacency assembled some other way is read the same
-//! way regardless: an id outside the graph names no block, so it contributes no
-//! dominator and no query indexes out of range.
+//! predecessor list — and an adjacency assembled some other way is read the
+//! same way regardless: an id outside the graph names no block, so it
+//! contributes no dominator and no query indexes out of range.
 
 use crate::error::defaults;
 
@@ -105,6 +107,7 @@ impl DomTree {
         for (i, &b) in postorder.iter().enumerate() {
             po[b] = i;
         }
+
         // Reverse postorder drives the fixpoint; entry leads it.
         let rpo: Vec<usize> = postorder.iter().rev().copied().collect();
 
@@ -301,7 +304,7 @@ fn postorder_from(entry: usize, succ: &[Vec<usize>], n: usize) -> (Vec<usize>, V
     (postorder, visited)
 }
 
-/// Cooper–Harvey–Kennedy `intersect`: climb the two fingers up their
+/// Cooper–Harvey–Kennedy [`intersect`]: climb the two fingers up their
 /// immediate-dominator chains until they meet, walking the one that is
 /// deeper (smaller postorder index) each step. Both fingers are reachable
 /// blocks with defined idom chains ending at the entry, so this terminates.
@@ -658,5 +661,98 @@ mod tests {
     #[test]
     fn prop_dominates_matches_delete_node_oracle_four_nodes() {
         check_dominance_against_oracle::<4>();
+    }
+
+    #[test]
+    fn test_from_preds_entry_naming_no_block_is_inert() {
+        // The entry index is a caller's number; an out-of-range one must answer
+        // "no tree" rather than index the visited mask past its end.
+        let preds = vec![vec![], vec![0]];
+        let dom = DomTree::from_preds(&preds, b(7));
+        assert_eq!(dom.entry(), None);
+        assert_eq!(dom.block_count(), 2, "the blocks are still counted");
+        assert_eq!(dom.preorder().count(), 0);
+        assert!(!dom.reachable(b(0)));
+        assert_eq!(dom.idom(b(1)), None);
+    }
+
+    #[test]
+    fn test_dominance_queries_about_blocks_that_do_not_exist_answer_no() {
+        let preds = vec![vec![], vec![0]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        let ghost = b(40);
+        assert!(!dom.dominates(ghost, b(1)));
+        assert!(!dom.dominates(b(0), ghost));
+        assert_eq!(dom.idom(ghost), None);
+        assert!(dom.children(ghost).is_empty());
+    }
+
+    #[test]
+    fn test_entry_with_a_self_loop_keeps_no_immediate_dominator() {
+        // The fixpoint skips the entry, but the published answer must also clear
+        // it: a self-loop feeds the entry its own id as a predecessor.
+        let preds = vec![vec![0], vec![0]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        assert_eq!(dom.idom(b(0)), None, "the entry is not dominated by itself");
+        assert_eq!(dom.idom(b(1)), Some(b(0)));
+        assert!(dom.dominates(b(0), b(0)));
+    }
+
+    #[test]
+    fn test_an_unreachable_cycle_gets_no_dominator_and_is_absent_from_the_preorder() {
+        let preds = vec![vec![], vec![2], vec![1]];
+        let dom = DomTree::from_preds(&preds, b(0));
+        for block in [b(1), b(2)] {
+            assert!(
+                !dom.reachable(block),
+                "{block:?} has no path from the entry"
+            );
+            assert_eq!(dom.idom(block), None);
+            assert_eq!(dom.depth(block), 0);
+        }
+        assert_eq!(dom.preorder().collect::<Vec<_>>(), vec![b(0)]);
+    }
+
+    /// Over every digraph on four blocks: the preorder is exactly the reachable
+    /// set, every reachable non-entry block is listed once under its immediate
+    /// dominator, and its depth is one more than that dominator's.
+    #[test]
+    fn prop_children_and_depth_invert_the_immediate_dominator_on_every_four_node_digraph() {
+        const N: usize = 4;
+        for succ in all_digraphs::<N>() {
+            let preds = preds_of(&succ);
+            let dom = DomTree::from_preds(&preds, b(0));
+            let reachable: Vec<BlockId> = (0..N)
+                .map(|i| b(i as u32))
+                .filter(|&x| dom.reachable(x))
+                .collect();
+            assert_eq!(
+                dom.preorder().count(),
+                reachable.len(),
+                "the preorder is the reachable set in {succ:?}"
+            );
+            let child_total: usize = (0..N).map(|i| dom.children(b(i as u32)).len()).sum();
+            // The entry is reachable in every graph, so the tree has one edge
+            // fewer than it has blocks.
+            assert_eq!(
+                child_total,
+                reachable.len() - 1,
+                "one child edge per non-entry block in {succ:?}"
+            );
+            for &x in &reachable {
+                match dom.idom(x) {
+                    None => assert_eq!(x, b(0), "only the entry lacks an idom in {succ:?}"),
+                    Some(parent) => {
+                        let holders = dom.children(parent).iter().filter(|&&c| c == x).count();
+                        assert_eq!(holders, 1, "{x:?} listed under {parent:?} in {succ:?}");
+                        assert_eq!(
+                            dom.depth(x),
+                            dom.depth(parent) + 1,
+                            "depth of {x:?} in {succ:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

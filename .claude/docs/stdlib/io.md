@@ -44,11 +44,22 @@ directory operations already went through — so a name `Path` can reach is a
 name `File` and the streams can address. A name is all that carries; what is
 *at* it is a second question, answered below.
 
-The mode does not cross the seam as text either. `axle_rt_file_open` takes an
-`OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND` code and the spelling lives in the
-runtime, so the `b` that keeps a stream byte-exact cannot be left out of a
-call. `std/ffi/libc/fs` still binds `fopen` for a caller that wants ISO C
-directly; nothing in `std/io` or `std/io/path` does.
+The mode does not cross the seam as text either. `axle_rt_file_open` takes a
+code and the spelling lives in the runtime, so the `b` that keeps a stream
+byte-exact cannot be left out of a call:
+
+| Code | Spelling | Opens |
+|---|---|---|
+| `OPEN_READ` | `rb` | an existing file, read only |
+| `OPEN_WRITE` | `wb` | created or truncated, write only |
+| `OPEN_APPEND` | `ab` | created if missing, written past the end |
+| `OPEN_UPDATE` | `r+b` | an existing file, read and written at any position, nothing truncated |
+| `OPEN_RECREATE` | `w+b` | created or truncated, read and written at any position |
+
+The two positional modes are what a file read and rewritten in place needs (an
+archive, a region file). `std/ffi/libc/fs` still binds `fopen` for a caller
+that wants ISO C directly, and its doc says why a user-chosen name does not
+belong there; nothing in `std/io` or `std/io/path` calls it.
 
 Two consequences worth stating. A path longer than `MAX_PATH` opens, because
 the seam hands `_wfopen` the same verbatim form the Win32 calls get. And a

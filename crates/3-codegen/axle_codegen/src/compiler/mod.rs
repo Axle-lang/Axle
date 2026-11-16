@@ -10,8 +10,9 @@
 //! - [`Compiler::merge_bitcodes`] — N bitcode blobs → 1
 //!
 //! This module owns the builder struct and its configuration surface; the
-//! lowering and pass machinery lives in `pipeline`, the file-writing entry
-//! points in `emit`, and the two bitcode entry points in `crate::bitcode_link`.
+//! lowering and pass machinery lives in [`pipeline`], the file-writing entry
+//! points in [`emit`], and the two bitcode entry points in
+//! [`crate::bitcode_link`].
 
 mod alloc_stats;
 mod codegen_options;
@@ -20,6 +21,7 @@ mod fold;
 mod intent;
 mod parallel;
 mod pipeline;
+mod vector_kernels;
 
 pub use intent::{AllocStats, DefaultLinkage, FinalArtifact, NativeTuning, Profiling};
 pub(crate) use pipeline::module_link_error;
@@ -39,7 +41,7 @@ use crate::target::TargetSpec;
 pub struct Compiler {
     pub(crate) module_name: String,
     target: Option<TargetSpec>,
-    /// Overrides `StdlibMetadata::with_defaults()` for forks that ship their
+    /// Overrides [`StdlibMetadata::with_defaults()`] for forks that ship their
     /// own stdlib modules or `InternalRole::StringConcat`.
     stdlib_meta: Option<StdlibMetadata>,
     opt_level: OptLevel,
@@ -57,19 +59,27 @@ pub struct Compiler {
     /// `extra_bitcodes` (Axle bodies merged verbatim), each leaf is imported
     /// `available_externally` with target-features stripped, so LLVM inlines
     /// it while the real definition stays in the `.a` and no competing symbol
-    /// is emitted. Folded only at `-O ≥ 2` on a host target (the IR carries the
+    /// is emitted.
+    ///
+    /// Folded only at `-O ≥ 2` on a host target (the IR carries the
     /// host datalayout); an empty leaf keeps its call out-of-line. The fold
-    /// mechanism is `axle_codegen_kernel::module::NativeIrRegistry`.
+    /// mechanism is [`axle_codegen_kernel::module::NativeIrRegistry`].
     native_ir: NativeIrRegistry,
     /// Native leaves folded **out-of-line** as `linkonce_odr`
     /// (`axle_runtime::RUNTIME_LINKONCE_IR`'s `axle_sdiv_magic`). Their value
     /// is one LICM-hoistable call, and the body carries a bounded loop that
     /// must stay out of the caller's hot loop, so `available_externally`
-    /// (which needs the call to inline) is wrong. The in-module definition
-    /// satisfies the reference, so the monolithic `libaxle_runtime.a` object is
-    /// never pulled, and `globaldce` drops it when unused. Same `-O ≥ 2` host
-    /// gate as `native_ir`.
+    /// (which needs the call to inline) is wrong.
+    ///
+    /// The in-module definition satisfies the reference, so the monolithic
+    /// `libaxle_runtime.a` object is never pulled, and `globaldce` drops it
+    /// when unused. Same `-O ≥ 2` host gate as `native_ir`.
     linkonce_ir: NativeIrRegistry,
+    /// The leaves holding the runtime's vector math kernels
+    /// (`axle_runtime::RUNTIME_VECTOR_KERNEL_IR`). Folded only into a module
+    /// that names a kernel, and inlined after the level's pipeline; see
+    /// `vector_kernels.rs`. Same `-O ≥ 2` host gate as `native_ir`.
+    vector_kernel_ir: NativeIrRegistry,
     /// External libraries and search directories linked beyond the
     /// runtime/system set: the CLI `--link-lib` / `--lib-path` flags and the
     /// manifest's `[link]` table. See [`LinkConfig`].
@@ -95,11 +105,12 @@ pub struct Compiler {
     target_features: Option<String>,
     /// `--target-cpu native`. Portable by default, so an ordinary build gets
     /// the target's baseline ([`axle_codegen_kernel::machine::baseline_cpu`])
-    /// rather than the host CPU. Read through `host_tuning`, which refuses it
-    /// for a cross-compile target: the host's features are not the target's.
+    /// rather than the host CPU. Read through
+    /// [`host_tuning`](Compiler::host_tuning), which refuses it for a
+    /// cross-compile target: the host's features are not the target's.
     native_tuning: NativeTuning,
     /// Redirects the linked module's allocator declarations onto the runtime's
-    /// counting stand-ins (see `alloc_stats`), which report at exit. Off is
+    /// counting stand-ins (see [`alloc_stats`]), which report at exit. Off is
     /// byte-identical to a build without the feature: the redirect is the whole
     /// mechanism.
     alloc_stats: AllocStats,
@@ -134,6 +145,7 @@ impl Compiler {
             extra_bitcodes: Vec::new(),
             native_ir: NativeIrRegistry::new(),
             linkonce_ir: NativeIrRegistry::new(),
+            vector_kernel_ir: NativeIrRegistry::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
             reloc_override: None,
@@ -201,8 +213,9 @@ impl Compiler {
         self
     }
 
-    /// The libraries and search paths gathered by `with_link_lib` and
-    /// `with_lib_path`.
+    /// The libraries and search paths gathered by
+    /// [`with_link_lib`](Self::with_link_lib) and
+    /// [`with_lib_path`](Self::with_lib_path).
     fn link_config(&self) -> LinkConfig {
         LinkConfig {
             libs: self.link_libs.clone(),
@@ -212,8 +225,8 @@ impl Compiler {
 
     /// Fold a bitcode blob into the user module before the object is emitted,
     /// so Axle-defined stdlib and runtime bodies are visible to lld. The
-    /// production form of `link_with_stdlib`'s test-only single-blob path.
-    /// An empty blob is ignored.
+    /// production form of [`link_with_stdlib`](Self::link_with_stdlib)'s
+    /// test-only single-blob path. An empty blob is ignored.
     pub fn with_extra_bitcode(mut self, bc: &'static [u8]) -> Self {
         if !bc.is_empty() {
             self.extra_bitcodes.push(bc);
@@ -246,14 +259,24 @@ impl Compiler {
         self
     }
 
+    /// Register the leaves holding the runtime's vector math kernels
+    /// (`axle_runtime::RUNTIME_VECTOR_KERNEL_IR`). With none registered no call
+    /// names a kernel and a widened math call stays one scalar call per lane.
+    pub fn with_vector_kernel_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
+        for (name, ir) in leaves {
+            self.vector_kernel_ir.register(NativeIrLeaf::new(name, ir));
+        }
+        self
+    }
+
     /// Compile for `target` instead of the host.
     pub fn with_target(mut self, target: TargetSpec) -> Self {
         self.target = Some(target);
         self
     }
 
-    /// Override the `StdlibMetadata` used by codegen. Falls back to
-    /// `StdlibMetadata::with_defaults()` when unset.
+    /// Override the [`StdlibMetadata`] used by codegen. Falls back to
+    /// [`StdlibMetadata::with_defaults()`] when unset.
     pub fn with_stdlib(mut self, meta: StdlibMetadata) -> Self {
         self.stdlib_meta = Some(meta);
         self
@@ -322,7 +345,7 @@ impl Compiler {
         self
     }
 
-    /// The `with_target` target, else the host.
+    /// The [`with_target`](Self::with_target) target, else the host.
     fn effective_target(&self) -> TargetSpec {
         self.target.clone().unwrap_or_else(TargetSpec::host)
     }
@@ -399,5 +422,83 @@ mod tests {
     fn test_reloc_mode_static_override_wins_without_final_exe() {
         let compiler = compiler_for(Platform::Linux).with_reloc_mode(Reloc::Static);
         assert_eq!(compiler.reloc_mode(), Reloc::Static);
+    }
+
+    const EMPTY_BLOB: &[u8] = &[];
+    const SMALL_BLOB: &[u8] = &[1, 2, 3, 4];
+
+    /// A profiling build counts allocations through the same redirect as
+    /// `--alloc-stats`: the memory half of a profile is read through it, so a
+    /// profile that did not redirect would report no allocations at all.
+    #[test]
+    fn test_alloc_stats_is_on_for_a_profiling_build_alone() {
+        let compiler = Compiler::new("p").with_profile(Profiling::On);
+        assert!(compiler.profile());
+        assert!(compiler.alloc_stats());
+    }
+
+    /// A new compiler has every intent off and no pinned unit count, so a plain
+    /// build emits the same module it always did.
+    #[test]
+    fn test_new_compiler_leaves_every_intent_off() {
+        let compiler = Compiler::new("p");
+        assert!(!compiler.profile());
+        assert!(!compiler.alloc_stats());
+        assert!(compiler.codegen_units.is_none());
+        assert_eq!(compiler.internal_linkage_default, DefaultLinkage::External);
+    }
+
+    /// An empty blob is ignored, because an empty stdlib blob would be folded as
+    /// a module with no symbols and hide the missing-stdlib failure behind a
+    /// link that appears to succeed.
+    #[test]
+    fn test_with_extra_bitcode_ignores_an_empty_blob() {
+        let empty = Compiler::new("p").with_extra_bitcode(EMPTY_BLOB);
+        assert!(empty.extra_bitcodes.is_empty());
+        let filled = Compiler::new("p").with_extra_bitcode(SMALL_BLOB);
+        assert_eq!(filled.extra_bitcodes.len(), 1);
+    }
+
+    /// Libraries and search paths keep the order they were given, since the
+    /// linker resolves a library against the directories listed before it.
+    #[test]
+    fn test_link_config_keeps_libraries_and_paths_in_the_order_given() {
+        let compiler = Compiler::new("p")
+            .with_link_lib("SDL2")
+            .with_link_lib("m")
+            .with_lib_path("/opt/lib");
+        let config = compiler.link_config();
+        assert_eq!(config.libs, vec!["SDL2".to_string(), "m".to_string()]);
+        assert_eq!(config.paths, vec!["/opt/lib".to_string()]);
+    }
+
+    /// The compiler builds for the host unless a target is named, and a named
+    /// target replaces the host outright; a default that pointed at a fixed
+    /// platform would cross-compile every ordinary build.
+    #[test]
+    fn test_effective_target_is_the_host_unless_a_target_is_named() {
+        assert_eq!(Compiler::new("p").effective_target(), TargetSpec::host());
+        let named = TargetSpec::new(Platform::Linux, Arch::X86_64);
+        assert_eq!(
+            Compiler::new("p")
+                .with_target(named.clone())
+                .effective_target(),
+            named
+        );
+    }
+
+    /// The codegen-unit pin is stored as given; `None` must stay `None` so the
+    /// size-derived default is restored rather than a single unit forced.
+    #[test]
+    fn test_with_codegen_units_stores_the_pinned_count_as_given() {
+        assert_eq!(
+            Compiler::new("p").with_codegen_units(Some(1)).codegen_units,
+            Some(1)
+        );
+        assert!(Compiler::new("p")
+            .with_codegen_units(Some(4))
+            .with_codegen_units(None)
+            .codegen_units
+            .is_none());
     }
 }

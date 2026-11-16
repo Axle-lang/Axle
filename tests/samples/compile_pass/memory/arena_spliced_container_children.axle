@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// The owned children of a container whose constructor `ctor_inline` spliced and
+// that the escape promotion moves to the arena live in the arena with it.
+//
+// The container's synthesised destructor would `free` each child, so a child may
+// leave the heap only where that destructor never runs: the container registers
+// none, and the rewind that reclaims the container reclaims both children. Were
+// either child left on the allocator it would leak, and were the destructor kept
+// the rewind would hand an arena block to `free`.
+//
+// `kept = p` carries each container past the end of its iteration, which is what
+// stops the stack from taking it, so the values read back through `kept` after
+// the loop are read from the arena and must be the last iteration's.
+class Leaf {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub left : Leaf;
+    pub right : Leaf;
+    pub tag : i32;
+
+    constructor(t : i32) {
+        self.left = new Leaf(t);
+        self.right = new Leaf(t + 1);
+        self.tag = t;
+    }
+}
+
+fn gather(rounds : i32) : i32 {
+    let mut kept = new Pair(0);
+    let mut acc = 0;
+    for (i of 1..rounds) {
+        let p = new Pair(i);
+        acc = acc + p.left.v + p.right.v + p.tag;
+        kept = p;
+    }
+    return acc + kept.left.v + kept.right.v;
+}
+
+fn main() : i32 {
+    // i = 1..4: each round adds i + (i + 1) + i = 3i + 1, so 4 + 7 + 10 + 13 = 34;
+    // kept is Pair(4), whose children read 4 and 5: 34 + 4 + 5 = 43.
+    let r = gather(5);
+    return r - 43;
+}

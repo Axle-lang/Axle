@@ -1474,6 +1474,163 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
     );
 }
 
+/// The default `Signed` index widens with `sext`, so a negative index keeps its sign
+/// into the 64-bit compare; `zext` is reserved for an index sema proved non-negative.
+#[test]
+fn test_index_signed_default_widens_with_sext_not_zext() {
+    let ir = static_index_ir(BoundsCheckPolicy::Checked);
+    assert!(
+        ir.contains("sext i32"),
+        "a signed index must widen with sext — IR:\n{ir}",
+    );
+    assert!(
+        !ir.contains("zext i32"),
+        "a signed index must not widen with zext — IR:\n{ir}",
+    );
+}
+
+/// `unsafe` waives the guard: the access keeps its typed `inbounds` GEP and emits
+/// neither a compare nor a trap, the author's signature standing in for both.
+#[test]
+fn test_index_waived_policy_emits_no_guard_and_keeps_typed_gep() {
+    let ir = static_index_ir(BoundsCheckPolicy::Waived);
+    assert!(
+        !ir.contains("@axle_panic_oob") && !ir.contains("icmp uge"),
+        "a waived index must emit no bounds compare or trap — IR:\n{ir}",
+    );
+    assert!(
+        ir.contains("getelementptr inbounds [4 x i32]"),
+        "a waived index must still GEP through the [N x T] source — IR:\n{ir}",
+    );
+}
+
+/// A `Checked` index on a static array compares against the literal count the stamp
+/// carries and reads no header: the constant is the bound, and a loaded length
+/// would be a second source for the same buffer.
+#[test]
+fn test_index_checked_const_source_compares_against_the_literal_count() {
+    let ir = static_index_ir(BoundsCheckPolicy::Checked);
+    let compare = ir
+        .lines()
+        .find(|l| l.contains("icmp uge"))
+        .expect("a checked index emits an unsigned bounds compare");
+    assert!(
+        compare.trim_end().ends_with(", 4"),
+        "the compare must test against the literal count 4 — line: {compare}\nIR:\n{ir}",
+    );
+    assert!(
+        !ir.contains(crate::labels::LL_IDX_LEN_GEP),
+        "a constant length source must not read the header — IR:\n{ir}",
+    );
+}
+
+/// The bounds guard is emitted before the `inbounds` GEP it justifies: the access
+/// carries its in-bounds claim only once the compare that earns it sits ahead.
+#[test]
+fn test_index_checked_static_guard_precedes_the_inbounds_gep() {
+    let ir = static_index_ir(BoundsCheckPolicy::Checked);
+    let guard = ir
+        .find("icmp uge")
+        .unwrap_or_else(|| panic!("a checked index emits a compare — IR:\n{ir}"));
+    let gep = ir
+        .find("getelementptr inbounds [4 x i32]")
+        .unwrap_or_else(|| panic!("the access emits its typed GEP — IR:\n{ir}"));
+    assert!(
+        guard < gep,
+        "the bounds compare must precede the inbounds GEP — IR:\n{ir}",
+    );
+}
+
+/// Compiles `fn f(n : i32[]) : i64 { return n.length; }` with the stamped length
+/// source of the `ArrayLen` node under test.
+fn array_len_ir(len_source: HirLenSource) -> String {
+    use axle_hir::HirArrayLen;
+    let arr_ty = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Dynamic,
+    };
+    let recv = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        arr_ty.clone(),
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let len = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::I64,
+        HirExprKind::ArrayLen(HirArrayLen {
+            receiver: Box::new(recv),
+            len_source,
+        }),
+    );
+    let f = HirFunction {
+        name: "f".into(),
+        params: vec![HirParameter {
+            id: ParamId::new(0),
+            name: "arr".into(),
+            ty: arr_ty,
+            ..Default::default()
+        }],
+        return_type: HirType::I64,
+        body: HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Return(Some(len)), Span::dummy())],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    module.verify().unwrap();
+    module.ir_text()
+}
+
+/// `arr.length` under a constant stamp is the constant itself: no header word is
+/// read, so the value cannot disagree with the count sema stamped.
+#[test]
+fn test_array_len_const_source_returns_the_stamped_count_without_a_load() {
+    let ir = array_len_ir(HirLenSource::Const(4));
+    assert!(
+        ir.contains("ret i64 4"),
+        "a constant length source must return the stamped count — IR:\n{ir}",
+    );
+    assert!(
+        !ir.contains(crate::labels::LL_IDX_LEN_GEP),
+        "a constant length source must not address the header — IR:\n{ir}",
+    );
+}
+
+/// `arr.length` under a header stamp reads the length word after the capacity.
+#[test]
+fn test_array_len_header_source_reads_the_header_length_word() {
+    let ir = array_len_ir(HirLenSource::Header);
+    assert!(
+        ir.lines()
+            .any(|l| l.contains(crate::labels::LL_IDX_LEN_GEP) && l.contains("getelementptr")),
+        "a header length source must address the length word — IR:\n{ir}",
+    );
+    assert!(
+        !ir.contains("ret i64 4"),
+        "a header length source must not fold to a constant — IR:\n{ir}",
+    );
+}
+
+/// The header length is a count, so its load carries the `[0, i64::MAX)` range that
+/// lets the guard's unsigned compare and a loop's signed compare read one value.
+#[test]
+fn test_array_len_header_load_carries_nonnegative_range() {
+    let ir = array_len_ir(HirLenSource::Header);
+    assert!(
+        ir.lines().any(|l| l.contains("= load i64")
+            && l.contains(crate::labels::LL_IDX_LEN_LOAD)
+            && l.contains("!range")),
+        "the header length load must carry a !range attachment — IR:\n{ir}",
+    );
+}
+
 /// Error case: indexing a receiver that peels to no element type (a bare `i32`)
 /// surfaces the `index_receiver_not_indexable` internal error instead of
 /// panicking. It is neither a `Local` nor a `Param`, so it reaches the generic

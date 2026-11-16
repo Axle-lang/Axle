@@ -118,7 +118,11 @@ EOF
 
 if [ ${#HOST_FLAGS[@]} -gt 0 ]; then
     TOOLCHAIN="${AXLE_LIBS_TOOLCHAIN:-nightly-2026-01-15}"
-    if ! rustup toolchain list 2>/dev/null | grep -q "^${TOOLCHAIN}"; then
+    # Read through a here-string, never a pipe into `grep -q`: under `pipefail`
+    # a producer still writing when grep has left takes SIGPIPE, and the test
+    # answers the wrong way.
+    installed_toolchains="$(rustup toolchain list 2>/dev/null)"
+    if ! grep -q "^${TOOLCHAIN}" <<<"${installed_toolchains}"; then
         echo "check_platform_cross: SKIPPED — ${HOST} sets rustflags that only"
         echo "  -Zhost-config carries to host build scripts, and ${TOOLCHAIN} is"
         echo "  not installed. Install it (tools/build-libs.sh needs it too)."
@@ -210,7 +214,7 @@ for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu \
     if [ "${HOST}" = "${TARGET}" ]; then
         continue
     fi
-    if ! printf '%s\n' "${INSTALLED_TARGETS}" | grep -qx "${TARGET}"; then
+    if ! grep -qx "${TARGET}" <<<"${INSTALLED_TARGETS}"; then
         echo "check_platform_cross: SKIPPED ${TARGET} — rustup target not installed"
         echo "  for the toolchain this build uses, not rustup's default"
         MISSING+=("${TARGET}")

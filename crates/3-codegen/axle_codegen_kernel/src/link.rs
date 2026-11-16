@@ -8,10 +8,11 @@
 //! **import** folds bodies in only for the optimiser to inline, re-tagged
 //! `available_externally` so no competing symbol is emitted and a
 //! non-inlined call still resolves to the static library's single copy —
-//! that shape takes textual IR for a single-file leaf. The entry points share
-//! the same "parse a buffer into a fresh module → `link_in_module`" dance;
-//! the import paths additionally strip host-CPU tuning attributes so the
-//! inliner never blocks on a feature-subset check.
+//! that shape takes textual IR for a single-file leaf.
+//!
+//! The entry points share the same "parse a buffer into a fresh module →
+//! `link_in_module`" dance; the import paths additionally strip host-CPU tuning
+//! attributes so the inliner never blocks on a feature-subset check.
 //!
 //! Pure inkwell mechanism — references no Axle domain type (R-09). The
 //! *decision* to import a given blob, and how its failure is phrased for
@@ -196,6 +197,58 @@ pub(crate) fn import_ir_as_linkonce_odr<'ctx>(
     relabel_defs_as_linkonce_odr(&extra);
     dest.link_in_module(extra)
         .map_err(|e| ModuleLinkError::Link(e.to_string()))
+}
+
+/// Parse a **textual** LLVM-IR blob and fold into `dest` the definitions it
+/// references, each ending `internal` (host-CPU tuning stripped): a private
+/// copy this module owns, which the linker never sees and `globaldce` drops
+/// once nothing calls it.
+///
+/// For a body meant to be inlined into the module's own code rather than
+/// called: unlike [`import_ir_as_available_externally`] it is not discarded
+/// part-way through the optimiser, and unlike [`import_ir_as_linkonce_odr`] a
+/// copy left over is no symbol two units could both define.
+///
+/// A definition `dest` does not reference is not folded. The definitions cross
+/// the link as `linkonce_odr`, which is what binds one to `dest`'s declaration
+/// of the same name, and are narrowed once in.
+///
+/// Crate-private:
+/// [`NativeIrRegistry::fold_into_internal`](crate::module::NativeIrRegistry)
+/// is the door.
+///
+/// # Errors
+/// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
+/// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
+pub(crate) fn import_ir_as_internal<'ctx>(
+    dest: &Module<'ctx>,
+    ctx: &'ctx Context,
+    ir_text: &[u8],
+    name: &str,
+) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
+    require_nul_terminated(ir_text)?;
+    let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
+    let extra = ctx
+        .create_module_from_ir(buf)
+        .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
+    extra.set_triple(&dest.get_triple());
+    extra.set_data_layout(&dest.get_data_layout());
+    relabel_defs_as_linkonce_odr(&extra);
+    let defined: Vec<String> = extra
+        .get_functions()
+        .filter(|f| f.count_basic_blocks() > 0)
+        .map(|f| f.get_name().to_string_lossy().into_owned())
+        .collect();
+    dest.link_in_module(extra)
+        .map_err(|e| ModuleLinkError::Link(e.to_string()))?;
+    for folded in defined.iter().filter_map(|name| dest.get_function(name)) {
+        // A name `dest` already defined keeps the linkage it chose.
+        if folded.get_linkage() == Linkage::LinkOnceODR {
+            folded.set_linkage(Linkage::Internal);
+        }
+    }
+    Ok(())
 }
 
 /// Re-tag every **defined** function in `module` as `available_externally`

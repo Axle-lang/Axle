@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A borrowed `Shared<T>` chosen by a conditional and handed back is co-owned
+// exactly like `if (flag) { return a; } return b;`: the borrow rule refuses an
+// escaping borrow, and a counted handle raised at the `return` escapes nothing.
+// Both the explicit `return` and the body tail are covered, over a ternary and
+// over a `??`.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn either(flag : bool, a : Shared<Node>, b : Shared<Node>) : Shared<Node> {
+    return flag ? a : b;
+}
+
+fn either_tail(flag : bool, a : Shared<Node>, b : Shared<Node>) : Shared<Node> {
+    return flag ? a : b;
+}
+
+fn earlier(flag : bool, a : Shared<Node>, b : Shared<Node>) : Shared<Node> {
+    if (flag) {
+        return a;
+    }
+    return b;
+}
+
+fn main() : i32 {
+    let a : Shared<Node> = share new Node(3);
+    let b : Shared<Node> = share new Node(4);
+    let c = either(true, a, b);
+    let d = either(false, a, b);
+    let e = either_tail(true, a, b);
+    let f = earlier(false, a, b);
+    if (c.v != 3) { return 1; }
+    if (d.v != 4) { return 2; }
+    if (e.v != 3) { return 3; }
+    if (f.v != 4) { return 4; }
+    return 0;
+}

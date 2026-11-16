@@ -2,27 +2,41 @@
 //! [`crate::hir_passes::memory::escape::promoter::StackPromoter`].
 //!
 //! For each `HeapAlloc` the stack pass left behind, the escape is classified
-//! frame escape or scope-escape-only; a scope-only alloc becomes `ArenaAlloc`, so
-//! codegen emits `axle_arena_allocate` and the function's exit `axle_arena_reset`
-//! reclaims the storage in bulk.
+//! frame escape or scope-escape-only; a scope-only alloc becomes `ArenaAlloc`.
+//! Codegen lowers it to the inlined bump of the arena cursor, and the using
+//! function reclaims the storage in bulk with `axle_arena_reset_to_mark`: a mark
+//! taken in the entry block, rewound on every exit edge and every unwind edge.
 //!
 //! The rails are the miscompile boundary: a value the frame still reaches at exit
-//! must not join the arena, or the reset frees it under a live reference. So
+//! must not join the arena, or the rewind recycles it under a live reference. So
 //! stdlib handle classes (the runtime mints and owns them), values leaving a
 //! conditional branch and values visible in a lambda all stay on the heap. A class
 //! whose teardown does something is promoted with a finalizer registered at the
 //! allocation site (`axle_arena_push_finalizer`) that the rewinding scope drains;
 //! one whose destructor cannot be named stays on the heap.
 //!
-//! Entry `promote_arena_allocations`. The destructor-class lookup is the shared
-//! [`super::owned_util::collect_destructor_classes`] and the origin map the shared
+//! A closure captures only by-value scalars and `Shared<T>` handles: sema refuses
+//! any other capture (E0731). Neither can carry an arena pointer — a scalar names
+//! no storage, and a `Shared<T>` is a `SharedAlloc` this pass never rewrites — so
+//! a capture is not an escape position here.
+//!
+//! Entry `promote_arena_allocations`. The teardown lookup is the shared
+//! [`super::owned_util::ClassTeardowns`] and the origin map the shared
 //! [`super::OriginMap`], so the stack and arena passes read one alias graph.
 //! Submodules: [`frame_escape`] (`FrameWalker` + `collect_frame_escape`) and
 //! [`promote`] (`ArenaPromoter`).
 //!
-//! The `axle_arena_reset` runs on every exit of the using function, so the arena's
-//! storage lives exactly as long as the frame that owns it — which is why only a
-//! scope-escape-only allocation, and never a frame escape, may join it.
+//! An inlined container whose owned children are all single-write leaves is
+//! promoted with no finalizer and its children with it
+//! ([`super::owned_arena`]): the rewind that reclaims the container reclaims what
+//! its destructor would have freed. Every other container keeps its children on
+//! the heap, because a child stored into a field is `libc::free`d by the
+//! container's destructor, which a rewind runs from the registered finalizer.
+//!
+//! The rewind is a rewind to the position the frame inherited, never a release
+//! of the whole pool, so the arena's storage lives exactly as long as the frame
+//! that bumped it — which is why only a scope-escape-only allocation, and never a
+//! frame escape, may join it.
 
 mod frame_escape;
 mod promote;
@@ -32,7 +46,10 @@ use axle_hir::HirProgram;
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use super::owned_util::collect_teardown;
+use super::overwritten_fields::OverwrittenFields;
+use super::owned_arena::ArenaChildHosts;
+use super::owned_graph::OwnedGraphInputs;
+use super::owned_util::ClassTeardowns;
 use frame_escape::collect_frame_escape;
 use promote::ArenaPromoter;
 
@@ -44,21 +61,38 @@ use promote::ArenaPromoter;
 /// that escape their block but not their frame (borrowed ctor args, loop-body
 /// scopes, …).
 pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &OwnershipFacts) {
-    let teardown = collect_teardown(program);
-    // Lambdas are skipped: their bodies run in a captured-environment frame, so
-    // promoting inside one waits on the capture analysis.
+    let teardowns = ClassTeardowns::of_program(program);
+    let overwritten = OverwrittenFields::of_program(program);
+    // Lambdas are skipped: their bodies run in a captured-environment frame whose
+    // captures this pass does not model.
     let HirProgram {
         functions,
+        types,
         stdlib_handle_classes,
         ..
     } = program;
+    let inputs = OwnedGraphInputs {
+        types: types.as_slice(),
+        teardowns: &teardowns,
+        stdlib_handle_classes: &*stdlib_handle_classes,
+        overwritten: &overwritten,
+    };
 
     for f in functions.iter_mut() {
         if !f.is_rewritable_body() {
             continue;
         }
-        let frame = collect_frame_escape(&f.body, facts);
-        ArenaPromoter::new(frame, &teardown, stdlib_handle_classes).visit_block(&mut f.body);
+        // Planned once per body, after the stack twin has taken its containers
+        // and before the fixpoint reads which stores hold a child.
+        let hosts = ArenaChildHosts::of_block(&f.body, &inputs);
+        let escaped = collect_frame_escape(&f.body, facts, &hosts.locals);
+        ArenaPromoter {
+            frame_escaped: escaped,
+            teardowns: &teardowns,
+            stdlib_handle_classes,
+            child_hosts: hosts.locals,
+        }
+        .visit_block(&mut f.body);
     }
 }
 

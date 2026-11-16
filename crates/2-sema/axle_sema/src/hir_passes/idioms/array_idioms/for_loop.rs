@@ -104,7 +104,7 @@ fn condition_hi(cond: &HirExpr, induction: LocalId) -> Option<(&HirExpr, bool)> 
     let HirExprKind::CmpBinary(c) = &cond.kind else {
         return None;
     };
-    if !is_local(&c.lhs, induction) {
+    if !c.lhs.is_local(induction) {
         return None;
     }
     match c.op {
@@ -118,10 +118,6 @@ fn condition_hi(cond: &HirExpr, induction: LocalId) -> Option<(&HirExpr, bool)> 
 fn body_writes(induction: LocalId, body: &HirBlock) -> bool {
     let tail: Vec<&HirExpr> = body.result.as_deref().into_iter().collect();
     writes_to(induction, &body.stmts, &tail) != 0
-}
-
-fn is_local(expr: &HirExpr, target: LocalId) -> bool {
-    matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
 }
 
 #[cfg(test)]
@@ -488,6 +484,542 @@ mod tests {
             residual.body.stmts.len(),
             1,
             "the fill statement is peeled out of the residual body"
+        );
+    }
+
+    /// `a[idx] = value` over the buffer local `a` (id 0) of element type `elem`.
+    fn store_of(elem: HirType, idx: u32, value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(e(
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Index {
+                        receiver: Box::new(local(0, HirType::HeapOwned(Box::new(elem)))),
+                        idx: Box::new(local(idx, HirType::I64)),
+                        idx_signedness: IndexSignedness::default(),
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
+                    },
+                    value: Box::new(value),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        )
+    }
+
+    /// `let i = lo` binding the induction to an arbitrary lower bound.
+    fn init_at(i: u32, lo: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(i),
+                name: format!("i{i}"),
+                ty: HirType::I64,
+                init: Some(lo),
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// `i <= hi` condition (inclusive) with `hi` an `i64` literal.
+    fn cond_le(i: u32, hi: i128) -> HirExpr {
+        e(
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op: CmpOp::LessEq,
+                lhs: Box::new(local(i, HirType::I64)),
+                rhs: Box::new(int_lit(hi)),
+                unified_ty: HirType::I64,
+                signedness: Default::default(),
+            }),
+            HirType::Bool,
+        )
+    }
+
+    /// `dst[dst_idx] = src[src_idx]` over the `i8` buffers `dst` and `src`.
+    fn copy_i8_with(dst: u32, dst_idx: HirExpr, src: u32, src_idx: HirExpr) -> HirStmt {
+        let buffer = |id: u32| local(id, HirType::HeapOwned(Box::new(HirType::I8)));
+        let read = e(
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(buffer(src)),
+                idx: Box::new(src_idx),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
+            }),
+            HirType::I8,
+        );
+        HirStmt::new(
+            HirStmtKind::Expression(e(
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Index {
+                        receiver: Box::new(buffer(dst)),
+                        idx: Box::new(dst_idx),
+                        idx_signedness: IndexSignedness::default(),
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
+                    },
+                    value: Box::new(read),
+                }),
+                HirType::Unit,
+            )),
+            sp(),
+        )
+    }
+
+    /// `i + 1` over the `i64` induction local `i`.
+    fn successor_of(i: u32) -> HirExpr {
+        e(
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                op: ArithOp::Add,
+                lhs: Box::new(local(i, HirType::I64)),
+                rhs: Box::new(int_lit(1)),
+                unified_ty: HirType::I64,
+                signedness: Default::default(),
+                exactness: Default::default(),
+            }),
+            HirType::I64,
+        )
+    }
+
+    /// Two fresh `i8[8]` buffers with the given ids, the alias facts that prove
+    /// them distinct.
+    fn fresh_i8_buffers(ids: &[u32]) -> AliasMap {
+        let decls: Vec<HirStmt> = ids
+            .iter()
+            .map(|&id| {
+                HirStmt::new(
+                    HirStmtKind::VariableDecl(HirVariableDecl {
+                        local: LocalId::new(id),
+                        name: format!("b{id}"),
+                        ty: HirType::HeapOwned(Box::new(HirType::I8)),
+                        init: Some(e(
+                            HirExprKind::ArrayRepeat {
+                                value: Box::new(e(HirExprKind::IntLiteral(0), HirType::I8)),
+                                count: Box::new(int_lit(8)),
+                                uninit_ok: false,
+                                strategy: axle_hir::HirAllocStrategy::default(),
+                                fill_byte: None,
+                                headered: false,
+                            },
+                            HirType::HeapOwned(Box::new(HirType::I8)),
+                        )),
+                        mutability: Mutability::Mutable,
+                    }),
+                    sp(),
+                )
+            })
+            .collect();
+        AliasMap::build(&HirBlock::new(decls, sp()))
+    }
+
+    /// A fill from a runtime start has no proven lower bound, so the memset could
+    /// begin below the buffer and the loop stays; the literal start is the control.
+    #[test]
+    fn test_c_style_fill_from_a_runtime_start_is_not_rewritten() {
+        let runtime_start = for_loop(
+            init_at(1, local(2, HirType::I64)),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I8, 1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &runtime_start,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "a runtime lower bound cannot be proven in range"
+        );
+        let literal_start = for_loop(
+            init_at(1, int_lit(0)),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I8, 1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &literal_start,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "the same loop from a literal start is a memset"
+        );
+    }
+
+    /// A fill over `0..8` into a four-slot buffer would write past its end, so the
+    /// bound proof refuses it; the eight-slot buffer is the control.
+    #[test]
+    fn test_c_style_fill_over_a_buffer_smaller_than_its_range_is_not_rewritten() {
+        let stmt = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &stmt,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "the eight-slot buffer covers the range"
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &stmt,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 4)]), &HashSet::new())
+            )
+            .is_none(),
+            "a four-slot buffer cannot take a memset over 0..8"
+        );
+    }
+
+    /// `i <= 8` over an eight-slot buffer touches slot 8, one past the end; the
+    /// inclusive bound must count that slot. `i <= 7` is the control.
+    #[test]
+    fn test_c_style_inclusive_bound_one_past_the_buffer_is_not_rewritten() {
+        let within = for_loop(
+            init_let(1),
+            cond_le(1, 7),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &within,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "`i <= 7` over eight slots is a memset"
+        );
+        let past_end = for_loop(
+            init_let(1),
+            cond_le(1, 8),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &past_end,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "`i <= 8` writes slot 8 of an eight-slot buffer"
+        );
+    }
+
+    /// `for (i = 5; i < 3; i++)` runs no iterations; a memset over the reversed
+    /// bounds would carry a negative length. The forward loop is the control.
+    #[test]
+    fn test_c_style_reversed_bounds_are_not_rewritten() {
+        let forward = for_loop(
+            init_at(1, int_lit(0)),
+            cond_lt(1, 3),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &forward,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "`0..3` is a memset"
+        );
+        let reversed = for_loop(
+            init_at(1, int_lit(5)),
+            cond_lt(1, 3),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &reversed,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "a reversed range must not become a memset"
+        );
+    }
+
+    /// A loop from `1` fills `[1, 8)`: the lower bound lands in the `ArrayFill`
+    /// range as the literal it was written as.
+    #[test]
+    fn test_c_style_fill_starting_at_one_keeps_the_literal_lower_bound() {
+        let from_one = for_loop(
+            init_at(1, int_lit(1)),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        let mut rewritten = try_rewrite_for_loop(
+            &from_one,
+            &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new()),
+        )
+        .expect("a fill from one over eight slots must rewrite");
+        let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
+            panic!("expected ArrayFill");
+        };
+        assert!(
+            matches!(fill.range.lo.kind, HirExprKind::IntLiteral(1)),
+            "the range keeps `1` as its lower bound"
+        );
+    }
+
+    /// `for (i = -1; i < 8; i++)` writes slot `-1`; a negative start is refused,
+    /// and the start at `1` is the control.
+    #[test]
+    fn test_c_style_fill_with_a_negative_start_is_not_rewritten() {
+        let from_one = for_loop(
+            init_at(1, int_lit(1)),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &from_one,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "a start at one is a memset"
+        );
+        let negative = for_loop(
+            init_at(1, int_lit(-1)),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &negative,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "a negative start writes below the buffer base"
+        );
+    }
+
+    /// `a[i] = 7` over `i32` slots tiles no single byte, so memset cannot carry
+    /// it; `a[i] = -1` tiles `0xFF` and is the control.
+    #[test]
+    fn test_c_style_wide_fill_with_a_non_tiling_constant_is_not_rewritten() {
+        let not_a_byte_pattern = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I32, 1, e(HirExprKind::IntLiteral(7), HirType::I32)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &not_a_byte_pattern,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "0x00000007 is not one byte repeated"
+        );
+        let all_ones = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(
+                HirType::I32,
+                1,
+                e(HirExprKind::IntLiteral(-1), HirType::I32),
+            ),
+        );
+        let mut rewritten = try_rewrite_for_loop(
+            &all_ones,
+            &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new()),
+        )
+        .expect("all-ones i32 tiles one byte and must rewrite");
+        let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
+            panic!("expected ArrayFill");
+        };
+        assert!(
+            matches!(fill.fill_byte, FillByte::Const(0xFF)),
+            "the tiled byte is 0xFF"
+        );
+    }
+
+    /// A runtime fill byte is admitted only for a one-byte element: an `i32`
+    /// store of a loop-invariant local needs four bytes per slot and stays. The
+    /// `i8` store of the same local is the control.
+    #[test]
+    fn test_c_style_wide_runtime_fill_is_not_rewritten() {
+        let wide = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I32, 1, local(2, HirType::I32)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &wide,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "a runtime byte cannot fill a four-byte element with one memset"
+        );
+        let narrow = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I8, 1, local(2, HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &narrow,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "the one-byte element takes the runtime memset"
+        );
+    }
+
+    /// `a[i] = i` varies with the index, so no single byte fills the range; the
+    /// loop-invariant `a[i] = v` is the control.
+    #[test]
+    fn test_c_style_fill_value_reading_the_induction_is_not_rewritten() {
+        let varies = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I8, 1, local(1, HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &varies,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "a value that reads the induction changes every iteration"
+        );
+        let invariant = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I8, 1, local(2, HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &invariant,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "a loop-invariant value is the control"
+        );
+    }
+
+    /// `a[i] = f()` evaluates a call once per slot; a memset would evaluate it
+    /// once. The loop-invariant local is the control.
+    #[test]
+    fn test_c_style_fill_value_that_calls_is_not_rewritten() {
+        let call_value = e(
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+            HirType::I8,
+        );
+        let calls = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I8, 1, call_value),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &calls,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "a call per slot must not become one memset"
+        );
+        let invariant = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            store_of(HirType::I8, 1, local(2, HirType::I8)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &invariant,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "a loop-invariant value is the control"
+        );
+    }
+
+    /// A copy between buffers the alias map cannot prove distinct could overlap,
+    /// and `memcpy` is undefined on overlap; the fresh-buffer twin is the control.
+    #[test]
+    fn test_c_style_copy_between_unproven_buffers_is_not_rewritten() {
+        let copy = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            copy_i8_with(0, local(1, HirType::I64), 3, local(1, HirType::I64)),
+        );
+        let fresh = fresh_i8_buffers(&[0, 3]);
+        let mut rewritten = try_rewrite_for_loop(
+            &copy,
+            &BodyFacts::of(&fresh, &counts(&[(0, 8), (3, 8)]), &HashSet::new()),
+        )
+        .expect("distinct buffers must copy");
+        assert!(matches!(
+            rewritten.remove(0).kind,
+            HirStmtKind::ArrayCopy(_)
+        ));
+        assert!(
+            try_rewrite_for_loop(
+                &copy,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8), (3, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "buffers with no distinctness proof stay a loop"
+        );
+    }
+
+    /// `dst[i + 1] = src[i]` is a shifted store, not a copy onto the induction's
+    /// own slot. The same copy at `dst[i]` between distinct buffers is the control.
+    #[test]
+    fn test_c_style_store_one_slot_ahead_of_the_induction_is_not_a_bulk_copy() {
+        let fresh = fresh_i8_buffers(&[0, 3]);
+        let ahead = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            copy_i8_with(0, successor_of(1), 3, local(1, HirType::I64)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &ahead,
+                &BodyFacts::of(&fresh, &counts(&[(0, 8), (3, 8)]), &HashSet::new())
+            )
+            .is_none(),
+            "a store at `i + 1` is not the induction's slot"
+        );
+        let aligned = for_loop(
+            init_let(1),
+            cond_lt(1, 8),
+            update_inc(1),
+            copy_i8_with(0, local(1, HirType::I64), 3, local(1, HirType::I64)),
+        );
+        assert!(
+            try_rewrite_for_loop(
+                &aligned,
+                &BodyFacts::of(&fresh, &counts(&[(0, 8), (3, 8)]), &HashSet::new())
+            )
+            .is_some(),
+            "the aligned copy between distinct buffers is the control"
         );
     }
 }

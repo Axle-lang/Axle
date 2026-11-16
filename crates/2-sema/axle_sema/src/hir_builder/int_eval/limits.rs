@@ -88,4 +88,37 @@ mod tests {
         assert!(fits(i128::from(i64::MAX), &HirType::User(TypeId::new(3))));
         assert!(fits(i128::from(i64::MIN), &HirType::F64));
     }
+
+    const BYTE_MAX: i128 = 255;
+    const NEGATIVE_ONE: i128 = -1;
+
+    /// An unsigned type's range starts at zero, not at a negative minimum: a `u8`
+    /// slot that accepted `-1` would store the byte `255` and call it `-1`.
+    #[test]
+    fn test_signed_range_of_unsigned_byte_is_zero_to_max() {
+        assert_eq!(signed_range_of(&HirType::U8), Some((0, BYTE_MAX)));
+    }
+
+    #[test]
+    fn test_fits_refuses_negative_value_for_unsigned_width() {
+        assert!(!fits(NEGATIVE_ONE, &HirType::U32));
+    }
+
+    #[test]
+    fn test_fits_unsigned_byte_boundary_accepts_max_and_refuses_one_past() {
+        assert!(fits(BYTE_MAX, &HirType::U8));
+        assert!(!fits(BYTE_MAX + 1, &HirType::U8));
+    }
+
+    #[test]
+    fn test_fits_u64_accepts_max_and_refuses_one_past() {
+        assert!(fits(i128::from(u64::MAX), &HirType::U64));
+        assert!(!fits(i128::from(u64::MAX) + 1, &HirType::U64));
+    }
+
+    #[test]
+    fn test_signed_range_of_bool_and_char_is_none() {
+        assert!(signed_range_of(&HirType::Bool).is_none());
+        assert!(signed_range_of(&HirType::Char).is_none());
+    }
 }

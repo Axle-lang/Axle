@@ -1,64 +1,92 @@
-//! Escape checker for the per-loop arena scope analysis — walks a loop
-//! body and decides whether any arena value escapes the iteration. Entry
-//! point is [`super::body_qualifies`], which seeds a [`Checker`] and reads
-//! back `has_arena_alloc` / `escapes` after the walk. Sets no HIR field
-//! itself: it only computes the escape verdict the caller stamps.
+//! Escape checker for one loop body — walks it and decides whether any arena
+//! value escapes the iteration. Entry point is [`super::IterationArena::of`],
+//! which seeds a [`Checker`] and reads back `has_arena_alloc` / `escapes` after
+//! the walk. Sets no HIR field itself: it only computes the verdict the callers
+//! act on.
+//!
+//! A nested loop is walked like any other statement: its body runs inside
+//! one iteration of this loop, so every arena value it bumps is reclaimed by
+//! this loop's rewind at the latest, and the same gates decide whether one
+//! reaches a place that outlives this iteration.
+//!
+//! Every gate is monotone in the arena origins: a reading that counts more
+//! allocations as arena storage ([`super::ArenaStorage::Placeable`]) refuses
+//! every body the stamped reading refuses, and more.
 
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir::{
+    HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirType,
+    LocalId,
+};
 
-use super::origin::{block_has_arena_alloc, expr_is_arena};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use super::origin::ArenaOrigins;
 
 pub(super) struct Checker<'a> {
     pub(super) outer_locals: &'a HashSet<LocalId>,
     pub(super) body_locals: HashSet<LocalId>,
-    /// Origin-based arena set (see [`super::origin::collect_arena_origin_locals`]).
-    /// The escape gates key on this, not on the `ArenaRef` type, so an
-    /// auto-promoted value (typed `HeapOwned<T>`) is still caught.
-    pub(super) arena_locals: &'a HashSet<LocalId>,
+    /// Origin-based arena set (see [`ArenaOrigins`]). The escape gates key on
+    /// this, not on the `ArenaRef` type, so an auto-promoted value (typed
+    /// `HeapOwned<T>`) is still caught.
+    pub(super) origins: &'a ArenaOrigins,
+    /// What each callee does with its arguments — the one definition the
+    /// frame-escape walk reads too, so a callee the arena pass trusts with a
+    /// value is trusted here on the same terms.
+    pub(super) facts: &'a OwnershipFacts,
     pub(super) has_arena_alloc: bool,
     pub(super) escapes: bool,
 }
 
 impl<'a> Checker<'a> {
     fn is_arena_value(&self, expr: &HirExpr) -> bool {
-        expr_is_arena(expr, self.arena_locals)
+        self.origins.names_arena_storage(expr)
+    }
+
+    /// Whether the call keeps an arena argument past the iteration.
+    ///
+    /// A position only lends its argument when the callee keeps nothing of it
+    /// and the call's value (`result`) is a number, a `bool`, a `char` or
+    /// `void`, which cannot name it ([`OwnershipFacts::lends_arg`]). An
+    /// unresolved callee, a trait slot one implementer of which keeps the
+    /// value, an `own` or parked parameter, an `async` callee and a move into a
+    /// container all keep it.
+    fn call_keeps_an_arena_arg(&self, call: &HirCallExpr, result: &HirType) -> bool {
+        call.args.iter().enumerate().any(|(i, arg)| {
+            self.is_arena_value(arg) && !self.facts.lends_arg(&call.target, i, result)
+        })
+    }
+
+    /// Whether a launch hands an arena value to a task: the task runs past the
+    /// launching statement on a stack of its own, so whatever the callee does
+    /// with it, the iteration's rewind would recycle it under the task.
+    fn launch_takes_an_arena_value(&self, spawn: &HirSpawn) -> bool {
+        let operands = spawn.launch_args();
+        self.is_arena_value(&spawn.call) || operands.iter().any(|a| self.is_arena_value(a))
     }
 }
 
 impl<'a> HirVisit for Checker<'a> {
+    /// A `return` or a `throw` leaves through the function's exit chain, whose
+    /// rewind goes back to the mark the frame inherited — below this loop's
+    /// mark — after running every finalizer registered since. So the exit
+    /// reclaims the iteration's storage whether or not the loop rewinds, and
+    /// only the value carried out matters: one that names an arena value of
+    /// the body dangles in the caller or the handler. A nested loop and every
+    /// other statement is walked, and its expressions are gated where they
+    /// appear.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if self.escapes {
             return;
         }
-        match &stmt.kind {
-            HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {
-                self.escapes = true;
-                return;
-            }
-            // A nested loop with its own arena allocations is opaque: whether
-            // it qualifies (and resets per iteration) is unknowable from the
-            // outer's vantage, and an outer local storing an inner-arena ref
-            // would dangle. Conservatively reject the outer.
-            HirStmtKind::While(w) if block_has_arena_alloc(&w.body) => {
-                self.escapes = true;
-                return;
-            }
-            HirStmtKind::DoWhile(dw) if block_has_arena_alloc(&dw.body) => {
-                self.escapes = true;
-                return;
-            }
-            HirStmtKind::ForLoop(fl) if block_has_arena_alloc(&fl.body) => {
-                self.escapes = true;
-                return;
-            }
-            HirStmtKind::ForOf(fo) if block_has_arena_alloc(&fo.body) => {
-                self.escapes = true;
-                return;
-            }
-            _ => {}
+        if stmt
+            .exit_value()
+            .is_some_and(|value| self.is_arena_value(value))
+        {
+            self.escapes = true;
+            return;
         }
         walk_hir_stmt(self, stmt);
     }
@@ -67,18 +95,32 @@ impl<'a> HirVisit for Checker<'a> {
         if self.escapes {
             return;
         }
-        if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
+        if self.origins.storage().holds(expr) {
             self.has_arena_alloc = true;
         }
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
-            HirExprKind::Call(call) => {
-                for arg in &call.args {
-                    if self.is_arena_value(arg) {
-                        self.escapes = true;
-                        return;
-                    }
-                }
+            HirExprKind::Call(call) if self.call_keeps_an_arena_arg(call, &expr.ty) => {
+                self.escapes = true;
+                return;
+            }
+            HirExprKind::Spawn(spawn) if self.launch_takes_an_arena_value(spawn) => {
+                self.escapes = true;
+                return;
+            }
+            // The arguments move into a coroutine frame the `Future` owns,
+            // which outlives the iteration.
+            HirExprKind::CoroCreate(create)
+                if create.args.iter().any(|a| self.is_arena_value(a)) =>
+            {
+                self.escapes = true;
+                return;
+            }
+            // Its body runs on a coroutine frame after the iteration may have
+            // rewound, and what it reads is no argument this walk can see.
+            HirExprKind::AsyncBlock(_) if !self.origins.is_empty() => {
+                self.escapes = true;
+                return;
             }
             HirExprKind::Assign(a) if self.is_arena_value(&a.value) => {
                 // Writing an arena ref through an lvalue. Safe iff the lvalue
@@ -88,7 +130,11 @@ impl<'a> HirVisit for Checker<'a> {
                     HirLValue::Local(id) => {
                         self.body_locals.contains(id) && !self.outer_locals.contains(id)
                     }
-                    _ => false,
+                    HirLValue::Param(_)
+                    | HirLValue::Field { .. }
+                    | HirLValue::Index { .. }
+                    | HirLValue::Deref(_)
+                    | HirLValue::Error => false,
                 };
                 if !safe_target {
                     self.escapes = true;
@@ -170,6 +216,7 @@ impl<'a> HirVisit for Checker<'a> {
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)

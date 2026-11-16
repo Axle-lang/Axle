@@ -10,9 +10,10 @@
 // `StackDtor` a stack-promoted class takes.
 //
 // Every other shape is refused by the release door rather than by a list this
-// sample would have to keep: a copy of another struct lands on that struct's
-// backing and comes back held, a literal handed a buffer from elsewhere never
-// states an origin, a field read is the container's.
+// sample would have to keep: a literal handed a buffer from elsewhere never
+// states an origin, a field read is the container's. A second name is written:
+// `copy` gives it a buffer of its own to release, `own` hands it the first
+// name's.
 //
 // `ALLOC_BALANCED` is the assertion that matters here: an exit code is blind
 // to a leak, and blind to a double free the allocator absorbs. The count is
@@ -21,7 +22,7 @@
 // exit codes:
 //   1 — a written buffer field did not carry its contents
 //   2 — a defaulted buffer field did not take its default
-//   3 — a copy did not see the same buffer
+//   3 — a copy did not carry the contents, or wrote through to its source
 //   4 — a value returned out of a function lost its buffer
 //   5 — a struct built over a borrowed buffer disturbed the owner
 //   6 — the loop's values did not each carry their own buffer
@@ -69,9 +70,11 @@ fn main() : i32 {
     if (d.listed[2] != 3) { return 2; }
     if (d.repeated[3] != 7) { return 2; }
 
-    // A copy reaches the same buffer. One release, not two.
-    let copy : Written = w;
-    if (copy.a[1] != 5) { return 3; }
+    // A copy has a buffer of its own: two values, two releases.
+    let mut duplicate : Written = copy w;
+    if (duplicate.a[1] != 5) { return 3; }
+    duplicate.a[1] = 50;
+    if (w.a[1] != 5) { return 3; }
 
     // Out of a call, by value.
     let forged : Written = forge(7);
@@ -90,7 +93,7 @@ fn main() : i32 {
     let mut k : i32 = 0;
     while (k < 500) {
         let each : Written = Written { a: [k, k + 1], n: k };
-        let alias : Written = each;
+        let alias : Written = own each;
         if (alias.a[1] != k + 1) { return 6; }
         k = k + 1;
     }

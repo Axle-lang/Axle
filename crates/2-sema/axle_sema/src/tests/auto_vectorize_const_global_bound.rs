@@ -36,7 +36,7 @@ fn vectorised(source: &str, function: &str) -> bool {
 fn test_auto_vectorize_const_global_bound_vectorises_the_loop() {
     let src = "\
         const N : i32 = 64;\n\
-        fn f(d : i32[], s : i32[]) : void {\n\
+        fn f(mut d : i32[], s : i32[]) : void {\n\
             for (i of 0..N) {\n\
                 d[i] = s[i] + 1;\n\
             }\n\
@@ -51,7 +51,7 @@ fn test_auto_vectorize_const_global_bound_vectorises_the_loop() {
 #[test]
 fn test_auto_vectorize_literal_bound_vectorises_the_loop() {
     let src = "\
-        fn f(d : i32[], s : i32[]) : void {\n\
+        fn f(mut d : i32[], s : i32[]) : void {\n\
             for (i of 0..64) {\n\
                 d[i] = s[i] + 1;\n\
             }\n\
@@ -67,7 +67,7 @@ fn test_auto_vectorize_literal_bound_vectorises_the_loop() {
 fn test_auto_vectorize_const_global_bound_scalar_body_stays_scalar() {
     let src = "\
         const N : i32 = 64;\n\
-        fn f(d : i32[]) : void {\n\
+        fn f(mut d : i32[]) : void {\n\
             for (i of 0..N) {\n\
                 d[i] = i;\n\
             }\n\

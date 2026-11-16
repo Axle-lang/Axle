@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// The object made in the body outlives the turn when it is stored in an outer
+// local, so it shares the slot's tier with the value the slot was declared
+// with: the arena. A store releases nothing, the arena being late by contract,
+// and the rewind drains every value the slot ever held, newest first: `2`, `1`,
+// `0`, then the declaration's `9`.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Tag {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n * 10 + self.v;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let mut first : Tag = new Tag(9, log);
+    for (i of 0..3) {
+        let a : Tag = new Tag(i, log);
+        first = a;
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 2109) {
+        return 1;
+    }
+    return 0;
+}

@@ -5,7 +5,7 @@
 // the unrelated parameter `n` and cannot prove `i < a.length` at the update. The
 // `a[i] = 0` store in the update therefore keeps its bounds check. n = 5 =
 // a.length, so the kept check never fires. Returns 4.
-fn clear(a : i32[], n : i64) : i64 {
+fn clear(mut a : i32[], n : i64) : i64 {
     let mut count : i64 = 0;
     for (let mut i : i64 = 0; i + 1 < n; a[i] = 0) {
         i = i + 1;

@@ -1,0 +1,41 @@
+// EXPECT_ERROR: E0509
+// The projection is followed to its root: `self.inner.node` is two fields below
+// the borrowed receiver and no more the task's than `self.inner` is.
+class Node {
+    pub n : i64;
+
+    constructor(n : i64) {
+        self.n = n;
+    }
+}
+
+fn read(h : Node) : i64 {
+    return h.n;
+}
+
+class Holder {
+    pub node : Node;
+
+    constructor(own n : Node) {
+        self.node = n;
+    }
+}
+
+class Outer {
+    pub inner : Holder;
+
+    constructor(own h : Holder) {
+        self.inner = h;
+    }
+
+    pub fn go(self) : Future<i64> {
+        return spawn read(self.inner.node);
+    }
+}
+
+fn main() : i32 {
+    let outer : Outer = new Outer(new Holder(new Node(3)));
+    let f : Future<i64> = outer.go();
+    let got : i64 = await f;
+    return 0;
+}

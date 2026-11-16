@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
 };
 
 use super::{place_root, CaptureChannel, CapturePolicy};
@@ -45,6 +45,26 @@ impl ParamCaptureWalk<'_> {
     fn descend_as(&mut self, channel: CaptureChannel, expr: &HirExpr) {
         let outer = std::mem::replace(&mut self.position, channel);
         walk_hir_expr(self, expr);
+        self.position = outer;
+    }
+
+    /// A launch keeps every argument for the whole run of the task, so none of
+    /// them is a read-through even when the callee's own signature would be:
+    /// the policy answers for a call that returns, not for one that outlives
+    /// this frame. The target and any non-argument operand walk as usual.
+    fn visit_launch(&mut self, spawn: &HirSpawn) {
+        let outer = std::mem::replace(&mut self.position, CaptureChannel::Spawned);
+        match &spawn.call.kind {
+            HirExprKind::Call(call) => {
+                if let HirCallTarget::Indirect(callee) = &call.target {
+                    self.visit_expr(callee);
+                }
+                for arg in &call.args {
+                    self.visit_expr(arg);
+                }
+            }
+            _ => self.visit_expr(&spawn.call),
+        }
         self.position = outer;
     }
 
@@ -208,7 +228,7 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::ArrayConcat { .. }
             | K::TupleInit(_)
             | K::Assign(_) => self.descend_as(CaptureChannel::StoredAway, expr),
-            K::Spawn(_) => self.descend_as(CaptureChannel::Spawned, expr),
+            K::Spawn(spawn) => self.visit_launch(spawn),
             K::StringConcat { .. }
             | K::Block(_)
             | K::AsyncBlock(_)

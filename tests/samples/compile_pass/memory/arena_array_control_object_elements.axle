@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// Control: an array whose elements are objects owes a release for each slot
+// when it dies. A scratch buffer of scalars has nothing to run at rewind, an
+// array of objects does, so it stays on the allocator. Each element is built
+// once and the array drops them all.
+
+class Item {
+    pub(file) v : i64;
+
+    constructor(v : i64) {
+        self.v = v;
+    }
+}
+
+@inline(never)
+fn item_sum(n : i64) : i64 {
+    let mut xs : Item[] = new Item[n];
+    let mut i : i64 = 0;
+    while (i < n) {
+        xs[i] = new Item(i * 3);
+        i = i + 1;
+    }
+    let mut sum : i64 = 0;
+    i = 0;
+    while (i < n) {
+        sum = sum + xs[i].v;
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let mut s : i64 = 0;
+    while (s < 1000) {
+        let n : i64 = 2 + s % 8;
+        // 3 * (0 + ... + (n - 1))
+        if (item_sum(n) != 3 * (n * (n - 1) / 2)) { return 1; }
+        s = s + 1;
+    }
+    return 0;
+}

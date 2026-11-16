@@ -3,9 +3,12 @@
 //! A class that lists a trait states how many type arguments it gives it, and
 //! the trait states how many it declares: `class C : Iterator<i32, i32>` over
 //! `trait Iterator<T>` gives two where one is declared, and a bare
-//! `class C : Iterator` gives none. Entry: a lowered program whose class edges
-//! (`HirProgram::trait_edge_args`) were recorded by the class's lowering. Exit:
-//! one diagnostic per edge whose count disagrees with its trait.
+//! `class C : Iterator` gives none.
+//!
+//! Entry: a lowered program whose class edges
+//! ([`HirProgram::trait_edge_args`]) were recorded by the class's lowering.
+//!
+//! Exit: one diagnostic per edge whose count disagrees with its trait.
 
 use std::collections::HashSet;
 
@@ -266,5 +269,45 @@ mod tests {
     fn test_matching_edge_counts_report_nothing() {
         assert_eq!(mismatches(vec![HirType::I32], &["T"]), 0);
         assert_eq!(mismatches(Vec::new(), &[]), 0);
+    }
+
+    /// The count is read against the trait's own parameters: one argument for a
+    /// two-parameter trait is one short, however many the trait takes elsewhere.
+    #[test]
+    fn test_edge_arity_one_argument_for_a_two_parameter_trait_is_a_mismatch() {
+        assert_eq!(mismatches(vec![HirType::I32], &["K", "V"]), 1);
+    }
+
+    #[test]
+    fn test_edge_arity_two_arguments_for_a_two_parameter_trait_report_nothing() {
+        assert_eq!(mismatches(vec![HirType::I32, HirType::I64], &["K", "V"]), 0);
+    }
+
+    /// An edge whose target is not a trait is refused by whoever owns that
+    /// clause, so this check neither reports it nor names it as a mismatch.
+    #[test]
+    fn test_edge_arity_edge_to_a_non_trait_is_not_counted() {
+        let mut p = HirProgram::new();
+        let target = p.push_type(class(None));
+        let owner = p.push_type(exception());
+        p.record_trait_edge_args(TraitEdgeArgs {
+            class: owner,
+            trait_id: target,
+            args: vec![HirType::I32, HirType::I32],
+        });
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!MismatchedEdges::of(&p).contains(owner, target));
+    }
+
+    /// A clause the program never recorded is not a mismatched one, so the
+    /// conformance check does not skip a class it has no reason to skip.
+    #[test]
+    fn test_mismatched_edges_answer_false_for_a_clause_never_recorded() {
+        let mut p = HirProgram::new();
+        let source = p.push_type(trait_with(&["T"]));
+        let class_id = p.push_type(exception());
+        assert!(!MismatchedEdges::of(&p).contains(class_id, source));
     }
 }

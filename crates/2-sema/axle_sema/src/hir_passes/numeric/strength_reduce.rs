@@ -21,8 +21,8 @@
 //! they are not.
 //!
 //! Tier `Optimise`: `-O0` drops it. The shift family is then redundant with
-//! instcombine and kept so the cheaper shape is in the HIR the later sema passes
-//! read; the `Div` / `Mod` family is not — its proof reaches LLVM only as the
+//! instcombine and kept so the cheaper shape is in the HIR the later sema
+//! passes read; the `Div` / `Mod` family is not — its proof reaches LLVM only as the
 //! rewrite, so dropping the pass costs the proof, and nothing else, since the
 //! `Div` / `Mod` left standing is the shape codegen lowers on every other path.
 
@@ -115,6 +115,7 @@ impl StrengthReducer<'_> {
         if !expr.ty.is_integer() {
             return;
         }
+
         // `x + x*c → x*(c+1)` / `x - x*c → x*(1-c)` runs before the
         // `mul -> shl` rewrite so the resulting `x*(c+1)` itself folds
         // into `x<<n` when `c+1` is a power of two — the dispatch
@@ -136,6 +137,7 @@ impl StrengthReducer<'_> {
         let HirExprKind::ArithBinary(ab) = &expr.kind else {
             return;
         };
+
         // Pick the literal side. Multiplication is commutative for the
         // primitives we reach here, so try `rhs` first then `lhs`.
         let (var_side, lit_value) = match (ab.rhs.as_int_literal(), ab.lhs.as_int_literal()) {
@@ -143,11 +145,13 @@ impl StrengthReducer<'_> {
             (None, Some(v)) => (ab.rhs.clone(), v),
             _ => return,
         };
+
         // `x * 0` erases its operand — that is `peephole`'s call to make,
         // under its purity gate. Nothing to reduce here.
         if lit_value == 0 {
             return;
         }
+
         // A negative literal reduces through its magnitude: `x * -(2^k)` is
         // exactly `-(x << k)`. Axle's `*` wraps rather than trapping (a bare
         // `mul`, no `nsw`/`nuw`), and `x << k` already computes `x * 2^k` mod
@@ -163,10 +167,8 @@ impl StrengthReducer<'_> {
         }
         let shift = magnitude.trailing_zeros() as i128;
         let ty = expr.ty.clone();
-        let span = Span::Inherited {
-            from: expr.span.primary(),
-            reason: SyntheticReason::StrengthReduce,
-        };
+        let span = Span::inherited_from(expr.span, SyntheticReason::StrengthReduce);
+
         // `x * -1` is a plain negation — no shift by zero in between.
         let reduced = if shift == 0 {
             *var_side
@@ -191,12 +193,12 @@ impl StrengthReducer<'_> {
     }
 
     /// `x / 2^n` → `x >>> n` (logical shift) and `x % 2^n` → `x & (2^n − 1)`,
-    /// applied **only** when the dividend `x` is provably ≥ 0. For a
-    /// non-negative dividend the signed round-toward-zero rule and the
+    /// applied **only** when the dividend `x` is provably ≥ 0.
+    ///
+    /// For a non-negative dividend the signed round-toward-zero rule and the
     /// round-toward-−∞ logical shift / mask agree, so the single bit op is
-    /// exact; a possibly-negative dividend keeps its `Div`/`Mod` so
-    /// codegen's biased sequence (or instcombine at -O1+) preserves the
-    /// rounding.
+    /// exact; a possibly-negative dividend keeps its `Div`/`Mod` so codegen's
+    /// biased sequence (or instcombine at -O1+) preserves the rounding.
     ///
     /// The divisor must be a positive power-of-two literal — a
     /// non-power-of-two constant divisor is lowered by codegen's
@@ -216,6 +218,7 @@ impl StrengthReducer<'_> {
         if !value.is_power_of_two() {
             return;
         }
+
         // Soundness gate: without a non-negativity proof the shift/mask
         // would diverge from signed division on a negative dividend.
         if !self.dividend_is_nonneg(&ab.lhs) {
@@ -224,10 +227,7 @@ impl StrengthReducer<'_> {
         let var_side = ab.lhs.clone();
         let ty = expr.ty.clone();
         let signedness = ty.scalar_signedness();
-        let span = Span::Inherited {
-            from: expr.span.primary(),
-            reason: SyntheticReason::StrengthReduce,
-        };
+        let span = Span::inherited_from(expr.span, SyntheticReason::StrengthReduce);
         let bit = match op {
             ArithOp::Div => {
                 // `x >>> n` (logical shift): exact `x / 2^n` for `x ≥ 0`.
@@ -251,6 +251,7 @@ impl StrengthReducer<'_> {
                     rhs: Box::new(mask_lit),
                 }
             }
+
             // Only `Div`/`Mod` reach here — the caller dispatches the op.
             ArithOp::Add | ArithOp::Sub | ArithOp::Mul => return,
         };
@@ -281,23 +282,24 @@ impl StrengthReducer<'_> {
     /// `x + x*c` → `x*(c+1)` and `x*c + x` → `x*(c+1)`.
     /// `x - x*c` → `x*(1-c)` and `x*c - x` → `x*(c-1)`.
     ///
-    /// Returns `true` when the rewrite fired so the caller can re-check
-    /// the (now `Mul`) expression against the power-of-two shl path.
+    /// The result is a `Mul`, which the caller then checks against the
+    /// power-of-two shl path.
     ///
     /// Conservative shape: the variable side must be a pure leaf
     /// (`Local` / `Param` / `SelfExpr`) — otherwise duplicating or eliding it
     /// could re-order a side effect. The literal side must be a small
     /// `IntLiteral` whose `c+1` / `1-c` doesn't overflow `i64`.
-    fn try_rewrite_self_linear_combo(&mut self, expr: &mut HirExpr) -> bool {
+    fn try_rewrite_self_linear_combo(&mut self, expr: &mut HirExpr) {
         let HirExprKind::ArithBinary(ab) = &expr.kind else {
-            return false;
+            return;
         };
         let outer_op = ab.op;
         if !matches!(outer_op, ArithOp::Add | ArithOp::Sub) {
-            return false;
+            return;
         }
         let lhs = &*ab.lhs;
         let rhs = &*ab.rhs;
+
         // Try shapes:
         //   Add: (x, Mul(x, c))  → c+1   ; (Mul(x, c), x) → c+1
         //   Sub: (x, Mul(x, c))  → 1-c   ; (Mul(x, c), x) → c-1
@@ -318,17 +320,23 @@ impl StrengthReducer<'_> {
             };
             (v, folded)
         } else {
-            return false;
+            return;
         };
-        let Some(new_c) = fold else {
-            return false;
+        let Some(folded_c) = fold else {
+            return;
         };
 
-        let lit_ty = expr.ty.clone();
-        let span = Span::Inherited {
-            from: expr.span.primary(),
-            reason: SyntheticReason::StrengthReduce,
+        // `x * c` wraps at the type's width, so the folded factor is only
+        // meaningful modulo it: left unwrapped, `x + x*255` at `u8` would name
+        // a factor of 256 that the shift rewrite turns into a shift by the
+        // full width.
+        let Some(kind) = expr.ty.int_kind() else {
+            return;
         };
+        let new_c = kind.wrap(folded_c);
+
+        let lit_ty = expr.ty.clone();
+        let span = Span::inherited_from(expr.span, SyntheticReason::StrengthReduce);
         let var_ty = var.ty.clone();
         let var_kind = var.kind.clone();
         let lit_node = self.build_expr(span, lit_ty.clone(), HirExprKind::IntLiteral(new_c));
@@ -342,7 +350,6 @@ impl StrengthReducer<'_> {
             unified_ty: lit_ty,
             exactness: Default::default(),
         });
-        true
     }
 }
 
@@ -375,7 +382,10 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, NodeIdAllocator};
+    use axle_hir::{
+        HirArithBinary, HirBlock, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        NodeIdAllocator,
+    };
 
     use super::*;
 
@@ -777,5 +787,242 @@ mod tests {
             HirExprKind::ArithBinary(ab) => assert!(matches!(ab.op, ArithOp::Mod)),
             _ => panic!("must not rewrite a non-power-of-two modulo"),
         }
+    }
+
+    /// The power of two a `Div` / `Mod` / `Mul` is reduced against.
+    const POWER_OF_TWO: i128 = 8;
+    /// The shift `POWER_OF_TWO` reduces to.
+    const POWER_OF_TWO_SHIFT: i128 = 3;
+    const FOUR: i128 = 4;
+    const NEG_ONE: i128 = -1;
+    const NEG_FOUR: i128 = -4;
+    const NEG_SEVEN: i128 = -7;
+    const I8_MIN: i128 = -128;
+    const U8_MAX_MULTIPLIER: i128 = 255;
+    const U8_BITS: i128 = 8;
+
+    fn var_of(ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Local(LocalId::new(0)),
+        )
+    }
+
+    fn lit_of(value: i128, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    /// `x + x*255` at `u8`: the linear-combination rewrite produces `x * 256`,
+    /// and the power-of-two arm then emits a shift by 8, which is the width of
+    /// the type and therefore poison. The result must not shift past its width.
+    #[test]
+    fn test_strength_reduce_u8_linear_combo_shift_stays_inside_width() {
+        let inner = arith(
+            ArithOp::Mul,
+            var_of(HirType::U8),
+            lit_of(U8_MAX_MULTIPLIER, HirType::U8),
+            HirType::U8,
+        );
+        let mut e = arith(ArithOp::Add, var_of(HirType::U8), inner, HirType::U8);
+        reduce(&mut e);
+        let shift_past_width = matches!(
+            &e.kind,
+            HirExprKind::BitBinary(bb)
+                if bb.op == BitOp::Shl
+                    && matches!(bb.rhs.kind, HirExprKind::IntLiteral(count) if count >= U8_BITS)
+        );
+        assert!(
+            !shift_past_width,
+            "a shift by the width of `u8` is poison: {:?}",
+            e.kind
+        );
+    }
+
+    /// An unsigned dividend needs no proof to be non-negative, so `u32 / 8`
+    /// becomes the logical shift without any non-negativity set.
+    #[test]
+    fn test_strength_reduce_unsigned_dividend_divides_to_logical_shift() {
+        let mut e = arith(
+            ArithOp::Div,
+            var_of(HirType::U32),
+            lit_of(POWER_OF_TWO, HirType::U32),
+            HirType::U32,
+        );
+        reduce(&mut e);
+        assert!(matches!(
+            &e.kind,
+            HirExprKind::BitBinary(bb) if bb.op == BitOp::Ushr
+        ));
+    }
+
+    /// A signed literal dividend of `-4` is not provably non-negative, so
+    /// `-4 / 2` keeps its signed division; a non-negative literal still shifts.
+    #[test]
+    fn test_strength_reduce_negative_literal_dividend_keeps_signed_division() {
+        let mut positive = arith(ArithOp::Div, lit(FOUR), lit(2), HirType::I32);
+        reduce(&mut positive);
+        assert!(matches!(
+            &positive.kind,
+            HirExprKind::BitBinary(bb) if bb.op == BitOp::Ushr
+        ));
+        let mut negative = arith(ArithOp::Div, lit(NEG_FOUR), lit(2), HirType::I32);
+        reduce(&mut negative);
+        assert!(matches!(
+            &negative.kind,
+            HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Div
+        ));
+    }
+
+    /// `-7 % 4` in signed arithmetic is `-3`; the mask `-7 & 3` is `1`, so the
+    /// remainder must keep its signed form for a negative literal dividend.
+    #[test]
+    fn test_strength_reduce_negative_literal_remainder_keeps_signed_modulo() {
+        let mut e = arith(ArithOp::Mod, lit(NEG_SEVEN), lit(FOUR), HirType::I32);
+        reduce(&mut e);
+        assert!(matches!(
+            &e.kind,
+            HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Mod
+        ));
+    }
+
+    /// `x % 1` over a non-negative `x` is `0`; the mask for a divisor of one is
+    /// zero, so the rewrite must produce `x & 0`.
+    #[test]
+    fn test_strength_reduce_remainder_by_one_masks_to_zero() {
+        let mut e = arith(ArithOp::Mod, var(), lit(1), HirType::I32);
+        reduce_with_nonneg(&mut e, nonneg_set(0));
+        assert!(matches!(
+            &e.kind,
+            HirExprKind::BitBinary(bb)
+                if bb.op == BitOp::And
+                    && matches!(bb.rhs.kind, HirExprKind::IntLiteral(0))
+        ));
+    }
+
+    /// A literal zero divisor is not a power of two, so `x / 0` keeps its
+    /// division for sema's E0019 to report; a shift by 64 would be poison.
+    #[test]
+    fn test_strength_reduce_division_by_zero_literal_is_never_shifted() {
+        let mut e = arith(ArithOp::Div, var(), lit(0), HirType::I32);
+        reduce_with_nonneg(&mut e, nonneg_set(0));
+        assert!(matches!(
+            &e.kind,
+            HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Div
+        ));
+    }
+
+    /// A literal on the left of a multiplication is the power-of-two factor just
+    /// as on the right: `8 * x` becomes `x << 3` with `x` kept as the operand.
+    #[test]
+    fn test_strength_reduce_literal_on_the_left_becomes_shl() {
+        let mut e = arith(ArithOp::Mul, lit(POWER_OF_TWO), var(), HirType::I32);
+        reduce(&mut e);
+        assert!(matches!(
+            &e.kind,
+            HirExprKind::BitBinary(bb)
+                if bb.op == BitOp::Shl
+                    && matches!(bb.lhs.kind, HirExprKind::Local(_))
+                    && matches!(bb.rhs.kind, HirExprKind::IntLiteral(POWER_OF_TWO_SHIFT))
+        ));
+    }
+
+    /// A floating-point division by a power of two is never a shift: the bit
+    /// operators act on the integer bit pattern. The same shape at `i32` shifts.
+    #[test]
+    fn test_strength_reduce_float_division_is_never_shifted() {
+        let mut integer = arith(ArithOp::Div, var(), lit(POWER_OF_TWO), HirType::I32);
+        reduce_with_nonneg(&mut integer, nonneg_set(0));
+        assert!(matches!(
+            &integer.kind,
+            HirExprKind::BitBinary(bb) if bb.op == BitOp::Ushr
+        ));
+        let mut float = arith(
+            ArithOp::Div,
+            var_of(HirType::F64),
+            lit_of(POWER_OF_TWO, HirType::F64),
+            HirType::F64,
+        );
+        reduce_with_nonneg(&mut float, nonneg_set(0));
+        assert!(matches!(
+            &float.kind,
+            HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Div
+        ));
+    }
+
+    /// The non-negativity set is body-scoped: a body walked with `visit_function`
+    /// recomputes it from its own statements, so a set carried from a sibling
+    /// body cannot prove this body's `x` non-negative.
+    #[test]
+    fn test_strength_reduce_visit_function_recomputes_the_nonneg_set() {
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(arith(
+                ArithOp::Div,
+                var(),
+                lit(POWER_OF_TWO),
+                HirType::I32,
+            ))),
+            Span::dummy(),
+        );
+        let mut function = HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(vec![ret], Span::dummy()),
+            ..Default::default()
+        };
+        let mut ids = NodeIdAllocator::new(1);
+        let mut reducer = StrengthReducer {
+            ids: &mut ids,
+            nonneg: nonneg_set(0),
+        };
+        reducer.visit_function(&mut function);
+        let HirStmtKind::Return(Some(returned)) = &function.body.stmts[0].kind else {
+            panic!("the body still returns the division");
+        };
+        assert!(matches!(
+            &returned.kind,
+            HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Div
+        ));
+    }
+
+    /// `x - x*(-1)` is `2x`: the linear combination folds `1 - c` to `2`, which
+    /// is a power of two and becomes `x << 1`. A sign slip would fold to zero.
+    #[test]
+    fn test_strength_reduce_subtracting_a_negated_self_doubles() {
+        let inner = arith(ArithOp::Mul, var(), lit(NEG_ONE), HirType::I32);
+        let mut e = arith(ArithOp::Sub, var(), inner, HirType::I32);
+        reduce(&mut e);
+        assert!(matches!(
+            &e.kind,
+            HirExprKind::BitBinary(bb)
+                if bb.op == BitOp::Shl && matches!(bb.rhs.kind, HirExprKind::IntLiteral(1))
+        ));
+    }
+
+    /// `x * -128` at `i8`: `-128` has magnitude `2^7`, so the rewrite is
+    /// `-(x << 7)`, and the wrap of the negated shift is the wrap of the product.
+    #[test]
+    fn test_strength_reduce_i8_minimum_multiplier_becomes_negated_shift() {
+        let mut e = arith(
+            ArithOp::Mul,
+            var_of(HirType::I8),
+            lit_of(I8_MIN, HirType::I8),
+            HirType::I8,
+        );
+        reduce(&mut e);
+        let HirExprKind::Unary(u) = &e.kind else {
+            panic!("expected `-(x << 7)`, got {:?}", e.kind);
+        };
+        assert!(matches!(u.op, UnaryOp::Neg));
+        assert!(matches!(
+            &u.operand.kind,
+            HirExprKind::BitBinary(bb)
+                if bb.op == BitOp::Shl && matches!(bb.rhs.kind, HirExprKind::IntLiteral(7))
+        ));
     }
 }

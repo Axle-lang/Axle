@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0506
+// An object read out of a field lives in storage its owner releases: dropping
+// the owner ends it.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) { self.v = v; }
+}
+
+class Holder {
+    pub n : Node;
+
+    constructor(own n : Node) { self.n = n; }
+}
+
+fn main() : i32 {
+    let mut h : Holder = new Holder(new Node(1));
+    let b = h.n;
+    drop h;
+    return b.v;            // E0506
+}

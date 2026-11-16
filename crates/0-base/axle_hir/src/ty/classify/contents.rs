@@ -35,6 +35,15 @@ impl HirType {
             .any(|t| t.contains_type_param())
     }
 
+    /// `true` when `HirType::Error` appears anywhere in this type — the
+    /// question that separates a program sema left clean from one it refused.
+    pub fn contains_error(&self) -> bool {
+        if matches!(self, HirType::Error) {
+            return true;
+        }
+        self.contained_types().iter().any(|t| t.contains_error())
+    }
+
     /// The types this one is built out of, one level down.
     ///
     /// A `User(id)` is **not** expanded: its fields live in the program,

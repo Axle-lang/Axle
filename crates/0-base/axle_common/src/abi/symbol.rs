@@ -97,13 +97,13 @@ pub const STATS_EXIT: &str = "__axle_stats_exit";
 /// The three hooks a profiling build carries: one at every function's entry,
 /// one on every clean exit, one where a `catch` takes control back.
 ///
-/// `PROF_ENTER` takes the function's id and answers the shadow-stack depth to
-/// return to; `PROF_EXIT` takes that depth back. A **depth** and not a plain
+/// [`PROF_ENTER`] takes the function's id and answers the shadow-stack depth to
+/// return to; [`PROF_EXIT`] takes that depth back. A **depth** and not a plain
 /// pop, because an exception leaves a function without running its exit hook.
-/// `PROF_CATCH` takes the same depth at the entry of a `try`'s dispatch chain
-/// and drops the frames the exception abandoned, keeping the catching function's
-/// own: from there to its exit every call belongs under it, not under the callee
-/// that threw.
+/// [`PROF_CATCH`] takes the same depth at the entry of a `try`'s dispatch chain
+/// and drops the frames the exception abandoned, keeping the catching
+/// function's own: from there to its exit every call belongs under it, not
+/// under the callee that threw.
 ///
 /// Named here rather than spelled at the emission site for the reason every
 /// other runtime symbol is (CONV-005): a rename on the runtime side has to
@@ -128,7 +128,7 @@ pub const THROW: &str = "__axle_throw";
 // Windows / macOS the runtime falls through to libc.
 pub const HUGE_ALLOC: &str = "__axle_runtime_huge_alloc";
 pub const HUGE_CALLOC: &str = "__axle_runtime_huge_calloc";
-/// Paired deallocator for `HUGE_ALLOC` / `HUGE_CALLOC`. Takes
+/// Paired deallocator for [`HUGE_ALLOC`] / [`HUGE_CALLOC`]. Takes
 /// `(ptr, size)` and self-routes on what the block **is** — the runtime
 /// recorded every mapping it made, so a mapping is `munmap`ped and anything
 /// else, including a libc block of a huge size, is `libc::free`d.
@@ -137,7 +137,7 @@ pub const HUGE_FREE: &str = "__axle_runtime_huge_free";
 ///
 /// The `realloc_idiom` rewrite deletes the explicit copy and free, so the
 /// grown block has to keep the old contents. A bare `libc::realloc` cannot: the
-/// buffer may be a mapping of `HUGE_ALLOC`, whose base libc never issued. The
+/// buffer may be a mapping of [`HUGE_ALLOC`], whose base libc never issued. The
 /// runtime picks the door — `realloc`, or allocate-copy-release.
 pub const BUFFER_REALLOC: &str = "__axle_runtime_buffer_realloc";
 /// Re-export of the canonical huge-page threshold so call sites
@@ -250,9 +250,6 @@ pub const ARENA_RUN_FINALIZERS_TO: &str = "axle_arena_run_finalizers_to";
 /// registered with (its own tests, an embedder) keeps a no-op table.
 pub const ARENA_OPS_REGISTER: &str = "axle_arena_ops_register";
 
-/// Arena allocation alignment (in bytes). Matches the runtime's
-/// internal `ALIGN`. Inlined into the fast-path mask.
-pub const ARENA_ALIGN: u64 = 16;
 pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
 pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
 pub const SHARED_ALLOC: &str = "axle_shared_alloc";
@@ -288,7 +285,9 @@ pub const STRING_FREE: &str = "axle_string_free";
 /// allocation, each part copied once). Codegen emits it in place of the N-1
 /// binary `__string_concat` calls when a flat `StringConcat` carries at least
 /// [`crate::limits::STRING_CONCAT_VARIADIC_MIN_PARTS`] parts, turning the
-/// O(N²) prefix recopy into a single O(N) pass. The runtime owns the layout
+/// O(N²) prefix recopy into a single O(N) pass.
+///
+/// The runtime owns the layout
 /// (`axle_runtime::marshal::axle_string_concat_n`), so like [`STRING_FREE`]
 /// the symbol lives here, not in the stdlib text module — its owned result is
 /// released through the same `axle_string_free` drop path.
@@ -303,9 +302,11 @@ pub const STRING_CONCAT_N: &str = "axle_string_concat_n";
 /// builtin. `hir_passes::string_acquire` emits that builtin at a
 /// container-mutator **call site**, so the container receives a payload no
 /// caller still names; codegen inlines the copy and reaches this shim only on
-/// its cold edges (`builtins::string_clone`). In the runtime rather than open-coded in
-/// codegen because the allocation and the length-header layout belong to
-/// `axle_runtime::marshal` — the same reason [`STRING_CONCAT_N`] lives here.
+/// its cold edges (`builtins::string_clone`).
+///
+/// In the runtime rather than open-coded in codegen because the allocation and
+/// the length-header layout belong to `axle_runtime::marshal` — the same reason
+/// [`STRING_CONCAT_N`] lives here.
 ///
 /// A cloned literal loses [`crate::limits::STRING_STATIC_LEN_TAG`]: the copy
 /// is a heap buffer, so it is freeable and the container's per-slot teardown
@@ -316,11 +317,12 @@ pub const STRING_CLONE: &str = "axle_string_clone";
 /// in O(1) (a load at `ptr - 8`, not a `strlen` scan). Like
 /// [`STRING_FREE`], the accessor lives in the runtime because the
 /// runtime owns the string layout (`alloc_string`); stdlib text code
-/// binds it via `@link(symbol = "axle_string_byte_len")`. A pure read —
-/// writes nothing, frees nothing, never throws, always returns — so its
-/// catalogue entry carries `readonly` (LLVM 18 `memory(read)`), letting
-/// the optimiser CSE the repeated header loads a `HashMap<string, V>`
-/// probe issues and hoist the loop-invariant one.
+/// binds it via `@link(symbol = "axle_string_byte_len")`.
+///
+/// A pure read — writes nothing, frees nothing, never throws, always returns —
+/// so its catalogue entry carries `readonly` (`memory(read)` in the IR), letting
+/// the optimiser CSE the repeated header loads a `HashMap<string, V>` probe
+/// issues and hoist the loop-invariant one.
 pub const STRING_BYTE_LEN: &str = "axle_string_byte_len";
 
 /// Bounds-checked byte read of an owned / literal `AxleString` at index
@@ -329,6 +331,7 @@ pub const STRING_BYTE_LEN: &str = "axle_string_byte_len";
 /// owns the string layout; stdlib text code binds it via
 /// `@link(symbol = "axle_string_byte_at")`. Backs `String.byteAt` — the
 /// primitive every hand-rolled parser (CSV / JSON / base64) scans through.
+///
 /// A pure read — writes nothing, frees nothing, never throws, always
 /// returns — so its catalogue entry carries `readonly`.
 pub const STRING_BYTE_AT: &str = "axle_string_byte_at";
@@ -370,9 +373,11 @@ pub const PANIC_MSG: &str = "axle_panic_msg";
 pub const PANIC_OOB: &str = "axle_panic_oob";
 /// `axle_panic_narrow(i64 value, i64 lo, i64 hi, i64 unsigned) -> !` — the
 /// trap a `narrowChecked<T>(x)` emits when `x` is not a `T`. Names the value
-/// and the window it missed; `unsigned` says how to read the three words —
-/// bit 0 for the value, bit 1 for the window — since a `u64` bound does not
-/// fit an `i64` and would print negative. Pairs with `fn_name::PANIC_NARROW`.
+/// and the window it missed.
+///
+/// `unsigned` says how to read the three words — bit 0 for the value, bit 1 for
+/// the window — since a `u64` bound does not fit an `i64` and would print
+/// negative. Pairs with `fn_name::PANIC_NARROW`.
 pub const PANIC_NARROW: &str = "axle_panic_narrow";
 
 /// `axle_register_exception_class(name_ptr, class_id) -> void` — binds one
@@ -396,8 +401,10 @@ pub const NATIVE_THROW: &str = "axle_native_throw";
 /// (the catch binding is the caught object's single owner); the runtime
 /// discard paths (`Async::all` non-first child, a cancelled future) reach the
 /// same free directly. Null- and native-placeholder-safe, so a non-class
-/// throw or a cross-call stdlib throw is a no-op. Reached directly by this
-/// `symbol::*` constant (no `fn_name` key), so it is not a `runtime_fn` row.
+/// throw or a cross-call stdlib throw is a no-op.
+///
+/// Reached directly by this `symbol::*` constant (no `fn_name` key), so it is
+/// not a `runtime_fn` row.
 pub const EXCEPTION_FREE: &str = "axle_exception_free";
 
 // Thread handle ABI — the OS-thread backing. Uniform `i64` handle +
@@ -436,6 +443,7 @@ pub const TASK_SPAWN: &str = "axle_task_spawn";
 /// nobody consume it (a `.timeout` that gave up on the handle): an
 /// `ASYNC_DROP_*` discriminant and the class destructor beside it, null when
 /// there is none — the pair `axle_coro_create` takes for a coroutine's result.
+///
 /// `reclaim` is what the entry calls on `arg` when it refuses to host the
 /// task; null for a launch with no argument.
 pub const TASK_SPAWN_RELEASING: &str = "axle_task_spawn_releasing";
@@ -443,8 +451,10 @@ pub const TASK_SPAWN_RELEASING: &str = "axle_task_spawn_releasing";
 /// return its widened result. Chosen by the caller, not the handle: a task
 /// parks and its carrier runs the others; a frame with no task to park
 /// (`main`, a thread body) drives the carrier's step itself, which is what
-/// keeps `main` synchronous. Raises `IllegalStateException` on an unknown,
-/// already-awaited or thread handle.
+/// keeps `main` synchronous.
+///
+/// Raises `IllegalStateException` on an unknown, already-awaited or thread
+/// handle.
 pub const AWAIT: &str = "axle_await";
 
 // Coroutine (async state-machine) ABI. A coroutine handle shares
@@ -457,8 +467,10 @@ pub const AWAIT: &str = "axle_await";
 /// (`i64 (*mut u8)`), `frame` the heap frame whose word 0 is the `__state`
 /// field. `frame_drops` / `frame_drop_count` describe the per-slot release
 /// shapes for an early drop, `result_kind` and `result_dtor` the settled
-/// result's. Ownership of the frame transfers to the task table; it is torn
-/// down exactly once — by the loop when the machine finishes or throws, or by
+/// result's.
+///
+/// Ownership of the frame transfers to the task table; it is torn down exactly
+/// once — by the loop when the machine finishes or throws, or by
 /// [`CORO_CANCEL`] when it is dropped unfinished.
 pub const CORO_CREATE: &str = "axle_coro_create";
 /// `axle_coro_await(handle) -> i64` — drive the event loop until the
@@ -476,7 +488,9 @@ pub const CORO_IS_DONE: &str = "axle_coro_is_done";
 /// `axle_coro_wait_for(handle, ms) -> bool` — wait until the handle
 /// resolves (`true`) or the deadline hits (`false`, handle untouched), on
 /// any `Future<T>` backing, parking or driving as [`AWAIT`] does. Backs
-/// `timeout`. An OS-thread handle raises `IllegalStateException` and answers
+/// `timeout`.
+///
+/// An OS-thread handle raises `IllegalStateException` and answers
 /// `true`, so the raise rides the consume edge instead of being overwritten by
 /// a `TimeoutException`.
 pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
@@ -493,19 +507,21 @@ pub const TIMER_CREATE: &str = "axle_timer_create";
 pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
 /// `axle_join_begin(handles_ptr, count, elem_kind, elem_dtor) -> ptr` —
 /// allocate the opaque join collector that persists across the join
-/// coroutine's suspensions, at the join's creation. It takes ownership of the
-/// `Future<T>[]` buffer, and `elem_kind` / `elem_dtor` is the element's
-/// release pair (an `ASYNC_DROP_*` discriminant and a class destructor), the
-/// shape [`CORO_CREATE`] takes for a result. Paired with [`JOIN_FINISH`], which
-/// reclaims it on a terminal step.
+/// coroutine's suspensions, at the join's creation.
+///
+/// It takes ownership of the `Future<T>[]` buffer, and `elem_kind` /
+/// `elem_dtor` is the element's release pair (an `ASYNC_DROP_*` discriminant
+/// and a class destructor), the shape [`CORO_CREATE`] takes for a result.
+/// Paired with [`JOIN_FINISH`], which reclaims it on a terminal step.
 pub const JOIN_BEGIN: &str = "axle_join_begin";
 /// `axle_join_step(collector) -> i64` — one **non-driving** collection pass:
 /// `try_consume` each not-yet-collected child in array order, advancing the
 /// cursor over the ready ones. On the first child still pending it records
 /// that child as this coroutine's park dependency and returns
 /// [`JOIN_STEP_PENDING`] so the join suspends (the ordinary top-level event
-/// loop then advances the child, and settling it re-queues the join). When
-/// every child has settled it returns [`JOIN_STEP_DONE`], or
+/// loop then advances the child, and settling it re-queues the join).
+///
+/// When every child has settled it returns [`JOIN_STEP_DONE`], or
 /// [`JOIN_STEP_THREW`] if any completed exceptionally. Never re-enters the
 /// scheduler — a re-entrant drive deadlocks.
 pub const JOIN_STEP: &str = "axle_join_step";
@@ -514,9 +530,11 @@ pub const JOIN_STEP: &str = "axle_join_step";
 pub const JOIN_COUNT: &str = "axle_join_count";
 /// `axle_join_results(collector) -> ptr` — on [`JOIN_STEP_DONE`], the collected
 /// raw `i64` results, [`JOIN_COUNT`] of them, that codegen narrows per element
-/// to the stamped type `T`. The collector keeps owning the buffer, so nothing
-/// frees it on the caller's side; calling this hands the values on, so the
-/// collector's release no longer touches them.
+/// to the stamped type `T`.
+///
+/// The collector keeps owning the buffer, so nothing frees it on the caller's
+/// side; calling this hands the values on, so the collector's release no longer
+/// touches them.
 pub const JOIN_RESULTS: &str = "axle_join_results";
 /// `axle_join_finish(collector) -> void` — reclaim the collector; a
 /// first-by-order exception it still holds is re-stashed into this thread's slot
@@ -578,12 +596,13 @@ pub fn join_resume_name(idx: u32) -> String {
 }
 
 /// Prefix for the env-leading adapters synthesised when a bare named
-/// function is taken as a first-class value. A named `fn` has no `env`
-/// parameter in its real signature, but every function *value*'s code
-/// pointer must take the uniform env-leading ABI — so codegen emits one
-/// internal `{ret}(ptr env, params…)` adapter per named-function target
-/// that ignores `env` and tail-calls the real function. Keyed by the
-/// target's `FunctionId` so the adapter is emitted at most once.
+/// function is taken as a first-class value.
+///
+/// A named `fn` has no `env` parameter in its real signature, but every
+/// function *value*'s code pointer must take the uniform env-leading ABI — so
+/// codegen emits one internal `{ret}(ptr env, params…)` adapter per
+/// named-function target that ignores `env` and tail-calls the real function.
+/// Keyed by the target's `FunctionId` so the adapter is emitted at most once.
 pub const FNVAL_ADAPTER_PREFIX: &str = "__axle_fnval_adapter_";
 
 /// Build the env-leading adapter symbol for a named function taken as a
@@ -611,8 +630,8 @@ pub fn array_drop_thunk_name(idx: u32) -> String {
 // function pointer initialised at startup by [`SIMD_INIT`] and
 // tail-call the best variant for the host CPU.
 //
-// ABI is uniform: pointer-based, `(in*, out*)` for reductions or
-// `(a*, b*, c*, out*)` for FMA. Buffer size is implied by the
+// ABI is uniform: pointer-based, `(in*, out*)` for reductions and the
+// vector math kernels, or `(a*, b*, c*, out*)` for FMA. Buffer size is implied by the
 // `<elem, lanes>` suffix encoded in the symbol name.
 
 /// Entry point called as the first statement of generated `main`.
@@ -630,6 +649,13 @@ pub fn simd_fma_symbol(elem_tag: &str, lanes: u32) -> String {
 /// `"fmin"`.
 pub fn simd_reduce_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
     format!("__axle_simd_reduce_{}_{}x{}", op_tag, elem_tag, lanes)
+}
+
+/// `__axle_simd_<op>_<elem>x<lanes>(in*, out*)` — a vector math kernel:
+/// the routine the loop vectoriser is told to call for a whole vector of
+/// `sinf` or `cosf` arguments. `op_tag` is `"sin"` or `"cos"`.
+pub fn simd_math_symbol(op_tag: &str, elem_tag: &str, lanes: u32) -> String {
+    format!("__axle_simd_{}_{}x{}", op_tag, elem_tag, lanes)
 }
 
 #[cfg(test)]
@@ -656,5 +682,6 @@ mod tests {
             simd_reduce_symbol("fadd", "f64", 2),
             "__axle_simd_reduce_fadd_f64x2"
         );
+        assert_eq!(simd_math_symbol("sin", "f32", 4), "__axle_simd_sin_f32x4");
     }
 }

@@ -105,13 +105,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // A conditional-by-value form's branch becomes the expression's value,
-        // so a `HeapAlloc` materialised there escapes wherever the conditional
-        // does. The shared classifier keeps a new such variant from silently
-        // reintroducing the blind spot.
-        if let Some(cf) = expr.as_control_flow() {
-            cf.for_each_branch(|b| self.mark_if_heap(b));
-        }
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(c) => {
@@ -125,9 +118,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                     // an owned container slot, lives past this frame; a
                     // stack-promoted `new T()` there would alias one slot
                     // across every store, so it must stay heap-resident.
-                    if self.facts.retains_arg_async(&c.target, i)
-                        || self.facts.moves_into_container(&c.target, i)
-                    {
+                    if self.facts.holders_of(&c.target, i).any() {
                         self.mark_if_heap(arg);
                     }
                     // A closure passed into any call may be stored by the callee
@@ -228,8 +219,8 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             }
             // No stack-escape decision here: leaves and reads carry no
             // allocation; operators and casts flow operands through
-            // `walk_hir_expr`; the conditional-value forms were already marked by
-            // the classifier above. Enumerated (not `_`) so a new variant that
+            // `walk_hir_expr`; a conditional-value form is marked where its value
+            // escapes, by `mark_reaching_allocs`, not where it is written. Enumerated (not `_`) so a new variant that
             // could smuggle a heap pointer breaks this match.
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)

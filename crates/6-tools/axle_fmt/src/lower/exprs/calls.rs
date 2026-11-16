@@ -10,6 +10,7 @@
 
 use axle_ast::{Expression, ExpressionKind, FieldInit};
 
+use super::atoms::MEMBER_PREC;
 use super::{lower_expr, sub};
 use crate::doc::{concat, group, indent, text, Doc};
 use crate::lower::{authored_layout, braced_list, punctuated_kept, Layout, LowerCtx};
@@ -177,7 +178,7 @@ fn member_chain(cx: &mut LowerCtx, e: &Expression) -> (Doc, Vec<ChainLink>) {
                 LinkBreak::No,
             )
         }
-        _ => (sub(cx, e, 29, false), Vec::new()),
+        _ => (sub(cx, e, MEMBER_PREC, false), Vec::new()),
     }
 }
 

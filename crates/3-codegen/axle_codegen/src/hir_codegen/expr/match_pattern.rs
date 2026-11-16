@@ -1,7 +1,7 @@
-//! Compiling a `HirPattern` to the `i1` that decides whether an arm is taken.
+//! Compiling a [`HirPattern`] to the `i1` that decides whether an arm is taken.
 //!
-//! One function per pattern family behind a dispatcher with one arm per variant,
-//! so a new `HirPattern` variant adds one arm and one helper.
+//! One function per pattern family behind a dispatcher with one arm per
+//! variant, so a new [`HirPattern`] variant adds one arm and one helper.
 //!
 //! Emits no control flow, since the caller owns the blocks: the product is a
 //! value plus the bindings the pattern brought into scope, which the arm's exit
@@ -82,7 +82,7 @@ struct IntLiteral {
 /// materialise; LLVM folds the constant case.
 ///
 /// `bindings` accumulates `(LocalId, prior_slot)` records for each
-/// `HirPattern::Binding`; the caller restores the prior slots after the arm
+/// [`HirPattern::Binding`]; the caller restores the prior slots after the arm
 /// body, which scopes every binding to a single arm.
 pub(super) fn pattern_matches<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -132,11 +132,7 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
         }
         HirPattern::NullLiteral => match_null_literal(cg, scrutinee),
         HirPattern::IntRange { lo, hi, inclusive } => {
-            let upper = if *inclusive {
-                UpperBound::Inclusive
-            } else {
-                UpperBound::Exclusive
-            };
+            let upper = UpperBound::from_inclusive(*inclusive);
             match_int_range(cg, subject, RangeBounds { lo, hi, upper })
         }
         HirPattern::ConstEq {
@@ -374,11 +370,12 @@ fn match_int_range<'ctx, 'hir>(
 /// evaluated at the match site so a constant that is not compile-time foldable
 /// still compares.
 ///
-/// Sema admits an integer, `bool`, `char` or `string` const. The first three are
-/// one `icmp eq`, through the width-coercing path of a range bound. A `string`
-/// const is content equality, the `__stringEquals` of a string *literal* arm:
-/// `icmp eq` on two `AxleString` pointers would answer identity, and equal
-/// strings at different addresses would miss their arm in silence.
+/// Sema admits an integer, `bool`, `char` or `string` const. The first three
+/// are one `icmp eq`, through the width-coercing path of a range bound.
+///
+/// A `string` const is content equality, the `__stringEquals` of a string
+/// *literal* arm: `icmp eq` on two `AxleString` pointers would answer identity,
+/// and equal strings at different addresses would miss their arm in silence.
 ///
 /// The const is read through `HirExpr::ty`, since `string` and every
 /// pointer-backed type lower to the same opaque `ptr`.
@@ -423,4 +420,506 @@ fn coerce_to_int_type<'ctx, 'hir>(
     cg.ir()
         .int_resize(v, target_ty, extension, labels::LL_MATCH_COERCE)
         .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::IntBits;
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_hir::{
+        HirExpr, HirExprKind, HirNodeId, HirPattern, HirProgram, HirType, LocalId, TypeId,
+    };
+
+    use axle_codegen_kernel::calls::{self, FnParams};
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::Repr;
+
+    use super::*;
+    use crate::hir_codegen::CodegenOptions;
+
+    /// A `ProgramCodegen` over an empty program, positioned in a `void` probe whose
+    /// one parameter has the shape `param`. The subject is a parameter rather than a
+    /// constant, so the compares a pattern emits are not folded away by the builder.
+    fn probe_with_param<'ctx, 'hir>(
+        context: &'ctx Context,
+        hir: &'hir HirProgram,
+        param: impl Into<Repr<'ctx>>,
+    ) -> (ProgramCodegen<'ctx, 'hir>, Value<'ctx>) {
+        let cg = ProgramCodegen::new_with_opts(
+            context,
+            "match_pattern_test",
+            StdlibMetadata::empty(),
+            hir,
+            CodegenOptions::default(),
+        )
+        .expect("ProgramCodegen::new_with_opts must succeed for an empty HIR program");
+        let signature = FnParams::new().and(param).fn_type_void(context.types());
+        let probe = cg.mcg.module.declare_function("probe", signature, None);
+        let entry = cg.ir().append_in(probe, "entry");
+        cg.ir().position(entry);
+        let subject = calls::nth_param(probe, 0).expect("the probe declares its one parameter");
+        (cg, subject)
+    }
+
+    /// Terminates the probe and prints the module, so a test reads what the pattern
+    /// emitted and nothing that follows it.
+    fn finish_probe(cg: &mut ProgramCodegen<'_, '_>) -> String {
+        cg.ir().ret(None).expect("the probe must terminate");
+        cg.mcg.module.ir_text()
+    }
+
+    /// The message of an internal refusal; any other outcome fails the test.
+    fn internal_refusal(err: Option<CodegenError>) -> String {
+        match err {
+            Some(CodegenError::Internal { message }) => message,
+            other => panic!("expected an internal refusal, got {other:?}"),
+        }
+    }
+
+    fn int_literal(value: i128, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    /// A wildcard matches every subject and binds nothing: the arm is taken by
+    /// construction, so its predicate is the constant `true`.
+    #[test]
+    fn test_pattern_matches_wildcard_is_constant_true_and_binds_nothing() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+
+        let cond = pattern_matches(
+            &mut cg,
+            &HirPattern::Wildcard,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("a wildcard must lower");
+
+        assert_eq!(
+            cond.as_int().zero_extended(),
+            Some(1),
+            "a wildcard predicate must be the constant true"
+        );
+        assert!(bindings.is_empty(), "a wildcard introduces no local");
+    }
+
+    /// A binder takes the scrutinee into a fresh local for the arm, and records that
+    /// it had no earlier slot so the arm's exit has nothing to restore but the
+    /// removal.
+    #[test]
+    fn test_pattern_matches_binding_brings_the_local_into_scope_with_no_prior_slot() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+
+        let cond = pattern_matches(
+            &mut cg,
+            &HirPattern::Binding(LocalId::new(7)),
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("a binder must lower");
+
+        assert_eq!(bindings.len(), 1, "one binder records one restore entry");
+        assert_eq!(bindings[0].0, 7, "the entry names the binder's local");
+        assert!(
+            bindings[0].1.is_none(),
+            "a fresh binder had no earlier slot to restore"
+        );
+        assert!(
+            cg.state.bindings.locals.get(&7).is_some(),
+            "the bound local must be in scope for the arm"
+        );
+        assert_eq!(
+            cond.as_int().zero_extended(),
+            Some(1),
+            "a binder always matches"
+        );
+    }
+
+    /// An integer literal is an equality test against the subject's own width.
+    #[test]
+    fn test_pattern_matches_int_literal_compares_the_subject_for_equality() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &HirPattern::IntLiteral(5),
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("an integer literal pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains("icmp eq i32"),
+            "an integer literal arm must be an equality compare at the subject's width"
+        );
+        assert!(bindings.is_empty(), "a literal pattern binds nothing");
+    }
+
+    /// The range's ordering follows the subject's signedness: a signed subject is
+    /// compared with signed predicates, so a negative value is below a non-negative
+    /// lower bound.
+    #[test]
+    fn test_pattern_matches_signed_int_range_orders_the_subject_signed() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let pattern = HirPattern::IntRange {
+            lo: Box::new(int_literal(0, HirType::I32)),
+            hi: Box::new(int_literal(10, HirType::I32)),
+            inclusive: false,
+        };
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &pattern,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("a signed range pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains("icmp sge i32"),
+            "the lower bound of a signed subject is a signed compare"
+        );
+        assert!(
+            ir.contains("icmp slt i32"),
+            "an exclusive upper bound is a strict signed compare"
+        );
+    }
+
+    /// The same bits order differently under the other signedness: a `u32` subject
+    /// with its high bit set lies above the bound, so the compares must be unsigned.
+    #[test]
+    fn test_pattern_matches_unsigned_int_range_orders_the_subject_unsigned() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let pattern = HirPattern::IntRange {
+            lo: Box::new(int_literal(100, HirType::U32)),
+            hi: Box::new(int_literal(255, HirType::U32)),
+            inclusive: true,
+        };
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &pattern,
+            PatternSubject::of_type(subject, &HirType::U32),
+            &mut bindings,
+        )
+        .expect("an unsigned range pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains("icmp uge i32"),
+            "the lower bound of an unsigned subject is an unsigned compare"
+        );
+        assert!(
+            ir.contains("icmp ule i32"),
+            "an inclusive upper bound is a non-strict unsigned compare"
+        );
+        assert!(
+            !ir.contains("icmp sge i32"),
+            "an unsigned subject must not be ordered by signed predicates"
+        );
+    }
+
+    /// Two branches each test the subject, and their results join on a phi so the
+    /// caller still reads one predicate.
+    #[test]
+    fn test_pattern_matches_or_of_two_branches_joins_the_branches_on_a_phi() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let pattern = HirPattern::Or(vec![HirPattern::IntLiteral(1), HirPattern::IntLiteral(2)]);
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &pattern,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("an or-pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains("phi i1"),
+            "an or-pattern with two branches must join its hit and miss paths on a phi"
+        );
+    }
+
+    /// A single-branch or-pattern is the branch itself, with no join to build.
+    #[test]
+    fn test_pattern_matches_or_of_one_branch_is_that_branch_with_no_join() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let pattern = HirPattern::Or(vec![HirPattern::IntLiteral(1)]);
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &pattern,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("a single-branch or-pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains("icmp eq i32"),
+            "the lone branch must still compare the subject"
+        );
+        assert!(
+            !ir.contains("phi i1"),
+            "a single branch needs no join, so no phi may be built"
+        );
+    }
+
+    /// An or-pattern with no branches is a sema bug, reported as an internal error.
+    #[test]
+    fn test_pattern_matches_or_without_branches_is_refused_as_an_internal_error() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+
+        let err = pattern_matches(
+            &mut cg,
+            &HirPattern::Or(Vec::new()),
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .err();
+
+        assert_eq!(
+            internal_refusal(err),
+            msg::MATCH_OR_EMPTY_BRANCHES,
+            "an empty or-pattern must name the sema invariant it broke"
+        );
+    }
+
+    /// A pattern the lowering does not know is a user-facing unsupported feature,
+    /// not an internal error.
+    #[test]
+    fn test_pattern_matches_unsupported_pattern_is_an_unsupported_feature() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+
+        let err = pattern_matches(
+            &mut cg,
+            &HirPattern::Unsupported("float range".to_string()),
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect_err("an unsupported pattern must be refused");
+
+        assert!(
+            matches!(err, CodegenError::Unsupported { .. }),
+            "an unsupported pattern must surface as an unsupported feature"
+        );
+    }
+
+    /// `null` is an address test, so a pointer subject compares its pointer word.
+    #[test]
+    fn test_pattern_matches_null_on_a_pointer_subject_compares_the_address() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().pointer());
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &HirPattern::NullLiteral,
+            PatternSubject::of_type(subject, &HirType::String),
+            &mut bindings,
+        )
+        .expect("a null pattern on a pointer must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains("icmp eq ptr"),
+            "a null pattern must compare the pointer word with null"
+        );
+    }
+
+    /// `null` on an integer subject is sema drift: the subject must be a pointer.
+    #[test]
+    fn test_pattern_matches_null_on_an_integer_subject_is_refused_as_an_internal_error() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+
+        let err = pattern_matches(
+            &mut cg,
+            &HirPattern::NullLiteral,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .err();
+
+        assert_eq!(
+            internal_refusal(err),
+            msg::NULL_PATTERN_SCRUTINEE_NOT_PTR,
+            "a null pattern on a non-pointer subject must name the broken invariant"
+        );
+    }
+
+    /// `Foo {}` names no field, so it matches without reading the scrutinee: the
+    /// empty list is taken before any pointer check.
+    #[test]
+    fn test_pattern_matches_empty_struct_pattern_matches_without_reading_the_subject() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+        let pattern = HirPattern::Struct {
+            class_id: TypeId::new(1),
+            fields: Vec::new(),
+        };
+
+        let cond = pattern_matches(
+            &mut cg,
+            &pattern,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("an empty struct pattern must lower");
+
+        assert_eq!(
+            cond.as_int().zero_extended(),
+            Some(1),
+            "an empty field list matches every subject"
+        );
+    }
+
+    /// A field-listing struct pattern destructures a pointer; an integer subject is
+    /// refused before any field is read.
+    #[test]
+    fn test_pattern_matches_struct_pattern_with_fields_refuses_a_non_pointer_subject() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+        let pattern = HirPattern::Struct {
+            class_id: TypeId::new(1),
+            fields: vec![(0, HirPattern::Wildcard)],
+        };
+
+        let err = pattern_matches(
+            &mut cg,
+            &pattern,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .err();
+
+        assert_eq!(
+            internal_refusal(err),
+            msg::STRUCT_PATTERN_SCRUTINEE_NOT_PTR,
+            "a struct pattern over a non-pointer subject must name the broken invariant"
+        );
+    }
+
+    /// A `CONST` pattern on an integer compares the subject with the constant's
+    /// value at the match site.
+    #[test]
+    fn test_pattern_matches_const_eq_on_an_integer_compares_the_constant() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let pattern = HirPattern::ConstEq {
+            value: Box::new(int_literal(5, HirType::I32)),
+            scrutinee_nullable: false,
+        };
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &pattern,
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("an integer const pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains("icmp eq i32"),
+            "an integer const pattern must be an equality compare"
+        );
+    }
+
+    /// A negative integer literal is sign-filled to the subject's width, so the
+    /// compare holds the constant `-1`, not its unsigned 32-bit reading.
+    #[test]
+    fn test_pattern_matches_negative_int_literal_compares_the_sign_filled_constant() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+
+        pattern_matches(
+            &mut cg,
+            &HirPattern::IntLiteral(-1),
+            PatternSubject::of_type(subject, &HirType::I32),
+            &mut bindings,
+        )
+        .expect("a negative integer literal pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains(", -1"),
+            "a negative literal must compare against the signed constant -1"
+        );
+        assert!(
+            !ir.contains("4294967295"),
+            "a negative literal must not be zero-filled to the unsigned width"
+        );
+    }
+
+    /// A `char` arm compares the scalar's code point, zero-filled above its bits.
+    #[test]
+    fn test_pattern_matches_char_literal_compares_its_code_point() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let (mut cg, subject) = probe_with_param(&context, &hir, context.types().int(IntBits::B32));
+        let mut bindings = Vec::new();
+        let letter = 'A';
+        let code_point = u32::from(letter);
+
+        pattern_matches(
+            &mut cg,
+            &HirPattern::CharLiteral(letter),
+            PatternSubject::of_type(subject, &HirType::Char),
+            &mut bindings,
+        )
+        .expect("a char literal pattern must lower");
+        let ir = finish_probe(&mut cg);
+
+        assert!(
+            ir.contains(&format!(", {code_point}")),
+            "a char arm must compare the subject with the literal's code point"
+        );
+    }
 }

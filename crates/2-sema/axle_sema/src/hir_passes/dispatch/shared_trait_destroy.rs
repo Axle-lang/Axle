@@ -3,9 +3,10 @@
 //! A `DropTraitObject` lowers to a `switch` over the trait's implementer
 //! closure. Emitted at every release site it duplicates the same arms: a widget
 //! tree releases rows of `dyn Widget[]` on every layout, and each synthesized
-//! destructor repeated a switch over the same hundred implementers. This pass
-//! moves the switch into one function per trait and rewrites the sites to calls
-//! of it, so the arms exist once.
+//! destructor repeated a switch over the same hundred implementers.
+//!
+//! This pass moves the switch into one function per trait and rewrites the
+//! sites to calls of it, so the arms exist once.
 //!
 //! Entry: the program after `drop_insertion`, its `DropTraitObject` statements
 //! placed. The blocking phase runs before the analyses, so this pass selects the
@@ -363,5 +364,129 @@ fn main() : i32 {
                 .any(|s| matches!(s.kind, HirStmtKind::DropTraitObject { .. })),
             "the generic release keeps the inline switch"
         );
+    }
+
+    /// A declared trait that no release names gets no destroy function: a
+    /// function over its type would be a trait-typed parameter nothing needs,
+    /// and the late value-use check reads that as a use of the trait.
+    #[test]
+    fn test_a_trait_nothing_releases_gets_no_destroy_function() {
+        let source = r#"
+trait Cell { fn size(self) : i32; }
+
+class Big : Cell {
+    constructor() {}
+    pub fn size(self) : i32 { return 1; }
+}
+
+fn main() : i32 {
+    return 3;
+}
+"#;
+        let program = analyze_code_uninlined(source);
+        assert!(
+            program.trait_destroy_fns.is_empty(),
+            "an unreleased trait publishes no destroy function"
+        );
+    }
+
+    /// The pass runs once: a second run over a program whose release sites
+    /// already call the shared function publishes no further function.
+    #[test]
+    fn test_run_second_time_publishes_no_further_destroy_function() {
+        let source = r#"
+trait Cell { fn size(self) : i32; }
+
+class Big : Cell {
+    pad : i64[];
+
+    constructor() {
+        self.pad = new i64[4];
+    }
+
+    pub fn size(self) : i32 {
+        return 1;
+    }
+}
+
+fn make() : Cell {
+    return new Big();
+}
+
+fn main() : i32 {
+    let c : Cell = make();
+    return c.size();
+}
+"#;
+        let mut program = analyze_code_uninlined(source);
+        let before = program.functions.len();
+        super::run(&mut program);
+        assert_eq!(
+            program.functions.len(),
+            before,
+            "the second run adds no dispatcher"
+        );
+    }
+
+    /// Each released trait gets its own release function, so a site releasing
+    /// one trait never runs the other trait's implementer switch.
+    #[test]
+    fn test_two_released_traits_each_get_their_own_destroy_function() {
+        let source = r#"
+trait Cell { fn size(self) : i32; }
+trait Shape { fn sides(self) : i32; }
+
+class Big : Cell {
+    pad : i64[];
+
+    constructor() {
+        self.pad = new i64[4];
+    }
+
+    pub fn size(self) : i32 {
+        return 1;
+    }
+}
+
+class Tile : Shape {
+    pad : i64[];
+
+    constructor() {
+        self.pad = new i64[4];
+    }
+
+    pub fn sides(self) : i32 {
+        return 4;
+    }
+}
+
+fn makeCell() : Cell {
+    return new Big();
+}
+
+fn makeShape() : Shape {
+    return new Tile();
+}
+
+fn main() : i32 {
+    let c : Cell = makeCell();
+    let s : Shape = makeShape();
+    return c.size() + s.sides();
+}
+"#;
+        let program = analyze_code_uninlined(source);
+        let trait_named = |wanted: &str| {
+            program
+                .types
+                .iter()
+                .find(|(_, def)| def.name() == wanted)
+                .map(|(id, _)| *id)
+                .expect("the fixture declares the trait")
+        };
+        assert_eq!(program.trait_destroy_fns.len(), 2, "one function per trait");
+        assert!(program.trait_destroy_fns.contains_key(&trait_named("Cell")));
+        assert!(program
+            .trait_destroy_fns
+            .contains_key(&trait_named("Shape")));
     }
 }

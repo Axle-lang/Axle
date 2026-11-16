@@ -142,3 +142,11 @@ every lambda it builds, so it is unreachable. See [Limits](#limits--uncabled).
 |---|---|---|
 | `async (params) => body` lambda | Not produced by the parser. `expressions/lambda.rs` sets `is_async: false` on every lambda, so the form is unreachable and the E0700 row for it has no producer. | `crates/1-frontend/axle_parser/src/expressions/lambda.rs`, and the `lambda_not_implemented` diagnostic (E0700) in `crates/2-sema/axle_sema/src/error/msg/unsupported.rs`. |
 | Captures by reference or by move | Not built. Only by-value scalars and `Shared<T>` are captured. | Would need an escape analysis for the environment; see the captures note in `crates/2-sema/axle_sema/src/hir_builder/expr/ctrl/lambda.rs`. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| E0730 has no sample, only a unit test | A sample holds it: `// EXPECT_ERROR: E0730` | stale | `tests/samples/compile_fail/unsupported/lambda_closure.axle` |
+| The `async` lambda E0700 row "has no producer" | Sema has the arm (`ExpressionKind::Lambda { is_async: true }` answers E0700); only the parser never sets the flag, so the arm is unreachable, not absent | wrong | `crates/2-sema/axle_sema/src/hir_builder/expr/mod.rs` (`lambda_not_implemented`); `crates/1-frontend/axle_parser/src/expressions/lambda.rs` |
+| E0729 is named for `Thread` and "as for `spawn`", and `await` is never gated on its operand | The page never states the gates: E0729 refuses a result that cannot ride the handle slot and a `Future<T>` handed into a launch; E0728 refuses `await` of a non-`Future` | missing | `crates/2-sema/axle_sema/src/error/msg/concurrency.rs` (`handle_type_not_portable`, `await_non_future`); `.claude/docs/errors/codes/concurrency.md` |

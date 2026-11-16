@@ -195,3 +195,113 @@ extern "C" fn fabs(x : f64) : f64;
  */
 @link(symbol = "fmod")
 extern "C" fn fmod(x : f64, y : f64) : f64;
+
+// ─── Single precision ───────────────────────────────────────
+// The `f`-suffixed routines: an `f32` method binds its own width, so the
+// argument is not widened to `f64`, computed there and narrowed back.
+
+/**
+ * Sine of `x`, in radians, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "sinf")
+extern "C" fn sinf(x : f32) : f32;
+
+/**
+ * Cosine of `x`, in radians, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "cosf")
+extern "C" fn cosf(x : f32) : f32;
+
+/**
+ * Tangent of `x`, in radians, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "tanf")
+extern "C" fn tanf(x : f32) : f32;
+
+/**
+ * Arc sine of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "asinf")
+extern "C" fn asinf(x : f32) : f32;
+
+/**
+ * Arc cosine of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "acosf")
+extern "C" fn acosf(x : f32) : f32;
+
+/**
+ * Arc tangent of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "atanf")
+extern "C" fn atanf(x : f32) : f32;
+
+/**
+ * Hyperbolic sine of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "sinhf")
+extern "C" fn sinhf(x : f32) : f32;
+
+/**
+ * Hyperbolic cosine of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "coshf")
+extern "C" fn coshf(x : f32) : f32;
+
+/**
+ * Hyperbolic tangent of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "tanhf")
+extern "C" fn tanhf(x : f32) : f32;
+
+/**
+ * `e` raised to `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "expf")
+extern "C" fn expf(x : f32) : f32;
+
+/**
+ * Natural logarithm of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "logf")
+extern "C" fn logf(x : f32) : f32;
+
+/**
+ * Base-2 logarithm of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "log2f")
+extern "C" fn log2f(x : f32) : f32;
+
+/**
+ * Base-10 logarithm of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "log10f")
+extern "C" fn log10f(x : f32) : f32;
+
+/**
+ * Cube root of `x`, in single precision.
+ * @param x  argument.
+ */
+@link(symbol = "cbrtf")
+extern "C" fn cbrtf(x : f32) : f32;
+
+/**
+ * `base` raised to `exponent`, in single precision.
+ * @param base      the base.
+ * @param exponent  the exponent.
+ */
+@link(symbol = "powf")
+extern "C" fn powf(base : f32, exponent : f32) : f32;

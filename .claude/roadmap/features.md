@@ -54,6 +54,9 @@
 | `§511` | La concurrence expose deux points d'entrée pour un thread, et un `join` qui jette sur le chemin heureux | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§512` | La même intention a plusieurs formes d'appel dans la stdlib | 🟢 | Surface du langage — types, syntaxe, ergonomie |
 | `§513` | `type X = Y` crée un type distinct, pas un alias | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§582` | `===` compare le contenu, `==` compare l'adresse (et la valeur pour un nombre) | 🟡 | Surface du langage — types, syntaxe, ergonomie |
+| `§583` | `Path` ne sait pas lister un dossier | 🟠 | Bibliothèque standard et migration natif → Axle |
+| `§611` | `copy` ne duplique ni une valeur de fonction, ni un `Weak<T>`, ni un struct nullable | 🟢 | Mémoire et propriété |
 | `§483` | Un motif de `match` refuse un `struct` valeur alors que la classe marche | 🟠 | Surface du langage — types, syntaxe, ergonomie |
 | `§484` | Surface mémoire : ce qui reste après `share` / `unshare` / `new T[n]` | — | Surface du langage — types, syntaxe, ergonomie |
 | `§485` | Range types, analyse numérique et itération multidimensionnelle | — | Surface du langage — types, syntaxe, ergonomie |
@@ -2770,6 +2773,29 @@ pas un blocage.
 
 ---
 
+### §583 — `Path` ne sait pas lister un dossier 🟠
+
+**Constat (ludax, 2026-11-12).** `std::io::path::Path` répond à `exists`, `isFile`, `isDirectory`, `size`,
+`mkdirs`, `delete`, mais rien ne donne le *contenu* d'un dossier : ni `Path::list()`, ni itérateur, ni équivalent
+dans `std::ffi::libc::fs`. Un programme qui propose un choix de sauvegardes, de niveaux ou de mods ne peut donc
+pas être écrit en Axle portable.
+
+**Contournement en place.** smalt a reçu un seam `platform::sys_dir` (un fichier par port) et une façade
+`smalt::Folder` (`folders(path)`, `files(path)`, `readable(path)`) :
+
+- Windows : `FindFirstFileW` / `FindNextFileW` / `FindClose` sur `path\*`, `WIN32_FIND_DATAW` lu par décalages
+  (attributs à 0, `cFileName` à 44, 592 octets), noms convertis d'UTF-16.
+- Linux : `opendir` / `readdir` / `closedir`, `struct dirent` lu par décalages glibc x86_64 (`d_type` à 18,
+  `d_name` à 19), repli sur `Path::isDirectory` pour `DT_UNKNOWN` et les liens.
+
+**Ce qu'il faudrait dans la stdlib.** `Path::entries() : ArrayList<string> ! IOException` (noms seuls, sans `.`
+ni `..`, ordre trié pour que le résultat ne dépende pas du système de fichiers), ou un itérateur fermable si
+l'on veut éviter l'allocation ; et de quoi distinguer dossier et fichier sans un `stat` par entrée (le système
+le donne déjà dans l'entrée). Le shim runtime `pathKind` existe : un `pathList` du même genre suffirait.
+
+**Coût du manque.** Deux fichiers `unsafe`-adjacents par port et deux tables de décalages recopiées de l'ABI,
+là où une ligne de stdlib suffirait.
+
 ## Mémoire et propriété
 
 Les cas où la propriété ou le recyclage d'un champ ne suit pas encore le flot.
@@ -2849,11 +2875,15 @@ possession de la valeur à `place`, avec le contrat du paramètre `own`.
   contient un tableau en a besoin.
 - Le nombre de sites du corpus à migrer n'est pas compté ; la migration est mécanique (le
   compilateur nomme chaque site).
-- Les docs affirment « copied on assignment — two bindings never alias » : vrai seulement pour les
-  scalaires aujourd'hui.
+- **La moitié struct est câblée.** `let b = a;` sur un struct qui tient un tableau, un objet ou un
+  `Shared<T>` est `E0794` ; `copy a` et `own a` sont les deux gestes
+  (`.claude/docs/memory/ownership/aggregates.md`). Reste la même règle pour un tableau et un
+  objet de classe, `own` sur un champ, et `share` d'une valeur.
 
 **Repro** : `let a = S { buf: new i32[2], n: 1 }; let mut b = a; b.buf[0] = 7; return a.buf[0];` →
 7 ; un `i32[]` stocké dans un champ puis relu → `E0501` ; un `string` stocké puis relu → compile.
+Un struct de scalaires
+ou de `string` n'est pas touché.
 
 **Garde** : un `compile_fail` qui fixe le message de la forme sans `own` (avec le hint `own x`),
 pour un struct, un tableau et un objet ; un `compile_pass` par forme où `own` est écrit, facultatif
@@ -3046,6 +3076,91 @@ un mot distinct pour le type nominal (`newtype`).
 **Taille** : S. **Sévérité** : 🟡 (breaking).
 
 ---
+
+### 582. `===` compare le contenu, `==` compare l'adresse (et la valeur pour un nombre) 🟡
+
+Décision de langage (12 novembre 2026) : les deux opérateurs d'égalité prennent chacun un sens
+fixe, lisible sans connaître le type des opérandes.
+
+| Opérateur | Sens voulu |
+|---|---|
+| `a == b` | la **même adresse** pour une valeur qui en a une (objet, tableau, `Shared<T>`, chaîne) ; la **même valeur** pour un nombre, un booléen, un caractère, une étiquette d'enum |
+| `a === b` | le **même contenu** : les chaînes octet par octet, un struct champ par champ, un tableau élément par élément |
+
+**Ce que fait le compilateur aujourd'hui.**
+
+- `==` convertit ses opérandes pour qu'ils se rencontrent (un `i32` élargi en `i64`, un
+  `T | null` contre un `T`) ; sur deux `string` il compare le **contenu**.
+- `===` est l'égalité de deux opérandes **de même type**, sans conversion : une règle de
+  typage, pas un autre sens de l'égalité.
+- Un struct n'a pas d'égalité du tout : `s1 == s2` et `s1 === s2` sont **E0761**.
+
+> **À reconfirmer :** ce que `==` fait aujourd'hui sur deux objets de classe (l'adresse,
+> d'après le message de E0761 qui range les adresses parmi ce qui se compare) n'a pas été
+> rejoué.
+
+**Ce qui change.**
+
+- `==` sur deux chaînes devient une comparaison d'adresse ; le contenu passe à `===`. C'est le
+  point le plus cassant : `if (name == "Ada")` est partout, dans le corpus, la stdlib et la
+  doc. Sans migration, une comparaison qui valait vrai vaudrait faux sans diagnostic.
+- `===` gagne un sens structurel sur les struct, les tableaux, les tuples et les enums à
+  données, qu'aucun opérateur ne compare aujourd'hui.
+- La règle « même type des deux côtés » que `===` porte aujourd'hui disparaît ou change de
+  nom.
+
+**Ce qui reste à décider.**
+
+- `===` sur deux objets de classe : champ par champ (et alors que fait-il d'un cycle ?), un
+  appel à une méthode `equals` que la classe déclare, ou un refus.
+- `==` entre un `T | null` et `null`, et entre deux enums à données.
+- `===` sur des flottants : `NaN === NaN`, `0.0 === -0.0`.
+- Le sort de `!=` et d'un éventuel `!==`.
+- La migration : un mode du compilateur qui signale chaque `==` sur deux chaînes, et
+  `axle fmt` qui le réécrit en `===`, avant de changer le sens.
+
+**Où** : le typage des opérateurs binaires et la coercition de `==` dans
+`crates/2-sema/axle_sema/src/hir_builder/expr/`, l'émission de la comparaison dans
+`crates/3-codegen/axle_codegen/src/hir_codegen/ops/`, le message de E0761, et les pages
+`.claude/docs/language/expressions-and-control-flow.md` et `docs/src/language/tour.md`.
+
+**Garde** : un `compile_pass` par ligne du tableau (adresse, valeur, contenu), un
+`compile_fail` par forme refusée, et le balayage du corpus après migration.
+
+**Taille** : L. Cassant ; à livrer dans une version mineure avec son outil de migration.
+
+### §611 — `copy` ne duplique ni une valeur de fonction, ni un `Weak<T>`, ni un struct nullable 🟢
+
+`copy a` copie champ par champ (`value_gestures::copy_shape`) : les octets pour une donnée simple,
+un clone pour un `string`, un tampon neuf pour un `T[]` de nombres, de `Shared<T>` ou de `string`,
+le handle pour un `Shared<T>`, le `clone()` de sa classe pour un objet, une marche élément par
+élément pour un tableau de structs ou d'objets, et un test de nullité pour un `T | null` sur une
+chaîne, un tableau ou un objet. Tout autre champ est refusé (`E0796`), et le struct ne se transmet
+alors que par `own`.
+
+```axle
+struct Watch { pub target : Weak<Node>; pub n : i32; }
+let g = copy h;      // E0796 : `target` est un `Weak<Node>`, qui n'a pas de copie
+```
+
+**Ce qui bloque.**
+
+- Une valeur de fonction : son environnement capturé a un propriétaire que la copie ne peut pas
+  reproduire sans décider qui le libère.
+- Un `Weak<T>` : la copie devrait prendre un compte faible, et le HIR n'a pas de `WeakInc`.
+- Un struct nullable (`S | null` où `S` tient un stockage) : sa forme taguée n'a aucun teardown,
+  donc ni la copie ni l'original ne libéreraient ce que la valeur tient.
+- Un tableau de tableaux : la marche par élément ne s'applique pas à un élément qui est lui-même
+  une marche.
+- Un `string[]` est copié en tampon neuf qui nomme les mêmes chaînes, parce qu'un `string[]` ne
+  possède pas ses chaînes. Le jour où ses slots les possèdent (§539), cette forme doit cloner.
+
+**Garde** : `compile_fail/structs/copy_of_a_struct_holding_an_object.axle` tient le refus d'une
+classe sans `clone()` ; un `compile_pass` équilibré par forme levée.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_builder/expr/mem/value_gestures/copy_shape.rs`.
+**Docs** : `.claude/docs/sema/lowering/value-gestures.md`. **Taille** : S par forme.
+**Dépendances** : §539.
 
 ## Projet, CLI, modules et point d'entrée
 
@@ -3368,6 +3483,14 @@ hauts de la mantisse, et un hachage de flottant passe par une conversion.
 **Garde.** Un `compile_pass` : `f32.fromBits(x.bits()) == x` pour des valeurs dont un NaN à charge
 utile et `-0.0` ; un test d'IR : un seul `bitcast`.
 
+**Mesure (blockland, 2026-11-12).** Un quatrième endroit, sur le chemin par pixel du jeu
+`games/blockland` : `lightExp2` (`ludax/src/render/light/light_math.axle`), appelé une à trois fois
+par pixel de brume. Faute de pouvoir écrire l'exposant d'un flottant, `lmathPow2Int` fabrique
+`2^n` par onze pas d'élévation au carré ; dans l'IR `-O 3` (`axle 0.20.0-dev 9dff274`) cela fait
+20 `select` et onze `fmul double` après une série dont dix `fdiv double` restent (119 lignes pour
+la fonction). `lmathLog2D` normalise sa mantisse par une boucle de moitiés, pour la même raison.
+Avec `f64.fromBits`, `2^n` est un décalage et un `bitcast`.
+
 **Taille** : S.
 
 ### 549. SIMD manuel : les voies flottantes n'ont ni racine carrée ni lecture indexée
@@ -3378,7 +3501,7 @@ bute sur deux absences : `sqrt` par voie (`llvm.sqrt.v8f32`) et la lecture d'une
 vecteur d'indices (gather ; `optimisations.md` le cite pour l'auto-vectoriseur, pas pour la
 surface manuelle). La boucle d'affichage de Ludax (accentuation, bloom, courbe de ton par table,
 code sRGB par table, tramage) ne peut donc pas être écrite en SIMD manuel, et l'auto-vectoriseur
-ne la prend pas (§545).
+ne la prend pas (§640).
 
 **Banc.** `tests/bench/game_numerics/display_compose` et `tonemap_srgb`.
 

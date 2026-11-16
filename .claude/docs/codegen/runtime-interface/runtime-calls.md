@@ -303,3 +303,9 @@ declaration alike, in whatever order the bindings arrive.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `RuntimeCall::shaped` takes no row, so its arguments are not checked against a declared parameter list | Unchecked | A parameter list passed to `shaped`, compared through `CallArgs::mismatch_against` the way `check_args_against` does for a row |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `__axle_llc_bytes` carries no `RuntimeFnDef` row, "in the same direct manner as `symbol::SIMD_INIT`" | `SIMD_INIT` does have a `RuntimeFnDef` row (no `axle_name`, void, no parameters) and `emit_simd_init` goes through `RuntimeCall::new`; only `LLC_BYTES` is row-less, declared by `declare_shaped_fn` in `mem/prefetch.rs` | wrong | `crates/0-base/axle_common/src/abi/runtime_fn/catalogue.rs` (`symbol::SIMD_INIT`) |

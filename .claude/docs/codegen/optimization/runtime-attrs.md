@@ -274,3 +274,9 @@ To add a new runtime fn:
 - [`attrs-fn.md`](attrs-fn.md)
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)
 - [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — the `nofree` / purity verdicts the `memory` bundle above is derived from
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `apply_if_readonly_query` stamps only when its row has `memory: Some(MemoryEffect::ReadOnly)` | `memory` is a plain `MemoryEffect` field, not an `Option`; the gate compares it to `MemoryEffect::ReadOnly`; the page's own memory-verdict section says so | stale | `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/plan.rs` (`apply_if_readonly_query`), `crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalogue.rs` (`RuntimeAttrSet`) |

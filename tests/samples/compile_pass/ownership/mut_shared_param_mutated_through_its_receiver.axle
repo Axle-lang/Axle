@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A `mut` parameter of a counted handle whose only mutation is a `mut self`
+// call keeps its `mut`: the receiver reaches the callee as a cast of the
+// handle, which names the same storage. Dropping the `mut` is refused as a
+// write through a read-only parameter, so flagging it as never mutated would
+// leave the signature no legal spelling.
+class Cell {
+    pub(file) value : i32;
+
+    constructor() {
+        self.value = 0;
+    }
+
+    pub(file) fn bump(mut self) {
+        self.value = self.value + 1;
+    }
+}
+
+fn bumpTwice(mut c : Shared<Cell>) {
+    c.bump();
+    c.bump();
+}
+
+fn main() : i32 {
+    let c : Shared<Cell> = share new Cell();
+    bumpTwice(c);
+    if (c.value != 2) { return 1; }
+    return 0;
+}

@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0509
+// Renaming the borrowed parameter does not give the task a claim on it.
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn read(n : Node) : i32 {
+    return n.v;
+}
+
+fn launch(n : Node) : i32 {
+    let m = n;
+    let f : Future<i32> = spawn read(m);
+    return await f;
+}
+
+fn main() : i32 {
+    return launch(new Node(1)) - 1;
+}

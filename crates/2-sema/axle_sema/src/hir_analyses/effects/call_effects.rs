@@ -398,10 +398,10 @@ impl HirVisitMut for CallEffectPass<'_> {
         }
         if let HirExprKind::Call(call) = &mut expr.kind {
             if self.tail_sites.contains(&id) {
-                call.effect.tail_position = TailPosition::Tail;
+                call.effect.set_tail_position(TailPosition::Tail);
             }
-            call.effect.preserves_caller_locals =
-                preserves_caller_locals(&call.target, &call.args, self.may_throw);
+            let preserves = preserves_caller_locals(&call.target, &call.args, self.may_throw);
+            call.effect.set_preserves_caller_locals(preserves);
             let raised = self.raised_by(&call.target);
             self.raises(&raised);
         }

@@ -1,7 +1,7 @@
 //! **E0009 missing return value** — a bare `return;` in a non-void
 //! function.
 //!
-//! Only invoked from `flow::check_function` for functions whose declared return
+//! Only invoked from `flow::check` for functions whose declared return
 //! type is non-Unit. The visitor walks every `return` statement and
 //! flags the ones with no expression.
 
@@ -39,6 +39,7 @@ mod tests {
 
     use super::*;
     use crate::error::ErrorCode;
+    use crate::tests::analyze_code_recovering;
 
     fn sp() -> Span {
         Span::dummy()
@@ -89,5 +90,54 @@ mod tests {
         );
         let body = HirBlock::new(vec![ret], sp());
         assert!(check(body).is_empty());
+    }
+
+    fn source_refusals(source: &str) -> Vec<SemanticError> {
+        analyze_code_recovering(source).1
+    }
+
+    fn e0009_count(errors: &[SemanticError]) -> usize {
+        errors.iter().filter(|e| e.code == ErrorCode::E0009).count()
+    }
+
+    /// A bare `return;` inside a loop body is found by the walk, which
+    /// descends into the loop, not only into the function's top level.
+    #[test]
+    fn test_bare_return_inside_a_for_body_in_non_void_reports_once() {
+        let source = r#"fn clamp(n : i32) : i32 {
+    for (i of 0..3) {
+        if (i > 1) { return; }
+    }
+    return n;
+}
+fn main() : i32 { return 0; }
+"#;
+        let errors = source_refusals(source);
+        assert_eq!(e0009_count(&errors), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn test_bare_return_inside_a_while_body_in_non_void_reports_once() {
+        let source = r#"fn clamp(n : i32) : i32 {
+    while (n > 0) { return; }
+    return n;
+}
+fn main() : i32 { return 0; }
+"#;
+        let errors = source_refusals(source);
+        assert_eq!(e0009_count(&errors), 1, "{errors:?}");
+    }
+
+    /// A void function's `return;` is its normal exit, so the check, which
+    /// runs only for non-unit functions, leaves it alone.
+    #[test]
+    fn test_bare_return_in_void_function_is_accepted() {
+        let source = r#"fn tick(n : i32) : void {
+    if (n < 0) { return; }
+}
+fn main() : i32 { return 0; }
+"#;
+        let errors = source_refusals(source);
+        assert_eq!(e0009_count(&errors), 0, "{errors:?}");
     }
 }

@@ -337,6 +337,26 @@ heap classes, generic reconstructions) keys under `naming::CTOR_NAME`
 by handle-class-ness mirrors `ctor_self_param`: a heap ctor keyed under
 `"new"` (or vice versa) would make `new Class(args)` unresolvable.
 
+### Constructors and native methods
+
+The ctor forms are built in `stdlib_class/register.rs`; a native method in
+`stdlib_class/native_fn.rs`. Each runs under `with_saved_fn_counters`, because
+synthesis happens mid-lowering of a real function (`new HashMap()` inside
+`main`) and a leaked counter makes the next user `let` collide on `LocalId(0)`.
+
+| Decision | Why | What goes wrong without it |
+|---|---|---|
+| Register under `Class::__ctor` | `check_ctor_signature` reads it to validate `new Class(args)` arity | The arity check finds no constructor |
+| Carry the declaration's `throws`, never default it | `may_throw` reads it off the ctor | An empty set claims `new C()` cannot raise |
+| Resolve ctor `throws` from names (external ctor) | A stdlib module is compiled alone, so a cross-module exception is `HirType::Error` in its HIR | The ctor reads as infallible: no landing pad at the call site, and a `throw` in its body lands nowhere |
+| Exception ctor: `SelfExpr` as the assignment receiver, heap-lowered classes only | The ctor-init analysis and the field-write path recognise it like a hand-written body; the `message` GEPs address a struct pointer | The message is never stored, or the ctor is built for a handle class |
+| External ctor: `link_symbol` is the mangled `__ctor` | Codegen reads `link_symbol` before `name`; the body is compiled under that symbol in `stdlib.bc` | An undefined symbol at link time |
+| Table entry is `Public` | A constructor is reached by `new C()`, not through a name the visibility ladder governs | Visibility refuses `new` |
+| Native method: `name` is the qualified key, mangled symbol in `link_symbol` | Every other method carries the qualified key | A bare name reads as a different member than a user function of the same name |
+| Native method: params follow the metadata, `self` typed plain `User(class)` | A handle class lowers it to `i64`; a static has no `self` | The stub's signature disagrees with the native shim |
+| Native method: `returns_borrowed_field` feeds `stdlib_opaque_returns` | A bodiless stub cannot infer "an `is_native` return is fresh" | A method returning a receiver field is freed: a glibc abort. Keying on `!is_native` is too wide, it demotes Axle-bodied producers |
+| `Thread.join` is registered in `reraises_captured_exception` | The one place the class and method pair is in hand | A captured exception is never re-raised at the join |
+
 ### Module-namespace reachability (`use std;` / `use std::concurrent;`)
 
 `synthesize_module_namespace` (in `mod.rs`) walks every function the namespace covers and pulls a function in iff **every** user-type reference in its signature is synthesisable — the metadata answers that as one question, `declares_type_anywhere`, over its three type namespaces: class, trait, and value type (enum or struct). A function whose signature bottoms out in something the blob does not carry as a type — a type alias — stays reachable only through an explicit `use std::module::fn;`.
@@ -452,6 +472,13 @@ Stdlib traits are stored in `StdlibMetadata.modules[*].hir.traits: Vec<HirTraitE
 2. Lower each method through `with_saved_fn_counters` (param-id allocation is local to the method; see also `register::register_synthetic_ctor` and `native_fn::synthesise_native_fn`).
 3. Back-fill `methods` + `extends` slots once every nested signature resolves.
 4. Parent traits recurse transitively; each recursive call is idempotent and counter-safe.
+
+| Decision | Why | What goes wrong without it |
+|---|---|---|
+| The id joins `trait_type_ids` | A later signature must know the name denotes a trait and build a `HirType::TraitObject` | A trait reference lowers as a class |
+| Method params are the contract arguments only | The receiver is implicit, as in the local-trait lowering and the metadata extractor | Every `recv.method()` call site expects one argument too many |
+| Throw names go through `resolve_throws_names` | It synthesises the exception class on demand and reports an unknown type | Diagnostics differ from native `throws` methods |
+| A defaulted method stamps only `has_default` | The body is grafted per implementing class | Conformance rejects a class that omits the method |
 
 ## FFI mangling
 

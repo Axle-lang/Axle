@@ -1,7 +1,9 @@
 # Errors — non-negotiable rules + style
 
-How Axle words its diagnostics, carries them from the phase that finds them to
-the user's terminal or editor, and keeps each code's wire spelling stable.
+**What this page covers.** How Axle words its diagnostics, carries them from the
+phase that finds them to the user's terminal or editor, and keeps each code's
+wire spelling stable. The code-by-code detail is in
+[`catalogue.md`](catalogue.md) and [`codes/`](codes/).
 
 ## Five non-negotiable rules
 
@@ -13,21 +15,31 @@ the user's terminal or editor, and keeps each code's wire spelling stable.
 
 ## Wire format
 
-Rendered via `ariadne` (spans and coloured labels). Each phase carries its own
-error type — `SemanticError`, `CodegenError`, `ParseError` — and every one of them
-is an error. There is no separate severity value: `axle_cli` renders each report
-as `ReportKind::Error`. Editor lints (`axle.unused`, `axle.unused-mut`) are
-computed by the LSP itself (`axle_lsp::lints`) directly from the HIR, outside the
-sema diagnostic stream.
+The CLI renders through `ariadne` (spans and coloured labels). Each phase carries
+its own error type — `LexError`, `ParseError`, `SemanticError`, `CodegenError` —
+and every one of them is an error. There is no separate severity value:
+`axle_cli` renders each report as `ReportKind::Error`. Editor lints
+(`axle.unused`, `axle.unused-mut`) are computed by the LSP itself
+(`axle_lsp::lints`) directly from the HIR, outside the sema diagnostic stream.
+
+| Phase | Error type | Span | Hint | LSP `code` |
+|---|---|---|---|---|
+| lexer | `LexError` | yes, plus labels | — | `lex` |
+| parser | `ParseError` | yes, plus labels | optional | `parse` |
+| sema | `SemanticError` | yes, plus labels | optional | `stable_id()`, e.g. `E0002` |
+| codegen | `CodegenError` | none (`span()` is always `None`) | none | — (a compiler fault, not a user error) |
+
+A codegen error therefore prints as the header-only `error[CODEGEN]: …` line,
+without a source frame.
 
 ### Path of a diagnostic
 
 ```text
 phase      typed error                       rendered by                  seen by
 -----      -----------                       -----------                  -------
-lexer,     ParseError / SemanticError /      axle_cli/src/errors.rs      terminal (ariadne)
-parser,    CodegenError (factory in          (ariadne, ReportKind::Error)
-sema,      error/msg/<topic>.rs)
+lexer,     LexError / ParseError /           axle_cli/src/errors.rs       terminal (ariadne)
+parser,    SemanticError / CodegenError      (ariadne, ReportKind::Error)
+sema,      (factory in error/msg/<topic>.rs)
 codegen
                                              axle_lsp/src/diagnostics.rs  editor (Diagnostic)
                                              message + "hint:" line,      code_actions read
@@ -37,10 +49,14 @@ codegen
 
 ## Implementation
 
-- Sema: `SemanticError::*` factories, minted by the `def_error!` macro in
-  `crates/2-sema/axle_sema/src/error/diag.rs` (e.g. `SemanticError::type_mismatch(message, span)`).
-- Codegen: `axle_codegen::error::msg::*` constants and factories, next to the
-  `CodegenError` enum.
+| Phase | Where the wording lives | Shape |
+|---|---|---|
+| sema | `SemanticError::*` factories in `crates/2-sema/axle_sema/src/error/msg/<topic>.rs`, minted by the `def_error!` macro in `crates/2-sema/axle_sema/src/error/diag.rs` | `def_error!(name(args) = E0xxx, "message", hint = "hint")`; the span is appended as the last parameter |
+| codegen | `axle_codegen::error::msg::*` constants and factories, next to the `CodegenError` enum | a `String` handed to `CodegenError::Internal` / `Unsupported` |
+
+A factory that needs prose built at run time (a pretty-printed type, a list) stays
+hand-written in its `msg/*.rs` module; `SemanticError::type_mismatch(message, span)`
+is one.
 
 No multi-line `format!(` at a diagnostic site. Every message is a factory (CONV-008).
 
@@ -57,7 +73,7 @@ a form tools (the LSP) can act on without parsing prose:
   exhaustive. A new `ErrorCode` variant that is not listed fails to compile.
 - **`SemanticError.data: SemanticErrorData`** — an optional structured payload
   (serde). It defaults to `None`. Factories with an actionable fix set it through
-  `with_data`: today `UndefinedName` (E0002, `undefined_variable`) and
+  `with_data`: `UndefinedName` (E0002, `undefined_variable`) and
   `StdlibTypeNeedsUse` (E0002, `stdlib_type_needs_use`). The LSP serialises it
   into `Diagnostic.data`, and its `code_actions` provider reads the typed fields
   instead of pattern-matching the message.
@@ -73,7 +89,7 @@ a form tools (the LSP) can act on without parsing prose:
 ## See also
 
 - [`failure-transport.md`](failure-transport.md) — what carries a failure between two functions, and how a handler is chosen. Partly built: the transport in force is the one in [`../codegen/lowering/exceptions.md`](../codegen/lowering/exceptions.md).
-- [`catalogue.md`](catalogue.md) — the master index: every `ErrorCode` with its condition, status (live / reserved / retired) and mint site, generated against the enum
+- [`catalogue.md`](catalogue.md) — the master index: every `ErrorCode` with its condition, status (live / reserved / retired) and mint site, kept by hand against the enum
 - [`codes/`](codes/) — per-family detail: [types & members](codes/types-and-members.md), [ownership & bounds](codes/ownership-and-bounds.md), [concurrency](codes/concurrency.md), [closures & arrays](codes/closures-and-arrays.md), [SIMD](codes/simd.md), [unimplemented](codes/unimplemented.md), [internal & codegen](codes/internal-and-codegen.md)
 - [`../sema/checks/`](../sema/checks/) — the checks that emit the sema codes
 - [`../codegen/README.md`](../codegen/README.md) — the `CodegenError` variants
@@ -84,3 +100,9 @@ a form tools (the LSP) can act on without parsing prose:
 |---|---|---|
 | Structured `data` on other codes | Set for E0002 only. Every other factory carries the message and the span. | `with_data` on the factory of a code whose quick fix needs a typed field. |
 | The `hint:` line is joined into the LSP message text | Done in `semantic_to_diagnostic`, so a client that reads only `message` sees the hint inline. | A separate `Diagnostic` field for the hint, if a client needs it apart from the message. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| the `code_actions` provider reads the typed fields instead of pattern-matching the message | `resolve_undefined_name` reads `SemanticErrorData` first, then falls back to `parse_undefined_name` on the message when `data` is absent | wrong | `crates/6-tools/axle_lsp/src/code_actions.rs` (`resolve_undefined_name`, `parse_undefined_name`) |

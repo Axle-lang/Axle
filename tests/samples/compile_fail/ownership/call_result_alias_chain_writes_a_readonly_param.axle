@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0283
+// Two accessor hops and a second local keep naming the parameter's object.
+
+class Cell {
+    pub n : i32;
+
+    constructor() {
+        self.n = 1;
+    }
+
+    pub fn same(self) : Cell {
+        return self;
+    }
+
+    pub fn bump(mut self) : void {
+        self.n = self.n + 1;
+    }
+}
+
+fn reset(h : Cell) : void {
+    let mut d = h.same().same();
+    let mut e = d;
+    e.n = 0;
+}
+
+fn main() : i32 {
+    let h : Cell = new Cell();
+    reset(h);
+    return h.n;
+}

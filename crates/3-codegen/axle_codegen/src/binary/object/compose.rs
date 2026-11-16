@@ -78,14 +78,12 @@ pub fn module_to_binary_with_cpu(
     emit_and_link(plan, |obj_file| write_module(module, obj_file, &emit))
 }
 
-/// Emit a Module to a native executable using a **pre-built**
-/// `Machine` — the one the pass pipeline already constructed, so
-/// an `-O ≥ 2` compile pays `create_target_machine` once instead of
-/// twice.
+/// Emit a Module to a native executable using a **pre-built** [`Machine`] — the
+/// one the pass pipeline already constructed, so an `-O ≥ 2` compile pays
+/// `create_target_machine` once instead of twice.
 ///
-/// `reloc` on `plan` must match the model `machine` was built with:
-/// `Machine` exposes no getter for it, and the linker stage needs
-/// it to decide `-no-pie`.
+/// `reloc` on `plan` must match the model `machine` was built with: [`Machine`]
+/// exposes no getter for it, and the linker stage needs it to decide `-no-pie`.
 pub fn module_to_binary_with_machine(
     module: &Module,
     machine: &Machine,
@@ -99,7 +97,7 @@ pub fn module_to_binary_with_machine(
 /// Parse a textual LLVM IR string and emit it as a native executable.
 ///
 /// Kept around for callers that still hand IR strings instead of
-/// building a `Module` directly (tests, replays).
+/// building a [`Module`] directly (tests, replays).
 pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), CodegenError> {
     let context = Context::new();
     let module = context
@@ -172,39 +170,5 @@ pub fn objects_to_binary(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::env;
-
-    use super::*;
-    use crate::target::{Arch, Platform};
-
-    /// A failing emit must not reach the linker, and must leave the scratch
-    /// directory gone: the objects a partial build wrote are exactly what a
-    /// link over "whatever is there" would pick up.
-    #[test]
-    fn test_objects_to_binary_drops_the_scratch_dir_when_emission_fails() {
-        let target = TargetSpec::new(Platform::Linux, Arch::X86_64);
-        let output = env::temp_dir().join("axle_never_linked");
-        let plan = BinaryEmitPlan {
-            target: &target,
-            output: &output,
-            link: &LinkConfig::default(),
-            reloc: machine::DEFAULT_RELOC,
-            prof: None,
-        };
-        let mut seen = PathBuf::new();
-        let result = objects_to_binary(&plan, |scratch| {
-            seen = scratch.to_path_buf();
-            Err(vec![emit_err("emission refused".to_string())])
-        });
-        assert!(result.is_err(), "the failure must propagate");
-        assert!(
-            !seen.exists(),
-            "the scratch dir must not survive the failure"
-        );
-        assert!(
-            !output.exists(),
-            "no executable may be produced when emission failed"
-        );
-    }
-}
+#[path = "compose_tests.rs"]
+mod tests;

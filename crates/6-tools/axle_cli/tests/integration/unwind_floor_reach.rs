@@ -30,6 +30,12 @@ const RAISES: u64 = 1;
 
 /// The two shapes, sharing everything but the clause's class.
 ///
+/// The buffer is also named as a whole value (`pinned`), which keeps it on the
+/// heap: a buffer only indexed is bump-allocated from the arena, outside a loop
+/// or in a loop that rewinds per iteration, and has no release to land on the
+/// unwind edge, so the floor under test would have nothing to move. Every
+/// program below carries the same alias for the same reason.
+///
 /// `escapes` raises `Bang` past a clause accepting `clause_class`. With
 /// `Bang` the exception is handled in the frame and the buffer is released at
 /// the `catch`; with `Other` it leaves, and the release has to ride the unwind
@@ -45,14 +51,21 @@ fn program(clause_class: &str) -> String {
          }}\n\
          \n\
          fn escapes() : i32 ! Bang {{\n\
-         \x20   let mut buf : i8[] = new i8[40000];\n\
-         \x20   buf[0] = 3 as i8;\n\
-         \x20   try {{\n\
-         \x20       boom();\n\
-         \x20   }} catch e : {clause_class} {{\n\
-         \x20       return buf[0] as i32;\n\
+         \x20   let mut seen : i32 = 0;\n\
+         \x20   let mut round : i32 = 0;\n\
+         \x20   while (round < 1) {{\n\
+         \x20       let mut buf : i8[] = new i8[40000];\n\
+         \x20       buf[0] = 3 as i8;\n\
+         \x20       let pinned : i8[] = buf;\n\
+         \x20       try {{\n\
+         \x20           boom();\n\
+         \x20       }} catch e : {clause_class} {{\n\
+         \x20           return buf[0] as i32;\n\
+         \x20       }}\n\
+         \x20       seen = buf[0] as i32;\n\
+         \x20       round = round + 1;\n\
          \x20   }}\n\
-         \x20   return buf[0] as i32;\n\
+         \x20   return seen;\n\
          }}\n\
          \n\
          fn main() : i32 {{\n\
@@ -128,14 +141,21 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
          }
          
          fn escapes() : i32 ! Derived {
-             let mut buf : i8[] = new i8[40000];
-             buf[0] = 7 as i8;
-             try {
-                 boom();
-             } catch e : Base {
-                 return buf[0] as i32;
+             let mut seen : i32 = 0;
+             let mut round : i32 = 0;
+             while (round < 1) {
+                 let mut buf : i8[] = new i8[40000];
+                 buf[0] = 7 as i8;
+                 let pinned : i8[] = buf;
+                 try {
+                     boom();
+                 } catch e : Base {
+                     return buf[0] as i32;
+                 }
+                 seen = buf[0] as i32;
+                 round = round + 1;
              }
-             return buf[0] as i32;
+             return seen;
          }
          
          fn main() : i32 {
@@ -178,14 +198,21 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
          }
          
          fn escapes() : i32 ! Base {
-             let mut buf : i8[] = new i8[40000];
-             buf[0] = 7 as i8;
-             try {
-                 boom();
-             } catch e : Derived {
-                 return buf[0] as i32;
+             let mut seen : i32 = 0;
+             let mut round : i32 = 0;
+             while (round < 1) {
+                 let mut buf : i8[] = new i8[40000];
+                 buf[0] = 7 as i8;
+                 let pinned : i8[] = buf;
+                 try {
+                     boom();
+                 } catch e : Derived {
+                     return buf[0] as i32;
+                 }
+                 seen = buf[0] as i32;
+                 round = round + 1;
              }
-             return buf[0] as i32;
+             return seen;
          }
          
          fn main() : i32 {
@@ -238,16 +265,23 @@ fn test_a_finally_releases_what_the_try_was_entered_with_after_the_finally() {
          }}\n\
          \n\
          fn escapes() : i32 ! Bang {{\n\
-         \x20   let mut buf : i8[] = new i8[{huge}];\n\
-         \x20   buf[0] = 5 as i8;\n\
-         \x20   try {{\n\
-         \x20       boom();\n\
-         \x20   }} catch e : Other {{\n\
-         \x20       return 0;\n\
-         \x20   }} finally {{\n\
-         \x20       buf[1] = buf[0];\n\
+         \x20   let mut seen : i32 = 0;\n\
+         \x20   let mut round : i32 = 0;\n\
+         \x20   while (round < 1) {{\n\
+         \x20       let mut buf : i8[] = new i8[{huge}];\n\
+         \x20       buf[0] = 5 as i8;\n\
+         \x20       let pinned : i8[] = buf;\n\
+         \x20       try {{\n\
+         \x20           boom();\n\
+         \x20       }} catch e : Other {{\n\
+         \x20           return 0;\n\
+         \x20       }} finally {{\n\
+         \x20           buf[1] = buf[0];\n\
+         \x20       }}\n\
+         \x20       seen = buf[1] as i32;\n\
+         \x20       round = round + 1;\n\
          \x20   }}\n\
-         \x20   return buf[1] as i32;\n\
+         \x20   return seen;\n\
          }}\n\
          \n\
          fn main() : i32 {{\n\

@@ -127,6 +127,8 @@ composed bound is computed lazily by a hop-capped Bellman–Ford:
 | `query_diff(hi, lo, max_hops)` | one pair | `O(max_hops · E)` over the seeded edges |
 | `relax_from(dbc, lo, max_hops)` | whole row from one subtrahend | one relaxation, `O(max_hops · E)` in the worst case |
 | `Graph::relax(lo, max_hops)` | whole row, store laid out once | per round, only the edges leaving what the last round improved |
+| `Graph::bounds_among(keys, max_hops)` | every bound between two of `keys` | one walk per key that has an out-edge, on shared buffers |
+| `StoreRows::diff(hi, lo)` | any number of pairs of one unchanged store | one layout, one walk per distinct `lo` |
 
 The distinction is compile time, not precision — a `K × K` closure pair-by-pair
 costs a factor `K` more. Each round reads the *previous* round's distances, so

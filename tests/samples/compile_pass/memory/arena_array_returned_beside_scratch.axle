@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// One function owns two arrays with different lifetimes: `tmp` never leaves
+// the call, `out` is returned. Only `tmp` may go to the arena. The function
+// rewinds at exit, and if `out` had been bump-allocated beside it the caller
+// would read recycled memory, which the next call's scratch then overwrites.
+//
+// Each result is read after later calls have run, so a result that lived in
+// the arena would already hold another call's data.
+
+@inline(never)
+fn build(n : i64) : i64[] {
+    let mut tmp : i64[] = new i64[n];
+    let mut out : i64[] = new i64[n];
+    let mut i : i64 = 0;
+    while (i < n) {
+        tmp[i] = i * i;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < n) {
+        out[i] = tmp[i] + tmp[n - 1 - i];
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() : i32 {
+    let first : i64[] = build(10);
+    let second : i64[] = build(12);
+    let mut s : i64 = 0;
+    while (s < 1000) {
+        let n : i64 = 10 + s % 5;
+        let r : i64[] = build(n);
+        let len : i64 = r.length;
+        if (len != n) { return 1; }
+        // out[0] = 0 + (n - 1)^2
+        if (r[0] != (n - 1) * (n - 1)) { return 2; }
+        s = s + 1;
+    }
+    // out[3] = 9 + 36 for n == 10.
+    if (first[3] != 45) { return 3; }
+    if (first[9] != 81) { return 4; }
+    // out[0] = 0 + 11^2 for n == 12.
+    if (second[0] != 121) { return 5; }
+    return 0;
+}

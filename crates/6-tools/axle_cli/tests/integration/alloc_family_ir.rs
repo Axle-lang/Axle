@@ -128,6 +128,11 @@ fn test_dynamic_array_buffer_is_released_through_the_tier_dispatcher() {
 /// A constant-count `new T[k]` local is released by the libc `free` its
 /// `malloc` pairs with, never the dispatcher.
 ///
+/// The sample declares the buffer inside a loop that also stores an object
+/// outside the turn, so the loop takes no per-turn rewind: a buffer outside any
+/// loop, or one the turn's rewind reclaims, is bump-allocated and has no
+/// `malloc` to pair.
+///
 /// The count is a literal below the huge threshold, so the buffer can only have
 /// come from libc: the dispatcher's runtime lookup would answer what the type of
 /// the initialiser already says, and its opaque body is what keeps LLVM from
@@ -191,6 +196,10 @@ fn test_unobserved_constant_count_buffer_is_removed_at_o2() {
 /// scope owning it; a libc `free` that LLVM can see would make a read through
 /// that name undefined behaviour, where the opaque dispatcher leaves it a plain
 /// read of released memory the owner's release already settled.
+///
+/// The sample declares the buffer inside a loop that also stores an object
+/// outside the turn: the loop takes no per-turn rewind, so the buffer is not
+/// bump-allocated and still reaches libc.
 ///
 /// Reddens if the confinement test is dropped and the buffer is released by the
 /// pairing `free` whatever else names it.

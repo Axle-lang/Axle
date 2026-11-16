@@ -6,6 +6,8 @@
 //! before truncating, which is the shape x86 selects as a saturating pack
 //! (`vpmovsdw`, `vpackuswb`); `reinterpret` is a `bitcast`.
 
+use std::cmp::Ordering;
+
 use axle_hir::{HirExpr, VectorElem, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
@@ -42,14 +44,13 @@ pub(super) fn lower_convert<'ctx, 'hir>(
     let v = operand(cg, args)?;
     let target = vec_llvm_ty(cg, VectorShape::new(to, shape.lanes))?;
     let (from_bits, to_bits) = (shape.elem.bits(), to.bits());
-    let out = if to_bits > from_bits && shape.elem.is_signed() {
-        cg.ir().int_s_extend(v, target, labels::LL_VEC_CONVERT)?
-    } else if to_bits > from_bits {
-        cg.ir().int_z_extend(v, target, labels::LL_VEC_CONVERT)?
-    } else if to_bits < from_bits {
-        cg.ir().int_truncate(v, target, labels::LL_VEC_CONVERT)?
-    } else {
-        v
+    let out = match to_bits.cmp(&from_bits) {
+        Ordering::Greater if shape.elem.is_signed() => {
+            cg.ir().int_s_extend(v, target, labels::LL_VEC_CONVERT)?
+        }
+        Ordering::Greater => cg.ir().int_z_extend(v, target, labels::LL_VEC_CONVERT)?,
+        Ordering::Less => cg.ir().int_truncate(v, target, labels::LL_VEC_CONVERT)?,
+        Ordering::Equal => v,
     };
     Ok(out.into())
 }

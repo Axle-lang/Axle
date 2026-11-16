@@ -8,8 +8,7 @@
 //!
 //! Submodules: [`walker`] (the state and the peel rules), [`assign`] (where a
 //! store ties its value), [`visit`] (the exhaustive descent), [`collect`] (the
-//! reassignment seal and the container-edge fixpoint), [`classify`] (one-shot
-//! predicates).
+//! reassignment seal and the container-edge fixpoint).
 //!
 //! # Where this walk deliberately differs from the stack walk
 //!
@@ -37,7 +36,6 @@
 //!   promotions, never soundness.
 
 mod assign;
-mod classify;
 mod collect;
 mod visit;
 mod walker;

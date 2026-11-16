@@ -6,11 +6,15 @@
 
 **How.** Each operation rests on one width relation. Sema refuses the others, and codegen emits `sext`, `zext`, `trunc`, a clamp or a `bitcast`.
 
-This page covers the three operations that change a vector's lane type:
-`Convert`, `Saturate`, `Reinterpret`. They are the widen / narrow / pack steps
-every integer kernel is built from — bytes widened to 16-bit lanes before a
-multiply, 32-bit sums packed back to 16 bits, a signed vector read as unsigned
-for an unsigned multiply.
+They are the widen / narrow / pack steps every integer kernel is built from —
+bytes widened to 16-bit lanes before a multiply, 32-bit sums packed back to 16
+bits, a signed vector read as unsigned for an unsigned multiply.
+
+| Op | Surface | Lowers to | x86 selects |
+|---|---|---|---|
+| `Convert` | `T.convert(v)` | `sext` / `zext` / `trunc`, or nothing at an equal width | `vpmovzx*` / `vpmovsx*`, `vpmov*` truncations |
+| `Saturate` | `T.saturate(v)` | `llvm.smax` + `llvm.smin` (signed source) or `llvm.umin` (unsigned), then `trunc` | `vpackssdw` / `vpackuswb` (AVX2), `vpmovsdw` / `vpmovusdw` (AVX-512) |
+| `Reinterpret` | `T.reinterpret(v)` | `bitcast` | no instruction |
 
 ## The shape rule
 
@@ -19,6 +23,9 @@ and the argument is the vector converted — `i16x32.convert(bytes)`, like
 `splat` and `load`. The instance spelling `v.convert()` is **E0714**
 (`vector_op_needs_type_receiver`); `vector_builtins/instance.rs::dispatch_vec_instance`
 refuses the three names before looking them up.
+
+Sema builds them in `vector_builtins/convert.rs::build_conversion`, reached
+from the type-name dispatcher before the op-name lookup.
 
 The HIR call is built on the **operand** shape, the destination riding on the
 op — `Convert { to: VectorElem }`, `Saturate { to: VectorElem }`,
@@ -50,8 +57,7 @@ Each lane to `T`'s lane type, lane count kept.
 - An **equal** width reads the same bits under the other signedness.
 
 Codegen (`hir_codegen/vector_builtins/convert.rs::lower_convert`): `sext` /
-`zext` / `trunc`, or nothing at an equal width. x86 selects `vpmovzx*` /
-`vpmovsx*` and `vpmov*` truncations.
+`zext` / `trunc`, or nothing at an equal width.
 
 ## `Saturate` — `T.saturate(v)`
 
@@ -62,8 +68,7 @@ Codegen (`lower_saturate`): the bounds of `T`
 (`VectorElem::int_range`) splatted in the **source** width — a narrower lane's
 bounds always fit a wider one — then `llvm.smax` + `llvm.smin` for a signed
 source (both sides clamp) or `llvm.umin` alone for an unsigned one (its floor is
-already `0`), then `trunc`. That is the shape x86 selects as a saturating pack:
-`vpackssdw` / `vpackuswb` on AVX2, `vpmovsdw` / `vpmovusdw` on AVX-512.
+already `0`), then `trunc`. That is the shape x86 selects as a saturating pack.
 
 ## `Reinterpret` — `T.reinterpret(v)`
 

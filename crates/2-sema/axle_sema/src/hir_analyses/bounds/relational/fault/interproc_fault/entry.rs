@@ -7,8 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
+use axle_hir::{collect_binding_writes, FunctionId, HirFunction, HirProgram};
 
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
 
@@ -32,6 +31,7 @@ pub(crate) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
         rel_trace!("entry_facts: not a closed world (no main / indirect call) — no bounds");
         return HashMap::new();
     }
+
     // The dataflow witness: per call site, everything the caller's relational
     // analysis proved about the actuals, over the callee's canonical interface keys.
     // Harvested by `relational::run` in its one per-function solve, stashed on the
@@ -42,6 +42,7 @@ pub(crate) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
     // reader would silently prove less, with no test to notice. The returned
     // map is owned, so the borrow ends here and a caller keeps its `&mut`.
     let harvested = &program.call_interface_facts;
+
     // One length-accessor recognition for this pass — the accessor id set the
     // site reading needs and the size-slot view `size_effects_with` reads are two
     // views of the same scan.
@@ -58,10 +59,12 @@ pub(crate) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
         if !sealed.permits(f.id) {
             continue;
         }
+
         // Never called ⟹ no witnesses ⟹ no bound.
         let Some(call_sites) = sites.get(&f.id).filter(|sites| !sites.is_empty()) else {
             continue;
         };
+
         // What EVERY caller guarantees: the meet of the per-site facts. A site the
         // harvest never reached contributes the empty store, and meeting with ⊤
         // empties the result — so one un-analysed caller drops the whole entry
@@ -89,9 +92,11 @@ pub(crate) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
 ///
 /// A parameter reassigned or address-taken no longer holds its entry value, so
 /// nothing stated about it survives: `n = 1000` before `while (i < n)` would
-/// retarget a read the entry `n <= h.size()` never covered. A body that can shrink
-/// a container invalidates any bound stated against its size, because the consumer
-/// retargets a read whose loop header re-checks the fixed `n`.
+/// retarget a read the entry `n <= h.size()` never covered.
+///
+/// A body that can shrink a container invalidates any bound stated against its
+/// size, because the consumer retargets a read whose loop header re-checks the
+/// fixed `n`.
 fn keys_the_body_invalidates(f: &HirFunction, effects: &SizeEffects) -> Vec<u32> {
     let mutated = mutated_or_addressed_params(f);
     let mut doomed: Vec<u32> = mutated
@@ -112,48 +117,14 @@ fn keys_the_body_invalidates(f: &HirFunction, effects: &SizeEffects) -> Vec<u32>
     doomed
 }
 
-/// The parameter indices `f` reassigns, compound-assigns, `++`/`--`s, or takes
-/// the address of anywhere in its body — the parameters whose value may differ
-/// from their entry value, so no entry-fact about them may be consumed. Every
-/// channel that could rebind or alias a parameter drops it; an unrecognised
-/// channel never adds one, so the set is a conservative over-approximation.
+/// The parameters `f` reassigns or takes the address of anywhere in its body:
+/// their value may differ from their entry value, so no entry fact about them
+/// may be consumed. The set is `axle_hir`'s binding-write answer, the one every
+/// "may this binding be treated as fixed" question reads.
 fn mutated_or_addressed_params(f: &HirFunction) -> HashSet<u32> {
-    let mut walk = MutatedParams::default();
-    for stmt in &f.body.stmts {
-        walk_hir_stmt(&mut walk, stmt);
-    }
-    if let Some(result) = &f.body.result {
-        walk.visit_expr(result);
-    }
-    walk.params
-}
-
-#[derive(Default)]
-struct MutatedParams {
-    params: HashSet<u32>,
-}
-
-impl MutatedParams {
-    fn note_lvalue(&mut self, target: &HirLValue) {
-        if let HirLValue::Param(id) = target {
-            self.params.insert(id.0);
-        }
-    }
-}
-
-impl HirVisit for MutatedParams {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        if let HirExprKind::Assign(a) = &e.kind {
-            self.note_lvalue(&a.target);
-        } else if let HirExprKind::Compound(c) = &e.kind {
-            self.note_lvalue(&c.target);
-        } else if let HirExprKind::IncDec(d) = &e.kind {
-            self.note_lvalue(&d.target);
-        } else if let HirExprKind::AddrOf(inner) = &e.kind {
-            if let HirExprKind::Param(id) = &inner.kind {
-                self.params.insert(id.0);
-            }
-        }
-        walk_hir_expr(self, e);
-    }
+    collect_binding_writes(&f.body)
+        .params
+        .into_iter()
+        .map(|param| param.0)
+        .collect()
 }

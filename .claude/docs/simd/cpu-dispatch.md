@@ -19,7 +19,8 @@ crates/4-runtime/axle_runtime/src/simd_dispatch/
 ├── mod.rs            — __axle_simd_init + module re-exports
 ├── cpu_features.rs   — cpuid probe + CpuLevel enum
 ├── fma.rs            — per-(elem, lanes) FMA kernels + trampolines
-└── reduce.rs         — per-(elem, lanes, op) reduction kernels + trampolines
+├── reduce.rs         — per-(elem, lanes, op) reduction kernels + trampolines
+└── vmath.rs          — `sin` / `cos` over four `f32` lanes
 ```
 
 Each kernel family is its own submodule: reading the FMA dispatch
@@ -259,6 +260,83 @@ the association.
 A program that needs one answer on every machine must not rely on the bits of
 a vector `sum`.
 
+## Vector math kernels (`vmath.rs`)
+
+`__axle_simd_sin_f32x4` and `__axle_simd_cos_f32x4` compute four `f32` lanes
+with vector arithmetic. They are the routines the loop vectoriser calls for a
+whole vector of `sinf` / `cosf` arguments, where it would otherwise undo the
+vector and call the scalar routine once per lane.
+
+- **Method.** Cephes' single-precision `sinf` / `cosf`: the argument is folded
+  into `[0, pi/4]` by a multiple of `pi/4` held in three parts, then one of two
+  three-term polynomials is evaluated, picked by the octant.
+- **Precision.** Within a few units in the last place of the scalar routine, not
+  bit-identical to it. A loop that calls the kernel computes its vector
+  iterations and its scalar remainder to two roundings, so the kernels are
+  offered only to a function that asked for `@float(fast)`.
+- **Totality.** Past a magnitude of 8192 the fold no longer isolates the octant,
+  and a NaN or an infinity has none: such a lane takes the scalar routine's
+  answer, the lanes beside it keep the kernel's. The common case pays one
+  comparison and one mask test; the recomputation is a cold function kept out of
+  line, so a loop the kernel is inlined into holds vector code only.
+- **ABI.** The vector crosses by value: `<4 x float> (<4 x float>)`, the
+  signature the vectoriser's call has. The only caller is code LLVM generates
+  for that signature, so both sides are the one convention LLVM applies to it.
+- **Levels.** One SSE2 body, no dispatch slot: there is no wider variant yet
+  (see Limits). x86-64 only.
+
+### How a loop reaches a kernel
+
+```text
+x.sin()  on an f32                     sema resolves the method to __f32Sin
+   │                                   and stamps the call:
+   │                                   CallSiteFacts::vector_math = SinF32
+   ▼  codegen, function in @float(fast), kernels folded into this module
+call fast @sinf  + "vector-function-abi-variant"="_ZGV_LLVM_N4v_sinf(__axle_simd_sin_f32x4)"
+   │                                   axle_codegen_kernel::annotate::name_vector_variants
+   ▼  Compiler::fold_vector_kernels
+kernel body in the module, external + alwaysinline through the pipeline
+   │
+   ▼  default<O…>: LoopVectorize widens the call into a call of the kernel
+   ▼  tail: always-inline, instcombine, simplifycfg
+vector arithmetic in the loop body, one branch to the cold recomputation
+   │
+   ▼  Compiler::settle_vector_kernels: kernels narrowed to internal, globaldce
+no kernel symbol in the object
+```
+
+Four decisions carry the design:
+
+1. **Sema names the routine at the method.** `x.sin()` resolves to the stdlib
+   function `__f32Sin`, whose body forwards to `sinf`. Only the method dispatch
+   knows which routine that is, so it stamps the call there. The stamp is keyed
+   on the stdlib function the method table names (`axle_hir::VectorMath`), not
+   on a link symbol: the libm binding has one declaration, in `std/ffi/libm`,
+   and the method does not reach it by name.
+2. **Codegen calls the routine, not the forwarder.** From a `FpMode::Fast`
+   function, and only when `CodegenOptions::vector_kernels` says the compiler
+   folds the kernels in (`-O ≥ 2`, host target, a non-empty kernel leaf), the
+   call goes to `sinf` itself with the function's fast-math flags and the
+   kernel list. The call must sit in the caller before the pipeline runs: the
+   forwarder's own call, once inlined, carries neither.
+3. **The body is held through the pipeline.** A kernel has no caller until the
+   vectoriser makes one, deep inside `default<O…>`. An `available_externally`
+   body is discarded before that point and an unreferenced `linkonce_odr` or
+   `internal` one is dropped by the first `globaldce`, so the kernels a module
+   names are folded in from `RUNTIME_VECTOR_KERNEL_IR` and held as external
+   definitions until the pipeline has run.
+4. **Inlining comes after the loop passes.** The inliner has already run when
+   the kernel call appears, so the level's tail gains `always-inline` and its
+   cleanup. What the pipeline leaves is narrowed to `internal` and swept: a
+   kernel never reaches the object as a symbol two codegen units could both
+   define, and the runtime archive's copy is never pulled.
+
+Guards: `codegen_emission_guards.rs` in `axle_cli`'s tests reads the
+optimised IR of a `@float(fast)` loop (vector arithmetic, no kernel call left,
+no `sinf` call in the vector body) and of the same loop without the annotation
+(the scalar routine is kept); `tests/samples/compile_pass/simd/float_fast_vector_sine.axle` runs
+the kernels against the scalar routine within a tolerance.
+
 ## Symbol naming — `axle_common::abi::symbol`
 
 ```rust
@@ -391,3 +469,4 @@ accepts either the inline `llvm.vector.reduce.fadd` or the
 | AVX-512 (`V4`) kernels | not built; `install` writes the `_v3` kernel for `V4` too | a third `#[target_feature(enable = "avx512f")]` variant in `fma.rs` and `reduce.rs`, with an extra arm in `install` |
 | NEON and SVE kernels for non-x86_64 hosts | not built; every non-x86_64 host resolves to the baseline | the `#[cfg]` arms of `cpu_features::detect` and a per-arch variant in `fma.rs` and `reduce.rs` |
 | A `V3` variant for `max` and `min` | not built, by design: an AVX chain collapses to the scalar loop's throughput on the four wired shapes | `reduce.rs`, if a measured case reverses the decision |
+| Vector math beyond `sin` / `cos` on four `f32` lanes | not built: no `f64` shape, no eight-lane AVX2 variant, no `tan` / `exp` / `ln` / `pow` / `atan`, no kernel off x86-64 | `vmath.rs`, one body per shape, and a slot in `install` once a second level exists |

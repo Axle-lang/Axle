@@ -61,14 +61,17 @@ enum StoredValue {
     MayCarryEnvironment,
 }
 
-fn stored_value(e: &HirExpr) -> StoredValue {
-    if let HirExprKind::FnValue(_) = e.kind {
-        return StoredValue::BareFunction;
+impl StoredValue {
+    /// What a write of `value` stores.
+    fn of(value: &HirExpr) -> Self {
+        if let HirExprKind::FnValue(_) = value.kind {
+            return Self::BareFunction;
+        }
+        if let HirExprKind::Local(id) = value.kind {
+            return Self::CopyOf(id);
+        }
+        Self::MayCarryEnvironment
     }
-    if let HirExprKind::Local(id) = e.kind {
-        return StoredValue::CopyOf(id);
-    }
-    StoredValue::MayCarryEnvironment
 }
 
 /// Every write into a local, and which locals a `let` declares; a local bound
@@ -88,7 +91,7 @@ impl HirVisit for LocalWrites {
                 self.writes
                     .entry(v.local)
                     .or_default()
-                    .push(stored_value(init));
+                    .push(StoredValue::of(init));
             }
         }
         walk_hir_stmt(self, stmt);
@@ -100,7 +103,7 @@ impl HirVisit for LocalWrites {
                 self.writes
                     .entry(id)
                     .or_default()
-                    .push(stored_value(&a.value));
+                    .push(StoredValue::of(&a.value));
             }
         }
         walk_hir_expr(self, expr);
@@ -434,5 +437,193 @@ mod tests {
             "{:?}",
             errors
         );
+    }
+}
+
+/// Source-level refusals of capturing closures at a launch or in an `async`
+/// body, through the real front end.
+#[cfg(test)]
+mod source_tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    const CAPTURING_LAMBDA_SPAWNED: &str = r#"
+fn run(f : () => i32) : i32 { return f(); }
+fn main() : i32 {
+    let mut k : i32 = 3;
+    let t : Future<i32> = spawn run(() => k * 10);
+    return await t - 30;
+}
+"#;
+
+    /// The closure is created outside the launch and only reaches it through a
+    /// local, so the environment is still the one the launch would carry.
+    const CAPTURING_LOCAL_SPAWNED: &str = r#"
+fn run(f : () => i32) : i32 { return f(); }
+fn main() : i32 {
+    let mut k : i32 = 3;
+    let g : () => i32 = () => k * 10;
+    let t : Future<i32> = spawn run(g);
+    return await t - 30;
+}
+"#;
+
+    const BARE_FUNCTION_LOCAL_SPAWNED: &str = r#"
+fn five() : i32 { return 5; }
+fn run(f : () => i32) : i32 { return f(); }
+fn main() : i32 {
+    let g : () => i32 = five;
+    let t : Future<i32> = spawn run(g);
+    return await t - 5;
+}
+"#;
+
+    const CAPTURING_LOCAL_IN_ASYNC_BODY: &str = r#"
+use std::concurrent::Async;
+async fn f() : i32 {
+    let k : i32 = 3;
+    let g : () => i32 = () => k;
+    await Async::sleep(1);
+    return 0;
+}
+fn main() : i32 { return 0; }
+"#;
+
+    #[test]
+    fn test_closure_capture_capturing_lambda_passed_into_spawn_is_e0734() {
+        assert_eq!(refusals(CAPTURING_LAMBDA_SPAWNED), vec![ErrorCode::E0734]);
+    }
+
+    #[test]
+    fn test_closure_capture_capturing_local_passed_into_spawn_is_e0734() {
+        assert_eq!(refusals(CAPTURING_LOCAL_SPAWNED), vec![ErrorCode::E0734]);
+    }
+
+    #[test]
+    fn test_closure_capture_bare_function_local_passed_into_spawn_is_accepted() {
+        assert!(
+            accepts(BARE_FUNCTION_LOCAL_SPAWNED),
+            "{:?}",
+            refusals(BARE_FUNCTION_LOCAL_SPAWNED)
+        );
+    }
+
+    #[test]
+    fn test_closure_capture_capturing_local_in_async_body_is_e0734() {
+        assert_eq!(
+            refusals(CAPTURING_LOCAL_IN_ASYNC_BODY),
+            vec![ErrorCode::E0734]
+        );
+    }
+
+    /// A parameter may hold a capturing closure its caller built, so launching it
+    /// is refused like a closure built here.
+    #[test]
+    fn test_closure_capture_parameter_passed_into_spawn_is_e0734() {
+        const PARAMETER_SPAWNED: &str = r#"
+fn run(f : () => i32) : i32 { return f(); }
+fn outer(g : () => i32) : i32 {
+    let t : Future<i32> = spawn run(g);
+    return await t;
+}
+fn main() : i32 { return 0; }
+"#;
+        let codes = refusals(PARAMETER_SPAWNED);
+        assert!(codes.contains(&ErrorCode::E0734), "{codes:?}");
+    }
+
+    /// A lambda that captures nothing is hoisted to a bare function value, so it
+    /// carries no environment and may be launched.
+    #[test]
+    fn test_closure_capture_non_capturing_lambda_passed_into_spawn_is_accepted() {
+        const NON_CAPTURING_LAMBDA_SPAWNED: &str = r#"
+fn run(f : () => i32) : i32 { return f(); }
+fn main() : i32 {
+    let t : Future<i32> = spawn run(() => 5);
+    return await t - 5;
+}
+"#;
+        assert!(
+            accepts(NON_CAPTURING_LAMBDA_SPAWNED),
+            "{:?}",
+            refusals(NON_CAPTURING_LAMBDA_SPAWNED)
+        );
+    }
+
+    /// A local first holding a bare function and then a capturing closure carries
+    /// the environment at the launch: every write counts, not only the first.
+    #[test]
+    fn test_closure_capture_local_reassigned_to_a_closure_passed_into_spawn_is_e0734() {
+        const REASSIGNED_TO_CLOSURE: &str = r#"
+fn five() : i32 { return 5; }
+fn run(f : () => i32) : i32 { return f(); }
+fn main() : i32 {
+    let mut k : i32 = 3;
+    let mut g : () => i32 = five;
+    g = () => k * 10;
+    let t : Future<i32> = spawn run(g);
+    return await t - 30;
+}
+"#;
+        let codes = refusals(REASSIGNED_TO_CLOSURE);
+        assert!(codes.contains(&ErrorCode::E0734), "{codes:?}");
+    }
+
+    /// A copy of a capturing closure through a second local is the same
+    /// environment, so the copy is refused at the launch.
+    #[test]
+    fn test_closure_capture_copy_of_a_capturing_closure_passed_into_spawn_is_e0734() {
+        const COPY_OF_CLOSURE: &str = r#"
+fn run(f : () => i32) : i32 { return f(); }
+fn main() : i32 {
+    let mut k : i32 = 3;
+    let g : () => i32 = () => k * 10;
+    let h : () => i32 = g;
+    let t : Future<i32> = spawn run(h);
+    return await t - 30;
+}
+"#;
+        let codes = refusals(COPY_OF_CLOSURE);
+        assert!(codes.contains(&ErrorCode::E0734), "{codes:?}");
+    }
+
+    /// The twin of the copy above with a bare function at the root: a copy of a
+    /// bare function carries no environment and is launched freely.
+    #[test]
+    fn test_closure_capture_copy_of_a_bare_function_passed_into_spawn_is_accepted() {
+        const COPY_OF_BARE_FUNCTION: &str = r#"
+fn five() : i32 { return 5; }
+fn run(f : () => i32) : i32 { return f(); }
+fn main() : i32 {
+    let g : () => i32 = five;
+    let h : () => i32 = g;
+    let t : Future<i32> = spawn run(h);
+    return await t - 5;
+}
+"#;
+        assert!(
+            accepts(COPY_OF_BARE_FUNCTION),
+            "{:?}",
+            refusals(COPY_OF_BARE_FUNCTION)
+        );
+    }
+
+    /// A capturing closure used as an argument inside an `async` body is refused
+    /// even though it never leaves the frame: it may be live across the suspension.
+    #[test]
+    fn test_closure_capture_closure_argument_inside_an_async_body_is_e0734() {
+        const CLOSURE_ARGUMENT_IN_ASYNC: &str = r#"
+use std::concurrent::Async;
+fn apply(f : () => i32) : i32 { return f(); }
+async fn f() : i32 {
+    let k : i32 = 3;
+    let r : i32 = apply(() => k);
+    await Async::sleep(1);
+    return r;
+}
+fn main() : i32 { return 0; }
+"#;
+        let codes = refusals(CLOSURE_ARGUMENT_IN_ASYNC);
+        assert!(codes.contains(&ErrorCode::E0734), "{codes:?}");
     }
 }

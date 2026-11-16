@@ -298,3 +298,9 @@ pointer, unknown dereferenceable size) and emits much more defensive code.
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — own/shared/mut/borrow
 - [`metadata.md`](metadata.md) — `!nonnull` MD on loads (complement to `nonnull` attrs on params)
 - [`../../sema/analyses/lowering-stamps/abi.md`](../../sema/analyses/lowering-stamps/abi.md) — the `nonnull` / `readonly` / `writeonly` / `nocapture` classifications sema decides and this page transcribes
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `returns_fresh_alloc` is concluded by `hir_passes::memory::drop_insertion` (`driver.rs`) | the only `drop_insertion` write of `set_returns_fresh_alloc(stamp)` sits in `program/program_facts.rs`; `driver.rs` makes no call to the write door | stale | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/program/program_facts.rs` (`set_returns_fresh_alloc`); `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/driver.rs` |

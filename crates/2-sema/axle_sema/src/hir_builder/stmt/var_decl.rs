@@ -69,11 +69,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             // it carries the `__type_id` RTTI header trait dispatch needs — the
             // box stands in for the assignability and overflow checks. A named
             // function initialising a thin `extern "C"` slot takes the same shape.
-            let thin = !matches!(
-                expr::thin_fn::adopt_thin_fn_type(ctx, init_expr, &ty),
-                expr::thin_fn::Adoption::NotApplicable
-            );
-            if !thin && !expr::dispatch::calls::try_box_coercion(ctx, init_expr, &ty) {
+            let fit = expr::coerce::slot_fit::fit_to_declared_slot(ctx, init_expr, &ty);
+            if !fit.settles_assignability() {
                 check_assignability(ctx, init_expr, &ty, span);
                 check_const_overflow(ctx, init_expr, &ty);
             }

@@ -32,7 +32,7 @@ use axle_hir_facts::place::addr_taken;
 ///   are provably distinct buffers.
 /// - `Origin::AliasOf(other)` — initialised as a bare rebind
 ///   `let b = a`; resolves transitively to `a`'s origin.
-/// - absent / `Origin::Unknown` — initialised from anything else
+/// - absent / [`Origin::Unknown`] — initialised from anything else
 ///   (a call, a field, a parameter), or reassigned anywhere in the
 ///   body. Treated as possibly aliasing every other buffer.
 pub(super) struct AliasMap {
@@ -259,8 +259,8 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAllocStrategy, HirAssignExpr, HirExpr, HirNodeId, HirStmt, HirType,
-        HirVariableDecl,
+        ArraySize, CastKind, GlobalId, HirAllocStrategy, HirAssignExpr, HirCastExpr, HirExpr,
+        HirIncDecExpr, HirNodeId, HirStmt, HirType, HirVariableDecl, IncDecOp, ScalarSignedness,
     };
 
     use super::*;
@@ -458,5 +458,120 @@ mod tests {
         );
         let m = AliasMap::build(&body);
         assert!(m.provably_distinct(LocalId::new(0), LocalId::new(1)));
+    }
+
+    /// `let c = b` with `b = a` resolves through both rebinds to `a`'s fresh
+    /// buffer: `c` is distinct from a later fresh allocation and shares `a`'s root.
+    #[test]
+    fn test_alias_rebind_chain_resolves_to_the_root_fresh_buffer() {
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, local_read(0)),
+                decl(2, local_read(1)),
+                decl(3, fresh_array_init()),
+            ],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(m.provably_distinct(LocalId::new(2), LocalId::new(3)));
+        assert!(!m.provably_distinct(LocalId::new(2), LocalId::new(0)));
+    }
+
+    /// `let b = a as T` is a rebind of `a` through the cast, so `b` takes `a`'s
+    /// buffer and is distinct from the fresh sibling only.
+    #[test]
+    fn test_alias_cast_rebind_resolves_to_its_source_buffer() {
+        let cast = expr(
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(local_read(0)),
+                to: arr_ty(),
+                kind: CastKind::Reinterpret,
+                signedness: ScalarSignedness::default(),
+                narrowing_fit: Default::default(),
+            }),
+            arr_ty(),
+        );
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, cast),
+                decl(2, fresh_array_init()),
+            ],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(m.provably_distinct(LocalId::new(1), LocalId::new(2)));
+        assert!(!m.provably_distinct(LocalId::new(1), LocalId::new(0)));
+    }
+
+    /// A local initialised from something that is neither a fresh allocation nor
+    /// a rebind has no proven origin, so it is never provably distinct, while a
+    /// fresh pair beside it still is.
+    #[test]
+    fn test_alias_unknown_source_is_never_provably_distinct() {
+        let from_global = expr(HirExprKind::Global(GlobalId::new(0)), arr_ty());
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, from_global),
+                decl(2, fresh_array_init()),
+            ],
+            sp(),
+        );
+        let m = AliasMap::build(&body);
+        assert!(m.provably_distinct(LocalId::new(0), LocalId::new(2)));
+        assert!(!m.provably_distinct(LocalId::new(1), LocalId::new(2)));
+    }
+
+    /// `a++` writes the local's buffer slot, so the local may hold any buffer at
+    /// the copy site and collapses to unknown. The body without the increment is
+    /// the control: the same pair is distinct there.
+    #[test]
+    fn test_alias_increment_of_a_local_collapses_it_to_unknown() {
+        let untouched = HirBlock::new(
+            vec![decl(0, fresh_array_init()), decl(1, fresh_array_init())],
+            sp(),
+        );
+        assert!(AliasMap::build(&untouched).provably_distinct(LocalId::new(0), LocalId::new(1)));
+        let bump = HirStmt::new(
+            HirStmtKind::Expression(expr(
+                HirExprKind::IncDec(HirIncDecExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    op: IncDecOp::PostInc,
+                }),
+                HirType::I64,
+            )),
+            sp(),
+        );
+        let body = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, fresh_array_init()),
+                bump,
+            ],
+            sp(),
+        );
+        assert!(!AliasMap::build(&body).provably_distinct(LocalId::new(0), LocalId::new(1)));
+    }
+
+    /// A fresh array named by one use stays unshared until that escape, and a
+    /// second use after the escape ends the window: the second escape disqualifies.
+    #[test]
+    fn test_alias_second_escape_ends_the_unshared_window() {
+        let once = HirBlock::new(
+            vec![decl(0, fresh_array_init()), decl(1, local_read(0))],
+            sp(),
+        );
+        assert!(AliasMap::build(&once).unshared_until_escape(LocalId::new(0)));
+        let twice = HirBlock::new(
+            vec![
+                decl(0, fresh_array_init()),
+                decl(1, local_read(0)),
+                decl(2, local_read(0)),
+            ],
+            sp(),
+        );
+        assert!(!AliasMap::build(&twice).unshared_until_escape(LocalId::new(0)));
     }
 }

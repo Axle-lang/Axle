@@ -2,16 +2,17 @@
 //!
 //! Role: descend one function body and turn every reachable call — a named
 //! callee, an allocation's constructor, a `super(...)` base ctor, and the
-//! `<class>::__dtor` a compiler-inserted teardown runs — into a
-//! [`CallEdge`](axle_hir_facts::call::edge::CallEdge) that reaches
-//! [`super::LocalTermination`]. A loop is recorded as it is entered, so a call
-//! at depth > 0 is legible as *inside a loop*.
+//! `<class>::__dtor` a compiler-inserted teardown runs — into a [`CallEdge`]
+//! that reaches [`LocalTermination`]. A loop is recorded as it is entered, so a
+//! call at depth > 0 is legible as *inside a loop*.
 //!
 //! Entry invariant: `addr_taken` has already been collected over the same body
-//! (the loop classifier reads it). Exit invariant: `local` carries every hazard
-//! the body exposes, and nothing in it grants a proof — a miss is read as
-//! opaque by [`super::LocalTermination::callees_return`], so the failure mode
-//! of a missed edge is a lost `will_return`, never a silent miscompile.
+//! (the loop classifier reads it).
+//!
+//! Exit invariant: `local` carries every hazard the body exposes, and nothing
+//! in it grants a proof — a miss is read as opaque by
+//! `LocalTermination::callees_return`, so the failure mode of a missed edge is
+//! a lost `will_return`, never a silent miscompile.
 
 use std::collections::{HashMap, HashSet};
 
@@ -112,7 +113,9 @@ impl TerminationWalker<'_> {
     /// concrete class, or every implementer of a trait.
     fn record_element_dtor_edges(&mut self, cleanup: &ArrayElementCleanup) {
         match cleanup {
-            ArrayElementCleanup::DtorThenFree(class) => self.record_dtor_edge(*class),
+            ArrayElementCleanup::DtorThenFree(class) | ArrayElementCleanup::ValueDtor(class) => {
+                self.record_dtor_edge(*class)
+            }
             ArrayElementCleanup::TraitObject(trait_id) => self.record_trait_dtor_edges(*trait_id),
             ArrayElementCleanup::None
             | ArrayElementCleanup::RefcountDec(..)
@@ -139,8 +142,8 @@ impl TerminationWalker<'_> {
     /// `HirStmtKind` that emits a compiler-inserted `<class>::__dtor` (a new
     /// teardown / drop variant) will not break this build and its dtor edge
     /// would escape the termination gate — a spinning dtor behind it could then
-    /// wrongly keep the caller's `will_return`. `loop_class` does NOT cover this
-    /// (it classifies loop-ness, not dtor edges). When adding a teardown
+    /// wrongly keep the caller's `will_return`. [`loop_class`] does NOT cover
+    /// this (it classifies loop-ness, not dtor edges). When adding a teardown
     /// statement kind, register its dtor edge here. The dual guard is the
     /// conservative default everywhere else in this pass: an *unresolved* edge
     /// denies the proof, so the failure mode of a missed edge is a lost
@@ -190,10 +193,12 @@ impl TerminationWalker<'_> {
                     self.local.call_in_loop = true;
                 }
             }
+
             // A named function, a statically-resolved method, or a constructor
             // the class index placed: the callee id feeds the fixpoint (an
             // `extern "C"` one is seeded proven by `compute`).
             CallEdge::Body(fid) | CallEdge::Ctor(fid) => self.record_edge(Some(fid)),
+
             // Nothing this pass can prove: a vtable slot, a function pointer, a
             // cross-module import, a missed resolution. Any body could sit behind
             // them, so the caller forfeits its proof — hence ctor is consulted first.

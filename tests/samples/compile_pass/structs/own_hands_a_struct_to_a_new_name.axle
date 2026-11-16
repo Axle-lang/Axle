@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// `own a` hands the value itself to a new name: no buffer is duplicated, the
+// source is dead, and the new name releases what the value holds. The same
+// gesture feeds a parameter that keeps the struct, and a `copy` beside it
+// gives the callee a duplicate while the caller keeps reading its own.
+//
+// exit codes:
+//   1 — the value did not arrive whole under its new name
+//   2 — a function that keeps the struct did not receive it
+//   3 — a copy handed to a keeping function disturbed the caller's value
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+fn keep(own b : Buf) : i32 {
+    return b.buf[0] + b.n;
+}
+
+fn total(b : Buf) : i32 {
+    return b.buf[1] + b.n;
+}
+
+fn main() : i32 {
+    let a = Buf { buf: [11, 12], n: 1 };
+    let mut b = own a;
+    b.buf[1] = 20;
+    if (total(b) != 21) { return 1; }
+
+    if (keep(own b) != 12) { return 2; }
+
+    let c = Buf { buf: [31, 32], n: 3 };
+    if (keep(copy c) != 34) { return 3; }
+    if (total(c) != 35) { return 3; }
+
+    return 0;
+}

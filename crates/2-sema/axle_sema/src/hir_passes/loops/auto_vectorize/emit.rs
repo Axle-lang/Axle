@@ -28,7 +28,7 @@ use crate::hir_passes::loops::auto_vectorize::refusal::{
     BODY_NOT_SINGLE_INDEX_STORE, RHS_NOT_A_SAME_INDEX_REBUILD,
 };
 use crate::hir_passes::loops::auto_vectorize::{
-    exhausted, is_local, shape_refusal, Refusal, VecBuild, VecCtx, VectorPlan, Vectorizer,
+    exhausted, shape_refusal, Refusal, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -63,7 +63,7 @@ impl Vectorizer<'_> {
                 ..
             }) => {
                 // Evaluated once per vector, not once per element.
-                if !is_local(idx, ctx.induction) || !receiver.names_one_buffer() {
+                if !idx.is_local(ctx.induction) || !receiver.names_one_buffer() {
                     return None;
                 }
                 let src_elem = receiver.ty.peel_indexable()?;

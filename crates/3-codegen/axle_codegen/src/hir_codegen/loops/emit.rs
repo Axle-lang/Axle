@@ -14,6 +14,7 @@ use alloc::{arena_finalizer, arena_inline};
 use axle_hir::{HirBlock, HirExpr, HirTripCount};
 
 use axle_codegen_kernel::ir::{Block, Instruction};
+use axle_codegen_kernel::regions::{LoopSkeleton, LoopSkeletonLabels};
 
 use super::{labels_for, LoopShape};
 use crate::error::{internal_err, msg, CodegenError};
@@ -43,33 +44,36 @@ pub(super) enum UpdateStep {
 }
 
 impl<'ctx> LoopBlocks<'ctx> {
-    /// Appends every block the shape needs before any is filled.
+    /// Appends every block the shape needs before any is filled, through
+    /// [`LoopSkeleton`]: the branches cross, so the order they exist in is the
+    /// source's.
     ///
-    /// All at once because the branches cross: the header tests into the body
-    /// and out to the exit, and a `for`'s latch goes to the update rather than
-    /// the header. Appending each block when its predecessor wants it would order
-    /// them by emission instead of by source, which reads as a different loop in
-    /// the dumped IR.
-    ///
-    /// `update` exists only for a `for` with an update expression; an empty one
-    /// would cost a branch the latch takes and `simplifycfg` removes.
+    /// `update` exists only for a `for` with an update expression.
     ///
     /// # Errors
-    /// [`CodegenError::Internal`] when there is no enclosing function to append
-    /// to, which is a detached builder and not a shape a program can produce.
+    /// [`CodegenError::Internal`] when the builder sits on a terminated block or
+    /// on no function, neither a shape a program can produce.
     pub(super) fn open(
         cg: &ProgramCodegen<'ctx, '_>,
         shape: LoopShape,
         update_step: UpdateStep,
     ) -> Result<Self, CodegenError> {
-        let function = cg.current_function()?;
-        let (header_label, body_label, exit_label) = labels_for(shape);
+        let (header, body, exit) = labels_for(shape);
+        let has_update = matches!(shape, LoopShape::For) && update_step == UpdateStep::Present;
+        let skeleton = LoopSkeleton::open(
+            &cg.ir(),
+            LoopSkeletonLabels {
+                header,
+                body,
+                update: has_update.then_some(labels::LL_FOR_UPDATE),
+                exit,
+            },
+        )?;
         Ok(Self {
-            header: cg.ir().append_in(function, header_label),
-            body: cg.ir().append_in(function, body_label),
-            update: (matches!(shape, LoopShape::For) && update_step == UpdateStep::Present)
-                .then(|| cg.ir().append_in(function, labels::LL_FOR_UPDATE)),
-            exit: cg.ir().append_in(function, exit_label),
+            header: skeleton.header,
+            body: skeleton.body,
+            update: skeleton.update,
+            exit: skeleton.exit,
         })
     }
 

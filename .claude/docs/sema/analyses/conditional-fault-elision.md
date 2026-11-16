@@ -1,6 +1,13 @@
 # Conditional-fault elision — eliding `null` / `throw` / bounds cost via a relational proof
 
-Design page. Cross-linked from [`relational.md`](relational.md).
+Cross-linked from [`relational.md`](relational.md).
+
+**What this page covers.** The mechanism that removes a callee's fault machinery
+(nullable box, exception poll, bounds trap) at a call site where the relational
+engine proves the fault cannot happen: how the fault guard is read off the callee
+(section 3a), how the call site discharges it (3b), what is rewritten (3c), the
+six soundness gates (4), the pass order (5), the four channels the proof reaches
+(6), the files (7) and the guards that keep each channel honest.
 
 > **A general mechanism, not a container feature.** Container accessors
 > (`ArrayList.get` / `set`) are the motivating *instance*, never the scope: the
@@ -91,8 +98,14 @@ relation, not an over-approximation. There are three channels:
 | **throw** | `if (P) { throw … }` | the write retarget |
 | **silent** | `if (P) { return <constant> }`, or a bare `return` | only a call whose **result is discarded**. Proving `¬P` there drops the guard with nothing observable lost. A call whose result is read keeps the guard; the consumer's statement-context gate decides this, not the extraction. |
 
-A function with no such clause has no summary. Nothing here is
-container-specific: the summary is a property of *any* function's control flow.
+The null channel requires a `T | null` return type. Only the first statement of
+the body is read: a fault that sits deeper, or faults unconditionally, is not
+summarised and so never elided. A function with no such clause has no summary.
+Nothing here is container-specific: the summary is a property of *any*
+function's control flow. `leading_fault_guard` exposes the same recognition for
+the reported channels (null and throw) to `cold_fn`, which weights the fault arm
+cold on that answer; a silent guard is left out because `if (x < 0) { return false; }`
+is as often an ordinary predicate as a fault.
 
 ### 3b. Call-site discharge — the relational proof
 
@@ -133,7 +146,7 @@ unchecked one. Every gate below defaults to **keeping the call**:
 | 3 | The lower half | `0 ≤ i` is not on the existing `nonneg` / κ0 path, which already rejects overflow-prone `a + b` and `a * b` |
 | 4 | No barrier | anything between the establishing guard and the call may have invalidated it. See the channels below |
 | 5 | No ownership in the happy path | the element is not an ownership-free scalar or copy |
-| 6 | No wrap | the elided access cannot co-prove `idx < len < 2^48` |
+| 6 | Index width | the accessor's index parameter is narrower than its length accessor's return type (`index_bits < len_bits`), or the index parameter has no integer width. See "Width gate" below |
 
 ### Gate 4 in full — what counts as a barrier
 
@@ -146,7 +159,7 @@ the guard to the access:
 | a call to anything but a recognised pure accessor | `list.clear()`, `list.removeAt(j)`, a constructor, or an unresolved, native or indirect target may shrink a container reached through an alias. So **every** length guard is dropped, not only the guards that name the mutated binding. |
 | a `super` constructor call | it runs a base-class body of unknown effect |
 | a store to a struct field or through a pointer | `self.len = 0`, `*p = 0`: it may write a length field, possibly through an alias |
-| a hand-off to concurrent code | `Spawn` / `AsyncBlock`, `Await` / `AwaitTimeout`, `CoroCreate` / `JoinCreate` may run another task that shrinks a container while the guarded access is pending |
+| a hand-off to concurrent code | `Spawn` / `AsyncBlock`, `Await` / `AwaitTimeout`, `CoroCreate` / `JoinCreate` may run another task that shrinks a container while the guarded access is pending. The list is `hands_off_to_another_task`, shared with the field-barrier scan so the two cannot disagree |
 | `HandleIsDone` / `HandleIsAlive` | *not* a barrier. A non-driving peek runs and suspends nothing, so the guards survive |
 
 An element store (`data[i] = v`) is likewise **not** invalidating. It changes
@@ -156,7 +169,8 @@ Two placements decide *where* the guard is applied, and both are conservative:
 
 | Site | Rule |
 |---|---|
-| a loop body, a `catch` or `finally` | the guard reaches it only after the statement *as a whole* has been asked what it may invalidate (`retain_surviving`). Both re-enter, through a back edge or an arbitrary prefix of the protected block. The guard the body can kill is dropped at entry, and the header condition re-establishes the one it re-checks. |
+| a loop body, a `catch` or `finally` | the guard reaches it only after the statement *as a whole* has been asked what it may invalidate (`retain_surviving`). Both re-enter, through a back edge or an arbitrary prefix of the protected block. The guard the body can kill is dropped at entry, and the header condition re-establishes the one it re-checks. A `do-while` condition never extends the guards: the first iteration runs before it. |
+| a `defer` body | no dominating guard holds inside it: it runs at scope exit, reordered past everything after it |
 | an `if`, `synchronized` or `for-of` **header** | the header is itself a kill site for the sub-block it selects. The condition, lock or iterable runs before that sub-block, so the base handed down is the guards the header leaves standing (`retain_surviving_expr`). A mutation in an `if` condition (`if (list.removeAt(j) < k)`) would otherwise leave the arm under a guard the mutation already invalidated. |
 
 ### Gate 4's one exception
@@ -174,17 +188,16 @@ effect. The stamp would then refuse the channel wholesale.
 ### Gate 5 in full
 
 An unchecked read that is *returned* as a co-owned `Shared<T>` or an owned
-`string` double-frees. The box-emitting set (scalar or tagged nullable) and the
-retarget-safe set are meant to coincide, so this gate is the same scalar test.
-The allow-list makes it conservative: a shape it does not name keeps its guard.
+`string` double-frees. The gate is the scalar test `is_value_primitive`, applied by
+`fault_lower` (`elem_scalar`) and by `accessor_coalesce` alike. The set of
+nullables carried as a tagged `{ i1, T }` box is wider than that (a tagged value
+struct is boxed too), so the gate is the narrower one: a shape it does not name
+keeps its guard.
 
 The unchecked intrinsic `getUnchecked` is recognised in
 `hir_builder/expr/dispatch/calls/intrinsics/unchecked_index.rs`. A user-written
 `getUnchecked` carries no such gate, because its ownership bookkeeping is the
 checked spelling's ([`unsafe-gate.md`](../checks/unsafe-gate.md)).
-
-> **Unverified:** that the box-emitting set and the retarget-safe set are the
-> same set. The allow-list was not read against the box emitter.
 
 ### Which way conservative runs
 
@@ -319,8 +332,12 @@ Paths are relative to `bounds/`.
 | `relational/interproc/sealed_callees.rs` | the gate for **which** functions' entry facts may be concluded from the recorded call sites |
 | `accessor_coalesce/` | `shape.rs` (the accessor table and the `??`-opening), `rewrite.rs` (the walk), and `mod.rs` (the soundness statement). It opens a `recv.get(i) ?? d` that the discharge could not prove into the callee's own guard, without the nullable box |
 
-> **Unverified:** the `{ i1, i64 }` box layout and the dijkstra cost table in
-> section 2 were not confirmed against the code.
+The `{ i1, T }` box layout is `tagged_nullable_type`
+(`crates/3-codegen/axle_codegen/src/hir_codegen/types/table.rs`): a non-pointer
+payload has no spare null sentinel, so a presence flag precedes it.
+
+> **Unverified:** the dijkstra cost table in section 2 was not confirmed against
+> the code.
 
 **Schedule.** Both rows are optional. The rows that follow them recompute what may
 raise once the calls are gone.
@@ -353,7 +370,7 @@ positive case **and** by a tripwire that must keep the check.
 | Channel | Elides (positive case) | Must keep the check (tripwire) |
 |---|---|---|
 | Caller-local read | `fault_elide_get_guarded` | `fault_no_elide_after_mutation` (a store between guard and access), `fault_no_elide_after_shrinking_call` (a `clear()` shrinking the container, which would be an out-of-bounds access if the kill set missed it), `fault_no_elide_owned_element` (the ownership gate) |
-| Interprocedural read | `relational_interproc_fault_covered`, `relational_interproc_dataflow_{,cast_}covered` | `_uncovered` (a literal actual drops the precondition), `relational_interproc_fault_reassigned_uncovered` (run corpus: the unguarded pass would produce an out-of-bounds exit), `relational_interproc_fault_shrinking_loop` (run corpus), `relational_interproc_fault_trait_escape_uncovered` (vtable dispatch opens the world) |
+| Interprocedural read | `relational_interproc_fault_covered`, `relational_interproc_dataflow_covered`, `relational_interproc_dataflow_guard_covered` | `relational_interproc_fault_uncovered` (a literal actual drops the precondition), `relational_interproc_dataflow_uncovered`, `relational_interproc_dataflow_guard_uncovered`, `relational_interproc_fault_reassigned_uncovered` (run corpus: the unguarded pass would produce an out-of-bounds exit), `relational_interproc_fault_shrinking_loop` (run corpus), `relational_interproc_fault_trait_escape_uncovered` (vtable dispatch opens the world) |
 | Write | `relational_interproc_set_covered` | `relational_interproc_set_uncovered` |
 | Dataflow bridge | `relational_getset_bridge_covered` | `relational_getset_bridge_uncovered` |
 

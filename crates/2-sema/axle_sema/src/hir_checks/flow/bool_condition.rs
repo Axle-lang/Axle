@@ -1,9 +1,9 @@
 //! **E0001 non-bool condition** on `if` / `while` / `do-while` / `for`.
 //!
-//! Surfaced through a `HirVisit` walk that fires `require_bool` on
-//! every condition expression. Strictly speaking this is a typing
-//! rule, but it ships under `flow/` because the same walk already
-//! visits every control-flow construct that owns a condition.
+//! Surfaced through a [`HirVisit`] walk that fires [`require_bool`] on every
+//! condition expression. Strictly speaking this is a typing rule, but it ships
+//! under `flow/` because the same walk already visits every control-flow
+//! construct that owns a condition.
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirFunction, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
@@ -97,8 +97,8 @@ fn require_bool(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirDoWhileStmt, HirExprKind, HirForLoopStmt, HirFunctionKind,
-        HirIfStmt, HirNodeId, HirStmt, HirWhileStmt,
+        FunctionId, HirBlock, HirDoWhileStmt, HirElse, HirExprKind, HirForLoopStmt,
+        HirFunctionKind, HirIfStmt, HirNodeId, HirStmt, HirWhileStmt,
     };
 
     use super::*;
@@ -245,5 +245,135 @@ mod tests {
             "no-condition for must pass, got {:?}",
             errs
         );
+    }
+
+    /// An `if` with a `bool` condition is accepted silently.
+    #[test]
+    fn test_bool_condition_if_bool_cond_is_silent() {
+        let if_stmt = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond(HirType::Bool),
+                then_block: HirBlock::new(vec![], sp()),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![if_stmt], sp()));
+        assert!(errs.is_empty(), "bool condition must pass, got {:?}", errs);
+    }
+
+    /// A `do-while` with a `bool` condition is accepted silently.
+    #[test]
+    fn test_bool_condition_do_while_bool_cond_is_silent() {
+        let dw = HirStmt::new(
+            HirStmtKind::DoWhile(HirDoWhileStmt {
+                body: HirBlock::new(vec![], sp()),
+                condition: cond(HirType::Bool),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![dw], sp()));
+        assert!(errs.is_empty(), "bool condition must pass, got {:?}", errs);
+    }
+
+    /// A C-style `for` with a `bool` condition is accepted silently.
+    #[test]
+    fn test_bool_condition_for_bool_cond_is_silent() {
+        let fl = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: None,
+                condition: Some(cond(HirType::Bool)),
+                update: None,
+                body: HirBlock::new(vec![], sp()),
+                meta: Default::default(),
+                bounds_prechecks: Vec::new(),
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![fl], sp()));
+        assert!(errs.is_empty(), "bool condition must pass, got {:?}", errs);
+    }
+
+    /// The `else if` arm is a nested `if` statement, and its condition is checked
+    /// like one at the top level: the outer `bool` condition does not shelter it.
+    #[test]
+    fn test_bool_condition_else_if_int_cond_reports_e0001() {
+        let inner = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond(HirType::I32),
+                then_block: HirBlock::new(vec![], sp()),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let outer = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond(HirType::Bool),
+                then_block: HirBlock::new(vec![], sp()),
+                else_arm: Some(HirElse::ElseIf(Box::new(inner))),
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![outer], sp()));
+        assert_eq!(errs.len(), 1, "{:?}", errs);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
+    }
+
+    /// A `while` nested in another `while`'s body is reached through the walk,
+    /// so its non-bool condition is refused as well.
+    #[test]
+    fn test_bool_condition_while_nested_in_a_while_body_is_checked() {
+        let outer = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: cond(HirType::Bool),
+                body: HirBlock::new(vec![while_stmt(cond(HirType::I32))], sp()),
+                bounds_prechecks: Vec::new(),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![outer], sp()));
+        assert_eq!(errs.len(), 1, "{:?}", errs);
+        assert_eq!(errs[0].code, ErrorCode::E0001);
+    }
+
+    /// The diagnostic names the statement that owns the condition, so a
+    /// `do-while` is not reported as a plain `while`.
+    #[test]
+    fn test_bool_condition_do_while_message_names_do_while() {
+        let dw = HirStmt::new(
+            HirStmtKind::DoWhile(HirDoWhileStmt {
+                body: HirBlock::new(vec![], sp()),
+                condition: cond(HirType::I32),
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![dw], sp()));
+        assert!(
+            errs[0].message.contains("do-while condition must be bool"),
+            "{}",
+            errs[0].message
+        );
+    }
+
+    /// A condition already typed as the error type was diagnosed upstream, so a
+    /// `for` over it must not add a second condition error.
+    #[test]
+    fn test_bool_condition_for_error_typed_cond_no_cascade() {
+        let fl = HirStmt::new(
+            HirStmtKind::ForLoop(HirForLoopStmt {
+                init: None,
+                condition: Some(cond(HirType::Error)),
+                update: None,
+                body: HirBlock::new(vec![], sp()),
+                meta: Default::default(),
+                bounds_prechecks: Vec::new(),
+            }),
+            sp(),
+        );
+        let errs = check(HirBlock::new(vec![fl], sp()));
+        assert!(errs.is_empty(), "{:?}", errs);
     }
 }

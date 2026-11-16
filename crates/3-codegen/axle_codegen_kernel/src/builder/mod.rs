@@ -47,9 +47,10 @@ use sealed::Wraps;
 /// Every door answers [`IrResult`], and what can refuse belongs to the family
 /// rather than to the door: a write into a terminated block, or a door that
 /// needs the enclosing function where none is positioned; and LLVM's own
-/// refusal, bridged once by [`FnBuilder::emit`]. [`IrError`] names these and
-/// says why they share a type, so a door's own doc is left for a refusal that
-/// is its alone.
+/// refusal, bridged once by `FnBuilder::emit`.
+///
+/// [`IrError`] names these and says why they share a type, so a door's own doc
+/// is left for a refusal that is its alone.
 pub struct FnBuilder<'ctx, 'a> {
     ctx: &'ctx Context,
     builder: &'a Builder<'ctx>,
@@ -101,6 +102,7 @@ mod fp_flags;
 mod gep;
 mod instruction;
 mod memory;
+mod operand_guard;
 mod ops;
 mod overflow;
 mod phi_seal;
@@ -127,7 +129,8 @@ pub use assume_range::{IntBounds, RangeAssumeLabels};
 pub use atomics::{CmpxchgOutcome, Ordering, RmwOp, SyncScope};
 pub use block::Block;
 pub use bounds::{
-    GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels,
+    GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, ProofOrigin,
+    SplitLabels,
 };
 pub use call_args::{ArgMismatch, CallArgs, FnParams};
 pub use callable::{code_fn_type, CallShape, Callee};
@@ -250,7 +253,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// parent.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when no block is positioned.
+    /// [`IrError::Shape`] when no block is positioned.
     pub fn current_function(&self) -> IrResult<Function<'ctx>> {
         self.builder
             .get_insert_block()
@@ -286,8 +289,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Reachable outside the emission doors for the one op whose LLVM answer is
     /// not a kernel type — `insert_field`, which comes back an
     /// `AggregateValueEnum` no [`sealed::Wraps`] stands for, so it cannot be
-    /// written as an `emit` and states the guard itself.
-    pub(in crate::builder) fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
+    /// written as an `emit` and states the guard itself — and for a region door
+    /// that must know it can end its first block *before* it appends blocks of
+    /// its own: a door that appends and then meets the refusal leaves
+    /// unterminated blocks in the function, and a refusal has to change nothing.
+    pub(crate) fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
         if self.insertion.get() == Insertion::Interior {
             return Ok(());
         }

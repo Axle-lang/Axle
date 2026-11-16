@@ -221,7 +221,12 @@ element-teardown gaps:
 
 **Still gated (E0604).** A *by-value owned class* element (`ArrayList<Point>`
 where `Point` has a destructor or owns a heap field) is refused by
-`bounds::owned_element_in_carried_collection`. The reason is **not** the
+`bounds::owned_element_in_carried_collection`. The same refusal applies to a
+`struct` that holds an array, an object or a `Shared<T>`, and it does not depend
+on the order of the declarations: an element still a reservation at the
+instantiation is recorded (`GenericsCtx::awaited_elements`) and judged by
+`bounds::settle_awaited_elements` once `lower_bodies` has lowered the crate's
+declarations. The reason is **not** the
 teardown: `synth_dtor` skips a generic *template* and synthesises a destructor
 per instance from the concrete fields, and `owned_field_cleanup` hands
 `classify` `objects: SlotOwnership::Owned` unconditionally for a `T[]` field —

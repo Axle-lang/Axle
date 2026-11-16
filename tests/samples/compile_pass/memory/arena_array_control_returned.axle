@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Control: an array handed back to the caller outlives its frame, so it stays
+// on the allocator and the caller releases it. Bump-allocating it would hand
+// the caller memory the callee's rewind has already recycled. Held to
+// allocations == releases like every sample.
+
+@inline(never)
+fn returned(n : i64) : i64[] {
+    let mut xs : i64[] = new i64[n];
+    let mut i : i64 = 0;
+    while (i < n) {
+        xs[i] = i + 1;
+        i = i + 1;
+    }
+    return xs;
+}
+
+fn main() : i32 {
+    let mut s : i64 = 0;
+    while (s < 2000) {
+        let n : i64 = 5 + s % 7;
+        let xs : i64[] = returned(n);
+        let len : i64 = xs.length;
+        if (len != n) { return 1; }
+        if (xs[n - 1] != n) { return 2; }
+        s = s + 1;
+    }
+    return 0;
+}

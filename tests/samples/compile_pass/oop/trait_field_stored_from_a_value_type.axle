@@ -1,0 +1,31 @@
+// A store into a trait-typed field boxes a struct value like any other slot,
+// both inside the constructor and through a field write from outside; the
+// field then dispatches to the body of the value stored last. The boxes escape
+// into the object, so they stay on the heap. Compile-only: a box held behind a
+// trait field is not released when its holder is, so a run would not balance.
+
+trait Show {
+    fn show(self) : i32;
+}
+
+struct P : Show {
+    pub v : i32;
+
+    fn show(self) : i32 {
+        return self.v;
+    }
+}
+
+class Holder {
+    pub item : Show;
+
+    constructor() {
+        self.item = P { v: 7 };
+    }
+}
+
+fn main() : i32 {
+    let mut h : Holder = new Holder();
+    h.item = P { v: 42 };
+    return h.item.show();
+}

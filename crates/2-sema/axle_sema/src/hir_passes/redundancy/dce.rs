@@ -3,22 +3,22 @@
 //! Two narrow shapes are removed:
 //!
 //! 1. **Unused local with pure init.** A `let x : T = pure_expr;`
-//!    whose `LocalId` never appears as `Local(_)` in any later
-//!    expression of the function body is dropped. "Pure" is the
-//!    same `is_pure_arith_leaf` predicate used by the inliner —
-//!    literals, locals, params, `self`, and pure arith / bit /
-//!    cmp trees over those leaves. Anything reachable through
+//!    whose `LocalId` is never read, written or captured anywhere in
+//!    its block is dropped. "Pure" is the
+//!    [`can_be_discarded`](HirExpr::can_be_discarded) predicate — literals, locals, params, `self`,
+//!    and pure arith / bit / cmp trees over those leaves in which no
+//!    division can still trap (an unread `a / b` is the only place
+//!    its zero-divisor abort is written). Anything reachable through
 //!    `Call` / `Field` / `Index` / `HeapAlloc` / … is conservatively
 //!    kept (the init may have allocated, written, or thrown).
 //!
 //! 2. **Pure expression-statement.** `pure_expr;` (an expression
 //!    used purely for its value, then discarded) is dropped when
-//!    `is_pure_arith_leaf` accepts it. `f();` is kept because the
+//!    `can_be_discarded` accepts it. `f();` is kept because the
 //!    call is the side-effect.
 //!
-//! Mutability is **ignored** in the read-set walk: a `mut` local
-//! that is assigned but never read still counts as dead. Sema's
-//! warnings on unused-mut still fire upstream.
+//! A local that is only written is kept: its assignment is not pure, and
+//! it needs the declaration to write into.
 //!
 //! Transitive elimination (a `let x = …;` whose only read is
 //! itself eliminated by step 1 / 2) is achieved by re-running the
@@ -66,12 +66,13 @@ impl HirVisitMut for DcePruner {
 /// binding can kill a later one (transitive death), and the statement count is
 /// the state the kernel engine tests for stability.
 ///
-/// Returns whether the fixpoint was reached. **A capped run is kept, not
-/// discarded**: each removal is justified by the liveness of the statements as
-/// they stood, so the truncation only leaves dead code standing — it costs an
-/// optimisation and cannot remove a live binding. That is the opposite
-/// direction from a proof fixpoint, whose capped state must be thrown away
-/// (see [`limits::HIR_REWRITE_FIXPOINT_ROUNDS`]).
+/// Returns whether the fixpoint was reached.
+///
+/// **A capped run is kept, not discarded**: each removal is justified by the
+/// liveness of the statements as they stood, so the truncation only leaves dead
+/// code standing — it costs an optimisation and cannot remove a live binding.
+/// That is the opposite direction from a proof fixpoint, whose capped state
+/// must be thrown away (see [`limits::HIR_REWRITE_FIXPOINT_ROUNDS`]).
 fn prune_to_fixpoint(block: &mut HirBlock, max_rounds: u32) -> bool {
     let stmt_count = block.stmts.len();
     iterate_to_fixpoint(stmt_count, max_rounds, |_| {
@@ -101,11 +102,11 @@ impl LiveLocals {
     /// value only to discard it.
     fn leaves_dead(&self, stmt: &HirStmt) -> bool {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            let init_pure = d.init.as_ref().is_none_or(HirExpr::is_pure_arith_leaf);
+            let init_pure = d.init.as_ref().is_none_or(HirExpr::can_be_discarded);
             return init_pure && !self.locals.contains(&d.local);
         }
         if let HirStmtKind::Expression(e) = &stmt.kind {
-            return e.is_pure_arith_leaf();
+            return e.can_be_discarded();
         }
         false
     }
@@ -142,7 +143,7 @@ impl HirVisit for LiveLocals {
         }
         walk_hir_lvalue(self, lvalue);
     }
-    fn visit_capture_source(&mut self, source: &axle_hir::CaptureSource) {
+    fn visit_capture_source(&mut self, source: &CaptureSource) {
         // A closure reads its captured source in the creating frame, so that
         // local must stay bound.
         if let CaptureSource::Local(id) = source {
@@ -153,13 +154,18 @@ impl HirVisit for LiveLocals {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::abi::fn_name;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAssignExpr, HirFunction, HirNodeId, HirType, HirVariableDecl, LocalId, TypeId,
+        builtins, ArithOp, CallEffect, CmpOp, HirArithBinary, HirAssignExpr, HirCallExpr,
+        HirCallTarget, HirCmpBinary, HirFunction, HirIfStmt, HirNodeId, HirType, HirVariableDecl,
+        LocalId, ScalarSignedness, TypeId,
     };
 
     use super::*;
+    use crate::tests::{analyze_code, analyze_code_without_transforms, user_fn};
+    use crate::Transform;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -309,6 +315,297 @@ mod tests {
             block.stmts.len(),
             1,
             "exhausting the budget leaves dead code standing, it does not remove live code"
+        );
+    }
+
+    fn function_over(body: HirBlock) -> HirProgram {
+        let mut prog = HirProgram::new();
+        prog.push_function(HirFunction {
+            name: "f".into(),
+            body,
+            span: sp(),
+            ..Default::default()
+        });
+        prog
+    }
+
+    fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(3),
+            sp(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                signedness: ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    fn less_than(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(4),
+            sp(),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                signedness: ScalarSignedness::default(),
+                op: CmpOp::Less,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+            }),
+        )
+    }
+
+    fn expr_stmt(value: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(value), sp())
+    }
+
+    /// A call to the `abs` builtin over one local: effectful as far as the
+    /// pass knows, so it is never a dead statement.
+    fn builtin_call() -> HirExpr {
+        let id = builtins::id_for(fn_name::ABS).expect("the abs builtin is registered");
+        HirExpr::new(
+            HirNodeId::new(5),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Builtin(id),
+                args: vec![local_read(2)],
+                callee_span: sp(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    /// `q / b` may trap on a zero divisor, so an unread quotient is not dead
+    /// code: dropping its binding would drop the trap with it.
+    #[test]
+    fn test_dce_keeps_unused_decl_whose_init_divides() {
+        let mut prog = function_over(HirBlock::new(
+            vec![decl_stmt(
+                1,
+                arith(ArithOp::Div, local_read(2), local_read(3)),
+            )],
+            sp(),
+        ));
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].body.stmts.len(),
+            1,
+            "a division may trap and must outlive its unread result"
+        );
+    }
+
+    /// The same trap, reached through a bare expression statement.
+    #[test]
+    fn test_dce_keeps_expression_statement_that_divides() {
+        let mut prog = function_over(HirBlock::new(
+            vec![expr_stmt(arith(ArithOp::Div, local_read(2), local_read(3)))],
+            sp(),
+        ));
+        run(&mut prog);
+        assert_eq!(prog.functions[0].body.stmts.len(), 1, "`a / b;` may trap");
+    }
+
+    /// A remainder traps on a zero divisor exactly as a quotient does.
+    #[test]
+    fn test_dce_keeps_unused_decl_whose_init_takes_a_remainder() {
+        let mut prog = function_over(HirBlock::new(
+            vec![decl_stmt(
+                1,
+                arith(ArithOp::Mod, local_read(2), local_read(3)),
+            )],
+            sp(),
+        ));
+        run(&mut prog);
+        assert_eq!(prog.functions[0].body.stmts.len(), 1, "`a % b` may trap");
+    }
+
+    /// The control for the three tests above: an unread pure sum is dead and
+    /// goes, so their survival is the trap and not the shape.
+    #[test]
+    fn test_dce_drops_expression_statement_that_is_pure_arithmetic() {
+        let mut prog = function_over(HirBlock::new(
+            vec![expr_stmt(arith(ArithOp::Add, local_read(2), int(1)))],
+            sp(),
+        ));
+        run(&mut prog);
+        assert!(
+            prog.functions[0].body.stmts.is_empty(),
+            "`a + 1;` has no effect"
+        );
+    }
+
+    /// A call is the side effect, so the statement stays whatever its value.
+    #[test]
+    fn test_dce_keeps_expression_statement_that_calls() {
+        let mut prog = function_over(HirBlock::new(vec![expr_stmt(builtin_call())], sp()));
+        run(&mut prog);
+        assert_eq!(prog.functions[0].body.stmts.len(), 1);
+    }
+
+    /// An `if` condition reads its locals, so the binding it tests is live.
+    #[test]
+    fn test_dce_keeps_decl_read_by_a_later_if_condition() {
+        let guard = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: less_than(local_read(1), int(3)),
+                then_block: HirBlock::new(Vec::new(), sp()),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let mut prog = function_over(HirBlock::new(vec![decl_stmt(1, int(5)), guard], sp()));
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].body.stmts.len(),
+            2,
+            "the condition reads `x`"
+        );
+    }
+
+    /// A `return` reads its value, so the binding feeding it is live.
+    #[test]
+    fn test_dce_keeps_decl_read_by_a_return() {
+        let ret = HirStmt::new(HirStmtKind::Return(Some(local_read(1))), sp());
+        let mut prog = function_over(HirBlock::new(vec![decl_stmt(1, int(5)), ret], sp()));
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].body.stmts.len(),
+            2,
+            "the return reads `x`"
+        );
+    }
+
+    /// Dead code inside a branch is removed too: the walk reaches nested
+    /// blocks, and the guard that owns them stays because it reads a local.
+    #[test]
+    fn test_dce_removes_unused_pure_decl_nested_in_a_branch() {
+        let guard = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: less_than(int(1), int(3)),
+                then_block: HirBlock::new(vec![decl_stmt(2, int(9))], sp()),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let mut prog = function_over(HirBlock::new(vec![guard], sp()));
+        run(&mut prog);
+        let HirStmtKind::If(kept) = &prog.functions[0].body.stmts[0].kind else {
+            panic!("the guard itself is live");
+        };
+        assert!(
+            kept.then_block.stmts.is_empty(),
+            "the unread `x` inside the branch is dead"
+        );
+    }
+
+    /// A second run over a settled block keeps a live write: the binding it
+    /// assigns to is not reclaimed by repetition.
+    #[test]
+    fn test_dce_second_run_keeps_a_decl_backing_a_write() {
+        let mut prog = function_over(HirBlock::new(
+            vec![decl_stmt(1, int(5)), assign_stmt(1, int(7))],
+            sp(),
+        ));
+        run(&mut prog);
+        run(&mut prog);
+        assert_eq!(
+            prog.functions[0].body.stmts.len(),
+            2,
+            "the write keeps `x` alive"
+        );
+    }
+
+    /// The names of the `let`s `function` declares at its top level.
+    fn decl_names(program: &HirProgram, function: &str) -> Vec<String> {
+        user_fn(program, function)
+            .body
+            .stmts
+            .iter()
+            .filter_map(|s| {
+                if let HirStmtKind::VariableDecl(vd) = &s.kind {
+                    return Some(vd.name.clone());
+                }
+                None
+            })
+            .collect()
+    }
+
+    /// The same shape as the unit tests, through the front end: an unread pure
+    /// `let` is removed from a real function.
+    #[test]
+    fn test_dce_front_end_drops_unused_pure_local() {
+        let src = "fn f(a : i32) : i32 {
+    let unused : i32 = a + 1;
+    return a;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            !decl_names(&program, "f")
+                .iter()
+                .any(|n| n.as_str() == "unused"),
+            "an unread pure local is dead"
+        );
+    }
+
+    /// A call initialiser is not pure, so its unread binding stays. Inlining is
+    /// off because an inlined `g(a)` is the pure `a` and would be dead.
+    #[test]
+    fn test_dce_front_end_keeps_unused_local_initialised_by_a_call() {
+        let src = "fn g(x : i32) : i32 {
+    return x;
+}
+fn f(a : i32) : i32 {
+    let unused : i32 = g(a);
+    return a;
+}
+";
+        let program = analyze_code_without_transforms(src, &[Transform::InlineTrivial])
+            .expect("the fixture compiles");
+        assert!(
+            decl_names(&program, "f")
+                .iter()
+                .any(|n| n.as_str() == "unused"),
+            "a call may have effects, so its binding is kept"
+        );
+    }
+
+    /// The division trap, end to end: the unread quotient keeps its binding.
+    #[test]
+    fn test_dce_front_end_keeps_unused_division_local() {
+        let src = "fn f(a : i32, b : i32) : i32 {
+    let q : i32 = a / b;
+    return a;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            decl_names(&program, "f").iter().any(|n| n.as_str() == "q"),
+            "a division may trap, so its binding is kept"
+        );
+    }
+
+    /// A chain of unread pure locals settles to nothing: removing the last
+    /// reader makes the one before it dead.
+    #[test]
+    fn test_dce_front_end_removes_an_unread_chain_of_pure_locals() {
+        let src = "fn f(a : i32) : i32 {
+    let t : i32 = a + 1;
+    let u : i32 = t * 2;
+    return a;
+}
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        assert!(
+            decl_names(&program, "f").is_empty(),
+            "both bindings are dead"
         );
     }
 }

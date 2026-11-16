@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0604
+// `Node` owns a heap object field (`inner`) and is declared below the collection
+// that holds it, so its fields are not lowered when the collection is
+// instantiated. The refusal must hold for either order of the declarations, as
+// it does for a class declared above.
+
+use std::collections::ArrayList;
+
+fn main() : i32 {
+    let lst : ArrayList<Node> = new ArrayList<Node>();
+    return 0;
+}
+
+class Node {
+    inner : Inner;
+
+    constructor() {
+        self.inner = new Inner(0);
+    }
+}
+
+class Inner {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}

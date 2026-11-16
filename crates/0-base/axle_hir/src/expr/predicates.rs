@@ -13,16 +13,18 @@
 use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
 use crate::expr::{HirExpr, HirExprKind, HirLValue};
+use crate::ids::LocalId;
 use crate::ops::CastKind;
+use crate::visitor::{walk_hir_expr, HirVisit};
 
 impl HirExpr {
-    /// The `i64` payload when `self` is an `IntLiteral`, else `None`.
+    /// The `i128` payload when `self` is an `IntLiteral`, else `None`.
     /// Canonical accessor so passes that test or extract an integer
     /// literal (const-fold, strength-reduce, alloc routing, …) don't
     /// each re-match `HirExprKind::IntLiteral`.
     ///
     /// A shortcut for `self.as_literal().and_then(LiteralRef::as_int)`,
-    /// keeping the single `IntLiteral` match in [`super::project`].
+    /// keeping the single `IntLiteral` match in `super::project`.
     pub fn as_int_literal(&self) -> Option<i128> {
         self.as_literal().and_then(LiteralRef::as_int)
     }
@@ -50,6 +52,33 @@ impl HirExpr {
         expr
     }
 
+    /// `true` when evaluating `self` runs a call anywhere inside it. A lambda
+    /// body is not entered: creating a closure calls nothing.
+    pub fn contains_call(&self) -> bool {
+        struct Scan {
+            found: bool,
+        }
+        impl HirVisit for Scan {
+            fn visit_expr(&mut self, expr: &HirExpr) {
+                if matches!(expr.kind, HirExprKind::Call(_)) {
+                    self.found = true;
+                }
+                walk_hir_expr(self, expr);
+            }
+        }
+        let mut scan = Scan { found: false };
+        scan.visit_expr(self);
+        scan.found
+    }
+
+    /// `true` when `self` is a bare read of `id`. A cast around the read is
+    /// not looked through: a question about the value the program named
+    /// wants the spelling it wrote, and [`Self::peel_casts`] is the door for
+    /// the other question.
+    pub fn is_local(&self, id: LocalId) -> bool {
+        matches!(self.kind, HirExprKind::Local(read) if read == id)
+    }
+
     /// `self` with every enclosing `NullableWrap` cast removed — the implicit
     /// `T` to `T?` lift sema inserts around a value stored in a nullable slot.
     /// Any other cast stops the peel.
@@ -57,6 +86,27 @@ impl HirExpr {
         let mut expr = self;
         while let HirExprKind::Cast(cast) = &expr.kind {
             if cast.kind != CastKind::NullableWrap {
+                break;
+            }
+            expr = &cast.expr;
+        }
+        expr
+    }
+
+    /// The element count of an array literal ([`Self::as_array_literal`]), or
+    /// `None` for any other expression.
+    pub fn array_literal_len(&self) -> Option<u64> {
+        let elements = self.as_array_literal()?;
+        u64::try_from(elements.len()).ok()
+    }
+
+    /// `self` with every enclosing cast that keeps the operand's object
+    /// ([`CastKind::keeps_the_object`]) removed: an argument widened into a
+    /// parent class or a nullable parameter is still the binding it reads.
+    pub fn peel_object_casts(&self) -> &HirExpr {
+        let mut expr = self;
+        while let HirExprKind::Cast(cast) = &expr.kind {
+            if !cast.kind.keeps_the_object() {
                 break;
             }
             expr = &cast.expr;
@@ -102,12 +152,46 @@ impl HirExpr {
     ///
     /// The sema passes that need a body free of memory and effects
     /// (`hir_analyses::purity`, the `array_idioms` fission) ask this one
-    /// predicate, so a new `HirExprKind` is decided at one site.
+    /// predicate, so a new [`HirExprKind`] is decided at one site.
     pub fn is_pure_arith_leaf(&self) -> bool {
         let Some(children) = self.trivial_leaf_children() else {
             return false;
         };
         children.iter().all(|c| c.is_pure_arith_leaf())
+    }
+
+    /// `true` iff dropping `self` unevaluated changes nothing the program can
+    /// observe: a [`Self::is_pure_arith_leaf`] tree in which no `/` or `%` can
+    /// still abort ([`crate::expr::HirArithBinary::can_trap`]).
+    ///
+    /// Purity alone is the wrong test for removal: a division is pure in value
+    /// and still ends the program on a zero divisor, so an unread `a / b` is the
+    /// only place that trap is written. Which way it errs: a division whose
+    /// guards a pass has not yet proven away reads as trapping and is kept.
+    pub fn can_be_discarded(&self) -> bool {
+        if let HirExprKind::ArithBinary(arith) = &self.kind {
+            if arith.can_trap() {
+                return false;
+            }
+        }
+        self.trivial_leaf_children()
+            .is_some_and(|children| children.into_iter().all(HirExpr::can_be_discarded))
+    }
+
+    /// `true` when `self` reads a strong `Shared<T>` handle out of a field or
+    /// an element (`o.table`, `arr[i]`) through a chain with no effect.
+    ///
+    /// Such a read is the one alias whose copy owes a `RefcountInc` the
+    /// balancer can always write, since the chain can be evaluated twice: a
+    /// chain holding a call answers `false`. So whatever keeps the value pays
+    /// a count of its own, and the container it was read out of keeps only
+    /// its own.
+    pub fn is_counted_projection(&self) -> bool {
+        let is_projection = matches!(
+            self.kind,
+            HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_)
+        );
+        is_projection && self.ty.is_strong_refcounted() && self.is_read_only_expr()
     }
 
     /// `true` iff evaluating `self` only **reads** memory (or touches
@@ -117,11 +201,12 @@ impl HirExpr {
     ///
     /// Drives `MemoryEffect::ReadOnly`: a function whose body is built
     /// exclusively from read-only expressions earns LLVM `memory(read)`.
+    ///
     /// Conservative by construction — every variant outside the explicit
     /// read-only whitelist answers `false`, so claiming read-only is a
     /// sound over-approximation: the worst case is a missed optimisation
     /// (the function stays `Unknown`), never a wrong attribute. A new
-    /// `HirExprKind` joining the enum trips the `wildcard_enum_match_arm`
+    /// [`HirExprKind`] joining the enum trips the `wildcard_enum_match_arm`
     /// deny-lint and defaults to "not provably read-only" until a
     /// maintainer classifies it.
     pub fn is_read_only_expr(&self) -> bool {
@@ -129,6 +214,7 @@ impl HirExpr {
             // Architecturally a hint: it moves a line between cache levels and
             // stores nothing, so a body holding one is still read-only.
             HirExprKind::Prefetch(inner) => inner.is_read_only_expr(),
+
             // Leaves with no memory access at all.
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
@@ -140,26 +226,31 @@ impl HirExpr {
             | HirExprKind::Global(_)
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
+
             // A closure env read is a pure load — no write / call / alloc.
             | HirExprKind::EnvCapture(_)
             | HirExprKind::SelfExpr => true,
+
             // Memory reads — read-only iff the read sub-expressions are.
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => f.receiver.is_read_only_expr(),
             HirExprKind::Index(i) => i.receiver.is_read_only_expr() && i.idx.is_read_only_expr(),
             HirExprKind::Deref(inner) => inner.is_read_only_expr(),
             HirExprKind::ArrayLen(l) => l.receiver.is_read_only_expr(),
             HirExprKind::TupleAccess { base, .. } => base.is_read_only_expr(),
+
             // Pure combinators over read-only operands.
             HirExprKind::Unary(u) => u.operand.is_read_only_expr(),
             HirExprKind::ArithBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
             HirExprKind::CmpBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
             HirExprKind::BitBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
             HirExprKind::LogicBinary(b) => b.lhs.is_read_only_expr() && b.rhs.is_read_only_expr(),
+
             // A cast is a value conversion — except the one that can abort:
             // reading through a trapping cast would let a caller claim
             // `memory(read)` + `willreturn` over a call that writes and exits,
             // which LLVM may then delete when its result is unused.
             HirExprKind::Cast(c) => !c.kind.is_trapping() && c.expr.is_read_only_expr(),
+
             // Everything else may write / call / allocate / throw, or
             // carries control flow this flat predicate does not track —
             // listed explicitly so the deny-lint forces a decision when
@@ -211,190 +302,6 @@ impl HirExpr {
             | HirExprKind::Error => false,
         }
     }
-
-    /// Children of a trivial-leaf expression that downstream
-    /// transformations (`rewrite_params_in_place`,
-    /// `renumber_in_place`, …) must recurse into.
-    ///
-    /// Returns:
-    /// - `None` — `self` is **outside** the trivial-leaf whitelist;
-    ///   callers reject the whole expression.
-    /// - `Some(vec![])` — pure leaf (literal / scalar `Global` / `Local` /
-    ///   `Param` / `SelfExpr`); no children to recurse into.
-    /// - `Some(...)` — recursive case (`Unary`, `ArithBinary`,
-    ///   `CmpBinary`, `BitBinary`); children to descend into.
-    ///
-    /// Single source of truth so a new variant joining the whitelist
-    /// only needs to update one match arm here. Mirror in
-    /// [`Self::trivial_leaf_children_mut`] keeps the same shape.
-    pub fn trivial_leaf_children(&self) -> Option<Vec<&HirExpr>> {
-        match &self.kind {
-            // Not a leaf shape the inliner substitutes: a prefetch is minted
-            // against one loop's induction and means nothing moved elsewhere.
-            HirExprKind::Prefetch(_) => None,
-            // A string global stands where a `StringLiteral` would, and is
-            // kept out of the whitelist with it.
-            HirExprKind::Global(_) if self.ty.is_string() => None,
-            // A scalar global use materialises its stamped constant: no load.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::SelfExpr => Some(Vec::new()),
-            HirExprKind::Unary(u) => Some(vec![&u.operand]),
-            HirExprKind::ArithBinary(ab) => Some(vec![&ab.lhs, &ab.rhs]),
-            HirExprKind::CmpBinary(cb) => Some(vec![&cb.lhs, &cb.rhs]),
-            HirExprKind::BitBinary(bb) => Some(vec![&bb.lhs, &bb.rhs]),
-            // All other variants exit the trivial-leaf whitelist, listed
-            // explicitly so the `wildcard_enum_match_arm = deny` lint breaks the
-            // build when a new variant joins `HirExprKind`.
-            HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Call(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::NewArray(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Error => None,
-        }
-    }
-
-    /// `&mut` mirror of [`Self::trivial_leaf_children`]. The returned
-    /// `Vec` borrows from `self`, so callers consume children
-    /// in-place without re-matching the variant.
-    pub fn trivial_leaf_children_mut(&mut self) -> Option<Vec<&mut HirExpr>> {
-        let is_string = self.ty.is_string();
-        match &mut self.kind {
-            // Not a leaf shape the inliner substitutes: a prefetch is minted
-            // against one loop's induction and means nothing moved elsewhere.
-            HirExprKind::Prefetch(_) => None,
-            HirExprKind::Global(_) if is_string => None,
-            // A scalar global use materialises its stamped constant: no load.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::SelfExpr => Some(Vec::new()),
-            HirExprKind::Unary(u) => Some(vec![&mut u.operand]),
-            HirExprKind::ArithBinary(ab) => Some(vec![&mut ab.lhs, &mut ab.rhs]),
-            HirExprKind::CmpBinary(cb) => Some(vec![&mut cb.lhs, &mut cb.rhs]),
-            HirExprKind::BitBinary(bb) => Some(vec![&mut bb.lhs, &mut bb.rhs]),
-            // Mirror of `trivial_leaf_children`: list every
-            // non-trivial variant so the deny-lint flags drift.
-            HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Call(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::NewArray(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Error => None,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -402,10 +309,368 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
+    use crate::expr::{
+        CallEffect, HirArithBinary, HirCallExpr, HirCallTarget, HirCoroCreate, HirFieldExpr,
+        HirUnaryExpr,
+    };
+    use crate::ids::{FunctionId, StringId, TypeId};
+    use crate::ops::{ArithOp, UnaryOp};
     use crate::ty::HirType;
     use crate::{
-        CastKind, HirAssignExpr, HirCastExpr, HirNodeId, LocalId, ParamId, ScalarSignedness,
+        CastKind, DivFacts, DivGuard, HirAssignExpr, HirCastExpr, HirNodeId, LocalId, ParamId,
+        PassId, Reason, ScalarSignedness, Stamped,
     };
+
+    const LITERAL: i128 = 42;
+    const FIRST_FIELD: u32 = 0;
+    const OWNER_TYPE: u32 = 1;
+
+    fn local_read() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        )
+    }
+
+    fn int_literal(value: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    fn cast_over(kind: CastKind, operand: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(operand),
+                to: HirType::I64,
+                kind,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    fn arith_with(op: ArithOp, div: Option<Box<DivFacts>>, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+                signedness: Default::default(),
+                div,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// The division plan a pass stamps when it has proven the given guard away
+    /// (or kept it), with the provenance the range analysis would record.
+    fn division_under(guard: DivGuard) -> Option<Box<DivFacts>> {
+        Some(Box::new(DivFacts {
+            guard: Stamped::new(guard, PassId::DivGuard, Reason::ProvenPositiveDivisorRange),
+            ..DivFacts::default()
+        }))
+    }
+
+    fn call_to_function() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(3),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    #[test]
+    fn test_as_int_literal_int_returns_its_value() {
+        assert_eq!(int_literal(LITERAL).as_int_literal(), Some(LITERAL));
+    }
+
+    #[test]
+    fn test_is_launch_coroutine_creation_is_a_launch() {
+        let launch = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::CoroCreate(HirCoroCreate {
+                resume: FunctionId::new(0),
+                frame_type: TypeId::new(OWNER_TYPE),
+                args: Vec::new(),
+            }),
+        );
+        assert!(launch.is_launch());
+    }
+
+    #[test]
+    fn test_is_local_bare_read_of_the_named_local_answers_true() {
+        assert!(local_read().is_local(LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_is_local_other_local_or_a_literal_answers_false() {
+        assert!(!local_read().is_local(LocalId::new(1)));
+        assert!(!int_literal(LITERAL).is_local(LocalId::new(0)));
+    }
+
+    /// The cast is not peeled: a caller that wants through-casts uses `peel_casts`.
+    #[test]
+    fn test_is_local_does_not_look_through_a_cast() {
+        let cast = cast_over(CastKind::IntWidening, local_read());
+        assert!(!cast.is_local(LocalId::new(0)));
+        assert!(cast.peel_casts().is_local(LocalId::new(0)));
+    }
+
+    #[test]
+    fn test_peel_casts_strips_every_cast_layer_down_to_the_operand() {
+        let nested = cast_over(
+            CastKind::IntWidening,
+            cast_over(CastKind::NullableWrap, local_read()),
+        );
+        assert!(matches!(nested.peel_casts().kind, HirExprKind::Local(_)));
+    }
+
+    #[test]
+    fn test_peel_nullable_wrap_strips_only_nullable_wraps() {
+        let wrapped = cast_over(
+            CastKind::NullableWrap,
+            cast_over(CastKind::NullableWrap, local_read()),
+        );
+        assert!(matches!(
+            wrapped.peel_nullable_wrap().kind,
+            HirExprKind::Local(_)
+        ));
+    }
+
+    /// A value conversion between the wrap and its operand stops the peel: the
+    /// conversion changes what the nullable slot holds, so the wrap is not the
+    /// last word on the value.
+    #[test]
+    fn test_peel_nullable_wrap_stops_at_a_conversion() {
+        let stopped = cast_over(
+            CastKind::NullableWrap,
+            cast_over(CastKind::IntWidening, local_read()),
+        );
+        assert!(matches!(
+            stopped.peel_nullable_wrap().kind,
+            HirExprKind::Cast(ref cast) if cast.kind == CastKind::IntWidening
+        ));
+    }
+
+    #[test]
+    fn test_lvalue_write_target_address_of_names_no_destination() {
+        let address = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::AddrOf(Box::new(local_read())),
+        );
+        assert!(address.lvalue_write_target().is_none());
+    }
+
+    #[test]
+    fn test_is_pure_arith_leaf_arithmetic_over_locals_is_pure() {
+        let e = arith_with(ArithOp::Add, None, local_read(), int_literal(LITERAL));
+        assert!(e.is_pure_arith_leaf());
+    }
+
+    #[test]
+    fn test_is_pure_arith_leaf_call_operand_makes_the_tree_impure() {
+        let e = arith_with(ArithOp::Add, None, local_read(), call_to_function());
+        assert!(!e.is_pure_arith_leaf());
+    }
+
+    #[test]
+    fn test_is_pure_arith_leaf_string_literal_is_refused() {
+        let literal = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringLiteral(StringId::new(0)),
+        );
+        assert!(!literal.is_pure_arith_leaf());
+    }
+
+    #[test]
+    fn test_can_be_discarded_plain_arithmetic_is_discardable() {
+        let e = arith_with(ArithOp::Add, None, local_read(), int_literal(LITERAL));
+        assert!(e.can_be_discarded());
+    }
+
+    /// An unstamped division keeps both guards, and dropping the read would drop
+    /// the fault the zero-divisor guard raises.
+    #[test]
+    fn test_can_be_discarded_unstamped_division_is_kept() {
+        let e = arith_with(ArithOp::Div, None, local_read(), local_read());
+        assert!(!e.can_be_discarded());
+    }
+
+    #[test]
+    fn test_can_be_discarded_division_proven_positive_is_discardable() {
+        let e = arith_with(
+            ArithOp::Div,
+            division_under(DivGuard::ProvenPositiveDivisor),
+            local_read(),
+            local_read(),
+        );
+        assert!(e.can_be_discarded());
+    }
+
+    #[test]
+    fn test_can_be_discarded_call_is_kept() {
+        assert!(!call_to_function().can_be_discarded());
+    }
+
+    #[test]
+    fn test_can_be_discarded_trapping_remainder_under_an_add_is_kept() {
+        let remainder = arith_with(ArithOp::Mod, None, local_read(), local_read());
+        let e = arith_with(ArithOp::Add, None, local_read(), remainder);
+        assert!(!e.can_be_discarded());
+    }
+
+    fn field_of_type(ty: HirType, receiver: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FIRST_FIELD,
+                TypeId::new(OWNER_TYPE),
+            )),
+        )
+    }
+
+    fn shared_handle() -> HirType {
+        HirType::HeapShared(Box::new(HirType::User(TypeId::new(OWNER_TYPE))))
+    }
+
+    #[test]
+    fn test_is_counted_projection_shared_field_read_is_counted() {
+        let read = field_of_type(shared_handle(), local_read());
+        assert!(read.is_counted_projection());
+    }
+
+    /// A weak handle, an owned pointer and a scalar are not strong handles.
+    #[test]
+    fn test_is_counted_projection_other_field_types_are_not_counted() {
+        let weak = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(OWNER_TYPE))));
+        let owned = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(OWNER_TYPE))));
+        for ty in [weak, owned, HirType::I32] {
+            assert!(!field_of_type(ty, local_read()).is_counted_projection());
+        }
+    }
+
+    /// A bare local of a shared type is an alias, not a projection.
+    #[test]
+    fn test_is_counted_projection_bare_local_is_not_a_projection() {
+        let local = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            shared_handle(),
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        assert!(!local.is_counted_projection());
+    }
+
+    /// A chain holding a call cannot be evaluated twice, so no count can be
+    /// taken for its copy.
+    #[test]
+    fn test_is_counted_projection_chain_through_a_call_is_not_counted() {
+        let read = field_of_type(shared_handle(), call_to_function());
+        assert!(!read.is_counted_projection());
+    }
+
+    #[test]
+    fn test_is_read_only_expr_field_read_is_read_only() {
+        let field = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(local_read()),
+                FIRST_FIELD,
+                TypeId::new(OWNER_TYPE),
+            )),
+        );
+        assert!(field.is_read_only_expr());
+    }
+
+    #[test]
+    fn test_is_read_only_expr_store_is_not_read_only() {
+        assert!(!assign_to_local(0).is_read_only_expr());
+    }
+
+    /// A prefetch stores nothing, so it does not spoil the read-only claim of a
+    /// body it sits in.
+    #[test]
+    fn test_is_read_only_expr_prefetch_of_a_read_stays_read_only() {
+        let prefetch = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Prefetch(Box::new(local_read())),
+        );
+        assert!(prefetch.is_read_only_expr());
+    }
+
+    #[test]
+    fn test_trivial_leaf_children_unary_exposes_its_operand() {
+        let negated = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::Neg,
+                operand: Box::new(local_read()),
+            }),
+        );
+        assert_eq!(negated.trivial_leaf_children().map(|c| c.len()), Some(1));
+    }
+
+    #[test]
+    fn test_trivial_leaf_children_binary_exposes_both_operands_in_order() {
+        let e = arith_with(ArithOp::Add, None, local_read(), int_literal(LITERAL));
+        let children = e
+            .trivial_leaf_children()
+            .expect("an arithmetic node is a trivial leaf shape");
+        assert_eq!(children.len(), 2);
+        assert!(matches!(children[0].kind, HirExprKind::Local(_)));
+        assert!(matches!(children[1].kind, HirExprKind::IntLiteral(LITERAL)));
+    }
+
+    #[test]
+    fn test_trivial_leaf_children_prefetch_is_refused_in_both_forms() {
+        let mut prefetch = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Prefetch(Box::new(local_read())),
+        );
+        assert!(prefetch.trivial_leaf_children().is_none());
+        assert!(prefetch.trivial_leaf_children_mut().is_none());
+    }
+
+    #[test]
+    fn test_trivial_leaf_children_call_is_refused() {
+        assert!(call_to_function().trivial_leaf_children().is_none());
+    }
 
     fn assign_to_local(id: u32) -> HirExpr {
         let value = Box::new(HirExpr::new(

@@ -1,0 +1,119 @@
+// EXPECTED_EXIT: 0
+// Arena scratch buffers in loops that exceptions cross.
+//
+// `caught_inside` catches in the same turn that bumped its buffer and reads the
+// buffer in the handler: the throw stays inside the iteration, so the turn's
+// rewind runs after the handler, never before it.
+//
+// `caught_outside` lets the throw leave the inner loop from the middle of a
+// turn, to a `try` in the outer loop's body. The abandoned turn's buffer is
+// reclaimed by the outer turn's rewind, and the next outer turn enters the
+// inner loop again with a fresh mark: a mark taken under the abandoned bytes
+// would hand `kept`'s bytes to a later scratch buffer.
+
+use std::sys::process::argc;
+
+exception Stop : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+@inline(never)
+fn check(v : i64, every : i64) : i64 ! Stop {
+    if (v % every == 0) { throw Stop("stop"); }
+    return v;
+}
+
+@inline(never)
+fn caught_inside(rounds : i64, n : i64) : i64 {
+    let mut total : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < rounds) {
+        let mut scratch : i64[] = new i64[n];
+        let mut j : i64 = 0;
+        while (j < n) {
+            scratch[j] = r + j;
+            j = j + 1;
+        }
+        try {
+            total = total + check(r, 4) + scratch[1];
+        } catch e : Stop {
+            total = total + scratch[n - 1];
+        }
+        r = r + 1;
+    }
+    return total;
+}
+
+@inline(never)
+fn caught_outside(attempts : i64, n : i64) : i64 {
+    let mut kept : i64[] = new i64[attempts];
+    let mut total : i64 = 0;
+    let mut a : i64 = 0;
+    while (a < attempts) {
+        let mut seen : i64 = 0;
+        try {
+            let mut r : i64 = 1;
+            while (r < 100) {
+                let mut scratch : i64[] = new i64[n + r];
+                scratch[0] = a * 1000 + r;
+                seen = seen + scratch[0];
+                let c : i64 = check(r, a + 3);
+                seen = seen + c;
+                r = r + 1;
+            }
+        } catch e : Stop {
+            seen = seen + 1;
+        }
+        kept[a] = seen;
+        total = total + seen;
+        a = a + 1;
+    }
+    let mut check_sum : i64 = 0;
+    a = 0;
+    while (a < attempts) {
+        check_sum = check_sum + kept[a];
+        a = a + 1;
+    }
+    if (check_sum != total) { return -1; }
+    return total;
+}
+
+fn main() : i32 {
+    let n : i64 = 15 + (argc() as i64);
+    let mut want_inside : i64 = 0;
+    let mut r : i64 = 0;
+    while (r < 400) {
+        if (r % 4 == 0) {
+            want_inside = want_inside + r + n - 1;
+        } else {
+            want_inside = want_inside + r + r + 1;
+        }
+        r = r + 1;
+    }
+    if (caught_inside(400, n) != want_inside) { return 1; }
+
+    let attempts : i64 = 40;
+    let mut want_outside : i64 = 0;
+    let mut a : i64 = 0;
+    while (a < attempts) {
+        let every : i64 = a + 3;
+        let mut seen : i64 = 0;
+        let mut q : i64 = 1;
+        while (q < 100) {
+            seen = seen + a * 1000 + q;
+            if (q % every == 0) {
+                seen = seen + 1;
+                q = 100;
+            } else {
+                seen = seen + q;
+                q = q + 1;
+            }
+        }
+        want_outside = want_outside + seen;
+        a = a + 1;
+    }
+    if (caught_outside(attempts, n) != want_outside) { return 2; }
+    return 0;
+}

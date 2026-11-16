@@ -52,6 +52,9 @@ turns.
 A coroutine never overlaps anything. The loop that drives it is the thread that
 awaits it. `Thread::run(f, args...)` is the surface that gives one call a
 platform thread of its own, one per call, with no pool ceiling.
+The arguments of a `Thread::run` or a `spawn` outlive the call that made them,
+so each object must be a `Shared<T>` or passed `own`; one the launching function
+only borrows is refused (**E0509**, see [Tasks](./tasks.md#what-may-cross-into-a-task)).
 
 So the question these worlds answer is not "how many cores?" It is **"what does
 the waiting work need?"**

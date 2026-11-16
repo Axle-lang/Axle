@@ -32,17 +32,19 @@
 //! `Index = Index` moves) and the removed element leaves via the return value.
 //!
 //! Reclaim paths that overwrite a still-live slot without moving it out
-//! (`HashMap.put` over an existing key, an insert into a `remove` tombstone) are
-//! closed by [`super::element_reclaim`]: a sibling rewrite that drops the displaced
-//! element (via [`HirStmtKind::ReclaimSlot`]) before the store, and stamps the
-//! source parameter `ContainerMove::Consumes` for a move-in owned `string` element,
-//! so a use-after-move fires E0501. A null slot is a no-op drop. An owned-class
-//! element (`HeapOwned<User(_)>`) is `Consumes`-stamped as well and owes whatever
-//! its own classification says — `DtorThenFree` when it declares a destructor or
-//! carries a heap field, nothing when it owns nothing, an unmatched per-slot free
-//! being a corruption. The consume stamp keeps a moved-in `new Class()`
-//! heap-resident, else a loop-local instance is stack-promoted and every stored
-//! element aliases one reused frame slot.
+//! (`HashMap.put` over an existing key, an insert into a `remove` tombstone)
+//! are closed by [`super::element_reclaim`]: a sibling rewrite that drops the
+//! displaced element (via [`HirStmtKind::ReclaimSlot`]) before the store, and
+//! stamps the source parameter `ContainerMove::Consumes` for a move-in owned
+//! `string` element, so a use-after-move fires E0501. A null slot is a no-op
+//! drop.
+//!
+//! An owned-class element (`HeapOwned<User(_)>`) is `Consumes`-stamped as well
+//! and owes whatever its own classification says — `DtorThenFree` when it
+//! declares a destructor or carries a heap field, nothing when it owns nothing,
+//! an unmatched per-slot free being a corruption. The consume stamp keeps a
+//! moved-in `new Class()` heap-resident, else a loop-local instance is
+//! stack-promoted and every stored element aliases one reused frame slot.
 
 use std::collections::{HashMap, HashSet};
 
@@ -88,7 +90,7 @@ pub(super) fn owned_string_array_fields(
         .collect()
 }
 
-/// The `FunctionId`s of collection methods that are invoked *by a sibling
+/// The [`FunctionId`]s of collection methods that are invoked *by a sibling
 /// method of the same collection* — its internal helpers, as opposed to the
 /// public mutators only user code reaches.
 ///
@@ -105,12 +107,14 @@ pub(super) fn owned_string_array_fields(
 /// This membership is *necessary but imprecise*. Necessary: `__insertRaw` is
 /// the one member that both takes an element param and param-stores it, and its
 /// only caller (`__rehashInto`) passes an `Index` read of the old buffer — a
-/// move — so incing there would over-count on every rehash. Imprecise: it also
-/// captures public API methods that merely happen to be reached from a sibling
-/// (`ArrayList.sort()` and `sortDescending()` via the `sort(dir : Sort)`
-/// overload, `indexOf` via `contains`). That imprecision costs nothing only
-/// because none of those param-stores an element, so their membership has no
-/// inc to strip — the **per-store** filter is what absorbs it.
+/// move — so incing there would over-count on every rehash.
+///
+/// Imprecise: it also captures public API methods that merely happen to be
+/// reached from a sibling (`ArrayList.sort()` and `sortDescending()` via the
+/// `sort(dir : Sort)` overload, `indexOf` via `contains`). That imprecision
+/// costs nothing only because none of those param-stores an element, so their
+/// membership has no inc to strip — the **per-store** filter is what absorbs
+/// it.
 ///
 /// CONSTRAINT on collection methods: the two filters only compose while
 /// no method is both in this set *and* a param-storer of a *fresh* element. A
@@ -144,7 +148,7 @@ pub(super) fn internal_helper_fids(
 
 /// Resolve a `(defining class, MethodId)` call target — the shape an
 /// intra-collection `self.helper(...)` call lowers to — back to the
-/// `FunctionId` whose body it runs, by matching the `MethodId` against the
+/// [`FunctionId`] whose body it runs, by matching the [`MethodId`] against the
 /// class's registered method table (walking the inheritance chain, as
 /// `resolution::resolve_method` does).
 fn resolve_method_fid(ctx: &LowerCtx, class: TypeId, method: MethodId) -> Option<FunctionId> {
@@ -183,6 +187,7 @@ impl HirVisit for CalleeCollector<'_> {
 /// Prepend a `RefcountInc` before every `self.<arr>[i] = <param>` store of a
 /// `HeapShared` element in a carried collection body. The destructor's
 /// per-element `RefcountDec` (synthesised per instance) is the matching half.
+///
 /// The caller applies this only to a public mutator (not an
 /// [`internal_helper_fids`] member), so the inc'd store always co-owns a
 /// fresh user-supplied element rather than a moved one.
@@ -240,11 +245,12 @@ impl HirStmtRewrite for IncWalker<'_> {
         walk_stmt_rewrite(self, stmt, out);
     }
 
-    /// The store shape reached in a block's **value position** (`{ data[i] = v }`)
-    /// is not a statement, so the statement walk never sees it and its inc would
-    /// be skipped — the element would be stored under-counted. Prepending to the
-    /// statements the value expression follows is the order a statement-position
-    /// store gets.
+    /// The store shape reached in a block's **value position** (`{ data[i] = v
+    /// }`) is not a statement, so the statement walk never sees it and its inc
+    /// would be skipped — the element would be stored under-counted.
+    ///
+    /// Prepending to the statements the value expression follows is the order a
+    /// statement-position store gets.
     fn rewrite_block_result(&mut self, block: &mut HirBlock) {
         let span = block.span;
         let mut out = Vec::new();
@@ -292,10 +298,11 @@ impl IncWalker<'_> {
 ///
 /// The rule is `return_co_own_inc`'s, verbatim: a balanced-strong `Shared`
 /// whose source resolves to a pure projection, and not to a bare `Local` (a
-/// returned local is already the caller's). Deliberately **not** gated on the
-/// internal-helper test that guards the store passes: a store inside a rehash
-/// helper is a move, but a helper that *returns* a stored element hands a
-/// reference out like any other reader.
+/// returned local is already the caller's).
+///
+/// Deliberately **not** gated on the internal-helper test that guards the store
+/// passes: a store inside a rehash helper is a move, but a helper that
+/// *returns* a stored element hands a reference out like any other reader.
 pub(super) fn insert_return_incs(new_fn: &mut HirFunction, ids: &mut NodeIdAllocator) {
     let local_tys: HashMap<LocalId, HirType> =
         new_fn.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
@@ -365,5 +372,114 @@ impl HirStmtRewrite for ReturnIncWalker<'_> {
             }
         }
         walk_stmt_rewrite(self, stmt, out);
+    }
+}
+
+/// What an `ArrayList<T>` instance owns, read off the program's stamp table.
+/// These are the only observations a test has of the teardown's element
+/// release, so each assertion names the field index it reads.
+#[cfg(test)]
+mod source_ownership_tests {
+    use axle_hir::{HirProgram, TypeId};
+
+    use crate::tests::analyze_code;
+
+    /// Position of `data : T[]`, the backing array, in `ArrayList<T>`.
+    const DATA_FIELD: u32 = 0;
+    /// Position of `len : i64` in `ArrayList<T>`.
+    const LEN_FIELD: u32 = 1;
+    /// Position of `cap : i64` in `ArrayList<T>`.
+    const CAP_FIELD: u32 = 2;
+    const ONE_INSTANCE: usize = 1;
+
+    const STRING_LIST: &str = "use std::collections::ArrayList;\n\
+        fn main() : i32 { let xs : ArrayList<string> = new ArrayList<string>(); return 0; }";
+
+    const INTEGER_LIST: &str = "use std::collections::ArrayList;\n\
+        fn main() : i32 { let xs : ArrayList<i32> = new ArrayList<i32>(); return 0; }";
+
+    const STRING_AND_INTEGER_LISTS: &str = "use std::collections::ArrayList;\n\
+        fn main() : i32 { let xs : ArrayList<string> = new ArrayList<string>(); \
+        let ys : ArrayList<i32> = new ArrayList<i32>(); return 0; }";
+
+    const TWO_USES_OF_ONE_CLASS_ELEMENT: &str = "use std::collections::ArrayList;\n\
+        class Wrap { pub a : i32; constructor() { self.a = 1; } }\n\
+        fn main() : i32 { let xs : ArrayList<Wrap> = new ArrayList<Wrap>(); \
+        let ys : ArrayList<Wrap> = new ArrayList<Wrap>(); return 0; }";
+
+    /// The ids of every minted type whose name starts with `prefix`.
+    fn instances_named(program: &HirProgram, prefix: &str) -> Vec<TypeId> {
+        program
+            .types
+            .iter()
+            .filter(|(_, def)| def.name().starts_with(prefix))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// An `ArrayList<string>` owns its backing array: each element is a string
+    /// the teardown must free, and the stamp is what it reads.
+    #[test]
+    fn test_array_list_of_strings_stamps_its_backing_array_as_owned() {
+        let hir = analyze_code(STRING_LIST).expect("the fixture must be accepted");
+        let ids = instances_named(&hir, "ArrayList<string>");
+        assert!(!ids.is_empty(), "the instance must be minted");
+        assert!(
+            ids.iter()
+                .any(|id| hir.owned_string_array_fields.contains(&(*id, DATA_FIELD))),
+            "the backing array must carry the owned-string stamp"
+        );
+    }
+
+    /// Only the array is stamped: the length and capacity are integers and own
+    /// nothing, so a stamp on them would free a value that is not a pointer.
+    #[test]
+    fn test_array_list_of_strings_does_not_stamp_its_scalar_fields() {
+        let hir = analyze_code(STRING_LIST).expect("the fixture must be accepted");
+        let ids = instances_named(&hir, "ArrayList<string>");
+        assert!(!ids.is_empty(), "the instance must be minted");
+        for id in &ids {
+            assert!(!hir.owned_string_array_fields.contains(&(*id, LEN_FIELD)));
+            assert!(!hir.owned_string_array_fields.contains(&(*id, CAP_FIELD)));
+        }
+    }
+
+    /// The same program over integers: the element type is not `string`, so the
+    /// filter that admits only string arrays must answer no for this instance.
+    #[test]
+    fn test_array_list_of_integers_stamps_no_owned_string_field() {
+        let hir = analyze_code(INTEGER_LIST).expect("the fixture must be accepted");
+        let ids = instances_named(&hir, "ArrayList<i32>");
+        assert!(!ids.is_empty(), "the instance must be minted");
+        assert!(
+            !hir.owned_string_array_fields
+                .iter()
+                .any(|(owner, _)| ids.contains(owner)),
+            "an integer list owns no string elements"
+        );
+    }
+
+    /// Two element types are two classes: each instance is minted once and is
+    /// a distinct type from the other.
+    #[test]
+    fn test_array_lists_of_two_element_types_mint_two_distinct_instances() {
+        let hir = analyze_code(STRING_AND_INTEGER_LISTS).expect("the fixture must be accepted");
+        let strings = instances_named(&hir, "ArrayList<string>");
+        let integers = instances_named(&hir, "ArrayList<i32>");
+        assert!(!strings.is_empty(), "the string instance must be minted");
+        assert!(!integers.is_empty(), "the integer instance must be minted");
+        assert!(
+            strings.iter().all(|id| !integers.contains(id)),
+            "one type cannot serve two element types"
+        );
+    }
+
+    /// Two uses at one element type reuse the cached instance: a second mint
+    /// would give the teardown two copies of the same release.
+    #[test]
+    fn test_array_list_used_twice_at_one_element_type_mints_one_instance() {
+        let hir =
+            analyze_code(TWO_USES_OF_ONE_CLASS_ELEMENT).expect("the fixture must be accepted");
+        assert_eq!(instances_named(&hir, "ArrayList<Wrap").len(), ONE_INSTANCE);
     }
 }

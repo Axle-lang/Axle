@@ -76,14 +76,17 @@ where
 ///
 /// [`propagate_bounded`] answers *whether* a node is reached; this answers
 /// *with what* — the join of the labels of every seed that reaches it, or
-/// `bottom` for a node no seed reaches. The label is the caller's, so a fact
-/// that is not a bit (a keep kind, an access mode, an origin) rides the same
-/// traversal instead of the caller running one pass per value.
+/// `bottom` for a node no seed reaches.
+///
+/// The label is the caller's, so a fact that is not a bit (a keep kind, an
+/// access mode, an origin) rides the same traversal instead of the caller
+/// running one pass per value.
 ///
 /// # Termination rests on the label's height
 /// A node is re-expanded only when its label strictly moved, so a run costs
 /// `O((universe + edges) · (h + 1))` for a lattice of height `h` — the caller's
 /// domain knowledge, exactly as in [`crate::dataflow::worklist::FixpointSpec`].
+///
 /// `join` must therefore be the **least upper bound** of its two arguments: a
 /// `join` that returns something below the true bound re-expands a node it
 /// should have settled, and one that returns something above it settles a node
@@ -152,9 +155,11 @@ where
 ///
 /// `depends_on(c)` names the candidates whose membership `admits(c, ..)` can
 /// look at. When one of them enters the set, `c` is re-tested; otherwise it is
-/// not. Each candidate enters at most once and each dependency edge triggers at
-/// most one re-test, so `admits` is called `O(candidates + edges)` times against
-/// the `O(candidates²)` of a rescanning loop — and `admits` is typically the
+/// not.
+///
+/// Each candidate enters at most once and each dependency edge triggers at most
+/// one re-test, so `admits` is called `O(candidates + edges)` times against the
+/// `O(candidates²)` of a rescanning loop — and `admits` is typically the
 /// expensive part, since it is where the caller inspects its own structure.
 ///
 /// # Which way an under-declared dependency runs
@@ -673,5 +678,12 @@ mod tests {
         assert_eq!(honest, [0u32, 1].into_iter().collect::<HashSet<_>>());
         assert_eq!(silent, [0u32].into_iter().collect::<HashSet<_>>());
         assert_eq!(honest, grow_oracle(&candidates, &admits));
+    }
+
+    #[test]
+    fn test_propagate_joined_drops_a_successor_outside_the_universe_instead_of_indexing_it() {
+        // A relation naming an id past the universe must not index the label table.
+        let got = propagate_joined(2, 0u8, [(0u32, 1u8)], |_| vec![7u32], |a, b| (*a).max(*b));
+        assert_eq!(got, vec![1, 0]);
     }
 }

@@ -26,8 +26,9 @@
 //! that can fall through, is **not** cold.
 //!
 //! Both stamps are conservative by construction: they are advisory, so a
-//! miss only forgoes a layout hint, never affects correctness. Function
-//! coldness itself sees only a **syntactic** `throw` (the cold set is
+//! miss only forgoes a layout hint, never affects correctness.
+//!
+//! Function coldness itself sees only a **syntactic** `throw` (the cold set is
 //! computed with no transitive input, a single pass with no fixpoint); the
 //! per-`if` hint then reads the finished cold set, so a branch that
 //! unconditionally calls `fail(...)` is recognised as cold.
@@ -71,7 +72,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         collector.arms
     };
 
-    program.cold_if_arms = arms;
+    program.set_cold_if_arms(arms);
     program.cold_functions.extend(cold);
 }
 
@@ -116,6 +117,7 @@ fn block_cold_exit(block: &HirBlock, cold: &HashSet<FunctionId>) -> Option<Exit>
 fn stmt_cold_exit(stmt: &HirStmt, cold: &HashSet<FunctionId>) -> Option<Exit> {
     match &stmt.kind {
         HirStmtKind::Throw(_) => Some(Exit::Throw),
+
         // A bare call to a function that itself always throws diverges
         // here, so this arm is cold too (transitive coldness).
         HirStmtKind::Expression(e) if is_cold_call(e, cold) => Some(Exit::Throw),
@@ -126,19 +128,23 @@ fn stmt_cold_exit(stmt: &HirStmt, cold: &HashSet<FunctionId>) -> Option<Exit> {
             let else_exit = match (i.else_block(), i.else_if()) {
                 (Some(b), _) => block_cold_exit(b, cold),
                 (None, Some(ei)) => stmt_cold_exit(ei, cold),
+
                 // No `else` — the `if` can fall through, so it never
                 // guarantees an exit on its own.
                 (None, None) => None,
             };
             match (then_exit, else_exit) {
                 (Some(Exit::Throw), Some(Exit::Throw)) => Some(Exit::Throw),
+
                 // Both arms exit, but not both coldly → at least one
                 // path returns normally.
                 (Some(_), Some(_)) => Some(Exit::Other),
+
                 // At least one arm can fall through.
                 _ => None,
             }
         }
+
         // Every other statement either falls through or exits non-fatally,
         // so it does not guarantee a cold exit. Wildcard is deliberate: this
         // is a conservative predicate, not a dispatcher, and a new non-exit
@@ -221,7 +227,7 @@ impl HirVisit for ColdArmCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallTarget, HirElse};
+    use axle_hir::{HirCallTarget, HirElse, HirLoopMeta, HirWhileStmt};
 
     use super::*;
 
@@ -558,6 +564,156 @@ mod tests {
             program.cold_if_arms.get(&cond_id),
             None,
             "only the leading guard clause is the function's fault path",
+        );
+    }
+
+    /// `if (c) { … } else if (d) { … }` — the chained `if` is the `else` arm.
+    fn else_if_stmt(then: HirBlock, next: HirStmt) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: cond(),
+                then_block: then,
+                else_arm: Some(HirElse::ElseIf(Box::new(next))),
+            }),
+            sp(),
+        )
+    }
+
+    /// Every link of an `else if` chain exits by `throw`, so the chain is cold.
+    #[test]
+    fn test_block_cold_exit_else_if_chain_of_throws_is_cold() {
+        let chained = else_if_stmt(
+            block(vec![throw()]),
+            if_stmt(block(vec![throw()]), Some(block(vec![throw()]))),
+        );
+        assert_eq!(
+            block_cold_exit(&block(vec![chained]), &no_cold()),
+            Some(Exit::Throw)
+        );
+    }
+
+    /// The `else if` arm is read as a cold arm when it always throws, while the
+    /// returning `then` arm stays hot.
+    #[test]
+    fn test_classify_else_if_arm_throwing_marks_else_cold() {
+        let chained = else_if_stmt(
+            block(vec![ret()]),
+            if_stmt(block(vec![throw()]), Some(block(vec![throw()]))),
+        );
+        let HirStmtKind::If(i) = &chained.kind else {
+            unreachable!("else_if_stmt builds an If");
+        };
+        assert_eq!(classify_if(i, &no_cold(), None), ColdArm::Else);
+    }
+
+    /// A function that throws only on one path returns normally on the other, so
+    /// it must not be stamped cold.
+    #[test]
+    fn test_run_conditionally_throwing_function_is_not_cold() {
+        let mut program = HirProgram::new();
+        let id = program.push_function(HirFunction {
+            name: "maybe".into(),
+            body: HirBlock::new(vec![if_stmt(block(vec![throw()]), None), ret()], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut program);
+        assert!(!program.cold_functions.contains(&id));
+    }
+
+    /// A `throw` under a nested block still exits on every path, so the function
+    /// is cold.
+    #[test]
+    fn test_run_throw_under_a_nested_block_makes_function_cold() {
+        let mut program = HirProgram::new();
+        let id = program.push_function(HirFunction {
+            name: "nested".into(),
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Block(block(vec![throw()])), sp())],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut program);
+        assert!(program.cold_functions.contains(&id));
+    }
+
+    /// An `if` whose two arms both throw leaves the function on every path.
+    #[test]
+    fn test_run_if_with_both_arms_throwing_makes_function_cold() {
+        let mut program = HirProgram::new();
+        let id = program.push_function(HirFunction {
+            name: "either".into(),
+            body: HirBlock::new(
+                vec![if_stmt(block(vec![throw()]), Some(block(vec![throw()])))],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut program);
+        assert!(program.cold_functions.contains(&id));
+    }
+
+    /// `if (c) { return 5; }` as the leading statement is an ordinary early
+    /// return, not a fault: only a null or a `throw` is the fault path.
+    #[test]
+    fn test_run_leading_value_return_is_not_a_fault_guard() {
+        let value = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(5),
+        );
+        let guard = if_stmt(
+            block(vec![HirStmt::new(HirStmtKind::Return(Some(value)), sp())]),
+            None,
+        );
+        let HirStmtKind::If(inner) = &guard.kind else {
+            unreachable!("if_stmt builds an If");
+        };
+        let cond_id = inner.condition.id;
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "get".into(),
+            body: HirBlock::new(vec![guard, ret()], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut program);
+        assert_eq!(
+            program.cold_if_arms.get(&cond_id),
+            None,
+            "a value return is not the function's fault path",
+        );
+    }
+
+    /// The per-`if` walk descends into loop bodies, so a fault branch inside a
+    /// loop is weighted like one outside it.
+    #[test]
+    fn test_run_fault_branch_inside_a_loop_is_weighted() {
+        let looping = HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: cond(),
+                body: block(vec![if_stmt(block(vec![throw()]), None)]),
+                bounds_prechecks: Vec::new(),
+                meta: HirLoopMeta::default(),
+            }),
+            sp(),
+        );
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "scan".into(),
+            body: HirBlock::new(vec![looping], sp()),
+            span: sp(),
+            ..Default::default()
+        });
+        run(&mut program);
+        assert_eq!(
+            program.cold_if_arms.get(&HirNodeId::new(0)),
+            Some(&ColdArm::Then),
+            "the throwing arm of a loop-nested if is cold",
         );
     }
 }

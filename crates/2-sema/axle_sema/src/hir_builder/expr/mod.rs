@@ -1,6 +1,6 @@
 //! AST expression → HIR expression conversion dispatcher.
 //!
-//! Every `ExpressionKind` variant routes to a dedicated thematic
+//! Every [`ExpressionKind`] variant routes to a dedicated thematic
 //! module. The match is exhaustive (no `_` arm): a parse-level
 //! `ExpressionKind::Error` lowers to [`error_placeholder`], which emits
 //! a `HirExpr::Error` so the rest of the tree can still be walked.
@@ -37,6 +37,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType, IncDecOp};
 
 use super::ctx::LowerCtx;
 use crate::error::SemanticError;
+use mem::value_gestures::{self, ValueGesture};
 
 /// Convert an AST expression to its HIR counterpart.
 pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
@@ -82,6 +83,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         }
 
         ExpressionKind::ArrayInit(elems) => collections::array_init(ctx, elems, expr.span),
+
         // A `...spread` reaching the generic dispatcher is misplaced: only
         // an array literal's element list, a `+` operand, or a `.concat`
         // argument legitimately consume a spread (they never descend into
@@ -241,6 +243,12 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             operand,
             expr.span,
         ),
+        ExpressionKind::Copy(operand) => {
+            value_gestures::lower(ctx, ValueGesture::Copy, operand, expr.span)
+        }
+        ExpressionKind::Own(operand) => {
+            value_gestures::lower(ctx, ValueGesture::Own, operand, expr.span)
+        }
         ExpressionKind::NewArray {
             element_type,
             count,
@@ -367,13 +375,13 @@ pub(super) fn check_null_coalesce(
 /// Lower a parse-level `ExpressionKind::Error` to a `HirExpr::Error`
 /// placeholder, so the rest of the tree still walks.
 ///
-/// The node carries `HirType::Error` (the taint sentinel), not
-/// `HirType::Unit`: an `ExpressionKind::Error` is a parse failure, not a
+/// The node carries [`HirType::Error`] (the taint sentinel), not
+/// [`HirType::Unit`]: an `ExpressionKind::Error` is a parse failure, not a
 /// legal void value. Typing it `Error` lets downstream gates
 /// (assignability, arithmetic) recognise it as already-diagnosed and
 /// short-circuit, instead of misreading a concrete `Unit` and stacking a
 /// second spurious diagnostic — matching the other error paths in this
-/// module (`check_null_coalesce`, identifier misses).
+/// module ([`check_null_coalesce`], identifier misses).
 pub(super) fn error_placeholder(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
     ctx.make_error(expr.span, HirType::Error)
 }

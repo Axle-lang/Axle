@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// Three objects behind a trait in an array literal: each runs its own destructor.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+trait Shape {
+    fn area(self) : i32;
+}
+
+class Sq : Shape {
+    log : Shared<Log>;
+
+    constructor(log : Shared<Log>) {
+        self.log = log;
+    }
+
+    fn area(self) : i32 {
+        return 4;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Tri : Shape {
+    log : Shared<Log>;
+
+    constructor(log : Shared<Log>) {
+        self.log = log;
+    }
+
+    fn area(self) : i32 {
+        return 3;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : i32 {
+    let a : Sq = new Sq(log);
+    let b : Tri = new Tri(log);
+    let c : Sq = new Sq(log);
+    let all : dyn Shape[] = [a, b, c];
+    let mut s : i32 = 0;
+    for (x of all) {
+        s = s + x.area();
+    }
+    if (s != 11) {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let status : i32 = scenario(log);
+    if (status != 0) {
+        return 10 + status;
+    }
+    if (log.n != 3) {
+        return 1;
+    }
+    return 0;
+}

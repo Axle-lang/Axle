@@ -57,10 +57,11 @@ impl Context {
     /// then reads whatever the allocator left there — usually zero, which is
     /// why the bug hides. `create_from_memory_range_copy` allocates an
     /// LLVM-owned buffer, zero-fills the sentinel and copies the text in, so
-    /// every caller is sentinel-correct without spelling the dance. The buffer
-    /// is then owned by LLVM through the parse, and parsing interns names and
-    /// constants into the context, so the returned module references neither
-    /// the copy nor the caller's `text`.
+    /// every caller is sentinel-correct without spelling the dance.
+    ///
+    /// The buffer is then owned by LLVM through the parse, and parsing interns
+    /// names and constants into the context, so the returned module references
+    /// neither the copy nor the caller's `text`.
     ///
     /// # Errors
     /// LLVM's message when `text` is not well-formed IR.
@@ -96,7 +97,7 @@ impl Default for Context {
 /// Where instructions are written.
 ///
 /// Held for as long as a module is being emitted, and handed to a lowerer one
-/// burst at a time as a [`FnBuilder`]. The split is the borrow: a `FnBuilder`
+/// burst at a time as a [`FnBuilder`]. The split is the borrow: a [`FnBuilder`]
 /// borrows this immutably, so a lowerer acquires one for a run of plumbing and
 /// re-acquires it after any step that needs the back end mutably.
 pub struct Builder<'ctx> {
@@ -109,5 +110,44 @@ impl<'ctx> Builder<'ctx> {
     #[must_use]
     pub fn ir(&self) -> FnBuilder<'ctx, '_> {
         FnBuilder::new(self.ctx, &self.builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Well-formed text with no trailing NUL parses, and the definitions it holds are
+    /// the module's: the copy into an LLVM-owned buffer supplies the terminator.
+    #[test]
+    fn test_parse_ir_returns_the_module_holding_the_parsed_definitions() {
+        let ctx = Context::new();
+
+        let module = ctx
+            .parse_ir(
+                b"define i64 @answer() {\nentry:\n  ret i64 42\n}\n",
+                "answer.ll",
+            )
+            .expect("well-formed IR must parse");
+
+        assert!(
+            module.function("answer").is_some(),
+            "the parsed definition must be in the returned module"
+        );
+        assert!(module.verify().is_ok(), "the parsed module must verify");
+    }
+
+    /// Text that is not IR is refused with LLVM's message, never an empty module that
+    /// would read as a valid program with nothing in it.
+    #[test]
+    fn test_parse_ir_refuses_malformed_text_with_a_message() {
+        let ctx = Context::new();
+
+        let refusal = ctx.parse_ir(b"this is not llvm ir", "bad.ll").err();
+
+        assert!(
+            refusal.as_ref().is_some_and(|message| !message.is_empty()),
+            "a refused parse must carry LLVM's message, got {refusal:?}"
+        );
     }
 }

@@ -3,15 +3,18 @@
 //! it wants are **mutually inductive with no unconditional base case**.
 //!
 //! A least fixpoint from ⊤ ("nothing proven") can never bootstrap such a set:
-//! neither candidate proves its half until the other already holds. The
-//! greatest fixpoint runs the other way — start with **every** candidate active
-//! (the optimistic guess), then repeatedly drop the ones that do not survive
-//! under the current set, until a round removes nothing. What remains is a
-//! genuine fixpoint: every survivor was verified under the very set returned.
+//! neither candidate proves its half until the other already holds.
+//!
+//! The greatest fixpoint runs the other way — start with **every** candidate
+//! active (the optimistic guess), then repeatedly drop the ones that do not
+//! survive under the current set, until a round removes nothing. What remains
+//! is a genuine fixpoint: every survivor was verified under the very set
+//! returned.
 //!
 //! Two entry points, same algebra, differing only in how a round is costed:
 //! [`refine_greatest_fixpoint`] asks one candidate at a time, and
 //! [`refine_greatest_fixpoint_batch`] asks for the whole verdict vector at once.
+//!
 //! Reach for the batch form whenever deciding a candidate is *expensive and
 //! shared* — verifying N class-invariant edges costs one dataflow solve per
 //! method, not one per (edge × method), so a per-candidate predicate would
@@ -20,9 +23,11 @@
 //! **Soundness (paramount — a wrongly-retained candidate is an OOB
 //! downstream).** The active set only ever shrinks, so the iteration descends a
 //! finite lattice and terminates in `≤ n` rounds. A candidate that never
-//! survives is dropped (fail-closed). A `survives` that credits more than it can
-//! justify only ever *keeps* a candidate it should have dropped — that is the
-//! caller's soundness burden, not the driver's.
+//! survives is dropped (fail-closed).
+//!
+//! A `survives` that credits more than it can justify only ever *keeps* a
+//! candidate it should have dropped — that is the caller's soundness burden,
+//! not the driver's.
 //!
 //! Language-agnostic (L0, R-09): a candidate is a bare index in `0..n`; the
 //! kernel never learns what one means.
@@ -75,7 +80,9 @@ where
 ///
 /// A thin adapter over [`refine_greatest_fixpoint_batch`] — each round maps the
 /// predicate across `0..n` against one frozen `active`, so the two agree
-/// exactly. Prefer this form when the predicate is cheap and independent per
+/// exactly.
+///
+/// Prefer this form when the predicate is cheap and independent per
 /// candidate; prefer the batch form when a round shares expensive work.
 pub fn refine_greatest_fixpoint<F>(n: usize, mut survives: F) -> Vec<bool>
 where
@@ -254,5 +261,48 @@ mod tests {
             }
         });
         assert_eq!(out, vec![false, true], "a dropped candidate never returns");
+    }
+
+    #[test]
+    fn test_batch_verdicts_past_the_candidate_count_are_ignored() {
+        let out = refine_greatest_fixpoint_batch(2, |_| vec![true, true, true, true]);
+        assert_eq!(out, vec![true, true]);
+    }
+
+    #[test]
+    fn test_refine_result_is_unchanged_by_one_more_round_on_every_random_graph() {
+        for deps in random_dep_graphs(400) {
+            let n = deps.len();
+            let verify = |active: &[bool]| -> Vec<bool> {
+                (0..n).map(|c| deps[c].iter().all(|&d| active[d])).collect()
+            };
+            let fixed = refine_greatest_fixpoint_batch(n, &verify);
+            assert_eq!(
+                verify(fixed.as_slice()),
+                fixed,
+                "not a fixpoint: deps={deps:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_refine_a_self_supporting_candidate_survives_and_a_failing_base_does_not() {
+        let deps: [&[usize]; 2] = [&[0], &[0]];
+        let base_ok = [true, false];
+        let out = refine_greatest_fixpoint(2, |c, active| {
+            base_ok[c] && deps[c].iter().all(|&d| active[d])
+        });
+        assert_eq!(out, vec![true, false]);
+    }
+
+    #[test]
+    fn test_refine_a_set_nothing_removes_is_decided_in_exactly_one_round() {
+        let mut calls = 0;
+        let out = refine_greatest_fixpoint(3, |_, _| {
+            calls += 1;
+            true
+        });
+        assert_eq!(out, vec![true; 3]);
+        assert_eq!(calls, 3, "one predicate call per candidate, in one round");
     }
 }

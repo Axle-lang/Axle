@@ -217,6 +217,12 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // Defined in `axle_runtime::marshal`.
         symbol::STRING_POOL_ALLOC,
         symbol::STRING_CLONE,
+        // A stdlib body's `new T[n]` scratch buffer outside any loop is an
+        // inlined arena bump: the cold edge of a full chunk calls the slow
+        // allocation, and the function's exit rewinds to its mark. Both are
+        // defined in the runtime's arena module.
+        symbol::ARENA_ALLOC_SLOW,
+        symbol::ARENA_RESET_TO_MARK,
     ];
     // libm symbols introduced by the `@link(symbol = "...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
@@ -227,7 +233,8 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     const LIBM_EXTERNS: &[&str] = &[
         "pow", "sqrt", "cbrt", "exp", "log", "log2", "log10", "hypot", "sin", "cos", "tan", "asin",
         "acos", "atan", "atan2", "sinh", "cosh", "tanh", "floor", "ceil", "trunc", "round", "fabs",
-        "fmod",
+        "fmod", "powf", "cbrtf", "expf", "logf", "log2f", "log10f", "sinf", "cosf", "tanf",
+        "asinf", "acosf", "atanf", "sinhf", "coshf", "tanhf",
     ];
     // libc memory / C-string symbols introduced by `@link(symbol = "...")`
     // bindings in pure-Axle stdlib classes, resolved against libc at user
@@ -549,7 +556,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 80;
+    const PINNED_SCHEMA_VERSION: u32 = 83;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -601,11 +608,11 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirModuleExport", 120),
         ("HirTypeExport", 112),
         ("HirTypeExportKind", 64),
-        ("HirClassExport", 368),
+        ("HirClassExport", 392),
         ("HirTraitExport", 96),
-        ("HirTraitMethodExport", 736),
+        ("HirTraitMethodExport", 768),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 864),
+        ("HirFunctionExport", 888),
         ("HirFunction", 552),
         ("HirBoundsPrecheck", 368),
         ("HirLocal", 112),

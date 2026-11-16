@@ -149,10 +149,11 @@ pub unsafe extern "C" fn __axle_stats_calloc(nmemb: usize, size: usize) -> *mut 
 ///
 /// The one shim counted on both sides: it is recorded as an allocation of
 /// `size` bytes (the byte counter carries the whole new block) *and* as a
-/// release of the old one — without the second half, a
-/// program whose buffers only ever grow reports a shortfall that is not a
-/// leak, and the `allocs == frees` balance reading cannot hold for it. A growth the allocator extends in place still moves the block
-/// on the ledger, which is what the allocation side already assumed.
+/// release of the old one. Without the second half, a program whose buffers
+/// only ever grow reports a shortfall that is not a leak, and the
+/// `allocs == frees` balance reading cannot hold for it. A growth the allocator
+/// extends in place still moves the block on the ledger, which is what the
+/// allocation side already assumed.
 ///
 /// # Safety
 ///

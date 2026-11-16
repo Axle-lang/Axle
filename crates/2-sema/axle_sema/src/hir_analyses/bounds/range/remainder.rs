@@ -227,4 +227,193 @@ mod tests {
             Interval::top()
         );
     }
+
+    /// `x - 17 * (x / 17)`: the product written divisor-first is the same
+    /// remainder, so its divisor is read from the literal on the left.
+    #[test]
+    fn test_arith_binary_product_written_divisor_first_is_a_remainder() {
+        let ty = HirType::I32;
+        let quotient = arith(
+            ArithOp::Div,
+            ty.clone(),
+            local(0, ty.clone()),
+            lit(17, ty.clone()),
+        );
+        let product = arith(ArithOp::Mul, ty.clone(), lit(17, ty.clone()), quotient);
+        let expr = arith(ArithOp::Sub, ty.clone(), local(0, ty.clone()), product);
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::top()),
+            Interval::range(-16, 16)
+        );
+    }
+
+    /// A negative literal divisor bounds the remainder by its magnitude, so the
+    /// non-negative dividend `[0, 1000]` leaves `[0, 16]`. A magnitude read as
+    /// `-18` would empty the interval.
+    #[test]
+    fn test_arith_binary_negative_literal_divisor_bounds_by_its_magnitude() {
+        let ty = HirType::I32;
+        let expr = spelled(
+            ty.clone(),
+            local(0, ty.clone()),
+            local(0, ty.clone()),
+            lit(-17, ty.clone()),
+            lit(-17, ty),
+        );
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::range(0, 1000)),
+            Interval::range(0, 16)
+        );
+    }
+
+    /// A divisor of one leaves no remainder at all: `x - (x / 1) * 1` is zero.
+    /// A bound of `|d|` instead of `|d| - 1` would leave `[-1, 1]`.
+    #[test]
+    fn test_arith_binary_divisor_one_leaves_no_remainder() {
+        let ty = HirType::I32;
+        let expr = spelled(
+            ty.clone(),
+            local(0, ty.clone()),
+            local(0, ty.clone()),
+            lit(1, ty.clone()),
+            lit(1, ty),
+        );
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::top()),
+            Interval::constant(0)
+        );
+    }
+
+    /// A divisor of minus one leaves no remainder either, on the negative side of
+    /// the magnitude rule.
+    #[test]
+    fn test_arith_binary_divisor_minus_one_leaves_no_remainder() {
+        let ty = HirType::I32;
+        let expr = spelled(
+            ty.clone(),
+            local(0, ty.clone()),
+            local(0, ty.clone()),
+            lit(-1, ty.clone()),
+            lit(-1, ty),
+        );
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::top()),
+            Interval::constant(0)
+        );
+    }
+
+    /// A divisor that is a local of unknown value still leaves a non-negative
+    /// dividend's remainder in `[0, hi]`, whatever the divisor is.
+    #[test]
+    fn test_arith_binary_variable_divisor_keeps_a_nonneg_dividend_bound() {
+        let ty = HirType::I32;
+        let expr = spelled(
+            ty.clone(),
+            local(0, ty.clone()),
+            local(0, ty.clone()),
+            local(1, ty.clone()),
+            local(1, ty),
+        );
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::range(0, 5)),
+            Interval::range(0, 5)
+        );
+    }
+
+    /// `x - (x % 17) * 17` is not a remainder: its quotient is a modulus, and a
+    /// modulus times its divisor is not the dividend.
+    #[test]
+    fn test_arith_binary_remainder_spelled_with_a_modulus_is_not_refined() {
+        let ty = HirType::I32;
+        let quotient = arith(
+            ArithOp::Mod,
+            ty.clone(),
+            local(0, ty.clone()),
+            lit(17, ty.clone()),
+        );
+        let product = arith(ArithOp::Mul, ty.clone(), quotient, lit(17, ty.clone()));
+        let expr = arith(ArithOp::Sub, ty.clone(), local(0, ty.clone()), product);
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::top()),
+            Interval::top()
+        );
+    }
+
+    /// The divisor the quotient uses is local 1, bound to 17; the factor is local
+    /// 2, which is not the same value, so the spelling is not a remainder. Read
+    /// as a remainder by 17 it would be `[-16, 16]`.
+    #[test]
+    fn test_arith_binary_factor_from_another_local_is_not_the_divisor() {
+        let ty = HirType::I32;
+        let ctx = ctx();
+        let mut env = Env::new();
+        env_set(&mut env, &ctx, LocalId::new(1), Interval::constant(17));
+        let expr = spelled(
+            ty.clone(),
+            local(0, ty.clone()),
+            local(0, ty.clone()),
+            local(1, ty.clone()),
+            local(2, ty),
+        );
+        assert_eq!(refined(&expr, &ctx, &env, Interval::top()), Interval::top());
+    }
+
+    /// The same spelling over `f64` is not an integer remainder, so the integer
+    /// rule does not read it.
+    #[test]
+    fn test_arith_binary_float_remainder_shape_is_not_refined() {
+        let ty = HirType::F64;
+        let expr = spelled(
+            ty.clone(),
+            local(0, ty.clone()),
+            local(0, ty.clone()),
+            lit(17, ty.clone()),
+            lit(17, ty),
+        );
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::top()),
+            Interval::top()
+        );
+    }
+
+    /// A zero divisor is the guard's business, and the value bound it leaves is
+    /// the dividend's own: `[0, 1000]` survives, where a `rem_const(0)` would
+    /// answer ⊤.
+    #[test]
+    fn test_arith_binary_zero_literal_divisor_keeps_the_dividend_bound() {
+        let ty = HirType::I32;
+        let expr = spelled(
+            ty.clone(),
+            local(0, ty.clone()),
+            local(0, ty.clone()),
+            lit(0, ty.clone()),
+            lit(0, ty),
+        );
+        assert_eq!(
+            refined(&expr, &ctx(), &Env::new(), Interval::range(0, 1000)),
+            Interval::range(0, 1000)
+        );
+    }
+
+    /// The divisor-first product with a divisor read from the environment: local 1
+    /// is 17, so the remainder is read off it exactly as the literal form is.
+    #[test]
+    fn test_arith_binary_product_written_divisor_first_with_a_local_divisor() {
+        let ty = HirType::I32;
+        let ctx = ctx();
+        let mut env = Env::new();
+        env_set(&mut env, &ctx, LocalId::new(1), Interval::constant(17));
+        let quotient = arith(
+            ArithOp::Div,
+            ty.clone(),
+            local(0, ty.clone()),
+            local(1, ty.clone()),
+        );
+        let product = arith(ArithOp::Mul, ty.clone(), local(1, ty.clone()), quotient);
+        let expr = arith(ArithOp::Sub, ty.clone(), local(0, ty.clone()), product);
+        assert_eq!(
+            refined(&expr, &ctx, &env, Interval::top()),
+            Interval::range(-16, 16)
+        );
+    }
 }

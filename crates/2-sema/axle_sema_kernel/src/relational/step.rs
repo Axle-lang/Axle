@@ -23,7 +23,7 @@
 
 use axle_common::IntKind;
 
-use crate::interval::{NEG_INF, POS_INF};
+use crate::interval::{sat_add, sat_sub, NEG_INF, POS_INF};
 use crate::relational::{relax_from, row_bound, Dbc, DiffKey, MaxBound, SENTINEL_KEY};
 
 /// The edges a self-referential assignment `key := key + delta` produces for a
@@ -31,9 +31,13 @@ use crate::relational::{relax_from, row_bound, Dbc, DiffKey, MaxBound, SENTINEL_
 /// caller to re-assert **after** forgetting `key`.
 ///
 /// Keeps exactly the edges that are still true of the wrapped result (see the
-/// module docs). `max_hops` bounds the ceiling / floor proof only; a smaller
-/// budget drops more edges and never keeps a false one. A zero `delta` changes
-/// no value, so every edge naming `key` is returned unshifted.
+/// module docs).
+///
+/// `max_hops` bounds the ceiling / floor proof only; a smaller budget drops
+/// more edges and never keeps a false one.
+///
+/// A zero `delta` changes no value, so every edge naming `key` is returned
+/// unshifted.
 pub fn shifted_wrapping_edges(
     dbc: &Dbc,
     key: u32,
@@ -49,14 +53,14 @@ pub fn shifted_wrapping_edges(
             out.push((
                 *dk,
                 MaxBound {
-                    limit: mb.limit.saturating_add(delta),
+                    limit: sat_add(mb.limit, delta),
                 },
             ));
         } else if dk.lo == key && dk.hi != key && keeps_subtrahend_side {
             out.push((
                 *dk,
                 MaxBound {
-                    limit: mb.limit.saturating_sub(delta),
+                    limit: sat_sub(mb.limit, delta),
                 },
             ));
         }
@@ -296,6 +300,37 @@ mod tests {
         assert!(out
             .iter()
             .all(|(k, _)| k.hi != k.lo && (k.hi == X || k.lo == X)));
+    }
+
+    #[test]
+    fn test_step_into_a_bottom_edge_keeps_it_absorbing() {
+        // `x − y ≤ −∞` is unsatisfiable; a finite step of `x` must leave it at ⊥.
+        let mut d = Dbc::new();
+        edge(&mut d, X, Y, NEG_INF);
+        let out = shifted_wrapping_edges(&d, X, 1, IntKind::I32, HOPS);
+        assert_eq!(minuend(&out, Y), Some(NEG_INF));
+    }
+
+    #[test]
+    fn test_step_with_no_hop_budget_drops_the_side_that_needs_a_ceiling() {
+        // The ceiling `x ≤ 5` is one edge from κ0, which a zero budget never reaches.
+        let d = related(0, 5);
+        let out = shifted_wrapping_edges(&d, X, 1, IntKind::I8, 0);
+        assert_eq!(minuend(&out, Y), Some(0));
+        assert_eq!(subtrahend(&out, Y), None);
+    }
+
+    #[test]
+    fn test_step_over_a_bottom_ceiling_drops_the_side_that_needs_it() {
+        // A ceiling of ⊥ proves nothing, so the side that needs it is dropped
+        // rather than kept on the strength of a contradiction.
+        let mut d = Dbc::new();
+        edge(&mut d, X, Y, -1);
+        edge(&mut d, Y, X, 5);
+        edge(&mut d, X, SENTINEL_KEY, NEG_INF);
+        let out = shifted_wrapping_edges(&d, X, 1, IntKind::I8, HOPS);
+        assert_eq!(minuend(&out, Y), Some(0));
+        assert_eq!(subtrahend(&out, Y), None);
     }
 
     /// Exhaustive agreement with the machine: for every value of an 8-bit

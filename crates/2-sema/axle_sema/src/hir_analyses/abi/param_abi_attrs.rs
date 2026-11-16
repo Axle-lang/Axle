@@ -1,6 +1,6 @@
 //! Stamp the per-type / structural three of `HirParameter.abi_attrs` —
 //! `nonnull`, `noundef`, `noalias`. [`super::param_ref_attrs`] stamps the
-//! body-walk three. `ParamAbiAttrs` is the single ABI-attribute surface a
+//! body-walk three. [`ParamAbiAttrs`] is the single ABI-attribute surface a
 //! parameter carries; codegen reads the booleans and applies the matching LLVM
 //! attribute rather than re-inspecting `HirType`.
 //!
@@ -12,12 +12,16 @@
 //! - `noalias` — OR-ed from the explicit `@noalias` annotation and the
 //!   **structural** rule, which needs BOTH that the parameter is the function's
 //!   lone pointer parameter (no sibling to alias) AND that it is a provably
-//!   unique owner of what it reaches ([`param_is_unique_owner`]). Neither
+//!   unique owner of what it reaches ([`param_is_unique_owner`]).
+//!
+//!   Neither
 //!   suffices alone: an aliasable pointer (`Shared` / `Weak` / `ArenaRef` /
 //!   `Ptr` / `Borrow`, or a `Nullable` of one) reaches an object still
 //!   reachable through a global, a return value or another live reference, and
 //!   Axle does not reject mutable aliasing (`let b = a; f(a, b)` hands two
-//!   parameters one buffer). `noalias` is the most miscompile-prone attribute
+//!   parameters one buffer).
+//!
+//!   `noalias` is the most miscompile-prone attribute
 //!   LLVM has, so such a pointer earns it from an explicit annotation alone —
 //!   a recovery a per-call-site aliasing analysis could make for the non-aliased
 //!   majority, deliberately not attempted here.
@@ -32,10 +36,12 @@
 //! A native binding stamps its claims only when it speaks for its symbol alone
 //! — no other native links it and the runtime catalogue (`abi::runtime_fn`,
 //! which declares its own rows) does not own it
-//! ([`bindings_speaking_for_their_symbol`]). Its claims are read off its **Axle**
-//! types but land on the symbol's single C declaration: `cstr::strlen(string)`
-//! and `mem::libc_strlen(ptr)` both call `@strlen`, and a `noundef` the first
-//! earns is a promise about every call the second makes.
+//! ([`bindings_speaking_for_their_symbol`]).
+//!
+//! Its claims are read off its **Axle** types but land on the symbol's single C
+//! declaration: `cstr::strlen(string)` and `mem::libc_strlen(ptr)` both call
+//! `@strlen`, and a `noundef` the first earns is a promise about every call the
+//! second makes.
 
 use std::collections::{HashMap, HashSet};
 
@@ -58,7 +64,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         if f.is_native && !speaking.contains(&f.id) {
             for p in f.params.iter_mut() {
-                p.abi_attrs = ParamAbiAttrs::default();
+                p.set_abi_attrs(ParamAbiAttrs::default());
             }
             continue;
         }
@@ -76,7 +82,8 @@ pub(crate) fn run(program: &mut HirProgram) {
             // a lone *aliasable* pointer stays reachable through a global.
             let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
             noalias_verdict(&fname, fid, p, annotated, structural, pointer_params, &ids);
-            p.abi_attrs = derive(&p.ty, p.nullability, annotated || structural);
+            let derived = derive(&p.ty, p.nullability, annotated || structural);
+            p.set_abi_attrs(derived);
         }
     }
 }
@@ -222,6 +229,7 @@ fn pointer_class_ids(program: &HirProgram, handle_ids: &HashSet<TypeId>) -> Hash
 pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
     match ty {
         HirType::String | HirType::Ptr(_) | HirType::Array { .. } => true,
+
         // `HeapWeak` is absent from codegen's handle-folding arm: a weak view
         // of a stdlib handle class stays an opaque pointer where the owning
         // wrappers fold to `i64`.
@@ -229,6 +237,7 @@ pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
             !wraps_handle_class(inner, &ids.handle)
         }
+
         // A `T | null` carried as the tagged `{ i1 present, T value }` struct
         // is not a pointer. The rule is `axle_hir::nullable::is_tagged`, the
         // same one codegen picks the LLVM type with — an attribute on a slot
@@ -239,6 +248,7 @@ pub(crate) fn param_lowers_to_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
         }
         HirType::ArenaRef(inner, _) => !wraps_handle_class(inner, &ids.handle),
         HirType::User(id) | HirType::TraitObject { trait_id: id, .. } => ids.class_ptr.contains(id),
+
         // Passed by value. A function value is the fat `{ ptr code, ptr env }`
         // struct — it *carries* pointers without being one, which is what
         // [`param_carries_pointer`] exists to say.
@@ -323,15 +333,18 @@ pub(crate) fn param_carries_pointer(ty: &HirType, ids: &AbiTypeIds) -> bool {
 /// A `HeapOwned<T>` moved into the function is freshly / uniquely owned: the
 /// escape analysis guarantees no live sibling reference, and a heap object is
 /// never interned into a global, so nothing else the function can reach
-/// aliases it. Every *shared* / *weak* / *borrowed* / *raw* / *arena* pointer
-/// shape (`HeapShared`, `HeapWeak`, `Borrow`, `ArenaRef`, `Ptr`, and a
-/// `Nullable` wrapping any of them) is aliasable — the same object is
-/// reachable through another live reference, a global, or a second arena
-/// handle — so it earns no *structural* `noalias`; only an explicit
-/// `@noalias` (the author taking responsibility) can grant it. `String` /
-/// `Array` by-value also lower to a pointer but may share their buffer (an
-/// interned string literal the function likewise reads through a global, a
-/// co-owned buffer), so they are excluded here too.
+/// aliases it.
+///
+/// Every *shared* / *weak* / *borrowed* / *raw* / *arena* pointer shape
+/// (`HeapShared`, `HeapWeak`, `Borrow`, `ArenaRef`, `Ptr`, and a `Nullable`
+/// wrapping any of them) is aliasable — the same object is reachable through
+/// another live reference, a global, or a second arena handle — so it earns no
+/// *structural* `noalias`; only an explicit `@noalias` (the author taking
+/// responsibility) can grant it.
+///
+/// `String` / `Array` by-value also lower to a pointer but may share their
+/// buffer (an interned string literal the function likewise reads through a
+/// global, a co-owned buffer), so they are excluded here too.
 ///
 /// Withholding is the memory-safe direction: a missing `noalias` only forgoes
 /// an optimisation, whereas a false one lets LLVM reorder / merge / drop a
@@ -352,9 +365,10 @@ fn wraps_handle_class(inner: &HirType, handle_ids: &HashSet<TypeId>) -> bool {
 /// Per-type rule for `nonnull` / `noundef`, with the already-decided
 /// `noalias` threaded through. `nullability` is the parameter's call-site
 /// proof, which a `Shared<T>` needs before it is declared `nonnull`
-/// ([`PointerNullability::admits_nonnull_attr`]). Pulled out as a
-/// `pub(in crate::hir_analyses)` fn so unit tests can inspect a single type without rebuilding
-/// a `HirProgram`.
+/// ([`PointerNullability::admits_nonnull_attr`]).
+///
+/// Pulled out as a `pub(in crate::hir_analyses)` fn so unit tests can inspect a
+/// single type without rebuilding a `HirProgram`.
 pub(in crate::hir_analyses) fn derive(
     ty: &HirType,
     nullability: PointerNullability,
@@ -923,5 +937,149 @@ mod tests {
         program.push_function(native_binding(axle_common::abi::symbol::FREE));
         run(&mut program);
         assert_eq!(stamped_nonnull(&program), vec![false]);
+    }
+
+    /// A lone owned `Borrow<T>` is reachable through its other reference, so it
+    /// earns no structural `noalias` — the same refusal as the other aliasable
+    /// pointer shapes.
+    #[test]
+    fn test_stamp_lone_owned_borrow_pointer_gets_no_structural_noalias() {
+        let p = axle_hir::HirParameter {
+            id: ParamId::new(0),
+            ownership: OwnershipKind::Owned,
+            ty: HirType::Borrow(Box::new(HirType::I32)),
+            ..Default::default()
+        };
+        assert!(!stamp_one_function(vec![p])[0].noalias);
+    }
+
+    /// A `string` may share its buffer with an interned literal, so an owned
+    /// `string` parameter is not a unique owner.
+    #[test]
+    fn test_stamp_lone_owned_string_gets_no_structural_noalias() {
+        let p = axle_hir::HirParameter {
+            id: ParamId::new(0),
+            ownership: OwnershipKind::Owned,
+            ty: HirType::String,
+            ..Default::default()
+        };
+        assert!(!stamp_one_function(vec![p])[0].noalias);
+    }
+
+    /// A dynamic array may co-own its buffer, so it is not a unique owner either.
+    #[test]
+    fn test_stamp_lone_owned_array_gets_no_structural_noalias() {
+        let p = axle_hir::HirParameter {
+            id: ParamId::new(0),
+            ownership: OwnershipKind::Owned,
+            ty: HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: axle_hir::ArraySize::Dynamic,
+            },
+            ..Default::default()
+        };
+        assert!(!stamp_one_function(vec![p])[0].noalias);
+    }
+
+    /// A function value's `env` pointer reaches captured memory, so a function
+    /// parameter beside an owned pointer makes that pointer not alone.
+    #[test]
+    fn test_stamp_function_value_sibling_withholds_noalias() {
+        let mut callback = own_ptr_param(1);
+        callback.ty = HirType::Function(axle_hir::FunctionSig {
+            params: vec![HirType::I32],
+            return_type: Box::new(HirType::Unit),
+            is_async: false,
+            is_variadic: false,
+            abi: FnAbi::Axle,
+        });
+        let attrs = stamp_one_function(vec![own_ptr_param(0), callback]);
+        assert!(!attrs[0].noalias);
+    }
+
+    /// A template parameter stands for whatever an instantiation substitutes,
+    /// so it is counted as a possible pointer sibling.
+    #[test]
+    fn test_stamp_type_param_sibling_withholds_noalias() {
+        let mut generic = own_ptr_param(1);
+        generic.ty = HirType::TypeParam(0);
+        let attrs = stamp_one_function(vec![own_ptr_param(0), generic]);
+        assert!(!attrs[0].noalias);
+    }
+
+    /// A range over owned pointers carries them, so it counts as a sibling.
+    #[test]
+    fn test_stamp_range_of_pointers_sibling_withholds_noalias() {
+        let mut span = own_ptr_param(1);
+        span.ty = HirType::Range(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
+        let attrs = stamp_one_function(vec![own_ptr_param(0), span]);
+        assert!(!attrs[0].noalias);
+    }
+
+    /// A parameter passed by address is a pointer into the caller's storage even
+    /// when its type is a scalar, so it counts as a sibling pointer.
+    #[test]
+    fn test_stamp_by_address_scalar_sibling_withholds_noalias() {
+        let mut by_address = value_param(1);
+        by_address.passing = axle_hir::ParamPassing::ByAddress;
+        let attrs = stamp_one_function(vec![own_ptr_param(0), by_address]);
+        assert!(!attrs[0].noalias);
+    }
+
+    /// A `Future<T>` is an `i64` handle, not an address, so it does not make an
+    /// owned pointer share its memory and the structural `noalias` is kept.
+    #[test]
+    fn test_stamp_future_handle_sibling_keeps_noalias() {
+        let mut handle = own_ptr_param(1);
+        handle.ty = HirType::Future(Box::new(HirType::I32));
+        let attrs = stamp_one_function(vec![own_ptr_param(0), handle]);
+        assert!(attrs[0].noalias);
+    }
+
+    /// Two bindings of one C symbol: neither speaks for the declaration, so an
+    /// explicit `@noalias` on one of them must not reach the shared symbol.
+    #[test]
+    fn test_run_non_speaking_native_clears_an_annotated_noalias() {
+        let mut annotated = native_binding("my_c_fn");
+        annotated.params[0].abi_attrs.noalias = true;
+        let mut program = HirProgram::default();
+        program.push_function(annotated);
+        program.push_function(native_binding("my_c_fn"));
+        run(&mut program);
+        assert!(!program.functions[0].params[0].abi_attrs.noalias);
+    }
+
+    /// A tuple nested inside a tuple still carries the owned pointer at its
+    /// depth, so the recursion must reach it.
+    #[test]
+    fn test_stamp_nested_tuple_pointer_sibling_withholds_noalias() {
+        let mut nested = own_ptr_param(1);
+        let inner = HirType::Tuple(vec![HirType::HeapOwned(Box::new(HirType::I32))].into());
+        nested.ty = HirType::Tuple(vec![inner].into());
+        let attrs = stamp_one_function(vec![own_ptr_param(0), nested]);
+        assert!(!attrs[0].noalias);
+    }
+
+    /// An array is a pointer at the ABI boundary, so an attribute stamped on it
+    /// is about memory the callee really reaches.
+    #[test]
+    fn test_param_lowers_to_pointer_array_is_a_pointer_slot() {
+        let ids = abi_ids(&[], &[]);
+        let ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: axle_hir::ArraySize::Dynamic,
+        };
+        assert!(param_lowers_to_pointer(&ty, &ids));
+    }
+
+    /// A range of scalars holds no address, so it cannot be the pointer sibling
+    /// that withholds `noalias`.
+    #[test]
+    fn test_param_carries_pointer_range_of_scalars_carries_nothing() {
+        let ids = abi_ids(&[], &[]);
+        assert!(!param_carries_pointer(
+            &HirType::Range(Box::new(HirType::I32)),
+            &ids
+        ));
     }
 }

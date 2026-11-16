@@ -1,7 +1,9 @@
 # The kernel difference-bound domain
 
-`crates/2-sema/axle_sema_kernel/src/relational/mod.rs` — the language-agnostic
-mechanism (R-09): it never names an Axle type.
+**This page covers** the language-agnostic store the relational pass reasons in
+(`crates/2-sema/axle_sema_kernel/src/relational/`, R-09: it never names an Axle
+type), its queries and transfers, and the Axle side that maps HIR onto it
+(`Term`, `KeyMap`, `decompose`).
 
 ## What, why, how
 
@@ -28,7 +30,7 @@ Two variables are related when a path joins them. A query such as "is
 walk.
 
 The kernel stores the graph **sparsely**: only the edges the program seeded
-are kept. A **dense** zone (a full matrix of every pair) was rejected, because
+are kept. A **dense** zone (a full matrix of every pair) is rejected, because
 closing it costs `O(V³)` per merge and fills every entry.
 
 ## The store and its primitives
@@ -37,9 +39,9 @@ closing it costs `O(V³)` per merge and fills every entry.
 |---|---|---|
 | `DiffKey` | `{ hi: u32, lo: u32 }` | opaque keys — the kernel ignores their meaning |
 | `MaxBound` | a `limit: i128` under a `Lattice` | `join` = max, so the **looser** bound survives a merge |
-| `POS_INF` | `i128::MAX` | an absent edge: ⊤ |
-| `NEG_INF` | `i128::MIN` | ⊥ |
-| **κ0** | the key `SENTINEL_KEY` (`0`) | the constant `Zero` — `i >= 0` reads as `κ0 - i <= 0`, so non-negativity rides the same graph |
+| `POS_INF` | `i128::MAX` (from the interval lattice) | an absent edge: ⊤ |
+| `NEG_INF` | `i128::MIN` | ⊥, a contradictory edge |
+| **κ0** | the key `SENTINEL_KEY` (`0`) | the constant zero — `i >= 0` reads as `κ0 - i <= 0`, so non-negativity rides the same graph |
 
 The bound's height is bounded, so the fixpoint terminates. The store is the
 type `Dbc = MapLattice<DiffKey, MaxBound>`.
@@ -49,24 +51,33 @@ type `Dbc = MapLattice<DiffKey, MaxBound>`.
 | Door | Answers | Cost |
 |---|---|---|
 | `query_diff(dbc, hi, lo, max_hops)` | the tightest `hi - lo` bound, or `POS_INF` when nothing is proven (the conservative answer) | `O(max_hops · E)` over the seeded edges |
-| `relax_from(dbc, lo, max_hops)` | the **whole row** at once — every bound sharing one subtrahend | one relaxation per *source* instead of per *pair* |
+| `query_diff_bound(dbc, hi, lo, max_hops)` | the proof form of the same question: `Proven` / `Unproven` / `Infeasible` | same |
+| `relax_from(dbc, lo, max_hops)` | the **whole row** at once — every bound sharing one subtrahend (read with `row_bound`) | one relaxation per *source* instead of per *pair* |
+
+A store that is contradictory from the row's source (a ⊥ edge in the walk, or a
+negative cycle through it) answers `Infeasible` from `query_diff_bound`, where
+`query_diff` would return the number it implies. A caller about to elide a check
+uses the proof form.
 
 `query_diff` is a hop-capped Bellman–Ford. The hop cap is
-`axle_common::limits::REL_MAX_HOPS`, which is `4`. Each round reads the
-**previous** round's distances, so the answer is exactly the bound through at
-most *k* edges. Relaxing in place would let one round cascade along a long
-chain whenever the edge iteration order happened to follow it. What gets elided
-would then depend on the order terms were interned.
+`axle_common::limits::REL_MAX_HOPS`, which is `4`, sized for the designed chains (an index
+guard, a length relation, and the `≥ 0` composition through κ0). Each round
+reads the **previous** round's distances, so the answer is exactly the bound
+through at most *k* edges. Relaxing in place would let one round cascade along a
+long chain whenever the edge iteration order happened to follow it, and what gets
+elided would then depend on the order terms were interned. A cap only ever
+*raises* an answer, so it is always a sound upper bound.
 
-`relax_from` serves the callers that ask many bounds against one subtrahend:
-`query_diff` itself, the step transfers in `step.rs`, and the pinning in
-`zone.rs`. Going from one relaxation per *pair* to one per *source* takes the
-work from `O(K² · hops · E)` to `O(K · hops · E)`, for `K` keys.
+`relax_from` serves every caller that asks many bounds against one subtrahend:
+`query_diff` itself, the satisfiability test (`feasibility.rs`), the wrapping
+shift in `step.rs` and the scaling transfer in `zone.rs`. Going from one
+relaxation per *pair* to one per *source* takes the work from `O(K² · hops · E)`
+to `O(K · hops · E)`, for `K` keys.
 
 ### Worked query
 
-For the graph above, `query_diff(dbc, i, len, 2)` asks for `i − len`, and
-relaxes from the subtrahend `len`:
+For the graph above, `query_diff(dbc, i, len, 2)` asks for `i − len` and relaxes
+from the subtrahend `len`:
 
 ```text
 round 0   dist(len) = 0
@@ -78,16 +89,29 @@ With `max_hops = 1` the answer would be `POS_INF`, since `i` lies two edges away
 
 ## `Graph` — the layout the walk runs on
 
-`graph.rs` lays the store out once as out-edge lists over dense node indices. A
-round relaxes only the out-edges of the nodes the previous round improved: a node
-that did not move offers the candidates it already offered, each applied or
+`Graph` lays the store out once as out-edge lists over dense node indices.
+
+| File under `relational/` | Holds |
+|---|---|
+| `graph.rs` | `Graph`: `tighten`, `relax`, `bounds_among` |
+| `graph/layout.rs` | `Graph::of`: the endpoints numbered in key order, the edges bucketed by source |
+| `graph/walk.rs` | `Walk`: the bounded relaxation and the buffers it keeps between walks |
+| `graph/row.rs` | `Row`: one relaxation's answers by key |
+| `rows.rs` | `StoreRows`: one store laid out once, each row walked at most once |
+
+A round relaxes only the out-edges of the nodes the previous round improved. A
+node that did not move offers the candidates it already offered, each applied or
 beaten, so the ≤ k-edge answer and the `BudgetUse` verdict are those of scanning
 every edge.
 
-Several rows over one store share one `Graph`. `pin_pairs` — which tightens the
-store between its rows — mirrors each pinned edge into the graph with
-`Graph::tighten` rather than laying it out again. `relax_from` builds a `Graph`
-for its one row.
+Several rows over one store share one `Graph`:
+
+| Caller | How it shares |
+|---|---|
+| `summarize`, `close_over` | `Graph::bounds_among`: one walk per key, all on the same buffers; a key with no out-edge is not walked, since it reaches only itself |
+| `pin_pairs` | tightens the store between its rows, so it mirrors each pinned edge with `Graph::tighten` instead of laying the store out again; a `lo` no edge leaves (`Graph::leads_out_of`) is not walked |
+| `StoreRows::diff` | answers `query_diff` for any pair of one store; the class-invariant tiers ask an exit state about every candidate edge through it |
+| `relax_from` | builds a `Graph` for its one row |
 
 ## The transfers
 
@@ -96,14 +120,19 @@ Kernel primitives, each property-tested against a brute-force oracle like
 
 | Transfer | Effect |
 |---|---|
-| `tighten` | single-edge meet — keep the smaller bound |
-| `forget_keys` | project out a reassigned / killed variable; only ever loosens |
+| `tighten` / `tighten_all` | meet: keep the smaller bound. `tighten_all` is the batch form — a plain `set` loop lets a looser edge clobber a tighter one by arrival order |
+| `forget_keys` | project out a reassigned / killed variable, in one pass over the store (`MapLattice::retain`); only ever loosens |
 | `eliminate_key` | the *exact* single-variable projection: compose every `x → key → y` path into a direct `x → y` edge, then forget `key` |
 | `shifted_edges` | the `x := x + c` transfer in unbounded integers, for a quantity that cannot wrap |
-| `shifted_wrapping_edges` | the same transfer for a machine integer of a given `IntKind`: keeps only the edges still true of the wrapped sum, reading the no-wrap proof off the state |
-| `loosest_guarantee` | the bound every one of a family of sites guarantees — an empty family, or one unrelated site, guarantees nothing |
-| `checked_access_edges` | the pair `κ0 - index <= 0`, `index - length <= -1` a guarded access leaves behind once it falls through |
-| `close_over` | materialise every transitive difference among a key set as a direct edge (`closure_edges` over the `Graph`, each result tightened into the store), so a relation survives the sparse syntactic merge |
+| `shifted_wrapping_edges` (`step.rs`) | the same transfer for a machine integer of a given `IntKind`: keeps only the edges still true of the wrapped sum, reading the no-wrap proof off the state |
+| `lower_edges` | the half of a key's relations that survives an unquantified upward move |
+| `scale_bound` | the one transfer that can refuse, answering with a `ScaleOutcome` |
+| `checked_access_edges` (`access_fact.rs`) | the pair `κ0 - index <= 0`, `index - length <= -1` a guarded access leaves behind once it falls through |
+| `loosest_guarantee` (`guarantee.rs`) | the bound every one of a family of sites guarantees — an empty family, or one unrelated site, guarantees nothing |
+| `close_over` / `KeyClosure::close` | materialise every transitive difference among a key set as a direct edge (`Graph::bounds_among`, each result tightened into the store), so a relation survives the sparse syntactic merge. `KeyClosure` is the same closure repeated over the stores of one solve: it skips a store it already left unchanged. A store naming fewer than two of the keys is not laid out |
+| `pin_pairs` / `meet_pinned` / `widen_pinned` | pin the proven `hi − lo ≤ 0` bounds of a rectangle as stored edges before a merge, meet states over the pins, and re-assert assumed edges after a widen |
+| `summarize` / `rename` / `tighten_into` / `instantiate_into` / `intersect` | the interprocedural set (`summary.rs`): a callee's postcondition over its interface, instantiated at a call site, and the meet of several summaries |
+| `Dbc::is_unsatisfiable` (`feasibility.rs`) | whether the store contradicts itself, which a must-analysis reads as "unreachable" |
 
 `eliminate_key` is the Fourier–Motzkin / zone "project one clock" step. It
 exists so a bound held only transitively through a rebound variable survives.
@@ -112,21 +141,13 @@ Forgetting that variable outright would lose the bound.
 `checked_access_edges` is arithmetic only. The caller decides that a guard
 exists and that neither key was rewritten.
 
-Three more live beside them or in `summary.rs`:
-
-| Item | Effect |
-|---|---|
-| `summarize` / `rename` / `tighten_into` | the interprocedural trio (`summary.rs`) |
-| `tighten_all` | a batch narrow — a plain `set` loop lets a looser edge clobber a tighter one by arrival order |
-| `lower_edges` | the half of a key's relations that survives an unquantified upward move |
-| `pin_pairs` | tightens the store between its rows, mirroring each pinned edge into the `Graph` above |
-
 ## Key interning
 
-`KeyIntern` is the term→key table. The sentinel is reserved at key `0`, a hard
-capacity of `axle_common::limits::REL_MAX_KEYS` (`64`) is refused
-conservatively, and iteration is **deterministic**, so the key space cannot vary
-run to run.
+`KeyIntern` (`keys.rs`) is the term→key table. The sentinel is reserved at key
+`0`, a hard capacity of `axle_common::limits::REL_MAX_KEYS` (`64`) is refused
+conservatively (an unkeyable term is never related, so its accesses keep their
+guard), and iteration is **deterministic** (mint order), so the key space cannot
+vary run to run.
 
 `axle_sema` holds only the HIR→key *mapping* and *policy*; the graph algebra is
 entirely kernel.
@@ -138,34 +159,28 @@ proven" can never bootstrap — they are mutually inductive with no base case:
 
 | Driver (kernel) | Guess-and-verify shape | Used by |
 |---|---|---|
-| `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` (`axle_sema_kernel/src/dataflow/gfp.rs`) | refine a candidate set to its largest self-consistent subset | the class-invariant verify, the positivity tier |
-| `assume_verify_loop_invariants` (`axle_sema_kernel/src/dataflow/loop_invariant.rs`) | assume at the header, verify at the back edge | the whole-program tier ([interprocedural.md](interprocedural.md)) |
+| `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` (`crates/2-sema/axle_sema_kernel/src/dataflow/gfp.rs`) | refine a candidate set to its largest self-consistent subset | the class-invariant verify, the positivity tier |
+| `assume_verify_loop_invariants` (`crates/2-sema/axle_sema_kernel/src/dataflow/loop_invariant.rs`) | assume at the header, verify at the back edge | the whole-program tier ([interprocedural.md](interprocedural.md)) |
 
-## Rejected
-
-A dense zone / DBM — an `O(V³)` closure plus a densifying merge is a compile-time
-cost the pass cannot pay.
-
-## The Axle→kernel mapping — `terms.rs`, `decompose.rs`
+## The Axle→kernel mapping
 
 The kernel never learns what a key means. The Axle side turns HIR into keys in
-three files:
+three places, all under `crates/2-sema/axle_sema/src/hir_analyses/bounds/`:
 
 | Module | Owns |
 |---|---|
 | `relational/domain/terms.rs` | the vocabulary (`Term`, `Place`, `Rel`) and the `KeyMap` interning table |
-| `relational/domain/decompose/` | the *policy* that reads an HIR condition into difference constraints: `conditions.rs` (threading `&&` / `||` / `!`) and `operands.rs` (`operand_affine`, `is_self`) |
+| `relational/domain/decompose.rs` + `decompose/` | the *policy* that reads an HIR condition into difference constraints: `conditions.rs` (threading `&&` / `||` / `!`) and `operands.rs` (`operand_affine`, `is_self`) |
 | `relational/graph/seed.rs` | `seed_assign`, which turns `target = rhs` into the equality / modulo-upper / malloc-length edges it proves |
-
-All paths are under `crates/2-sema/axle_sema/src/hir_analyses/bounds/`.
 
 ```text
 Term = Zero | Local(u32) | Param(u32) | Len(Place) | Field(u32) | FieldLen(u32)
      | ContainerSize(Place) | PlaceField(Place,u32) | PlaceFieldLen(Place,u32)
+Place = Local(u32) | Param(u32)
 ```
 
 A `Term` maps an HIR shape onto an opaque key through `KeyMap`, capped at
-`axle_common::limits::REL_MAX_KEYS`.
+`REL_MAX_KEYS`.
 
 **`self` is a fact, not a position.** It is `SelfExpr`, or the parameter
 `HirFunction::receiver_param` names. `is_self` reads that fact rather than
@@ -184,7 +199,8 @@ That generalisation is what lets a verified class invariant instantiate onto
 not only `self`.
 
 `ContainerSize(place)` is the logical `.size()`, where `Len` is the physical
-length.
+length. Rebinding a place kills both, and every field term rooted at it
+(`KeyMap::kill_keys`).
 
 ## See also
 
@@ -196,5 +212,5 @@ length.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Dense zone (DBM) over every pair of keys | Rejected: closing it is `O(V³)` per merge | Not planned; the sparse store and `close_over` cover the need |
-| A term whose key would exceed the capacity | Refused conservatively, so the access keeps its guard | `KeyIntern` in `axle_sema_kernel/src/relational/keys.rs` (`REL_MAX_KEYS`) |
-| Relations between machine-integer sums that can wrap | Only `shifted_wrapping_edges` (reads the no-wrap proof off the state) handles them; a wrapping sum without that proof is not stated | `axle_sema_kernel/src/relational/step.rs` |
+| A term whose key would exceed the capacity | Refused conservatively, so the access keeps its guard | `KeyIntern` in `crates/2-sema/axle_sema_kernel/src/relational/keys.rs` (`REL_MAX_KEYS`) |
+| Relations between machine-integer sums that can wrap | Only `shifted_wrapping_edges` (reads the no-wrap proof off the state) handles them; a wrapping sum without that proof is not stated | `crates/2-sema/axle_sema_kernel/src/relational/step.rs` |

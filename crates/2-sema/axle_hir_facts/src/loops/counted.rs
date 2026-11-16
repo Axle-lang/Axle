@@ -209,16 +209,15 @@ fn unit_step(e: &HirExpr, i: LocalId) -> Option<u32> {
 /// `None` when `e` is not such a write.
 pub fn step_delta(e: &HirExpr, local: LocalId) -> Option<i128> {
     let literal = |e: &HirExpr| const_int(&[], e);
-    let is_local = |e: &HirExpr| matches!(e.kind, HirExprKind::Local(id) if id == local);
     match &e.kind {
         HirExprKind::Assign(a) if a.target.as_local() == Some(local) => {
             let HirExprKind::ArithBinary(ab) = &a.value.kind else {
                 return None;
             };
             match ab.op {
-                ArithOp::Add if is_local(&ab.lhs) => literal(&ab.rhs),
-                ArithOp::Add if is_local(&ab.rhs) => literal(&ab.lhs),
-                ArithOp::Sub if is_local(&ab.lhs) => literal(&ab.rhs)?.checked_neg(),
+                ArithOp::Add if ab.lhs.is_local(local) => literal(&ab.rhs),
+                ArithOp::Add if ab.rhs.is_local(local) => literal(&ab.lhs),
+                ArithOp::Sub if ab.lhs.is_local(local) => literal(&ab.rhs)?.checked_neg(),
                 _ => None,
             }
         }

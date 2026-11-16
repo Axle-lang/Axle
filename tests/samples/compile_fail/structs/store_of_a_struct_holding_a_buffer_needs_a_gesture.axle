@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0794
+// A store into a field is a second place for the value, as a `let` is: the
+// struct read out of `a` must be copied or handed over.
+
+struct Buf {
+    pub buf : i32[];
+    pub n   : i32;
+}
+
+struct Outer {
+    pub inner : Buf;
+    pub k     : i32;
+}
+
+fn main() : i32 {
+    let a = Buf { buf: [11, 12], n: 1 };
+    let mut o = Outer { inner: Buf { buf: [1], n: 0 }, k: 2 };
+    o.inner = a;
+    return o.inner.n - a.n;
+}

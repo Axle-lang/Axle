@@ -1,4 +1,5 @@
-//! Control-flow statement payloads: declarations, `if`, `throw`, `try`/`catch`, `synchronized`, `super(...)` and nested items.
+//! Control-flow statement payloads: declarations, `if`, `throw`,
+//! `try`/`catch`, `synchronized`, `super(...)` and nested items.
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
@@ -33,7 +34,7 @@ pub struct HirThrowStmt {
     /// leaves the frame through `axle_native_throw(name, message)`, so the
     /// instance has no later owner and the throw site is the last place it can
     /// be released. Every other lowering gives the runtime the pointer, and the
-    /// `catch` releases it (`HirCatchClause::binding_owned`).
+    /// `catch` releases it ([`HirCatchClause::binding_owned`]).
     #[serde(default)]
     pub value_owned: bool,
     /// The releases this exception owes each time it leaves an enclosing `try`
@@ -147,9 +148,11 @@ pub enum HirElseRef<'a> {
 ///
 /// Advisory only: the weight steers LLVM's layout / inlining heuristics
 /// and never changes program semantics, so a wrong or missing value can
-/// only pessimise, never miscompile. `Neither` — the default, and the
-/// value when **both** arms or **no** arm is cold — attaches no metadata
-/// (a branch with two cold arms gains nothing from a weight).
+/// only pessimise, never miscompile.
+///
+/// `Neither` — the default, and the value when **both** arms or **no** arm is
+/// cold — attaches no metadata (a branch with two cold arms gains nothing from
+/// a weight).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ColdArm {
     /// Neither arm is provably always-cold, or both are — no useful weight.
@@ -263,9 +266,164 @@ pub struct HirSuperCall {
 /// keeps the statement list homogeneous.
 ///
 /// The specific kind (function / struct / class / …) is resolved
-/// via the respective id — only one of the optional ids is set.
+/// via the id its variant carries.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NestedItemRef {
     Function(FunctionId),
     Type(TypeId),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::HirNodeId;
+    use crate::stmt::HirStmtKind;
+    use crate::{HirExprKind, Rethrow};
+
+    /// Statements in a block built only to be counted; `Break` is inert here.
+    const THEN_STATEMENTS: usize = 1;
+    const ELSE_STATEMENTS: usize = 2;
+
+    fn int_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    fn block_of(statements: usize) -> HirBlock {
+        let stmts = (0..statements)
+            .map(|_| HirStmt::new(HirStmtKind::Break, Span::dummy()))
+            .collect();
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn if_with(else_arm: Option<HirElse>) -> HirIfStmt {
+        HirIfStmt {
+            condition: int_expr(),
+            then_block: block_of(THEN_STATEMENTS),
+            else_arm,
+        }
+    }
+
+    #[test]
+    fn test_if_bare_has_no_else_branch_in_any_view() {
+        let bare = if_with(None);
+        assert!(!bare.has_else());
+        assert!(bare.else_branch().is_none());
+        assert!(bare.else_block().is_none());
+        assert!(bare.else_if().is_none());
+    }
+
+    /// A terminal `else` is reached through `else_block` and not through the
+    /// chained-form accessor, so the two arms cannot be confused.
+    #[test]
+    fn test_if_terminal_else_block_is_the_block_not_a_chain() {
+        let arm = if_with(Some(HirElse::Block(block_of(ELSE_STATEMENTS))));
+        assert!(arm.has_else());
+        assert_eq!(
+            arm.else_block().map(|block| block.stmts.len()),
+            Some(ELSE_STATEMENTS)
+        );
+        assert!(arm.else_if().is_none());
+        assert!(matches!(arm.else_branch(), Some(HirElseRef::Block(_))));
+    }
+
+    /// An `else if` is the nested statement itself; `else_block` must not reach
+    /// into it for a block.
+    #[test]
+    fn test_if_else_if_chain_is_the_nested_statement_not_a_block() {
+        let nested = HirStmt::new(
+            HirStmtKind::If(if_with(Some(HirElse::Block(block_of(ELSE_STATEMENTS))))),
+            Span::dummy(),
+        );
+        let arm = if_with(Some(HirElse::ElseIf(Box::new(nested))));
+        assert!(arm.has_else());
+        assert!(arm.else_block().is_none());
+        assert!(matches!(
+            arm.else_if().map(|stmt| &stmt.kind),
+            Some(HirStmtKind::If(_))
+        ));
+        assert!(matches!(arm.else_branch(), Some(HirElseRef::ElseIf(_))));
+    }
+
+    fn throw_stmt() -> HirThrowStmt {
+        HirThrowStmt {
+            value: int_expr(),
+            thrown_class: None,
+            value_owned: false,
+            withheld: Vec::new(),
+        }
+    }
+
+    /// The releases a throw owes are empty until `drop_insertion` stamps them,
+    /// and the stamp keeps the levels in the order it was given (innermost first).
+    #[test]
+    fn test_throw_set_withheld_stores_the_levels_in_the_order_given() {
+        let mut throw = throw_stmt();
+        assert!(throw.withheld.is_empty());
+        throw.set_withheld(vec![
+            WithheldLevel {
+                stmts: vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+            },
+            WithheldLevel::default(),
+        ]);
+        assert_eq!(throw.withheld.len(), 2);
+        assert_eq!(throw.withheld[0].stmts.len(), 1);
+        assert!(throw.withheld[1].stmts.is_empty());
+    }
+
+    /// A later stamp replaces the earlier one rather than appending to it.
+    #[test]
+    fn test_throw_set_withheld_replaces_an_earlier_stamp() {
+        let mut throw = throw_stmt();
+        throw.set_withheld(vec![WithheldLevel::default()]);
+        throw.set_withheld(Vec::new());
+        assert!(throw.withheld.is_empty());
+    }
+
+    #[test]
+    fn test_try_catch_rethrow_starts_possible_and_takes_the_stamp() {
+        let mut try_catch = HirTryCatchStmt {
+            try_block: block_of(0),
+            catches: Vec::new(),
+            finally_block: None,
+            rethrow: Rethrow::default(),
+        };
+        assert_eq!(try_catch.rethrow, Rethrow::Possible);
+        try_catch.set_rethrow(Rethrow::Never);
+        assert_eq!(try_catch.rethrow, Rethrow::Never);
+    }
+
+    #[test]
+    fn test_synchronized_exclusion_starts_observable_and_takes_the_stamp() {
+        let mut synchronized = HirSynchronizedStmt {
+            lock: int_expr(),
+            body: block_of(0),
+            exclusion: MonitorExclusion::default(),
+        };
+        assert_eq!(synchronized.exclusion, MonitorExclusion::Observable);
+        synchronized.set_exclusion(MonitorExclusion::Vacuous);
+        assert_eq!(synchronized.exclusion, MonitorExclusion::Vacuous);
+    }
+
+    /// No cold arm is the default, so an `if` whose arms are both hot or both
+    /// cold attaches no branch weight.
+    #[test]
+    fn test_cold_arm_default_is_neither_and_the_two_arms_differ() {
+        assert_eq!(ColdArm::default(), ColdArm::Neither);
+        assert_ne!(ColdArm::Then, ColdArm::Else);
+    }
+
+    /// A function and a type can carry the same numeric id, and a nested item
+    /// reference must still tell them apart.
+    #[test]
+    fn test_nested_item_ref_function_and_type_with_one_id_are_distinct() {
+        assert_ne!(
+            NestedItemRef::Function(FunctionId::new(3)),
+            NestedItemRef::Type(TypeId::new(3))
+        );
+    }
 }

@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A store whose value raises must leave the old buffer in the local: it is
+// copied out before the store and released after it, so the raise finds the
+// local still holding the buffer, and scope exit releases that one buffer
+// once. Releasing ahead of the value freed it under the local and the exit
+// released it again.
+fn make(n : i32) : i8[] ! IllegalArgumentException {
+    if (n > 5) {
+        throw IllegalArgumentException("too big");
+    }
+    return new i8[8];
+}
+
+fn run() : i32 {
+    let mut buf : i8[] = new i8[64];
+    buf[0] = 7;
+    try {
+        buf = make(9);
+    } catch e : IllegalArgumentException {
+    }
+    return buf[0] as i32 - 7;
+}
+
+fn main() : i32 {
+    return run();
+}

@@ -16,19 +16,25 @@
 //!   `Array` / `Function` / `Future` / `Ptr` are excluded, their capture
 //!   semantics the attribute would misstate.
 //!
-//! A wrong bit is a silent miscompile (a deleted store, a dropped load, a reused live
-//! allocation), so any unmodelled use defaults to the disqualifying case. The one
-//! clean use is a load *through* it or a comparison; `&p.f` / `&p[i]` do not, an
-//! interior address carrying the parameter's provenance to a write this walk never
-//! sees. The escape half is the shared `captured_params` walk — the same enumeration
-//! `hir_passes::param_rc_convention` reads, so the two cannot drift — and it carries
-//! the one call the language writes *without* its receiver: `super(args)`, whose base
-//! constructor writes through a `self` no argument list mentions. A write whose base
-//! does not root to a single parameter (pointer arithmetic, an indirect receiver) is
-//! the write-side mirror — every parameter feeding the base is marked `written` +
-//! `read`, so it can only lose a bit, never keep a false one. The bits are **never**
-//! derived from `OwnershipKind::Borrowed` (not enforced read-only — `self` is
-//! `Borrowed` yet a method writes `this.field`).
+//! A wrong bit is a silent miscompile (a deleted store, a dropped load, a
+//! reused live allocation), so any unmodelled use defaults to the disqualifying
+//! case. The one clean use is a load *through* it or a comparison; `&p.f` /
+//! `&p[i]` do not, an interior address carrying the parameter's provenance to a
+//! write this walk never sees.
+//!
+//! The escape half is the shared [`captured_params`] walk — the same
+//! enumeration `hir_passes::param_rc_convention` reads, so the two cannot drift
+//! — and it carries the one call the language writes *without* its receiver:
+//! `super(args)`, whose base constructor writes through a `self` no argument
+//! list mentions.
+//!
+//! A write whose base does not root to a single parameter (pointer arithmetic,
+//! an indirect receiver) is the write-side mirror — every parameter feeding the
+//! base is marked `written` + `read`, so it can only lose a bit, never keep a
+//! false one.
+//!
+//! The bits are **never** derived from `OwnershipKind::Borrowed` (not enforced
+//! read-only — `self` is `Borrowed` yet a method writes `this.field`).
 //!
 //! Native (`@link(symbol = …)`) and `async`-lowered functions are skipped: a foreign
 //! body's behaviour is unknown, and an async body is a coroutine state machine whose
@@ -40,7 +46,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirProgram, ParamPassing};
+use axle_hir::{HirProgram, ParamAbiAttrs, ParamPassing};
 
 use axle_hir_facts::ownership::param::capture::captured_params;
 
@@ -59,6 +65,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             continue;
         }
         let self_id = f.receiver_param().map(|id| id.0);
+
         // The capture verdict is the source the refcount convention also reads;
         // the walk computes only `read` / `written`.
         let captured_set = captured_params(&f.body, self_id);
@@ -74,19 +81,27 @@ pub(crate) fn run(program: &mut HirProgram) {
             let captured = captured_set.contains(&p.id.0);
             let written = walk.written.contains(&p.id.0);
             let read = walk.read.contains(&p.id.0);
+
             // `mut` says the callee *may* write the caller's value, and the walk
             // sees a write only through a projection: a whole-value store `p = v`
             // or a hand-over to another by-address callee writes it too. So the
             // pointee claims are withheld; what the walk proves of the pointer
             // itself, that no copy of it outlives the call, still stands.
-            p.abi_attrs.readonly = is_ptr && !by_address && !captured && !written;
+            let readonly = is_ptr && !by_address && !captured && !written;
+
             // Written through, pointee never read, never captured — and not
             // a dynamic `T[]` (its bounds guard loads the length header
             // through the pointer, a read the HIR cannot show). Mutually
             // exclusive with `readonly` (`written` is true here). See `//!`.
-            p.abi_attrs.writeonly =
+            let writeonly =
                 is_ptr && !by_address && written && !read && !captured && !p.ty.is_dynamic_array();
-            p.abi_attrs.nocapture = is_ptr && p.ty.is_escapable_ref() && !captured;
+            let nocapture = is_ptr && p.ty.is_escapable_ref() && !captured;
+            p.set_abi_attrs(ParamAbiAttrs {
+                readonly,
+                writeonly,
+                nocapture,
+                ..p.abi_attrs
+            });
         }
     }
 }
@@ -504,7 +519,7 @@ mod tests {
         // A dynamic-array writer is written (so not `readonly`) but must
         // NOT be `writeonly`: codegen's `Checked` bounds guard loads the
         // length header through the pointer — a read the HIR never carries.
-        let src = "fn fill(a : i32[]) { a[0] = 42; }";
+        let src = "fn fill(mut a : i32[]) { a[0] = 42; }";
         let hir = analyze_code(src).expect("array writer compiles");
         let fill = func_named(&hir, "fill");
         let a = &fill.params[0].abi_attrs;
@@ -520,7 +535,7 @@ mod tests {
         // A class out-param written field-by-field with no read of its
         // pointee earns `writeonly` — a direct field store computes the
         // address by GEP with no load through the pointer.
-        let src = "class Pt {\n  pub(file) x : i32,\n  pub(file) y : i32,\n  constructor(x : i32, y : i32) { self.x = x; self.y = y; }\n}\nfn init(p : Pt) { p.x = 1; p.y = 2; }";
+        let src = "class Pt {\n  pub(file) x : i32,\n  pub(file) y : i32,\n  constructor(x : i32, y : i32) { self.x = x; self.y = y; }\n}\nfn init(mut p : Pt) { p.x = 1; p.y = 2; }";
         let hir = analyze_code(src).expect("class out-param writer compiles");
         let init = func_named(&hir, "init");
         let p = &init.params[0].abi_attrs;
@@ -580,5 +595,33 @@ mod tests {
             "a param whose pointee is read is not `writeonly`"
         );
         assert!(!recv.readonly, "a written receiver is not `readonly`");
+    }
+
+    /// Whether the receiver of the function named `name` carries `nocapture`.
+    fn receiver_is_nocapture(program: &HirProgram, name: &str) -> bool {
+        let function = func_named(program, name);
+        let receiver = function
+            .receiver_param()
+            .expect("a constructor carries its receiver");
+        function
+            .params
+            .iter()
+            .find(|p| p.id.0 == receiver.0)
+            .expect("the receiver is one of the parameters")
+            .abi_attrs
+            .nocapture
+    }
+
+    /// `super(x)` writes through the derived constructor's `self`, and no
+    /// argument names that `self`, so the derived receiver is captured. Without
+    /// the `super` edge in the capture walk the receiver would read `nocapture`.
+    #[test]
+    fn test_run_super_call_captures_the_derived_receiver() {
+        let src = "class Base {\n  n : i32,\n  constructor(x : i32) { self.n = x; }\n}\nclass Derived : Base {\n  m : i32,\n  constructor(x : i32) { super(x); self.m = x; }\n}";
+        let hir = crate::tests::analyze_code_uninlined(src);
+        assert!(
+            !receiver_is_nocapture(&hir, "Derived::__ctor"),
+            "the base constructor writes through the derived `self` via `super`, so it is captured"
+        );
     }
 }

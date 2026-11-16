@@ -11,7 +11,7 @@ class Trail {
     pub fn mark(mut self, d : i32) : void { self.v = self.v * 10 + d; }
 }
 
-fn inner(t : Trail, n : i32) : i32 ! Boom {
+fn inner(mut t : Trail, n : i32) : i32 ! Boom {
     try {
         if (n < 0) { throw Boom("inner"); }
         return n;
@@ -20,7 +20,7 @@ fn inner(t : Trail, n : i32) : i32 ! Boom {
     }
 }
 
-fn middle(t : Trail, n : i32) : i32 ! Boom {
+fn middle(mut t : Trail, n : i32) : i32 ! Boom {
     try {
         return inner(t, n) + 1;
     } finally {

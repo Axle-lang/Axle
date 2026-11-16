@@ -8,7 +8,7 @@
 //! the dispatch has a single answer and the call can be static.
 //!
 //! The answer is read off the dispatch rows
-//! (`axle_hir_facts::call::trait_rows::build_table`), the table
+//! ([`axle_hir_facts::call::trait_rows::build_table`]), the table
 //! codegen's `switch` is built from, so this table and the dispatch cannot
 //! disagree about which body a class runs.
 //!
@@ -63,7 +63,7 @@ impl SoleClassBodies {
     }
 }
 
-/// Every class's strict descendants, by `TypeId`.
+/// Every class's strict descendants, by [`TypeId`].
 struct Descendants {
     by_class: HashMap<TypeId, Vec<TypeId>>,
 }
@@ -123,6 +123,7 @@ mod tests {
             type_params: Vec::new(),
             methods: vec![HirTraitMethod {
                 name: "read".into(),
+                receiver: None,
                 params: Vec::new(),
                 return_type: HirType::I32,
                 throws: Vec::new(),

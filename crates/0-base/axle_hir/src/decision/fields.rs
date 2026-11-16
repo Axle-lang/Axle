@@ -31,10 +31,9 @@
 //!
 //! A write site carries a stamped verdict of its own — the bounds policy, the
 //! element-count source, the index signedness, the bytes the store may claim —
-//! on [`HirLValue`](crate::HirLValue) rather than on an expression, and a
-//! `HirLValue` is a shape the walker never visits. [`lvalue_fields`] reaches
-//! it through the payload, so a pass that changes only the write side of an
-//! `arr[i] = v` is visible.
+//! on [`HirLValue`] rather than on an expression, and a `HirLValue` is a shape
+//! the walker never visits. `lvalue_fields` reaches it through the payload, so
+//! a pass that changes only the write side of an `arr[i] = v` is visible.
 
 use crate::{HirExpr, HirExprKind, HirLValue};
 
@@ -117,6 +116,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare("load", format!("{:?}", x.load_attrs)));
             f(Field::bare("bytes", format!("{:?}", x.bytes)));
         }
+
         // The presence of the node *is* the decision; it carries no field a
         // later pass could change without minting or removing the node itself.
         HirExprKind::Prefetch(_) => {}
@@ -195,6 +195,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         }
         HirExprKind::ArenaAlloc(a) => {
             f(Field::bare("alloc", format!("{:?}", a.strategy)));
+            f(Field::bare("ctor", format!("{:?}", a.ctor)));
             f(Field::bare("finalizer", format!("{:?}", a.finalizer)));
             f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
         }
@@ -248,6 +249,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare("tier", format!("{:?}", c.env_tier)));
             f(Field::bare("escape", format!("{:?}", c.escape)));
         }
+
         // Enumerated, not wildcarded: this is the stamped-field contract, so a new
         // expression kind that carries a decision must break this match until
         // someone says what it decides — a `_` would let it compile and report
@@ -298,11 +300,77 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
 mod tests {
     use axle_diagnostics::Span;
 
-    use crate::decision::fields::for_each;
+    use crate::decision::fields::{for_each, Field};
     use crate::{
-        AsyncDropKind, HirExpr, HirExprKind, HirNodeId, HirSpawn, HirType, SpawnResult,
-        SpawnRuntime,
+        AccessBytes, ArithOp, AsyncDropKind, BoundsCheckPolicy, CallEffect, CallReturn, CastKind,
+        FunctionId, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCastExpr,
+        HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirLenSource, HirNodeId, HirNullCoalesce,
+        HirSpawn, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NarrowingFit, PassId,
+        ProvenRange, Reason, SpawnResult, SpawnRuntime, Stamped, TypeId,
     };
+
+    fn node(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(1), Span::dummy(), HirType::Unit, kind)
+    }
+
+    /// A literal operand. The tests read the decisions a node reports, never
+    /// the value it computes, so the literal's content is irrelevant.
+    fn int_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(2),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        )
+    }
+
+    fn fields_of(expr: &HirExpr) -> Vec<Field> {
+        let mut seen = Vec::new();
+        for_each(expr, |field| seen.push(field));
+        seen
+    }
+
+    fn names_of(fields: &[Field]) -> Vec<&'static str> {
+        fields.iter().map(|field| field.name).collect()
+    }
+
+    fn value_of<'a>(fields: &'a [Field], name: &str) -> Option<&'a str> {
+        fields
+            .iter()
+            .find(|field| field.name == name)
+            .map(|field| field.value.as_str())
+    }
+
+    fn call_expr(effect: CallEffect) -> HirExpr {
+        node(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect,
+        }))
+    }
+
+    fn cast_expr(narrowing_fit: Stamped<NarrowingFit>) -> HirExpr {
+        node(HirExprKind::Cast(HirCastExpr {
+            expr: Box::new(int_expr()),
+            to: HirType::I8,
+            kind: CastKind::IntTruncation,
+            narrowing_fit,
+            signedness: Default::default(),
+        }))
+    }
+
+    fn arith_expr(op: ArithOp) -> HirArithBinary {
+        HirArithBinary {
+            op,
+            lhs: Box::new(int_expr()),
+            rhs: Box::new(int_expr()),
+            unified_ty: HirType::I32,
+            signedness: Default::default(),
+            div: None,
+            exactness: Default::default(),
+        }
+    }
 
     /// A node with nothing stamped on it yields nothing — the enumeration is
     /// the decisions, not the shapes.
@@ -351,5 +419,157 @@ mod tests {
             seen.iter().any(|(_, value)| value.contains("String")),
             "the stamped release is part of the answer: {seen:?}"
         );
+    }
+
+    /// The bare call facts come in a fixed order and carry no provenance: none
+    /// of them is a stamp a pass made under a named rule.
+    #[test]
+    fn test_for_each_default_call_reports_its_four_bare_facts_in_order() {
+        let fields = fields_of(&call_expr(CallEffect::default()));
+        assert_eq!(
+            names_of(&fields),
+            ["tail", "preserves_caller_locals", "buffer_bytes", "returns"]
+        );
+        assert!(fields.iter().all(|field| field.provenance.is_none()));
+    }
+
+    #[test]
+    fn test_for_each_call_that_never_returns_reports_the_stamp() {
+        let mut effect = CallEffect::default();
+        effect.set_returns(CallReturn::NeverReturns);
+        let fields = fields_of(&call_expr(effect));
+        assert_eq!(value_of(&fields, "returns"), Some("NeverReturns"));
+    }
+
+    /// Each argument's proven range is listed by position, so a change to any
+    /// one of them shows up in the dump and the fingerprint alike.
+    #[test]
+    fn test_for_each_call_reports_one_arg_range_per_argument_in_order() {
+        let mut effect = CallEffect::default();
+        effect.site_mut().arg_ranges = vec![ProvenRange::Unknown, ProvenRange::Unknown];
+        let fields = fields_of(&call_expr(effect));
+        let ranges: Vec<&str> = fields
+            .iter()
+            .filter(|field| field.name == "arg_range")
+            .map(|field| field.value.as_str())
+            .collect();
+        assert_eq!(ranges, ["#0 Unknown", "#1 Unknown"]);
+    }
+
+    /// Unwind cleanups are reported only when the call has some to replay, so
+    /// an empty list does not show up as a decision.
+    #[test]
+    fn test_for_each_call_reports_unwind_only_when_it_replays_cleanups() {
+        let bare = fields_of(&call_expr(CallEffect::default()));
+        assert!(bare.iter().all(|field| field.name != "unwind"));
+
+        let mut effect = CallEffect::default();
+        effect
+            .site_mut()
+            .unwind_cleanups
+            .stmts
+            .push(HirStmt::new(HirStmtKind::Break, Span::dummy()));
+        let fields = fields_of(&call_expr(effect));
+        assert!(fields.iter().any(|field| field.name == "unwind"));
+    }
+
+    /// The fit carries the pass and the rule that proved it, because two passes
+    /// proving one value from different premises are two different states.
+    #[test]
+    fn test_for_each_cast_reports_its_narrowing_fit_with_the_proof_behind_it() {
+        let fit = Stamped::new(
+            NarrowingFit::SignedValue,
+            PassId::Relational,
+            Reason::ContainerWidthBound,
+        );
+        let fields = fields_of(&cast_expr(fit));
+        assert_eq!(value_of(&fields, "narrowing_fit"), Some("SignedValue"));
+        let narrowing = fields.iter().find(|field| field.name == "narrowing_fit");
+        assert_eq!(
+            narrowing.and_then(|field| field.provenance.as_deref()),
+            Some("[Relational: ContainerWidthBound]")
+        );
+    }
+
+    /// An unrevisited fit has no provenance, so the dump stays silent about the
+    /// common case instead of attributing a default to a pass.
+    #[test]
+    fn test_for_each_cast_unrevisited_fit_has_no_provenance() {
+        let fields = fields_of(&cast_expr(Stamped::conservative(NarrowingFit::Unknown)));
+        let narrowing = fields
+            .iter()
+            .find(|field| field.name == "narrowing_fit")
+            .expect("a cast always reports its narrowing fit");
+        assert_eq!(narrowing.value, "Unknown");
+        assert!(narrowing.provenance.is_none());
+    }
+
+    #[test]
+    fn test_for_each_addition_without_a_division_plan_reports_no_division_fields() {
+        let fields = fields_of(&node(HirExprKind::ArithBinary(arith_expr(ArithOp::Add))));
+        assert_eq!(names_of(&fields), ["signed", "exact"]);
+    }
+
+    /// A division carries the guard and both operand ranges beyond the
+    /// operation's own signedness and overflow verdict.
+    #[test]
+    fn test_for_each_division_reports_its_guard_and_both_operand_ranges() {
+        let mut division = arith_expr(ArithOp::Div);
+        division.div_mut();
+        let fields = fields_of(&node(HirExprKind::ArithBinary(division)));
+        assert_eq!(
+            names_of(&fields),
+            ["signed", "exact", "div_guard", "div_lhs", "div_rhs"]
+        );
+        assert_eq!(value_of(&fields, "div_guard"), Some("Checked"));
+    }
+
+    #[test]
+    fn test_for_each_field_read_reports_its_load_and_its_bytes() {
+        let field = HirFieldExpr::new(Box::new(int_expr()), 0, TypeId::new(1));
+        let fields = fields_of(&node(HirExprKind::Field(field)));
+        assert_eq!(names_of(&fields), ["load", "bytes"]);
+    }
+
+    /// The write side of `arr[i] = v` carries its own decisions, proved against
+    /// the store, so its four fields come from the target and not the read.
+    #[test]
+    fn test_for_each_index_assignment_reports_the_write_sides_decisions() {
+        let target = HirLValue::Index {
+            receiver: Box::new(int_expr()),
+            idx: Box::new(int_expr()),
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::default(),
+            len_source: HirLenSource::default(),
+            bytes: AccessBytes::default(),
+        };
+        let assign = node(HirExprKind::Assign(HirAssignExpr {
+            target,
+            value: Box::new(int_expr()),
+        }));
+        let fields = fields_of(&assign);
+        assert_eq!(names_of(&fields), ["check", "len", "idx", "bytes"]);
+        assert_eq!(value_of(&fields, "check"), Some("Checked"));
+    }
+
+    #[test]
+    fn test_for_each_assignment_to_a_local_reports_nothing() {
+        let assign = node(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(int_expr()),
+        }));
+        assert!(fields_of(&assign).is_empty());
+    }
+
+    #[test]
+    fn test_for_each_null_coalesce_reports_the_branchless_choice() {
+        let coalesce = HirNullCoalesce {
+            lhs: Box::new(int_expr()),
+            rhs: Box::new(int_expr()),
+            branchless: true,
+        };
+        let fields = fields_of(&node(HirExprKind::NullCoalesce(coalesce)));
+        assert_eq!(names_of(&fields), ["branchless"]);
+        assert_eq!(value_of(&fields, "branchless"), Some("true"));
     }
 }

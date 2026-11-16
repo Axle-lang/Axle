@@ -1,13 +1,14 @@
 // EXPECTED_EXIT: 0
 // A constant-count `new T[k]` buffer of plain scalars that its function only
-// indexes and measures never leaves the frame: nothing is passed, returned,
-// stored, captured, freed by hand or re-bound, so the buffer is a slot in the
-// frame and owes no release. `indexed_sum` and `indexed_per_round` are that
-// shape; the IR guard `frame_buffer_ir` reads that they hold no allocator call.
+// indexes, measures or lends to a reader never leaves the frame: nothing is
+// handed over, returned, stored, captured, freed by hand or re-bound, so the
+// buffer is a slot in the frame and owes no release. `indexed_sum`,
+// `indexed_per_round` and `lent_to_a_reader` are that shape; the IR guard
+// `frame_buffer_ir` reads that they hold no allocator call.
 //
 // The four functions after them keep the buffer on the heap, each because
-// something outside the frame can reach it: handed to a callee, handed back to
-// the caller, freed by hand, re-bound. A frame slot returned or freed
+// something outside the frame can reach it: handed to a callee that takes
+// ownership, handed back to the caller, freed by hand, re-bound. A frame slot returned or freed
 // would be a dangling pointer or a `free` of a stack address, so the exit code is
 // the assertion — a wrong placement shows as a crash or a wrong sum.
 //
@@ -60,7 +61,7 @@ fn sum_of(xs : i64[]) : i64 {
 }
 
 @inline(never)
-fn handed_on(seed : i64) : i64 {
+fn lent_to_a_reader(seed : i64) : i64 {
     let mut buf : i64[] = new i64[16];
     let mut i : i64 = 0;
     while (i < 16) {
@@ -68,6 +69,22 @@ fn handed_on(seed : i64) : i64 {
         i = i + 1;
     }
     return sum_of(buf);
+}
+
+@inline(never)
+fn consume(own xs : i64[]) : i64 {
+    return sum_of(xs);
+}
+
+@inline(never)
+fn handed_on(seed : i64) : i64 {
+    let mut buf : i64[] = new i64[16];
+    let mut i : i64 = 0;
+    while (i < 16) {
+        buf[i] = seed + i;
+        i = i + 1;
+    }
+    return consume(buf);
 }
 
 @inline(never)
@@ -123,6 +140,7 @@ fn main() : i32 {
     }
     if (total != 32224000) { return 1; }
     if (indexed_per_round(100) != 29700) { return 2; }
+    if (lent_to_a_reader(5) != 200) { return 7; }
     if (handed_on(5) != 200) { return 3; }
     let got : i64[] = handed_back(3);
     if (got[0] != 3 || got[15] != 18) { return 4; }

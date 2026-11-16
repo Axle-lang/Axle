@@ -1,8 +1,9 @@
 //! Constructor synthesis helpers for stdlib classes — the four `new`
-//! ctor shapes (`register_synthetic_ctor` native handle stub,
-//! `register_exception_ctor` real `self.message = message` body,
-//! `register_external_ctor` extern bound to the compiled `__ctor`, and
-//! `register_empty_ctor` the defined no-op for field-less throwables).
+//! ctor shapes ([`register_synthetic_ctor`] native handle stub,
+//! [`register_exception_ctor`] real `self.message = message` body,
+//! [`register_external_ctor`] extern bound to the compiled `__ctor`, and
+//! [`register_empty_ctor`] the defined no-op for field-less throwables).
+//!
 //! All four pick up a class's FFI symbols from `StdlibMetadata` and wire
 //! the ctor into the `naming.sigs.method_tables` lookup codegen consults
 //! at every `new Class(args)` site. The receiver / table-key / argument
@@ -18,7 +19,8 @@ use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
 use axle_hir::{AccessBytes, FunctionId, HirParameter, HirType, MethodId, TypeId};
 
 use super::ctor_shape::{
-    ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params, stamp_ctor_body_keeps,
+    ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params, restate_ctor_conventions,
+    stamp_ctor_body_keeps,
 };
 use super::free_function::{build_native_hir_function, with_saved_fn_counters, NativeFnSpec};
 use super::type_ref::resolve_throws_names;
@@ -56,6 +58,7 @@ pub(super) fn register_synthetic_ctor(
     } = *site;
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_METHOD_KEY);
     let ctor_params_meta = &class_export.ctor_params;
+
     // The declaration's own error set, carried rather than defaulted to empty: `may_throw`
     // reads it off this function through the ctor index, and an empty set is the claim that
     // `new C(...)` cannot raise. This is empty for every stdlib class, but a fact that is
@@ -97,6 +100,7 @@ pub(super) fn register_synthetic_ctor(
         hf.self_abi = ctor_self_abi(ctx, class_id);
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
+
         // Register under the canonical `Class::__ctor` key so
         // `check_ctor_signature` can validate `new Class(args)` arity.
         ctx.naming.ids.insert_function(ctor_of(class_name), fid);
@@ -113,11 +117,12 @@ pub(super) fn register_synthetic_ctor(
 /// Exception roots are pure data classes, not FFI handles: there is no
 /// native `_new` symbol to call, so a native stub (as
 /// [`register_synthetic_ctor`] emits) would leave `super(message)` and
-/// `new X(msg)` pointing at an undefined symbol at link time. This emits
-/// a genuine `HirFunctionKind::Constructor` with a field-store body, so
-/// the ctor links and writes the message into the inherited slot.
-/// `message` is the only base-exception field — a `code` (or any other
-/// channel) is a field the throwing exception declares for itself.
+/// `new X(msg)` pointing at an undefined symbol at link time.
+///
+/// This emits a genuine `HirFunctionKind::Constructor` with a field-store body,
+/// so the ctor links and writes the message into the inherited slot. `message`
+/// is the only base-exception field — a `code` (or any other channel) is a
+/// field the throwing exception declares for itself.
 pub(super) fn register_exception_ctor(
     ctx: &mut LowerCtx,
     site: &CtorSite<'_>,
@@ -209,10 +214,11 @@ pub(super) fn register_exception_ctor(
 
 /// Register an already-pushed ctor `fid` into the class method table
 /// under the canonical `new` key — the slot `lower_alloc`'s `invoke_ctor`
-/// and `check_ctor_signature` consult. Used when the ctor is
-/// reconstructed from a generic class's carried body
-/// (`generic_template::synthesise_generic_template_fn`) rather than one of
-/// the four `register_*_ctor` synthesisers, which wire the table inline.
+/// and `check_ctor_signature` consult.
+///
+/// Used when the ctor is reconstructed from a generic class's carried body
+/// (`generic_template::synthesise_generic_template_fn`) rather than one of the
+/// four `register_*_ctor` synthesisers, which wire the table inline.
 pub(super) fn register_ctor_table_entry(
     ctx: &mut LowerCtx,
     class_id: TypeId,
@@ -248,6 +254,7 @@ pub(super) fn register_ctor_table_entry(
 /// identical to what `rewrite_stdlib_names` (`axle_stdlib/build.rs`)
 /// emits for `Class::__ctor` — and `is_native` makes codegen emit an
 /// extern decl that links to the compiled body in `stdlib.bc`.
+///
 /// `kind = Constructor` so `TypeIndices` registers it as the class
 /// ctor and `lower_alloc`'s `invoke_ctor` calls it with the
 /// struct-pointer `self` prepended (the standard heap-class path).
@@ -265,6 +272,7 @@ pub(super) fn register_external_ctor(
     } = *site;
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_NAME);
+
     // The declaration's own error set, resolved from names: a stdlib module is
     // compiled alone, so a cross-module exception is `HirType::Error` in its
     // HIR. Read, not defaulted to empty — `may_throw::compute` reads
@@ -273,11 +281,13 @@ pub(super) fn register_external_ctor(
     let throws = resolve_throws_names(ctx, &class_export.ctor_throws, span);
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
+
         // A non-handle class's `HeapOwned(User(_))` self lowers to a struct
         // pointer, matching the ctor compiled into `stdlib.bc`.
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         push_ctor_arg_params(ctx, &mut params, &class_export.ctor_params, span);
         stamp_ctor_body_keeps(&mut params, &class_export.ctor_kept_params);
+        restate_ctor_conventions(&mut params, &class_export.ctor_param_ownership);
         let mut hf = HirFunction {
             id: FunctionId::new(0),
             // The canonical `Class::__ctor` name lets `may_throw::compute` find
@@ -297,11 +307,13 @@ pub(super) fn register_external_ctor(
             self_abi: ctor_self_abi(ctx, class_id),
             ..Default::default()
         };
+
         // The extern's LLVM symbol is the mangled `__ctor` symbol the
         // ctor body is compiled under in `stdlib.bc` (codegen reads
         // `link_symbol` before `name` — see `functions::declare`).
         hf.link_symbol = Some(ffi_symbol.clone());
         let fid = ctx.program.push_function(hf);
+
         // Register under the canonical `Class::__ctor` key so
         // `check_ctor_signature` validates `new Class(args)` arity.
         ctx.naming.ids.insert_function(ctor_of(class_name), fid);
@@ -322,10 +334,11 @@ pub(super) fn register_external_ctor(
 /// native `_new` stub naming `__axle_stdlib_<module>_<Class>_new`, which
 /// no crate defines — a link-time *undefined symbol*. Routing it through
 /// [`register_external_ctor`] would bind to a mangled `__ctor` symbol the
-/// stdlib never compiles (the class declares no ctor). This emits a
-/// genuine, **defined** `HirFunctionKind::Constructor` with an empty body
-/// and the `HeapOwned` pointer self ABI, so `new X(args)` links and the
-/// receiver decodes correctly.
+/// stdlib never compiles (the class declares no ctor).
+///
+/// This emits a genuine, **defined** `HirFunctionKind::Constructor` with an
+/// empty body and the `HeapOwned` pointer self ABI, so `new X(args)` links and
+/// the receiver decodes correctly.
 pub(super) fn register_empty_ctor(
     ctx: &mut LowerCtx,
     site: &CtorSite<'_>,

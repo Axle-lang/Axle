@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// An enum local whose store raises keeps its payload: the old value is copied
+// out before the store and released after it, so the raise leaves the local
+// holding the payload and scope exit releases it once.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot {
+    Empty,
+    Full(Node),
+}
+
+fn make(n : i32) : Slot ! IllegalArgumentException {
+    if (n > 5) {
+        throw IllegalArgumentException("too big");
+    }
+    return Slot::Full(new Node(n));
+}
+
+fn main() : i32 {
+    let mut s : Slot = Slot::Full(new Node(1));
+    try {
+        s = make(9);
+    } catch e : IllegalArgumentException {
+    }
+    return 0;
+}

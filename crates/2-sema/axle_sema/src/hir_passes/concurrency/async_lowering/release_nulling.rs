@@ -346,12 +346,23 @@ impl ThrowHoist<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_hir::{
-        AccessBytes, ArrayRelease, HirAwait, HirFieldExpr, HirNodeId, RefcountAtomicity, TypeId,
+        AccessBytes, ArrayRelease, AsyncDropKind, FunctionId, HirAssignExpr, HirAwait, HirCallExpr,
+        HirCallTarget, HirFieldExpr, HirIfStmt, HirIndexExpr, HirNodeId, HirThrowStmt, ParamId,
+        RefcountAtomicity, TypeId,
     };
 
     use super::*;
     use crate::hir_passes::concurrency::async_lowering::FRAME_PARAM;
+
+    const SCRATCH_FRAME: u32 = 9;
+    const STRING_FIELD: u32 = 2;
+    const UNOWNED_FIELD: u32 = 3;
+    const READ_FIELD: u32 = 5;
+    const FOREIGN_PARAM: u32 = 5;
+    const SINK_FN: u32 = 3;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -576,5 +587,454 @@ mod tests {
             sp(),
         ));
         assert!(handed_on_fields(&whole, slots).contains(&BUFFER_FIELD));
+    }
+
+    fn bool_lit() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+
+    fn int_lit(value: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    fn expr_stmt(expr: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(expr), sp())
+    }
+
+    fn call_of(fid: u32, args: Vec<HirExpr>) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(fid)),
+                args,
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn throw_of(value: HirExpr) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Throw(HirThrowStmt {
+                value,
+                thrown_class: None,
+                value_owned: false,
+                withheld: Vec::new(),
+            }),
+            sp(),
+        )
+    }
+
+    /// `frame.<index> = null` — the store a release is paired with.
+    fn is_null_store_of(stmt: &HirStmt, index: u32) -> bool {
+        let HirStmtKind::Expression(e) = &stmt.kind else {
+            return false;
+        };
+        let HirExprKind::Assign(a) = &e.kind else {
+            return false;
+        };
+        matches!(&a.target, HirLValue::Field { index: i, .. } if *i == index)
+            && matches!(a.value.kind, HirExprKind::NullLiteral)
+    }
+
+    /// `frame.<index>`, read through a parameter other than the frame pointer.
+    fn foreign_field_read(index: u32, frame_ty: TypeId) -> HirExpr {
+        let mut read = frame_field_read(index, frame_ty);
+        if let HirExprKind::Field(field) = &mut read.kind {
+            *field.receiver = HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::HeapOwned(Box::new(HirType::User(frame_ty))),
+                HirExprKind::Param(ParamId::new(FOREIGN_PARAM)),
+            );
+        }
+        read
+    }
+
+    /// A release the body makes on a frame field is nulled right after it: the
+    /// teardown that runs later must find the slot cleared, so the store cannot
+    /// precede the release it pairs with.
+    #[test]
+    fn test_run_splices_the_null_store_right_after_the_release() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let mut body = body_of(HirStmt::new(
+            HirStmtKind::StringFree(frame_field_read(STRING_FIELD, frame_ty)),
+            sp(),
+        ));
+        run(
+            &mut body,
+            FrameSlots::of(frame_ty),
+            &mut NodeIdAllocator::new(0),
+        );
+        assert_eq!(body.stmts.len(), 2, "{:?}", body.stmts);
+        assert!(matches!(body.stmts[0].kind, HirStmtKind::StringFree(_)));
+        assert!(
+            is_null_store_of(&body.stmts[1], STRING_FIELD),
+            "the null store follows the release: {:?}",
+            body.stmts[1].kind
+        );
+    }
+
+    /// A decrement with no class to name is not filed: the descriptor would have
+    /// no destructor to call, so the field is left to leak on cancel.
+    #[test]
+    fn test_run_files_nothing_for_a_refcount_dec_without_a_class() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let dec = expr_stmt(HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Unit,
+            HirExprKind::RefcountDec {
+                class_id: None,
+                inner: Box::new(frame_field_read(UNOWNED_FIELD, frame_ty)),
+                atomicity: RefcountAtomicity::default(),
+                nullability: Default::default(),
+                last_drop: Default::default(),
+            },
+        ));
+        let mut body = body_of(dec);
+        let released = run(
+            &mut body,
+            FrameSlots::of(frame_ty),
+            &mut NodeIdAllocator::new(0),
+        );
+        assert!(
+            released.values.is_empty() && released.arrays.is_empty(),
+            "{released:?}"
+        );
+        assert_eq!(body.stmts.len(), 1, "no null store is spliced");
+    }
+
+    /// An owned-object release without a class is not filed for the same reason:
+    /// the class is what sizes and destroys the object.
+    #[test]
+    fn test_run_files_nothing_for_an_owned_object_release_without_a_class() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let release = HirStmt::new(
+            HirStmtKind::DropOwnedObject {
+                class_id: None,
+                ptr: frame_field_read(UNOWNED_FIELD, frame_ty),
+                nullable: false,
+            },
+            sp(),
+        );
+        let mut body = body_of(release);
+        let released = run(
+            &mut body,
+            FrameSlots::of(frame_ty),
+            &mut NodeIdAllocator::new(0),
+        );
+        assert!(released.values.is_empty(), "{released:?}");
+        assert_eq!(body.stmts.len(), 1, "no null store is spliced");
+    }
+
+    /// A string free of a frame field is filed as a string entry for the
+    /// descriptor, under that field's index.
+    #[test]
+    fn test_run_files_a_string_free_of_a_frame_field_as_a_string_entry() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let mut body = body_of(HirStmt::new(
+            HirStmtKind::StringFree(frame_field_read(STRING_FIELD, frame_ty)),
+            sp(),
+        ));
+        let released = run(
+            &mut body,
+            FrameSlots::of(frame_ty),
+            &mut NodeIdAllocator::new(0),
+        );
+        assert_eq!(
+            released.values,
+            vec![AsyncFrameDrop {
+                field: STRING_FIELD,
+                kind: AsyncDropKind::String,
+            }]
+        );
+        assert!(released.arrays.is_empty());
+    }
+
+    /// A release of a plain local names no frame field, so nothing is filed and
+    /// nothing is nulled: the local is not the frame's to clear.
+    #[test]
+    fn test_run_files_nothing_for_a_release_of_a_plain_local() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let local = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::String,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let mut body = body_of(HirStmt::new(HirStmtKind::StringFree(local), sp()));
+        let released = run(
+            &mut body,
+            FrameSlots::of(frame_ty),
+            &mut NodeIdAllocator::new(0),
+        );
+        assert!(released.values.is_empty(), "{released:?}");
+        assert_eq!(body.stmts.len(), 1);
+    }
+
+    /// A field of another parameter shares an index with a frame field but is
+    /// not one: filing it would null a slot the frame does not own.
+    #[test]
+    fn test_run_files_nothing_for_a_field_of_another_parameter() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let mut body = body_of(HirStmt::new(
+            HirStmtKind::StringFree(foreign_field_read(STRING_FIELD, frame_ty)),
+            sp(),
+        ));
+        let released = run(
+            &mut body,
+            FrameSlots::of(frame_ty),
+            &mut NodeIdAllocator::new(0),
+        );
+        assert!(released.values.is_empty(), "{released:?}");
+        assert_eq!(body.stmts.len(), 1);
+    }
+
+    /// A release inside an `if` arm is nulled on that arm's path: the teardown
+    /// must see the slot cleared only where the release ran.
+    #[test]
+    fn test_run_nulls_a_release_inside_a_nested_block() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::StringFree(frame_field_read(STRING_FIELD, frame_ty)),
+                        sp(),
+                    )],
+                    sp(),
+                ),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let mut body = body_of(branch);
+        let released = run(
+            &mut body,
+            FrameSlots::of(frame_ty),
+            &mut NodeIdAllocator::new(0),
+        );
+        assert_eq!(released.values.len(), 1, "{released:?}");
+        let HirStmtKind::If(ifs) = &body.stmts[0].kind else {
+            panic!("the branch stays an if");
+        };
+        assert_eq!(ifs.then_block.stmts.len(), 2, "{:?}", ifs.then_block.stmts);
+        assert!(is_null_store_of(&ifs.then_block.stmts[1], STRING_FIELD));
+    }
+
+    /// The operand of a release is the release itself, not a hand-off of the
+    /// payload: a body that only frees a field hands nothing on.
+    #[test]
+    fn test_handed_on_fields_ignores_the_operand_of_a_release() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let body = body_of(HirStmt::new(
+            HirStmtKind::StringFree(frame_field_read(STRING_FIELD, frame_ty)),
+            sp(),
+        ));
+        assert!(handed_on_fields(&body, FrameSlots::of(frame_ty)).is_empty());
+    }
+
+    /// `return p` hands the whole payload to the caller, so the frame must not
+    /// file a release for it.
+    #[test]
+    fn test_handed_on_fields_records_a_whole_field_read_in_a_return() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let body = body_of(HirStmt::new(
+            HirStmtKind::Return(Some(frame_field_read(STRING_FIELD, frame_ty))),
+            sp(),
+        ));
+        assert!(handed_on_fields(&body, FrameSlots::of(frame_ty)).contains(&STRING_FIELD));
+    }
+
+    /// A read of one member of a field reads through the payload and hands
+    /// nothing on: the member's own owner releases it.
+    #[test]
+    fn test_handed_on_fields_treats_a_field_of_a_field_as_a_projection() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let projection = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(frame_field_read(STRING_FIELD, frame_ty)),
+                index: 0,
+                origin: frame_ty,
+                load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        );
+        let handed = handed_on_fields(&body_of(expr_stmt(projection)), FrameSlots::of(frame_ty));
+        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
+    }
+
+    /// Indexing a frame array reads through it, so the array field is not handed
+    /// on; the index expression is an ordinary read, so a field used as the index
+    /// is.
+    #[test]
+    fn test_handed_on_fields_reads_an_index_into_a_field_only_through_its_index() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let indexed = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(frame_field_read(STRING_FIELD, frame_ty)),
+                idx: Box::new(frame_field_read(READ_FIELD, frame_ty)),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: Default::default(),
+            }),
+        );
+        let handed = handed_on_fields(&body_of(expr_stmt(indexed)), FrameSlots::of(frame_ty));
+        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
+        assert!(handed.contains(&READ_FIELD), "{handed:?}");
+    }
+
+    /// A store into a projection of a frame field writes through the payload and
+    /// hands nothing on.
+    #[test]
+    fn test_handed_on_fields_a_store_into_a_field_projection_hands_nothing_on() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let store = HirExpr::new(
+            HirNodeId::new(1),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(frame_field_read(STRING_FIELD, frame_ty)),
+                    index: 0,
+                    origin: frame_ty,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(int_lit(1)),
+            }),
+        );
+        let handed = handed_on_fields(&body_of(expr_stmt(store)), FrameSlots::of(frame_ty));
+        assert!(!handed.contains(&STRING_FIELD), "{handed:?}");
+    }
+
+    /// A throw that carries an owned field's value hoists the read into a
+    /// temporary, then nulls the slot, then throws: the exception must keep the
+    /// buffer, and the teardown must not free it a second time.
+    #[test]
+    fn test_throw_hoist_reads_an_owned_field_then_nulls_it_before_the_throw() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let mut body = body_of(throw_of(call_of(
+            SINK_FN,
+            vec![frame_field_read(STRING_FIELD, frame_ty)],
+        )));
+        let owned: HashSet<u32> = [STRING_FIELD].into_iter().collect();
+        let mut f = HirFunction {
+            name: "f".to_string(),
+            ..Default::default()
+        };
+        ThrownFields {
+            owned: &owned,
+            slots: FrameSlots::of(frame_ty),
+        }
+        .null_in(&mut body, &mut NodeIdAllocator::new(0), &mut f);
+
+        assert_eq!(body.stmts.len(), 3, "{:?}", body.stmts);
+        let HirStmtKind::VariableDecl(temp) = &body.stmts[0].kind else {
+            panic!("the read is hoisted into a temporary first");
+        };
+        assert!(matches!(
+            temp.init.as_ref().map(|init| &init.kind),
+            Some(HirExprKind::Field(read)) if read.index == STRING_FIELD
+        ));
+        assert!(is_null_store_of(&body.stmts[1], STRING_FIELD));
+        let HirStmtKind::Throw(thrown) = &body.stmts[2].kind else {
+            panic!("the throw comes last");
+        };
+        let HirExprKind::Call(call) = &thrown.value.kind else {
+            panic!("the thrown value is still the constructor call");
+        };
+        assert!(
+            matches!(call.args[0].kind, HirExprKind::Local(_)),
+            "the throw reads the temporary"
+        );
+    }
+
+    /// A throw reading a field the frame does not treat as owned is left alone:
+    /// nulling it would drop a value the teardown still releases.
+    #[test]
+    fn test_throw_hoist_leaves_a_read_of_an_unowned_field_in_the_throw() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let mut body = body_of(throw_of(call_of(
+            SINK_FN,
+            vec![frame_field_read(UNOWNED_FIELD, frame_ty)],
+        )));
+        let owned: HashSet<u32> = HashSet::new();
+        let mut f = HirFunction {
+            name: "f".to_string(),
+            ..Default::default()
+        };
+        ThrownFields {
+            owned: &owned,
+            slots: FrameSlots::of(frame_ty),
+        }
+        .null_in(&mut body, &mut NodeIdAllocator::new(0), &mut f);
+
+        assert_eq!(body.stmts.len(), 1, "{:?}", body.stmts);
+        let HirStmtKind::Throw(thrown) = &body.stmts[0].kind else {
+            panic!("the throw stays");
+        };
+        let HirExprKind::Call(call) = &thrown.value.kind else {
+            panic!("the thrown value stays a call");
+        };
+        assert!(matches!(call.args[0].kind, HirExprKind::Field(_)));
+    }
+
+    /// A throw inside an `if` arm is handled on that arm's path, like one at the
+    /// top of the body.
+    #[test]
+    fn test_throw_hoist_reaches_a_throw_in_a_nested_block() {
+        let frame_ty = TypeId::new(SCRATCH_FRAME);
+        let branch = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: bool_lit(),
+                then_block: HirBlock::new(
+                    vec![throw_of(call_of(
+                        SINK_FN,
+                        vec![frame_field_read(STRING_FIELD, frame_ty)],
+                    ))],
+                    sp(),
+                ),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let mut body = body_of(branch);
+        let owned: HashSet<u32> = [STRING_FIELD].into_iter().collect();
+        let mut f = HirFunction {
+            name: "f".to_string(),
+            ..Default::default()
+        };
+        ThrownFields {
+            owned: &owned,
+            slots: FrameSlots::of(frame_ty),
+        }
+        .null_in(&mut body, &mut NodeIdAllocator::new(0), &mut f);
+
+        let HirStmtKind::If(ifs) = &body.stmts[0].kind else {
+            panic!("the branch stays an if");
+        };
+        assert_eq!(ifs.then_block.stmts.len(), 3, "{:?}", ifs.then_block.stmts);
+        assert!(is_null_store_of(&ifs.then_block.stmts[1], STRING_FIELD));
     }
 }

@@ -1335,3 +1335,57 @@ Prediscovery writes an empty row, superseded by the lowered-HIR export.
 **Snapshot:** `HirFunctionExport` and `HirClassExport` each grow by one `Vec`; the
 `size_of` pins for the carried types are expected to move with them. `HirParameter`
 is unchanged on the wire: `body_keep` is `#[serde(skip)]`.
+
+## 81 — the declared convention of a parameter crosses
+
+**What changed:** `HirFunctionExport` gains `param_ownership: Vec<OwnershipKind>` after
+`kept_params`; `HirClassExport` gains `ctor_param_ownership` after `ctor_kept_params`;
+`HirTraitMethodExport` gains `receiver: Option<OwnershipKind>` after `name` and
+`param_ownership` after `params`.
+
+**Why the bytes move:** sequences and an option inserted in every function, class and
+trait-method entry: bincode is positional, so a stale v80 blob has the next field where
+each is read.
+
+**What the mis-decode would have cost:** every export after the first decoded off its
+position, silently. No `#[serde(default)]` helps: bincode reports no missing field.
+
+**Why the fields exist.** A consumer rebuilt every stdlib declaration with borrowed
+parameters, whatever the source said. A caller could not be told that `readBytes(mut buf)`
+writes its buffer or that a `mut self` method writes the object it is called on, a class
+implementing a stdlib trait was compared against a contract stripped of its prefixes, and
+a `mut` parameter handed on to a stdlib function read as never mutated. Consumed by
+`stdlib_class` when it builds the parameters of a native function, of an external
+constructor and of a trait contract.
+
+**Snapshot:** `HirFunctionExport`, `HirClassExport` and `HirTraitMethodExport` each grow;
+the `size_of` pins move with them.
+
+## 82 — a `dyn Trait` value is a release a launch can hand over
+
+**What changed:** `HandedRelease` gains a `Trait(TypeId)` variant, after `Handle`.
+
+**Why the bytes move:** a variant appended to an enum does not move the existing indices,
+but a carried body can hold a `Thread` entry's result release; a blob written by a
+compiler that knows no `Trait` variant and read by one that does is a different alphabet,
+and the version is the only thing that says so.
+
+**What the mis-decode would have cost:** none for a stale blob read by the new reader, but
+a new blob read by the old one decodes an unknown variant index as a decode error in a
+stdlib body the user never sees.
+
+**Snapshot:** none; `HandedRelease` is not among the pinned `size_of` types.
+
+## 83 — an allocation the frame owns but no frame slot can hold
+
+**What changed:** `AllocEscape` gains an `OutlivesItsSlot` variant, after `Confined`.
+
+**Why the bytes move:** an appended variant keeps the existing indices, but every
+`HeapAlloc` and closure in a carried body carries the stamp; a blob written by a compiler
+that knows the variant and read by one that does not decodes an index that names nothing.
+
+**What the mis-decode would have cost:** none for a stale blob read by the new reader. A
+new blob read by the old one fails to decode a stdlib body, rather than silently reading
+the release as somebody else's.
+
+**Snapshot:** none; `AllocEscape` is not among the pinned `size_of` types.

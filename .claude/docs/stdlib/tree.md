@@ -156,11 +156,11 @@ src/
 
 ```
 axle/
-  collections/                              2084  (4 fichiers)
+  collections/                              2091  (4 fichiers)
     arraylist.axle                           727
     collections.axle                         150
     hashmap.axle                             754
-    hashset.axle                             453
+    hashset.axle                             460
   concurrent/                                663  (1 fichiers)
     concurrent.axle                          663
   core/                                     1086  (5 fichiers)
@@ -169,12 +169,12 @@ axle/
     bytes.axle                               385
     checks.axle                              132
     util.axle                                115
-  ffi/                                       854  (6 fichiers)
-    libm.axle                                197
-    runtime.axle                             296
-    libc/                                    361  (4 fichiers)
+  ffi/                                       980  (6 fichiers)
+    libm.axle                                307
+    runtime.axle                             305
+    libc/                                    368  (4 fichiers)
       cstr.axle                               95
-      fs.axle                                141
+      fs.axle                                148
       mem.axle                               100
       proc.axle                               25
   io/                                       1779  (2 fichiers)

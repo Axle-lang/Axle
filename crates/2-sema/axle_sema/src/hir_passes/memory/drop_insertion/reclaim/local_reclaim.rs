@@ -1,6 +1,6 @@
 //! Eligibility for reclaiming the old value of a reassigned owned local.
 //!
-//! A local of a single-owner owned heap type (`T[]` / `HeapOwned<T>`) that is
+//! A local of a single-owner owned heap type (`T[]` / `HeapOwned<T>` / an owning enum) that is
 //! reassigned leaks its previous value unless it is freed before the overwrite.
 //! The reclaim reuses `Walker::mk_dec_stmt` — the exact origin-aware cleanup
 //! drop-insertion emits at scope exit — so the free shape can never diverge from
@@ -9,38 +9,44 @@
 //! Eligible only when, conservatively dropping to "not eligible" (leak) on any
 //! doubt: (1) the type is a reclaimable single-owner slot (refcounted
 //! `HeapShared` / `HeapWeak` and owning enums are left to their own balance);
-//! (2) it is never moved or aliased out — reads of values *out of* it (`s[i]`, a
-//! borrow argument) do not disqualify; (3) every value assigned to it (initialiser
-//! and reassignment alike) is uniquely owned, a direct fresh allocation or a
-//! call whose callee hands its result over ([`ReturnedStorage::caller_solely_owns`],
-//! the same verdict the `Call`-init teardown registers a release on). A
-//! local-to-local `s = c` makes `s` *alias* `c` — the defuse keeps `c` the owner —
-//! so a reclaim of `s` would double-free `c`; that is why 3 excludes it, unlike a
-//! field store where a moved-in temp becomes the sole owner.
+//! (2) it is never moved or aliased out — reads of values *out of* it (`s[i]`,
+//! a borrow argument) do not disqualify; (3) every value assigned to it
+//! (initialiser and reassignment alike) is uniquely owned, a direct fresh
+//! allocation or a call whose callee hands its result over
+//! ([`ReturnedStorage::caller_solely_owns`], the same verdict the `Call`-init
+//! teardown registers a release on).
+//!
+//! A local-to-local `s = c` makes `s` *alias* `c` — the defuse keeps `c` the
+//! owner — so a reclaim of `s` would double-free `c`; that is why 3 excludes
+//! it, unlike a field store where a moved-in temp becomes the sole owner.
 //!
 //! The reclaim is spliced *before* the store it guards, so everything `V` reads
-//! is read after the old value of `s` is gone: a `V` that could reach it (`s`, a
-//! projection, a call handed `s`) would read freed storage. Condition 3 admits
-//! only a fresh allocation or a hand-over call, neither reaching what `s` held —
-//! the whole of why 3 is load-bearing. The same ordering holds one layer up in
+//! is read after the old value of `s` is gone: a `V` that could reach it (`s`,
+//! a projection, a call handed `s`) would read freed storage. Condition 3
+//! admits only a fresh allocation or a hand-over call, neither reaching what
+//! `s` held — the whole of why 3 is load-bearing.
+//!
+//! The same ordering holds one layer up in
 //! `element_reclaim::movable_source`, which admits a bare parameter and nothing
 //! else; widening either predicate converts a leak into a use-after-free.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind,
-    LocalId, TypeId,
+    LocalId,
 };
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_huge_tier_alloc};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::aliasing::aliased_operands;
+use super::local_cfg::HandOvers;
 use super::local_flow;
+use super::store_transfer::TransferCandidate;
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::RetargetedParam;
-use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::is_reclaimable_local_ty;
+use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
 /// What the reclaim scan reads besides the body, travelling together through the
@@ -54,11 +60,8 @@ pub(in super::super) struct ReclaimInputs<'a> {
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     /// The locals the move collector already gave away.
     pub(in super::super) moved_out: &'a HashSet<LocalId>,
-    /// The classes whose value a destructor frees.
-    pub(in super::super) value_dtors: &'a HashSet<TypeId>,
-    /// The trait ids: a `dyn Trait` local is a heap object released by tag
-    /// dispatch, and `User(trait)` alone reads as a struct value.
-    pub(in super::super) traits: &'a HashSet<TypeId>,
+    /// The type tables that say which local types a reclaim releases.
+    pub(in super::super) types: ReclaimableTypes<'a>,
 }
 
 impl<'a> ReclaimInputs<'a> {
@@ -76,7 +79,7 @@ impl<'a> ReclaimInputs<'a> {
             .iter()
             .map(|l| (l.id, &l.ty))
             .chain(retargeted.iter().map(|r| (r.binding, &r.ty)))
-            .filter(|(_, ty)| is_reclaimable_local_ty(ty, self.value_dtors, self.traits))
+            .filter(|(_, ty)| self.types.admits(ty))
             .map(|(id, _)| id)
             .collect();
         let mut scan = Scan {
@@ -84,7 +87,9 @@ impl<'a> ReclaimInputs<'a> {
             returns_owned_fresh: self.returns_owned_fresh,
             transferred: retargeted.iter().map(|r| r.binding).collect(),
             reassigned: HashSet::new(),
-            self_reading_def: HashSet::new(),
+            fresh_values: HashSet::new(),
+            escape_sites: HashMap::new(),
+            transfer_candidates: Vec::new(),
             fresh_init: HashSet::new(),
             non_fresh_def: HashSet::new(),
             wrong_tier_def: HashSet::new(),
@@ -142,7 +147,6 @@ impl<'a> ReclaimInputs<'a> {
                 // owned.
                 scan.fresh_init.contains(id)
                     && scan.reassigned.contains(id)
-                    && !scan.self_reading_def.contains(id)
                     && !scan.escaped.contains(id)
                     && !scan.non_fresh_def.contains(id)
                     && !scan.wrong_tier_def.contains(id)
@@ -177,7 +181,9 @@ impl<'a> ReclaimInputs<'a> {
                     && !scan.wrong_tier_def.contains(id)
             })
             .collect();
-        local_flow::flow_sensitive_sites(f, self.facts, &candidates).unwrap_or_default()
+        let hand_overs = scan.hand_overs(self.moved_out);
+        local_flow::flow_sensitive_sites(f, self.facts, &candidates, &hand_overs)
+            .unwrap_or_default()
     }
 }
 
@@ -194,9 +200,16 @@ struct Scan<'a> {
     /// initialiser is the transfer, and counts as the fresh value it is.
     transferred: HashSet<LocalId>,
     reassigned: HashSet<LocalId>,
-    /// Locals with a reassignment whose value reads the local itself — the
-    /// shape the reclaim's before-the-store free would read after freeing.
-    self_reading_def: HashSet<LocalId>,
+    /// The calls, as an initialiser or a stored value, whose callee hands its
+    /// result over: the value is as fresh as an allocation, so the flow
+    /// analysis defines the slot with it.
+    fresh_values: HashSet<HirNodeId>,
+    /// Where each local escapes, by the id of the operand that carries it.
+    /// A local whose only entry is one store is dead after that store as far
+    /// as ownership goes.
+    escape_sites: HashMap<LocalId, Vec<HirNodeId>>,
+    /// The `x = c` stores that are the last word on a block-local `c`.
+    transfer_candidates: Vec<TransferCandidate>,
     fresh_init: HashSet<LocalId>,
     non_fresh_def: HashSet<LocalId>,
     /// Locals one of whose assigned values allocates in a tier the reclaim's
@@ -254,6 +267,29 @@ impl Scan<'_> {
     fn note_escape(&mut self, expr: &HirExpr) {
         if let HirExprKind::Local(id) = expr.kind {
             self.escaped.insert(id);
+            self.escape_sites.entry(id).or_default().push(expr.id);
+        }
+    }
+
+    /// The stores that hand a block-local's value to another local for good
+    /// ([`TransferCandidate::escapes_only_into_transfers`]), and the owning calls: what the
+    /// flow analysis needs to call a slot freshly defined by something other
+    /// than an allocation expression.
+    fn hand_overs(&self, moved_out: &HashSet<LocalId>) -> HandOvers {
+        HandOvers {
+            fresh_values: self.fresh_values.clone(),
+            transfers: self
+                .transfer_candidates
+                .iter()
+                .filter(|c| {
+                    !moved_out.contains(&c.source)
+                        && c.escapes_only_into_transfers(
+                            &self.escape_sites,
+                            &self.transfer_candidates,
+                        )
+                })
+                .map(|c| c.store)
+                .collect(),
         }
     }
 }
@@ -263,6 +299,9 @@ impl HirVisit for Scan<'_> {
         if let Some(tail) = block.result.as_ref() {
             self.note_escape(tail);
         }
+        let fresh_decl = |init: &HirExpr| is_fresh_owned_alloc(init) || self.owns_result(init);
+        let found = TransferCandidate::in_block(block, fresh_decl);
+        self.transfer_candidates.extend(found);
         walk_hir_block(self, block);
     }
     fn visit_stmt(&mut self, stmt: &HirStmt) {
@@ -276,6 +315,9 @@ impl HirVisit for Scan<'_> {
                     if transferred || is_fresh_owned_alloc(init) || self.owns_result(init) {
                         self.fresh_init.insert(local);
                     }
+                    if self.owns_result(init) {
+                        self.fresh_values.insert(init.id);
+                    }
                     if !transferred {
                         self.note_assigned(local, init);
                     }
@@ -288,6 +330,10 @@ impl HirVisit for Scan<'_> {
             // would free what the handler still reads. `local_cfg::leaf_effect`
             // models the same edge; both stages must agree.
             HirStmtKind::Throw(t) => self.note_escape(&t.value),
+            // A `for-of` holds the buffer it walks for its whole run, so a
+            // store into the iterated local inside it must not free that buffer.
+            // `local_cfg::cond_effect` models the same hold.
+            HirStmtKind::ForOf(f) => self.note_escape(&f.iterable),
             _ => {}
         }
         walk_hir_stmt(self, stmt);
@@ -301,12 +347,13 @@ impl HirVisit for Scan<'_> {
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Local(id) = &a.target {
                 self.reassigned.insert(*id);
-                if value_reads_local(&a.value, *id) {
-                    self.self_reading_def.insert(*id);
+                if self.owns_result(&a.value) {
+                    self.fresh_values.insert(a.value.id);
                 }
                 self.note_assigned(*id, &a.value);
             }
         }
+
         // A local moved into ANY aliasing position (a store into a
         // field/index/deref or an aliasing `b = s`, an aggregate operand, a
         // retaining constructor argument) escapes: the destination now shares
@@ -314,6 +361,7 @@ impl HirVisit for Scan<'_> {
         for operand in aliased_operands(expr, self.facts) {
             self.note_escape(operand);
         }
+
         // `spawn f(s)` hands `s` to a thread outliving the spawning frame, so
         // the whole operand is walked at spawn depth, marking every local it
         // reads: a borrowed parameter still keeps the pointer live on the other
@@ -330,19 +378,11 @@ impl HirVisit for Scan<'_> {
 
 /// `true` when `value` reads local `id` anywhere inside it.
 ///
-/// The reclaim frees the superseded buffer **before** the store, so a value
-/// that reads the local it is about to overwrite reads storage that is
-/// already gone: `out = grow(out, used, cap)` frees `out` and then copies
-/// `used` bytes out of it. The corpus cannot see that — the block cache
-/// returns a freed buffer to a free-list without scrubbing it, so the copy
-/// finds its own bytes and every allocation still balances.
-///
-/// Refused rather than reordered, the same answer
-/// `field_store`'s `Decline::ValueReadsField` gives one place over: moving
-/// a free past an expression this pass has not proved side-effect-free
-/// trades a use-after-free for a subtler bug. Refusing leaks the displaced
-/// buffer, which is the direction every other clause here runs in.
-fn value_reads_local(value: &HirExpr, id: LocalId) -> bool {
+/// A store whose value reads the local it overwrites cannot release the old
+/// buffer first: `out = grow(out, used, cap)` would copy `used` bytes out of
+/// storage that is already gone. The release then follows the store, from a
+/// snapshot of the old pointer ([`Walker::reclaim_reassigned_local`]).
+pub(super) fn value_reads_local(value: &HirExpr, id: LocalId) -> bool {
     struct Reads {
         id: LocalId,
         found: bool,
@@ -366,8 +406,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArrayCountCheck, ArraySize, DataInit, FunctionId, HirAllocStrategy, HirAllocation,
-        HirArraySegment, HirAssignExpr, HirBlock, HirCallTarget, HirFunction, HirLocal,
-        HirNewArray, HirNodeId, HirProgram, HirSpawn, HirType, HirVariableDecl, ParamId, TypeId,
+        HirArraySegment, HirAssignExpr, HirBlock, HirCallTarget, HirForOfStmt, HirForPattern,
+        HirFunction, HirLocal, HirNewArray, HirNodeId, HirProgram, HirSpawn, HirType,
+        HirVariableDecl, ParamId, TypeId,
     };
 
     use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -375,6 +416,7 @@ mod tests {
     use super::*;
     use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
     use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
+    use crate::tests::analyze_code_uninlined;
 
     fn sp() -> Span {
         Span::dummy()
@@ -478,8 +520,11 @@ mod tests {
             moved_out: &HashSet::new(),
             // No value type carries a teardown in these fixtures: every local
             // under test is an array or an owned object.
-            value_dtors: &HashSet::new(),
-            traits: &HashSet::new(),
+            types: ReclaimableTypes {
+                value_destructors: &HashSet::new(),
+                traits: &HashSet::new(),
+                owning_enums: &HashSet::new(),
+            },
         }
         .eligible_reassigned_locals(&p.functions[0])
     }
@@ -496,8 +541,11 @@ mod tests {
             facts: &facts,
             returns_owned_fresh: &returns_owned_fresh,
             moved_out: &HashSet::new(),
-            value_dtors: &HashSet::new(),
-            traits,
+            types: ReclaimableTypes {
+                value_destructors: &HashSet::new(),
+                traits,
+                owning_enums: &HashSet::new(),
+            },
         }
         .eligible_reassigned_locals(&p.functions[0])
     }
@@ -636,6 +684,44 @@ mod tests {
             vec![decl(0, fresh()), reassign(0, fresh())],
         );
         assert_eq!(eligible(f), HashSet::from([LocalId::new(0)]));
+    }
+
+    /// `for (x of l<iterated>) { l0 = fresh(); }` over one local or another.
+    fn store_inside_a_for_of_over(iterated: u32) -> HirFunction {
+        let walk = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(ELEMENT)),
+                iterable: local(iterated),
+                body: HirBlock::new(vec![reassign(0, fresh())], sp()),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            sp(),
+        );
+        func(
+            &[(0, arr_ty()), (OTHER, arr_ty())],
+            vec![decl(0, fresh()), decl(OTHER, fresh()), walk],
+        )
+    }
+
+    /// The binding a `for-of` fixture iterates with.
+    const ELEMENT: u32 = 50;
+    /// A second buffer a fixture may iterate instead.
+    const OTHER: u32 = 7;
+
+    /// The loop walks the buffer the store would free: not a floor local.
+    #[test]
+    fn test_eligible_locals_store_into_the_iterated_local_is_not_reclaimed() {
+        let eligible_locals = eligible(store_inside_a_for_of_over(0));
+        assert!(!eligible_locals.contains(&LocalId::new(0)));
+    }
+
+    /// Control: the same store under a loop over another buffer is reclaimed.
+    #[test]
+    fn test_eligible_locals_store_under_a_loop_over_another_local_is_reclaimed() {
+        let eligible_locals = eligible(store_inside_a_for_of_over(OTHER));
+        assert!(eligible_locals.contains(&LocalId::new(0)));
     }
 
     #[test]
@@ -857,6 +943,421 @@ mod tests {
         assert_eq!(
             eligible_with_traits(f, &HashSet::new()),
             HashSet::from([LocalId::new(0)])
+        );
+    }
+
+    /// `reassign` at a chosen node id, so a flow site can be named by it.
+    fn reassign_at(id: u32, target: u32, value: HirExpr) -> HirStmt {
+        let assign = HirExpr::new(
+            HirNodeId::new(id),
+            sp(),
+            arr_ty(),
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(target)),
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), sp())
+    }
+
+    /// `borrowing_callee()(local)` typed as the array it would hand back. The
+    /// callee borrows its argument, so the argument is read and not moved.
+    fn borrowed_call_of(local_id: u32) -> HirExpr {
+        expr(
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![local(local_id)],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+            arr_ty(),
+        )
+    }
+
+    /// The flow-sensitive reclaim sites of `f`, with `others` following it as
+    /// its callees and `moved` the locals the move collector gave away.
+    fn flow_sites_of(
+        f: HirFunction,
+        others: Vec<HirFunction>,
+        moved: &HashSet<LocalId>,
+    ) -> HashSet<HirNodeId> {
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        for o in others {
+            p.push_function(o);
+        }
+        let facts = OwnershipFacts::build(&p);
+        let dispatch = TraitDispatch::of(&p);
+        let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
+        ReclaimInputs {
+            facts: &facts,
+            returns_owned_fresh: &returns_owned_fresh,
+            moved_out: moved,
+            types: ReclaimableTypes {
+                value_destructors: &HashSet::new(),
+                traits: &HashSet::new(),
+                owning_enums: &HashSet::new(),
+            },
+        }
+        .flow_extra_sites(&p.functions[0])
+    }
+
+    /// The flow-insensitive floor of `f` with `moved` as the move collector's
+    /// answer.
+    fn floor_with_moved(f: HirFunction, moved: &HashSet<LocalId>) -> HashSet<LocalId> {
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        let facts = OwnershipFacts::build(&p);
+        let dispatch = TraitDispatch::of(&p);
+        let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
+        ReclaimInputs {
+            facts: &facts,
+            returns_owned_fresh: &returns_owned_fresh,
+            moved_out: moved,
+            types: ReclaimableTypes {
+                value_destructors: &HashSet::new(),
+                traits: &HashSet::new(),
+                owning_enums: &HashSet::new(),
+            },
+        }
+        .eligible_reassigned_locals(&p.functions[0])
+    }
+
+    /// `let s = fresh(); s = fresh()@10; s = borrowed(s)@20;`. Both stores
+    /// displace a buffer nothing else holds, so both are sites; the walker
+    /// decides *when* to release (after the store, from a snapshot, for the one
+    /// whose value reads `s`) and refuses the one whose value is no allocation.
+    #[test]
+    fn test_flow_sites_keep_a_store_whose_value_reads_the_local_it_overwrites() {
+        let build = || {
+            func(
+                &[(0, arr_ty())],
+                vec![
+                    decl(0, fresh()),
+                    reassign_at(10, 0, fresh()),
+                    reassign_at(20, 0, borrowed_call_of(0)),
+                ],
+            )
+        };
+        let sites = flow_sites_of(build(), vec![borrowing_callee()], &HashSet::new());
+        assert!(
+            sites.contains(&HirNodeId::new(10)),
+            "the control store displaces a buffer nothing reads, so it is a site"
+        );
+        assert!(
+            sites.contains(&HirNodeId::new(20)),
+            "the displaced buffer is still uniquely owned when the new value reads it"
+        );
+    }
+
+    /// A local the move collector gave away is never a flow site, whatever its
+    /// stores: its new holder owns the buffer, so a reclaim here frees storage
+    /// that holder still reads.
+    #[test]
+    fn test_flow_sites_exclude_a_local_the_move_collector_gave_away() {
+        let build = || {
+            func(
+                &[(0, arr_ty())],
+                vec![decl(0, fresh()), reassign_at(10, 0, fresh())],
+            )
+        };
+        assert!(
+            flow_sites_of(build(), vec![], &HashSet::new()).contains(&HirNodeId::new(10)),
+            "control: the unmoved local's store is a site"
+        );
+        assert!(
+            !flow_sites_of(build(), vec![], &HashSet::from([LocalId::new(0)]))
+                .contains(&HirNodeId::new(10)),
+            "a local handed to a new owner must not be reclaimed at any store"
+        );
+    }
+
+    /// A store into the huge tier disqualifies its whole local, so the flow
+    /// refinement must not offer that local any store — while a sibling local
+    /// with only ordinary stores keeps its site.
+    #[test]
+    fn test_flow_sites_exclude_a_local_with_a_huge_tier_store_and_keep_its_sibling() {
+        let f = func(
+            &[(0, arr_ty()), (1, arr_ty())],
+            vec![
+                decl(0, fresh()),
+                decl(1, fresh()),
+                reassign_at(10, 0, huge()),
+                reassign_at(20, 1, fresh()),
+            ],
+        );
+        let sites = flow_sites_of(f, vec![], &HashSet::new());
+        assert!(
+            !sites.contains(&HirNodeId::new(10)),
+            "the wrong-tier store must not be reclaimed with the mmap tier's free"
+        );
+        assert!(
+            sites.contains(&HirNodeId::new(20)),
+            "the sibling local is not disqualified by another local's huge store"
+        );
+    }
+
+    /// `spawn s` hands the buffer to a thread that outlives the store, so the
+    /// flow refinement must treat the spawned local as aliased from then on.
+    #[test]
+    fn test_flow_sites_skip_a_store_after_the_local_was_spawned() {
+        let quiet = func(
+            &[(0, arr_ty())],
+            vec![decl(0, fresh()), reassign_at(10, 0, fresh())],
+        );
+        assert!(
+            flow_sites_of(quiet, vec![], &HashSet::new()).contains(&HirNodeId::new(10)),
+            "control: without the spawn the store is a site"
+        );
+        let spawned = func(
+            &[(0, arr_ty())],
+            vec![
+                decl(0, fresh()),
+                spawn_stmt(local(0)),
+                reassign_at(10, 0, fresh()),
+            ],
+        );
+        assert!(
+            !flow_sites_of(spawned, vec![], &HashSet::new()).contains(&HirNodeId::new(10)),
+            "the thread holds the buffer past the store, so the store is not a site"
+        );
+    }
+
+    /// The floor refuses a local the move collector gave away even when every
+    /// one of its stores is a fresh allocation.
+    #[test]
+    fn test_eligible_locals_a_local_moved_out_is_not_reclaimed_though_every_store_is_fresh() {
+        let build = || {
+            func(
+                &[(0, arr_ty())],
+                vec![decl(0, fresh()), reassign(0, fresh())],
+            )
+        };
+        assert_eq!(
+            floor_with_moved(build(), &HashSet::new()),
+            HashSet::from([LocalId::new(0)]),
+            "control: the unmoved local is reclaimed"
+        );
+        assert!(
+            floor_with_moved(build(), &HashSet::from([LocalId::new(0)])).is_empty(),
+            "a local its new holder owns must not be reclaimed"
+        );
+    }
+
+    /// `s = null` owns nothing, so it neither disqualifies the local nor
+    /// supplies a value to free: the later fresh store still reclaims the one
+    /// the null store left (a `free(null)`).
+    #[test]
+    fn test_eligible_locals_null_store_does_not_disqualify_the_reclaim() {
+        let f = func(
+            &[(0, arr_ty())],
+            vec![
+                decl(0, fresh()),
+                reassign(0, expr(HirExprKind::NullLiteral, arr_ty())),
+                reassign(0, fresh()),
+            ],
+        );
+        assert_eq!(eligible(f), HashSet::from([LocalId::new(0)]));
+    }
+
+    /// The statement at the top level of `stmts` that frees a local.
+    fn freed_arrays_in(stmts: &[HirStmt]) -> Vec<LocalId> {
+        stmts
+            .iter()
+            .filter_map(|stmt| match &stmt.kind {
+                HirStmtKind::FreeArray { ptr, .. } | HirStmtKind::DropArray { ptr, .. } => {
+                    match &ptr.kind {
+                        HirExprKind::Local(local) => Some(*local),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn is_assignment_to_a_local(stmt: &HirStmt) -> bool {
+        matches!(&stmt.kind, HirStmtKind::Expression(e)
+            if matches!(&e.kind, HirExprKind::Assign(a) if matches!(a.target, HirLValue::Local(_))))
+    }
+
+    fn named_function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
+        program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the fixture declares the function")
+    }
+
+    fn named_local(f: &HirFunction, name: &str) -> LocalId {
+        f.locals
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.id)
+            .expect("the fixture declares the local")
+    }
+
+    /// `s` is grown once from `n`, then again by a count that reads `s`'s own
+    /// first element. The second store's count is evaluated from the buffer
+    /// that store is about to replace.
+    const RESIZE_FROM_ITS_OWN_ELEMENT: &str = "
+fn resize(n : i64) : i64 {
+    let mut s : i64[] = new i64[n];
+    s = new i64[n + 1];
+    s = new i64[s[0] + 1];
+    return s[0];
+}
+";
+
+    /// Source-level form of the hazard the hand-built flow test pins: a store
+    /// whose count reads `s` evaluates against the buffer it is about to
+    /// replace, so that buffer must still be live when the store runs.
+    ///
+    /// A computed store copies the displaced buffer into a temp and frees the
+    /// copy after the store. Before the second store the only buffer freed is
+    /// therefore the first store's displaced one, through its copy and behind
+    /// the first store; `s` itself is never freed there, and the second store's
+    /// own copy is freed only once the store has run.
+    #[test]
+    fn test_reclaim_is_not_taken_before_a_store_whose_size_reads_the_overwritten_buffer() {
+        let program = analyze_code_uninlined(RESIZE_FROM_ITS_OWN_ELEMENT);
+        let f = named_function(&program, "resize");
+        let s = named_local(f, "s");
+        let stores: Vec<usize> = f
+            .body
+            .stmts
+            .iter()
+            .enumerate()
+            .filter(|(_, stmt)| is_assignment_to_a_local(stmt))
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(stores.len(), 2, "the fixture has two stores to `s`");
+        let HirStmtKind::VariableDecl(first_copy) = &f.body.stmts[stores[0] - 1].kind else {
+            panic!("a copy of the displaced buffer precedes the first store");
+        };
+        assert!(
+            matches!(
+                first_copy.init.as_ref().map(|init| &init.kind),
+                Some(HirExprKind::Local(held)) if *held == s
+            ),
+            "the copy reads `s`: {first_copy:?}"
+        );
+        let before_second_store = &f.body.stmts[..stores[1]];
+        assert_eq!(
+            freed_arrays_in(before_second_store),
+            vec![first_copy.local],
+            "only the first store's displaced buffer, through its copy, may be freed before the second store: {:?}",
+            f.body.stmts.iter().map(|st| &st.kind).collect::<Vec<_>>()
+        );
+        let first_release = f.body.stmts[..stores[1]]
+            .iter()
+            .position(|stmt| !freed_arrays_in(std::slice::from_ref(stmt)).is_empty())
+            .expect("the first copy is freed before the second store");
+        assert!(
+            first_release > stores[0],
+            "the copy is freed behind the store, never ahead of it"
+        );
+    }
+
+    /// The enum every enum fixture below stores through.
+    const SLOT_ENUM: TypeId = TypeId(9);
+    /// The class a `Slot::Full` payload owns.
+    const NODE_CLASS: TypeId = TypeId(7);
+
+    fn slot_ty() -> HirType {
+        HirType::User(SLOT_ENUM)
+    }
+
+    fn owned_node_ty() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(NODE_CLASS)))
+    }
+
+    /// `new Node()`, a fresh owned object.
+    fn fresh_node() -> HirExpr {
+        expr(
+            HirExprKind::HeapAlloc(HirAllocation {
+                escape: Default::default(),
+                ctor: Default::default(),
+                ctor_fid: None,
+                ty: NODE_CLASS,
+                args: vec![],
+                strategy: HirAllocStrategy::LibcMalloc,
+                unwind: Default::default(),
+            }),
+            owned_node_ty(),
+        )
+    }
+
+    /// A read of a node somebody else owns.
+    fn borrowed_node() -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(5)), owned_node_ty())
+    }
+
+    /// `Slot::Full(payload)`.
+    fn full_slot(payload: HirExpr) -> HirExpr {
+        expr(
+            HirExprKind::EnumCtor {
+                enum_ty: SLOT_ENUM,
+                variant_index: 1,
+                discriminant: 1,
+                payload: vec![payload],
+            },
+            slot_ty(),
+        )
+    }
+
+    /// The floor over `f`, with `owning_enums` naming the enums whose payload
+    /// owns a resource.
+    fn eligible_with_enums(f: HirFunction, owning_enums: &HashSet<TypeId>) -> HashSet<LocalId> {
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        let facts = OwnershipFacts::build(&p);
+        let dispatch = TraitDispatch::of(&p);
+        let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
+        ReclaimInputs {
+            facts: &facts,
+            returns_owned_fresh: &returns_owned_fresh,
+            moved_out: &HashSet::new(),
+            types: ReclaimableTypes {
+                value_destructors: &HashSet::new(),
+                traits: &HashSet::new(),
+                owning_enums,
+            },
+        }
+        .eligible_reassigned_locals(&p.functions[0])
+    }
+
+    /// `let s = Slot::Full(new Node()); s = Slot::Full(new Node());`
+    fn enum_replaced_by(payload: HirExpr) -> HirFunction {
+        func(
+            &[(0, slot_ty())],
+            vec![
+                decl(0, full_slot(fresh_node())),
+                reassign(0, full_slot(payload)),
+            ],
+        )
+    }
+
+    #[test]
+    fn test_eligible_locals_enum_with_an_owning_payload_replaced_by_a_fresh_one_is_reclaimed() {
+        let owning = HashSet::from([SLOT_ENUM]);
+        let eligible = eligible_with_enums(enum_replaced_by(fresh_node()), &owning);
+        assert_eq!(eligible, HashSet::from([LocalId::new(0)]));
+    }
+
+    #[test]
+    fn test_eligible_locals_enum_without_an_owning_payload_is_not_reclaimed() {
+        let eligible = eligible_with_enums(enum_replaced_by(fresh_node()), &HashSet::new());
+        assert!(eligible.is_empty(), "a plain enum owns nothing to release");
+    }
+
+    #[test]
+    fn test_eligible_locals_enum_replaced_by_a_borrowed_payload_is_not_reclaimed() {
+        let owning = HashSet::from([SLOT_ENUM]);
+        let eligible = eligible_with_enums(enum_replaced_by(borrowed_node()), &owning);
+        assert!(
+            eligible.is_empty(),
+            "a payload somebody else owns makes the enum a second holder"
         );
     }
 }

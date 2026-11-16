@@ -23,7 +23,8 @@ pub(crate) struct OwnedStringFacts {
     /// malloc-backed `AxleString`, and user functions proven to transfer their
     /// result. Held as the shared pair rather than rebuilt here: the two are
     /// only meaningful together and a local rebuild drops the exclusion that
-    /// keeps a receiver-field return out (see `axle_hir_facts::ownership::strings`).
+    /// keeps a receiver-field return out (see
+    /// [`axle_hir_facts::ownership::strings`]).
     pub(super) producers: OwnedStringProducers,
     /// Every `is_native` function id — a callee with **no Axle body**, whose
     /// argument contract is therefore exactly its declared signature: there
@@ -70,6 +71,12 @@ impl OwnedStringFacts {
             callees: CalleeVerdicts::from_stamps(program),
             trivial_structs: trivial_struct_types(program),
         }
+    }
+
+    /// The callee argument-ownership facts this snapshot was built on, for a
+    /// pass that reads both and must not derive them twice.
+    pub(crate) fn ownership(&self) -> &OwnershipFacts {
+        &self.ownership
     }
 
     /// `true` when `ty` is a struct **value** whose type carries no teardown.
@@ -132,7 +139,7 @@ impl OwnedStringFacts {
     /// the FFI-string-specific *policy* on top, per kind of callee:
     ///
     /// * A **builtin** is answered by its append-only retention row
-    ///   (`builtins::builtin_retains_arg`) — every builtin reads its operand
+    ///   ([`builtins::builtin_retains_arg`]) — every builtin reads its operand
     ///   and keeps nothing, so a candidate handed to `Console::print(s)` stays
     ///   owned by this scope. Routing a builtin through the unresolved default
     ///   instead would drop the flag and leak one buffer per call.
@@ -172,6 +179,7 @@ impl OwnedStringFacts {
         if let HirCallTarget::Builtin(id) = target {
             return builtins::builtin_retains_arg(*id);
         }
+
         // A declared `own` parameter moves whatever the body does, and an
         // `async` callee frames every argument it is handed — both read off
         // the shared facts (`retains_arg_async` falls back to the declared
@@ -179,6 +187,7 @@ impl OwnedStringFacts {
         if self.ownership.retains_arg_async(target, i) {
             return true;
         }
+
         // A callee with **no body** is answered by its signature alone: there is no
         // code to prove anything about, and a native shim's `AxleString` parameter
         // is a borrowed view it copies out of when it retains. Demanding a body proof
@@ -186,6 +195,7 @@ impl OwnedStringFacts {
         if !self.callee_has_body(target) {
             return false;
         }
+
         // A callee *with* a body: only a proof clears it. A blanket "a method with a
         // body retains" is an assumption, and it leaks one string per call at every
         // such site. Absent a proof — an async body, a carried stdlib body, an
@@ -197,13 +207,14 @@ impl OwnedStringFacts {
 /// Per `FunctionId.0` → per parameter position: is that parameter proven not
 /// to escape its callee's frame?
 ///
-/// The walk is [`captured_params_with`], the single shared capture
-/// enumeration already read by `param_rc_convention` (to downgrade a
-/// `Shared<T>` parameter to `Borrows`) and by `hir_analyses::param_ref_attrs`
-/// (as the LLVM `nocapture` fact, where a wrong answer is undefined
-/// behaviour). It marks a parameter captured the instant its bare value
-/// reaches anything that is not a pure read-through, and a bare parameter
-/// reaching its generic descent is captured by a backstop arm — so an
+/// The walk is
+/// [`axle_hir_facts::ownership::param::capture::captured_params_with`], the
+/// single shared capture enumeration already read by `param_rc_convention` (to
+/// downgrade a `Shared<T>` parameter to `Borrows`) and by
+/// `hir_analyses::param_ref_attrs` (as the LLVM `nocapture` fact, where a wrong
+/// answer is undefined behaviour). It marks a parameter captured the instant
+/// its bare value reaches anything that is not a pure read-through, and a bare
+/// parameter reaching its generic descent is captured by a backstop arm — so an
 /// unmodelled escape route defaults to *captured*.
 ///
 /// # The one thing this pass tells the walk that the others do not
@@ -231,15 +242,20 @@ impl OwnedStringFacts {
 ///
 /// A **carried stdlib body is walked like any other**, and the distinction that
 /// makes that sound is between *walking* a body and *inferring from a stamp*.
+///
 /// Deriving retention from the absence of `ContainerMove::Consumes` would be a
 /// false proof — only element parameters are ever stamped, so a
 /// metadata-reconstructed trait default doing `self.s = param` would read as
 /// "proven non-retaining" and the caller would free a buffer the field still
 /// points at. Walking answers from the code instead: that same body's `self.s =
 /// param` marks the parameter captured, exactly as it would in a hand-written
-/// function. A carried body is a *complete* lowered body — it arrives with its
+/// function.
+///
+/// A carried body is a *complete* lowered body — it arrives with its
 /// drop-insertion and refcount statements already in place, which is why the
-/// **mutating** transforms skip it; a read-only capture walk has no such reason.
+/// **mutating** transforms skip it; a read-only capture walk has no such
+/// reason.
+///
 /// Skipping it costs one leaked buffer per call at every stdlib collection
 /// accessor — `m.getOrDefault(k, d)` among them — because an empty row reads
 /// as "retaining" for every parameter.

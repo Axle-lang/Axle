@@ -61,6 +61,27 @@ mod tests {
         }
     }
 
+    /// The row-level reading of the argument verdict: a row that keeps an
+    /// argument says so, and the pure effect lends every one.
+    #[test]
+    fn test_keeps_an_argument_reads_the_row_verdict() {
+        let keeping = BuiltinEffect {
+            arguments: ArgumentUse::Keeps,
+            ..BuiltinEffect::PURE
+        };
+        assert!(keeping.keeps_an_argument());
+        assert!(!BuiltinEffect::PURE.keeps_an_argument());
+    }
+
+    /// Every row states its verdict on its arguments: none keeps one today, so
+    /// a row that does must flip this list rather than ride the default.
+    #[test]
+    fn test_every_row_lends_its_arguments_explicitly() {
+        for spec in BUILTINS {
+            assert_eq!(spec.effect.arguments, ArgumentUse::Lends, "{}", spec.name);
+        }
+    }
+
     #[test]
     fn effect_queries_are_pessimistic_past_the_table() {
         // An id past the table has no declared effect; the boolean queries

@@ -4,6 +4,7 @@ use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 use axle_hir_facts::cfg::unwind;
 
 use super::{meet_all, walk_block, walk_branch_body};
+use crate::hir_checks::ownership::flow::dependents;
 use crate::hir_checks::ownership::flow::diagnostics::{
     apply_lvalue_write, check_field_readable, check_readable, element_key_of, element_root_of,
     key_of,
@@ -15,8 +16,8 @@ use crate::hir_checks::ownership::flow::transfers::{
     note_scrutinee_payload_move,
 };
 
-/// Project a compound / inc-dec lvalue **root** to the binding key it
-/// reads-then-writes. A `Local` / `Param` target is the read half of a
+/// Project an assignment, compound or inc-dec lvalue **root** to the binding key
+/// it writes. A `Local` / `Param` target is also the read half of a
 /// read-modify-write (`x += y`, `x++`); a `Field` / `Index` / `Deref`
 /// target mutates an already-live binding through a pointer, so it
 /// carries no single tracked binding to check for readability here.
@@ -65,6 +66,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             walk_expr(t, &a.value, state);
             apply_store_consume(t, &a.target, &a.value, expr.span, state);
             apply_lvalue_write(&a.target, state);
+            if let Some(binding) = rmw_target_key(&a.target) {
+                dependents::rebind(t, binding, Some(&*a.value), state);
+            }
         }
         HirExprKind::Compound(c) => {
             walk_expr(t, &c.value, state);

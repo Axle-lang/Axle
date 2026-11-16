@@ -292,6 +292,177 @@ fn test_pin_reloc_flags_records_a_pic_build_idempotently() {
     );
 }
 
+/// Two keys that differ only in the optimisation level are two machines: a cached
+/// unoptimised machine must not answer a caller that asked for the aggressive
+/// pipeline.
+#[test]
+fn test_machine_cache_distinct_opt_level_builds_a_distinct_machine() {
+    let mut cache = MachineCache::new();
+    let mut builds = 0_u32;
+    let unoptimised = cache
+        .get_or_try_build(host_key(""), |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("the unoptimised host machine must build");
+    let mut aggressive_key = host_key("");
+    aggressive_key.opt = OptLevel::Aggressive;
+    let aggressive = cache
+        .get_or_try_build(aggressive_key, |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("the aggressive host machine must build");
+
+    assert_eq!(
+        builds, 2,
+        "a different optimisation level is a different machine"
+    );
+    assert!(
+        !Rc::ptr_eq(&unoptimised, &aggressive),
+        "the two levels must not share one TargetMachine allocation"
+    );
+}
+
+/// Same for the relocation model: a static build and a PIC build of one triple are
+/// two machines, because the relocations they emit differ.
+#[test]
+fn test_machine_cache_distinct_reloc_builds_a_distinct_machine() {
+    let mut cache = MachineCache::new();
+    let mut builds = 0_u32;
+    let mut static_key = host_key("");
+    static_key.reloc = Reloc::Static;
+
+    cache
+        .get_or_try_build(host_key(""), |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("the PIC host machine must build");
+    cache
+        .get_or_try_build(static_key, |k| {
+            builds += 1;
+            build_machine_for_key(k)
+        })
+        .expect("the static host machine must build");
+
+    assert_eq!(
+        builds, 2,
+        "a different relocation model is a different machine"
+    );
+}
+
+/// A failed build is not a machine: the next lookup under the same key must run the
+/// builder again rather than answer with the earlier failure.
+#[test]
+fn test_machine_cache_does_not_memoise_a_failed_build() {
+    let mut cache = MachineCache::new();
+    let mut attempts = 0_u32;
+
+    let first = cache
+        .get_or_try_build(host_key(""), |_| {
+            attempts += 1;
+            Err(TargetMachineError::MachineUnavailable)
+        })
+        .err();
+    assert!(
+        matches!(first, Some(TargetMachineError::MachineUnavailable)),
+        "the first build's refusal is reported"
+    );
+
+    let second = cache.get_or_try_build(host_key(""), |k| {
+        attempts += 1;
+        build_machine_for_key(k)
+    });
+    assert!(second.is_ok(), "the retry must build the machine");
+    assert_eq!(
+        attempts, 2,
+        "the failure must not be cached: the retry runs the builder"
+    );
+}
+
+/// The builder's refusal reaches the caller unchanged, so the caller can map the
+/// exact case onto its own diagnostic.
+#[test]
+fn test_machine_cache_passes_the_builders_error_through_unchanged() {
+    let mut cache = MachineCache::new();
+
+    let refusal = cache
+        .get_or_try_build(host_key(""), |_| {
+            Err(TargetMachineError::UnknownTriple("boom".to_string()))
+        })
+        .err();
+
+    assert!(
+        matches!(
+            refusal,
+            Some(TargetMachineError::UnknownTriple(ref detail)) if detail.as_str() == "boom"
+        ),
+        "the builder's UnknownTriple must not be replaced by another variant"
+    );
+}
+
+/// LLVM reads the PIC level as an integer, and a PIC build records level two, the
+/// value a `-fPIC -fPIE` compile writes, so the linker chooses PIE for it.
+#[test]
+fn test_pin_reloc_flags_records_the_pic_level_value_two() {
+    let ctx = Context::new();
+    let module = ctx.open_module("pic_value");
+
+    pin_reloc_flags(&module, Reloc::Pic, ctx.types());
+
+    assert!(
+        module.ir_text().contains("\"PIC Level\", i32 2}"),
+        "the PIC level must be recorded as the integer two:\n{}",
+        module.ir_text()
+    );
+}
+
+/// The triple a module is pinned to is the one it reports, verbatim.
+#[test]
+fn test_pin_to_triple_records_the_triple_it_was_given() {
+    let ctx = Context::new();
+    let module = ctx.open_module("triple_probe");
+
+    pin_to_triple(&module, host_triple());
+
+    assert_eq!(
+        module.triple(),
+        host_triple(),
+        "the module must report the triple it was pinned to"
+    );
+}
+
+/// The layout a pinned module carries is the layout of a machine for the same triple:
+/// the module and the machine that will emit it must agree on sizes and alignments.
+#[test]
+fn test_pin_to_triple_gives_the_module_the_data_layout_of_a_machine_for_it() {
+    let ctx = Context::new();
+    let module = ctx.open_module("layout_match");
+    pin_to_triple(&module, host_triple());
+    let machine = build_machine(host_triple(), "generic", "", OptLevel::None, DEFAULT_RELOC)
+        .expect("the host triple must yield a machine");
+
+    assert_eq!(
+        module.data_layout(),
+        machine.data_layout(),
+        "the pinned layout must be the machine's own"
+    );
+}
+
+/// A machine always reports the layout its target imposes, so a caller that reads it
+/// back never receives an empty string to pass on.
+#[test]
+fn test_machine_data_layout_is_never_empty_for_the_host() {
+    let machine = build_machine(host_triple(), "generic", "", OptLevel::None, DEFAULT_RELOC)
+        .expect("the host triple must yield a machine");
+
+    assert!(
+        !machine.data_layout().is_empty(),
+        "a machine must report the data layout of its target"
+    );
+}
+
 /// A static build is position-*dependent*, so the flags stay off: they would
 /// contradict the absolute relocations codegen emits, and a linker reading them
 /// would choose PIE for an object that is not.

@@ -1,9 +1,10 @@
 //! Per-method field-mutation detection for class-invariant verification.
 //!
-//! [`crate::hir_analyses::relational::invariant`]'s assume-guarantee fixpoint gates a candidate invariant
-//! on which of its participating fields each method can change. Two channels
-//! change a field out of the fixpoint's model and must be recognised, or a false
-//! invariant survives to elide an out-of-bounds `keys[h & mask]` read:
+//! [`crate::hir_analyses::relational::invariant`]'s assume-guarantee fixpoint
+//! gates a candidate invariant on which of its participating fields each method
+//! can change. Two channels change a field out of the fixpoint's model and must
+//! be recognised, or a false invariant survives to elide an out-of-bounds
+//! `keys[h & mask]` read:
 //!
 //! * a **rebind** `self.<idx> = …` / `op=` / `++` ([`rebound_fields`]) — a
 //!   method with a non-empty rebind set is dataflow-verified rather than skipped;
@@ -28,10 +29,12 @@ use crate::hir_analyses::relational::graph::extract::{
 /// The field indices whose **address is taken** (`&self.<idx>`, or through a
 /// self-alias / bare-binding receiver) anywhere in `fns` — the class's own
 /// modelled methods. Taking a field's address hands out an opaque store channel
-/// (`*p = …`) that `verify`'s barrier re-injection cannot account for, so — like
-/// an external write — such a field can bear no trusted invariant. Mirrors the
-/// `AddrOf ⇒ escape` handling on the external-write (`external_write.rs`) and
-/// internal-barrier (`extract.rs`) paths, which this scan was the last to omit.
+/// (`*p = …`) that `verify`'s barrier re-injection cannot account for, so —
+/// like an external write — such a field can bear no trusted invariant.
+///
+/// Mirrors the `AddrOf ⇒ escape` handling on the external-write
+/// (`external_write.rs`) and internal-barrier (`extract.rs`) paths, which this
+/// scan was the last to omit.
 pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
     struct AddressTaken<'a> {
         aliases: &'a HashSet<u32>,
@@ -95,4 +98,244 @@ pub(crate) fn rebound_fields(
         }
     });
     rebound
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use axle_ast::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        AccessBytes, BoundsCheckPolicy, FunctionId, HirAssignExpr, HirBlock, HirCallExpr,
+        HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirIncDecExpr, HirLValue,
+        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp,
+        IndexSignedness, LocalId, ParamId, TypeId,
+    };
+
+    use super::{address_escaped_fields, rebound_fields};
+
+    const WATCHED_FIELD: u32 = 2;
+    const OTHER_FIELD: u32 = 5;
+
+    fn node(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn local(id: u32) -> HirExpr {
+        node(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    /// `receiver.<index>` as an expression.
+    fn field_of(receiver: HirExpr, index: u32) -> HirExpr {
+        node(HirExprKind::Field(HirFieldExpr::new(
+            Box::new(receiver),
+            index,
+            TypeId::new(1),
+        )))
+    }
+
+    /// `&receiver.<index>`: the address of a field, which hands out a store channel.
+    fn address_of_field(receiver: HirExpr, index: u32) -> HirExpr {
+        node(HirExprKind::AddrOf(Box::new(field_of(receiver, index))))
+    }
+
+    /// `receiver.<index>` as a store target.
+    fn field_target(receiver: HirExpr, index: u32) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(receiver),
+            index,
+            origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    fn expression_statement(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    fn store_statement(target: HirLValue) -> HirStmt {
+        expression_statement(node(HirExprKind::Assign(HirAssignExpr {
+            target,
+            value: Box::new(node(HirExprKind::IntLiteral(1))),
+        })))
+    }
+
+    fn body_of(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+
+    fn function_with(stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            body: body_of(stmts),
+            ..Default::default()
+        }
+    }
+
+    fn watched(fields: &[u32]) -> HashSet<u32> {
+        fields.iter().copied().collect()
+    }
+
+    /// The address of a field reached through a bare local escapes that field: a
+    /// later `*p = …` can rewrite it past every check. Reddens when the bare-local
+    /// receiver is not admitted.
+    #[test]
+    fn test_address_escaped_fields_address_of_field_through_a_bare_local_escapes_it() {
+        let f = function_with(vec![expression_statement(address_of_field(
+            local(3),
+            WATCHED_FIELD,
+        ))]);
+        assert_eq!(address_escaped_fields(&[&f]), watched(&[WATCHED_FIELD]));
+    }
+
+    /// The address of a plain local escapes no field. Reddens when an `AddrOf`
+    /// of any operand is read as a field escape.
+    #[test]
+    fn test_address_escaped_fields_address_of_a_plain_local_escapes_nothing() {
+        let f = function_with(vec![expression_statement(node(HirExprKind::AddrOf(
+            Box::new(local(3)),
+        )))]);
+        assert!(address_escaped_fields(&[&f]).is_empty());
+    }
+
+    /// A plain read of a field is not an address: it hands out no store channel.
+    /// Reddens when every `Field` expression is read as an escape.
+    #[test]
+    fn test_address_escaped_fields_plain_field_read_escapes_nothing() {
+        let f = function_with(vec![expression_statement(field_of(
+            local(3),
+            WATCHED_FIELD,
+        ))]);
+        assert!(address_escaped_fields(&[&f]).is_empty());
+    }
+
+    /// An address taken inside a call argument is still taken. Reddens when the
+    /// walk does not descend into call arguments.
+    #[test]
+    fn test_address_escaped_fields_address_inside_a_call_argument_escapes_the_field() {
+        let call = node(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: vec![address_of_field(local(3), OTHER_FIELD)],
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }));
+        let f = function_with(vec![expression_statement(call)]);
+        assert_eq!(address_escaped_fields(&[&f]), watched(&[OTHER_FIELD]));
+    }
+
+    /// An escape in any of the class's methods escapes the field for the class, so
+    /// the escapes of several functions are their union. Reddens when only the
+    /// first function is read.
+    #[test]
+    fn test_address_escaped_fields_unions_the_escapes_of_every_function() {
+        let first = function_with(vec![expression_statement(address_of_field(local(3), 1))]);
+        let second = function_with(vec![expression_statement(address_of_field(
+            local(4),
+            OTHER_FIELD,
+        ))]);
+        assert_eq!(
+            address_escaped_fields(&[&first, &second]),
+            watched(&[1, OTHER_FIELD])
+        );
+    }
+
+    /// A rebind of a watched field through `self` is reported. Reddens when the
+    /// store is not seen as a rebind of its field.
+    #[test]
+    fn test_rebound_fields_store_to_a_watched_self_field_is_reported() {
+        let body = body_of(vec![store_statement(field_target(
+            node(HirExprKind::SelfExpr),
+            WATCHED_FIELD,
+        ))]);
+        assert_eq!(
+            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
+            watched(&[WATCHED_FIELD])
+        );
+    }
+
+    /// A rebind of a field the invariant does not watch is not reported: only the
+    /// watched set is the answer. Reddens when the watched filter is dropped.
+    #[test]
+    fn test_rebound_fields_store_to_an_unwatched_field_is_not_reported() {
+        let body = body_of(vec![store_statement(field_target(
+            node(HirExprKind::SelfExpr),
+            OTHER_FIELD,
+        ))]);
+        assert!(
+            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))).is_empty()
+        );
+    }
+
+    /// An element store through a field rewrites contents, and leaves the field's
+    /// own value and length alone, so it is not a rebind. Reddens when the `Index`
+    /// target is read as a rebind of the field it indexes.
+    #[test]
+    fn test_rebound_fields_element_store_through_a_field_is_not_a_rebind() {
+        let element = HirLValue::Index {
+            receiver: Box::new(field_of(node(HirExprKind::SelfExpr), WATCHED_FIELD)),
+            idx: Box::new(local(4)),
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Checked,
+            len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
+        };
+        let body = body_of(vec![store_statement(element)]);
+        assert!(
+            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))).is_empty()
+        );
+    }
+
+    /// `self.F++` rebinds the field, a length included, so it is reported. Reddens
+    /// when `++` is not treated as a store.
+    #[test]
+    fn test_rebound_fields_increment_of_a_watched_field_is_reported() {
+        let increment = expression_statement(node(HirExprKind::IncDec(HirIncDecExpr {
+            target: field_target(node(HirExprKind::SelfExpr), WATCHED_FIELD),
+            op: IncDecOp::PostInc,
+        })));
+        let body = body_of(vec![increment]);
+        assert_eq!(
+            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
+            watched(&[WATCHED_FIELD])
+        );
+    }
+
+    /// A rebind through a proven alias of `self` is a rebind of `self`. Reddens when
+    /// the alias set is not consulted.
+    #[test]
+    fn test_rebound_fields_store_through_a_self_alias_is_reported() {
+        let alias = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(7),
+                name: "r".into(),
+                ty: HirType::I64,
+                init: Some(node(HirExprKind::SelfExpr)),
+                mutability: Mutability::Immutable,
+            }),
+            Span::dummy(),
+        );
+        let body = body_of(vec![
+            alias,
+            store_statement(field_target(local(7), WATCHED_FIELD)),
+        ]);
+        assert_eq!(
+            rebound_fields(&body, &watched(&[WATCHED_FIELD]), Some(ParamId::new(0))),
+            watched(&[WATCHED_FIELD])
+        );
+    }
+
+    /// A bare parameter with no receiver is a possible `self`, another instance of
+    /// the class, so its field store counts. Reddens when the bare-binding rule
+    /// needs a receiver to fire.
+    #[test]
+    fn test_rebound_fields_store_through_a_bare_parameter_counts_without_a_receiver() {
+        let body = body_of(vec![store_statement(field_target(
+            node(HirExprKind::Param(ParamId::new(1))),
+            WATCHED_FIELD,
+        ))]);
+        assert_eq!(
+            rebound_fields(&body, &watched(&[WATCHED_FIELD]), None),
+            watched(&[WATCHED_FIELD])
+        );
+    }
 }

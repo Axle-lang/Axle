@@ -34,7 +34,7 @@ use std::borrow::Borrow;
 
 use crate::dataflow::lattice::{Lattice, Lifted};
 use crate::dataflow::meet_all;
-use crate::interval::POS_INF;
+use crate::interval::{sat_add, sat_sub};
 use crate::relational::{relax_from, row_bound, Dbc, DiffKey, Graph, MaxBound, SENTINEL_KEY};
 
 /// Narrow the bound on `dk` toward `c`, keeping the **tighter** of the current and
@@ -50,31 +50,24 @@ pub fn tighten(dbc: &mut Dbc, dk: DiffKey, c: i128) -> bool {
     narrows
 }
 
-/// [`tighten`] over a batch of edges. A plain `Dbc::set` loop lets two edges over
-/// the **same** [`DiffKey`] clobber each other by arrival order (a looser
-/// `mask ≤ cap` overwriting `mask ≤ cap − 1`); folding through `tighten` takes the
-/// minimum, the only correct reading of "these are all proven".
+/// [`tighten`] over a batch of edges. A plain `Dbc::set` loop lets two edges
+/// over the **same** [`DiffKey`] clobber each other by arrival order (a looser
+/// `mask ≤ cap` overwriting `mask ≤ cap − 1`); folding through [`tighten`]
+/// takes the minimum, the only correct reading of "these are all proven".
 pub fn tighten_all(dbc: &mut Dbc, edges: &[(DiffKey, MaxBound)]) {
     for &(dk, mb) in edges {
         tighten(dbc, dk, mb.limit);
     }
 }
 
-/// Forget every key in `keys`: reset each edge naming one to ⊤ ([`POS_INF`]), the
-/// canonical-absent bound. The standard zone transfer for a reassigned variable;
+/// Forget every key in `keys`: drop each edge naming one, which reads as ⊤ from
+/// then on. The standard zone transfer for a reassigned variable;
 /// it only **loosens**, so it is always sound.
 pub fn forget_keys(dbc: &mut Dbc, keys: &[u32]) {
     if keys.is_empty() {
         return;
     }
-    let doomed: Vec<DiffKey> = dbc
-        .iter()
-        .filter(|(k, _)| keys.contains(&k.hi) || keys.contains(&k.lo))
-        .map(|(k, _)| *k)
-        .collect();
-    for k in doomed {
-        dbc.set(k, MaxBound { limit: POS_INF });
-    }
+    dbc.retain(|edge, _| !keys.contains(&edge.hi) && !keys.contains(&edge.lo));
 }
 
 /// Existentially eliminate `key`, preserving every implied constraint that does
@@ -82,10 +75,12 @@ pub fn forget_keys(dbc: &mut Dbc, keys: &[u32]) {
 /// `key →(b) y` into `x →(a+b) y` (saturating), the single-variable
 /// Fourier–Motzkin step, then [`forget_keys`] removes `key`.
 ///
-/// Unlike [`forget_keys`], which loses every bound routed through `key`, this is
-/// exact for one variable in a system without a negative cycle
-/// (`query_diff(a, b, ·)` is unchanged for surviving `a, b`) and only adds **true**
-/// bounds. Its use is a rebind `key := other`: `parent ≤ key ≤ len` becomes
+/// Unlike [`forget_keys`], which loses every bound routed through `key`, this
+/// is exact for one variable in a system without a negative cycle
+/// (`query_diff(a, b, ·)` is unchanged for surviving `a, b`) and only adds
+/// **true** bounds.
+///
+/// Its use is a rebind `key := other`: `parent ≤ key ≤ len` becomes
 /// `parent ≤ len` before the write kills `key`, so the sparse merge keeps it.
 pub fn eliminate_key(dbc: &mut Dbc, key: u32) {
     // Snapshot edges into and out of `key` (not its self-edge) before mutating.
@@ -103,7 +98,7 @@ pub fn eliminate_key(dbc: &mut Dbc, key: u32) {
         for &(y, b) in &outgoing {
             // `y − x ≤ a + b`; skip `x == y`, which proves nothing and would plant a self-edge.
             if x != y {
-                tighten(dbc, DiffKey::new(y, x), a.saturating_add(b));
+                tighten(dbc, DiffKey::new(y, x), sat_add(a, b));
             }
         }
     }
@@ -125,14 +120,14 @@ pub fn shifted_edges(dbc: &Dbc, key: u32, delta: i128) -> Vec<(DiffKey, MaxBound
             out.push((
                 *dk,
                 MaxBound {
-                    limit: mb.limit.saturating_add(delta),
+                    limit: sat_add(mb.limit, delta),
                 },
             ));
         } else if dk.lo == key && dk.hi != key {
             out.push((
                 *dk,
                 MaxBound {
-                    limit: mb.limit.saturating_sub(delta),
+                    limit: sat_sub(mb.limit, delta),
                 },
             ));
         }
@@ -144,6 +139,7 @@ pub fn shifted_edges(dbc: &Dbc, key: u32, delta: i128) -> Vec<(DiffKey, MaxBound
 /// caller to re-assert after a kill: the half of `key`'s relations surviving a
 /// change known only to move it **upward**. `x ≤ key_old ≤ key_new` keeps a lower
 /// edge; an *upper* edge `key − y ≤ c` may no longer hold and is not returned.
+///
 /// Used for a call that is "monotone but unquantified": forget the key, re-assert
 /// these.
 ///
@@ -216,6 +212,7 @@ pub fn scale_bound(
     if k < 1 || c < 0 {
         return ScaleOutcome::InvalidScaling { k, c };
     }
+
     // `base ≥ 0`  ⟺  `κ0 − base ≤ 0`.
     if row_bound(&relax_from(dbc, base, max_hops), SENTINEL_KEY) > 0 {
         return ScaleOutcome::BaseMayBeNegative;
@@ -225,8 +222,10 @@ pub fn scale_bound(
     if ceiling > headroom {
         return ScaleOutcome::MayOverflow { ceiling, headroom };
     }
+
     // `target ≥ base + c`  ⟺  `base − target ≤ −c`.
     tighten(dbc, DiffKey::new(base, target), -c);
+
     // `target ≥ c ≥ 0`  ⟺  `κ0 − target ≤ −c`.
     tighten(dbc, DiffKey::new(SENTINEL_KEY, target), -c);
     ScaleOutcome::Applied
@@ -244,8 +243,8 @@ pub fn scale_bound(
 /// `idx < len` across a header.
 ///
 /// # Cost
-/// One [`relax_from`] per `lo`: `O(|los| · max_hops · E)`, confined to the chosen
-/// rectangle, so a function with no index/bound pair pays nothing.
+/// One [`relax_from`] per `lo` an edge leaves: `O(|los| · max_hops · E)`, confined
+/// to the chosen rectangle, so a function with no index/bound pair pays nothing.
 ///
 /// # Soundness
 /// Only a **proven** bound (`q ≤ 0`) is pinned, from a sound [`relax_from`] answer.
@@ -264,6 +263,9 @@ pub fn pin_pairs(dbc: &mut Dbc, his: &[u32], los: &[u32], max_hops: u32) {
 fn pin_pairs_on(dbc: &mut Dbc, graph: &mut Graph, his: &[u32], los: &[u32], max_hops: u32) {
     // Each row reads the store as earlier rows left it; tightenings mirror into the graph.
     for &lo in los {
+        if !graph.leads_out_of(lo) {
+            continue;
+        }
         // One relaxation yields `hi − lo` for every `hi`.
         let (row, _) = graph.relax(lo, max_hops);
         let mut stale = false;
@@ -355,6 +357,7 @@ pub fn widen_pinned(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interval::POS_INF;
     use crate::relational::query_diff;
 
     fn edge(dbc: &mut Dbc, hi: u32, lo: u32, c: i128) {
@@ -747,5 +750,279 @@ mod tests {
             ),
             Lifted::Unreached
         );
+    }
+
+    #[test]
+    fn test_tighten_reports_narrowing_only_for_a_strictly_tighter_bound() {
+        // A repeated proof is not new information, so re-asserting the same bound
+        // must report no change.
+        let mut d = Dbc::new();
+        assert!(tighten(&mut d, DiffKey::new(1, 2), 4));
+        assert!(!tighten(&mut d, DiffKey::new(1, 2), 4));
+        assert!(tighten(&mut d, DiffKey::new(1, 2), 3));
+        assert_eq!(d.get(&DiffKey::new(1, 2)).limit, 3);
+    }
+
+    #[test]
+    fn test_tighten_to_top_stores_nothing_and_reports_no_change() {
+        // ⊤ is the absent default: storing it would break the canonical form.
+        let mut d = Dbc::new();
+        assert!(!tighten(&mut d, DiffKey::new(1, 2), POS_INF));
+        assert!(d.is_empty());
+    }
+
+    #[test]
+    fn test_forget_keys_removes_an_edge_naming_either_endpoint() {
+        // Edges touching key 0 on either side and key 4 must go; an edge between
+        // two surviving keys stays.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, -1);
+        edge(&mut d, 0, 2, -1);
+        edge(&mut d, 3, 4, -1);
+        edge(&mut d, 5, 6, -2);
+        forget_keys(&mut d, &[0, 4]);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d.get(&DiffKey::new(5, 6)).limit, -2);
+    }
+
+    #[test]
+    fn test_forget_keys_of_an_absent_key_changes_nothing() {
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, -1);
+        let before = d.clone();
+        forget_keys(&mut d, &[99]);
+        assert_eq!(d, before);
+    }
+
+    #[test]
+    fn test_eliminate_key_with_no_outgoing_edge_only_forgets_it() {
+        // Key 1 is only ever a minuend, so no path runs through it: elimination
+        // composes nothing and removes its one edge.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, -1);
+        eliminate_key(&mut d, 1);
+        assert!(d.is_empty());
+    }
+
+    #[test]
+    fn test_eliminate_key_never_plants_a_self_edge() {
+        // The loop 0 → 1 → 0 composes to `0 − 0`, which is a tautology or a
+        // contradiction, never a relation between two keys.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, 3);
+        edge(&mut d, 0, 1, -1);
+        eliminate_key(&mut d, 1);
+        assert!(d.is_empty());
+    }
+
+    #[test]
+    fn test_eliminate_key_saturates_a_composed_bound_instead_of_wrapping() {
+        // `MAX − 1 + 5` leaves the bound range and must read as no constraint. A
+        // wrapping add would store a large negative bound between the outer keys.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, POS_INF - 1);
+        edge(&mut d, 2, 1, 5);
+        eliminate_key(&mut d, 1);
+        assert_eq!(d.get(&DiffKey::new(2, 0)).limit, POS_INF);
+        assert!(d.is_empty());
+    }
+
+    #[test]
+    fn test_shifted_edges_applies_the_delta_on_the_side_the_key_sits() {
+        // As subtrahend the key's bound moves down by the delta; as minuend it moves up.
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, 4);
+        assert_eq!(
+            shifted_edges(&d, 0, 3),
+            vec![(DiffKey::new(1, 0), MaxBound { limit: 1 })]
+        );
+        assert_eq!(
+            shifted_edges(&d, 1, 3),
+            vec![(DiffKey::new(1, 0), MaxBound { limit: 7 })]
+        );
+    }
+
+    #[test]
+    fn test_scale_bound_accepts_a_ceiling_exactly_at_the_headroom() {
+        // Headroom for `2·base + 1` is `(i64::MAX − 1) / 2 = 2^62 − 1`: a ceiling on
+        // that value keeps the product in range, one past it does not.
+        let mut at_headroom = bounded_base(1, (1i128 << 62) - 1);
+        assert_eq!(
+            scale_bound(&mut at_headroom, 2, 1, 2, 1, 4, 12),
+            ScaleOutcome::Applied
+        );
+        let mut past_headroom = bounded_base(1, 1i128 << 62);
+        assert_eq!(
+            scale_bound(&mut past_headroom, 2, 1, 2, 1, 4, 12),
+            ScaleOutcome::MayOverflow {
+                ceiling: 1i128 << 62,
+                headroom: (1i128 << 62) - 1,
+            }
+        );
+    }
+
+    #[test]
+    fn test_scale_bound_accepts_a_unit_multiplier_at_the_boundary() {
+        // `k = 1` is a plain copy, the smallest multiplier the transfer admits.
+        let mut d = bounded_base(1, 1000);
+        assert_eq!(
+            scale_bound(&mut d, 2, 1, 1, 0, 4, 12),
+            ScaleOutcome::Applied
+        );
+        assert_eq!(d.get(&DiffKey::new(SENTINEL_KEY, 2)).limit, 0);
+    }
+
+    #[test]
+    fn test_scale_bound_keeps_a_tighter_existing_target_bound() {
+        // The target is already known to be at least 10, so the transfer's looser
+        // `target ≥ c` edge must not overwrite it.
+        let mut d = bounded_base(1, 1000);
+        edge(&mut d, SENTINEL_KEY, 2, -10);
+        assert_eq!(
+            scale_bound(&mut d, 2, 1, 2, 1, 4, 12),
+            ScaleOutcome::Applied
+        );
+        assert_eq!(d.get(&DiffKey::new(SENTINEL_KEY, 2)).limit, -10);
+    }
+
+    #[test]
+    fn test_eliminate_key_is_idempotent_once_the_key_is_gone() {
+        let mut d = Dbc::new();
+        edge(&mut d, 0, 1, -1);
+        edge(&mut d, 1, 2, 0);
+        eliminate_key(&mut d, 1);
+        let once = d.clone();
+        eliminate_key(&mut d, 1);
+        assert_eq!(d, once);
+        assert_eq!(query_diff(&d, 0, 2, 4), -1);
+    }
+
+    #[test]
+    fn test_shifted_edges_keeps_a_bottom_edge_absorbing_through_a_shift() {
+        // `hi − lo ≤ −∞` is unsatisfiable, and a finite shift must not make it
+        // satisfiable: the shifted edge has to stay at ⊥.
+        use crate::interval::NEG_INF;
+        let mut d = Dbc::new();
+        edge(&mut d, 0, 1, NEG_INF);
+        assert_eq!(
+            shifted_edges(&d, 0, 1),
+            vec![(DiffKey::new(0, 1), MaxBound { limit: NEG_INF })]
+        );
+    }
+
+    /// The edges a grid of stores is drawn from: a cycle, a chain off it, an
+    /// edge on the sentinel and one naming a key nothing else does.
+    const GRID_EDGES: [(u32, u32, i128); 6] = [
+        (1, 0, 3),
+        (2, 1, -1),
+        (0, 2, 4),
+        (3, 2, 0),
+        (4, 3, -2),
+        (6, 5, 7),
+    ];
+
+    /// Every store holding a subset of [`GRID_EDGES`].
+    fn grid_stores() -> Vec<Dbc> {
+        (0u32..1 << GRID_EDGES.len()).map(grid_store).collect()
+    }
+
+    /// The store holding the edges of [`GRID_EDGES`] whose bit is set in
+    /// `subset`.
+    fn grid_store(subset: u32) -> Dbc {
+        let mut store = Dbc::new();
+        let chosen = GRID_EDGES
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| subset & (1 << at) != 0);
+        for (_, &(hi, lo, c)) in chosen {
+            edge(&mut store, hi, lo, c);
+        }
+        store
+    }
+
+    /// The transfer stated edge by edge: reset to ⊤ each edge naming a key.
+    fn forgotten_edge_by_edge(d: &Dbc, keys: &[u32]) -> Dbc {
+        let mut out = d.clone();
+        for (dk, _) in d.iter() {
+            if keys.contains(&dk.hi) || keys.contains(&dk.lo) {
+                out.set(*dk, MaxBound { limit: POS_INF });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn test_forget_keys_matches_the_edge_by_edge_reset_on_every_grid_store() {
+        let key_sets: [&[u32]; 6] = [&[0], &[2], &[5], &[0, 3], &[1, 2, 6], &[9]];
+        for store in grid_stores() {
+            for keys in key_sets {
+                let mut forgotten = store.clone();
+                forget_keys(&mut forgotten, keys);
+                let expected = forgotten_edge_by_edge(&store, keys);
+                assert_eq!(forgotten, expected, "keys {keys:?} of {store:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_forget_keys_leaves_no_edge_naming_a_forgotten_key() {
+        for mut store in grid_stores() {
+            forget_keys(&mut store, &[2, 3]);
+            assert!(store
+                .iter()
+                .all(|(dk, _)| ![dk.hi, dk.lo].iter().any(|k| [2, 3].contains(k))));
+        }
+    }
+
+    #[test]
+    fn test_forget_keys_of_a_key_given_twice_is_the_same_forget() {
+        for store in grid_stores() {
+            let mut once = store.clone();
+            let mut twice = store;
+            forget_keys(&mut once, &[2]);
+            forget_keys(&mut twice, &[2, 2]);
+            assert_eq!(once, twice);
+        }
+    }
+
+    /// [`pin_pairs`] with every `lo` walked, whether or not an edge leaves it.
+    fn pinned_walking_every_lo(d: &Dbc, his: &[u32], los: &[u32], max_hops: u32) -> Dbc {
+        let mut out = d.clone();
+        for &lo in los {
+            let row = relax_from(&out.clone(), lo, max_hops);
+            for &hi in his {
+                let q = row_bound(&row, hi);
+                if hi != lo && q <= 0 {
+                    tighten(&mut out, DiffKey::new(hi, lo), q);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn test_pin_pairs_matches_a_walk_of_every_lo_on_every_grid_store() {
+        // Keys 4 and 6 are only ever a minuend and 9 is in no store: the three
+        // sources the skip is about.
+        let his = [0u32, 1, 2, 3, 4];
+        let los = [0u32, 2, 4, 6, 9];
+        for store in grid_stores() {
+            let mut pinned = store.clone();
+            pin_pairs(&mut pinned, &his, &los, 4);
+            assert_eq!(
+                pinned,
+                pinned_walking_every_lo(&store, &his, &los, 4),
+                "{store:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_pin_pairs_from_a_lo_no_edge_leaves_pins_nothing() {
+        let mut d = Dbc::new();
+        edge(&mut d, 1, 0, -1);
+        let before = d.clone();
+        pin_pairs(&mut d, &[0], &[1], 4);
+        assert_eq!(d, before, "key 1 is only a minuend: nothing is below it");
     }
 }

@@ -128,3 +128,9 @@ rather than aborting, so `AxleString::build` can raise `IllegalStateException`.
 | Dynamic `T[]` binding or field released by a per-value tier | The release recovers the size from the header and asks the mapping registry at run time. No static stamp can say which allocator served the buffer. | Kept as is. A per-value tier would need the registry consulted at every store. |
 | Overflow trap on a dynamic count with no proven ceiling | Kept. The checked arithmetic costs two intrinsics and a branch. | A `range` ceiling recorded for the count node, which `CountBound::Ceiling` then reads. |
 | Heap class with a user `drop()` that forgets a field | The explicit body owns its class's fields, and nothing auto-frees a field it skips. | A lint or a synthesised field release that runs beside the explicit body. |
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `NewArray` is heap, "except" a constant-count scalar buffer placed in the frame; the routes table lists only malloc, calloc and huge for `new T[n]` | A frame-confined scalar buffer whose count is dynamic, or past the frame-slot cap, is bumped in the arena (`ArenaBump`), files no release, and is never grown | missing | `crates/2-sema/axle_sema/src/hir_analyses/memory/alloc_routing/strategy.rs` (`decide_new_array`, `lives_in_arena`) |

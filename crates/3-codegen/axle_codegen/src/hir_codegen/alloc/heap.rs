@@ -22,9 +22,10 @@
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirTypeDef, TypeId, UnwindReplay};
 
+use axle_codegen_kernel::annotate::ProvenAlignment;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_kernel::ir::{Pointer, Value};
 use axle_codegen_kernel::types::StructRepr;
 
 pub(in crate::hir_codegen) use super::site::AllocSite;
@@ -176,7 +177,7 @@ fn construct_into<'ctx, 'hir>(
         cg.emit_memset_zero(ptr, st)?;
     }
     if is_class(cg, ty) {
-        stamp_type_id(cg, ty, ptr, st)?;
+        cg.stamp_tag(st, ptr, ty)?;
     }
     if let Some((fid, lowered)) = call {
         call_ctor(cg, fid, &lowered, site.unwind)?;
@@ -204,10 +205,13 @@ fn emit_arena_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructRepr<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    let size_i64 = struct_size_i64(cg, st)?;
+    let size_i64 = cg.struct_alloc_size_i64(st)?;
     // The object's own ABI alignment, not a blanket `ARENA_ALIGN`, so small
-    // leaves pack densely; `emit_arena_alloc` clamps it.
-    let align = cg.abi_layout().abi_alignment(st);
+    // leaves pack densely; `emit_arena_alloc` narrows it to the block's. A
+    // layout reports a trivial alignment as nothing to claim: one byte.
+    let abi_align = u64::from(cg.abi_layout().abi_alignment(st));
+    let align = ProvenAlignment::from_abi_alignment(abi_align)
+        .unwrap_or_else(|| ProvenAlignment::from_exponent(0));
     arena_alloc::emit_arena_alloc(cg, size_i64, align)
 }
 
@@ -217,7 +221,7 @@ fn emit_shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructRepr<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    let size_i64 = struct_size_i64(cg, st)?;
+    let size_i64 = cg.struct_alloc_size_i64(st)?;
     let ret = RuntimeCall::new(cg, symbol::SHARED_ALLOC)
         .arg(size_i64)
         .build(labels::LL_SHARED_ALLOC)?;
@@ -256,18 +260,6 @@ fn call_ctor<'ctx, 'hir>(
     Ok(())
 }
 
-/// Stamps the most-derived class's runtime tag into its `__type_id` slot (placed
-/// by `decl_types::declare_all`, valued by `rtti_tag`). Runs before the
-/// constructor, see [`construct_into`].
-fn stamp_type_id<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    ptr: Pointer<'ctx>,
-    st: StructRepr<'ctx>,
-) -> Result<(), CodegenError> {
-    cg.stamp_tag(st, ptr, ty)
-}
-
 // ─────────────────────────────────────────────────────────────────
 // Stdlib handle bypass
 // ─────────────────────────────────────────────────────────────────
@@ -301,17 +293,264 @@ fn stdlib_handle_new<'ctx, 'hir>(
 // Small helpers
 // ─────────────────────────────────────────────────────────────────
 
-/// `sizeof(st)` as the `i64` the arena and shared allocators take, via
-/// [`ProgramCodegen::struct_alloc_size_i64`].
-fn struct_size_i64<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    st: StructRepr<'ctx>,
-) -> Result<Int<'ctx>, CodegenError> {
-    cg.struct_alloc_size_i64(st)
-}
-
-/// Whether `ty` is a class, the only kind [`stamp_type_id`] can apply to.
-/// Structs, enums, traits and aliases are not.
+/// Whether `ty` is a class, the only kind that carries a runtime tag to stamp
+/// ([`ProgramCodegen::stamp_tag`], into the `__type_id` slot
+/// `decl_types::declare_all` places). Structs, enums, traits and aliases do
+/// not.
 fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
     cg.class_def(ty).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::{abi::symbol, OwnershipKind};
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        naming, ArenaId, CtorDisposition, HirAllocStrategy, HirAllocation, HirArenaAllocation,
+        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirParameter, HirProgram,
+        HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
+    };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::function_body;
+
+    /// The argument the allocation passes to the constructor.
+    const BOX_VALUE: i128 = 7;
+    /// The constructor's mangled name, as the module spells it.
+    const BOX_CTOR: &str = "Box::__ctor";
+
+    fn literal(value: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(value),
+        )
+    }
+
+    /// `class Box { value : i32 }` with a constructor `Box::__ctor(self, v : i32)`,
+    /// and `fn make()` holding `kind(Box(7))` as a statement. A zero-init proof is
+    /// recorded as sema records it: the constructor writes every field.
+    fn box_program(
+        kind: fn(HirAllocation) -> HirExprKind,
+        disposition: CtorDisposition,
+        zero_init_proven: bool,
+    ) -> HirProgram {
+        let mut hir = HirProgram::new();
+        let box_id = hir.add_type(HirTypeDef::Class {
+            name: "Box".into(),
+            base: None,
+            traits: vec![],
+            fields: vec![HirField {
+                name: "value".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+                visibility: Visibility::Public,
+            }],
+            methods: vec![],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        });
+        if zero_init_proven {
+            hir.requires_zero_init.insert(box_id, false);
+        }
+        let ctor = HirFunction {
+            name: BOX_CTOR.into(),
+            params: vec![
+                HirParameter {
+                    id: ParamId::new(0),
+                    name: naming::SELF_PARAM_NAME.into(),
+                    ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
+                    ownership: OwnershipKind::Borrowed,
+                    ..Default::default()
+                },
+                HirParameter {
+                    id: ParamId::new(1),
+                    name: "v".into(),
+                    ty: HirType::I32,
+                    ownership: OwnershipKind::Borrowed,
+                    ..Default::default()
+                },
+            ],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![], Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        hir.push_function(ctor);
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::User(box_id),
+            kind(HirAllocation {
+                ty: box_id,
+                args: vec![literal(BOX_VALUE)],
+                strategy: Default::default(),
+                ctor: disposition,
+                escape: Default::default(),
+                unwind: Default::default(),
+                ctor_fid: None,
+            }),
+        );
+        let make = HirFunction {
+            name: "make".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Expression(alloc), Span::dummy())],
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        };
+        hir.push_function(make);
+        hir
+    }
+
+    /// The IR of `make` in the module compiled from `hir`.
+    fn make_body(hir: &HirProgram) -> String {
+        let ctx = Context::new();
+        let module = compile_hir_to_module(hir, &ctx, "t").expect("the program compiles");
+        module.verify().expect("the emitted IR verifies");
+        function_body(&module.ir_text(), "make")
+    }
+
+    /// The constructor runs over storage the allocator has already returned.
+    #[test]
+    fn test_heap_alloc_runs_the_constructor_after_the_malloc() {
+        let body = make_body(&box_program(
+            HirExprKind::HeapAlloc,
+            CtorDisposition::Invoked,
+            false,
+        ));
+        let allocated_at = body
+            .find(&format!("@{}(", symbol::MALLOC))
+            .unwrap_or_else(|| panic!("the object is malloc'd — body:\n{body}"));
+        let constructed_at = body
+            .find(BOX_CTOR)
+            .unwrap_or_else(|| panic!("the constructor is called — body:\n{body}"));
+        assert!(
+            allocated_at < constructed_at,
+            "the constructor must run on the allocated object — body:\n{body}"
+        );
+    }
+
+    /// A constructor spliced into the site by sema is not called a second time,
+    /// while the object is still allocated.
+    #[test]
+    fn test_heap_alloc_inlined_constructor_is_not_called_again() {
+        let body = make_body(&box_program(
+            HirExprKind::HeapAlloc,
+            CtorDisposition::InlinedAtSite,
+            false,
+        ));
+        assert!(
+            !body.contains(BOX_CTOR),
+            "an inlined constructor must not run twice — body:\n{body}"
+        );
+        assert!(
+            body.contains(&format!("@{}(", symbol::MALLOC)),
+            "the object is still allocated — body:\n{body}"
+        );
+    }
+
+    /// The `ArenaAlloc` node an escape promotion makes of a heap site's payload.
+    fn arena_kind(a: HirAllocation) -> HirExprKind {
+        HirExprKind::ArenaAlloc(HirArenaAllocation {
+            ty: a.ty,
+            args: a.args,
+            arena: ArenaId::new(0),
+            strategy: HirAllocStrategy::ArenaBump,
+            unwind: a.unwind,
+            finalizer: None,
+            ctor_fid: a.ctor_fid,
+            ctor: a.ctor,
+        })
+    }
+
+    /// [`box_program`] over the arena tier: `make` is marked as an arena user, as
+    /// the analysis marks a function holding an arena site.
+    fn arena_box_program(disposition: CtorDisposition) -> HirProgram {
+        let mut hir = box_program(arena_kind, disposition, false);
+        for function in hir.functions.iter_mut().filter(|f| f.name == "make") {
+            function.uses_arena = true;
+        }
+        hir
+    }
+
+    /// An arena site that still owes its constructor calls it.
+    #[test]
+    fn test_arena_alloc_invoked_constructor_is_called() {
+        let body = make_body(&arena_box_program(CtorDisposition::Invoked));
+        assert!(
+            body.contains(BOX_CTOR),
+            "an arena site that owes its constructor calls it — body:\n{body}"
+        );
+    }
+
+    /// A constructor spliced into the site before the heap object was promoted to
+    /// the arena is not called again: its argument list is already consumed.
+    #[test]
+    fn test_arena_alloc_inlined_constructor_is_not_called_again() {
+        let body = make_body(&arena_box_program(CtorDisposition::InlinedAtSite));
+        assert!(
+            !body.contains(BOX_CTOR),
+            "a spliced constructor must not run twice on the arena tier — body:\n{body}"
+        );
+    }
+
+    /// The refcounted object runs its constructor after the refcounted allocation.
+    #[test]
+    fn test_shared_alloc_runs_the_constructor_after_the_refcounted_allocation() {
+        let body = make_body(&box_program(
+            HirExprKind::SharedAlloc,
+            CtorDisposition::Invoked,
+            false,
+        ));
+        let allocated_at = body
+            .find(&format!("@{}(", symbol::SHARED_ALLOC))
+            .unwrap_or_else(|| {
+                panic!("the object is allocated by the refcounted allocator — body:\n{body}")
+            });
+        let constructed_at = body
+            .find(BOX_CTOR)
+            .unwrap_or_else(|| panic!("the constructor is called — body:\n{body}"));
+        assert!(
+            allocated_at < constructed_at,
+            "the constructor must run on the shared object — body:\n{body}"
+        );
+    }
+
+    /// Without a proof that the constructor writes every field, the storage is
+    /// cleared.
+    #[test]
+    fn test_heap_alloc_unproven_constructor_clears_the_storage() {
+        let body = make_body(&box_program(
+            HirExprKind::HeapAlloc,
+            CtorDisposition::Invoked,
+            false,
+        ));
+        assert!(
+            body.contains("zeroinitializer"),
+            "the object's storage is zeroed when no proof says it is written — body:\n{body}"
+        );
+    }
+
+    /// A constructor that sema proved writes every field leaves the storage alone.
+    #[test]
+    fn test_heap_alloc_proven_constructor_skips_the_zeroing() {
+        let body = make_body(&box_program(
+            HirExprKind::HeapAlloc,
+            CtorDisposition::Invoked,
+            true,
+        ));
+        assert!(
+            !body.contains("zeroinitializer"),
+            "a fully written object needs no zeroing — body:\n{body}"
+        );
+    }
 }

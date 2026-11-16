@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// Three levels of subclass share one destructor: it runs once for the object.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Base {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+class Mid : Base {
+    constructor(v : i32, log : Shared<Log>) {
+        super(v, log);
+    }
+}
+
+class Leaf : Mid {
+    constructor(v : i32, log : Shared<Log>) {
+        super(v, log);
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let l : Leaf = new Leaf(1, log);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 1) {
+        return 1;
+    }
+    return 0;
+}

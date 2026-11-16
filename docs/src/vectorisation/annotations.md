@@ -177,7 +177,7 @@ change.
 
 | Word | Meaning |
 |---|---|
-| `fast` | every IEEE-754 relaxation: reassociation, no NaN, no infinity, and the rest. This is what lets a float sum vectorise. |
+| `fast` | every IEEE-754 relaxation: reassociation, no NaN, no infinity, and the rest. This is what lets a float sum vectorise, and what lets a loop of `x.sin()` or `x.cos()` on `f32` values compute four at a time: the vector routine rounds within a few units in the last place of the scalar one. |
 | `strict` | none of them, not even fusing a multiply and an add |
 | `contract` | **the default**: a fused multiply-add is allowed, and nothing else |
 
@@ -293,6 +293,9 @@ implementation of each listed trait:
 | `Hashable` | `hashCode` |
 | `ToString` | `toString` |
 | `Clone` | `clone` |
+
+A class's `clone` is what `copy` calls to duplicate an object held by a struct
+([Structs: `copy` and `own`](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied)).
 
 The expansion happens at parse time, so the generated methods go through normal
 lowering and stay correct as the class gains fields. The arguments are bare

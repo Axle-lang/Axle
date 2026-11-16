@@ -47,6 +47,57 @@ impl HirType {
         }
     }
 
+    /// The class id of a non-nullable `HeapOwned<class>` object (`None` for a
+    /// primitive / buffer / shared / borrow / nullable type). The half of
+    /// [`Self::is_heap_owned_object`] that leaves `T | null` out, for a caller
+    /// that must keep a nullable owned field's child on the heap.
+    pub fn owned_object_class(&self) -> Option<TypeId> {
+        match self {
+            HirType::HeapOwned(inner) => inner.peel_class_id(),
+            HirType::User(_)
+            | HirType::TraitObject { .. }
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Nullable(_)
+            | HirType::ArenaRef(_, _)
+            | HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
+        }
+    }
+
+    /// `true` for a `HeapOwned<class>` object value — a single owned heap
+    /// instance whose container field releases it with `libc::free`. Excludes
+    /// `HeapOwned<primitive>` array buffers (no class id) and `HeapShared` /
+    /// arena / borrow wrappers.
+    ///
+    /// A `T | null` over such an object is one too: the container releases a
+    /// nullable owned field with the same `free`, under a null guard.
+    pub fn is_heap_owned_object(&self) -> bool {
+        self.peel_nullable().owned_object_class().is_some()
+    }
+
     /// The non-null projection of a `Nullable<T>` — `T` for `T | null`, the
     /// type itself for every other shape. A safe-navigation (`?.`) else-branch
     /// has proven the receiver non-null, so its member lowers against `T`, not
@@ -417,6 +468,33 @@ mod tests {
 
     fn arena(inner: HirType) -> HirType {
         HirType::ArenaRef(Box::new(inner), ArenaId::new(0))
+    }
+
+    fn owned(inner: HirType) -> HirType {
+        HirType::HeapOwned(Box::new(inner))
+    }
+
+    #[test]
+    fn test_owned_object_class_names_the_class_of_a_non_nullable_owned_object() {
+        assert_eq!(owned(cls()).owned_object_class(), Some(TypeId::new(7)));
+        assert_eq!(
+            HirType::Nullable(Box::new(owned(cls()))).owned_object_class(),
+            None
+        );
+        assert_eq!(owned(HirType::I32).owned_object_class(), None);
+        assert_eq!(
+            HirType::HeapShared(Box::new(cls())).owned_object_class(),
+            None
+        );
+    }
+
+    #[test]
+    fn test_is_heap_owned_object_reads_through_a_nullable_but_not_a_buffer() {
+        assert!(owned(cls()).is_heap_owned_object());
+        assert!(HirType::Nullable(Box::new(owned(cls()))).is_heap_owned_object());
+        assert!(!owned(HirType::I32).is_heap_owned_object());
+        assert!(!HirType::HeapShared(Box::new(cls())).is_heap_owned_object());
+        assert!(!cls().is_heap_owned_object());
     }
 
     /// One wrapper constructor, named so a failure says which.

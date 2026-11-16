@@ -89,14 +89,38 @@ into is excluded: `let old = h.buf; h.buf = fresh; drop old;` releases the stora
 field held before the store, and the field's own release must not free it again. A `drop`
 through either spelling marks the other dead.
 
+A **whole** binding is aliased the same way: `let b = a;` and `b = a;` name one object,
+and a field object read out of `h`, or the result of a getter that hands `a` or a field of
+it back (`ResultSources`), lives in the owner's storage. `hir_checks::ownership::flow::dependents`
+keeps those relations in the flow state: `drop a` marks every name that reads `a`'s storage
+dead (E0506 on its next read), `drop` of a name that is the same object marks the others
+dead too, and a rebinding of either name ends the relation, so a list pop
+(`let old = head; head = head.next; drop old;`) leaves `head` readable. A counted handle
+(`Shared<T>`, `Weak<T>`) states no relation: its release only lowers a count. An alias held
+through an element, a loop variable or a `match` binder, and the aliases of one field
+dropped by hand, are not followed; a missed diagnostic is the side that errs.
+
 In `drop_insertion`, an alias of a field-reading local joins the field's reader group,
 so the clear store is found through any number of hops.
 
 ## What `drop` does not do
 
-A release cannot be conditional. The `drop_insertion` ledger holds one static release per
-backing, so a local dropped on some paths only is withheld on all of them, and it
-leaks on the paths where the drop did not run. Drop it on every path, or not at all.
+A `drop` takes the binding's scope-exit release off the stack where it stands, so an exit the
+`drop` does not precede — a `return` written above it — still releases the buffer, and the
+exits after it release nothing more. The retraction is per walk position, not per path: a
+`drop` inside a branch removes the release for everything that follows the branch too, so
+the path that skipped the branch leaks. A `drop` inside a `defer` or a `finally` is
+withheld from the scope exit outright, since that body runs at several exits and no walk
+position says where it takes effect. Both leak; neither releases twice.
+
+A `drop a;` ends the current generation of `a` and nothing starts the next one: the
+withholding is keyed to the name, so a later `a = new Node()` is a value the scope exit
+never releases and the store releases nothing before it (the ledger holds the name as
+released by hand). The leak is the safe side, because the path that reaches the store
+through a `break`, a `continue` or a handler cannot be told apart from the one that falls
+through, and a release filed once at the scope exit would free the dropped value twice
+on the first of them. A store from a local (`a = c`) after the `drop` follows the same
+rule, and carries the by-hand withholding onto the storage it joins.
 
 ## See also
 
@@ -105,3 +129,9 @@ leaks on the paths where the drop did not run. Drop it on every path, or not at 
   and the field release shapes, which an explicit `drop` reuses.
 - [`exit-chain.md`](exit-chain.md): the scope-exit release a local `drop` replaces.
 - [`../../language/expressions-and-control-flow.md`](../../language/expressions-and-control-flow.md#drop-x-releases-a-value-by-hand): the user-facing rules.
+
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `names_a_stable_slot` admits a bare array, a literal index, or a bare local index | Also admits a parameter as the array and a parameter as the index (`HirExprKind::Param`) | wrong | `crates/0-base/axle_hir/src/expr/projection_root.rs`, `HirIndexExpr::names_a_stable_slot` |

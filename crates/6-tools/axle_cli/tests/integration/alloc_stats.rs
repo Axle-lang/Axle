@@ -675,8 +675,8 @@ class Holder {
     pub fn inner(self) : Leaf { return self.leaf; }
 }
 
-fn fill(buf : i32[], v : i32) : void { buf[0] = v; }
-fn bump(l : Leaf) : void { l.n = l.n + 1; }
+fn fill(mut buf : i32[], v : i32) : void { buf[0] = v; }
+fn bump(mut l : Leaf) : void { l.n = l.n + 1; }
 
 fn main() : i32 {
     let f = new Frame();
@@ -747,6 +747,9 @@ fn main() : i32 {
 /// exception object is released through `axle_exception_free`, inside the
 /// runtime and past the counter's redirect, so the tally cannot balance. The
 /// floor is the buffer half, which is what the edge into the catch owes.
+///
+/// The alias keeps the buffer on the heap: one only indexed would be bumped in
+/// the arena and reclaimed by the iteration's rewind, with no release to place.
 #[test]
 fn test_alloc_stats_call_throwing_into_a_same_frame_try_releases_the_try_body() {
     const ITERS: u64 = 20;
@@ -763,6 +766,7 @@ fn main() : i32 {
         try {
             let mut b = new i64[5000];
             b[0] = k;
+            let pinned : i64[] = b;
             let r = boom(k);
             b[1] = r;
         } catch e : RuntimeException {

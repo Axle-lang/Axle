@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A struct holding an array of objects is copied element by element, each
+// object through the `clone()` its class declares.
+//
+// exit codes:
+//   1 — the copy and its source name one object
+//   2 — the copy lost an object's value
+
+class P {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    pub fn clone(self) : P { return new P(self.v); }
+}
+
+struct Team {
+    pub ps : P[];
+    pub n  : i32;
+}
+
+fn main() : i32 {
+    let t = Team { ps: [new P(1), new P(2)], n: 2 };
+    let mut u = copy t;
+    u.ps[0].v = 50;
+    if (t.ps[0].v != 1) { return 1; }
+    if (u.ps[1].v != 2) { return 2; }
+    return 0;
+}

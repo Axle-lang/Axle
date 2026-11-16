@@ -79,6 +79,7 @@ impl GlobalScope {
 /// `thread_local` gives each thread its own storage; [`GlobalScope`] decides
 /// whether the slot is private to this module or shared across every module of
 /// the binary.
+///
 /// The caller is responsible for installing an initializer — inkwell
 /// leaves a global without one as an external declaration.
 ///
@@ -98,7 +99,7 @@ impl GlobalScope {
 /// in the rest.
 ///
 /// # Errors
-/// [`IrError::Shape`](crate::ir::IrError::Shape) when `name` already names a global of a different
+/// [`IrError::Shape`] when `name` already names a global of a different
 /// value type, or one without thread-local storage — both are drifts
 /// between two sites' idea of the same symbol, and handing back the
 /// existing global would silently give the caller a slot it cannot use as
@@ -123,6 +124,11 @@ pub fn get_or_define_tls_global<'ctx>(
             ));
         }
         return Ok(Global::wrap(existing));
+    }
+    if module.function(name).is_some() {
+        return Err(IrError::shape(
+            "get_or_define_tls_global: name already held by a function (the global would be renamed)",
+        ));
     }
     let g = module
         .llvm()

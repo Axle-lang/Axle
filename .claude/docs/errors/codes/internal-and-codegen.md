@@ -1,6 +1,8 @@
 # Internal invariants and codegen errors
 
-Diagnostics that report a compiler bug rather than a user error, and the `CodegenError` surface.
+**What this page covers.** The diagnostics that report a compiler bug rather than
+a user error: the sema factories that share the generic `E0001` code, and the
+`CodegenError` enum, which has no codes at all.
 
 A user program can reach none of the messages on this page by writing wrong
 code. Each one means that an earlier stage left a state it promised not to leave,
@@ -29,10 +31,14 @@ These are *not* user-programming errors. The factories live in the sema crate,
 |---|---|
 | `pre_pass_missing` | a declaration a pre-registration pass should have registered is absent |
 | `cleanup_local_type_missing` | a type or local table fell out of sync with a later pass |
-| `drop_insertion_scope_imbalance` / `pass_schedule_invalid` | per-block push/pop discipline or pass-order discipline drifted |
+| `drop_insertion_scope_imbalance` / `drop_insertion_without_escape_verdict` / `pass_schedule_invalid` | per-block push/pop discipline, or pass-order discipline (drop insertion ran before escape analysis, or a schedule failed its `requires` validation), drifted |
+| `drop_insertion_unreleased_storage` | a body acquires storage that no exit releases and no producer handed to another owner; `AXLE_OWNERSHIP_AUDIT` names the allocations |
+| `handle_store_not_cleared` | a store of a launch handle was not followed by the statement clearing it, so the exit cancel would abandon a task its new holder still awaits |
+| `suspension_graph_unbuildable` | the call graph the frame-suspension fact is derived from could not be built, so no `async fn` call can be checked (see [E0767](concurrency.md#e0767--the-async-reach)) |
 | `lowering_invariant_broken` | a lowering pass met input an earlier stage should have shaped; the message names the pass and the broken shape (async lowering's frame and state-machine drifts) |
 | `stdlib_metadata_unknown_type` / `stdlib_metadata_id_drift` / `stdlib_metadata_class_cycle` | the compiled `stdlib_meta.bin` is out of sync with the running compiler: a carried body's type, string-literal, function or method-slot id has no user-program counterpart, or the class hierarchy cycles through `extends` or through a field typed as its own class |
-| `instantiation_shape_invalid` / `generic_method_clone_failed` / `builtin_generic_wrapper_desync` | a generic-instantiation invariant broke |
+| `stdlib_metadata_cross_class_method_slot` / `stdlib_metadata_parent_layout_unfinished` | a carried generic body calls a method on another class whose slot table the remapper is not handed, or a class inherits a parent whose layout is not finished when it is reached |
+| `instantiation_shape_invalid` / `instance_name_not_registered` / `generic_method_clone_failed` / `builtin_generic_wrapper_desync` | a generic-instantiation invariant broke: a template produced a shape that reduces to no class, an instance was not registered for the crate being lowered, a method clone failed, or the wrapper list and its resolver disagree |
 | `inferred_leaked_into_hir` / `invalid_compound_operator` / `vector_op_has_no_method_form` | a residual node reached a stage that a prior pass should have resolved or rejected |
 
 One user-facing shape gate also rides E0001 rather than a dedicated slot:
@@ -51,14 +57,18 @@ declared in `crates/3-codegen/axle_codegen/src/error/mod.rs`:
 | `EmitError { message }` | Module emission failure: the kernel's `emit::verify_and_write` door, bitcode serialisation, the link |
 | `Unsupported { feature }` | HIR variant accepted by sema but not yet lowered (the corresponding sema rejection is in the `E07xx` family, see [`unimplemented.md`](unimplemented.md)) |
 | `Internal { message }` | Invariant violation: a sema bug that slipped through, or a contract breach between codegen helpers. The kernel's `IrError::Shape` and `IrError::IllegalArgument` map here too (`From<IrError>`). |
-| `RuntimeLibNotFound { lib_name, searched }` | `libaxle_runtime.a` or `libaxle_stdlib.a` is missing from the search path |
+| `RuntimeLibNotFound { lib_name, searched }` | one of the four staticlibs a binary links (`binary::lib_lookup`'s `ARCHIVES` table) is missing from every searched location; detected before the module is produced, with the tried paths and `AXLE_LIB_DIR` named |
+| `SystemLibsNotFound { missing, searched }` | the Windows system libraries an image links are absent; the message names the two ways out (Visual Studio Build Tools, or `AXLE_SYSROOT`) |
+
+None of the variants carries a span or a hint: `CodegenError::span()` and `hint()` always answer `None`, and the printers fall back to a header-only report.
 
 ### How a kernel refusal reaches the user
 
 ```text
-axle_codegen_kernel  IrError::Builder(msg)   ──▶ CodegenError::LlvmError
-                     IrError::Shape{..}      ──▶ CodegenError::Internal  (ir_shape_violation)
-                     IrError::IllegalArgument──▶ CodegenError::Internal  (ir_shape_violation_detailed)
+axle_codegen_kernel  IrError::Builder(msg)       ──▶ CodegenError::LlvmError
+                     IrError::Shape{.., None}    ──▶ CodegenError::Internal  (ir_shape_violation)
+                     IrError::Shape{.., Some(d)} ──▶ CodegenError::Internal  (ir_shape_violation_detailed)
+                     IrError::IllegalArgument    ──▶ CodegenError::Internal  (ir_shape_violation_detailed)
 ```
 
 ### Message templates
@@ -73,9 +83,9 @@ Message templates live in `axle_codegen::error::msg::*`, one submodule per topic
   regressed.
 - `ir_shape_violation` lives in `error/msg/invariants/hir_contract.rs`. It is the
   wrapper for an `axle_codegen_kernel` IR-assembly refusal, surfaced as `Internal`.
-- `IrError::IllegalArgument` reaches the same family, so the message carries the
-  argument. The report then names the call site's mistake rather than the IR it
-  would have produced.
+- `IrError::IllegalArgument`, and a `Shape` refusal that carries a detail, reach
+  the detailed form, so the message carries the argument. The report then names
+  the call site's mistake rather than the IR it would have produced.
 
 ## See also
 

@@ -192,6 +192,34 @@ impl CastKind {
             | CastKind::SharedPayload => false,
         }
     }
+
+    /// `true` for a cast whose result is the operand's own object reference,
+    /// seen through another type: the class chain moved, or the nullability.
+    ///
+    /// A value handed over through such a cast hands over the operand itself,
+    /// so a question about *who gives the object up* reads through it. A payload
+    /// projection is not one: it lends the object a `Shared<T>` handle keeps,
+    /// and the handle, not the object, is what its binding owns.
+    pub fn keeps_the_object(self) -> bool {
+        match self {
+            CastKind::Upcast
+            | CastKind::Downcast
+            | CastKind::NullableWrap
+            | CastKind::NullableUnwrap => true,
+            CastKind::IntWidening
+            | CastKind::IntTruncation
+            | CastKind::CheckedIntNarrowing
+            | CastKind::IntToFloat
+            | CastKind::FloatToInt
+            | CastKind::FloatWidening
+            | CastKind::FloatTruncation
+            | CastKind::Reinterpret
+            | CastKind::EnumToInt
+            | CastKind::PtrToFn
+            | CastKind::SharedArrayPayload
+            | CastKind::SharedPayload => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -203,6 +231,28 @@ mod tests {
         let a = ArithOp::Add;
         let b = a;
         assert_eq!(a, b);
+    }
+
+    /// A payload projection lends the object a handle keeps: reading through it
+    /// would charge the handle's binding for an object it never gave up.
+    #[test]
+    fn test_keeps_the_object_holds_class_and_nullability_casts_not_payloads() {
+        for kind in [
+            CastKind::Upcast,
+            CastKind::Downcast,
+            CastKind::NullableWrap,
+            CastKind::NullableUnwrap,
+        ] {
+            assert!(kind.keeps_the_object(), "{kind:?}");
+        }
+        for kind in [
+            CastKind::SharedPayload,
+            CastKind::SharedArrayPayload,
+            CastKind::Reinterpret,
+            CastKind::IntWidening,
+        ] {
+            assert!(!kind.keeps_the_object(), "{kind:?}");
+        }
     }
 
     #[test]

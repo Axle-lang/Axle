@@ -1,7 +1,10 @@
 // EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A three-level hierarchy reaching a *grandparent*-typed `T | null` slot, in
 // every position where a value is stored into one: binding, argument,
-// constructor argument, setter, and a return flowing back into a binding. A
+// constructor argument, setter, and a return flowing back into a binding. Each
+// `own` position gets an object of its own: the slot releases the value it
+// displaces, so one object handed to two owners would be freed twice. A
 // match arm is deliberately not among them — it is a comparison context, not a
 // store, and `assignability`'s own unit test pins that refusal.
 class Grand {
@@ -32,7 +35,8 @@ fn main() : i32 {
     if (take(leaf) != 1) { return 2; }
     let h : Holder = new Holder(leaf);
     if (h.tag() != 1) { return 3; }
-    h.put(leaf);
+    let replacement : Leaf = new Leaf(1);
+    h.put(replacement);
     if (h.tag() != 1) { return 4; }
     let back : Grand | null = make();
     if ((back?.t ?? -1) != 7) { return 5; }

@@ -25,6 +25,9 @@ use crate::builder::{
 };
 use crate::ir::Block;
 
+/// The refusal of an open on a block that already ends.
+const OPEN_ON_TERMINATED_BLOCK: &str = "a counted loop opened on an already-terminated block";
+
 /// The labels a [`CountedLoop`] names, one per block and per value it
 /// materialises.
 ///
@@ -85,16 +88,19 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         order: Signedness,
         labels: CountedLoopLabels<'a>,
     ) -> IrResult<Self> {
+        // Every refusal comes before the first block is appended: a refused open
+        // leaves the function as it found it.
+        let counter_ty = bound.repr();
+        if slot.holds() != counter_ty.into() {
+            return Err(IrError::shape(SLOT_TYPE_MISMATCH));
+        }
+        fb.require_open_block(OPEN_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let header = fb.append_in(function, labels.header);
         let body = fb.append_in(function, labels.body);
         let latch = fb.append_in(function, labels.latch);
         let exit = fb.append_in(function, labels.exit);
 
-        let counter_ty = bound.repr();
-        if slot.holds() != counter_ty.into() {
-            return Err(IrError::shape(SLOT_TYPE_MISMATCH));
-        }
         fb.store(slot.ptr(), fb.const_exact(counter_ty, 0)?)?;
         fb.br(header)?;
 

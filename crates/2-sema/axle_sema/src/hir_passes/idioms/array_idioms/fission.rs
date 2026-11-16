@@ -8,17 +8,19 @@
 //! range, leaving the others as the residual body.
 //!
 //! The whitelist — a fresh local from a pure arithmetic leaf, an uninitialised
-//! `let`, a local-target assignment over one — is conservative on purpose, and it is
-//! soundness rather than caution: any excluded construct (`if`, a nested loop,
-//! `break` / `continue` / `return` / `throw`, a call, a field or index store) could
-//! stop the original loop short of `N` on some path, and a peeled bulk op
-//! unconditionally covers the whole range, so it cannot express "stopped early".
-//! Excluding every early exit guarantees the residual loop completes all `N`
-//! iterations, so which one runs first is behaviourally irrelevant. Write targets
-//! are additionally checked against every local the peeled op or the loop header
-//! reads — the induction variable, the buffer roots, the range bound and the fill
-//! value — so no "other" statement can re-point the array, the counter, or a
-//! bound/operand the bulk op evaluates only once.
+//! `let`, a local-target assignment over one — is conservative on purpose, and
+//! it is soundness rather than caution: any excluded construct (`if`, a nested
+//! loop, `break` / `continue` / `return` / `throw`, a call, a field or index
+//! store) could stop the original loop short of `N` on some path, and a peeled
+//! bulk op unconditionally covers the whole range, so it cannot express
+//! "stopped early". Excluding every early exit guarantees the residual loop
+//! completes all `N` iterations, so which one runs first is behaviourally
+//! irrelevant.
+//!
+//! Write targets are additionally checked against every local the peeled op or
+//! the loop header reads — the induction variable, the buffer roots, the range
+//! bound and the fill value — so no "other" statement can re-point the array,
+//! the counter, or a bound/operand the bulk op evaluates only once.
 //!
 //! The peel leaves the residual loop over the same range, so both the bulk op and
 //! the loop cover `0..n`; fission decides only which runs first, never what either
@@ -98,7 +100,7 @@ pub(super) fn try_peel(
 /// by the loop's range, the bulk op's own range, or the fill value.
 ///
 /// `None` when `bulk` is not one of the three array-bulk statements
-/// `recognise_assign` produces — fission then declines rather than
+/// [`recognise::recognise_assign`] produces — fission then declines rather than
 /// under-populate `touched`.
 fn touched_locals(
     induction: LocalId,
@@ -715,5 +717,78 @@ mod tests {
             &BodyFacts::of(&aliases, &counts(), &HashSet::new())
         )
         .is_some());
+    }
+
+    /// A sibling that rewrites the induction variable would move the index the
+    /// peeled op covers the range with; the same sibling on an independent counter
+    /// is the control.
+    #[test]
+    fn test_try_peel_sibling_writing_the_induction_is_rejected() {
+        let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
+        let rewrites_induction =
+            HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), counter_incr(1)], sp());
+        assert!(
+            peel(
+                LocalId::new(1),
+                &range8(),
+                &rewrites_induction,
+                &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+            )
+            .is_none(),
+            "a sibling that writes the induction must block the peel"
+        );
+        let independent = HirBlock::new(vec![fill_stmt(0, 1, int_lit(0)), counter_incr(2)], sp());
+        assert!(
+            peel(
+                LocalId::new(1),
+                &range8(),
+                &independent,
+                &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+            )
+            .is_some(),
+            "an independent counter is the control"
+        );
+    }
+
+    /// A sibling that rebinds the copy's source local changes which buffer the
+    /// peeled memcpy reads; the residual loop would read the rebound one. A sibling
+    /// writing an unrelated local is the control.
+    #[test]
+    fn test_try_peel_copy_source_rebound_by_a_sibling_is_rejected() {
+        let aliases = distinct_buffers();
+        let rebinds_source = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(3)),
+                    value: Box::new(local(5, HirType::HeapOwned(Box::new(HirType::I32)))),
+                }),
+            )),
+            sp(),
+        );
+        let rebinds = HirBlock::new(vec![copy_stmt(0, 3, 1), rebinds_source], sp());
+        assert!(
+            peel(
+                LocalId::new(1),
+                &range8(),
+                &rebinds,
+                &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+            )
+            .is_none(),
+            "a sibling rebinding the copy's source must block the peel"
+        );
+        let control = HirBlock::new(vec![copy_stmt(0, 3, 1), counter_incr(2)], sp());
+        assert!(
+            peel(
+                LocalId::new(1),
+                &range8(),
+                &control,
+                &BodyFacts::of(&aliases, &counts(), &HashSet::new())
+            )
+            .is_some(),
+            "an unrelated sibling leaves the copy peelable"
+        );
     }
 }

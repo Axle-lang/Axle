@@ -103,6 +103,7 @@
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | 🟢 | Serveur de langage et éditeur |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | 🟠 | CLI, projet et chaîne de build |
 | `§545` | Aucun artefact ne montre l'IR du chemin élagué par `reach` | 🟡 | Tests, fuzzing et CI |
+| `§634` | Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts | 🟢 | Tests, fuzzing et CI |
 
 ---
 
@@ -210,6 +211,8 @@ trancher :
 **Ce qui bloque** : la décision serveur ou navigateur, qui décide si la cible wasm est un
 préalable ou un second chantier ; et ce qu'un « mode limité » refuse, qui doit être une liste
 de diagnostics nommés, pas un échec au lien.
+
+**Détail de la cible** : [`wasm.md`](wasm.md) (§585 à §591).
 
 **Garde** : pour la cible, un échantillon `compile_pass` qui produit un module wasm valide
 (`wasm-validate`) et un `compile_fail` par construction refusée en mode limité.
@@ -3127,3 +3130,62 @@ l'inlining.
 plus de 80 % des échantillons à ses lignes, sans droits particuliers.
 
 **Dépendances.** §494.
+
+### §567 — Le journal `--emit decisions` ne nomme ni la fonction ni la ligne d'un verdict 🟡
+
+**Le fait.** `axle build --emit decisions` sur le jeu `games/blockland` de Ludax écrit 91 865
+verdicts (`axle 0.20.0-dev cc52237`, `-O 3`). Chacun est repéré par un numéro :
+
+```text
+inline_decision [inline] function 138 declined(BodyTooLarge) — shrink the body, or mark the function `inline` to ask anyway: expanded body is 51 statement(s)
+loop_unroll [trip count] node 19900 applied(GatherBodyLatencyBound): a cheap call-free body with a non-affine read overlaps its cache misses
+loop_bounds_hoist [bounds check] node 2675 declined(LoopContainsCall) — hoist the call, or accept the per-iteration guard: a call that can free or reallocate the array
+```
+
+Ni nom de fonction, ni fichier, ni ligne : seuls 145 des 91 865 enregistrements citent un nom, dans
+leur message. Pendant l'audit d'IR du 2026-11-12 (`perf.md`), trois questions sont donc restées
+sans réponse lisible : pourquoi `McTracer.resolve` n'est pas inliné dans la boucle de marche
+(`perf.md` §547), quel verdict a posé `unroll.count 8` sur les quatre boucles de
+`McLight.copyNibble` (`optimisations.md` §2.3), et lesquelles des 1 280 boucles refusées par
+`LoopContainsCall` sont celles du rendu. Par ailleurs aucune passe ne journalise la paire inc/dec
+d'un alias `Shared` (`perf.md` §565) : le journal a `param_rc_convention` et `thread_locality`,
+rien pour `refcount_pair_is_net_zero`.
+
+**Ce qu'il faut.** Le nom qualifié de la fonction et `fichier:ligne` sur chaque enregistrement
+texte, et un filtre (`--emit decisions=McTracer.trace`, ou une option de la sous-commande) ; un
+verdict pour la paire de refcount d'un alias, avec la prémisse qui manque.
+
+> **À reconfirmer :** `perf.md` §6.8 dit que `decision_json` imprime « les deux localisateurs » ;
+> si la sortie JSON porte déjà nom et ligne, le manque se réduit au journal texte et au filtre.
+
+**Garde.** Un test de la CLI : sur un échantillon à deux fonctions, chaque ligne du journal
+contient le nom de sa fonction et un numéro de ligne.
+
+**Dépendances.** §307 (la méthode d'audit du `.ll`), `perf.md` §565, §547.
+
+### §634 — Les fichiers de `axle_codegen` et de son noyau que la vague de tests n'a pas couverts 🟢
+
+Une vague de tests a couvert 46 fichiers des deux crates (`ops/`, `alloc/`, `types/`, `read/`,
+`mem/`, `loops/`, `binary/` côté codegen ; `builder/`, `attributes/`, `metadata/`, `cond_branch/`
+côté noyau). Le même relevé (120 lignes ou plus, moins d'un test pour 60 lignes) sort encore les
+familles `exceptions/`, `concurrency/`, `builtins/`, `ctx/`, `expr/`, `assignment/`,
+`vector_builtins/`, `stmt/` et `labels/`. Pour le noyau le relevé par fichier trompe : ses tests
+vivent dans `src/tests/`, et c'est la couverture par porte qu'il faut lire.
+
+Les lecteurs d'IR partagés (`function_body`, `block_text`, `defining_line`, `position_of`,
+`compile_errors`) sont dans `hir_codegen::test_support` ; `alloc/arena_inline.rs`,
+`alloc/arena_ops.rs`, `alloc/shape_tests.rs` et `aggregates/array/concat.rs` en gardent une copie
+locale, et les montages de programme (`ProgramCodegen` nu, classe à un champ) sont encore refaits
+par module.
+
+**Repro** : pour chaque `.rs` des deux crates, le nombre de lignes contre le nombre de `#[test]`.
+
+**Où** : `crates/3-codegen/axle_codegen/src/hir_codegen/`,
+`crates/3-codegen/axle_codegen_kernel/src/`.
+
+**Pistes** : une vague par famille, dans un `<nom>_tests.rs` voisin ; les copies locales des
+lecteurs d'IR remplacées par ceux de `test_support` ; un montage de programme partagé.
+
+**Garde** : chaque test rougit sous une mutation d'une ligne du code testé.
+
+**Taille** : L.

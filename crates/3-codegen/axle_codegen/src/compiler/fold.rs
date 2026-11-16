@@ -86,7 +86,7 @@ impl Compiler {
                 .fold_into_linkonce(module, context)
                 .map_err(|e| codegen_err_vec(module_link_error(e.leaf_name, e.source)))?;
         }
-        Ok(())
+        self.fold_vector_kernels(module, context)
     }
 
     /// Fold the `extra_bitcodes` blobs into `module` so passes see stdlib and
@@ -97,7 +97,9 @@ impl Compiler {
     /// the unit must keep whatever reaches them — are read out of the blobs,
     /// which is everything `internalize_post_link` + `globaldce` would leave of
     /// a whole fold. The returned fold is finished once the native leaves are
-    /// in. A blob holding a symbol shape the fold by need could keep
+    /// in.
+    ///
+    /// A blob holding a symbol shape the fold by need could keep
     /// differently is folded whole, and there is nothing to finish.
     fn link_extra_bitcodes<'m, 'ctx>(
         &self,

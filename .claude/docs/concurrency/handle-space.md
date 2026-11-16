@@ -9,6 +9,13 @@ integer alone.
 **How.** One process-wide sequence mints the handles, and each thread keeps one
 table of rows keyed by them.
 
+| Section | Answers |
+|---|---|
+| `TaskEntry` | what a row can be, which verb consumes it, what a wake does to it |
+| `TaskTable` | the scheduling indices and wake registries kept beside the rows |
+| `park` and waiter wakeup | how a suspended coroutine or task is filed against its dependency |
+| Handle counter | how a handle is minted and what its bits carry |
+
 Both execution backings share **one process-global monotonic `i64` handle
 sequence** (`NEXT_SEQUENCE`, an `AtomicI64` in `task/handle_bind.rs`, minted
 only through `handle_bind::mint_handle`) and **one task
@@ -104,6 +111,12 @@ The entry kind only decides what the consume answers: a settled row hands its
 result over, a pending one — an `OnLoan` row included, whose peer's posted
 result is what turns it into `Done` — keeps the caller waiting.
 
+A thread `Thread::create` prepared and nothing has started is not a row: it sits
+in `TaskTable::unstarted_threads` until `start_created_thread` files the `Thread`
+row, so no exhaustive reader of `TaskEntry` has to decide what to do with a
+thread that cannot yet be joined. `axle_thread_await` on such a handle raises the
+never-started refusal.
+
 `Thread` is the one entry with a door of its own. Wrong-verb calls
 (`axle_thread_await` on anything but a `Thread`, `axle_await` on a `Thread`,
 `axle_coro_await` on a `Thread`) raise `IllegalStateException` and leave the
@@ -198,6 +211,14 @@ cancelling a handle an index may still read.
 | `axle_coro_is_done(handle)` | *is consuming this handle free of blocking* — the machine's re-entry guard, which yields while the answer is `false` and consumes once it turns `true` | the handle it parks on (`PARK_DEP`), and only while a resume is in flight (`RESUMING`) — which is what parks the machine instead of re-resuming it each round |
 | `axle_task_is_alive(handle)` — the user verb `t.isAlive()` | *is this handle still owed a result* | nothing: it is a probe, and a machine whose body calls it has not decided to block |
 
+What `axle_coro_is_done` answers per row:
+
+| Row | Answer |
+|---|---|
+| `Done`, an expired `Timer`, a finished `Thread`, an `Offload` whose outcome is published | `true` |
+| `Io`, `Coro`, `Stackful`, `OnLoan`, `Handoff` | `false`: a peek drives none of them, and a `Handoff` is ready only once the drain has filed its `Done` |
+| absent | `true`, see below |
+
 An absent handle — unknown, consumed, abandoned, the running task's own, or no
 table at all — is **ready** to `axle_coro_is_done`. Nothing on this thread will
 ever settle it, so a guard that waited would re-poll it forever; ready is the
@@ -211,7 +232,9 @@ answer that reaches the consume, which raises the miss.
 (reachable through `Deref`, so reads like `get` / `len` / `iter` are
 unchanged) plus four secondary indices that keep the scheduler's per-round
 answers O(active) rather than O(total), and two wake registries for parked
-tasks:
+tasks. Three further fields are not scheduling indices: `abandoned` and
+`released_later` (see "An abandoned task reads as consumed") and
+`unstarted_threads` (threads `Thread::create` prepared and nothing has started).
 
 | Index | Answers | Maintenance rule |
 |---|---|---|
@@ -299,6 +322,11 @@ observable without an owner, and `owner_of` reads it back with no table. Every
 minting site in the runtime calls it; a site with no carrier to name passes
 `HandleOwner::current()`.
 
+- **The owner rides the handle.** The low `OWNER_SHIFT` (48) bits are the
+  sequence, and the tag above them is 0 for `HandleOwner::Unbound` (a handle
+  minted by a thread that is not a carrier) or the carrier's index plus one.
+  Bit 63 stays clear, so every handle is positive. `owner_of` answers `None` for
+  a value no mint produced.
 - **The sequence starts at 1.** 0 is the "never spawned" sentinel a failed
   launch answers, `axle_common::abi::NO_TASK_HANDLE`: the runtime starts its
   sequence just above it, and sema writes it into a local whose handle a store gave

@@ -1,6 +1,7 @@
 //! Expression lowering.
 //!
 //! [`lower_expr`] is the dispatcher every expression form routes through.
+//!
 //! Surrounding documents add parentheses only where the surface grammar
 //! demands them, decided by the precedence table in [`atoms`] against the
 //! parser's binding powers, so a reformatted expression re-parses to the
@@ -27,6 +28,7 @@ use crate::lower::{
 };
 use atoms::{
     bin_prec, bin_sym, escape_char, escape_in_interp, escape_string, expr_prec, unary_sym,
+    MEMBER_PREC, PREFIX_PREC,
 };
 use from_source::{array_repeat_doc, float_lit, int_lit};
 use patterns::lower_pattern;
@@ -57,9 +59,10 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::Identifier(name) => text(name.clone()),
         ExpressionKind::SelfExpr => text("self"),
         ExpressionKind::Binary { left, op, right } => binary(cx, left, op, right),
-        ExpressionKind::Unary { op, operand } => {
-            concat(vec![text(unary_sym(op)), sub(cx, operand, 27, false)])
-        }
+        ExpressionKind::Unary { op, operand } => concat(vec![
+            text(unary_sym(op)),
+            sub(cx, operand, PREFIX_PREC, false),
+        ]),
         ExpressionKind::FieldAccess { object, field } => {
             calls::field_access(cx, object, ".", field)
         }
@@ -71,7 +74,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             let obj = if matches!(object.kind, ExpressionKind::TupleAccess { .. }) {
                 concat(vec![text("("), lower_expr(cx, object), text(")")])
             } else {
-                sub(cx, object, 29, false)
+                sub(cx, object, MEMBER_PREC, false)
             };
             concat(vec![obj, text(format!(".{}", index))])
         }
@@ -79,6 +82,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             calls::field_access(cx, object, "?.", field)
         }
         ExpressionKind::IndexAccess { object, index } => calls::index_access(cx, object, index),
+
         // `Box<i32>::kindName` — the arguments qualify the **namespace**, not
         // the leaf, so they print between it and the `::`. Dropping them is
         // not formatting: `Box` is the template, `Box<i32>` the instantiation,
@@ -89,14 +93,17 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             name,
             generic_args,
         } => concat(vec![
-            sub(cx, namespace, 29, false),
+            sub(cx, namespace, MEMBER_PREC, false),
             text(format!("{}::{name}", generics(generic_args))),
         ]),
+
         // `name: value` — the label prints with the value it labels, so a
         // named argument round-trips through the formatter unchanged.
-        ExpressionKind::NamedArg { name, value, .. } => {
-            concat(vec![text(format!("{name}: ")), sub(cx, value, 29, false)])
-        }
+        ExpressionKind::NamedArg { name, value, .. } => concat(vec![
+            text(format!("{name}: ")),
+            sub(cx, value, MEMBER_PREC, false),
+        ]),
+
         // Explicit type arguments where inference *cannot* infer are the
         // only statement of the call's result type: `narrowChecked<i8>(n)`
         // has nowhere else to learn its target, so dropping them does not
@@ -106,7 +113,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             args,
             generic_args,
         } => {
-            let head = sub(cx, callee, 29, false);
+            let head = sub(cx, callee, MEMBER_PREC, false);
             let list = lower_args(cx, args);
             concat(vec![head, text(generics(generic_args)), list])
         }
@@ -158,17 +165,15 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ]),
         ExpressionKind::RefcountIncrement { object }
         | ExpressionKind::RefcountDecrement { object } => lower_expr(cx, object),
-        ExpressionKind::Spawn(inner) => concat(vec![text("spawn "), sub(cx, inner, 27, false)]),
-        ExpressionKind::Share(inner) => concat(vec![text("share "), sub(cx, inner, 27, false)]),
-        ExpressionKind::Unshare(inner) => concat(vec![text("unshare "), sub(cx, inner, 27, false)]),
-        ExpressionKind::Downgrade(inner) => {
-            concat(vec![text("downgrade "), sub(cx, inner, 27, false)])
-        }
-        ExpressionKind::Upgrade(inner) => concat(vec![text("upgrade "), sub(cx, inner, 27, false)]),
-        ExpressionKind::Await(inner) => concat(vec![text("await "), sub(cx, inner, 27, false)]),
-        ExpressionKind::AwaitAll(futures) => {
-            concat(vec![text("await all "), sub(cx, futures, 27, false)])
-        }
+        ExpressionKind::Spawn(inner) => keyword_operand(cx, "spawn", inner),
+        ExpressionKind::Share(inner) => keyword_operand(cx, "share", inner),
+        ExpressionKind::Unshare(inner) => keyword_operand(cx, "unshare", inner),
+        ExpressionKind::Downgrade(inner) => keyword_operand(cx, "downgrade", inner),
+        ExpressionKind::Upgrade(inner) => keyword_operand(cx, "upgrade", inner),
+        ExpressionKind::Copy(inner) => keyword_operand(cx, "copy", inner),
+        ExpressionKind::Own(inner) => keyword_operand(cx, "own", inner),
+        ExpressionKind::Await(inner) => keyword_operand(cx, "await", inner),
+        ExpressionKind::AwaitAll(futures) => keyword_operand(cx, "await all", futures),
         ExpressionKind::AsyncBlock(block) => concat(vec![text("async "), lower_block(cx, block)]),
         ExpressionKind::Block(block) => lower_block(cx, block),
         ExpressionKind::StructInit {
@@ -195,14 +200,20 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             });
             bracketed_list(docs, "[", "]", cx.cfg.trailing_comma, layout)
         }
-        ExpressionKind::Spread(inner) => concat(vec![text("..."), sub(cx, inner, 27, false)]),
+        ExpressionKind::Spread(inner) => {
+            concat(vec![text("..."), sub(cx, inner, PREFIX_PREC, false)])
+        }
         ExpressionKind::ArrayRepeat { .. } => array_repeat_doc(cx, e),
         ExpressionKind::TupleInit(items) => {
             let docs: Vec<Doc> = items.iter().map(|it| lower_expr(cx, it)).collect();
             punctuated(docs, "(", ")")
         }
-        ExpressionKind::AddressOf(inner) => concat(vec![text("&"), sub(cx, inner, 27, false)]),
-        ExpressionKind::Dereference(inner) => concat(vec![text("*"), sub(cx, inner, 27, false)]),
+        ExpressionKind::AddressOf(inner) => {
+            concat(vec![text("&"), sub(cx, inner, PREFIX_PREC, false)])
+        }
+        ExpressionKind::Dereference(inner) => {
+            concat(vec![text("*"), sub(cx, inner, PREFIX_PREC, false)])
+        }
         ExpressionKind::Cast { expr, target_type } => concat(vec![
             sub(cx, expr, 25, false),
             text(format!(" as {}", type_str(target_type))),
@@ -248,14 +259,27 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         }
         ExpressionKind::PostIncrement(inner) => concat(vec![sub(cx, inner, 28, false), text("++")]),
         ExpressionKind::PostDecrement(inner) => concat(vec![sub(cx, inner, 28, false), text("--")]),
-        ExpressionKind::PreIncrement(inner) => concat(vec![text("++"), sub(cx, inner, 27, false)]),
-        ExpressionKind::PreDecrement(inner) => concat(vec![text("--"), sub(cx, inner, 27, false)]),
+        ExpressionKind::PreIncrement(inner) => {
+            concat(vec![text("++"), sub(cx, inner, PREFIX_PREC, false)])
+        }
+        ExpressionKind::PreDecrement(inner) => {
+            concat(vec![text("--"), sub(cx, inner, PREFIX_PREC, false)])
+        }
         ExpressionKind::Match { value, arms } => match_expr(cx, value, arms),
         ExpressionKind::MatchType { scrutinee, arms } => {
             matching::match_type_expr(cx, scrutinee, arms)
         }
         ExpressionKind::Error => verbatim_expr(cx, e),
     }
+}
+
+/// A word that prefixes its operand (`spawn x`, `await all xs`): the word, one
+/// space, then the operand bound at the prefix precedence.
+fn keyword_operand(cx: &mut LowerCtx, keyword: &str, operand: &Expression) -> Doc {
+    concat(vec![
+        text(format!("{keyword} ")),
+        sub(cx, operand, PREFIX_PREC, false),
+    ])
 }
 
 /// Lower a sub-expression, wrapping it in parentheses when its precedence

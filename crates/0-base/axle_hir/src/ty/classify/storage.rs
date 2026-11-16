@@ -18,7 +18,7 @@ impl HirType {
     }
 
     /// `true` for the `Future<T>` handle. A `Thread` is a concurrency handle
-    /// too but is a class, not this wrapper: it is a `HirType::User`, and the
+    /// too but is a class, not this wrapper: it is a [`HirType::User`], and the
     /// consumers of this predicate are asking about the wrapper.
     ///
     /// A `Future<T>` is an `i64` in the handle space: copied like a scalar,
@@ -69,6 +69,7 @@ impl HirType {
             | HirType::Error => false,
         }
     }
+
     /// `true` for a dynamic array (`T[]`) — a heap buffer with a
     /// runtime length, carrying the `[ capacity | length ]` header.
     /// Distinct from a static `T[N]` (inline, no header). Read where
@@ -111,6 +112,7 @@ impl HirType {
             | HirType::Error => false,
         }
     }
+
     /// `true` for a static array (`T[N]`) — a fixed-size buffer that
     /// sits inline in its parent storage with no runtime length header.
     /// Twin of [`is_dynamic_array`](Self::is_dynamic_array): read where
@@ -174,6 +176,7 @@ impl HirType {
             None
         }
     }
+
     /// `true` for HIR types whose runtime representation is a single
     /// SSA value at the LLVM level — scalars (integers, floats, bool,
     /// char, unit), `String`, the pointer-like wrappers
@@ -219,13 +222,16 @@ impl HirType {
             | HirType::TypeParam(_) => false,
         }
     }
+
     /// `true` when a value of this type rides the uniform `i64` **handle
     /// slot** the concurrency thunk widens into and `await` narrows back
     /// out of — the round-trip set `spawn` / `await` rest on.
     ///
     /// Single source of truth for that set: sema's `hir_checks::async_check`
     /// raises E0729 off it and codegen projects it onto its widen / narrow
-    /// arms. A type admitted here with no codegen arm is a program the gate
+    /// arms.
+    ///
+    /// A type admitted here with no codegen arm is a program the gate
     /// cleared and codegen refused with an internal error. Each refused shape
     /// has no defined `i64` transport.
     ///
@@ -266,5 +272,209 @@ impl HirType {
             | HirType::TypeParam(_)
             | HirType::Error => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{ArenaId, TypeId};
+
+    const CLASS: TypeId = TypeId::new(3);
+    const STATIC_LEN: u64 = 4;
+    const ZERO_LEN: u64 = 0;
+
+    fn boxed(ty: HirType) -> Box<HirType> {
+        Box::new(ty)
+    }
+
+    fn dynamic(elem: HirType) -> HirType {
+        HirType::Array {
+            elem: boxed(elem),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    fn fixed(elem: HirType, len: u64) -> HirType {
+        HirType::Array {
+            elem: boxed(elem),
+            size: ArraySize::Static(len),
+        }
+    }
+
+    #[test]
+    fn test_is_array_admits_both_storage_kinds_not_a_wrapper_of_one() {
+        assert!(dynamic(HirType::I32).is_array());
+        assert!(fixed(HirType::I32, STATIC_LEN).is_array());
+        for ty in [
+            HirType::Nullable(boxed(dynamic(HirType::I32))),
+            HirType::HeapOwned(boxed(dynamic(HirType::I32))),
+            HirType::I32,
+        ] {
+            assert!(!ty.is_array(), "{ty:?} is not itself an array");
+        }
+    }
+
+    #[test]
+    fn test_is_future_handle_only_the_future_wrapper() {
+        assert!(HirType::Future(boxed(HirType::I32)).is_future_handle());
+        for ty in [
+            HirType::User(CLASS),
+            HirType::Nullable(boxed(HirType::Future(boxed(HirType::I32)))),
+            HirType::I64,
+        ] {
+            assert!(!ty.is_future_handle(), "{ty:?} is not a future handle");
+        }
+    }
+
+    #[test]
+    fn test_is_scalar_buffer_dynamic_array_and_owned_box_of_scalars() {
+        for ty in [
+            dynamic(HirType::I32),
+            dynamic(HirType::F64),
+            dynamic(HirType::Bool),
+            dynamic(HirType::Char),
+            HirType::HeapOwned(boxed(HirType::I32)),
+        ] {
+            assert!(ty.is_scalar_buffer(), "{ty:?} holds only scalars");
+        }
+    }
+
+    /// An element that is itself a pointer, a string or an object can name another
+    /// allocation, so the buffer is not a scalar one.
+    #[test]
+    fn test_is_scalar_buffer_pointer_string_or_object_elements_are_not_scalar() {
+        for ty in [
+            dynamic(HirType::String),
+            dynamic(HirType::User(CLASS)),
+            dynamic(HirType::HeapOwned(boxed(HirType::I32))),
+            HirType::HeapOwned(boxed(HirType::User(CLASS))),
+        ] {
+            assert!(!ty.is_scalar_buffer(), "{ty:?} can name another allocation");
+        }
+    }
+
+    #[test]
+    fn test_is_scalar_buffer_non_buffer_shapes_are_false() {
+        for ty in [
+            HirType::I32,
+            HirType::String,
+            HirType::Ptr(None),
+            HirType::Borrow(boxed(HirType::I32)),
+        ] {
+            assert!(!ty.is_scalar_buffer(), "{ty:?} is not a scalar buffer");
+        }
+    }
+
+    #[test]
+    fn test_is_dynamic_array_only_for_dynamic_size() {
+        assert!(dynamic(HirType::I32).is_dynamic_array());
+        for ty in [
+            fixed(HirType::I32, STATIC_LEN),
+            HirType::I32,
+            HirType::Nullable(boxed(dynamic(HirType::I32))),
+            HirType::Tuple(Vec::new().into()),
+        ] {
+            assert!(!ty.is_dynamic_array(), "{ty:?} is not a dynamic array");
+        }
+    }
+
+    #[test]
+    fn test_is_static_array_only_for_static_size() {
+        assert!(fixed(HirType::I32, STATIC_LEN).is_static_array());
+        for ty in [
+            dynamic(HirType::I32),
+            HirType::String,
+            HirType::Nullable(boxed(fixed(HirType::I32, STATIC_LEN))),
+        ] {
+            assert!(!ty.is_static_array(), "{ty:?} is not a static array");
+        }
+    }
+
+    /// A zero-length static array is still a static array, so its length is
+    /// `Some(0)` rather than the `None` a non-array answers.
+    #[test]
+    fn test_static_array_len_reports_the_declared_count_including_zero() {
+        assert_eq!(
+            fixed(HirType::I32, STATIC_LEN).static_array_len(),
+            Some(STATIC_LEN)
+        );
+        assert_eq!(
+            fixed(HirType::I32, ZERO_LEN).static_array_len(),
+            Some(ZERO_LEN)
+        );
+    }
+
+    #[test]
+    fn test_static_array_len_none_for_dynamic_and_non_arrays() {
+        assert_eq!(dynamic(HirType::I32).static_array_len(), None);
+        assert_eq!(HirType::I32.static_array_len(), None);
+        assert_eq!(
+            HirType::Nullable(boxed(fixed(HirType::I32, STATIC_LEN))).static_array_len(),
+            None
+        );
+        assert_eq!(
+            HirType::HeapOwned(boxed(fixed(HirType::I32, STATIC_LEN))).static_array_len(),
+            None
+        );
+    }
+
+    #[test]
+    fn test_fits_in_ssa_value_scalars_pointer_wrappers_and_nullable_fit() {
+        for ty in [
+            HirType::I8,
+            HirType::U64,
+            HirType::F64,
+            HirType::Bool,
+            HirType::Char,
+            HirType::Unit,
+            HirType::Error,
+            HirType::String,
+            HirType::HeapOwned(boxed(HirType::I32)),
+            HirType::HeapShared(boxed(HirType::I32)),
+            HirType::HeapWeak(boxed(HirType::I32)),
+            HirType::Borrow(boxed(HirType::I32)),
+            HirType::ArenaRef(boxed(HirType::I32), ArenaId::new(0)),
+            HirType::Nullable(boxed(HirType::I32)),
+            HirType::Ptr(None),
+        ] {
+            assert!(ty.fits_in_ssa_value(), "{ty:?} is one SSA value");
+        }
+    }
+
+    #[test]
+    fn test_fits_in_ssa_value_aggregates_handles_and_user_types_need_an_alloca() {
+        for ty in [
+            fixed(HirType::I32, STATIC_LEN),
+            dynamic(HirType::I32),
+            HirType::Tuple(vec![HirType::I32].into()),
+            HirType::Future(boxed(HirType::I32)),
+            HirType::Range(boxed(HirType::I32)),
+            HirType::Vec {
+                elem: boxed(HirType::I32),
+                lanes: 4,
+            },
+            HirType::User(CLASS),
+            HirType::TraitObject {
+                trait_id: CLASS,
+                args: Vec::new(),
+            },
+            HirType::TypeParam(0),
+        ] {
+            assert!(!ty.fits_in_ssa_value(), "{ty:?} needs addressable storage");
+        }
+    }
+
+    /// The two predicates answer differently on purpose: a nullable fits a register
+    /// but no handle carries it, and a dynamic array rides a handle yet needs memory.
+    #[test]
+    fn test_fits_in_ssa_value_and_handle_portable_disagree_on_nullable_and_array() {
+        let nullable = HirType::Nullable(boxed(HirType::I32));
+        assert!(nullable.fits_in_ssa_value());
+        assert!(!nullable.is_handle_portable());
+
+        let array = dynamic(HirType::I32);
+        assert!(!array.fits_in_ssa_value());
+        assert!(array.is_handle_portable());
     }
 }

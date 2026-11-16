@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A store through an alias of the container is a store the per-body count never
+// ties to it. The overwrite is judged over the whole program, so the pair keeps
+// its teardown whichever binding the new child arrives through.
+class Wrap {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub a : Wrap;
+    pub b : Wrap;
+
+    constructor(x : i32) {
+        self.a = new Wrap(x);
+        self.b = new Wrap(x + 1);
+    }
+}
+
+fn main() : i32 {
+    let p = new Pair(3);
+    let mut q = p;
+    q.a = new Wrap(9);
+    return p.a.v + p.b.v - 13;
+}

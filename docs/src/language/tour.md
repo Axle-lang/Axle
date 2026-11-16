@@ -76,7 +76,7 @@ enum Shape {                         // value-type enum — a variant is reached
 |---|---|---|
 | Free function | `fn` | Lives at file scope |
 | Class | `class` | Fields, `constructor`, optional `drop()` destructor, methods |
-| Struct | `struct` | Plain data, copied on assignment — see [Structs](#structs--value-semantics) |
+| Struct | `struct` | Plain data, copied field by field on assignment — see [Structs](#structs--value-semantics) |
 | Trait | `trait` | A capability contract — see [Generics and traits](./generics-and-traits.md) |
 | Enum | `enum` | Value type; tag plus optional payload — see [Enums](./enums.md) |
 | Exception | `exception` | A throwable type — see [Exceptions](#exceptions) |
@@ -688,8 +688,10 @@ boundary: a tuple has no methods, no defaults and no visibility.
 
 ## Structs — value semantics
 
-A `struct` groups plain data and is **copied on assignment** — two
-bindings never alias:
+A `struct` groups data and is **copied field by field** on assignment, when it
+is passed to a function and when it is returned. A struct of plain data
+(numbers, booleans, characters, enums without a payload, strings, and structs
+made only of those) is copied whole — two bindings never alias:
 
 ```axle
 struct Point {
@@ -704,6 +706,52 @@ fn main() : i32 {
     return a.x;
 }
 ```
+
+A struct that holds an **array, an object or a `Shared<T>`** is never copied
+in silence. `let b = a;` on one does not compile (`E0794`): the line has to
+say what happens to the value.
+
+```axle
+struct Buf {
+    pub data : i32[];
+    pub len  : i32;
+}
+
+fn main() : i32 {
+    let a = Buf { data: [1, 2, 3], len: 3 };
+
+    let mut b = copy a;      // an independent value: `b.data` is its own array
+    b.data[0] = 99;          // … so `a.data[0]` is still 1
+
+    let c = own a;           // the value itself under a new name: `a` is dead
+    return c.data[0];        // reading `a` here would be E0501
+}
+```
+
+- `copy a` duplicates every array the struct holds, clones its strings and
+  shares its `Shared<T>` handles. An object is duplicated by the `clone()`
+  its class declares; a struct holding an object of a class without one
+  cannot be copied (`E0796`): hand it over with `own`, or hold the object as
+  a `Shared<T>`.
+- `own a` copies nothing. It takes a variable or an `own` parameter, not a
+  field or an element.
+
+A function says in its signature what it does with a struct, and the caller
+writes the matching gesture:
+
+| The function declares | The caller writes |
+|---|---|
+| `fn total(b : Buf)` — reads it | `total(a)` |
+| `fn keep(own b : Buf)` — keeps it | `keep(copy a)` or `keep(own a)` |
+
+`keep(a)` and `total(copy a)` do not compile, so turning a parameter into `own`
+shows every call that has to choose.
+
+An **array of structs** releases what each element holds when the array goes
+away, whether it is a literal (`[make(1), make(2)]`) or a `new Buf[n]` you fill
+slot by slot. The whole subject — what a copy duplicates, how a class says how
+it is cloned, who releases what — is on
+[Structs: `copy` and `own`](../memory/structs-copy-and-own.md).
 
 A `mut` **parameter** is the exception to the copy: it is the caller's own
 value, so the function's writes are what the caller reads back:
@@ -853,7 +901,7 @@ assigning it shares that object:
 
 | | `struct` | `class` |
 |---|---|---|
-| Assignment (`let b = a`) | copies the data | shares the object |
+| Assignment (`let b = a`) | copies the fields (an array or object field is copied as a handle, see [Structs](#structs--value-semantics)) | shares the object |
 | Identity | none — equal fields are equal | each `new` is a distinct object |
 | Methods (`fn m(self)`) | yes | yes |
 | Constructor | no — the `{ … }` literal is how one is built | yes, `constructor(…)` |

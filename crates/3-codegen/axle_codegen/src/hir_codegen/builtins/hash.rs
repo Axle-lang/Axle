@@ -79,6 +79,7 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
                 downcast::expect_int(lowered, msg::HASH_KEY_I64_OPERAND_LOWERS_TO_AN_INTEGER)?;
             inline_mix_i64(cg, key)
         }
+
         // Every narrow key widens by `zext`, signed or not: the hash is over
         // the key's bits, so `i8(-1)` and `u8(255)` — one byte — must hash
         // alike, matching the equality. A `sext` would split them apart.
@@ -92,14 +93,9 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         | HirType::Char => {
             let narrow =
                 downcast::expect_int(lowered, msg::HASH_KEY_NARROW_INTEGER_KEY_IS_AN_INTEGER)?;
-            let widened = Widening {
-                target: IntBits::B64,
-                signedness: Signedness::Unsigned,
-                label: labels::LL_HASH_KEY_WIDE,
-            }
-            .apply_to_int(cg, narrow)?;
-            inline_mix_i64(cg, widened)
+            mix_zero_extended(cg, narrow)
         }
+
         // An enum is its tag: it hashes by the tag, as `==` compares it, so two
         // equal values hash alike whatever payload they carry.
         HirType::User(_) if read::layout::is_user_enum(cg, arg_ty) => {
@@ -107,19 +103,15 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
                 aggregates::unwrap_enum_tag(cg, lowered)?,
                 msg::HASH_KEY_ENUM_TAG_IS_AN_INTEGER,
             )?;
-            let widened = Widening {
-                target: IntBits::B64,
-                signedness: Signedness::Unsigned,
-                label: labels::LL_HASH_KEY_WIDE,
-            }
-            .apply_to_int(cg, tag)?;
-            inline_mix_i64(cg, widened)
+            mix_zero_extended(cg, tag)
         }
+
         // `C | null` is the object's address with `null` as the zero address.
         HirType::Nullable(_) if nullable::is_nullable_object(cg, arg_ty) => {
             hash_address(cg, lowered)
         }
         HirType::User(_) | HirType::TraitObject { .. } => hash_address(cg, lowered),
+
         // Floats are refused by design (NaN equality, precision as identity);
         // every other variant is named so a new `HirType` forces a decision here.
         HirType::F32
@@ -141,6 +133,21 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
         | HirType::TypeParam(_)
         | HirType::Error => Err(internal_err(msg::hash_key_unsupported_ty(arg_ty))),
     }
+}
+
+/// Widen a narrow key by `zext` and mix it: the hash is over the key's bits, so
+/// a `sext` would hash apart values that compare equal.
+fn mix_zero_extended<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    narrow: Int<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let widened = Widening {
+        target: IntBits::B64,
+        signedness: Signedness::Unsigned,
+        label: labels::LL_HASH_KEY_WIDE,
+    }
+    .apply_to_int(cg, narrow)?;
+    inline_mix_i64(cg, widened)
 }
 
 /// Hash an object's address: pointer identity IS the hash basis, so distinct
@@ -210,10 +217,11 @@ pub(in crate::hir_codegen) fn define_shared_seed(
 ///
 /// The prologue stores the seed once, before any hash site can run — the
 /// ordering `check_hash_seed_before_use.sh` freezes — and nothing re-stores
-/// either global. The prologue store and both loads carry the same
-/// `!invariant.group`, so LLVM may answer a load from the store and hoist it
-/// across calls that may write other memory, without claiming the location was
-/// never written.
+/// either global.
+///
+/// The prologue store and both loads carry the same `!invariant.group`, so LLVM
+/// may answer a load from the store and hoist it across calls that may write
+/// other memory, without claiming the location was never written.
 fn load_hash_key<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
 ) -> Result<(Value<'ctx>, Value<'ctx>), CodegenError> {
@@ -333,4 +341,206 @@ fn call_hash_string<'ctx, 'hir>(
     let (k0, k1) = load_hash_key(cg)?;
     let args = CallArgs::new().and(s).and(k0).and(k1);
     call_stdlib_returning_i64(cg, mod_path::HASHING, fn_name::HASH_STRING_SEEDED, args)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
+    use axle_common::OwnershipKind;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        builtins, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
+    };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::error::{msg, CodegenError};
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::labels::{LL_HASH_SEED_HI, LL_HASH_SEED_LO};
+
+    /// The parameter `id` of type `ty` and the expression that reads it.
+    fn param(id: u32, ty: HirType) -> (HirParameter, HirExpr) {
+        let parameter = HirParameter {
+            id: ParamId::new(id),
+            name: format!("p{id}"),
+            ty: ty.clone(),
+            ownership: OwnershipKind::Borrowed,
+            ..Default::default()
+        };
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Param(ParamId::new(id)),
+        );
+        (parameter, read)
+    }
+
+    /// Pushes `fn probe(params) : i64 { return hash_key(key); }` into `hir`.
+    fn push_hash_probe(hir: &mut HirProgram, params: Vec<HirParameter>, key: HirExpr) {
+        let hash = builtins::id_for(fn_name::HASH_KEY).expect("hash_key is a builtin");
+        let call = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Builtin(hash),
+                args: vec![key],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        );
+        let probe = HirFunction {
+            name: "probe".into(),
+            params,
+            return_type: HirType::I64,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
+                Span::dummy(),
+            ),
+            ..Default::default()
+        };
+        hir.push_function(probe);
+    }
+
+    /// The probe over a single `ty` parameter, keyed by that parameter.
+    fn single_key_program(ty: HirType) -> HirProgram {
+        let (parameter, key) = param(0, ty);
+        let mut hir = HirProgram::new();
+        push_hash_probe(&mut hir, vec![parameter], key);
+        hir
+    }
+
+    fn ir_of(hir: &HirProgram) -> String {
+        let ctx = Context::new();
+        let module = compile_hir_to_module(hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        module.ir_text()
+    }
+
+    /// The symbol a string key is hashed through.
+    fn seeded_string_hash_symbol() -> String {
+        stdlib_symbol::mangle(mod_path::HASHING, fn_name::HASH_STRING_SEEDED)
+    }
+
+    /// The number of `call` instructions of `ir` that name `callee`.
+    fn call_count(ir: &str, callee: &str) -> usize {
+        ir.lines()
+            .filter(|line| line.contains(" call ") && line.contains(callee))
+            .count()
+    }
+
+    /// The number of loads of the seed word `global`.
+    fn seed_load_count(ir: &str, global: &str) -> usize {
+        let needle = format!("load i64, ptr @{global}");
+        ir.lines().filter(|line| line.contains(&needle)).count()
+    }
+
+    /// An integer key is mixed inline with the seed words, so the table never
+    /// pays an FFI hop for it.
+    #[test]
+    fn test_hash_key_i64_key_mixes_inline_without_calling_the_string_hash() {
+        let ir = ir_of(&single_key_program(HirType::I64));
+        assert_eq!(
+            call_count(&ir, &seeded_string_hash_symbol()),
+            0,
+            "IR was:\n{ir}",
+        );
+    }
+
+    /// Each seed word is read once, by the one key that needs it.
+    #[test]
+    fn test_hash_key_i64_key_loads_both_seed_words_once() {
+        let ir = ir_of(&single_key_program(HirType::I64));
+        assert_eq!(seed_load_count(&ir, LL_HASH_SEED_LO), 1, "IR was:\n{ir}");
+        assert_eq!(seed_load_count(&ir, LL_HASH_SEED_HI), 1, "IR was:\n{ir}");
+    }
+
+    /// A string key goes through the seeded hash, called exactly once.
+    #[test]
+    fn test_hash_key_string_key_calls_the_seeded_string_hash_once() {
+        let ir = ir_of(&single_key_program(HirType::String));
+        assert_eq!(
+            call_count(&ir, &seeded_string_hash_symbol()),
+            1,
+            "IR was:\n{ir}",
+        );
+    }
+
+    /// An `i8` key widens by zero-extension: the hash is over the key's bits, so
+    /// `i8(-1)` and `u8(255)` must hash alike.
+    #[test]
+    fn test_hash_key_i8_key_zero_extends_before_mixing() {
+        let ir = ir_of(&single_key_program(HirType::I8));
+        assert!(ir.contains("zext i8"), "IR was:\n{ir}");
+        assert!(!ir.contains("sext i8"), "IR was:\n{ir}");
+    }
+
+    /// An `i32` key widens the same way as the narrow keys beside it.
+    #[test]
+    fn test_hash_key_i32_key_zero_extends_before_mixing() {
+        let ir = ir_of(&single_key_program(HirType::I32));
+        assert!(ir.contains("zext i32"), "IR was:\n{ir}");
+        assert!(!ir.contains("sext i32"), "IR was:\n{ir}");
+    }
+
+    /// A class handle hashes its address: pointer identity is the key, so the
+    /// address is converted to an integer before the mix.
+    #[test]
+    fn test_hash_key_class_handle_hashes_the_object_address() {
+        let mut hir = HirProgram::new();
+        let class = hir.add_type(HirTypeDef::Class {
+            name: "C".into(),
+            base: None,
+            traits: vec![],
+            fields: vec![],
+            methods: vec![],
+            type_params: vec![],
+            type_args: vec![],
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        });
+        let handle = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let (parameter, key) = param(0, handle);
+        push_hash_probe(&mut hir, vec![parameter], key);
+        let ir = ir_of(&hir);
+        assert!(ir.contains("ptrtoint"), "IR was:\n{ir}");
+    }
+
+    /// A float key is refused, naming its type: NaN is not equal to itself, so
+    /// hashing it would break the table's equality.
+    #[test]
+    fn test_hash_key_float_key_is_refused_naming_the_type() {
+        let mut hir = HirProgram::new();
+        let (parameter, key) = param(0, HirType::F32);
+        push_hash_probe(&mut hir, vec![parameter], key);
+        let ctx = Context::new();
+        let errors =
+            compile_hir_to_module(&hir, &ctx, "t").expect_err("a float key must be refused");
+        let expected = msg::hash_key_unsupported_ty(&HirType::F32);
+        assert!(
+            errors.iter().any(|e| matches!(
+                e,
+                CodegenError::Internal { message } if *message == expected
+            )),
+            "got {errors:?}",
+        );
+    }
+
+    /// The seed words are defined zero-initialised in the owning unit, so the
+    /// prologue's store lands in storage that exists.
+    #[test]
+    fn test_hash_seed_words_are_defined_zeroed_in_the_owning_unit() {
+        let ir = ir_of(&single_key_program(HirType::I64));
+        for global in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
+            let prefix = format!("@{global} =");
+            let definition = ir
+                .lines()
+                .find(|line| line.starts_with(prefix.as_str()))
+                .expect("the seed word is defined");
+            assert!(definition.contains("global i64 0"), "IR was:\n{ir}");
+        }
+    }
 }

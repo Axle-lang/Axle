@@ -2,6 +2,8 @@
 
 **What it is.** The rule that decides whether a standard-library name is a method or a free function. **Why it matters.** One rule keeps every module's names predictable. **How to use it.** Ask the questions in the order the page gives them.
 
+**This page covers** the three-question rule, the prelude gate (what earns a bare name), how each answer is implemented in sema and the stdlib, the borderline classes (`Random`, `Async`, `Float`, `Char`, `Process`) and the one gap the rule works around.
+
 Every name the standard library exposes is placed by one rule, asked as three
 questions in order. The rule is not a style preference: it decides whether a
 caller writes `x.abs().sqrt()` or the shape this page rejects — a fieldless
@@ -54,6 +56,11 @@ The test is mechanical: **if the class has no field, it is not a class.**
 Either its members are about a value (question 1: methods) or they are not
 (question 3: free functions of the module).
 
+`tools/watchdogs/check_facade_delegates.sh` holds the neighbouring edge: a
+static facade that survives (`Random`, `Float`, `Char`) delegates to the
+free functions of its file and never re-declares an `extern "C" fn` the file
+already declares at top level.
+
 ## The prelude gate
 
 A name goes **bare** into the prelude only when both hold:
@@ -91,7 +98,10 @@ What an entry costs the user turns on whether it is a **free function** or a
 
 The four bare builtins (`print`, `println`, `eprint`, `eprintln`) declare
 themselves so, on the builtin they describe: `BuiltinSpec::bare_prelude`
-(`axle_hir::tables::builtins`), read by `resolve_callable`. See
+(`axle_hir::tables::builtins`), read by `LowerCtx::resolve_callable`. They are
+the exception to the free-function rule above: `resolve_callable` answers a
+user's own top-level function before a bare-prelude builtin, so `fn println`
+is accepted and outranks the builtin. See
 [`../runtime/console.md`](../runtime/console.md) for the dispatch.
 
 ## How each answer is implemented
@@ -110,7 +120,8 @@ rather than conventional: the primitive path resolves its target through
 construction. A static on a class is not a reachable target, so the
 implementations are free functions and nothing delegates to a class.
 
-The receiver gate (`hir_builder::…::calls::method`) admits `string`, `i32`,
+The receiver gate (`hir_builder::expr::dispatch::calls::method`, asking
+`primitive_methods::admits_receiver`) admits `string`, `i32`,
 `i64`, `f64`, `f32`, `char`, `bool`, and the four unsigned widths (`u8` / `u16`
 / `u32` / `u64`) — admission is derived from the table, so a receiver is offered
 exactly when a row names it. Rows are keyed on **exact** receiver equality —
@@ -155,13 +166,17 @@ calls — question 2 — and the fact that it lives process-wide rather than
 per-instance does not make it absent. What the class buys here is that every
 call demonstrably reaches the one stream.
 
-**`Float` and `Char` are classes for their producers alone.** The receiver gate
-admits `f32` and `char`, so every *value* operation of either is a method —
-`x.toString()`, `c.toI32()` — and the classes hold only what has no receiver to
-hang on: `Float::parse` (which a `s.toF32()` would make a method on the text,
-one row away), and `Char::fromI32` / `parse` / `min` / `max`. A method body
-delegates to the same `__`-prefixed free function the table names, so the two
-spellings — `c.isDigit()` and `Char::isDigit(c)` — cannot answer differently.
+**`Float` and `Char` are classes for their producers and bounds.** The receiver
+gate admits `f32` and `char`, so every *value* operation of either is a method —
+`x.toString()`, `c.toI32()`. What has no receiver to hang on stays on the
+class: `Float::parse` (which a `s.toF32()` would make a method on the text, one
+row away), `Char::fromI32` / `parse`, and the zero-argument bounds
+(`Float::min()`, `Float::positiveInfinity()`, `Char::max()`, …), which are
+statics of the class because a type-associated constant does not exist (see the
+gap below). Both classes also keep a static spelling of each value operation
+(`Char::isDigit(c)`, `Float::isNaN(v)`) that delegates to the same `__`-prefixed
+free function the table names, so the two spellings — `c.isDigit()` and
+`Char::isDigit(c)` — cannot answer differently.
 
 **`ProcessBuilder` and `Process` are classes.** A pid and live stdio handles
 are exactly what question 2 asks about. What they do not carry is a stateless

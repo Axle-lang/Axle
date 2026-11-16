@@ -84,10 +84,10 @@ type ModuleRungs = HashMap<String, axle_ast::Visibility>;
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ModuleOwnNames {
     pub(crate) classes: HashSet<String>,
-    /// Mangled HIR-visible function names: bare `name` for free
-    /// fns, `Class.method` for class methods. Matches the shape
-    /// `HirProgram.functions.name` carries before
-    /// `rewrite_stdlib_names` post-processes them into their FFI form.
+    /// Mangled HIR-visible function names: bare `name` for free fns,
+    /// `Class.method` for class methods. Matches the shape
+    /// `HirProgram.functions.name` carries before [`rewrite_stdlib_names`]
+    /// post-processes them into their FFI form.
     pub(crate) functions: HashSet<String>,
     pub(crate) traits: HashSet<String>,
     /// Enums declared in this module. A cross-module reference
@@ -114,7 +114,7 @@ pub(crate) struct ModuleOwnNames {
     pub(crate) consts: Vec<HirConstExport>,
     /// The `@wait` / `@link` each function this module declares states, read
     /// by sema off the AST alone (`axle_sema::declared_bindings`) and keyed by
-    /// the HIR-visible name [`Self::functions`] uses — what `function_export`
+    /// the HIR-visible name [`Self::functions`] uses — what [`function_export`]
     /// exports for each declaration, and what `build_modules::wait_export`'s
     /// agreement lock holds the lowered `HirFunction::wait` to.
     pub(crate) bindings: DeclaredBindings,
@@ -309,11 +309,10 @@ fn run_pipeline() -> Result<(), BuildError> {
     }
 }
 
-/// Compile each sema-clean module to LLVM bitcode, merge the N
-/// blobs into a single `stdlib.bc`, and serialize `StdlibMetadata`
-/// to `stdlib_meta.bin`. Both land in `$OUT_DIR` and are surfaced
-/// via `cargo:rustc-env` so consumers know where to
-/// `include_bytes!` them from.
+/// Compile each sema-clean module to LLVM bitcode, merge the N blobs into a
+/// single `stdlib.bc`, and serialize [`StdlibMetadata`] to `stdlib_meta.bin`.
+/// Both land in `$OUT_DIR` and are surfaced via `cargo:rustc-env` so consumers
+/// know where to `include_bytes!` them from.
 fn emit_stdlib_artifacts(
     compiled: &[(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)],
     own_by_module: &HashMap<String, ModuleOwnNames>,
@@ -1008,6 +1007,7 @@ fn prediscover_stdlib_classes(
                 ctor_param_names,
                 ctor_throws,
                 ctor_kept_params: Vec::new(),
+                ctor_param_ownership: Vec::new(),
                 ctor_doc: None,
                 generic_params: generic_param_names,
                 method_docs: Vec::new(),
@@ -1173,6 +1173,7 @@ fn function_export(
         // Same supersession: the freshness verdict needs the lowered body.
         returns_fresh_alloc: false,
         kept_params: Vec::new(),
+        param_ownership: Vec::new(),
         wait: binding.wait,
     }
 }
@@ -1199,6 +1200,10 @@ fn trait_export(t: &axle_ast::TraitDecl) -> HirTraitExport {
             .iter()
             .map(|m| HirTraitMethodExport {
                 name: m.name.clone(),
+                // Superseded by the lowered-HIR export, like the rows of a
+                // function export built here.
+                receiver: None,
+                param_ownership: Vec::new(),
                 // The parser's `self` receiver is `Inferred`-typed and is
                 // not a declared parameter; `function_export` drops it the
                 // same way for a class method.
@@ -1413,10 +1418,9 @@ fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> HirTypeRef {
     }
 }
 
-/// One-shot loader for `axle_runtime::RUNTIME_METADATA`. Returns
-/// `None` when the runtime ships no classes (empty blob). Cached
-/// so repeated `parse_axle_file` calls don't redeserialise the
-/// same bytes.
+/// One-shot loader for `axle_runtime::RUNTIME_METADATA`. Returns `None` when
+/// the runtime ships no classes (empty blob). Cached so repeated
+/// [`parse_axle_file`] calls don't redeserialise the same bytes.
 fn runtime_metadata() -> Option<&'static StdlibMetadata> {
     use std::sync::OnceLock;
     static CELL: OnceLock<Option<StdlibMetadata>> = OnceLock::new();

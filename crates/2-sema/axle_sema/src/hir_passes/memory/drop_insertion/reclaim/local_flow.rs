@@ -15,9 +15,10 @@
 //! re-arms it. The reclaim fires at a store where the slot is `Unique`
 //! *entering* it — the displaced value provably has no other reference.
 //!
-//! Safety is conservative by construction. The CFG models only linear code,
-//! `if`, `while`, and nested blocks; **any** other control-flow statement,
-//! or a candidate local appearing inside intra-expression control flow
+//! Safety is conservative by construction. The CFG models linear code, `if`,
+//! the four loop forms, `break` / `continue` and nested blocks
+//! ([`super::local_cfg`]); **any** other control-flow statement, or a
+//! candidate local appearing inside intra-expression control flow
 //! (ternary / `??` / value-position block / short-circuit) — where a leaf
 //! scan could not be exact — makes the whole function *bail* (`None`), and
 //! the caller falls back to the flow-insensitive floor. On any lattice
@@ -35,7 +36,7 @@ use axle_sema_kernel::dataflow::{arriving_at, solve_forward, FixpointSpec, Forwa
 use axle_sema_kernel::error::defaults;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
-use super::local_cfg::{build_cfg, NodeEffect};
+use super::local_cfg::{build_cfg, HandOvers, NodeEffect};
 
 /// Per-slot ownership state at a program point, **ordered by how much it
 /// forbids**: `Unique ⊑ Bottom ⊑ Aliased`.
@@ -140,6 +141,7 @@ pub(super) fn flow_sensitive_sites(
     f: &HirFunction,
     facts: &OwnershipFacts,
     candidates: &HashSet<LocalId>,
+    hand_overs: &HandOvers,
 ) -> Option<HashSet<HirNodeId>> {
     if candidates.is_empty() {
         return Some(HashSet::new());
@@ -149,7 +151,7 @@ pub(super) fn flow_sensitive_sites(
         .enumerate()
         .map(|(i, id)| (*id, i))
         .collect();
-    let cfg = build_cfg(f, &cand_index, facts)?;
+    let cfg = build_cfg(f, &cand_index, facts, hand_overs)?;
 
     // A solve that did not reach a fixpoint proves nothing, so it contributes
     // no site and the caller keeps its flow-insensitive floor alone.
@@ -249,8 +251,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-        HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-        LocalId, TypeId,
+        HirForLoopStmt, HirForOfStmt, HirForPattern, HirFunction, HirIfStmt, HirLValue, HirProgram,
+        HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, TypeId,
     };
 
     use super::*;
@@ -290,6 +292,9 @@ mod tests {
         HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())
     }
     fn sites(stmts: Vec<HirStmt>, candidates: &[u32]) -> HashSet<HirNodeId> {
+        try_sites(stmts, candidates).expect("the body is modellable")
+    }
+    fn try_sites(stmts: Vec<HirStmt>, candidates: &[u32]) -> Option<HashSet<HirNodeId>> {
         let f = HirFunction {
             body: HirBlock::new(stmts, Span::dummy()),
             ..Default::default()
@@ -298,8 +303,62 @@ mod tests {
         p.push_function(f);
         let facts = OwnershipFacts::build(&p);
         let cands: HashSet<LocalId> = candidates.iter().copied().map(LocalId::new).collect();
-        flow_sensitive_sites(&p.functions[0], &facts, &cands).expect("linear body is modellable")
+        flow_sensitive_sites(&p.functions[0], &facts, &cands, &HandOvers::default())
     }
+    fn test_value(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        )
+    }
+    fn stmt(kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, Span::dummy())
+    }
+    fn block(stmts: Vec<HirStmt>) -> HirBlock {
+        HirBlock::new(stmts, Span::dummy())
+    }
+    fn while_loop(body: Vec<HirStmt>) -> HirStmt {
+        stmt(HirStmtKind::While(HirWhileStmt {
+            condition: test_value(900),
+            body: block(body),
+            bounds_prechecks: Vec::new(),
+            meta: Default::default(),
+        }))
+    }
+    fn when(then: HirStmt) -> HirStmt {
+        stmt(HirStmtKind::If(HirIfStmt {
+            condition: test_value(901),
+            then_block: block(vec![then]),
+            else_arm: None,
+        }))
+    }
+    fn for_of(iterable: HirExpr, body: Vec<HirStmt>) -> HirStmt {
+        stmt(HirStmtKind::ForOf(HirForOfStmt {
+            pattern: HirForPattern::Identifier(LocalId::new(ELEMENT)),
+            iterable,
+            body: block(body),
+            bounds_prechecks: Vec::new(),
+            has_outer_continue: false,
+            meta: Default::default(),
+        }))
+    }
+    fn for_loop(update: HirExpr) -> HirStmt {
+        stmt(HirStmtKind::ForLoop(HirForLoopStmt {
+            init: None,
+            condition: Some(test_value(902)),
+            update: Some(update),
+            body: block(vec![when(stmt(HirStmtKind::Continue))]),
+            bounds_prechecks: Vec::new(),
+            meta: Default::default(),
+        }))
+    }
+
+    /// The binding a `for-of` fixture iterates with.
+    const ELEMENT: u32 = 50;
+    /// A local the fixtures never declare as a candidate.
+    const OTHER: u32 = 7;
 
     #[test]
     fn test_flow_reclaims_only_where_uniquely_owned_after_aliasing() {
@@ -362,6 +421,125 @@ mod tests {
         assert!(!s.contains(&HirNodeId::new(10)));
     }
 
+    /// `while { s = fresh@10; if (c) { break; } }` — a `break` is modelled, so
+    /// the function keeps its flow answer and every round's store is a site.
+    #[test]
+    fn test_flow_reclaims_a_store_in_a_loop_left_by_a_break() {
+        let s = sites(
+            vec![
+                decl(0, fresh(1)),
+                while_loop(vec![
+                    reassign(10, 0, fresh(11)),
+                    when(stmt(HirStmtKind::Break)),
+                ]),
+            ],
+            &[0],
+        );
+        assert!(s.contains(&HirNodeId::new(10)));
+    }
+
+    /// `while { s = fresh@10; let a = s; if (c) { continue; } s = fresh@20; }`.
+    /// The `continue` carries the aliased state back to the header, so the
+    /// round after it reaches @10 with `a` still holding what `s` holds: not a
+    /// site. A graph that dropped the `continue` edge would free that buffer.
+    #[test]
+    fn test_flow_continue_carries_an_alias_back_to_the_loop_header() {
+        let s = sites(
+            vec![
+                decl(0, fresh(1)),
+                while_loop(vec![
+                    reassign(10, 0, fresh(11)),
+                    decl(1, ex(12, HirExprKind::Local(LocalId::new(0)))),
+                    when(stmt(HirStmtKind::Continue)),
+                    reassign(20, 0, fresh(21)),
+                ]),
+            ],
+            &[0],
+        );
+        assert!(
+            !s.contains(&HirNodeId::new(10)),
+            "the continue edge aliases @10"
+        );
+        assert!(!s.contains(&HirNodeId::new(20)), "`a` aliases @20");
+    }
+
+    /// Control for the test above: without the `continue`, the latch reaches
+    /// the header from @20 alone and @10 is uniquely owned.
+    #[test]
+    fn test_flow_without_a_continue_the_loop_store_is_a_site() {
+        let s = sites(
+            vec![
+                decl(0, fresh(1)),
+                while_loop(vec![
+                    reassign(10, 0, fresh(11)),
+                    decl(1, ex(12, HirExprKind::Local(LocalId::new(0)))),
+                    reassign(20, 0, fresh(21)),
+                ]),
+            ],
+            &[0],
+        );
+        assert!(s.contains(&HirNodeId::new(10)));
+    }
+
+    /// A `for-of` body is modelled; the store in it is a site when the loop
+    /// iterates something else.
+    #[test]
+    fn test_flow_reclaims_a_store_in_a_for_of_body() {
+        let other = ex(30, HirExprKind::Local(LocalId::new(OTHER)));
+        let s = sites(
+            vec![
+                decl(0, fresh(1)),
+                for_of(other, vec![reassign(10, 0, fresh(11))]),
+            ],
+            &[0],
+        );
+        assert!(s.contains(&HirNodeId::new(10)));
+    }
+
+    /// `for (x of s) { s = fresh@10 }` — the loop holds the buffer it walks, so
+    /// the store inside it must not free that buffer.
+    #[test]
+    fn test_flow_store_into_the_iterated_local_is_not_a_site() {
+        let iterated = ex(30, HirExprKind::Local(LocalId::new(0)));
+        let s = sites(
+            vec![
+                decl(0, fresh(1)),
+                for_of(iterated, vec![reassign(10, 0, fresh(11))]),
+            ],
+            &[0],
+        );
+        assert!(!s.contains(&HirNodeId::new(10)));
+    }
+
+    /// A `for` update the `continue` skips in the graph must not carry a
+    /// candidate's store: the function falls back to the floor.
+    #[test]
+    fn test_flow_refuses_a_for_update_that_stores_a_candidate() {
+        let update = ex(
+            40,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(fresh(41)),
+            }),
+        );
+        let found = try_sites(vec![decl(0, fresh(1)), for_loop(update)], &[0]);
+        assert!(found.is_none());
+    }
+
+    /// Control: an update that touches no candidate keeps the flow answer.
+    #[test]
+    fn test_flow_admits_a_for_update_over_other_locals() {
+        let update = ex(
+            40,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(OTHER)),
+                value: Box::new(test_value(41)),
+            }),
+        );
+        let found = try_sites(vec![decl(0, fresh(1)), for_loop(update)], &[0]);
+        assert!(found.is_some());
+    }
+
     /// The slot order is a **total** order, and every lattice law the solver
     /// relies on follows from that. Exhaustive over the three-element domain,
     /// so a re-ranking that broke antisymmetry or made the join disagree with
@@ -413,7 +591,8 @@ mod tests {
         p.push_function(f);
         let facts = OwnershipFacts::build(&p);
         let cand_index: HashMap<LocalId, usize> = [(LocalId::new(0), 0usize)].into_iter().collect();
-        build_cfg(&p.functions[0], &cand_index, &facts).expect("a linear body is modellable")
+        build_cfg(&p.functions[0], &cand_index, &facts, &HandOvers::default())
+            .expect("a linear body is modellable")
     }
 
     #[test]

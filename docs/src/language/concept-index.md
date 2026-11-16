@@ -39,6 +39,8 @@ section covers it.
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
 | `::` (static / module access — `Color::Red`, `Config::load`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
+| `copy a` (a second, independent struct value) · `own a` (hand the value over) | [Structs: `copy` and `own`](../memory/structs-copy-and-own.md) |
+| `clone()` on a class (how `copy` duplicates an object) | [Structs: `copy` and `own` → A class says how it is copied](../memory/structs-copy-and-own.md#a-class-says-how-it-is-copied) |
 | `T { field }` (field shorthand) · `field : T = v` (default) · `..base` (spread) | [Language tour → Structs](./tour.md#structs--value-semantics) |
 | `f(name: value)` (named argument) | [Language tour → Naming arguments at the call site](./tour.md#naming-arguments-at-the-call-site) |
 | `(A, B)` tuple · `t.0` element access | [Language tour → Tuples](./tour.md#tuples--several-values-one-expression) |
@@ -78,7 +80,7 @@ section covers it.
 |---|---|---|
 | (none — borrowed) | Borrowed reference; the borrow cannot escape the call | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) |
 | `mut` | Mutable in place; ownership stays with caller | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) |
-| `own` | Consumes the value; caller can't use it after | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) |
+| `own` | Consumes the value; caller can't use it after. A struct holding an array is passed `copy a` or `own a` | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) · [Structs: `copy` and `own`](../memory/structs-copy-and-own.md#passing-a-struct-to-a-function) |
 
 ## Types
 

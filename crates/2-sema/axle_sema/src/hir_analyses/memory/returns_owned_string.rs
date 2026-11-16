@@ -2,8 +2,10 @@
 //!
 //! Stamps [`axle_hir::HirFunction::returns_owned_string`] on every
 //! `String`-returning user function whose result is a freshly-allocated
-//! buffer the caller may safely free. A function qualifies when **every**
-//! `return` (and the body tail) yields an *owning producer*:
+//! buffer the caller may safely free.
+//!
+//! A function qualifies when **every** `return` (and the body tail) yields an
+//! *owning producer*:
 //!
 //!   * a `StringConcat` (the concat runtime always allocates fresh),
 //!   * a `Call` to a native `String` shim (malloc-backed result),
@@ -19,12 +21,13 @@
 //!
 //! Any other return shape (a parameter read, a field, a reassigned or
 //! borrowed local) leaves the function NOT owning, so a caller never frees
-//! a value it does not own. An accumulator is the one reassigned local
-//! admitted, by the same predicate `drop_insertion` takes it over by: that
-//! pass releases each value a store supersedes and skips the returned one,
-//! which the caller then owns. The result feeds
-//! [`super::ffi_string_ownership`] (which flags `let s = f(...)`) and
-//! `materialize_temps` (which hoists such a call out of a concat).
+//! a value it does not own.
+//!
+//! An accumulator is the one reassigned local admitted, by the same predicate
+//! `drop_insertion` takes it over by: that pass releases each value a store
+//! supersedes and skips the returned one, which the caller then owns. The
+//! result feeds [`super::ffi_string_ownership`] (which flags `let s = f(...)`)
+//! and `materialize_temps` (which hoists such a call out of a concat).
 //!
 //! Computed as a monotone call-graph fixpoint (the owning set only grows),
 //! so mutual recursion that cannot be proven owning stays `false`. Runs on
@@ -70,6 +73,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // Shared resolver so the owning-producer predicate resolves a
     // static-method callee the same way `ffi_string_ownership` does.
     let facts = OwnershipFacts::build(program);
+
     // The bodiless callees an accumulator may be handed to and stay its own.
     let native_fns: HashSet<u32> = program
         .functions
@@ -102,7 +106,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     });
 
     for f in program.functions.iter_mut() {
-        f.returns_owned_string = owning.contains(&f.id.0);
+        f.set_returns_owned_string(owning.contains(&f.id.0));
     }
 }
 
@@ -449,6 +453,83 @@ fn main() : i32 {
 }
 ",
             "shout",
+        ));
+    }
+
+    /// A local initialised by a concat, then reassigned to a borrowed parameter,
+    /// holds the caller's buffer at the return. It is not an accumulator (its
+    /// store is a borrow), so only the reassignment check keeps it out of the
+    /// owning set.
+    #[test]
+    fn test_returns_owned_reassigned_concat_local_holding_a_borrow_is_not_owned() {
+        assert!(!owns_its_result(
+            "fn pick(s : string) : string {
+    let mut t : string = \"a\" + \"b\";
+    t = s;
+    return t;
+}
+fn main() : i32 {
+    let r : string = pick(\"x\" + \"y\");
+    return r.length - 2;
+}
+",
+            "pick",
+        ));
+    }
+
+    /// A local aliasing a **borrowed** parameter is not owned: the caller still
+    /// holds that buffer, and a `let` of it is no transfer. A producer rule that
+    /// accepted every parameter read would mark this owned.
+    #[test]
+    fn test_returns_owned_string_local_aliasing_a_borrowed_parameter_is_not_owned() {
+        assert!(!owns_its_result(
+            "fn alias(s : string) : string {
+    let t : string = s;
+    return t;
+}
+fn main() : i32 {
+    let r : string = alias(\"x\" + \"y\");
+    return r.length - 2;
+}
+",
+            "alias",
+        ));
+    }
+
+    /// Two functions that only return each other's result never reach a proof:
+    /// the fixpoint starts from "not owning" and grows, so the cycle stays out.
+    /// A greatest-fixpoint reading would mark both owned.
+    #[test]
+    fn test_returns_owned_mutually_recursive_callers_are_not_owned() {
+        let src = "fn ping(n : i32) : string {
+    return pong(n);
+}
+fn pong(n : i32) : string {
+    return ping(n);
+}
+fn main() : i32 {
+    let r : string = ping(1);
+    return r.length;
+}
+";
+        assert!(!owns_its_result(src, "ping"));
+        assert!(!owns_its_result(src, "pong"));
+    }
+
+    /// A string literal is rodata, which the caller may "free" as a no-op, so a
+    /// function returning one is owning. Without the literal arm it is not.
+    #[test]
+    fn test_returns_owned_string_literal_return_is_owned() {
+        assert!(owns_its_result(
+            "fn greeting() : string {
+    return \"hi\";
+}
+fn main() : i32 {
+    let r : string = greeting();
+    return r.length - 2;
+}
+",
+            "greeting",
         ));
     }
 }

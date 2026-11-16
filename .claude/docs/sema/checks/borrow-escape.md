@@ -1,47 +1,66 @@
 # `borrow_escape` — E0513 borrows are second-class
 
-Closes the dangling-borrow hole **without region inference**. A `borrowed` / `mut` reference is *second-class*: it
-is valid only for the duration of the call that lent it. The flow lattice
-(`flow/`) tracks consume / use-after-free *within* a function but
-deliberately does no lifetime analysis, so a borrow that **escapes the
-frame** — returned, stored into a field, stored into an array element, or
-stored through a pointer — would outlive its owner with no diagnostic.
-This check forbids those escape positions outright — only `own` and
+**What this page covers.** The check that stops a `borrowed` / `mut` reference
+from outliving the call that lent it: the escape positions it refuses, what it
+exempts and why, and what it leaves open.
+
+It closes the dangling-borrow hole **without region inference**. A borrow is
+*second-class*: valid only for the duration of the call. The flow lattice
+(`flow/`) tracks consume / use-after-free *within* a function and does no
+lifetime analysis, so a borrow that **escapes the frame** — returned, stored
+into a field, an array element, or through a pointer — would outlive its owner
+with no diagnostic. This check forbids those positions outright: only `own` and
 `Shared<T>` may outlive the call.
 
 **Entry / exit.** Entry: the HIR is built and ownership-annotated. Exit: every
 escape of a reference-typed `borrowed`/`mut` binding — `return <borrow>`, the
 implicit return of a function-body tail expression (`fn f() : Box { b }`), or a
-store into a field / array element / through a pointer (`obj.f = b`, `arr[i] = b`,
-`*p = b`) — has surfaced E0513, and so has every such store of an owning field
-read out of one. A return position that is itself control flow in value position
-(`return cond ? a : b`, a `match`/`if`/`??` whose branches are borrows, a value
-block) is destructured into its branches: each branch is itself a return position,
-so a borrow laundered through a conditional is caught.
+store into a field / array element / through a pointer (`obj.f = b`,
+`arr[i] = b`, `*p = b`, and the compound forms) — has surfaced E0513, and so has
+every such store of an owning field read out of one.
 
-A sibling rule already covers the concurrency escape: `spawn(&local)` is
-**E0509** (`hir_builder::expr::dispatch::concurrency`).
+A return position that is itself control flow in value position
+(`return cond ? a : b`, a `match` / `if` / `??` whose branches are borrows, a
+value block) is destructured into its branches by
+`escape::for_each_value_out`: each branch is a return position, so a borrow
+laundered through a conditional is caught, including a block-bodied `match` arm.
+
+A sibling rule covers the concurrency escape, **E0509**. `spawn(&local)` is
+refused where the call is lowered (`hir_builder::expr::dispatch::concurrency`).
+A borrowed object handed to a launch (`spawn`, `Thread::run`, `Thread::create`)
+is refused by `launch_borrow.rs`, which tracks the same borrows as this check
+plus the receiver `self`: a borrowed parameter, a field of it, or a local bound
+to either. The task must co-own the object as a `Shared<T>` or be handed it
+`own`; a scalar, a `string`, a struct value and a stdlib handle are not objects
+here.
 
 ## Where it lives
 
-`crates/2-sema/axle_sema/src/hir_checks/ownership/borrow_escape.rs`, wired into
-the ownership check entry (`ownership::check`) alongside `mutate` and
-`flow` — it runs per user function during the blocking-check phase. It
-rides `HirVisit` (the light pattern, like `closeable_check`).
+| Piece | Location |
+|---|---|
+| The check | `crates/2-sema/axle_sema/src/hir_checks/ownership/borrow_escape.rs` |
+| Store-target classifier, value-out walk | `crates/2-sema/axle_hir_facts/src/ownership/escape.rs` (`classify_escape`, `for_each_value_out`) |
+| Reference-type predicate | `HirType::is_escapable_ref` (`axle_hir/src/ty/classify/ownership.rs`) |
+| Inert-value-type predicate | `HirProgram::is_inert_value_ty` / `is_inert_value_type` (`axle_hir/src/program/model/value_type.rs`) |
+
+`ownership::check` runs it per user function, after `mutate` and `flow`, and
+skips a `carried_body` generic (checked at the stdlib build). It rides `HirVisit`
+(the light pattern, like `closeable_check`). The store-target half is decided by
+`classify_escape`, which the check reads rather than re-deriving; a `Local` /
+`Param` target is an in-frame rebind and is safe.
 
 The flat alias tracking assumes per-function-unique `LocalId`s: `borrow_locals`
-grows in source order and is never cleared at a branch exit, so an alias
-established inside one branch stays marked for the rest of the body. This is
-sound *only* because a `LocalId` is minted once per `let` and never reused across
-scopes within a function, so two distinct source bindings never collide on the
-same id — the flow lattice that would clear an alias at scope exit is not needed
-under the invariant, and a `debug_assert!` in `check_function` pins it against a
-future slot-reuse pass.
+grows in source order and is not cleared at a branch exit, so an alias
+established inside one branch stays marked for the rest of the body (only a
+reassignment `r = <non-borrow>` clears it). This is sound *only* because a
+`LocalId` is minted once per `let` and never reused across scopes within a
+function, so two distinct source bindings never collide on the same id. A
+`debug_assert!` in `check_function` pins it against a slot-reuse pass.
 
 ## What it flags (E0513)
 
-For every parameter that is a **reference-typed** `borrowed`/`mut`
-binding (and every local that directly aliases one via `let r = p`):
+For every parameter that is a **reference-typed** `borrowed`/`mut` binding (and
+every local that directly aliases one via `let r = p` or `r = p`):
 
 | Escape position | Example | Verdict |
 |---|---|---|
@@ -49,12 +68,6 @@ binding (and every local that directly aliases one via `let r = p`):
 | Store into a field | `self.f = p;` / `obj.f = p;` | E0513 (`stored in a field`) |
 | Store into an array element | `arr[i] = p;` | E0513 (`stored in an array element`) |
 | Store through a pointer | `*q = p;` | E0513 (`stored through a pointer`) |
-
-The four escape positions are the three store targets (a field, an array
-element, a pointer deref) and the return site. The store-target half is decided
-by `classify_escape` in `crates/2-sema/axle_hir_facts/src/ownership/escape.rs`,
-which the check reads rather than re-deriving. A `Local` / `Param` target is an
-in-frame rebind and is safe.
 
 The check keys on **reference identity** — it fires when the escaping
 expression *is* the borrow binding (a bare `Param`/`Local`, or a local aliasing
@@ -81,13 +94,22 @@ through a field chain (`m.inner.store`) and through a local bound to one. A
 admits, and `drop_insertion` answers it at the caller. A `Shared<T>` / `Weak<T>`
 field, `| null` or not, is refcounted and stays out.
 
-## Three deliberate exemptions (keep it non-breaking)
+A `Shared<T>` borrow is co-owned rather than refused where the compiler
+increments it: returned whole (`refcount_balance`), or stored into a field or
+array element. A store through a pointer carries no increment and stays flagged.
+A conditional over `Shared` bindings in a return position
+(`return flag ? a : b;`) is judged leaf by leaf, as a plain `return a;` is:
+`refcount_balance` raises every arm of a branching strong reference a `return`
+owns, so each arm hands the caller a count of its own.
+
+## Exemptions (keep it non-breaking)
 
 1. **The receiver `self` is never a borrow binding here.** `self` is
-   `OwnershipKind::Borrowed`, but returning `self` for method chaining
-   (the builder pattern — pervasive in the stdlib's `StringBuilder`) is
-   sound: the caller owns the receiver and gets back a reference to its
-   own live object. Keyed on the param name `naming::SELF_PARAM_NAME`.
+   `OwnershipKind::Borrowed`, but returning `self` for method chaining (the
+   builder pattern — pervasive in the stdlib's `StringBuilder`) is sound: the
+   caller owns the receiver and gets back a reference to its own live object.
+   The receiver is the parameter `HirFunction::receiver_param` names (the
+   canonical `naming::SELF_PARAM_NAME`).
 
    The exemption covers the receiver and does **not** peel a derived
    expression, so `return self.buf;` — a getter handing out an owned field —
@@ -99,19 +121,21 @@ field, `| null` or not, is refcounted and stays out.
    and the cost is a leak until the callee's return is proven fresh — never
    a use-after-free.
 2. **Only reference-typed borrows are tracked** (`HirType::is_escapable_ref`:
-   `HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` / `User`,
-   and `Nullable` of those). A `borrowed i32`, `string`, `TypeParam`, or raw
-   `ptr<T>` is passed by value — returning or storing it copies the value,
-   never a dangling pointer. (Excluding `TypeParam` is what keeps generic
-   constructors like `Pair<K,V> { constructor(k:K){ self.key = k } }`
-   legal — the template body's `k` is a `TypeParam`, not a reference.)
+   `HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` / `User` /
+   `TraitObject`, and `Nullable` of those). A `borrowed i32`, `string`,
+   `TypeParam`, tuple or raw `ptr<T>` is passed by value — returning or storing
+   it copies the value, never a dangling pointer. Excluding `TypeParam` is what
+   keeps generic constructors like `Pair<K,V> { constructor(k:K){ self.key = k } }`
+   legal: the template body's `k` is a `TypeParam`, not a reference. A dynamic
+   `T[]`, a `Function` and a `Future` are excluded too, on purpose: arrays are
+   forwarded as ownership transfers, closures and handles are governed by
+   capture ownership and the concurrency model (the predicate's own doc says why).
 3. **An inert value type is not a reference.** `User(id)` spells a class
    and a `struct` the same way, so a struct parameter lands in the gate
    above as if it were a pointer — and it is not one: storing it *copies*
    it into the slot, so the field holds a new object and no borrow is
    left addressing the caller's. `check_function` therefore drops a
-   parameter whose type is a value type owning **nothing**, transitively
-   (`HirProgram::is_inert_value_type`, `axle_hir/src/program/model/value_type.rs`).
+   parameter whose type is a value type owning **nothing**, transitively.
 
    The exemption stops where ownership starts. A `struct Label { text :
    string }` is still gated: its copy duplicates a heap handle, and `own`
@@ -127,7 +151,7 @@ field, `| null` or not, is refcounted and stays out.
    asks a different question (is this parameter a pointer nobody keeps)
    and must keep its own answer.
 
-## Limit (honest)
+## Limits
 
 Only the **direct** escape positions are closed. An *indirect* escape — a
 borrow laundered through an intermediate data structure, or returned
@@ -135,7 +159,7 @@ behind a `Cast` — is not tracked (the check does not peel through derived
 expressions, by design: under-report rather than risk a false positive).
 The reachable, common dangling shapes (return / field-store / array-store
 / pointer-store / spawn) are covered; the residue is noted in
-`memory/philosophy.md`.
+[`../../memory/philosophy.md`](../../memory/philosophy.md).
 
 Two further edges are left out on purpose:
 
@@ -156,16 +180,15 @@ Two further edges are left out on purpose:
 
 ## Tripwires
 
-`tests/samples/compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned,store_field_of_borrow_in_field}.axle`
-→ E0513, plus `store_owning_struct_in_field.axle` for the boundary of the
-value-type exemption (a `struct` carrying a `string` is still gated).
-`tests/samples/compile_pass/ownership/{copy_value_field_out_of_a_borrow,nullable_shared_field_of_a_borrow_stored}.axle`
-hold the two edges of the owning-field rule: a scalar field stores freely, and a
-`Shared<T> | null` field is co-owned rather than refused.
-`tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining,store_value_struct_in_field}.axle`
-lock the three exemptions (value-copy-out stays legal; `return self` stays
-legal; an inert `struct` stores into a field and an array element with no
-`own`). The stdlib's `return self` sites are the end-to-end guard.
+| Samples (under `tests/samples/`) | Hold |
+|---|---|
+| `compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned,store_field_of_borrow_in_field}.axle` | E0513 |
+| `compile_fail/ownership/{return_borrow_via_match_block_tail,s08_return_borrow_ternary}.axle` | E0513 through a conditional / block-bodied branch |
+| `compile_fail/ownership/store_owning_struct_in_field.axle` | the boundary of the value-type exemption (a `struct` carrying a `string` is still gated) |
+| `compile_pass/ownership/{copy_value_field_out_of_a_borrow,nullable_shared_field_of_a_borrow_stored}.axle` | the two edges of the owning-field rule: a scalar field stores freely, a `Shared<T> \| null` field is co-owned rather than refused |
+| `compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining,store_value_struct_in_field}.axle` | the exemptions: value-copy-out stays legal, `return self` stays legal, an inert `struct` stores into a field and an array element with no `own` |
+
+The stdlib's `return self` sites are the end-to-end guard.
 
 ## See also
 

@@ -75,7 +75,9 @@ pub(crate) fn while_stmt(
     // `Nullable<T>` binding the guard proved non-null. Without it a while / for
     // loop silently drops the propagation, missing the narrowings an `if` on the
     // same shape would give the body.
-    let body_hir = ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| block::convert(ctx, body));
+    let body_hir = ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| {
+        block::convert_as_statement(ctx, body)
+    });
     HirStmt::new(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
@@ -100,7 +102,7 @@ pub(crate) fn do_while(
     // iteration onwards, which the propagation engine doesn't model. The body's
     // own bounds / null / type frames are opened by `block::convert` (via
     // `with_scope`), so no extra frame is pushed here.
-    let body_hir = block::convert(ctx, body);
+    let body_hir = block::convert_as_statement(ctx, body);
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
         HirStmtKind::DoWhile(HirDoWhileStmt {

@@ -20,7 +20,6 @@ use axle_hir::{
 };
 
 use axle_hir_facts::place::addr_taken;
-use axle_hir_facts::place::alias::peel_transparent;
 
 use super::proofs::{ResultProofs, Sources};
 
@@ -46,12 +45,13 @@ impl<'a> AwaitedValues<'a> {
     /// A greatest fixpoint: every local with a recorded write starts proven,
     /// and one is dropped once a write into it is not — a launch nothing
     /// proves, or a local already dropped. A value can only enter a local
-    /// through a write, so what survives holds proven handles alone. A local
-    /// written in any other way — an address taken, a capture, a compound
-    /// store, a call argument a `mut` parameter may write back through — and
-    /// an array of handles that appears anywhere but as an indexed or measured
-    /// receiver or a join's operand is dropped up front: its contents could
-    /// change where no write is recorded.
+    /// through a write, so what survives holds proven handles alone.
+    ///
+    /// A local written in any other way — an address taken, a capture, a
+    /// compound store, a call argument a `mut` parameter may write back through
+    /// — and an array of handles that appears anywhere but as an indexed or
+    /// measured receiver or a join's operand is dropped up front: its contents
+    /// could change where no write is recorded.
     pub(crate) fn of(f: &HirFunction, proofs: ResultProofs<'a>) -> Self {
         let handle_arrays = f
             .locals
@@ -129,7 +129,7 @@ impl<'a> AwaitedValues<'a> {
 
 /// The handle an `await` or a `.timeout(ms)` consumes.
 pub(super) fn awaited_future(value: &HirExpr) -> Option<&HirExpr> {
-    let kind = &peel_transparent(value).kind;
+    let kind = &value.peel_transparent().kind;
     if let HirExprKind::Await(awaited) = kind {
         return Some(&awaited.future);
     }
@@ -141,7 +141,7 @@ pub(super) fn awaited_future(value: &HirExpr) -> Option<&HirExpr> {
 
 /// The futures array of the join `future` mints right here.
 fn joined(future: &HirExpr) -> Option<&HirExpr> {
-    let HirExprKind::JoinCreate(join) = &peel_transparent(future).kind else {
+    let HirExprKind::JoinCreate(join) = &future.peel_transparent().kind else {
         return None;
     };
     Some(&join.futures)
@@ -212,12 +212,14 @@ impl HirVisit for Writes<'_> {
                     self.record(local, &assign.value);
                 }
             }
+
             // A write the table cannot read the value of.
             HirExprKind::Compound(_) | HirExprKind::IncDec(_) => {
                 if let Some(local) = expr.lvalue_write_target().and_then(HirLValue::local_root) {
                     self.poisoned.insert(local);
                 }
             }
+
             // The cleared positions of a handle array: read through, never
             // handed on.
             HirExprKind::Index(index) if self.handle_array(&index.receiver).is_some() => {
@@ -238,11 +240,12 @@ impl HirVisit for Writes<'_> {
             HirExprKind::Local(local) if self.handle_arrays.contains(local) => {
                 self.poisoned.insert(*local);
             }
+
             // A callee may write back through a `mut` parameter, a store this
             // walk never sees.
             HirExprKind::Call(call) => {
                 for arg in &call.args {
-                    if let HirExprKind::Local(local) = peel_transparent(arg).kind {
+                    if let HirExprKind::Local(local) = arg.peel_transparent().kind {
                         self.poisoned.insert(local);
                     }
                 }

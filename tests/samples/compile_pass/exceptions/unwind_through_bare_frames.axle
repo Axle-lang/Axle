@@ -49,7 +49,7 @@ fn relay_outer() : i32 ! Boom {
 }
 
 // NOT a bare frame: the `defer` is code on the unwind edge.
-fn guarded(w : Witness) : i32 ! Boom {
+fn guarded(mut w : Witness) : i32 ! Boom {
     defer {
         w.hit = 1;
     }

@@ -1,6 +1,6 @@
 //! Scalar loop-invariant code motion (LICM).
 //!
-//! Entry: `run`, every function of the program, in the post-check schedule.
+//! Entry: [`run`], every function of the program, in the post-check schedule.
 //! Exit: a loop body's top-level `let` of a pure non-trapping value — a pure
 //! non-throwing call, or a buried arithmetic sub-expression — lifted into a
 //! pre-header before the loop, computed once instead of every iteration.
@@ -11,46 +11,56 @@
 //! (a non-scalar value's drop is already scheduled by `drop_insertion`), `x` is
 //! never reassigned, and every operand `e` reads is external
 //! (`operands_all_external` — not reassigned, address-taken, body-declared, or
-//! the induction). `e` must be one of three surfaces: non-trapping pure
-//! arithmetic (`is_hoistable_init`, no `Div` / `Mod` whose divisor could be
-//! `0` / `-1`); a read of memory (`is_hoistable_load`: a field read such as
-//! `obj.scale`, a length read, a cast — never an `Index` or a `Deref`, which
-//! can trap if speculated ahead of a zero-trip loop, and
-//! `contains_trapping_load` refuses a subtree holding one anywhere), only when
-//! the whole body writes no memory (`body_writes_memory`); or a call proven
-//! pure and non-throwing (`is_hoistable_call`: `MemoryEffect::None` in the
-//! `purity` snapshot, absent from `may_throw`), under that same veto — the call
-//! writes nothing, but the body's writes could still matter to whatever
-//! depended on it running in place.
+//! the induction).
+//!
+//! `e` must be one of three surfaces: non-trapping pure arithmetic
+//! (`is_hoistable_init`, no `Div` / `Mod` whose divisor could be `0` / `-1`); a
+//! read of memory (`is_hoistable_load`: a field read such as `obj.scale`, a
+//! length read, a cast — never an `Index` or a `Deref`, which can trap if
+//! speculated ahead of a zero-trip loop, and `contains_trapping_load` refuses a
+//! subtree holding one anywhere), only when the whole body writes no memory
+//! (`body_writes_memory`); or a call proven pure and non-throwing
+//! (`is_hoistable_call`: `MemoryEffect::None` in the `purity` snapshot, absent
+//! from `may_throw`), under that same veto — the call writes nothing, but the
+//! body's writes could still matter to whatever depended on it running in
+//! place.
 //!
 //! A hoistable sub-expression buried in a still-variant term is extracted on
-//! its own (`SubexprExtractor`), inside the `trivial_leaf_children_mut` family
-//! only — it never crosses a `Call` / `Field` / `Index` / `Match` boundary into
-//! a pattern-bound or nested-loop-scoped local it could mistake for external.
+//! its own ([`SubexprExtractor`]), inside the `trivial_leaf_children_mut`
+//! family only — it never crosses a `Call` / `Field` / `Index` / `Match`
+//! boundary into a pattern-bound or nested-loop-scoped local it could mistake
+//! for external.
 //!
 //! ## Loops, soundness, ids
 //!
 //! `for-of` and `while` go through `pull_invariants` (the `for-of` folds its
 //! induction in via `add_induction`); `do-while` reuses that path with no
-//! pattern. A C-style `for` goes through `pull_for_loop_invariants`, gated on
+//! pattern.
+//!
+//! A C-style `for` goes through `pull_for_loop_invariants`, gated on
 //! `init` declaring a fresh local — the counter `update` reassigns; `update`
 //! lives outside `body.stmts`, so its writes (`add_expr_writes`) and memory
 //! stores (`expr_writes_memory`) are folded in by hand, and a `for (; cond; )`
 //! has no counter to exclude and is left untouched.
 //!
-//! `addr_taken::collect` is the whole-function aliasing floor, taken before the
-//! body is borrowed mutably: once the loop writes memory, every address-taken
-//! binding joins the variant set (`poison_address_taken`), because a store
-//! through an escaped pointer can change it with no reassignment the dependency
-//! scan would see, and Axle has no alias analysis to say otherwise.
+//! [`addr_taken::collect`] is the whole-function aliasing floor, taken before
+//! the body is borrowed mutably: once the loop writes memory, every
+//! address-taken binding joins the variant set (`poison_address_taken`),
+//! because a store through an escaped pointer can change it with no
+//! reassignment the dependency scan would see, and Axle has no alias analysis
+//! to say otherwise.
 //!
-//! `run` snapshots `HirProgram::purity` / `may_throw` itself, calling
+//! [`run`] snapshots `HirProgram::purity` / `may_throw` itself, calling
 //! `hir_analyses::purity` / `may_throw` directly, because `run_analyses` — the
 //! official phase-3 stamp — runs after this transform; the snapshot never
-//! reaches codegen. A sub-expression temporary is minted through `LocalMinter`,
-//! never `max(locals) + 1`: a `for` / `for-of` induction is bound to a phi with
-//! no backing `HirLocal`. Descent is `walk_stmt_rewrite`, bottom-up, and a `let`
-//! always precedes its uses, so one top-down sweep settles a whole chain.
+//! reaches codegen.
+//!
+//! A sub-expression temporary is minted through [`LocalMinter`], never
+//! `max(locals) + 1`: a `for` / `for-of` induction is bound to a phi with no
+//! backing `HirLocal`.
+//!
+//! Descent is [`walk_stmt_rewrite`], bottom-up, and a `let` always precedes its
+//! uses, so one top-down sweep settles a whole chain.
 
 mod invariance;
 mod load_hoist;
@@ -188,7 +198,9 @@ impl Licm<'_> {
     /// pre-header, `a` is defined outside the loop, so the following
     /// `let b = a*scale` is itself invariant. A `let` always precedes its
     /// uses, so one top-down sweep settles a whole chain — no fixpoint
-    /// needed. `self.minter` / `self.ids` are only touched by the
+    /// needed.
+    ///
+    /// `self.minter` / `self.ids` are only touched by the
     /// sub-expression extraction; the whole-statement hoist mints
     /// nothing (it moves an existing statement verbatim).
     fn pull_invariants(
@@ -238,11 +250,13 @@ impl Licm<'_> {
     /// nothing otherwise): that local is the induction counter `update`
     /// reassigns, so it is folded into the variant set exactly as a
     /// `for-of` pattern is, and a `for` with no such binding offers no
-    /// counter to exclude. `update` lives outside `body.stmts`, so both
-    /// its writes ([`invariance::add_expr_writes`]) and its potential
-    /// memory stores ([`invariance::expr_writes_memory`]) are folded in
-    /// by hand before the body is partitioned — [`invariance::collect`]
-    /// never sees the header slots.
+    /// counter to exclude.
+    ///
+    /// `update` lives outside `body.stmts`, so both its writes
+    /// ([`invariance::add_expr_writes`]) and its potential memory stores
+    /// ([`invariance::expr_writes_memory`]) are folded in by hand before the
+    /// body is partitioned — [`invariance::collect`] never sees the header
+    /// slots.
     fn pull_for_loop_invariants(&mut self, fl: &mut HirForLoopStmt) -> Vec<HirStmt> {
         let Some(init) = fl.init.as_deref() else {
             return Vec::new();
@@ -252,12 +266,14 @@ impl Licm<'_> {
         };
         let induction = vd.local;
         let mut deps = invariance::collect(&fl.body);
+
         // The counter changes every iteration; a value built from it is not
         // invariant, so it joins the variant set like a `for-of` induction.
         deps.mutated_locals.insert(induction);
         if let Some(update) = &fl.update {
             invariance::add_expr_writes(update, &mut deps);
         }
+
         // A load leaves the loop only if neither the body nor the `update`
         // writes memory it might read.
         let writes_memory = invariance::body_writes_memory(&fl.body, self.facts)
@@ -270,6 +286,7 @@ impl Licm<'_> {
         } else {
             LoadHoisting::Allowed
         };
+
         // A memory write (body or `update`) may reach an address-taken scalar
         // through an escaped pointer — fold those bindings into the variant
         // set so an init reading one is never hoisted stale.
@@ -1242,5 +1259,260 @@ mod tests {
             ),
             "the product is never rewritten into a hoisted temp read"
         );
+    }
+
+    // ── declines that a hoist would turn into a speculated trap or a stale read ──
+
+    fn int_lit(v: i128) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn binop(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::ArithBinary(HirArithBinary {
+                div: Default::default(),
+                signedness: ScalarSignedness::default(),
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+                unified_ty: HirType::I32,
+                exactness: Default::default(),
+            }),
+        )
+    }
+
+    /// `arr[k]` over a bounds-checked receiver, as a read expression.
+    fn index_read(recv_id: u32, idx_id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Index(axle_hir::HirIndexExpr {
+                receiver: Box::new(local(recv_id)),
+                idx: Box::new(local(idx_id)),
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    fn expr_stmt(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::new(0, 1))
+    }
+
+    /// `while (..) { let x = arr[k]; }` — the bounds check aborts on a bad
+    /// index, and a zero-trip loop never reaches it, so the read must stay in
+    /// the body. The `obj.scale` twin cannot trap and does lift.
+    #[test]
+    fn test_invariant_index_read_stays_because_the_loop_may_not_run() {
+        let kept = run_block(vec![while_loop(vec![let_stmt(5, index_read(0, 1))])]);
+        assert_eq!(kept.len(), 1, "the checked read stays, got {kept:#?}");
+        let lifted = run_block(vec![while_loop(vec![let_stmt(5, field_of(obj_local(0)))])]);
+        assert_eq!(lifted.len(), 2, "the field read lifts, got {lifted:#?}");
+    }
+
+    /// `a / b` traps when `b` is zero and the loop may run zero times, so the
+    /// division stays. `a / 8` cannot trap and lifts.
+    #[test]
+    fn test_invariant_integer_division_by_runtime_divisor_stays_in_the_loop() {
+        let kept = run_block(vec![while_loop(vec![let_stmt(
+            5,
+            binop(ArithOp::Div, local(0), local(1)),
+        )])]);
+        assert_eq!(kept.len(), 1, "the runtime division stays, got {kept:#?}");
+        let lifted = run_block(vec![while_loop(vec![let_stmt(
+            5,
+            binop(ArithOp::Div, local(0), int_lit(8)),
+        )])]);
+        assert_eq!(
+            lifted.len(),
+            2,
+            "the literal division lifts, got {lifted:#?}"
+        );
+    }
+
+    /// `let y = a / b + i;` with `i` reassigned: the quotient is buried in a
+    /// variant term, and the extractor would move it ahead of a loop that may
+    /// never run. The `a / 8` twin is extracted, proving the search does reach
+    /// a division.
+    #[test]
+    fn test_invariant_division_buried_in_a_variant_term_is_not_extracted() {
+        let kept = run_block(vec![while_loop(vec![
+            let_stmt(5, add(binop(ArithOp::Div, local(0), local(1)), local(2))),
+            assign_stmt(2, local(2)),
+        ])]);
+        assert_eq!(kept.len(), 1, "nothing extracted, got {kept:#?}");
+        let extracted = run_block(vec![while_loop(vec![
+            let_stmt(5, add(binop(ArithOp::Div, local(0), int_lit(8)), local(2))),
+            assign_stmt(2, local(2)),
+        ])]);
+        assert_eq!(
+            extracted.len(),
+            2,
+            "the literal quotient is extracted, got {extracted:#?}"
+        );
+    }
+
+    /// `for (let k = …; ; x = x + 1) { let p = a * b; }` where the update
+    /// reassigns the operand `a`: the body's product is not invariant across
+    /// the update. The twin retargets the update at the counter alone, and the
+    /// product lifts.
+    #[test]
+    fn test_forloop_update_reassigning_an_operand_blocks_hoist() {
+        let init = let_stmt(7, mul(local(0), local(0)));
+        let kept = run_block(vec![for_loop(
+            Some(init.clone()),
+            Some(assign_expr(0, local(9))),
+            vec![let_stmt(5, mul(local(0), local(1)))],
+        )]);
+        assert_eq!(kept.len(), 1, "the update writes a, got {kept:#?}");
+        let lifted = run_block(vec![for_loop(
+            Some(init),
+            Some(assign_expr(7, local(9))),
+            vec![let_stmt(5, mul(local(0), local(1)))],
+        )]);
+        assert_eq!(
+            lifted.len(),
+            2,
+            "the counter-only update lifts, got {lifted:#?}"
+        );
+    }
+
+    /// `x` is address-taken in an enclosing scope, and the body makes an opaque
+    /// call that may write through that address. The product reads `x`, so it
+    /// stays. The twin makes the call pure: nothing in the body writes memory,
+    /// and the product lifts.
+    #[test]
+    fn test_pure_init_reading_address_taken_local_stays_when_body_calls() {
+        let addr_of_x = || {
+            let mut addr = AddressTaken::default();
+            addr.locals.insert(LocalId::new(0));
+            addr
+        };
+        let purity = HashMap::new();
+        let may_throw = HashSet::new();
+        let kept = run_block_with_facts_and_addr(
+            vec![while_loop(vec![
+                expr_stmt(call_fn(9, Vec::new())),
+                let_stmt(5, mul(local(0), local(1))),
+            ])],
+            &purity,
+            &may_throw,
+            addr_of_x(),
+        );
+        assert_eq!(
+            kept.len(),
+            1,
+            "the opaque call may store to x, got {kept:#?}"
+        );
+
+        let (purity, may_throw) = pure_facts(9);
+        let lifted = run_block_with_facts_and_addr(
+            vec![while_loop(vec![
+                expr_stmt(call_fn(9, Vec::new())),
+                let_stmt(5, mul(local(0), local(1))),
+            ])],
+            &purity,
+            &may_throw,
+            addr_of_x(),
+        );
+        assert_eq!(
+            lifted.len(),
+            2,
+            "the pure call writes nothing, got {lifted:#?}"
+        );
+    }
+
+    /// The output of a first pass is a fixed point: the extracted temporary is a
+    /// bare read, which is never an invariant computation of its own, so a
+    /// second pass moves nothing further.
+    #[test]
+    fn test_licm_second_pass_moves_nothing_after_subexpr_extraction() {
+        let input = vec![while_loop(vec![
+            let_stmt(5, add(mul(local(0), local(1)), local(2))),
+            assign_stmt(2, local(2)),
+        ])];
+        let once = run_block(input);
+        assert_eq!(once.len(), 2, "first pass extracts w*h, got {once:#?}");
+        let twice = run_block(once.clone());
+        assert_eq!(twice.len(), 2, "second pass moves nothing, got {twice:#?}");
+        let HirStmtKind::While(w) = &twice[1].kind else {
+            panic!("expected while");
+        };
+        assert_eq!(w.body.stmts.len(), 2, "the let and the reassignment stay");
+    }
+
+    // ── statement-level writes ──────────────────────────────────────
+
+    /// `dst[lo..hi] = src[lo..hi]` as the bulk statement `array_idioms` leaves
+    /// behind: a store through `dst` that carries no `Assign` for the
+    /// expression walk to find.
+    fn array_copy_stmt(dst: u32, src: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ArrayCopy(axle_hir::HirArrayCopyStmt {
+                dst: local(dst),
+                src: local(src),
+                elem_ty: HirType::I32,
+                range: axle_hir::HirRangeBinary {
+                    inclusive: false,
+                    lo: Box::new(local(7)),
+                    hi: Box::new(local(8)),
+                    signedness: Default::default(),
+                },
+                lower_mode: axle_hir::ArrayBulkMode::RuntimeIntrinsic,
+                bounds: axle_hir::BulkBounds::Proven,
+            }),
+            Span::new(0, 1),
+        )
+    }
+
+    /// A body whose only write is a bulk copy still vetoes the load hoist: the
+    /// destination may be the very storage `obj.f` reads.
+    #[test]
+    fn test_invariant_load_stays_when_the_body_bulk_copies() {
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, field_of(obj_local(0))),
+            array_copy_stmt(9, 8),
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    /// A compiler-inserted release frees storage the load may have read.
+    #[test]
+    fn test_invariant_load_stays_when_the_body_frees() {
+        let free = HirStmt::new(HirStmtKind::Free(local(9)), Span::new(0, 1));
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, field_of(obj_local(0))),
+            free,
+        ])]);
+        assert_eq!(out.len(), 1, "nothing hoisted, got {out:#?}");
+    }
+
+    /// Control: a body of statements that only sequence (a nested block holding
+    /// a local assignment) writes no memory, so the load still lifts.
+    #[test]
+    fn test_invariant_load_hoists_past_a_block_that_writes_only_locals() {
+        let nested = HirStmt::new(
+            HirStmtKind::Block(HirBlock::new(
+                vec![assign_stmt(3, local(4))],
+                Span::new(0, 1),
+            )),
+            Span::new(0, 1),
+        );
+        let out = run_block(vec![while_loop(vec![
+            let_stmt(5, field_of(obj_local(0))),
+            nested,
+        ])]);
+        assert_eq!(out.len(), 2, "hoisted let + while, got {out:#?}");
     }
 }

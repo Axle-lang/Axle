@@ -6,11 +6,13 @@
 //! partition the program. Exit invariant: one object file per unit, in unit
 //! order, every body defined exactly once across them.
 //!
-//! No LLVM mechanism lives here. The threads and the per-worker `Context` are
+//! No LLVM mechanism lives here. The threads and the per-worker [`Context`] are
 //! [`axle_codegen_kernel::machine::emit_units`]; the module → object write is
-//! `binary::write_module`, the same door every other emit path takes. What is
-//! left is the Axle half: which plan a worker builds, and what a split build
-//! reports.
+//! [`binary::write_module`](write_module), the same door every other emit path
+//! takes.
+//!
+//! What is left is the Axle half: which plan a worker builds, and what a split
+//! build reports.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -146,4 +148,104 @@ fn record_stage_maxima(prof: Option<&Profiler>, worst: UnitTimings) {
     timings::record(prof, IR_BUILD, EMIT_DEPTH, worst.ir_build);
     timings::record(prof, LLVM_OPT, EMIT_DEPTH, worst.llvm_opt);
     timings::record(prof, OBJ_EMIT, EMIT_DEPTH, worst.obj_emit);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::llvm_err;
+
+    fn millis(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// A stage's wall clock is the slowest unit's, since the units run at once;
+    /// a sum would be CPU time and read as a regression against the serial build.
+    /// Each stage is maximised on its own, so the three answers come from
+    /// different units.
+    #[test]
+    fn test_unit_timings_max_takes_the_slowest_unit_per_stage() {
+        let fast_ir = UnitTimings {
+            ir_build: millis(3),
+            llvm_opt: millis(1),
+            obj_emit: millis(9),
+        };
+        let slow_ir = UnitTimings {
+            ir_build: millis(2),
+            llvm_opt: millis(4),
+            obj_emit: millis(5),
+        };
+        let worst = fast_ir.max(slow_ir);
+        assert_eq!(worst.ir_build, millis(3));
+        assert_eq!(worst.llvm_opt, millis(4));
+        assert_eq!(worst.obj_emit, millis(9));
+    }
+
+    /// The fold starts from the default, so a single unit's timings come through
+    /// unchanged; a fold that started from anything else would bias every row.
+    #[test]
+    fn test_unit_timings_default_is_the_identity_of_max() {
+        let one = UnitTimings {
+            ir_build: millis(7),
+            llvm_opt: millis(0),
+            obj_emit: millis(2),
+        };
+        let folded = one.max(UnitTimings::default());
+        assert_eq!(folded.ir_build, millis(7));
+        assert_eq!(folded.llvm_opt, millis(0));
+        assert_eq!(folded.obj_emit, millis(2));
+    }
+
+    /// Every unit's own error reaches the caller in unit order, so the diagnostic
+    /// reads the same whichever worker finished first.
+    #[test]
+    fn test_flatten_unit_errors_keeps_each_unit_error_in_order() {
+        let errors = vec![
+            UnitEmitError::Unit(vec![llvm_err("first")]),
+            UnitEmitError::Unit(vec![llvm_err("second"), llvm_err("third")]),
+        ];
+        let flat: Vec<String> = flatten_unit_errors(errors)
+            .iter()
+            .map(|e| e.to_string())
+            .collect();
+        assert_eq!(
+            flat,
+            vec![
+                "LLVM error: first".to_string(),
+                "LLVM error: second".to_string(),
+                "LLVM error: third".to_string(),
+            ]
+        );
+    }
+
+    /// A worker that unwound carries no error of its own, so the diagnostic must
+    /// name the unit by its index; without it the build reports a missing object
+    /// with nothing to say which one.
+    #[test]
+    fn test_flatten_unit_errors_names_the_unit_of_a_worker_that_unwound() {
+        let errors: Vec<UnitEmitError<Vec<CodegenError>>> = vec![UnitEmitError::Panicked {
+            index: 3,
+            detail: None,
+        }];
+        let flat = flatten_unit_errors(errors);
+        assert_eq!(flat.len(), 1);
+        let text = flat[0].to_string();
+        assert!(text.contains("codegen unit 3"), "got: {text}");
+    }
+
+    /// A panic that carried its message keeps it, since a compiler assertion
+    /// names its invariant there and dropping the message would leave only a
+    /// unit number.
+    #[test]
+    fn test_flatten_unit_errors_carries_the_panic_detail() {
+        let errors: Vec<UnitEmitError<Vec<CodegenError>>> = vec![UnitEmitError::Panicked {
+            index: 1,
+            detail: Some("slot table drifted".to_string()),
+        }];
+        let flat = flatten_unit_errors(errors);
+        assert_eq!(flat.len(), 1);
+        let text = flat[0].to_string();
+        assert!(text.contains("codegen unit 1"), "got: {text}");
+        assert!(text.contains("slot table drifted"), "got: {text}");
+    }
 }

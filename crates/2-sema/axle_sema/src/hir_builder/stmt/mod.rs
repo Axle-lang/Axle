@@ -51,10 +51,7 @@ pub(crate) fn convert_statement_seq(ctx: &mut LowerCtx, stmt: &AstStatement) -> 
 /// a nested block would hide those statements from every analysis that reads a
 /// definite path (a buffer reassigned inside it would look conditional).
 fn lower_unsafe_block(ctx: &mut LowerCtx, b: &AstBlock, span: Span) -> Vec<HirStmt> {
-    let mut block = ctx.with_unsafe(|ctx| block::convert(ctx, b));
-    // A block in statement position yields to nobody, so its lifted tail is a
-    // statement like the others.
-    block.settle_result_as_statement(|_| true);
+    let block = ctx.with_unsafe(|ctx| block::convert_as_statement(ctx, b));
     if block.owns_scope_state() {
         return vec![HirStmt::new(HirStmtKind::Block(block), span)];
     }
@@ -92,7 +89,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         StatementKind::Continue => HirStmt::new(HirStmtKind::Continue, stmt.span),
 
         StatementKind::Block(b) => {
-            let hb = block::convert(ctx, b);
+            let hb = block::convert_as_statement(ctx, b);
             HirStmt::new(HirStmtKind::Block(hb), stmt.span)
         }
 
@@ -101,7 +98,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         // the raw-pointer gates accept `ptr<T>` deref / `i64 ↔ ptr` casts. Codegen
         // never sees the distinction: sema decides, codegen reads.
         StatementKind::Unsafe(b) => {
-            let hb = ctx.with_unsafe(|ctx| block::convert(ctx, b));
+            let hb = ctx.with_unsafe(|ctx| block::convert_as_statement(ctx, b));
             HirStmt::new(HirStmtKind::Block(hb), stmt.span)
         }
 

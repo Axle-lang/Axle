@@ -388,7 +388,7 @@ class Table {
         return self.keys[slot];
     }
 }
-fn corrupt(t : Table) : void {
+fn corrupt(mut t : Table) : void {
     t.mask = 268435455;
 }
 fn main() : i32 {
@@ -525,7 +525,7 @@ class Vec {
     }
     pub fn setAt(mut self, i : i64, v : i64) : void { self.data[i] = v; }
 }
-fn hpush(h : Vec, size : i64, v : i64) : void {
+fn hpush(mut h : Vec, size : i64, v : i64) : void {
     if (size < h.size()) {
         h.setAt(size, v);
     } else {

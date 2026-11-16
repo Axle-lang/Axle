@@ -1,16 +1,18 @@
 //! Reject `for-of` / `for-in` over non-`Range<T>` iterables.
 //!
-//! Standalone `a..b` / `a..=b` expressions lower to a
-//! `{ T start, T end, i1 inclusive }` struct value via
-//! `axle_codegen::hir_codegen::expr::range_value::range_binary`. The remaining
-//! sema-time check here is the for-of iterable shape.
+//! Standalone `a..b` / `a..=b` expressions lower to a `{ T start, T end, i1
+//! inclusive }` struct value via
+//! `axle_codegen::hir_codegen::expr::range_value::range_binary`.
+//!
+//! The remaining sema-time check here is the for-of iterable shape.
 //!
 //! A `for x of items` whose `items` is an array or speaks an iteration protocol
 //! never reaches this check: lowering writes it as a counted loop or a `while`
 //! (`hir_builder::stmt::loops`). What arrives here as a non-`Range` iterable
-//! therefore iterates nothing. The rejection is at sema time so the user gets a
-//! pointed diagnostic with the iterable's span instead of a spanless
-//! `CodegenError::Unsupported`.
+//! therefore iterates nothing.
+//!
+//! The rejection is at sema time so the user gets a pointed diagnostic with the
+//! iterable's span instead of a spanless `CodegenError::Unsupported`.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
@@ -68,6 +70,9 @@ impl<'a> RangeChecker<'a> {
                     ));
             }
             HirType::Range(_) => {}
+            // The placeholder of an iterable already diagnosed upstream: a
+            // second "iteration protocol" error would only bury the cause.
+            HirType::Error => {}
             _ => {
                 self.errors.push(SemanticError::for_of_non_range_iterable(
                     &pretty_type(self.types, &iter.ty),
@@ -86,7 +91,10 @@ mod tests {
         HirFunctionKind, HirNodeId, HirStmt, HirStmtKind, LocalId,
     };
 
+    use axle_hir::HirIfStmt;
+
     use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -230,5 +238,100 @@ mod tests {
             "expected for_of_range_must_be_integer diagnostic, got {:?}",
             errors
         );
+    }
+
+    /// The induction register takes any integer width, so a 64-bit range is
+    /// accepted as the 32-bit one is.
+    #[test]
+    fn for_of_range_of_i64_is_silent() {
+        let p = for_of_with_iterable_ty(HirType::Range(Box::new(HirType::I64)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    #[test]
+    fn for_of_range_of_u64_is_silent() {
+        let p = for_of_with_iterable_ty(HirType::Range(Box::new(HirType::U64)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    /// A boolean element fails the same integer test a float does, and is refused
+    /// with the integer-range code rather than the generic iteration one.
+    #[test]
+    fn for_of_range_of_bool_is_refused_as_e0518() {
+        let p = for_of_with_iterable_ty(HirType::Range(Box::new(HirType::Bool)));
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert_eq!(errors.len(), 1, "{:?}", errors);
+        assert_eq!(errors[0].code, ErrorCode::E0518);
+    }
+
+    /// A `for-of` under an `if` is reached through the statement walk, so a
+    /// non-range iterable there is refused like one at the top level.
+    #[test]
+    fn for_of_non_range_inside_an_if_is_flagged() {
+        let inner = HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(1)),
+                iterable: HirExpr::new(
+                    HirNodeId::new(1),
+                    sp(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                ),
+                body: HirBlock::new(vec![], sp()),
+                meta: Default::default(),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+            }),
+            sp(),
+        );
+        let guarded = HirStmt::new(
+            HirStmtKind::If(HirIfStmt {
+                condition: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::Bool,
+                    HirExprKind::BoolLiteral(true),
+                ),
+                then_block: HirBlock::new(vec![inner], sp()),
+                else_arm: None,
+            }),
+            sp(),
+        );
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            kind: HirFunctionKind::Free,
+            body: HirBlock::new(vec![guarded], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut p = HirProgram::new();
+        p.push_function(f);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("iteration protocol")),
+            "{:?}",
+            errors
+        );
+    }
+
+    /// The bool-condition check suppresses a second diagnostic on a type that
+    /// already failed upstream. A `for-of` whose iterable is already the error
+    /// type reports the same root cause again, which is the cascade that check
+    /// avoids.
+    #[test]
+    fn for_of_error_typed_iterable_does_not_cascade() {
+        let p = for_of_with_iterable_ty(HirType::Error);
+        let mut errors = Vec::new();
+        check(&p, &mut errors);
+        assert!(errors.is_empty(), "{:?}", errors);
     }
 }

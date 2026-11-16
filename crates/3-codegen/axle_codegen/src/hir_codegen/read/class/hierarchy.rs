@@ -1,8 +1,9 @@
 //! Which concrete classes satisfy a membership test: the sets a runtime `is`, a
-//! `catch` arm and a trait dispatch compare a tag against. Each is read off a
-//! stamp sema computed from one index; a set rebuilt here would be a second
-//! opinion about inheritance, diverging at the first class minted after the
-//! analysis.
+//! `catch` arm and a trait dispatch compare a tag against.
+//!
+//! Each is read off a stamp sema computed from one index; a set rebuilt here
+//! would be a second opinion about inheritance, diverging at the first class
+//! minted after the analysis.
 
 use axle_hir::{FunctionId, HirType, HirTypeDef, TypeId};
 
@@ -10,8 +11,9 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 
 /// Every class whose `base` chain reaches `id`, transitively and **strictly**
-/// (`id` is not in the list), in ascending `TypeId` order so an accept-set chain
-/// is identical between builds. Stamped by `hir_analyses::subclass_closure`.
+/// (`id` is not in the list), in ascending [`TypeId`] order so an accept-set
+/// chain is identical between builds. Stamped by
+/// `hir_analyses::subclass_closure`.
 ///
 /// Empty for a definition with no [`axle_hir::ClassFacts`] and for one nothing
 /// derives from. That errs towards rejection: a membership test then accepts
@@ -70,9 +72,9 @@ pub(in crate::hir_codegen) fn catch_accepts(
 
 /// The `(class TypeId.0, name)` pairs `main` registers with the runtime's
 /// exception-class table so a native FFI throw can resolve `name -> class_id`.
-/// Only `HirTypeDef::Exception` is registered, since `axle_native_throw` looks up
-/// by exception name. Owned so the caller can re-borrow `cg` mutably while
-/// emitting.
+/// Only [`HirTypeDef::Exception`] is registered, since `axle_native_throw`
+/// looks up by exception name. Owned so the caller can re-borrow `cg` mutably
+/// while emitting.
 pub(in crate::hir_codegen) fn exception_registrations(
     cg: &ProgramCodegen<'_, '_>,
 ) -> Vec<(u32, String)> {
@@ -150,34 +152,5 @@ fn any_derives_from(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use axle_diagnostics::Span;
-
-    use super::*;
-
-    fn exception(name: &str, base: Option<TypeId>) -> HirTypeDef {
-        HirTypeDef::Exception {
-            name: name.to_string(),
-            base,
-            traits: Vec::new(),
-            fields: Vec::new(),
-            methods: Vec::new(),
-            span: Span::dummy(),
-        }
-    }
-
-    /// An exception base has subclasses exactly like a class base does: the
-    /// root `Exception` is the case whose flat access a path-aware TBAA node
-    /// would contradict.
-    #[test]
-    fn test_any_derives_from_counts_exception_bases() {
-        let base = TypeId::new(1);
-        let derived = TypeId::new(2);
-        let types = vec![
-            (base, exception("Base", None)),
-            (derived, exception("Derived", Some(base))),
-        ];
-        assert!(any_derives_from(&types, base));
-        assert!(!any_derives_from(&types, derived));
-    }
-}
+#[path = "hierarchy_tests.rs"]
+mod tests;

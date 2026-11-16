@@ -9,9 +9,8 @@ use axle_hir::{
     HirNewArray, HirNodeId, HirType, LocalId,
 };
 
-use super::strategy::{
-    array_repeat_freed_when_uninit, decide_array_repeat, decide_new_array, ArrayHolder,
-};
+use super::release_plan::array_repeat_freed_when_uninit;
+use super::strategy::{decide_array_repeat, decide_new_array, ArrayHolder};
 
 fn lit_int(v: i128, ty: HirType) -> HirExpr {
     HirExpr::new(
@@ -259,33 +258,49 @@ fn new_array_confined_small_constant_routes_stack_alloca() {
 }
 
 #[test]
-fn new_array_confined_past_the_stack_cap_routes_libc_calloc() {
-    // One element over the cap once the header is counted: the stamp is a
-    // verdict about the buffer, the threshold is still the tier's to apply.
+fn test_new_array_confined_past_the_stack_cap_routes_arena_bump() {
+    // One element over the cap once the header is counted: the frame slot
+    // declines it, and the confined buffer goes to the frame's arena instead.
     let count = lit_int(i128::from(STACK_ALLOC_BYTES_MAX / 8), HirType::I64);
     let m = confined_new_array(HirType::I64, count);
-    let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    let (strat, check) = decide_new_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::ArenaBump);
+    assert_eq!(check, ArrayCountCheck::None);
 }
 
-#[test]
-fn new_array_confined_dynamic_count_routes_libc_calloc() {
-    let count = HirExpr::new(
+fn dynamic_count() -> HirExpr {
+    HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I64,
         HirExprKind::Local(LocalId::new(0)),
-    );
-    let m = confined_new_array(HirType::I64, count);
+    )
+}
+
+#[test]
+fn test_new_array_confined_dynamic_count_routes_arena_bump_with_its_guard() {
+    let m = confined_new_array(HirType::I64, dynamic_count());
     let (strat, check) = decide_new_array(&m, ArrayHolder::Owned);
-    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    assert_eq!(strat, HirAllocStrategy::ArenaBump);
     assert_eq!(check, ArrayCountCheck::RequireNonNegative);
+}
+
+/// The control of the arena rung: the same shape, unconfined, stays libc.
+#[test]
+fn test_new_array_escaping_dynamic_count_routes_libc_calloc() {
+    let mut m = confined_new_array(HirType::I64, dynamic_count());
+    m.set_confinement(FrameConfinement::Escapes);
+    let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
 }
 
 #[test]
 fn new_array_confined_owning_element_routes_libc_calloc() {
     let m = confined_new_array(HirType::String, lit_int(16, HirType::I64));
     let (strat, _) = decide_new_array(&m, ArrayHolder::Owned);
+    assert_eq!(strat, HirAllocStrategy::LibcCalloc);
+    let dynamic = confined_new_array(HirType::String, dynamic_count());
+    let (strat, _) = decide_new_array(&dynamic, ArrayHolder::Owned);
     assert_eq!(strat, HirAllocStrategy::LibcCalloc);
 }
 
@@ -361,6 +376,7 @@ mod router {
             unwind: Default::default(),
             finalizer: None,
             ctor_fid: None,
+            ctor: Default::default(),
         }));
         match e.kind {
             HirExprKind::ArenaAlloc(a) => assert_eq!(a.strategy, HirAllocStrategy::ArenaBump),
@@ -401,6 +417,23 @@ mod router {
             DataInit::Zeroed,
             "routing never relaxes the clearing of a buffer: only `unzeroed_alloc` does"
         );
+    }
+
+    /// The arena rung lands on the node with the zeroing the builder promised:
+    /// arena memory is not zeroed, so `Zeroed` is what tells codegen to clear it.
+    #[test]
+    fn test_router_confined_dynamic_new_array_stamps_arena_bump() {
+        let confined = super::confined_new_array(HirType::I64, super::dynamic_count());
+        let e = route(HirExprKind::NewArray(confined));
+        let HirExprKind::NewArray(m) = e.kind else {
+            panic!("expected NewArray");
+        };
+        assert_eq!(m.strategy, HirAllocStrategy::ArenaBump);
+        assert_eq!(
+            m.runtime_check,
+            axle_hir::ArrayCountCheck::RequireNonNegative
+        );
+        assert_eq!(m.data_init, DataInit::Zeroed);
     }
 
     fn array_repeat(value: HirExpr, count: HirExpr) -> HirExprKind {

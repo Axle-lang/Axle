@@ -8,6 +8,10 @@ use crate::builder::{
 use crate::diamond::{BranchOutcome, Diamond};
 use crate::ir::Block;
 
+/// The refusal of an open on a block that already ends: reported before any block of the
+/// region is appended, so a refused open leaves the function as it found it.
+const OPEN_ON_TERMINATED_BLOCK: &str = "a guard opened on an already-terminated block";
+
 /// A φ joining two `i1` incomings answered something else, which cannot happen
 /// — both operands were predicates and LLVM types a φ from them.
 const JOINED_PREDICATE_IS_I1: &str = "a phi joining two predicates is an i1";
@@ -57,7 +61,7 @@ impl<'ctx> CondGuard<'ctx> {
     /// Open on `cond`, positioning the builder in the work block.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits in no function or in no block,
+    /// [`IrError::Shape`] when the builder sits in no function or in no block,
     /// or when the current block already has a terminator.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
@@ -65,6 +69,7 @@ impl<'ctx> CondGuard<'ctx> {
         edge: GuardedEdge,
         labels: CondGuardLabels<'_>,
     ) -> IrResult<Self> {
+        fb.require_open_block(OPEN_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let work = fb.append_in(function, labels.work);
         let join = fb.append_in(function, labels.join);
@@ -100,7 +105,7 @@ impl<'ctx> CondGuard<'ctx> {
     /// `skip_value` the untaken edge stands for.
     ///
     /// # Errors
-    /// Propagates the branch's error and [`Diamond::seal`]'s.
+    /// Propagates the branch's error and `Diamond::seal`'s.
     pub fn seal(
         self,
         fb: &FnBuilder<'ctx, '_>,
@@ -127,7 +132,7 @@ impl<'ctx> CondGuard<'ctx> {
     /// through a door meant for facts the kernel cannot see.
     ///
     /// # Errors
-    /// Propagates the branch's error and [`Diamond::seal`]'s.
+    /// Propagates the branch's error and `Diamond::seal`'s.
     pub fn seal_cond(
         self,
         fb: &FnBuilder<'ctx, '_>,

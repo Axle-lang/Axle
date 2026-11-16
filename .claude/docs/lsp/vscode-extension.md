@@ -153,3 +153,9 @@ Not done:
 | Task list | Hand-maintained in `src/tasks.ts`, not generated from the CLI. | Generation from the CLI's `Commands` enum. |
 | Marketplace icon, smoke test, debugger | Not done (see Status). | `package.json` `icon`; a `@vscode/test-electron` script; a debug adapter. |
 
+## Uncabled / Unwired
+
+| Page says | Code does | Kind | Evidence |
+|---|---|---|---|
+| `editors/vscode/README.md` settings table: `axle.semanticHighlighting.enable` "Disable to fall back to the TextMate grammar only." | No file under `editors/vscode/src/` reads the setting, so disabling it changes nothing. This page's Limits row is the accurate one. | contradiction | `editors/vscode/README.md` (settings table), `editors/vscode/src/extension.ts` (no read of the key) |
+

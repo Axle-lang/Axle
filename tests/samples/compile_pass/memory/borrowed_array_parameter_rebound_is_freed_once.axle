@@ -22,7 +22,7 @@
 //
 // 200 turns, because a double free is a crash only once the allocator notices.
 
-fn fill(a : i64[]) : void {
+fn fill(mut a : i64[]) : void {
     let mut i : i64 = 0;
     while (i < 4) {
         a[i] = i;

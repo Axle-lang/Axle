@@ -9,14 +9,15 @@
 //! `max + extent ≤ length`, and `max + 1 ≤ index_limit` when sema stamped a
 //! limit.
 //!
-//! The span is formed in the width sema stamped (`HirBoundsPrecheck::width`):
-//! 64 bits when the operands are narrow enough that no sum can pass `2^63`, else
-//! 128, where sema's bounds on the strides and the nest depth
+//! The span is formed in the width sema stamped ([`HirBoundsPrecheck::width`]):
+//! 64 bits when the operands are narrow enough that no sum can pass `2^63`,
+//! else 128, where sema's bounds on the strides and the nest depth
 //! (`axle_sema_kernel::induction::span`) keep every sum exact. The checks thus
-//! compare the integers the argument is about, not their residues. All of it
-//! sits behind the loops' own first tests, one per level and nested as the
-//! loops are: when any level runs no iteration, neither the precheck nor any
-//! bound of a level inside it is evaluated.
+//! compare the integers the argument is about, not their residues.
+//!
+//! All of it sits behind the loops' own first tests, one per level and nested
+//! as the loops are: when any level runs no iteration, neither the precheck nor
+//! any bound of a level inside it is evaluated.
 
 use axle_hir::{HirBoundsPrecheck, HirExpr, HirPrecheckLevel};
 
@@ -264,3 +265,7 @@ fn trap_when<'ctx>(
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "precheck_tests.rs"]
+mod tests;

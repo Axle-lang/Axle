@@ -29,9 +29,9 @@ pub(in crate::hir_codegen) fn field_slots<'hir>(
 /// The layout `id` declared, if any.
 ///
 /// Absent for an ordinary type, whose arrangement is the compiler's
-/// (`field_slots`). Present means the arrangement is a promise to something
-/// outside the program, and the only thing codegen does differently is the packed
-/// flag on the struct body, which LLVM takes as a property of the type.
+/// ([`field_slots`]). Present means the arrangement is a promise to something
+/// outside the program, and the only thing codegen does differently is the
+/// packed flag on the struct body, which LLVM takes as a property of the type.
 pub(in crate::hir_codegen) fn layout_repr(
     cg: &ProgramCodegen<'_, '_>,
     id: TypeId,
@@ -122,3 +122,7 @@ pub(in crate::hir_codegen) fn field_type<'hir>(
 pub(in crate::hir_codegen) fn field_count(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> usize {
     cg.type_def(id).map_or(0, |def| def.declared_fields().len())
 }
+
+#[cfg(test)]
+#[path = "layout_tests.rs"]
+mod tests;

@@ -18,10 +18,12 @@ use serde::{Deserialize, Serialize};
 /// # Which way "conservative" runs
 ///
 /// There is no conservative answer here, because every variant is a distinct
-/// contract rather than a level of knowledge. [`SelfAbiKind::None`] is the
-/// default because it is the shape of a free function, which is what a
-/// [`crate::HirFunction`] built without a receiver is; the pass that gives a
-/// function a receiver states which kind at the same moment.
+/// contract rather than a level of knowledge.
+///
+/// [`SelfAbiKind::None`] is the default because it is the shape of a free
+/// function, which is what a [`crate::HirFunction`] built without a receiver
+/// is; the pass that gives a function a receiver states which kind at the same
+/// moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum SelfAbiKind {
     /// No receiver: a free function, or a static method. The default.
@@ -35,10 +37,12 @@ pub enum SelfAbiKind {
     /// `self` is the integer registry index of a stdlib handle-class instance.
     /// The native side takes the integer; there is no pointer anywhere.
     HandleIndex,
-    /// The HIR carries a synthetic `self` parameter that the LLVM signature does
-    /// **not**: a native handle-class constructor, whose FFI shim allocates the
-    /// handle and returns it rather than receiving one. Sema keeps the parameter
-    /// so the standard arity rule validates `new C(args)`; codegen strips it.
+    /// The HIR carries a synthetic `self` parameter that the LLVM signature
+    /// does **not**: a native handle-class constructor, whose FFI shim
+    /// allocates the handle and returns it rather than receiving one.
+    ///
+    /// Sema keeps the parameter so the standard arity rule validates `new
+    /// C(args)`; codegen strips it.
     SynthesizedNotPassed,
 }
 
@@ -61,21 +65,24 @@ impl SelfAbiKind {
 /// What a refcount site knows about the nullity of the pointer it operates on.
 ///
 /// Stamped on the `RefcountInc` / `RefcountDec` node by sema and transcribed by
-/// codegen (CONV-001). It is a node field rather than a type read at emit time
-/// because **the type does not know**: a `Shared<T>` field is typed non-nullable
-/// and is still zero — hence null — whenever its constructor leaves it unwritten
-/// and the pre-constructor `memset` zeroed the instance. Deriving the answer
-/// from `HirType` at the emit site drops the guard on exactly that field and
-/// faults at teardown.
+/// codegen (CONV-001).
+///
+/// It is a node field rather than a type read at emit time because **the type
+/// does not know**: a `Shared<T>` field is typed non-nullable and is still zero
+/// — hence null — whenever its constructor leaves it unwritten and the
+/// pre-constructor `memset` zeroed the instance. Deriving the answer from
+/// `HirType` at the emit site drops the guard on exactly that field and faults
+/// at teardown.
 ///
 /// # Which way "conservative" runs
 ///
 /// [`PointerNullability::MaybeNull`] emits the null guard. It protects against
-/// dereferencing a null refcount header, and it costs one compare and one branch
-/// per increment or decrement. Claiming non-null for a pointer that can be null
-/// removes the guard and faults on the first null — so it is the default, and a
-/// site claims [`PointerNullability::NonNull`] only from a value it holds
-/// directly.
+/// dereferencing a null refcount header, and it costs one compare and one
+/// branch per increment or decrement.
+///
+/// Claiming non-null for a pointer that can be null removes the guard and
+/// faults on the first null — so it is the default, and a site claims
+/// [`PointerNullability::NonNull`] only from a value it holds directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum PointerNullability {
     /// The pointer may be null, so the `ptr != null` guard is emitted. The
@@ -114,10 +121,15 @@ impl PointerNullability {
     /// instead: this one cannot see the field read that makes a non-nullable
     /// type hold a null.
     pub fn of_direct_type(ty: &crate::HirType) -> Self {
-        if ty.is_nonnull_pointer() {
-            PointerNullability::NonNull
-        } else {
-            PointerNullability::MaybeNull
+        Self::when_proven(ty.is_nonnull_pointer())
+    }
+
+    /// `NonNull` when a proof that the pointer is non-null holds, `MaybeNull`
+    /// otherwise: the stamp a pass writes from its verdict.
+    pub fn when_proven(proven: bool) -> Self {
+        match proven {
+            true => PointerNullability::NonNull,
+            false => PointerNullability::MaybeNull,
         }
     }
 
@@ -258,8 +270,10 @@ impl PointerNullability {
 /// Enumerated with no wildcard, and that is the point: this predicate is what
 /// keeps a null guard on a refcount operand, so a new projection variant must
 /// break the build rather than fall to the `false` arm and silently take the
-/// guard away. A slot is written by a memset before it is written by the
-/// program (`zero_init`, `DataInit::Zeroed`), which is exactly how a non-nullable type
+/// guard away.
+///
+/// A slot is written by a memset before it is written by the program
+/// (`zero_init`, `DataInit::Zeroed`), which is exactly how a non-nullable type
 /// comes to hold a null; a value a frame holds directly never passes through
 /// one.
 fn reads_out_of_a_container(e: &crate::HirExpr) -> bool {
@@ -269,8 +283,10 @@ fn reads_out_of_a_container(e: &crate::HirExpr) -> bool {
         // field does — a raw pointer into zeroed storage, a tuple element the
         // literal left to the memset.
         K::Field(_) | K::SafeField(_) | K::Index(_) | K::TupleAccess { .. } | K::Deref(_) => true,
+
         // A cast changes how the value is read, never where it is read from.
         K::Cast(c) => reads_out_of_a_container(&c.expr),
+
         // Everything else is a value this frame holds, produces, or names: a
         // literal, a binding, an allocation, an operator result, a call result,
         // a refcount transition. None of them passes through a slot a memset

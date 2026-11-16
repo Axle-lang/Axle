@@ -320,6 +320,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         fn holder() : void ! RuntimeException {
             let mut buf : i32[] = new i32[10000];
             buf[0] = 7;
+            let pinned : i32[] = buf;
             let mut b : Bomb = new Bomb(buf[0]);
             b.n = 0;
         }
@@ -1585,6 +1586,8 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
 /// buffer declared before the `try` belongs to the own list alone. `handled` is
 /// the control: its clause receives the class, the own list stops at the `try`,
 /// and the buffer is withheld — without it the check passes over an empty list.
+/// Each buffer is also named as a whole value (`pinned`): a buffer only indexed
+/// lives in the frame's arena and has no release to place on either list.
 #[test]
 fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
     use std::collections::HashSet;
@@ -1647,6 +1650,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         fn escapes() : i32 ! IllegalStateException {
             let mut buf : i8[] = new i8[40000];
             buf[0] = 3 as i8;
+            let pinned : i8[] = buf;
             try {
                 boom();
             } catch e : IllegalArgumentException {
@@ -1658,6 +1662,7 @@ fn a_call_site_never_releases_a_local_on_its_own_list_and_its_withheld_list() {
         fn handled() : i32 ! IllegalStateException {
             let mut buf : i8[] = new i8[40000];
             buf[0] = 3 as i8;
+            let pinned : i8[] = buf;
             try {
                 boom();
             } catch e : IllegalStateException {
