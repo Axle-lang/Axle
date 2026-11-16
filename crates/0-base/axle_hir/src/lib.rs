@@ -110,10 +110,10 @@ pub use expr::{
     HirLayoutQuery, HirLenSource, HirLogicBinary, HirMatch, HirMatchArm, HirMatchType,
     HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary,
     HirReallocSource, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
-    OwnedEnvField, PlaceRef, ProvenAlign, RangeSignedness, RefcountAtomicity, ScalarSignedness,
-    SpawnResult, SpawnRuntime, TailPosition, UnwindCleanups, UnwindEdge, UnwindReplay, VectorElem,
-    VectorOp, VectorShape, WithheldLevel,
+    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect,
+    ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, ProvenAlign, RangeSignedness,
+    RefcountAtomicity, ScalarSignedness, SpawnResult, SpawnRuntime, TailPosition, UnwindCleanups,
+    UnwindEdge, UnwindReplay, VectorElem, VectorOp, VectorShape, WithheldLevel,
 };
 pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,

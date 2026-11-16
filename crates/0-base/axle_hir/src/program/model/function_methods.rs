@@ -137,6 +137,13 @@ impl HirFunction {
         matches!(self.visibility, Visibility::Private)
     }
 
+    /// `true` when this function is a class's constructor — the one body that
+    /// runs before the object is seen, which an analysis deriving a class
+    /// invariant reads apart from the methods.
+    pub fn is_constructor(&self) -> bool {
+        matches!(self.kind, HirFunctionKind::Constructor { .. })
+    }
+
     /// `true` when this build holds a body for the function: it is not a
     /// native, and no reachability verdict dropped it.
     pub fn holds_a_body(&self) -> bool {

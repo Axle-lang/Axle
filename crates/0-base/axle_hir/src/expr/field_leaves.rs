@@ -7,19 +7,30 @@
 //! one classifier that says which `(class, field)` a leaf reads, so every
 //! consumer asks the same question of the same leaves.
 
-use super::{HirExpr, HirExprKind};
+use super::{HirExpr, HirFieldExpr, PlaceRef};
 use crate::ids::TypeId;
 
 impl HirExpr {
-    /// The `(origin class, field index)` this expression reads when, seen
-    /// through casts, it is a whole-field read.
-    pub fn whole_field_key(&self) -> Option<(TypeId, u32)> {
-        match &self.peel_casts().kind {
-            HirExprKind::Field(field) | HirExprKind::SafeField(field) => {
-                Some((field.origin, field.index))
-            }
-            _ => None,
+    /// The field this expression reads when, seen through casts, it is a
+    /// whole-field read (`obj.f`, `obj?.f`); `None` for every other place and
+    /// for a non-place.
+    pub fn whole_field_read(&self) -> Option<&HirFieldExpr> {
+        match self.peel_casts().as_place()? {
+            PlaceRef::Field(field) | PlaceRef::SafeField(field) => Some(field),
+            PlaceRef::Local(_)
+            | PlaceRef::Param(_)
+            | PlaceRef::Global(_)
+            | PlaceRef::Index(_)
+            | PlaceRef::ScopedPath { .. }
+            | PlaceRef::SelfExpr
+            | PlaceRef::TupleAccess { .. } => None,
         }
+    }
+
+    /// The `(origin class, field index)` of [`Self::whole_field_read`].
+    pub fn whole_field_key(&self) -> Option<(TypeId, u32)> {
+        let field = self.whole_field_read()?;
+        Some((field.origin, field.index))
     }
 
     /// Every leaf `self`'s value can be, peeling the branching constructs of
@@ -54,7 +65,7 @@ mod tests {
     use crate::pattern::HirPattern;
     use crate::ty::HirType;
     use crate::{
-        HirCastExpr, HirConditional, HirFieldExpr, HirMatch, HirMatchArm, HirNodeId,
+        HirCastExpr, HirConditional, HirExprKind, HirMatch, HirMatchArm, HirNodeId,
         HirNullCoalesce, LocalId, ScalarSignedness,
     };
 

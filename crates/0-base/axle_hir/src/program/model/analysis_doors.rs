@@ -21,6 +21,12 @@ impl HirFunction {
         self.uses_arena = uses_arena;
     }
 
+    /// Stamp [`Self::uses_arena_finalizers`]; `hir_analyses::arena_usage` alone
+    /// concludes it, from the same walk as [`Self::uses_arena`].
+    pub fn set_uses_arena_finalizers(&mut self, uses_arena_finalizers: bool) {
+        self.uses_arena_finalizers = uses_arena_finalizers;
+    }
+
     /// Stamp [`Self::ctor_inits_all`]; `hir_analyses::ctor_init` alone concludes it.
     pub fn set_ctor_inits_all(&mut self, ctor_inits_all: bool) {
         self.ctor_inits_all = ctor_inits_all;
@@ -72,6 +78,13 @@ impl HirLoopMeta {
     /// alone concludes it.
     pub fn set_arena_per_iteration(&mut self, arena_per_iteration: bool) {
         self.arena_per_iteration = arena_per_iteration;
+    }
+
+    /// Stamp [`Self::arena_finalizers_per_iteration`];
+    /// `hir_analyses::loop_arena_scope` alone concludes it, beside
+    /// [`Self::arena_per_iteration`], which it implies.
+    pub fn set_arena_finalizers_per_iteration(&mut self, arena_finalizers_per_iteration: bool) {
+        self.arena_finalizers_per_iteration = arena_finalizers_per_iteration;
     }
 
     /// Stamp [`Self::trip_count`]; `hir_analyses::trip_count` alone concludes it.

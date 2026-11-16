@@ -4,13 +4,13 @@
 
 use axle_diagnostics::Span;
 
-use crate::expr::{HirExpr, HirExprKind, HirReallocSource, UnwindEdge};
+use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
 use crate::ids::{ArenaId, FunctionId, TypeId};
 use crate::program::{ArrayCountCheck, DataInit, HirAllocStrategy};
 use crate::ty::HirType;
 use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
 
-/// One segment of an [`HirExprKind::ArrayConcat`]: either a single
+/// One segment of an [`crate::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
 /// in. The element type of every segment matches the concat result's
 /// element type (checked by sema before this node is built).
@@ -216,12 +216,11 @@ impl HirExpr {
     /// The one question "was this site's constructor spliced?", so a consumer
     /// that asks it of a container never has to list the tiers itself.
     pub fn alloc_ctor_disposition(&self) -> Option<CtorDisposition> {
-        match &self.kind {
-            HirExprKind::HeapAlloc(a)
-            | HirExprKind::StackAlloc(a)
-            | HirExprKind::SharedAlloc(a) => Some(a.ctor),
-            HirExprKind::ArenaAlloc(a) => Some(a.ctor),
-            _ => None,
+        match self.as_object_alloc()? {
+            ObjectAllocRef::Heap(a) | ObjectAllocRef::Stack(a) | ObjectAllocRef::Shared(a) => {
+                Some(a.ctor)
+            }
+            ObjectAllocRef::Arena(a) => Some(a.ctor),
         }
     }
 }

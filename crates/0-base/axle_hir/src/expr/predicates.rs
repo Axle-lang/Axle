@@ -93,18 +93,10 @@ impl HirExpr {
         expr
     }
 
-    /// The element count of an array literal (`[a, b, c]`), in either of its
-    /// two forms — the fixed-size value and the headered `T[]` buffer — or
-    /// `None` for any other expression. A spread is not a literal
-    /// (`ArrayConcat`): its length is the sum of its operands', known only at
-    /// run time.
+    /// The element count of an array literal ([`Self::as_array_literal`]), or
+    /// `None` for any other expression.
     pub fn array_literal_len(&self) -> Option<u64> {
-        let elements = match &self.kind {
-            HirExprKind::ArrayInit(elements) | HirExprKind::HeapArrayInit { elements, .. } => {
-                elements
-            }
-            _ => return None,
-        };
+        let elements = self.as_array_literal()?;
         u64::try_from(elements.len()).ok()
     }
 

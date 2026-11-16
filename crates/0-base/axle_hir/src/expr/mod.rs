@@ -74,7 +74,7 @@ pub use payloads::{
     HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
     HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
 };
-pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
+pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
 pub use roundtrip::FoldedRoundTrip;
 pub use signedness::{

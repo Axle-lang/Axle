@@ -6,7 +6,7 @@
 //! of an object, or hands out the address of one. A caller still descends into
 //! subexpressions to reach nested writes.
 
-use crate::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
+use crate::expr::{ExprWrite, HirExpr, HirLValue, MutationRef};
 use crate::ids::TypeId;
 
 /// One write to a field of an object, as the node spells it.
@@ -41,20 +41,20 @@ impl HirExpr {
                 receiver: receiver.peel_casts(),
                 index: *index,
                 origin: *origin,
-                stored: match &self.kind {
-                    HirExprKind::Assign(assign) => Some(&*assign.value),
-                    _ => None,
+                stored: match self.as_mutation() {
+                    Some(MutationRef::Assign(assign)) => Some(&*assign.value),
+                    Some(MutationRef::Compound(_) | MutationRef::IncDec(_)) | None => None,
                 },
             }),
-            ExprWrite::AddrOf(operand) => match &operand.peel_casts().kind {
-                HirExprKind::Field(field) | HirExprKind::SafeField(field) => Some(FieldWrite {
+            ExprWrite::AddrOf(operand) => {
+                let field = operand.whole_field_read()?;
+                Some(FieldWrite {
                     receiver: field.receiver.peel_casts(),
                     index: field.index,
                     origin: field.origin,
                     stored: None,
-                }),
-                _ => None,
-            },
+                })
+            }
             ExprWrite::Place(
                 HirLValue::Local(_)
                 | HirLValue::Param(_)
@@ -71,7 +71,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{HirAssignExpr, HirFieldExpr};
+    use crate::expr::{HirAssignExpr, HirExprKind, HirFieldExpr};
     use crate::ids::{HirNodeId, LocalId};
     use crate::ty::HirType;
 
@@ -117,7 +117,9 @@ mod tests {
             CLASS,
         )));
         let node = expr(HirExprKind::AddrOf(Box::new(field)));
-        let write = node.field_write().expect("an address of a field is a write");
+        let write = node
+            .field_write()
+            .expect("an address of a field is a write");
         assert_eq!(write.index, FIELD);
         assert!(write.stored.is_none());
     }

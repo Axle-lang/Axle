@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use axle_common::OwnershipKind;
+
 use super::function_export::GenericBodyRefs;
 use super::type_ref::{HirTypeRef, Visibility};
 
@@ -82,7 +84,7 @@ pub struct HirClassExport {
     /// index-aligned with `ctor_params` (no receiver); see
     /// [`super::function_export::HirFunctionExport::param_ownership`].
     #[serde(default)]
-    pub ctor_param_ownership: Vec<axle_common::OwnershipKind>,
+    pub ctor_param_ownership: Vec<OwnershipKind>,
     /// Raw `/** … */` doc text of the explicit `constructor(...)`
     /// declaration. Backs the LSP's `new ClassName(` popup: its
     /// description becomes the signature-level documentation and each
@@ -215,13 +217,13 @@ pub struct HirTraitMethodExport {
     /// The convention the contract declares for its receiver, `None` for a
     /// contract with no receiver.
     #[serde(default)]
-    pub receiver: Option<axle_common::OwnershipKind>,
+    pub receiver: Option<OwnershipKind>,
     pub params: Vec<HirTypeRef>,
     /// The convention each value parameter is declared with, index-aligned
     /// with `params`. An implementer is held to it, so a contract rebuilt
     /// without it would refuse the class that honours the real one.
     #[serde(default)]
-    pub param_ownership: Vec<axle_common::OwnershipKind>,
+    pub param_ownership: Vec<OwnershipKind>,
     pub return_type: HirTypeRef,
     pub throws: Vec<String>,
     /// Full lowered body of the trait's default method (`None` for a

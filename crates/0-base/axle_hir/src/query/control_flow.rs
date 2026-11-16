@@ -153,6 +153,52 @@ impl HirStmt {
             | HirStmtKind::Error => false,
         }
     }
+
+    /// The value this statement carries out of the function: a `return`'s
+    /// operand or a `throw`'s exception. `None` for a bare `return` and for
+    /// every statement that leaves no frame — a `return` nested in an `if` arm
+    /// is that arm's statement, not this one's.
+    pub fn exit_value(&self) -> Option<&HirExpr> {
+        match &self.kind {
+            HirStmtKind::Return(value) => value.as_ref(),
+            HirStmtKind::Throw(throw) => Some(&throw.value),
+            // Enumerated, no wildcard, like every classifier here: a new
+            // statement that leaves the frame must be classified rather than
+            // fall to `None`.
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => None,
+        }
+    }
 }
 
 impl HirExpr {

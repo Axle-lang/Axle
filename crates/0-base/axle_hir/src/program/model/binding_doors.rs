@@ -80,9 +80,9 @@ impl HirParameter {
         self.nullability = nullability;
     }
 
-    /// Stamp [`Self::abi_attrs`] whole — the fact's one write door. Three
-    /// writers each own a disjoint part and hand back the whole value with
-    /// only their part changed: `with_noalias` carries the source `@noalias`,
+    /// Stamp [`Self::abi_attrs`] whole — the fact's one write door, which three
+    /// passes go through, each owning a disjoint part and handing back the
+    /// whole value with only its part changed: `with_noalias` carries the source `@noalias`,
     /// `hir_analyses::param_abi_attrs` derives `nonnull` / `noundef` /
     /// `noalias`, and `hir_analyses::param_ref_attrs` derives `readonly` /
     /// `writeonly` / `nocapture`, in that order.

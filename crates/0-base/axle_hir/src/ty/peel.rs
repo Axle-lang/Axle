@@ -54,7 +54,36 @@ impl HirType {
     pub fn owned_object_class(&self) -> Option<TypeId> {
         match self {
             HirType::HeapOwned(inner) => inner.peel_class_id(),
-            _ => None,
+            HirType::User(_)
+            | HirType::TraitObject { .. }
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::Nullable(_)
+            | HirType::ArenaRef(_, _)
+            | HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::Error
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_) => None,
         }
     }
 
