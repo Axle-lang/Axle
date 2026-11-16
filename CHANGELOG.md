@@ -43,6 +43,24 @@ under **Breaking**.
 
 ### Fixed
 
+- **A value stored after an `own` move is released.** `b = grow(b, ..)` (and any
+  `eat(a); a = new Node(2);`) left the new value unreleased; it is now released once, at the
+  scope's exit or the next replacement. The http client's read loops no longer leak a buffer per
+  growth.
+- **A heap object whose constructor raises is freed**, unless the constructor stored `self`
+  somewhere before raising (then it is left, as before). Fields the constructor set before raising
+  are not released.
+- **A caught exception's message kept in a `string | null` local is released.**
+- **Rebinding a `Closeable` that is still open is `E0511`** (`p = open2();` while `p` holds an
+  unclosed resource).
+- **`--alloc-stats` counts the runtime's release of a block the program allocated** (a task's
+  result, an async frame's object, a join's buffer), so those programs no longer read as leaking.
+- **An object or buffer passed to an `own` parameter on one path only is released on the other.**
+  `let a = new Node(1); if (c) { eat(a); }` leaked `a` when `c` was false, and a later
+  `a = new Node(2);` overwrote it unreleased; the program now releases the value on whichever
+  path still holds it, including the one a loop iteration or an `else` arm skipped. A value
+  obtained from a call, or copied from another name, is still released only where the move is
+  unconditional.
 - **`-O3` no longer stops the compiler inside LLVM** with `Instruction Combining … did not reach
   a fixpoint` on valid code.
 - **Declaration order no longer decides subtyping.** A class declared below the code that uses
