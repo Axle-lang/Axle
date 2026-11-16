@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // `HashMap<string, V>` hashes a key through the compiler builtin
 // `__string_byte_len` (`hashStringSeeded` in std/text/hashing) and probes
 // for equality through `__stringEquals` (std/text/text), which now reads

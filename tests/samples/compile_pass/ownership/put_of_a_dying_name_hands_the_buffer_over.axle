@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // A *named* producer whose name dies at the call is handed over, exactly like an
 // anonymous one. The eligibility rule is pinned from its three sides here, so a
 // widening in any direction shows up.

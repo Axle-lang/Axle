@@ -31,7 +31,7 @@ placement.**
 | `mem/recycle/shared_cache.rs` | the `Shared<T>` instance of the recycler | `axle_shared_cache_alloc` / `_free` |
 | `mem/recycle/string_cache.rs` | the string-buffer instance of the recycler | `axle_string_pool_alloc` / `_free` |
 | `concurrency/frame_pool.rs` | spawn-args and coroutine frames | `frame_pool::alloc` / `free` |
-| `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | eleven `__axle_stats_*` shims |
+| `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | twelve `__axle_stats_*` shims |
 
 ## `mem/arena/` — bump allocator, one per execution context
 
@@ -188,9 +188,14 @@ codegen emission of `axle_spawn_args_free` found is the composite-result unbox.
 
 **Linked only when `axle build --alloc-stats` is on.**
 
-- eleven `__axle_stats_*` shims — the libc four, the huge trio, the buffer grow,
-  the string-pool pair, the exception free (a thrown object is a counted `malloc`
-  that the runtime releases);
+- twelve `__axle_stats_*` shims — the libc four, the huge trio, the buffer grow,
+  the string-pool pair, the owned-string drop (`axle_string_free` reaches the
+  recycler from inside the staticlib, so it is redirected itself), the exception
+  free (a thrown object is a counted `malloc` that the runtime releases);
+- a string release is counted only for a buffer the string-pool shim handed out
+  (an address set in `alloc_track.rs`, apart from the double-free tracker because
+  the recycler reuses addresses). A string the runtime built inside the staticlib
+  is counted at neither end, so the two ends of one block always share a mechanism;
 - feeding five atomic counters plus a 32-band power-of-two histogram of
   requested sizes;
 - printed at exit as two fixed-shape lines. `report` always answers in a

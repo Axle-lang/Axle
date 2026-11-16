@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // A container acquires its own reference to every element it stores and never
 // takes the caller's. A `string` has no refcount to share, so the acquisition
 // is a copy — and it is made at the **call site**:

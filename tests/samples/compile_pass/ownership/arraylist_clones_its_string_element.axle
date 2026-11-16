@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // The acquisition rule is a property of the element type, not of one
 // collection: `ArrayList<string>.add(s)` copies its element for the same reason
 // `HashMap<string, V>.put` copies its key — a `string` carries no refcount, so a

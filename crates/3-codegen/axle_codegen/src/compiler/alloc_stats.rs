@@ -25,12 +25,14 @@ use axle_codegen_kernel::module::Module;
 /// * **The huge tier and the buffer grow**, whose `libc::malloc` / `libc::free` /
 ///   `libc::realloc` happen inside the staticlib where no module-level redirect
 ///   reaches them. Without these an array-heavy program reads as never freeing.
-/// * **The string-buffer recycler**, where a string buffer actually goes. An
-///   allocation the compiler routed somewhere new is not one that stopped
-///   happening.
+/// * **The string-buffer recycler**, where a string buffer actually goes, and
+///   the owned-string drop in front of it: that drop reaches the recycler from
+///   inside the staticlib, so only redirecting it itself makes the release
+///   visible. An allocation the compiler routed somewhere new is not one that
+///   stopped happening.
 /// * **The exception free**, the release of an object the module `malloc`ed
 ///   and the runtime hands back.
-pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 12] = [
+pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 13] = [
     (symbol::EXIT, symbol::STATS_EXIT),
     (symbol::MALLOC, symbol::STATS_MALLOC),
     (symbol::CALLOC, symbol::STATS_CALLOC),
@@ -42,6 +44,7 @@ pub(crate) const ALLOC_STATS_REDIRECTS: [(&str, &str); 12] = [
     (symbol::BUFFER_REALLOC, symbol::STATS_BUFFER_REALLOC),
     (symbol::STRING_POOL_ALLOC, symbol::STATS_STRING_POOL_ALLOC),
     (symbol::STRING_POOL_FREE, symbol::STATS_STRING_POOL_FREE),
+    (symbol::STRING_FREE, symbol::STATS_STRING_FREE),
     (symbol::EXCEPTION_FREE, symbol::STATS_EXCEPTION_FREE),
 ];
 
@@ -92,10 +95,44 @@ mod tests {
             symbol::BUFFER_REALLOC,
             symbol::STRING_POOL_ALLOC,
             symbol::STRING_POOL_FREE,
+            symbol::STRING_FREE,
             symbol::EXCEPTION_FREE,
         ] {
             assert!(sources.contains(&entry), "`{entry}` is not redirected");
         }
+    }
+
+    /// The owned-string drop is redirected onto its own stand-in, not onto the
+    /// pool's: it takes the data pointer where the pool's takes a base and a
+    /// size, so the two signatures are not interchangeable.
+    #[test]
+    fn test_alloc_stats_redirects_the_owned_string_drop_to_its_own_shim() {
+        let target = ALLOC_STATS_REDIRECTS
+            .iter()
+            .find(|(from, _)| *from == symbol::STRING_FREE)
+            .map(|(_, to)| *to);
+        assert_eq!(target, Some(symbol::STATS_STRING_FREE));
+    }
+
+    /// The redirect reaches a module's call to the drop: a declaration of
+    /// `axle_string_free` becomes the stand-in, as the module a stats build
+    /// hands it holds only a declaration of it.
+    #[test]
+    fn test_redirect_allocators_renames_the_owned_string_drop() {
+        let ctx = Context::new();
+        let module = ctx.open_module("string_drop");
+        let ptr = ctx.types().pointer();
+        module.declare_function(
+            symbol::STRING_FREE,
+            FnParams::new().and(ptr).fn_type_void(ctx.types()),
+            None,
+        );
+        assert_eq!(
+            redirect_allocators(&module).expect("a well-formed table"),
+            1
+        );
+        assert!(module.function(symbol::STATS_STRING_FREE).is_some());
+        assert!(module.function(symbol::STRING_FREE).is_none());
     }
 
     /// Each source is redirected once and each target used once. A repeated

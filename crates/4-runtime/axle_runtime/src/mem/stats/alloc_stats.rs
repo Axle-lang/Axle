@@ -25,6 +25,11 @@
 //! frame pool), a task's stack, a native's own `Vec` or `String`. Those are
 //! not counted, and a program made only of them reports a zero tally.
 //!
+//! A string buffer the runtime builds itself (a concatenation, a `toString`, a
+//! native's result) is in that set too, and so is its release: a string release
+//! is counted only for a buffer a counting shim handed out, so the two ends of
+//! one block are always counted by the same mechanism or not at all.
+//!
 //! [`report`] needs no flag of its own: only a measured build reaches it, and
 //! a measured build always answers.
 //!
@@ -38,11 +43,16 @@
 use core::fmt::{self, Display, Formatter};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use std::os::raw::c_char;
+
 use libc::c_void;
 
 use axle_common::abi::alloc_report::{self, LINE_PREFIX};
 
-use crate::alloc_track::{track_alloc, track_free, FOREIGN_FREES};
+use crate::alloc_track::{
+    note_counted_string, take_counted_string, track_alloc, track_free, FOREIGN_FREES,
+};
+use crate::marshal::PoolBlock;
 use crate::{diag, exception, memory, profile, string_cache};
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
@@ -269,21 +279,58 @@ pub unsafe extern "C" fn __axle_stats_buffer_realloc(ptr: *mut c_void, size: usi
 pub unsafe extern "C" fn __axle_stats_string_pool_alloc(total: usize) -> *mut c_void {
     note_alloc(total as u64);
     // SAFETY: forwarded verbatim.
-    unsafe { string_cache::axle_string_pool_alloc(total) as *mut c_void }
+    let base = unsafe { string_cache::axle_string_pool_alloc(total) };
+    note_counted_string(base);
+    base as *mut c_void
 }
 
 /// Counting stand-in for the string-buffer recycler's release. Sized, like the
 /// huge tier's, so the bytes that came back are counted with it.
+///
+/// Counted only for a buffer [`__axle_stats_string_pool_alloc`] handed out: a
+/// string the runtime built inside the staticlib was never counted out, and a
+/// release with no allocation behind it would read as a free that balances
+/// nothing.
 ///
 /// # Safety
 ///
 /// Forwards unchanged; the caller's obligations are the pool's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_string_pool_free(base: *mut c_void, total: usize) {
-    note_free();
-    FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
-    // SAFETY: forwarded verbatim.
-    unsafe { string_cache::axle_string_pool_free(base as *mut u8, total) }
+    release_string_block(base as *mut u8, total);
+}
+
+/// Counting stand-in for `axle_string_free`, the drop every owned `string`
+/// takes.
+///
+/// The real one reaches the recycler from inside the staticlib, where no
+/// module-level redirect sees its release; this stand-in releases through the
+/// same counted door as [`__axle_stats_string_pool_free`], so a block is
+/// counted once however its release is spelled. Null and a static literal free
+/// nothing and count nothing, as in the real one.
+///
+/// # Safety
+///
+/// `ptr` is null or an owned-string data pointer, `axle_string_free`'s own
+/// obligation.
+#[no_mangle]
+pub unsafe extern "C" fn __axle_stats_string_free(ptr: *const c_char) {
+    // SAFETY: forwarded; the caller's contract is that of `axle_string_free`.
+    if let Some(block) = unsafe { PoolBlock::behind(ptr) } {
+        release_string_block(block.base, block.total);
+    }
+}
+
+/// Return a string buffer to the recycler, counting the release when the
+/// allocation was counted. The one door both string releases pass through.
+fn release_string_block(base: *mut u8, total: usize) {
+    if take_counted_string(base) {
+        note_free();
+        FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
+    }
+    // SAFETY: the caller's obligation is the pool's own — `base` is a live
+    // buffer of class `total` or null.
+    unsafe { string_cache::axle_string_pool_free(base, total) }
 }
 
 /// Counting stand-in for `axle_exception_free`.

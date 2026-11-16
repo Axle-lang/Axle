@@ -70,6 +70,41 @@ const _: () = assert!(string_free::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_T
 // lengths that straddle a class boundary.
 const _: () = assert!(string_free::ALLOC_OVERHEAD == limits::STRING_ALLOC_OVERHEAD_BYTES as usize);
 
+/// The recycler block behind an owned string: where it begins and the size
+/// class it was taken from.
+pub(crate) struct PoolBlock {
+    /// First byte of the allocation, the length header.
+    pub(crate) base: *mut u8,
+    /// `HEADER + len + 1`, the total the allocation requested.
+    pub(crate) total: usize,
+}
+
+impl PoolBlock {
+    /// The block `axle_string_free` would return to the recycler for `ptr`, or
+    /// `None` where it frees nothing: a null pointer and a static literal.
+    /// Kept in step with that leaf so a counting stand-in releases exactly
+    /// when the real free does.
+    ///
+    /// # Safety
+    /// `ptr` is null or an owned-string data pointer, as for `axle_string_free`.
+    pub(crate) unsafe fn behind(ptr: *const c_char) -> Option<PoolBlock> {
+        if ptr.is_null() {
+            return None;
+        }
+        // SAFETY: header invariant — the length sits `HEADER` bytes before `ptr`.
+        let raw = unsafe { *(ptr.sub(string_free::HEADER) as *const i64) };
+        if (raw as u64) & string_free::STATIC_LEN_TAG != 0 {
+            return None;
+        }
+        let total = (raw as usize).checked_add(string_free::ALLOC_OVERHEAD)?;
+        Some(PoolBlock {
+            // SAFETY: the allocation begins `HEADER` bytes before `ptr`.
+            base: unsafe { ptr.sub(string_free::HEADER) } as *mut u8,
+            total,
+        })
+    }
+}
+
 // `axle_string_byte_len` — the O(1) header read — is likewise single-sourced in
 // `string_len` so the one body serves both the staticlib symbol and the
 // inlinable IR leaf folded into user code.

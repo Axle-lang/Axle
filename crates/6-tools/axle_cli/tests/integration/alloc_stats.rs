@@ -883,3 +883,65 @@ fn main() : i32 {
          got {frees} releases for {allocs} allocations"
     );
 }
+
+/// **A string a container copies is released through the drop the tally sees.**
+///
+/// `add` and `put` each take a copy of the string they are handed, allocated
+/// by the inlined clone through the recycler (counted), and the container
+/// releases that copy through `axle_string_free`, which frees from inside the
+/// runtime. A tally that saw the clone but not its release read a correct
+/// program as leaking every string it stored. Two containers, one string kind
+/// each, so the program is balanced by construction and a gap is the counter's.
+#[test]
+fn test_alloc_stats_strings_copied_into_containers_are_counted_out_and_back() {
+    const CONTAINER_COPIES: &str = r#"
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    let names : ArrayList<string> = new ArrayList<string>();
+    let ids : HashMap<string, i32> = new HashMap<string, i32>();
+    for (i of 0..40) {
+        let listed : string = i64ToString(i as i64);
+        names.add(listed);
+        let keyed : string = i64ToString((i + 1000) as i64);
+        ids.put(keyed, i);
+    }
+    if (names.size() != 40) { return 1; }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally_at(CONTAINER_COPIES, "string_copies", OptLevel::O0);
+    assert!(
+        allocs > 0,
+        "the containers' copies are counted allocations, got {allocs}"
+    );
+    assert_eq!(
+        frees, allocs,
+        "every copy a container made is released through a counted drop"
+    );
+}
+
+/// **A string the runtime builds is counted at neither end.** A concatenation
+/// is allocated inside the staticlib, where no redirect reaches, so its drop is
+/// counted only if the tally knows the block was counted out. Counting the
+/// release alone would put frees in the tally with no allocation behind them
+/// and read a correct program as freeing more than it took.
+#[test]
+fn test_alloc_stats_runtime_built_strings_do_not_unbalance_the_tally() {
+    const INTERPOLATED: &str = r#"
+fn main() : i32 {
+    for (i of 0..40) {
+        let key : string = "k${i}";
+        if (key.length < 2) { return 1; }
+    }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally_at(INTERPOLATED, "runtime_built_strings", OptLevel::O0);
+    assert_eq!(
+        frees, allocs,
+        "a release is counted only for a block that was counted out"
+    );
+}

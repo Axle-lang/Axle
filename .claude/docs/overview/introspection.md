@@ -143,7 +143,11 @@ module's allocator declarations onto counting stand-ins in
 - the array-buffer grow (`__axle_runtime_buffer_realloc`), whose `realloc`
   happens inside the staticlib;
 - the string-buffer recycler's pair (`axle_string_pool_alloc` /
-  `axle_string_pool_free`).
+  `axle_string_pool_free`), and the owned-string drop in front of it
+  (`axle_string_free`), which releases from inside the staticlib. A string
+  release is counted only for a buffer the pool shim handed out, so a string the
+  runtime built itself is counted at neither end and the tally never holds a
+  release with no allocation behind it.
 
 The authoritative list is
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds

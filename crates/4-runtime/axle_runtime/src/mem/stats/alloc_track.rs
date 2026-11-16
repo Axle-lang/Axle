@@ -13,7 +13,7 @@
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use libc::c_void;
 
@@ -103,6 +103,34 @@ static TRACKED: Mutex<HashMap<usize, Slot, FxBuildHasher>> =
 /// pooled string among them — comes back through a counted `free` having
 /// never been counted out. Reported as a number instead of guessed at.
 pub(crate) static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
+
+/// Base addresses of string buffers whose allocation a counting shim saw and
+/// whose release has not been seen yet.
+///
+/// A string release is counted only for a member: a buffer the runtime itself
+/// built (concatenation, `toString`, a native's result) was never counted out,
+/// so counting it back would put a release in the tally with no allocation
+/// behind it. Apart from [`TRACKED`] on purpose — the recycler hands the same
+/// address out again, and a tombstone kept for it would read the next
+/// legitimate release as a double one.
+static COUNTED_STRINGS: Mutex<HashSet<usize, FxBuildHasher>> =
+    Mutex::new(HashSet::with_hasher(FxBuildHasher::new()));
+
+/// Record that the string buffer at `base` was allocated through a counting
+/// shim. A null `base` (the allocation failed) is not recorded.
+pub(crate) fn note_counted_string(base: *mut u8) {
+    if base.is_null() {
+        return;
+    }
+    COUNTED_STRINGS.lock().insert(base as usize);
+}
+
+/// Whether the string buffer at `base` was allocated through a counting shim,
+/// consuming the record: the answer is `true` once per allocation, so a release
+/// is counted once.
+pub(crate) fn take_counted_string(base: *mut u8) -> bool {
+    COUNTED_STRINGS.lock().remove(&(base as usize))
+}
 
 thread_local! {
     /// Whether this thread is already inside a shim.

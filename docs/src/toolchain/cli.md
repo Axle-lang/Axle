@@ -100,8 +100,9 @@ artefact by definition.
 `--alloc-stats` instruments the **program**, not the compiler. Every allocator call
 in the linked program, stdlib bodies included, is counted. Each allocation then
 costs a call and two atomics, so measure time without the flag. The runtime's own
-internal allocations are not counted: `Shared<T>` blocks, task argument blocks and
-task stacks. See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
+internal allocations are not counted: `Shared<T>` blocks, task argument blocks,
+task stacks and the strings the runtime itself builds (a string's release is counted
+only when its allocation was). See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
 
 ## `run`
 

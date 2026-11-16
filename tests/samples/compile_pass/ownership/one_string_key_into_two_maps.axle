@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // The same `string` handed to two maps. Each acquires a copy of its own, so
 // three distinct buffers exist — the caller's and one per map — and three
 // distinct releases run at teardown.

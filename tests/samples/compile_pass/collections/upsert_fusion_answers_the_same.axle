@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // The lookup-then-update fusion, checked on the answers it must not change.
 //
 // `hir_passes::upsert_idiom` rewrites

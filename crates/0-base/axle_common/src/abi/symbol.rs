@@ -70,6 +70,9 @@ pub const STATS_BUFFER_REALLOC: &str = "__axle_stats_buffer_realloc";
 // happening — a tool that says otherwise is worse than no tool.
 pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
 pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
+// `axle_string_free` reaches the recycler from inside the staticlib, where the
+// pool-free redirect cannot see it; the owned-string drop is redirected itself.
+pub const STATS_STRING_FREE: &str = "__axle_stats_string_free";
 
 // A thrown exception is a module `malloc` and its release is a runtime function
 // (`EXCEPTION_FREE`): the `free` it performs happens inside the staticlib, so
