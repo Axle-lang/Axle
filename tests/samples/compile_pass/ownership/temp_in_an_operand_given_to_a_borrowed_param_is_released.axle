@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A temporary lent to a borrowed parameter in the middle of an expression is
+// released: as an operand, in an `if` condition, as the argument of a call that
+// is itself an argument. The right side of `&&` is left alone, so a short-circuit
+// that does not run it never builds the temporary.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn peek(n : Node) : i32 {
+    return n.v;
+}
+
+fn twice(n : Node) : i32 {
+    return peek(n) + peek(n);
+}
+
+fn scale(n : i32) : i32 {
+    return n * 2;
+}
+
+fn scenario(log : Shared<Log>, armed : bool) : i32 {
+    let sum : i32 = peek(new Node(1, log)) + peek(new Node(2, log));
+    if (sum != 3) {
+        return 1;
+    }
+    if (twice(new Node(3, log)) != 6) {
+        return 2;
+    }
+    let nested : i32 = scale(peek(new Node(4, log)));
+    if (nested != 8) {
+        return 3;
+    }
+    if (armed && peek(new Node(5, log)) == 5) {
+        return 4;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let status : i32 = scenario(log, false);
+    if (status != 0) {
+        return 10 + status;
+    }
+    if (log.n != 4) {
+        return 1;
+    }
+    return 0;
+}

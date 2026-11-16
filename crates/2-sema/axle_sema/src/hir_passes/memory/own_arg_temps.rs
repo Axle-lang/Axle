@@ -19,19 +19,38 @@
 //!
 //! # Where it may lift, and where it declines
 //!
-//! It hoists only when the call **is** the statement's whole expression (a bare
-//! expression statement, a `let` initialiser, a `return` operand, a block's
-//! value), and only the arguments that own something. A lifted argument lands
-//! ahead of every predecessor left behind, so one is lifted only while every
-//! argument before it is inert ([`is_inert`]): a storage read, a constant, or an
-//! integer width change of one. The first predecessor that can act closes the
-//! door for the rest.
+//! It lifts the owed arguments of every call in the **evaluated-in-order part**
+//! of a statement's expression: a bare expression statement, a `let`
+//! initialiser, a `return` operand, an `if` condition, and, below those, the
+//! operands of arithmetic, comparison and bitwise operations, a unary, a cast,
+//! the arguments of a call, and the condition or left side of `?:`, `&&` and
+//! `||`. A block's value is a root position too, but only a call standing alone
+//! there is lifted. The declarations land ahead of the statement, in the order
+//! the expression evaluated them (the walk is in `operands.rs`).
+//!
+//! A lifted argument lands ahead of every operand left behind, so it is lifted
+//! only while each operand before it is inert ([`is_inert`]: a storage read, a
+//! constant, or an integer width change of one), or is a plain scalar that is
+//! itself moved into a temp to keep its place — `peek(new A()) + peek(new B())`
+//! becomes `let a = new A(); let first = peek(a); let b = new B();` and the
+//! expression `first + peek(b)`. An acting operand that is not a plain scalar
+//! (an object, a handle) cannot be copied into a temp without a second owner,
+//! so it closes the walk: what follows it leaks.
 //!
 //! The receiver's handle and an indirect call's callee expression are evaluated
 //! with the call and obey the same rule: a handle read out of an index or a call
-//! pins the order. Anywhere else the pass declines and leaks, which is the safe
-//! direction: reordering a conditional or an operand past an unproved side
-//! effect would be a miscompile, while a leak is a missed optimisation.
+//! pins the order.
+//!
+//! Declined, and so leaked, which is the safe direction (a reorder past an
+//! unproved side effect is a miscompile, a leak a missed optimisation):
+//!
+//! - the right side of `&&` and `||` and both arms of `?:`, which run only on
+//!   some paths: hoisting a `new` out of them would run it on a path that must
+//!   not;
+//! - a `while`, `do … while` or `for` condition, which runs every iteration where
+//!   a declaration ahead of the loop runs once;
+//! - an assignment's value, a field, an index, a `match` and every shape whose
+//!   operand order the walk does not model.
 //!
 //! The receiver of a method on a `Shared<T>` is a payload cast over the handle
 //! (`make().getVox(1)` reads `make() as Store`). The cast is a lent view and
@@ -55,6 +74,8 @@
 //!
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
+
+mod operands;
 
 use std::mem;
 
@@ -112,21 +133,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.restore_node_id_allocator(ids);
 }
 
-/// What the pass does with one argument of a root call.
-enum Lift {
-    /// The argument owes a release and now has a name: the declaration to place
-    /// ahead of the statement.
-    Named(Box<HirStmt>),
-    /// Nothing to name, and the argument is inert, so a later argument may still
-    /// be lifted past it.
-    Passed,
-    /// Nothing to name, and the argument can act. A lifted argument lands ahead
-    /// of every predecessor left behind, which is unobservable only while those
-    /// predecessors are inert, so the door closes on the arguments after this
-    /// one. Closing it leaks, the trade this pass takes where it declines.
-    Closes,
-}
-
 struct Binder<'a> {
     minter: &'a mut LocalMinter,
     ids: &'a mut NodeIdAllocator,
@@ -171,16 +177,55 @@ impl Binder<'_> {
         }
     }
 
-    /// The argument-bearing expression a statement *is*, when it is one — the
-    /// only position this pass hoists out of.
-    fn root_with_args(stmt: &mut HirStmt) -> Option<&mut HirExpr> {
-        let e = match &mut stmt.kind {
-            HirStmtKind::Expression(e) => e,
-            HirStmtKind::Return(Some(e)) => e,
-            HirStmtKind::VariableDecl(d) => d.init.as_mut()?,
-            _ => return None,
-        };
-        Self::root_args(e).is_some().then_some(e)
+    /// The expression a statement evaluates once, before anything that follows
+    /// it, so a declaration placed ahead of the statement runs in the same
+    /// order. A loop condition is absent on purpose: it runs every iteration.
+    fn statement_operand(stmt: &mut HirStmt) -> Option<&mut HirExpr> {
+        match &mut stmt.kind {
+            HirStmtKind::Expression(e) | HirStmtKind::Return(Some(e)) => Some(e),
+            HirStmtKind::VariableDecl(d) => d.init.as_mut(),
+            HirStmtKind::If(i) => Some(&mut i.condition),
+            HirStmtKind::Return(None)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => None,
+        }
+    }
+
+    /// What a declaration is initialised with.
+    fn initialiser_of(decl: &mut HirStmt) -> Option<&mut HirExpr> {
+        if let HirStmtKind::VariableDecl(d) = &mut decl.kind {
+            d.init.as_mut()
+        } else {
+            None
+        }
     }
 
     /// Whether `call` is an indirect call whose callee expression can act. It is
@@ -193,35 +238,6 @@ impl Binder<'_> {
                 .is_some_and(|callee| !callee.is_binding_place()),
             _ => false,
         }
-    }
-
-    /// Replace each owned rvalue argument of `call` with a read of a fresh
-    /// local, returning the declarations to place ahead of the statement.
-    fn bind_args(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
-        if Self::has_acting_callee(call) {
-            return Vec::new();
-        }
-        let constructor_arguments = self.constructor_arguments(call);
-        let Some((args, owner)) = Self::root_args(call) else {
-            return Vec::new();
-        };
-        let mut decls = Vec::new();
-        for (index, arg) in args.iter_mut().enumerate() {
-            let owner = owner.seen_by(constructor_arguments.get(index).copied());
-            match self.lift_argument(arg, owner, index) {
-                Lift::Named(mut decl) => {
-                    // What the named value is itself built from is argument
-                    // position too, and nothing else names it.
-                    if let Some(inner) = Self::root_with_args(&mut decl) {
-                        decls.extend(self.bind_args(inner));
-                    }
-                    decls.push(*decl);
-                }
-                Lift::Passed => {}
-                Lift::Closes => break,
-            }
-        }
-        decls
     }
 
     /// What the constructor `allocation` runs does with each argument, in
@@ -237,44 +253,11 @@ impl Binder<'_> {
             .collect()
     }
 
-    /// Decide `arg`, argument number `index` of a call owned by `owner`.
-    fn lift_argument(&mut self, arg: &mut HirExpr, owner: ArgsOwner, index: usize) -> Lift {
-        let is_receiver = owner == ArgsOwner::Method && index == 0;
-        if let Some(handle) = Self::payload_handle(arg).filter(|_| is_receiver) {
-            return self.lift_receiver_handle(handle);
-        }
-        if self.owes_release(owner, arg) {
-            Lift::Named(Box::new(self.bind_to_temp(arg, naming::own_argument_temp)))
-        } else if is_inert(arg) {
-            Lift::Passed
-        } else {
-            Lift::Closes
-        }
-    }
-
     /// The handle under a payload cast, when `arg` is one.
     fn payload_handle(arg: &mut HirExpr) -> Option<&mut HirExpr> {
         match &mut arg.kind {
             HirExprKind::Cast(cast) if is_payload_cast(cast.kind) => Some(&mut cast.expr),
             _ => None,
-        }
-    }
-
-    /// The receiver of a method on a `Shared<T>` is the handle seen as its
-    /// payload. The payload is the lent view; the handle underneath is the value
-    /// that owns a count, and an unbound call result there has no name to release
-    /// it under. It is the first argument, so naming it overtakes nothing; a
-    /// handle read that can throw (`slots[i].m(make())`) is still evaluated after
-    /// what is lifted, so it closes the door.
-    fn lift_receiver_handle(&mut self, handle: &mut HirExpr) -> Lift {
-        if self.owes_release(ArgsOwner::Call, handle) {
-            Lift::Named(Box::new(
-                self.bind_to_temp(handle, naming::own_argument_temp),
-            ))
-        } else if handle.is_binding_place() {
-            Lift::Passed
-        } else {
-            Lift::Closes
         }
     }
 
@@ -352,8 +335,8 @@ impl HirStmtRewrite for Binder<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        if let Some(call) = Binder::root_with_args(&mut stmt) {
-            let decls = self.bind_args(call);
+        if let Some(operand) = Binder::statement_operand(&mut stmt) {
+            let decls = self.lift_operand(operand);
             out.extend(decls);
         }
         if let Some(named) = self.name_discarded_result(&mut stmt) {
@@ -865,5 +848,118 @@ class Cell {
     fn test_bind_args_names_a_call_result_that_is_a_fresh_object() {
         let source = format!("{CELL}fn scenario(c : Cell) : i32 {{ return peek(c.fresh()); }}");
         assert_eq!(named_arguments(&source, "scenario"), 1);
+    }
+
+    // ── operands in the middle of an expression ──────────────────────────
+
+    const PEEK: &str = "fn peek(t : Tag) : i32 { return t.v; }
+fn scale(n : i32) : i32 { return n * 2; }
+";
+
+    fn named_with_helpers(source: &str, function: &str) -> usize {
+        named_arguments(&format!("{PEEK}{source}"), function)
+    }
+
+    /// The names of the compiler temporaries `function` declares at its top
+    /// level, in statement order — the order the lifted values are evaluated in.
+    fn temporaries_in_order(source: &str, function: &str) -> Vec<String> {
+        let program = crate::tests::analyze_code_uninlined(&format!("{TAG}{PEEK}{source}"));
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture declares the function");
+        f.body
+            .stmts
+            .iter()
+            .filter_map(|stmt| match &stmt.kind {
+                HirStmtKind::VariableDecl(decl) => Some(decl.name.clone()),
+                _ => None,
+            })
+            .filter(|name| name.starts_with("own$"))
+            .collect()
+    }
+
+    /// `peek(new Tag(1)) + peek(new Tag(2))`: the first operand acts, so it is
+    /// evaluated into its own local before the second `new` runs. The declarations
+    /// come out in the order the expression evaluated them.
+    #[test]
+    fn test_bind_args_lifts_binary_operands_in_evaluation_order() {
+        let source = "fn scenario() : i32 {
+    let sum : i32 = peek(new Tag(1)) + peek(new Tag(2));
+    return sum;
+}";
+        let names = temporaries_in_order(source, "scenario");
+        let kinds: Vec<&str> = names
+            .iter()
+            .map(|name| match name.starts_with("own$operand$") {
+                true => "operand",
+                false => "argument",
+            })
+            .collect();
+        assert_eq!(kinds, ["argument", "operand", "argument"], "{names:?}");
+    }
+
+    /// An `if` condition is evaluated once, ahead of the branch.
+    #[test]
+    fn test_bind_args_lifts_a_temporary_in_an_if_condition() {
+        let source = "fn scenario() : i32 {
+    if (peek(new Tag(1)) != 1) { return 1; }
+    return 0;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+    }
+
+    /// An argument of a call that is itself an argument is lifted too.
+    #[test]
+    fn test_bind_args_lifts_a_temporary_in_a_nested_call_argument() {
+        let source = "fn scenario() : i32 {
+    let doubled : i32 = scale(peek(new Tag(5)));
+    return doubled;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+    }
+
+    /// The right side of `&&` runs only when the left is true: hoisting its `new`
+    /// would run it unconditionally.
+    #[test]
+    fn test_bind_args_leaves_the_right_side_of_a_short_circuit() {
+        let source = "fn scenario(armed : bool) : i32 {
+    if (armed && peek(new Tag(1)) == 1) { return 1; }
+    return 0;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 0);
+    }
+
+    /// The left side of `&&` always runs, so it is lifted.
+    #[test]
+    fn test_bind_args_lifts_the_left_side_of_a_short_circuit() {
+        let source = "fn scenario(armed : bool) : i32 {
+    if (peek(new Tag(1)) == 1 && armed) { return 1; }
+    return 0;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+    }
+
+    /// An arm of `?:` runs on one path only.
+    #[test]
+    fn test_bind_args_leaves_an_arm_of_a_conditional_value() {
+        let source = "fn scenario(armed : bool) : i32 {
+    let n : i32 = armed ? peek(new Tag(1)) : 0;
+    return n;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 0);
+    }
+
+    /// A loop condition runs every iteration; a declaration ahead of the loop
+    /// would run once.
+    #[test]
+    fn test_bind_args_leaves_a_loop_condition() {
+        let source = "fn scenario() : i32 {
+    let mut i : i32 = 0;
+    while (peek(new Tag(1)) > i) { i = i + 1; }
+    return i;
+}";
+        assert_eq!(named_with_helpers(source, "scenario"), 0);
     }
 }

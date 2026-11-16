@@ -50,9 +50,10 @@ pub use member_keys::{
 pub use temporaries::{
     async_await_temp_name, async_frame_name, async_pend_field_name, async_throw_temp_name,
     fallback_field_label, fallback_local_label, fallback_param_label, is_compiler_temporary,
-    outlined_tail, own_argument_temp, own_discarded_temp, own_tail_temp, owned_param_binding_name,
-    return_temp_name, string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL,
-    ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX, OWN_TEMP_PREFIX,
+    outlined_tail, own_argument_temp, own_discarded_temp, own_operand_temp, own_tail_temp,
+    owned_param_binding_name, return_temp_name, string_temp_name, synthetic_arg_name,
+    ADDRESS_EXPRESSION_LABEL, ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
+    OWN_TEMP_PREFIX,
 };
 
 #[cfg(test)]

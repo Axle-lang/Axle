@@ -11,7 +11,7 @@ use crate::LocalId;
 use super::member_keys::is_internal;
 
 /// What every ownership temporary starts with ([`own_argument_temp`],
-/// [`own_tail_temp`], [`own_discarded_temp`]). The `$` cannot appear in a
+/// [`own_operand_temp`], [`own_tail_temp`], [`own_discarded_temp`]). The `$` cannot appear in a
 /// source identifier, so the prefix names a local the author never wrote.
 pub const OWN_TEMP_PREFIX: &str = "own$";
 
@@ -32,6 +32,15 @@ pub fn is_compiler_temporary(name: &str) -> bool {
 /// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
 pub fn own_argument_temp(local: LocalId) -> String {
     format!("{OWN_TEMP_PREFIX}arg${}", local.0)
+}
+
+/// Name of the local that carries a plain scalar operand evaluated ahead of a
+/// later operand's lifted argument, so the lifted value runs after it. Same `$`
+/// reasoning as [`own_argument_temp`].
+///
+/// Example: `own_operand_temp(LocalId::new(4))` → `"own$operand$4"`.
+pub fn own_operand_temp(local: LocalId) -> String {
+    format!("{OWN_TEMP_PREFIX}operand${}", local.0)
 }
 
 /// Name of the local that carries a block's value once its tail call's
@@ -172,6 +181,7 @@ mod tests {
         for name in [
             own_argument_temp(local),
             own_tail_temp(local),
+            own_operand_temp(local),
             own_discarded_temp(local),
             return_temp_name(4),
             string_temp_name(4),
