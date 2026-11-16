@@ -42,7 +42,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§537` | Le client HTTP laisse des tampons sans libération | 🟡 | stdlib · net ; sema · drop_insertion |
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
-| `§540` | Dix échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
+| `§540` | Neuf échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 | `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | 🟡 | sema · drop_insertion/fields |
 | `§661` | Un objet passé à un constructeur qui le remet à un thread n'est jamais libéré | 🟡 | sema · escape × drop_insertion |
 | `§662` | Un `drop x;` suivi d'une réaffectation `x = new …` ne libère jamais le nouvel objet | 🟡 | sema · drop_insertion/bindings |
@@ -80,11 +80,10 @@ son type de trait, et la boîte qui porte le `__type_id` d'un primitif, d'un str
 d'un enum converti quand elle survit à l'appel qui l'a créée. Rien ne les libère à la
 sortie de portée.
 
-**Repro** : les 10 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 8 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: a value held behind a trait is not released` :
-`concurrency/shared_behind_a_launched_trait_is_counted_atomically.axle`,
 `concurrency/thread_trait_dispatch_polymorphic_workers.axle`,
-`generics/dyn_trait_array_class_only.axle`, `generics/dyn_trait_array_param.axle`,
+`generics/dyn_trait_array_param.axle`,
 `memory/param_parked_through_a_trait_slot.axle`,
 `memory/trait_producer_store_releases_the_displaced_child.axle`,
 `oop/primitive_to_trait_value_escaping.axle`,
@@ -144,7 +143,7 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 Un argument objet remis à un lancement, un résultat de tâche abandonné, annulé ou attendu par `await all`, un `Future` rangé puis abandonné sur un chemin : l'un d'eux reste alloué. Plusieurs échantillons portent un nom qui affirme le contraire (`…_is_released_once`) et comptent pourtant une allocation de plus que de libérations, ce qui demande de vérifier d'abord si le compteur voit la libération faite dans le runtime.
 
-**Repro** : les 26 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 24 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released`, par exemple
 `concurrency/abandoned_task_result_is_released_once.axle`, `concurrency/arena_across_suspend.axle`, `concurrency/async_await_in_assign_index_target.axle`, `concurrency/async_cancel_releases_owned_frame_field.axle`, `concurrency/await_all_basic.axle`, `concurrency/await_all_boxed_element_with_arena_mark.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
@@ -176,13 +175,13 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
 
-### §540 — Dix échantillons déséquilibrés dont la cause n'est pas classée 🟡
+### §540 — Neuf échantillons déséquilibrés dont la cause n'est pas classée 🟡
 
-Dix échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue.
+Neuf échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue. Trois d'entre eux (`net/socket_write_above_one_transfer_round_trips.axle`, `stdlib/io/file_update_modes_on_a_non_ascii_name.axle`, `types/nullable_widening_positions.axle`) fuient exactement une allocation à `-O 0` comme à `-O 2`, sans classe à `drop()` ni arène en jeu.
 
-**Repro** : les 10 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 9 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified`, par exemple
-`collections/upsert_fusion_answers_the_same.axle`, `memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `oop/static_method_across_modules.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
+`collections/upsert_fusion_answers_the_same.axle`, `memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `types/nullable_widening_positions.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
 
 **Où** : à déterminer échantillon par échantillon ; partir de `axle build -O 0 --alloc-stats` puis de `AXLE_OWNERSHIP_AUDIT=1 axle check`.

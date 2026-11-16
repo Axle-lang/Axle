@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A destructor that names its shared field a second time. The alias takes a
+// count like any `let` of a `Shared<T>` and gives it back at the destructor's
+// end, so the log outlives every node that counted into it: an alias released
+// without having been counted would free the log under `main`'s read.
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        let l : Shared<Log> = self.log;
+        let before : i32 = l.n;
+        self.log.n = before + self.v;
+    }
+}
+
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = new Node(2, log);
+    let c : Node = new Node(3, log);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    if (log.n != 6) {
+        return 1;
+    }
+    return 0;
+}

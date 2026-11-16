@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A `pub static` crossing the module boundary, and what the boundary changes.
 //
 // The stdlib is compiled as its own modules and reaches a program through its

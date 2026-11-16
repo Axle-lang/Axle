@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a value held behind a trait is not released
 // A pool takes its work as a trait, the way a job system does: the launch sees
 // `Job` and nothing else. The class behind it holds a `Shared<Table>` that the
 // launching thread holds too, and both retain and release it in a loop. `Table`
