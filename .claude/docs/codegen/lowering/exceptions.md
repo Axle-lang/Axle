@@ -367,7 +367,14 @@ Two more sites take the same path:
   `emit_polled_unwind_check` with the allocation node's own unwind edge when
   `callee_may_throw`. A constructor cannot carry the failure in its return, so
   the runtime-slot probe is the question; the locals live at `new C(…)` are
-  released when the ctor throws.
+  released when the ctor throws. A **heap** allocation also owes the block it
+  obtained before the call, when `HirProgram::self_contained_ctors` lists the
+  constructor: `emit_polled_unwind_check_abandoning` frees it on the arm ahead
+  of those locals (the object is not built, so no destructor runs) and keeps the
+  arm out of the shared-arm cache, since the address is the site's own. A
+  constructor outside the set may have parked `self`, so its block is left. A
+  stack, arena or shared allocation, and a constructor run over a parent's
+  sub-object, free nothing.
 - **A `spawn`.** The lowerer (`concurrency/spawn.rs`) hands the node's own
   unwind edge into the same check, and the unwind pass counts a spawn alongside
   a throwing call: the task door and the `Thread::run` door raise

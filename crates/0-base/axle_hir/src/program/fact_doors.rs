@@ -183,6 +183,12 @@ impl HirProgram {
         self.thread_local_shared_classes = classes;
     }
 
+    /// Publish [`Self::self_contained_ctors`]; `hir_analyses::ctor_self_containment`
+    /// alone concludes it.
+    pub fn set_self_contained_ctors(&mut self, ctors: HashSet<FunctionId>) {
+        self.self_contained_ctors = ctors;
+    }
+
     /// Stamp [`Self::program_weak_free`]; `hir_analyses::shared_weak_usage` alone
     /// concludes it.
     pub fn set_program_weak_free(&mut self, program_weak_free: bool) {

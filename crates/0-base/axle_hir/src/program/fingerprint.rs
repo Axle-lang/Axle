@@ -150,6 +150,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         analyses_run: _,
         owned_string_array_fields,
         thread_local_shared_classes,
+        self_contained_ctors,
         sharing_witnesses,
     } = program;
 
@@ -185,6 +186,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Destruction and ownership.
     unordered(owned_string_array_fields, h);
     unordered(thread_local_shared_classes, h);
+    unordered(self_contained_ctors, h);
     ordered(sharing_witnesses, h);
 
     // The proof tables: what a guard was allowed to drop, and on what bound.

@@ -109,7 +109,14 @@ fn lower_alloc<'ctx, 'hir>(
     // refused allocation and `axle_shared_alloc` aborts in the runtime. A
     // throwing *ctor* is polled in `construct_into`.
     let finalizer = site.finalizer;
-    construct_into(cg, ptr, st, site)?;
+    // Only the heap tier's block is the allocation's own to free: the frame
+    // reclaims a stack slot, the arena rewinds, and a shared payload carries a
+    // refcount header the plain release would not match.
+    let released_on_raise = match kind {
+        AllocKind::Heap => Some(ptr),
+        AllocKind::Stack | AllocKind::Arena | AllocKind::Shared => None,
+    };
+    construct_into(cg, ptr, st, site, released_on_raise)?;
     // After the constructor, so a throw never leaves a half-built object listed
     // (see `arena_finalizer::emit_push`).
     if let Some(dtor) = finalizer {
@@ -131,7 +138,8 @@ pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
     site: AllocSite<'_>,
 ) -> Result<(), CodegenError> {
     let st = cg.resolve_struct_type(site.ty)?;
-    construct_into(cg, dest, st, site)
+    // The storage is a sub-object of the parent, which its own teardown frees.
+    construct_into(cg, dest, st, site, None)
 }
 
 /// Phases 2 and 3 over existing storage: zero-init when sema did not prove the
@@ -151,11 +159,16 @@ pub(in crate::hir_codegen) fn construct_in_place<'ctx, 'hir>(
 /// decides the result: `self.a = new Wrap(self.a.value + 1)` reads the bytes the
 /// zero-init is about to clear. One body serves both, since the correct order
 /// costs the fresh path nothing.
+///
+/// `released_on_raise` is the block the constructor's unwind edge frees when the
+/// constructor raises: the allocation's own heap block, never storage inside a
+/// parent.
 fn construct_into<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: Pointer<'ctx>,
     st: StructRepr<'ctx>,
     site: AllocSite<'_>,
+    released_on_raise: Option<Pointer<'ctx>>,
 ) -> Result<(), CodegenError> {
     let ty = site.ty;
     // When sema's `ctor_inline` spliced the ctor body in as field-init
@@ -180,7 +193,7 @@ fn construct_into<'ctx, 'hir>(
         cg.stamp_tag(st, ptr, ty)?;
     }
     if let Some((fid, lowered)) = call {
-        call_ctor(cg, fid, &lowered, site.unwind)?;
+        call_ctor(cg, fid, &lowered, site.unwind, released_on_raise)?;
     }
     Ok(())
 }
@@ -244,18 +257,31 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, site: AllocSite<'_>) -> Option<axle
 
 /// The constructor call over already-lowered arguments, plus the unwind check a
 /// throwing ctor needs.
+///
+/// The allocation's unwind edge carries sema's owned-local cleanup list, as a
+/// throwing call's does. The block the allocation obtained is on no such list
+/// (no local names it yet), so a raising constructor's edge frees it first —
+/// but only when sema proved the constructor keeps no copy of `self`
+/// ([`read::function::keeps_no_receiver`]); a constructor that parked it in a
+/// field, a collection or a callee leaves the block to leak rather than dangle.
+/// Fields the constructor already wrote are not released: the object is not
+/// built, so its destructor does not run, and nothing tracks which were set.
 fn call_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor_fid: axle_hir::FunctionId,
     lowered: &CallArgs<'ctx>,
     unwind: UnwindReplay<'_>,
+    released_on_raise: Option<Pointer<'ctx>>,
 ) -> Result<(), CodegenError> {
     let ctor = cg.resolve_function(ctor_fid)?;
     cg.ir().call(ctor, lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
-        // The allocation's unwind edge carries sema's owned-local cleanup list,
-        // as a throwing call's does.
-        exceptions::emit_polled_unwind_check(cg, unwind)?;
+        let released_on_raise =
+            released_on_raise.filter(|_| read::function::keeps_no_receiver(cg, ctor_fid));
+        match released_on_raise {
+            Some(block) => exceptions::emit_polled_unwind_check_abandoning(cg, unwind, block)?,
+            None => exceptions::emit_polled_unwind_check(cg, unwind)?,
+        }
     }
     Ok(())
 }
@@ -303,6 +329,8 @@ fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_common::{abi::symbol, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -455,6 +483,87 @@ mod tests {
         assert!(
             body.contains(&format!("@{}(", symbol::MALLOC)),
             "the object is still allocated — body:\n{body}"
+        );
+    }
+
+    /// [`box_program`] whose constructor raises and keeps no copy of its
+    /// receiver, as sema proves of a constructor that only writes its fields.
+    fn raising_box_program(kind: fn(HirAllocation) -> HirExprKind) -> HirProgram {
+        let mut hir = box_program(kind, CtorDisposition::Invoked, false);
+        let constructor = hir
+            .functions
+            .iter()
+            .find(|f| f.name == BOX_CTOR)
+            .map(|f| f.id)
+            .expect("box_program registers the constructor");
+        hir.set_may_throw_table(HashSet::from([constructor]));
+        hir.set_self_contained_ctors(HashSet::from([constructor]));
+        hir
+    }
+
+    /// A raising constructor sema could not prove contained leaves its block
+    /// alone: freeing storage a field or a collection may still name is a
+    /// use-after-free, where not freeing it is a leak.
+    #[test]
+    fn test_heap_alloc_raising_constructor_that_keeps_self_does_not_free() {
+        let mut hir = raising_box_program(HirExprKind::HeapAlloc);
+        hir.set_self_contained_ctors(HashSet::new());
+        let body = make_body(&hir);
+        assert!(
+            body.contains(BOX_CTOR),
+            "the constructor is still called — body:\n{body}"
+        );
+        assert!(
+            !body.contains(&format!("@{}(", symbol::FREE)),
+            "an unproven constructor leaves the block — body:\n{body}"
+        );
+    }
+
+    /// The constructor's unwind arm frees the block the allocation obtained, and
+    /// only after the constructor call.
+    #[test]
+    fn test_heap_alloc_raising_constructor_frees_the_block_on_its_unwind_arm() {
+        let body = make_body(&raising_box_program(HirExprKind::HeapAlloc));
+        let free = format!("@{}(", symbol::FREE);
+        let constructed_at = body
+            .find(BOX_CTOR)
+            .unwrap_or_else(|| panic!("the constructor is called — body:\n{body}"));
+        let freed_at = body
+            .find(&free)
+            .unwrap_or_else(|| panic!("the abandoned block is freed — body:\n{body}"));
+        assert!(
+            constructed_at < freed_at,
+            "the release belongs to the arm after the constructor call — body:\n{body}"
+        );
+        assert_eq!(
+            body.matches(&free).count(),
+            1,
+            "the block is released once, on the unwind arm only — body:\n{body}"
+        );
+    }
+
+    /// A constructor that cannot raise leaves no arm to release on.
+    #[test]
+    fn test_heap_alloc_quiet_constructor_emits_no_release() {
+        let body = make_body(&box_program(
+            HirExprKind::HeapAlloc,
+            CtorDisposition::Invoked,
+            false,
+        ));
+        assert!(
+            !body.contains(&format!("@{}(", symbol::FREE)),
+            "nothing can abandon the block — body:\n{body}"
+        );
+    }
+
+    /// A stack slot belongs to the frame: freeing it would hand `free` an
+    /// address that never came from the allocator.
+    #[test]
+    fn test_stack_alloc_raising_constructor_does_not_free() {
+        let body = make_body(&raising_box_program(HirExprKind::StackAlloc));
+        assert!(
+            !body.contains(&format!("@{}(", symbol::FREE)),
+            "a frame slot is never freed — body:\n{body}"
         );
     }
 

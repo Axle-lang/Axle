@@ -281,9 +281,11 @@ impl HirVisit for ParamCaptureWalk<'_> {
         // The question the walk answers is whether the pointer reaches a
         // position that is not a pure load-through. Handing it to a callee is
         // such a position whether or not the argument list spells it out.
-        if let HirStmtKind::SuperCall(_) = &stmt.kind {
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
             if let Some(s) = self.self_id {
-                self.capture(s, CaptureChannel::PassedToCall);
+                if !(self.policy.super_call_is_read_through)(call) {
+                    self.capture(s, CaptureChannel::PassedToCall);
+                }
             }
         }
         // Every statement names its own position, so a statement nested in a

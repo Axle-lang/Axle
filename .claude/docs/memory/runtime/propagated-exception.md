@@ -30,6 +30,42 @@ Related: [`destructors.md`](destructors.md) (index), [`unwind-floor.md`](unwind-
 The edge rides the node, so it survives a clone that a node-id-keyed table would not.
 The `Thread::create` door raises nothing, so its edge is never taken.
 
+## The block a raising constructor abandons
+
+A heap allocation takes its block **before** the constructor runs, so when the
+constructor raises no local names the block and no stamped release can reach it.
+The `HeapAlloc` site (and a bare `Foo(args)` construction, which always heap-allocates)
+frees it on the constructor's unwind arm, before the replayed locals, with the same
+`free` the scope exit of a raw heap block uses. The arm is private to the site: the
+address is a value of that site, so it is never shared with a twin of the same
+cleanup set.
+
+The release is conditional on a proof that nothing else names the block. A constructor
+that stored `self` in a field, a collection or a global, captured it, launched it, or
+passed it to a call that may keep it would leave a reference to freed memory.
+`hir_analyses::ctor_self_containment` publishes `HirProgram::self_contained_ctors`:
+the constructors whose receiver the shared capture walk
+(`axle_hir_facts::ownership::param::capture`) never sees leave the body. It clears
+exactly one position the `nocapture` stamp refuses, `super(…)`, and only into a base
+constructor that is itself a member (a greatest fixpoint over the base chain). A
+constructor outside the set keeps today's behaviour: the block leaks on the throwing
+path.
+
+| Case | On the constructor's unwind edge |
+|---|---|
+| the block of a constructor proven to keep no copy of `self` | freed once; the object is not built, so no destructor runs |
+| the block of a constructor that parks `self`, or whose callee or base may keep it | left alone: a leak, never a dangling reference |
+| a field the constructor wrote before it raised | not released: nothing records which fields were written, and the destructor is the only thing that walks them |
+| storage inside a parent object (an inlined field) | untouched: the parent's teardown frees it |
+| a stack slot, an arena bump, a `Shared<T>` payload | untouched: the frame, the arena rewind, or the refcount owns it |
+
+The tier is the node's own kind and the containment is the stamped set, so codegen
+reads both and derives nothing. Guards:
+`tests/samples/compile_pass/exceptions/heap_object_whose_constructor_raises_is_freed.axle`
+and `throw_raising_value_releases_once.axle`, both held to balanced allocation counts,
+and `heap_object_whose_constructor_parks_self_then_raises.axle` for the case that must
+not free.
+
 Guards: the invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp` in
 `crates/2-sema/axle_sema/tests/invariants.rs`; the samples
 `tests/samples/compile_pass/memory/owned_locals_freed_on_ctor_throw.axle` and

@@ -152,6 +152,7 @@ Rows with no `flips` entry are the ones whose stamp is default-safe, most of the
 | Row(s) | Why an un-run pass is safe |
 |---|---|
 | `join_release` / `thread_result_release` | an absent release is a leak, never a double free — mandatory all the same, since the leak is real |
+| `ctor_self_containment` | an absent member is a block left to leak on a raising constructor's edge, never a free of storage a retained `self` still names — mandatory all the same, since the leak is real |
 | `scalar_signedness` | defaults to the conservative `Signed` |
 | `nofree` | only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched |
 | `len_source` / `field_len` | only ever move a length stamp towards a constant |

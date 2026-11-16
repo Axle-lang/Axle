@@ -99,8 +99,12 @@ When the constructor may throw, `call_ctor` runs
 `exceptions::emit_polled_unwind_check`
 (`hir_codegen/exceptions/post_call_check.rs`) with the allocation expression's
 own unwind edge. The owned locals live at `new C(…)` are then released if the
-constructor throws. A constructor cannot carry the failure in its return value,
-so the check reads the runtime slot instead. See
+constructor throws, and a heap site also frees the block it obtained before the
+call (`emit_polled_unwind_check_abandoning`; `lower_alloc` hands it down only for
+the heap tier, and `call_ctor` frees only a constructor `HirProgram::self_contained_ctors`
+lists, so a constructor that parked `self` leaks instead of dangling). Fields the constructor wrote before raising are not released. A
+constructor cannot carry the failure in its return value, so the check reads the
+runtime slot instead. See
 [`../exceptions.md`](../exceptions.md), section "Unwind-edge cleanups".
 
 ## Construct-in-place (stack-promoted objects)

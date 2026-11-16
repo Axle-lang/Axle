@@ -267,6 +267,18 @@ pub(in crate::hir_codegen) fn may_throw(cg: &ProgramCodegen<'_, '_>, id: Functio
     cg.hir.may_throw_for(id)
 }
 
+/// Whether constructor `id` keeps no copy of its receiver past the construction
+/// (`hir_analyses::ctor_self_containment`).
+///
+/// Absent is the safe answer: an allocation whose raising constructor is not
+/// listed leaks its block instead of freeing storage something may still name.
+pub(in crate::hir_codegen) fn keeps_no_receiver(
+    cg: &ProgramCodegen<'_, '_>,
+    id: FunctionId,
+) -> bool {
+    cg.hir.self_contained_ctors.contains(&id)
+}
+
 /// Whether the function's body exits via `throw` on every path, so LLVM should
 /// sink it out of line and weight the branches reaching it as unlikely.
 pub(in crate::hir_codegen) fn is_cold(cg: &ProgramCodegen<'_, '_>, id: FunctionId) -> bool {

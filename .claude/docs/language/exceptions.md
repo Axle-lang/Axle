@@ -159,8 +159,9 @@ and `RuntimeException` included, must be declared in the enclosing `!` set or
 caught, else E0005. There is no unchecked exemption in user code.
 
 A constructor witnesses its throws with `constructor(...) ! E { … }`. A failing
-`new X(...)` unwinds the half-built object and the frame's owned locals exactly
-once before propagating `E`.
+`new X(...)` frees the half-built object's memory (its destructor does not run,
+and a field the constructor had already written is not released) and the frame's
+owned locals exactly once before propagating `E`.
 
 The standard library is held to the same rule as user code, with no model
 toggle, so a stdlib function that can raise says so. For an unrecoverable bug

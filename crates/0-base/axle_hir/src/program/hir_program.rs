@@ -428,6 +428,15 @@ pub struct HirProgram {
     /// keeps every class atomic: correct, merely unoptimised. Populated by
     /// `hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,
+    /// Constructors whose receiver provably outlives no construction: no copy of
+    /// `self` reaches a field, a collection, a global, a closure, a launch or a
+    /// callee that keeps it, directly or through the `super(…)` chain.
+    ///
+    /// A constructor that raises leaves its block with no owner, and the
+    /// allocation frees it; that release is a use-after-free if `self` was kept.
+    /// **Absent is the safe answer**: the block leaks instead. Populated by
+    /// `hir_analyses::ctor_self_containment`.
+    pub self_contained_ctors: HashSet<FunctionId>,
     /// The sites that decided each class's [`crate::ClassSharing`], sorted: one
     /// row per store that gave an instance a second holder, and one per
     /// obstacle to counting. Empty until `hir_passes::memory::object_sharing` ran,
@@ -460,6 +469,7 @@ mod tests {
     fn test_default_program_holds_no_stamped_fact_in_its_conservative_tables() {
         let p = HirProgram::default();
         assert!(p.thread_local_shared_classes.is_empty());
+        assert!(p.self_contained_ctors.is_empty());
         assert!(p.address_taken.is_empty());
         assert!(p.nonneg_values.is_empty());
         assert!(p.discharged_faults.is_empty());

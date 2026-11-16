@@ -63,7 +63,7 @@ mod walk;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirSuperCall};
 
 use self::walk::ParamCaptureWalk;
 
@@ -106,13 +106,26 @@ pub struct CapturePolicy<'a> {
     /// it only hides the parameter from the one producer that could have filed
     /// the release at all.
     pub decl_rebind_is_alias: bool,
+    /// Whether `super(…)` hands the receiver to a base constructor that keeps no
+    /// copy of it. Defaults to "no": the base constructor might keep it, and
+    /// `nocapture` / `readonly` are built on that answer.
+    ///
+    /// A consumer that answers "yes" owns the proof about the base constructor
+    /// the node names — a resolved `base_ctor` whose own receiver is proven
+    /// uncaptured, never a node with no resolved target.
+    pub super_call_is_read_through: SuperCallIsReadThrough<'a>,
 }
+
+/// The verdict a [`CapturePolicy`] holds on a `super(…)` statement's implicit
+/// receiver argument.
+pub type SuperCallIsReadThrough<'a> = &'a dyn Fn(&HirSuperCall) -> bool;
 
 impl Default for CapturePolicy<'_> {
     fn default() -> Self {
         Self {
             arg_is_read_through: &|_, _| false,
             decl_rebind_is_alias: false,
+            super_call_is_read_through: &|_| false,
         }
     }
 }
@@ -552,6 +565,26 @@ mod tests {
             captured(vec![stmt], Some(7)).contains(&7),
             "the base constructor writes through the receiver it was never handed in the HIR"
         );
+    }
+
+    /// A consumer that has proved the base constructor keeps nothing clears the
+    /// receiver; the default policy of every other consumer still captures it.
+    #[test]
+    fn test_captured_params_super_call_is_read_through_under_a_proving_policy() {
+        let stmt = HirStmt::new(
+            HirStmtKind::SuperCall(HirSuperCall {
+                args: vec![],
+                base_ctor: Some(FunctionId::new(1)),
+            }),
+            sp(),
+        );
+        let body = HirBlock::new(vec![stmt], sp());
+        let proving = CapturePolicy {
+            super_call_is_read_through: &|call| call.base_ctor.is_some(),
+            ..CapturePolicy::default()
+        };
+        assert!(!captured_params_policy(&body, Some(7), proving).contains(&7));
+        assert!(captured_params(&body, Some(7)).contains(&7));
     }
 
     /// And it captures the receiver only — an unrelated parameter that never

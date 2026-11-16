@@ -183,8 +183,9 @@ The densest group, and the one where a second opinion is most expensive.
 - `param::capture::captured_params` is the one parameter escape/capture walk,
   read by the refcount convention and by the `readonly` / `writeonly` /
   `nocapture` ABI stamp, so an attribute cannot claim what the convention
-  denies. `CapturePolicy` names the two positions a consumer may relax, each a
-  proof obligation on the consumer that takes it.
+  denies. `CapturePolicy` names the three positions a consumer may relax (a call
+  argument, a re-bind, a `super(…)` receiver), each a proof obligation on the
+  consumer that takes it.
 - `escape::classify_escape` says which store targets place a value where it can
   outlive the frame, and `for_each_value_out` says which sub-expressions a
   control-flow form yields as its value.

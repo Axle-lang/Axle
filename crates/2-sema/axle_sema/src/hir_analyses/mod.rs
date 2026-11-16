@@ -78,9 +78,9 @@ pub(crate) use loops::{
     loop_bounds_hoist, loop_shape, loop_unroll, short_trip, trip_count, unpredictable_branch,
 };
 pub(crate) use memory::{
-    address_taken, alloc_routing, ctor_init, ffi_string_ownership, join_release, loop_arena_scope,
-    monitor_exclusion, returns_owned_string, shared_weak_usage, thread_locality,
-    thread_result_release, zero_init,
+    address_taken, alloc_routing, ctor_init, ctor_self_containment, ffi_string_ownership,
+    join_release, loop_arena_scope, monitor_exclusion, returns_owned_string, shared_weak_usage,
+    thread_locality, thread_result_release, zero_init,
 };
 pub(crate) use shared::{enumerated_calls, inline_expansion, mul_induction, nonneg_facts};
 

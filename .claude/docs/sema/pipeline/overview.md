@@ -215,7 +215,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    error_numbering                                         │
 │    may_throw · tail_call · call_effects · purity           │
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
-│    zero_init · loop_shape · alloc_routing · loop_arena_scope│
+│    zero_init · ctor_self_containment                        │
+│    loop_shape · alloc_routing · loop_arena_scope            │
 │    trip_count · loop_unroll · len_source · buf_count      │
 │    field_len · index_signedness                           │
 │    scalar_signedness · div_guard · range · bounds_dom      │

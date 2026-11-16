@@ -140,6 +140,7 @@ pub(super) fn captured_by_body(f: &HirFunction, facts: &OwnershipFacts) -> HashS
         CapturePolicy {
             arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
             decl_rebind_is_alias: true,
+            ..CapturePolicy::default()
         },
     )
 }
