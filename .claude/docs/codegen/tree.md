@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48262  (325 fichiers)
+  hir_codegen/                             48345  (325 fichiers)
     mod.rs                                   213
     aggregates/                             1597  (16 fichiers)
       enum_ctor.rs                           100
@@ -330,7 +330,7 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            205
-    alloc/                                  5582  (25 fichiers)
+    alloc/                                  5608  (25 fichiers)
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
       arena_finalizer.rs                      90
@@ -340,7 +340,7 @@ src/
       dtor.rs                                 98
       free.rs                                171
       free_tests.rs                          566
-      heap.rs                                303
+      heap.rs                                329
       mod.rs                                  23
       shape_tests.rs                         523  [test]
       site.rs                                 77
@@ -440,13 +440,13 @@ src/
         dispatch.rs                           36
         mod.rs                                49
         steps.rs                             121
-    exceptions/                             1619  (13 fichiers)
+    exceptions/                             1664  (13 fichiers)
       caught_object.rs                       125
       dispatch.rs                            273
       exit_release.rs                        134
       finally.rs                             136
-      mod.rs                                  42
-      post_call_check.rs                     179
+      mod.rs                                  44
+      post_call_check.rs                     222
       tests.rs                              1279  [test]
       throw.rs                               196
       try_catch.rs                            52
@@ -608,8 +608,8 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2580  (18 fichiers)
-      function.rs                            329
+    read/                                   2592  (18 fichiers)
+      function.rs                            341
       layout.rs                               40
       local.rs                                49
       memory.rs                               29

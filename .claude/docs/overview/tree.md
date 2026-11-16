@@ -429,21 +429,21 @@ src/
       operators.rs                           206
       tests.rs                               150  [test]
       type_ops.rs                            121  [test]
-  naming/                                    726  (5 fichiers)
+  naming/                                    734  (5 fichiers)
     handles.rs                               133
     iteration.rs                              63
     lang_names.rs                             97
     member_keys.rs                           242
-    temporaries.rs                           191
-  program/                                  6946  (49 fichiers)
+    temporaries.rs                           199
+  program/                                  7015  (49 fichiers)
     analyses_run.rs                          141
-    doors.rs                                 179
+    doors.rs                                 192
     error_mask.rs                            205
-    fact_doors.rs                            218
-    fingerprint.rs                           418
-    hir_program.rs                           438
+    fact_doors.rs                            224
+    fingerprint.rs                           420
+    hir_program.rs                           447
     invariants.rs                            240
-    mod.rs                                    65
+    mod.rs                                    66
     facts/                                   265  (5 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
@@ -454,17 +454,17 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3297  (22 fichiers)
+    model/                                  3335  (22 fichiers)
       alloc_strategy.rs                      120
       analysis_doors.rs                      207
       annotation_value.rs                     92
       async_drop.rs                          207
-      binding.rs                             432
-      binding_doors.rs                        98
+      binding.rs                             459
+      binding_doors.rs                       107
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            376
+      function.rs                            378
       function_hints.rs                       85
       function_kind.rs                        90
       function_methods.rs                    379
@@ -539,10 +539,10 @@ src/
       control.rs                             275
       loops.rs                               171
       mod.rs                                  14
-  tables/                                   1390  (9 fichiers)
+  tables/                                   1401  (9 fichiers)
     atomics.rs                               144
     builtin_properties.rs                    110
-    intrinsics.rs                             67
+    intrinsics.rs                             78
     mod.rs                                    14
     primitive_methods.rs                     421
     vector_math.rs                           125
@@ -737,7 +737,7 @@ src/
   lld.rs                                     196
   loop_skeleton.rs                            64
   native_ir.rs                               164
-  passes.rs                                  130
+  passes.rs                                  139
   redirect.rs                                181
   scoped_cache.rs                            256
   synth_fn.rs                                105

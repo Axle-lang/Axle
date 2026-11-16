@@ -106,10 +106,15 @@ about who releases.
 
 Which way each refusal runs:
 
-- **`Lent` leaves the release to the frame** for an owned value the frame reads after
-  the launch: the frame releases it at its scope exit, which is correct only
-  when the task is awaited before then. Handing it over would need the use
-  after the launch rejected, which the ownership check does not do.
+- **`Lent` leaves the release with nobody** when the lent value is a heap
+  object. A launch argument escapes (`escape/collector`), and drop insertion
+  files no scope-exit release for an escaping heap local, so neither the frame
+  nor the task releases it: a leak, never a second release. This covers a
+  projection (`spawn work(j.ds)` lends `j`), a local the frame names after the
+  launch, one launched twice, and one reassigned after the launch. Releasing it
+  in the frame would be sound only once the task is proven awaited on every path
+  before the scope ends; handing it over would need the root carried to the
+  task, which the argument block does not do.
 - **An `own` parameter used anywhere else in the body leaks.** The frame
   withholds an `own` parameter handed to any launch, so a launch that is not its
   only appearance (or sits in a loop) leaves the release with nobody: a leak,

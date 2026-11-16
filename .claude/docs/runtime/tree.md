@@ -150,15 +150,15 @@ src/
   halt.rs                                     51
   hash.rs                                     91
   lazy_slot.rs                               109
-  lib.rs                                     437
+  lib.rs                                     442
   stackfmt.rs                                115
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             17882  (126 fichiers)
+  concurrency/                             17880  (126 fichiers)
     frame_pool.rs                            188
     refusal.rs                               203
-    result_drop.rs                           129
+    result_drop.rs                           127
     resume_cells.rs                           26
     shard.rs                                  40
     synchronized.rs                           65
@@ -363,7 +363,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6344  (26 fichiers)
+  mem/                                      6554  (27 fichiers)
     arena/                                  3714  (14 fichiers)
       bump.rs                                194
       chunk.rs                               123
@@ -393,9 +393,10 @@ src/
     shared/                                  539  (2 fichiers)
       refcount.rs                            191
       shared_obj.rs                          348
-    stats/                                   777  (2 fichiers)
-      alloc_stats.rs                         479
-      alloc_track.rs                         298
+    stats/                                   987  (3 fichiers)
+      alloc_stats.rs                         538
+      alloc_track.rs                         331
+      module_release.rs                      118
   profile/                                   974  (8 fichiers)
     dump.rs                                  265
     hooks.rs                                 153
