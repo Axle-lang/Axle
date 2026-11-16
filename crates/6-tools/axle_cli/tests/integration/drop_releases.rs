@@ -79,6 +79,109 @@ fn scenario(log : Shared<Log>) : void {
 }
 
 #[test]
+fn test_explicit_drop_without_rebind_drops_once() {
+    assert_drop_count(
+        "explicit_drop_without_rebind_drops_once",
+        1,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    drop a;
+}
+"#,
+    );
+}
+
+#[test]
+fn test_explicit_drop_then_rebind() {
+    assert_drop_count(
+        "explicit_drop_then_rebind",
+        2,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    drop a;
+    a = new Node(2, log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_explicit_drop_then_rebind_twice() {
+    assert_drop_count(
+        "explicit_drop_then_rebind_twice",
+        3,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    drop a;
+    a = new Node(2, log);
+    drop a;
+    a = new Node(3, log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_explicit_drop_then_rebind_in_a_loop() {
+    assert_drop_count(
+        "explicit_drop_then_rebind_in_a_loop",
+        4,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(9, log);
+    for (i of 0..3) { drop a; a = new Node(i, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_explicit_drop_then_rebind_in_a_taken_branch() {
+    assert_drop_count(
+        "explicit_drop_then_rebind_in_a_taken_branch",
+        2,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 0) { drop a; a = new Node(2, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_explicit_drop_then_rebind_in_a_skipped_branch() {
+    assert_drop_count(
+        "explicit_drop_then_rebind_in_a_skipped_branch",
+        1,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 7) { drop a; a = new Node(2, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_explicit_drop_in_a_branch_then_rebind_after_the_join() {
+    assert_drop_count(
+        "explicit_drop_in_a_branch_then_rebind_after_the_join",
+        2,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 0) { drop a; }
+    a = new Node(2, log);
+}
+"#,
+    );
+}
+
+#[test]
 fn test_shared_with_two_handles_drops_once() {
     assert_drop_count(
         "shared_with_two_handles_drops_once",

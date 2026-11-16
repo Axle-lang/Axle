@@ -33,6 +33,9 @@ use axle_sema_kernel::ownership::{Closed, ExitFrames, Reach, ReleaseLedger};
 use super::exit_retention::ExitRetention;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
+use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
+    DroppedLocals, HandRelease,
+};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     FieldElementOwners, LocalElementOwners,
@@ -184,6 +187,12 @@ pub(in super::super) struct Walker<'a> {
     /// [`Self::decl_scope`]; until one runs, the null is what an early exit
     /// releases.
     pub(in super::super) awaiting_store_release: HashSet<LocalId>,
+    /// The locals a hand-written `drop` released and no store has answered yet
+    /// (`bindings::hand_release`): the evidence a later `a = new T(..)` needs
+    /// before it may give the name a release again.
+    pub(in super::super) hand_released: HashMap<LocalId, HandRelease>,
+    /// Every local some `drop` of the body names, read before the walk.
+    pub(in super::super) dropped_by_hand: DroppedLocals,
     /// Which local names storage another local owns — the relation a `let` or
     /// a pattern carries and a returned expression cannot show
     /// (`bindings::borrow_alias`). Read at every exit, so

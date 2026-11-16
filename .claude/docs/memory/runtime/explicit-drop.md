@@ -109,18 +109,35 @@ A `drop` takes the binding's scope-exit release off the stack where it stands, s
 `drop` does not precede — a `return` written above it — still releases the buffer, and the
 exits after it release nothing more. The retraction is per walk position, not per path: a
 `drop` inside a branch removes the release for everything that follows the branch too, so
-the path that skipped the branch leaks. A `drop` inside a `defer` or a `finally` is
+the path that skipped the branch leaks unless a store re-arms it (below). A `drop` inside a `defer` or a `finally` is
 withheld from the scope exit outright, since that body runs at several exits and no walk
 position says where it takes effect. Both leak; neither releases twice.
 
-A `drop a;` ends the current generation of `a` and nothing starts the next one: the
-withholding is keyed to the name, so a later `a = new Node()` is a value the scope exit
-never releases and the store releases nothing before it (the ledger holds the name as
-released by hand). The leak is the safe side, because the path that reaches the store
-through a `break`, a `continue` or a handler cannot be told apart from the one that falls
-through, and a release filed once at the scope exit would free the dropped value twice
-on the first of them. A store from a local (`a = c`) after the `drop` follows the same
-rule, and carries the by-hand withholding onto the storage it joins.
+## A store after a `drop`
+
+A `drop a;` ends the current generation of `a`. The store that starts the next one
+(`a = new Node()`, or a call that hands its result over) gives the name a release again,
+through `drop_insertion::bindings::hand_release`: the name leaves the withheld backing
+for a fresh one, filed as an owned object in the block that declared the binding, so the
+scope exit releases the new value once. The store itself releases nothing before it,
+because the `drop` already did.
+
+A release filed at the scope exit is a double free on any path that reaches that exit
+with the dropped object still in the name, so the store re-arms only where none can:
+
+| Store | Re-armed |
+|---|---|
+| directly in the block that declared the binding | yes, wherever the `drop` was: every later statement of that block is reached only through the store |
+| in the block the `drop` was written in, with no `break` or `continue` walked since and no `try` open | yes: a loop body `{ drop a; a = new T(..); }`, a branch arm |
+| anywhere else (`drop a; if (c) { a = new T(); }`), or a value that is not a heap allocation or a hand-over call | no: the value leaks, the safe side |
+
+A `drop` on a backing already withheld — moved out, dropped in a `defer` or `finally`,
+or dropped before and not re-armed — records nothing, so a store after it files nothing.
+A tail store parked in a block's result is lifted into a statement when its target is
+named by a `drop`, so the release is filed after the unwind snapshot of the stored
+value is taken: a constructor that raises must not release the name it was about to
+replace. A store from a local (`a = c`) after the `drop` is not re-armed, and carries the
+by-hand withholding onto the storage it joins.
 
 ## See also
 

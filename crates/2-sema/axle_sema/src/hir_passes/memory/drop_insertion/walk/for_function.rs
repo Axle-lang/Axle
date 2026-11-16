@@ -30,6 +30,7 @@ use super::walker::{BlockPosition, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
+use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
     collect_moved_out, TeardownFacts,
 };
@@ -173,6 +174,8 @@ impl<'a> Walker<'a> {
             handle_classes: tables.handle_classes,
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
+            hand_released: HashMap::new(),
+            dropped_by_hand: DroppedLocals::in_body(&f.body),
             handed_on: HashSet::new(),
             store_epilogue: Vec::new(),
             borrow_aliases,

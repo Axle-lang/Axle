@@ -198,11 +198,13 @@ impl Walker<'_> {
             // ownership is unchanged.
             HirStmtKind::Defer(body) => self.register_defer(*body),
             HirStmtKind::Break => {
+                self.mark_hand_releases_jumped();
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Break, span));
             }
             HirStmtKind::Free(ptr) => self.free_stmt(ptr, span, out),
             HirStmtKind::Continue => {
+                self.mark_hand_releases_jumped();
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
@@ -249,6 +251,7 @@ impl Walker<'_> {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
+                        self.rearm_after_hand_release(e);
                         displaced_local_release = mem::take(&mut self.store_epilogue);
                         displaced_field_release = self.handle_field_store(e, out);
                         self.reclaim_element_store(e, span, out);

@@ -7,6 +7,7 @@
 pub(super) mod borrow_alias;
 pub(super) mod classify;
 pub(super) mod explicit_free;
+pub(super) mod hand_release;
 pub(super) mod moved_out;
 pub(super) mod net_zero_alias;
 pub(super) mod own_params;

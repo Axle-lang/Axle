@@ -74,11 +74,15 @@ impl Walker<'_> {
         let Some(local) = local else {
             return;
         };
+        let already_withheld = self.releases.is_withheld(&Backed::Local(local));
         let displaced = self
             .releases
             .withhold(Backed::Local(local), Withheld::ReleasedByHand);
         self.honour(displaced);
         self.drop_scope_entry(local);
+        if !already_withheld {
+            self.note_hand_release(local);
+        }
     }
 
     /// The scope-exit statement for the local `ptr` names, when it is a type a

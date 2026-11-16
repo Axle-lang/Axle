@@ -31,10 +31,13 @@ impl Walker<'_> {
 
     /// `true` when the statement walk emits something around `store`: the
     /// release of the value it supersedes — a string accumulator's, a shared
-    /// handle's, a shared field's or an owned field's — or the clearing of the
-    /// handle it gives away.
+    /// handle's, a shared field's or an owned field's — the clearing of the
+    /// handle it gives away, or the release it hands back to a name a `drop`
+    /// released (`bindings::hand_release`), which must be filed after the
+    /// store's unwind snapshot and so cannot be left to the tail.
     fn store_owes_an_epilogue(&self, store: &HirExpr) -> bool {
         self.string_accumulators.store_target(store).is_some()
+            || self.store_follows_a_hand_drop(store)
             || self.superseding_shared_store(store).is_some()
             || self.superseded_shared_field(store).is_some()
             || self.displaces_owned_field_value(store)
