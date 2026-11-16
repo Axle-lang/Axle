@@ -320,7 +320,7 @@ fn test_archives_stems_and_overrides_are_pairwise_distinct() {
 fn test_search_directories_lead_with_the_four_relocatable_layouts() {
     let exe_dir = exe_dir();
     let exe_parent = exe_parent();
-    let expected = vec![
+    let expected = [
         exe_dir.clone(),
         exe_dir.join("lib"),
         exe_parent.clone(),
@@ -329,10 +329,21 @@ fn test_search_directories_lead_with_the_four_relocatable_layouts() {
 
     let dirs = search_directories();
 
-    let layouts = dirs
-        .get(..expected.len())
-        .expect("the four layouts are always present");
-    assert_eq!(layouts, expected.as_slice());
+    let layouts: Vec<&PathBuf> = dirs
+        .iter()
+        .take(expected.len())
+        .map(|directory| &directory.dir)
+        .collect();
+    assert_eq!(
+        layouts.len(),
+        expected.len(),
+        "the four layouts are always present"
+    );
+    assert_eq!(layouts, expected.iter().collect::<Vec<_>>());
+    assert!(dirs
+        .iter()
+        .take(expected.len())
+        .all(|directory| directory.origin == DirectoryOrigin::Relocatable));
 }
 
 #[test]
@@ -344,7 +355,13 @@ fn test_search_directories_end_with_the_lib_dir_override_when_set() {
     let dirs = search_directories();
 
     clear_env(libraries::LIB_DIR_ENV);
-    assert_eq!(dirs.last(), Some(&chosen));
+    assert_eq!(
+        dirs.last(),
+        Some(&SearchDirectory {
+            dir: chosen,
+            origin: DirectoryOrigin::LibDirOverride,
+        })
+    );
 }
 
 #[test]

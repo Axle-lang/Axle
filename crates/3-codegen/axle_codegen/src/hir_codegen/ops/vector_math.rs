@@ -77,6 +77,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 /// The libm routine's declaration, with the summary its only effect earns:
 /// it writes `errno` and nothing else, and nothing Axle compiles reads that.
 /// A call the optimiser believed could write memory would not be widened.
+/// The claim under-states libm on purpose and is reached only under
+/// `@float(fast)`, where [`offered`] admits the routine: a strict function
+/// keeps the scalar call and its `errno`.
 fn declare_routine<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     routine: VectorMath,

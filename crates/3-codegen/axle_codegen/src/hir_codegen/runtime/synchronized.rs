@@ -87,33 +87,10 @@ mod tests {
     };
 
     use crate::hir_codegen::compile_hir_to_module;
-    use crate::hir_codegen::test_support::fn_from_stmts;
+    use crate::hir_codegen::test_support::{fn_from_stmts, function_body};
 
     fn sp() -> Span {
         Span::dummy()
-    }
-
-    /// The body of `@name`, from its `define` line to the closing brace.
-    fn function_body(ir: &str, name: &str) -> String {
-        let header = format!("@{name}(");
-        let mut inside = false;
-        let mut body = String::new();
-        for line in ir.lines() {
-            if !inside {
-                inside = line.starts_with("define ") && line.contains(&header);
-                continue;
-            }
-            if line == "}" {
-                break;
-            }
-            body.push_str(line);
-            body.push('\n');
-        }
-        assert!(
-            !body.is_empty(),
-            "no definition of @{name} in the IR:\n{ir}"
-        );
-        body
     }
 
     /// `fn guarded(lock : ptr) { synchronized (lock) { } }` with the given verdict,

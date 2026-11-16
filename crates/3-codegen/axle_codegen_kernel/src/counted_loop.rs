@@ -94,7 +94,7 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
         if slot.holds() != counter_ty.into() {
             return Err(IrError::shape(SLOT_TYPE_MISMATCH));
         }
-        fb.require_open_block_for(OPEN_ON_TERMINATED_BLOCK)?;
+        fb.require_open_block(OPEN_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let header = fb.append_in(function, labels.header);
         let body = fb.append_in(function, labels.body);

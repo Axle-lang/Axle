@@ -13,7 +13,7 @@ use axle_codegen_kernel::calls::FnParams;
 use axle_codegen_kernel::ir::Context;
 
 use crate::error::CodegenError;
-use crate::hir_codegen::test_support::fn_from_stmts;
+use crate::hir_codegen::test_support::{fn_from_stmts, function_body};
 use crate::hir_codegen::{compile_hir_to_module, CodegenOptions, ProgramCodegen};
 use crate::labels;
 
@@ -28,29 +28,6 @@ fn int_lit(value: i128) -> HirExpr {
         HirType::I32,
         HirExprKind::IntLiteral(value),
     )
-}
-
-/// The body of `@name`, from its `define` line to the closing brace.
-fn function_body(ir: &str, name: &str) -> String {
-    let header = format!("@{name}(");
-    let mut inside = false;
-    let mut body = String::new();
-    for line in ir.lines() {
-        if !inside {
-            inside = line.starts_with("define ") && line.contains(&header);
-            continue;
-        }
-        if line == "}" {
-            break;
-        }
-        body.push_str(line);
-        body.push('\n');
-    }
-    assert!(
-        !body.is_empty(),
-        "no definition of @{name} in the IR:\n{ir}"
-    );
-    body
 }
 
 /// Compiles `function` alone and answers the module's IR text, after verifying it.

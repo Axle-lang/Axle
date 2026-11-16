@@ -289,8 +289,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Reachable outside the emission doors for the one op whose LLVM answer is
     /// not a kernel type — `insert_field`, which comes back an
     /// `AggregateValueEnum` no [`sealed::Wraps`] stands for, so it cannot be
-    /// written as an `emit` and states the guard itself.
-    pub(in crate::builder) fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
+    /// written as an `emit` and states the guard itself — and for a region door
+    /// that must know it can end its first block *before* it appends blocks of
+    /// its own: a door that appends and then meets the refusal leaves
+    /// unterminated blocks in the function, and a refusal has to change nothing.
+    pub(crate) fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
         if self.insertion.get() == Insertion::Interior {
             return Ok(());
         }
@@ -298,18 +301,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             return Err(IrError::shape(invariant));
         }
         Ok(())
-    }
-
-    /// The guard of `Self::require_open_block` for a region door that must know
-    /// it can end its first block *before* it appends blocks of its own: a door
-    /// that appends and then meets the refusal leaves unterminated blocks in
-    /// the function, and a refusal has to change nothing. `refused` names the
-    /// door.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`] when the current block already has a terminator.
-    pub fn require_open_block_for(&self, refused: &'static str) -> IrResult<()> {
-        self.require_open_block(refused)
     }
 }
 

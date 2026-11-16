@@ -446,7 +446,7 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use super::emit_arena_mark;
-    use crate::hir_codegen::test_support::fn_from_stmts;
+    use crate::hir_codegen::test_support::{fn_from_stmts, function_body};
     use crate::hir_codegen::{compile_hir_to_module, CodegenOptions, ProgramCodegen};
     use crate::labels;
 
@@ -517,26 +517,6 @@ mod tests {
             })
             .count();
         assert_eq!(slots, 1, "one cursor slot per function; body was:\n{body}");
-    }
-
-    /// The body of `@name`, from its `define` line to the closing brace.
-    fn function_body(ir: &str, name: &str) -> String {
-        let header = format!("@{name}(");
-        let mut inside = false;
-        let mut body = String::new();
-        for line in ir.lines() {
-            if !inside {
-                inside = line.starts_with("define ") && line.contains(&header);
-                continue;
-            }
-            if line == "}" {
-                break;
-            }
-            body.push_str(line);
-            body.push('\n');
-        }
-        assert!(!body.is_empty(), "no definition of @{name} in:\n{ir}");
-        body
     }
 
     /// Whether some line of `body` is `opcode … operand`, the operand being the last

@@ -315,6 +315,7 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::function_body;
     use crate::labels;
 
     /// The name the destructor fixture is spelled with in the module.
@@ -322,29 +323,6 @@ mod tests {
 
     fn sp() -> Span {
         Span::dummy()
-    }
-
-    /// The body of `@name`, from its `define` line to the closing brace.
-    fn function_body(ir: &str, name: &str) -> String {
-        let header = format!("@{name}(");
-        let mut inside = false;
-        let mut body = String::new();
-        for line in ir.lines() {
-            if !inside {
-                inside = line.starts_with("define ") && line.contains(&header);
-                continue;
-            }
-            if line == "}" {
-                break;
-            }
-            body.push_str(line);
-            body.push('\n');
-        }
-        assert!(
-            !body.is_empty(),
-            "no definition of @{name} in the IR:\n{ir}"
-        );
-        body
     }
 
     /// `class Cell { n : i32 }`, the class a shared handle points at.

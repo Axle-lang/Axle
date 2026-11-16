@@ -314,6 +314,7 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::function_body;
 
     /// The argument the allocation passes to the constructor.
     const BOX_VALUE: i128 = 7;
@@ -327,29 +328,6 @@ mod tests {
             HirType::I32,
             HirExprKind::IntLiteral(value),
         )
-    }
-
-    /// The body of `@name`, from its `define` line to the closing brace.
-    fn function_body(ir: &str, name: &str) -> String {
-        let header = format!("@{name}(");
-        let mut inside = false;
-        let mut body = String::new();
-        for line in ir.lines() {
-            if !inside {
-                inside = line.starts_with("define ") && line.contains(&header);
-                continue;
-            }
-            if line == "}" {
-                break;
-            }
-            body.push_str(line);
-            body.push('\n');
-        }
-        assert!(
-            !body.is_empty(),
-            "no definition of @{name} in the IR:\n{ir}"
-        );
-        body
     }
 
     /// `class Box { value : i32 }` with a constructor `Box::__ctor(self, v : i32)`,

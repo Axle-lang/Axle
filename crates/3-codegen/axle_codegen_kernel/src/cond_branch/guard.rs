@@ -69,7 +69,7 @@ impl<'ctx> CondGuard<'ctx> {
         edge: GuardedEdge,
         labels: CondGuardLabels<'_>,
     ) -> IrResult<Self> {
-        fb.require_open_block_for(OPEN_ON_TERMINATED_BLOCK)?;
+        fb.require_open_block(OPEN_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let work = fb.append_in(function, labels.work);
         let join = fb.append_in(function, labels.join);

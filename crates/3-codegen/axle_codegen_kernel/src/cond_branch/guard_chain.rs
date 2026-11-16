@@ -68,7 +68,7 @@ impl<'ctx> GuardChain<'ctx> {
         cond: Cond<'ctx>,
         index: usize,
     ) -> IrResult<()> {
-        fb.require_open_block_for(LINK_ON_TERMINATED_BLOCK)?;
+        fb.require_open_block(LINK_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let next = fb.append_in(function, &(self.test)(index));
         fb.cond_br(cond, self.hit, next)?;

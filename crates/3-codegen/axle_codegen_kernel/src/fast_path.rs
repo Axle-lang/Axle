@@ -82,7 +82,7 @@ impl<'ctx> FastPath<'ctx> {
         cond: Cond<'ctx>,
         next: &str,
     ) -> IrResult<Instruction<'ctx>> {
-        fb.require_open_block_for(REQUIRE_ON_TERMINATED_BLOCK)?;
+        fb.require_open_block(REQUIRE_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let on_pass = fb.append_in(function, next);
         let branch = fb.cond_br(cond, on_pass, self.fallback)?;

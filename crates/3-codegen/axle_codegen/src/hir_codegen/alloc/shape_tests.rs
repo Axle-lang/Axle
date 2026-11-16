@@ -18,6 +18,7 @@ use axle_codegen_kernel::ir::Context;
 use crate::hir_codegen::alloc::site::AllocSite;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierKind};
 use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::test_support::function_body;
 use crate::labels;
 
 /// The byte count a recorded huge-tier release carries into its call.
@@ -25,29 +26,6 @@ const RECORDED_HUGE_BYTES: u64 = 4096;
 
 fn sp() -> Span {
     Span::dummy()
-}
-
-/// The body of `@name`, from its `define` line to the closing brace.
-fn function_body(ir: &str, name: &str) -> String {
-    let header = format!("@{name}(");
-    let mut inside = false;
-    let mut body = String::new();
-    for line in ir.lines() {
-        if !inside {
-            inside = line.starts_with("define ") && line.contains(&header);
-            continue;
-        }
-        if line == "}" {
-            break;
-        }
-        body.push_str(line);
-        body.push('\n');
-    }
-    assert!(
-        !body.is_empty(),
-        "no definition of @{name} in the IR:\n{ir}"
-    );
-    body
 }
 
 /// Compiles `hir` and answers the module's IR text, after verifying it.

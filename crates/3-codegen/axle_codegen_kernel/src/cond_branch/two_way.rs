@@ -68,7 +68,7 @@ impl<'ctx> CondBranch<'ctx> {
         cond: Cond<'ctx>,
         labels: CondBranchLabels<'_>,
     ) -> IrResult<Self> {
-        fb.require_open_block_for(OPEN_ON_TERMINATED_BLOCK)?;
+        fb.require_open_block(OPEN_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let then = fb.append_in(function, labels.then);
         let els = fb.append_in(function, labels.els);

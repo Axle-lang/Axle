@@ -297,30 +297,10 @@ mod tests {
     use axle_codegen_kernel::ir::Context;
 
     use crate::hir_codegen::compile_hir_to_module;
-    use crate::hir_codegen::test_support::fn_from_stmts;
+    use crate::hir_codegen::test_support::{fn_from_stmts, function_body};
 
     /// The number of operations the runtime is handed: new, save, load and release.
     const OPERATION_COUNT: usize = 4;
-
-    /// The body of `@name`, from its `define` line to the closing brace.
-    fn function_body(ir: &str, name: &str) -> String {
-        let header = format!("@{name}(");
-        let mut inside = false;
-        let mut body = String::new();
-        for line in ir.lines() {
-            if !inside {
-                inside = line.starts_with("define ") && line.contains(&header);
-                continue;
-            }
-            if line == "}" {
-                break;
-            }
-            body.push_str(line);
-            body.push('\n');
-        }
-        assert!(!body.is_empty(), "no definition of @{name} in:\n{ir}");
-        body
-    }
 
     /// `fn main() : i32 { return 0; }`, with `uses_arena` as the program-level fact
     /// that makes the entry register the operations.

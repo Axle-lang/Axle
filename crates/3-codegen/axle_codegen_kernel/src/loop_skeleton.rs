@@ -48,7 +48,7 @@ impl<'ctx> LoopSkeleton<'ctx> {
     /// refused before the first block is appended, so a refused open leaves the
     /// function as it found it.
     pub fn open(fb: &FnBuilder<'ctx, '_>, labels: LoopSkeletonLabels<'_>) -> IrResult<Self> {
-        fb.require_open_block_for(OPEN_ON_TERMINATED_BLOCK)?;
+        fb.require_open_block(OPEN_ON_TERMINATED_BLOCK)?;
         let function = fb.current_function()?;
         let header = fb.append_in(function, labels.header);
         let body = fb.append_in(function, labels.body);
