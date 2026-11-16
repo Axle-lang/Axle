@@ -64,6 +64,10 @@ under **Breaking**.
     torn down;
   - an object returned from a local that was reassigned (`a = new Node(2); return a;`);
   - a scalar buffer a constructor only reads, when the new object is returned.
+  - the array a field held before it was replaced, when some function reads that field through a
+    local bound to an accessor (`let raw = buf.raw();`) and cannot itself rewrite it.
+- **`--alloc-stats` no longer reports cloned strings as leaked.** A string copied into a container
+  was counted out and never back; each string buffer is now counted at both ends or at neither.
 
 ## [0.22.0] - 2026-11-16
 
