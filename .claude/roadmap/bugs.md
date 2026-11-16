@@ -45,31 +45,43 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§540` | Neuf échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 | `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | 🟡 | sema · drop_insertion/fields |
 | `§661` | Un objet passé à un constructeur qui le remet à un thread n'est jamais libéré | 🟡 | sema · escape × drop_insertion |
-| `§662` | Un `drop x;` suivi d'une réaffectation `x = new …` ne libère jamais le nouvel objet | 🟡 | sema · drop_insertion/bindings |
-| `§663` | Écraser la case d'un tableau d'objets libère l'ancien bloc sans appeler son `drop()` | 🟠 | sema · drop_insertion/elements |
-| `§664` | Un `dyn Trait[]` ne détruit pas ses éléments | 🟡 | sema · drop_insertion × traits |
-| `§665` | Un objet possédé choisi par un ternaire (`flag ? new A() : new A()`) n'est jamais libéré | 🟡 | sema · drop_insertion |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
-| `§667` | E0513 refuse `return flag ? a : b` sur deux paramètres `Shared<T>`, alors que `return a` passe | 🟢 | sema · hir_checks/borrow_escape |
-| `§673` | Un objet de boucle rangé dans un local externe lit une case de pile remise à zéro à l'itération suivante | 🟠 | sema · escape/owned_stack |
-| `§677` | Un objet temporaire passé à un paramètre emprunté n'est jamais détruit | 🟠 | sema · drop_insertion × own_arg_temps |
-| `§678` | Un champ possédé nullable ne libère ni la valeur qu'il remplace ni celle qu'on efface | 🟡 | sema · drop_insertion/fields |
-| `§679` | Un tableau local remplacé par un local de bloc dans une boucle : lu après libération, ou jamais libéré | 🔴 | sema · drop_insertion/reclaim × bindings |
 | `§680` | Ce qu'un objet rendu a reçu à sa construction n'est jamais libéré, même quand le constructeur ne fait que le lire | 🟡 | sema · drop_insertion/walk/exit_retention |
 | `§681` | La même chaîne rangée deux fois fait fuir tout le conteneur | 🟡 | sema · drop_insertion × collections |
 | `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | 🟡 | sema + codegen · allocation × unwind |
 | `§683` | Un `throw E(s)` d'une `async fn` qui relâche un local avant lui fait fuir `s` sur les chemins qui ne lèvent pas | 🟡 | sema · ffi_string_ownership × async_lowering |
-| `§684` | Un `drop` sur un local que lit encore un alias compile, et l'alias lit le bloc libéré | 🔴 | sema · hir_checks/ownership/flow |
 | `§685` | Réaffecter un paramètre tableau emprunté fait fuir le tableau qui le remplace | 🟡 | sema · drop_insertion/bindings |
-| `§686` | Le littéral de repli d'un `catch` d'expression n'est pas typé par l'expression : erreur interne de codegen | 🟡 | sema · typage du catch d'expression |
-| `§688` | `-O3` arrête le compilateur dans LLVM : l'`instcombine` de la queue de revectorisation exige un point fixe | 🔴 | codegen · config (`REVECTORISE_TAIL`) |
-| `§689` | Un `Shared<C>` n'est pas accepté pour un `Shared<Trait>` quand la classe `C` est déclarée plus bas dans le fichier | 🟠 | sema · typage des coercitions `Shared` × ordre des déclarations |
-| `§690` | Un accesseur qui rend un champ `Closeable` fait exiger un `close()` à l'appelant (E0511), qui ne possède rien | 🟠 | sema · hir_checks (E0511) × vues rendues |
-| `§691` | La marque d'arène d'un corps de boucle lit le curseur global périmé : le tableau de l'itération écrase un tableau vivant | 🔴 | codegen · hir_codegen/alloc/arena_inline |
 | `§692` | Un champ d'enum dont la charge possède un objet n'est libéré ni à son remplacement ni au démontage de la classe | 🟡 | sema · drop_insertion/fields × synth_dtor |
 | `§693` | Un objet temporaire passé à un paramètre emprunté au milieu d'une expression n'est jamais libéré | 🟡 | sema · own_arg_temps |
+| `§694` | Une fonction qui rend un local réaffecté après son `drop` n'est pas vue comme rendant un objet neuf : l'appelant fuit | 🟡 | sema · returns_fresh × drop |
 
 ## Fuites et libérations de mémoire
+
+### §694 — Une fonction qui rend un local réaffecté après son `drop` n'est pas vue comme rendant un objet neuf : l'appelant fuit 🟡
+
+```axle
+fn remake(log : Shared<Log>) : Node {
+    let mut a : Node = new Node(1, log);
+    drop a;
+    a = new Node(2, log);
+    return a;                      // juste : `remake` garde `a` pour l'appelant
+}
+fn scenario(log : Shared<Log>) : void { let n : Node = remake(log); }   // `n` jamais libéré
+```
+
+**Repro** : `-O 0 --alloc-stats` → `allocs=2 frees=1`, un seul `drop()` sur deux. Le corps de
+`remake` est juste : le `drop` libère `Node(1)`, et la sortie garde `a` pour l'appelant. C'est
+l'appelant qui ne libère pas `n`. `call_returns_fresh_owned` lit `returns_owned_fresh`, et la
+preuve de fraîcheur échoue : le `drop` marque comme échappant tout ce que le nom atteint
+(analyse insensible au flot), donc aussi le `new Node(2)` stocké après lui.
+
+**Où** : `hir_analyses` *returns fresh* (le résumé `ReturnedStorage` de `remake`), et le
+verdict d'échappement que pose le `Free` dans `escape/collector/walk.rs`.
+
+**Garde** : `drop_releases::test_explicit_drop_then_rebind_then_return` (deux `drop()`, autant de
+libérations que d'allocations), à ajouter avec la correction.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §535 — Une valeur rangée derrière un trait, ou une boîte de conversion vers un trait, n'est pas libérée 🟡
 
@@ -299,70 +311,6 @@ libère pas `__owned_k`, et rien ne le libère ensuite : le thread ne le possèd
 **Au 7c2429c** : `viaPool` donne toujours `allocs=20 frees=0`, et le remplacement de
 `self.pool` plante toujours (4 runs sur 6 en segfault, à `-O 3` comme à `-O 0`).
 
-### §662 — Un `drop x;` suivi d'une réaffectation ne libère jamais le nouvel objet 🟡
-
-```axle
-fn scenario(log : Shared<Log>) : void {
-    let mut a : Node = new Node(1, log);
-    drop a;
-    a = new Node(2, log);      // jamais libéré
-}
-```
-
-**Repro** : `-O 0 --alloc-stats` : `allocs=2 frees=1`, un seul `drop()` sur deux. Le `drop a;`
-marque la liaison libérée (`Withheld::ReleasedByHand`), et la réaffectation ne lui rend pas de
-libération de sortie de portée.
-
-**Garde** : le cas `explicit_drop_then_rebind` de la matrice
-`crates/6-tools/axle_cli/tests/integration/drop_releases.rs`, à ajouter avec la correction.
-
-**Sévérité** : 🟡 (fuite).
-
-### §663 — Écraser la case d'un tableau d'objets libère l'ancien bloc sans appeler son `drop()` 🟠
-
-```axle
-let mut xs : Node[] = new Node[5];
-for (i of 0..5) { xs[i as i64] = new Node(i, log); }
-xs[0] = new Node(10, log);   // l'ancien xs[0] est libéré, son drop() ne tourne pas
-```
-
-**Repro** : `allocs=7 frees=7`, mais six `drop()` sur sept. La mémoire est rendue, l'effet du
-destructeur est perdu : un `drop()` qui ferme une ressource ne la ferme pas.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/walk/element_store.rs`,
-la libération de la case remplacée.
-
-**Garde** : `array_slot_overwrite_drops_the_old_object`, à ajouter à `drop_releases.rs`.
-
-**Sévérité** : 🟠 (un destructeur sauté, pas seulement une fuite).
-
-### §664 — Un `dyn Trait[]` ne détruit pas ses éléments 🟡
-
-```axle
-let a : Sq = new Sq(log); let b : Tri = new Tri(log); let c : Sq = new Sq(log);
-let all : dyn Shape[] = [a, b, c];
-```
-
-**Repro** : `allocs=4 frees=1`, aucun des trois `drop()`. Le tableau est libéré, ses éléments non.
-
-**Garde** : `dyn_trait_array_runs_every_drop`, à ajouter à `drop_releases.rs`.
-
-**Sévérité** : 🟡.
-
-### §665 — Un objet possédé choisi par un ternaire n'est jamais libéré 🟡
-
-```axle
-let a : Node = flag ? new Node(1, log) : new Node(2, log);
-```
-
-**Repro** : `allocs=1 frees=0`. La forme `Shared<T>` est réglée par
-`refcount_balance/branch_arms.rs` ; la forme possédée n'est pas reconnue comme une provenance
-fraîche (`is_fresh_owned_alloc` ne regarde pas les branches).
-
-**Garde** : `ternary_builds_one_object`, à ajouter à `drop_releases.rs`.
-
-**Sévérité** : 🟡.
-
 ### §666 — Un objet prêté à une `async fn` n'est jamais libéré 🟡
 
 ```axle
@@ -376,224 +324,6 @@ juste), donc la mémoire seule est perdue. Le même objet passé à un `spawn` e
 **Garde** : `async_fn_taking_an_object`, à ajouter à `drop_releases.rs`. Voisin de §538.
 
 **Sévérité** : 🟡.
-
-### §677 — Un objet temporaire passé à un paramètre emprunté n'est jamais détruit 🟠
-
-```axle
-class Holder { pub n : i32; constructor(t : Tag) { self.n = t.v; } }
-let h : Holder = new Holder(new Tag(5, log));     // drop() de Tag(5) jamais lancé
-let g : Holder = new Holder(make(5, log));        // et ici le bloc fuit
-```
-
-**Repro** : `-O 0 --alloc-stats` → journal `0`. Avec `new Tag(..)` l'objet est sur la pile
-(`allocs=0`) et son `drop()` ne tourne pas ; avec `make(..)` qui rend un `Tag`,
-`allocs=1 frees=0`.
-
-**Garde** : `arena_matrix_objects::test_arena_object_per_iteration_borrowed_argument_drops_each_round`
-et `..._nested_loops_each_drop_at_their_own_round_end`.
-
-**Sévérité** : 🟠.
-
-### §678 — Un champ possédé nullable ne libère ni la valeur qu'il remplace ni celle qu'on efface 🟡
-
-```axle
-class Maybe { pub cur : T | null = null; constructor() {} }
-let mut m : Maybe = new Maybe();
-m.cur = make(1);
-m.cur = make(2);   // T(1) perdu
-m.cur = null;      // T(2) perdu
-```
-
-**Repro** : `-O 0 --alloc-stats` → aucun `drop()`, `allocs=2 frees=0`. Seule la dernière
-valeur encore rangée est libérée par le destructeur du conteneur.
-
-**Garde** : `tier_matrix_heap::test_heap_nullable_owner_field_releases_on_replace_clear_and_teardown`.
-
-**Sévérité** : 🟡 (fuite).
-
-### §688 — `-O3` arrête le compilateur dans LLVM : l'`instcombine` de la queue de revectorisation exige un point fixe 🔴
-
-```
-LLVM ERROR: Instruction Combining on hydroWeirWorld did not reach a fixpoint after 1 iterations.
-Use 'instcombine<no-verify-fixpoint>' or function attribute 'instcombine-no-verify-fixpoint' to suppress this error.
-```
-
-Le compilateur s'arrête tout entier, sans diagnostic Axle. C'est le cas du paquet de tests de ludax à `-O3` :
-`axle build -O3` comme `--emit bitcode`. À `-O2`, la même source compile.
-
-**Repro** : un paquet qui dépend de ludax, avec ce seul `main.axle` (compilé avec `axle build -O3`).
-
-```axle
-use ludax::{HydroParams, HydroWorld};
-
-const HYDRO_WEIR_CREST : f32 = 1.0;
-
-fn hydroWeirWorld(inflow : f32, level : f32, ramp : i32) : HydroWorld {
-    let mut bed : f32[] = new f32[(192 * 32) as i64];
-    for (z of 0..32) {
-        for (x of 0..192) {
-            bed[(z * 192 + x) as i64] = 0.0;
-            if (ramp > 0 && x >= 80 - ramp && x < 80) {
-                bed[(z * 192 + x) as i64] = HYDRO_WEIR_CREST
-                    * (((x - 80 + ramp) as f32) + (0.5 as f32))
-                    / (ramp as f32);
-            }
-            if (x >= 80 && x < 96) {
-                bed[(z * 192 + x) as i64] = HYDRO_WEIR_CREST;
-            }
-        }
-    }
-    let mut p : HydroParams = HydroParams::standard();
-    let w : HydroWorld = new HydroWorld(192, 32, 0.25, p);
-    println("${bed[3]}");
-    return w;
-}
-
-fn main() : i32 {
-    let w : HydroWorld = hydroWeirWorld(4.0, 1.3, 32);
-    w.step(0.1);
-    let s : HydroWorld = hydroWeirWorld(4.0, 1.3, 0);
-    s.step(0.1);
-    s.close();
-    return 0;
-}
-```
-
-- Sans la boucle de remplissage, ou sans le `new HydroWorld`, la compilation passe.
-- La boucle seule, dans un programme sans ludax, passe aussi : il faut ce que l'inlining du constructeur apporte
-  autour d'elle.
-- `opt` 21.1.8, lancé sur l'`--emit llvm-raw` avec `default<O3>` puis la queue, ne reproduit pas. L'IR brut ne
-  contient sans doute pas encore le runtime qu'Axle replie avant ses passes.
-
-**Cause probable, à confirmer** : `-O3` est le seul niveau qui ajoute une queue au pipeline,
-`REVECTORISE_TAIL = "function(loop-vectorize,instcombine,simplifycfg)"` (`crates/3-codegen/axle_codegen/src/config.rs`).
-Écrit en texte, `instcombine` vérifie le point fixe par défaut depuis LLVM 19 : s'il ne l'atteint pas en une itération,
-LLVM appelle `report_fatal_error`. Le pipeline `default<O…>` de LLVM, lui, construit son instcombine sans cette
-vérification. `INLINE_KERNELS_TAIL` (`compiler/vector_kernels.rs`) a le même `instcombine` nu.
-
-**Piste** : écrire `instcombine<no-verify-fixpoint>` dans les deux queues. Ne pas atteindre le point fixe en une
-itération n'est pas une erreur du programme : c'est une borne de LLVM.
-
-**Garde** : un échantillon compilé à `-O3` dont l'instcombine ne converge pas en une itération, ou, à défaut, un test
-unitaire qui vérifie qu'aucune chaîne de pipeline d'Axle ne contient un `instcombine` sans `no-verify-fixpoint`.
-
-**Sévérité** : 🔴. Le compilateur s'arrête sur du code valide, au niveau d'optimisation que ludax impose à ses paquets.
-
-### §689 — Un `Shared<C>` n'est pas accepté pour un `Shared<Trait>` quand `C` est déclarée plus bas 🟠
-
-```axle
-use std::concurrent::{CountDownLatch, Thread};
-
-trait Kern { fn runRange(mut self, a : i32, b : i32) : void; }
-class Gate { pub done : CountDownLatch; constructor(n : i32) { self.done = new CountDownLatch(n); } }
-fn worker(g : Shared<Gate>, mut k : Shared<Kern>) : void { k.runRange(1, 2); g.done.countDown(); }
-class Pool {
-    gate : Shared<Gate>;
-    constructor(n : i32, k : Shared<Kern>) {
-        self.gate = share new Gate(n);
-        for (i of 0..n) { Thread::run(worker, self.gate, k); }
-    }
-}
-class Owner {
-    pub kernel : Shared<Sum>;
-    pub pool : Pool;
-    constructor() { self.kernel = share new Sum(); self.pool = new Pool(3, self.kernel); }   // E0001 ici
-}
-class Sum : Kern {                                    // déclarée après `Owner`
-    pub data : i32[];
-    constructor() { self.data = new i32[100]; }
-    fn runRange(mut self, a : i32, b : i32) : void { self.data[a] = b; }
-}
-```
-
-**Repro** : `axle build -O 0`, plus un `main` qui construit un `Owner`.
-- Erreur : `E0001 Argument type mismatch: expected Shared<Kern>, found Shared<Sum>`.
-- Avec `class Sum` placée avant `Owner`, le même programme compile, tourne, et ses allocations sont
-  équilibrées (20/20).
-- Un `Sum` nu passé à un paramètre `Kern` n'a pas ce défaut : seule la coercition sous `Shared` dépend de l'ordre.
-
-**Cause** (lue dans le code, pas encore exécutée) : la liste des traits d'une classe n'est connue qu'au moment où la
-passe 3 atteint cette classe, dans l'ordre du fichier.
-- La passe 1 réserve chaque classe avec `HirTypeDef::reserved`, qui met `traits: Vec::new()`
-  (`axle_hir/src/program/model/type_def_accessors.rs:60-63`).
-- La passe 3 (`hir_builder/passes/lower_decls.rs:107-110`) installe la vraie définition par `set_type`, puis abaisse
-  aussitôt les membres de la classe, constructeurs compris. Le constructeur d'`Owner` est donc vérifié alors que
-  `Sum` n'a encore aucun trait.
-- L'argument passe par `coerce_call_args` (`hir_builder/expr/dispatch/calls/args/signature.rs:181,191`), puis
-  `is_assignable_in_program` (`assignability/mod.rs:77-87`). Ensuite `rules.rs:125-126` traite
-  `(HeapShared(a), HeapShared(b))`, `rules.rs:42-43` traite `(User, User)`, et l'appel arrive à `class_implements`
-  (`axle_hir/src/program/query/trait_queries.rs:24-41`). Cette fonction lit `HirTypeDef::Class { traits, .. }`,
-  encore vide, et rend `false`. L'erreur sort par `err_argument_mismatch` (`hir_builder/ctx/diagnostics.rs:107`).
-- Il reste à vérifier pourquoi un `Sum` nu passé à `Kern` ne bute pas. Il semble prendre le même `class_base`. Le
-  cas mesuré n'était sans doute pas placé dans un constructeur abaissé avant `Sum` : il faut le refaire dans ce cas.
-
-**Piste** : remplir `base` et `traits` de chaque classe dès la passe 1 ou 2, à partir de la clause `: Base, Trait`
-de l'AST. `class_implements` serait alors complet avant qu'aucun corps ne soit abaissé.
-
-**Effet réel** : ludax depuis E0509. Un `JobPool` prend un `Shared<RangeKernel>`. Dans
-`examples/water/cascade/src/window_feed.axle` et `examples/water/fluidview/src/water/fall_drops.axle`, le noyau
-(`FeedKernel`, `FallKernel`) a dû passer au-dessus de la classe qui le crée.
-
-**Garde** : un échantillon `run` où la classe concrète est déclarée après son utilisation sous `Shared<Trait>`.
-
-**Sévérité** : 🟠. Il y a un rejet, jamais un mauvais code, mais l'ordre des déclarations ne devrait jamais
-compter.
-
-### §690 — Un accesseur qui rend un champ `Closeable` fait exiger un `close()` à l'appelant (E0511) 🟠
-
-```axle
-class Res : Closeable {
-    pub n : i32 = 0;
-    constructor(n : i32) { self.n = n; }
-    pub fn close(self) : void {}
-    pub fn use1(self, k : i32) : i32 { return self.n + k; }
-}
-class Holder {
-    a : Res;
-    constructor() { self.a = new Res(1); }
-    fn pick(self) : Res { return self.a; }                          // une vue du champ
-    pub fn run(self) : i32 { return self.pick().use1(3); }          // E0511 ici
-    pub fn close(self) : void { self.a.close(); }
-}
-```
-
-**Repro** : `axle build -O 0`, plus un `main` qui appelle `run` puis `close`.
-- Erreur : `E0511 Resource 'own$arg$0' implements Closeable but no close() call is visible on this path`.
-- Avec `let r : Res = self.pick(); return r.use1(3);`, l'erreur porte sur `r`.
-- Le résultat est le même si l'accesseur choisit son champ par `match` ou par `if`.
-
-**Cause** (lue dans le code, pas encore exécutée) : deux passes décident d'après le seul type, sans se demander si
-l'appel rend un objet neuf ou une vue de son receveur.
-- **La création du temporaire** : `own_arg_temps` (`hir_passes/memory/own_arg_temps.rs:208-209`) donne un
-  temporaire `own$arg$N` à tout argument tel que `owes_release_for` est vrai. `owes_release_for`
-  (`hir_passes/memory/arg_owner.rs:73-88`) regarde seulement que le type est fort et que `has_an_owner` (107-122) est
-  faux. `has_an_owner` reconnaît Local, Param, Self, Field, Index, Global et Assign, mais pas Call. Le receveur
-  `self.pick()` est donc compté comme une valeur sans propriétaire, qu'il faudrait libérer.
-- **La vérification E0511** : `closeable_check.rs:89-113` (`hir_checks/ownership`, seul émetteur, ligne 136) suit
-  chaque local dont la classe implémente `Closeable`. Seuls un `close()` ou un `return` du local le libèrent. Il ne
-  regarde jamais ce qui l'initialise, d'où l'erreur sur `let r : Res = self.pick();`.
-- La connaissance existe déjà : `ResultSources::named_arguments`
-  (`axle_hir_facts/src/place/result_sources.rs:140`) sait que `pick` rend l'argument 0 (`self`),
-  `Containment::Inside`. Son propre test (ligne 312) est un accesseur `pick`. Mais ni `closeable_check` ni
-  `own_arg_temps`/`arg_owner` ne la consultent. Seuls `ownership/mod.rs:29`, `flow/*`, `receiver_mut.rs` et
-  `mutate.rs` le font.
-- Depuis `7c2429c`, l'arbre de travail fait sauter les temporaires du compilateur dans `closeable_check.rs:94`
-  (`naming::is_compiler_temporary`). La forme chaînée ne devrait donc plus être signalée, mais la forme liée à un
-  local reste fausse, et le temporaire est toujours créé.
-- **À vérifier à l'exécution** : si `drop_insertion` libère ce temporaire `own$arg$`, `self.a` est libéré à chaque
-  appel, puis une deuxième fois par `close`. Le rejet cacherait alors une double libération.
-
-**Piste** : dans `closeable_check.rs` et dans `arg_owner::owes_release_for`/`has_an_owner`, ne tenir un résultat
-d'appel pour possédé que si `ResultSources::named_arguments` ne rend rien.
-
-**Effet réel** : `games/stardrift/src/audio/sound.axle` ne compile plus. `Sound.play` y appelle
-`self.bankOf(s).playRand(...)`, et `bankOf` rend l'un des huit `SoundBank` de `Sound`. Les fermer à cet endroit
-serait faux : `Sound.close` les ferme déjà.
-
-**Garde** : un échantillon `compile_pass` avec un accesseur de champ `Closeable`, sous les deux formes (chaînée et
-liée à un local).
-
-**Sévérité** : 🟠. Ce rejet de code correct n'a pas d'écriture propre pour le contourner.
 
 ### §693 — Un objet temporaire passé à un paramètre emprunté au milieu d'une expression n'est jamais libéré 🟡
 
@@ -645,62 +375,6 @@ fois ce que le liant a emporté.
 
 **Sévérité** : 🟡 (fuite).
 
-### §691 — La marque d'arène d'un corps de boucle lit le curseur global périmé : le tableau de l'itération écrase un tableau vivant 🔴
-
-```axle
-fn fill(mut data : u64[], cells : i32, flat : u16[]) : void {
-    for (i of 0..cells) {
-        data[i] = flat[i] as u64;
-    }
-}
-
-fn main() : i32 {
-    let n : i32 = 64;
-    let mut flat : u16[] = new u16[n as i64];      // arène de la fonction
-    for (round of 1..3) {
-        for (i of 0..64) {
-            flat[i] = (i + round) as u16;
-        }
-        let mut out : u64[] = new u64[n as i64];   // arène par itération
-        fill(out, 64, flat);
-        println("out ${out[1]} flat ${flat[1]}");
-    }
-    return 0;
-}
-```
-
-**Repro** : à `-O 0` comme à `-O 3`, ce programme affiche `out 0 flat 0` deux fois, au lieu de `out 2 flat 2` puis
-`out 3 flat 3`. Avec des tailles littérales (`new u16[64]`, `new u64[64]`), il est juste : les tableaux vont alors
-dans le cadre de la fonction, pas dans l'arène.
-
-**Ce que fait l'IR** (`--emit llvm-raw`, `main`) :
-1. L'entrée de la fonction prend sa marque, puis copie `@axle_arena_cursor` dans `%arena.cursor.slot`.
-2. `flat` est alloué en avançant **cet emplacement** ; le global n'est pas mis à jour (le chemin rapide évite
-   volontairement l'écriture thread-local).
-3. Le corps de boucle prend sa marque par `emit_arena_mark`, qui relit `@axle_arena_cursor`, resté **avant**
-   `flat`. Il range cette valeur dans un nouvel emplacement de curseur, qui devient celui de la portée.
-4. `out` est donc alloué à l'adresse de `flat`, et le `memset` qui le met à zéro efface `flat`. La remise à la
-   marque de fin d'itération rembobine au même endroit.
-
-**Cause** : `emit_arena_mark` (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/arena_inline.rs`) lit toujours le
-global. `sync_arena_cursor` réécrit l'emplacement dans le global avant chaque appel et chaque suspension, mais pas
-avant une marque imbriquée. Sa propre doc dit pourtant que, faute de cette écriture, une marque « allocate over this
-frame's live arena objects ». La marque d'un corps de boucle est exactement ce cas, sans appel entre les deux.
-
-**Piste** : quand `cg.state.bindings.arena_cursor_slot` existe déjà, `emit_arena_mark` doit soit appeler
-`sync_arena_cursor` avant de lire le global, soit partir de la valeur de l'emplacement. Il faut aussi vérifier que la
-remise à la marque en fin d'itération restaure l'emplacement de la portée englobante, et pas seulement le global.
-
-**Effet réel** : la suite `Packed` des tests de ludax (`tests/src/core_packed.axle`, `packedRunChecks`) s'arrête sur
-`index 56400 out of bounds for length 300` à `-O 2`, et sur `index 65 out of bounds for length 65` à `-O 0`. Son
-`flat` est alloué avant la boucle, et ses `map`, `viaSet` et `viaRun` le sont dans la boucle. Tout le paquet de tests
-s'arrête là. Tout code qui alloue dans l'arène avant une boucle dont le corps alloue aussi est touché.
-
-**Garde** : l'échantillon ci-dessus en `run`, qui vérifie les valeurs affichées, à `O0` et `O3`. Un test d'IR : une
-marque prise alors qu'un emplacement de curseur existe déjà ne lit pas le global sans l'avoir d'abord écrit.
-
-**Sévérité** : 🔴. Deux objets vivants partagent la même mémoire, sans diagnostic, à tous les niveaux d'optimisation.
-
 ### §682 — Un objet du tas dont le constructeur lève n'est jamais libéré 🟡
 
 ```axle
@@ -726,40 +400,6 @@ porte `// ALLOC_UNBALANCED: a heap object whose constructor raises is not releas
 correction retire la marque et abaisse `UNBALANCED_CEILING`.
 
 **Sévérité** : 🟡 (fuite sur un chemin d'exception, jamais une libération fautive).
-
-### §684 — Un `drop` sur un local que lit encore un alias compile, et l'alias lit le bloc libéré 🔴
-
-```axle
-let mut a : Node = new Node(1);
-let b = a;
-drop a;
-return b.v;          // accepté : lit l'objet libéré
-```
-
-**Repro** : `axle check` passe ; `-O 0` et `-O 2` sortent avec 1 (la valeur lue est fausse).
-Le refus attendu est E0506 (lecture après `drop`). Le parcours des `drop` explicites
-(`flow/explicit_drops.rs`) ne relie pas l'alias `b` à `a`.
-
-**Garde** : un `compile_fail` E0506 de cette forme, et ses variantes (alias par champ, par
-élément de tableau, par argument).
-
-**Sévérité** : 🔴 (use-after-free accepté par le compilateur).
-
-### §686 — Le littéral de repli d'un `catch` d'expression n'est pas typé par l'expression : erreur interne de codegen 🟡
-
-```axle
-fn risky(i : i64) : i64 ! ConfigError { return i; }
-let r : i64 = risky(1) catch _ { 0; };
-```
-
-**Repro** : `axle build` → `error[CODEGEN]: Internal codegen error: IR-assembly invariant
-violated: store_at: the value is not what the address holds (the address holds i64, the value
-is i32)`. Le littéral `0` du repli garde son type par défaut au lieu de prendre celui de
-l'expression rattrapée.
-
-**Garde** : un `compile_pass` avec un repli littéral sur `i64`, `f64` et `u8`.
-
-**Sévérité** : 🟡 (programme valide refusé par une erreur interne).
 
 ### §685 — Réaffecter un paramètre tableau emprunté fait fuir le tableau qui le remplace 🟡
 
@@ -806,95 +446,6 @@ appelée une fois par chaque chemin, et un test de `release_nulling` sur la form
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive : `label` disqualifié n'est libéré par
 personne d'autre que l'exception).
-
-### §673 — Un objet de boucle rangé dans un local externe lit une case de pile remise à zéro à l'itération suivante 🟠
-
-```axle
-let mut prev = new Wrap(0);
-for i in 0..5 {
-    let cur = new Wrap(i + 1);
-    acc = acc + prev.value;
-    prev = cur;
-}
-```
-
-**Repro** : `tests/samples/pending_features/codegen_incomplete/loop_object_escapes_to_outer_local.axle`
-sort avec 1 au lieu de 0. Le `new Wrap` de la boucle est promu sur une seule case de pile
-réutilisée ; `prev` en devient l'alias, et le `store zeroinitializer` de l'itération suivante
-l'efface avant la lecture de `prev.value`.
-
-**Cause** : un objet qui sort de son itération par un local externe réaffecté ne doit pas être
-promu sur une case réutilisée par itération ; il lui faut une adresse distincte à chaque `new`.
-La portée d'arène par itération ne doit pas le prendre non plus : son rembobinage le libérerait
-avant la lecture.
-
-**Garde** : l'échantillon passe en `compile_pass` ; un test `loop_arena_scope` refuse cette forme.
-
-**Sévérité** : 🟠 (valeur fausse sans crash).
-
-### §667 — E0513 refuse un ternaire de paramètres `Shared<T>` retourné 🟢
-
-```axle
-fn either(flag : bool, a : Shared<Node>, b : Shared<Node>) : Shared<Node> { return flag ? a : b; }
-```
-
-**Repro** : E0513 (« Borrowed reference 'a' may not escape its owner »), alors que
-`return a;` est accepté et que `refcount_balance` donne son propre compte à chaque branche. Un
-handle fort ne s'échappe pas d'un emprunt : il en paie un compte.
-
-**Garde** : un `compile_pass` du ternaire retourné, compté par la matrice `drop_shared.rs`.
-
-**Sévérité** : 🟢 (programme refusé, rien de faux à l'exécution).
-
-### §679 — Un tableau local remplacé par un local de bloc dans une boucle : lu après libération, ou jamais libéré 🔴
-
-C'est la forme ordinaire d'un tampon qui grandit. Trois issues, selon l'écriture :
-
-```axle
-fn grow(total : i32) : i32 {
-    let mut buf : i8[] = new i8[64];
-    let mut used : i32 = 0;
-    while (used < total) {
-        let mut bigger : i8[] = new i8[(used + 128) as i64];
-        for (i of 0..used) { bigger[i] = buf[i]; }
-        buf = bigger;                       // (a) sans `if` : `bigger` est libéré en fin de corps
-        used = used + 64;
-    }
-    return buf.length as i32;
-}
-```
-
-**(a) Sans `if`, utilisation après libération.** Dix appels avec `total` ≈ 1 000 :
-- `-O 0` affiche `2099381728` au lieu de `10880` ;
-- avec `--alloc-stats`, l'exécution s'arrête sur `index 0 out of bounds for length 0` ;
-- `-O 3` affiche la bonne valeur, par chance.
-
-Dans l'IR, après `store ptr %bigger, ptr %buf`, la sortie du corps appelle
-`__axle_runtime_huge_free` sur ce même pointeur : `buf` désigne un bloc libéré. L'ancien
-`buf`, lui, n'est jamais libéré.
-
-**(b) Sous un `if`** (`if (used + 64 > buf.length) { let mut bigger = …; …; buf = bigger; }`) :
-**rien n'est libéré**, même quand le `if` n'est jamais pris. Avec un `buf` de 4 096 octets et
-`total = 1024`, on obtient `allocs=10 frees=0`. Avec un deuxième tableau local à côté, celui-ci
-fuit aussi : 160 allocations, 0 libération.
-
-**(c) Par un résultat d'appel** (`buf = growTo(buf, used, room)`, où `growTo` rend un tableau
-neuf) : le dernier tampon est libéré, mais aucun de ceux qu'il remplace (`allocs=650 frees=10`).
-
-`buf = new i8[…]` écrit directement est équilibré, avec ou sans `if`.
-
-**Effet réel** : la forme (b) est dans `GenFiles::read` de blockland, par où passe chaque
-fichier de génération, ainsi que dans `feat_dump`, `render_table` et `mc_import`. Aucun site de
-ludax n'a aujourd'hui la forme (a).
-
-**Où** : `drop_insertion/reclaim/local_reclaim.rs` (`eligible_reassigned_locals`), et la
-libération de fin de bloc de `bigger`, qui ne voit pas que `buf = bigger` l'a déplacé
-(`bindings/moved_out.rs`, `bindings/borrow_alias.rs`).
-
-**Garde** : un échantillon `run` de la forme (a) qui vérifie la valeur rendue, et deux
-échantillons équilibrés (b) et (c), comptés à `O0`.
-
-**Sévérité** : 🔴 pour (a), une libération fautive lue ensuite. 🟡 pour (b) et (c).
 
 ### §680 — Ce qu'un objet rendu a reçu à sa construction n'est jamais libéré 🟡
 
@@ -1134,7 +685,6 @@ règle (n'interdire que l'élément struct).
 
 **Sévérité** : 🟢.
 
-
 ### §482 — Un `drop` dans une branche ou un `defer` / `finally` fuit sur le chemin qui ne l'exécute pas 🟡
 
 Un `drop` retire la libération de portée du binding à l'endroit où il se trouve dans le
@@ -1167,7 +717,6 @@ est une jointure : un état « libéré à la main » par branche, repris à la 
 intersection des branches qui ne sortent pas.
 
 **Sévérité** : 🟡 (fuite sur une branche, jamais un double free).
-
 
 ### §280 — Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie 🟡
 

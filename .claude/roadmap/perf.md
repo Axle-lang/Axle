@@ -20,7 +20,7 @@ chaud, 🟡 occasionnel, 🟢 froid).
 |---|---|---|---|
 | 306 | `floorDiv` garde un `sdiv` corrigé là où un `ashr` suffit | 🟡 | sema + codegen |
 | 308 | Un champ de `self` lu par pointeur brut est rechargé à chaque itération | 🔴 | codegen + sema |
-| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur (le verdict d'appelé stable est livré, reste les appelés qui bouclent ou passent par un trait) | 🔴 | sema bornes + transforms |
+| 309 | Une sortie `axle_panic_*` écarte la boucle du vectoriseur (les appelés stables, directs ou par trait, sont livrés ; restent les appelés qui bouclent et les stockages non scalaires) | 🔴 | sema bornes + transforms |
 | 310 | `default<O3>` n'est pas à point fixe (la queue vectoriseur est livrée, reste la seconde passe) | 🟡 | pipeline LLVM |
 | 312 | `floorToInt() as i32` : conversion saturante 64 bits puis troncature | 🟡 | stdlib + codegen |
 | 315 | Indice `i64` vers `i32` : `shl 32` / `ashr` avant le `gep` | 🟢 | sema bornes |
@@ -606,9 +606,15 @@ loop*). Gardes : les tests unitaires de `stable_callees` et `callee_stores`,
 `loop_hoist_method_call_writes_keeps_guard.axle` lue par
 `loop_hoist_method_call_ir.rs`.
 
-**Reste à faire.** (1) Les appels par trait (`Generator`, donc
-`columnHeight`) ne nomment aucun corps ; il faut les lignes de
-`trait_dispatch_rows` comme `may_throw` les lit. (2) Un appelé qui contient une
+**Fait (appels par trait).** Un appel `TraitMethod` est stable quand chaque corps que sa
+case peut exécuter l'est (`TraitRows::bodies`, lignes de dispatch et boîtes) ; un ensemble
+incomplet garde le refus. L'analyse de terminaison étend de même un appel par trait à ses
+implémentations, sans quoi le tremplin `__trait_call$…` n'avait jamais `will_return`. Gardes :
+les tests unitaires de `stable_callees`, `scan` et `termination`, la paire
+`loop_hoist_trait_method_call.axle` / `loop_hoist_trait_method_call_writes_keeps_guard.axle` lue
+par `loop_hoist_method_call_ir.rs`.
+
+**Reste à faire.** (2) Un appelé qui contient une
 boucle n'a pas `will_return` ; il faut une preuve de terminaison de la boucle
 comptée. (3) Un stockage non scalaire (une structure, une chaîne) est refusé.
 (4) Un accesseur de tampon brut (`Mem::putDword`) peut écrire dans l'en-tête d'un
@@ -2859,6 +2865,14 @@ comme affine sur le compteur, pour que `loop_bounds_hoist` (§309) pose sa préc
 `at ± c` ; (2) borner `base + clamp(e, n) * c` par `base + (n - 1) * c` sans regarder `e` ; (3)
 regrouper les gardes d'un même tableau dans un même tour en une seule sur le plus grand indice.
 
+(2) est livré pour la forme que le langage écrit : `e.min(hi).max(lo)` (ou l'ordre inverse) sur
+`i32` / `i64` porte un fait d'extremum sur l'appel, que l'analyse de plages et le relationnel
+lisent. L'indice est alors borné par `hi` dès qu'une garde dominante relie `hi` à la longueur
+(`relational_min_bound_covered.axle`, lu par `relational_bound_ir.rs`). Reste pour (2) : un
+`clamp` écrit comme helper utilisateur (le `clamp(e, hw)` de Ludax) ne porte pas le fait tant
+qu'il n'est pas écrit en `min` / `max`, et un `min` / `max` d'un corps stdlib embarqué non plus
+(le fait n'est pas sérialisé dans les métadonnées).
+
 **Ce qui bloque.** (1) demande une analyse des récurrences (la variable est assignée, pas déclarée
 par la boucle) ; (3) change l'indice rapporté par la trappe, donc le message.
 
@@ -3612,7 +3626,7 @@ sont dans [`audit/proposals/memory/arena-placement.md`](../audit/proposals/memor
 | `§668` | base : un local d'arène ne reçoit aucune libération ; une fermeture qui capture un local d'arène le fait fuir ; dérives de doc | test sema de la libération, échantillon de la capture |
 | `§669` | la position d'appel qui prête (`OwnershipFacts::lends_arg`) ne disqualifie ni une boucle d'arène, ni un tableau de trame | tests `loop_arena_scope` et `frame_confinement`, chacun avec son contrôle qui garde |
 | `§670` | `decide_new_array` route `ArenaBump` un tableau confiné que la pile ne peut pas prendre ; codegen émet le bump de taille d'exécution | test IR sans `malloc` / `calloc` / `free` dans une boucle chaude, échantillons équilibrés |
-| `§671` | un finaliseur par tableau d'arène dont les éléments se libèrent ; dépend de `§663` et `§664` (bugs.md), dont il copie le parcours, et `element_reclaim` / `reclaim_proof` refusent un tampon d'arène | échantillon qui compte les `drop()` des éléments |
+| `§671` | un finaliseur par tableau d'arène dont les éléments se libèrent ; il copie le parcours de libération des éléments (case écrasée, `dyn Trait[]`), et `element_reclaim` / `reclaim_proof` refusent un tampon d'arène | échantillon qui compte les `drop()` des éléments |
 | `§672` | un conteneur d'arène construit par un appel de constructeur (ni inliné ni à enfants feuilles) garde ses enfants possédés dans l'arène ; le cas inliné est fait (`escape/owned_arena.rs`) | test `escape/owned_arena`, échantillon équilibré |
 
 **Coût** : 🔴 sur tout code qui alloue des temporaires dans une boucle.

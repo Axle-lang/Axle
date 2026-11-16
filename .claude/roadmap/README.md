@@ -456,35 +456,21 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§657` | Commentaires signalés douteux par la passe d'unification, non vérifiés | [`docs.md`](docs.md) |
 | `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | [`bugs.md`](bugs.md) |
 | `§661` | Un objet passé à un constructeur qui le remet à un thread n'est jamais libéré | [`bugs.md`](bugs.md) |
-| `§662` | Un `drop x;` suivi d'une réaffectation `x = new …` ne libère jamais le nouvel objet | [`bugs.md`](bugs.md) |
-| `§663` | Écraser la case d'un tableau d'objets libère l'ancien bloc sans appeler son `drop()` | [`bugs.md`](bugs.md) |
-| `§664` | Un `dyn Trait[]` ne détruit pas ses éléments | [`bugs.md`](bugs.md) |
-| `§665` | Un objet possédé choisi par un ternaire (`flag ? new A() : new A()`) n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | [`bugs.md`](bugs.md) |
-| `§667` | E0513 refuse `return flag ? a : b` sur deux paramètres `Shared<T>`, alors que `return a` passe | [`bugs.md`](bugs.md) |
 | `§668` | L'arène : base de sûreté, trou des fermetures, dérives de doc | [`perf.md`](perf.md) |
 | `§669` | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | [`perf.md`](perf.md) |
 | `§670` | Un `new T[n]` de scalaires confiné à sa trame ne va jamais à l'arène | [`perf.md`](perf.md) |
 | `§671` | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | [`perf.md`](perf.md) |
 | `§672` | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | [`perf.md`](perf.md) |
-| `§673` | Un objet de boucle rangé dans un local externe lit une case de pile remise à zéro à l'itération suivante | [`bugs.md`](bugs.md) |
 | `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
-| `§677` | Un objet temporaire passé à un paramètre emprunté n'est jamais détruit | [`bugs.md`](bugs.md) |
-| `§678` | Un champ possédé nullable ne libère ni la valeur qu'il remplace ni celle qu'on efface | [`bugs.md`](bugs.md) |
-| `§679` | Un tableau local remplacé par un local de bloc dans une boucle : lu après libération, ou jamais libéré | [`bugs.md`](bugs.md) |
 | `§680` | Ce qu'un objet rendu a reçu à sa construction n'est jamais libéré, même quand le constructeur ne fait que le lire | [`bugs.md`](bugs.md) |
 | `§681` | La même chaîne rangée deux fois fait fuir tout le conteneur | [`bugs.md`](bugs.md) |
 | `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§683` | Un `throw E(s)` d'une `async fn` qui relâche un local avant lui fait fuir `s` sur les chemins qui ne lèvent pas | [`bugs.md`](bugs.md) |
-| `§684` | Un `drop` sur un local que lit encore un alias compile, et l'alias lit le bloc libéré | [`bugs.md`](bugs.md) |
 | `§685` | Réaffecter un paramètre tableau emprunté fait fuir le tableau qui le remplace | [`bugs.md`](bugs.md) |
-| `§686` | Le littéral de repli d'un `catch` d'expression n'est pas typé par l'expression : erreur interne de codegen | [`bugs.md`](bugs.md) |
-| `§688` | `-O3` arrête le compilateur dans LLVM : l'`instcombine` de la queue de revectorisation exige un point fixe | [`bugs.md`](bugs.md) |
-| `§689` | Un `Shared<C>` n'est pas accepté pour un `Shared<Trait>` quand la classe `C` est déclarée plus bas dans le fichier | [`bugs.md`](bugs.md) |
-| `§690` | Un accesseur qui rend un champ `Closeable` fait exiger un `close()` à l'appelant (E0511), qui ne possède rien | [`bugs.md`](bugs.md) |
-| `§691` | La marque d'arène d'un corps de boucle lit le curseur global périmé : le tableau de l'itération écrase un tableau vivant | [`bugs.md`](bugs.md) |
 | `§692` | Un champ d'enum dont la charge possède un objet n'est libéré ni à son remplacement ni au démontage de la classe | [`bugs.md`](bugs.md) |
 | `§693` | Un objet temporaire passé à un paramètre emprunté au milieu d'une expression n'est jamais libéré | [`bugs.md`](bugs.md) |
+| `§694` | Une fonction qui rend un local réaffecté après son `drop` n'est pas vue comme rendant un objet neuf : l'appelant fuit | [`bugs.md`](bugs.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§462` | Une plage inclusive paie un `icmp` + `br` de wrap par itération | [`perf.md`](perf.md) |
 | `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |
