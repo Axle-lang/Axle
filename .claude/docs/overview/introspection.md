@@ -149,6 +149,12 @@ module's allocator declarations onto counting stand-ins in
   runtime built itself is counted at neither end and the tally never holds a
   release with no allocation behind it.
 
+Past the redirect, the runtime's own releases of a block the module allocated
+(a task's owned result or string result, an owned coroutine-frame slot, a join's
+children buffer) go through one door, `axle_runtime::module_release`, which tells
+the counting shims of each; one counts it only for a block they counted out. An
+ordinary build pays one relaxed load there.
+
 The authoritative list is
 `axle_codegen::compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, which a test holds
 complete. Each of the last three families is listed because an entry left out

@@ -30,6 +30,21 @@
 //! is counted only for a buffer a counting shim handed out, so the two ends of
 //! one block are always counted by the same mechanism or not at all.
 //!
+//! One limit remains: a counted string released by a runtime path that bypasses
+//! the counted string door (the exception free and payload release, thread
+//! teardown, `printf`, the marshalling helpers) leaves its base in the
+//! membership set. If the recycler then reissues that base to a string the
+//! runtime builds itself, that string's later counted release is counted as a
+//! free with no allocation behind it. The tally can read one release too many
+//! for such a program; the door itself ([`__axle_stats_string_free`],
+//! [`__axle_stats_string_pool_free`] and the module-release hook) always
+//! removes the entry it counts.
+//!
+//! A block the *module* allocated but the runtime releases (a task's result, an
+//! owned frame slot, a join's buffer) is the exception: those releases go through
+//! [`crate::module_release`], whose hook this file installs on the first counted
+//! allocation, so both ends of such a block are counted.
+//!
 //! [`report`] needs no flag of its own: only a measured build reaches it, and
 //! a measured build always answers.
 //!
@@ -50,9 +65,10 @@ use libc::c_void;
 use axle_common::abi::alloc_report::{self, LINE_PREFIX};
 
 use crate::alloc_track::{
-    note_counted_string, take_counted_string, track_alloc, track_free, FOREIGN_FREES,
+    is_live, note_counted_string, take_counted_string, track_alloc, track_free, FOREIGN_FREES,
 };
 use crate::marshal::PoolBlock;
+use crate::module_release::{ModuleRelease, MODULE_RELEASES};
 use crate::{diag, exception, memory, profile, string_cache};
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
@@ -111,7 +127,12 @@ impl SizeHistogram {
 static HISTOGRAM: SizeHistogram = SizeHistogram::new();
 
 /// Record one allocation of `size` bytes.
+///
+/// Also installs the recorder the runtime's own releases of module-allocated
+/// blocks report to: a block can only be counted out through here, so this is
+/// the first moment a release of one can need counting.
 fn note_alloc(size: u64) {
+    MODULE_RELEASES.install(record_module_release);
     ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
     ALLOC_BYTES.fetch_add(size, Ordering::Relaxed);
     HISTOGRAM.record(size);
@@ -324,13 +345,51 @@ pub unsafe extern "C" fn __axle_stats_string_free(ptr: *const c_char) {
 /// Return a string buffer to the recycler, counting the release when the
 /// allocation was counted. The one door both string releases pass through.
 fn release_string_block(base: *mut u8, total: usize) {
+    note_string_release(base, total);
+    // SAFETY: the caller's obligation is the pool's own — `base` is a live
+    // buffer of class `total` or null.
+    unsafe { string_cache::axle_string_pool_free(base, total) }
+}
+
+/// Count the release of the string buffer at `base`, when a counting shim
+/// handed it out.
+fn note_string_release(base: *mut u8, total: usize) {
     if take_counted_string(base) {
         note_free();
         FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
     }
-    // SAFETY: the caller's obligation is the pool's own — `base` is a live
-    // buffer of class `total` or null.
-    unsafe { string_cache::axle_string_pool_free(base, total) }
+}
+
+/// Count a release the runtime makes of a block the module allocated, for the
+/// door in [`module_release`](crate::module_release).
+///
+/// Counted only for a block a shim counted out, the rule every other release in
+/// this file follows, so a block the module never counted (an allocation made
+/// before the redirect applied, or inside the staticlib) adds nothing on its way
+/// back. Runs before the release itself, while the block is still readable.
+fn record_module_release(release: ModuleRelease) {
+    match release {
+        ModuleRelease::Block(ptr) => {
+            if is_live(ptr) {
+                note_free();
+                track_free(ptr);
+            }
+        }
+        ModuleRelease::SizedBlock { base, bytes } => {
+            if is_live(base) {
+                note_free();
+                FREED_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
+                track_free(base);
+            }
+        }
+        ModuleRelease::String(ptr) => {
+            // SAFETY: the door's contract — null or an owned-string data
+            // pointer, still unreleased.
+            if let Some(block) = unsafe { PoolBlock::behind(ptr) } {
+                note_string_release(block.base, block.total);
+            }
+        }
+    }
 }
 
 /// Counting stand-in for `axle_exception_free`.
@@ -479,7 +538,13 @@ impl Display for Histogram {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
+
+    /// The release tests read deltas of the process-wide counters, so they run
+    /// one at a time.
+    static COUNTER_READERS: Mutex<()> = Mutex::new(());
 
     /// The banding, at the two edges that decide every other bucket: a size is
     /// counted under the power of two it reaches, not the one it fits in.
@@ -500,6 +565,62 @@ mod tests {
     fn test_bucket_saturates_at_the_last_band() {
         assert_eq!(SizeHistogram::band_of(u64::MAX), BUCKETS - 1);
         assert_eq!(SizeHistogram::band_of(1 << 40), BUCKETS - 1);
+    }
+
+    /// A release the runtime makes of a counted block is counted once, and the
+    /// block is then no longer live, so a repeat adds nothing.
+    #[test]
+    fn test_module_release_of_a_counted_block_counts_once() {
+        const FAKE_ADDRESS: usize = 0xA11C_0003_0000;
+        let _serial = COUNTER_READERS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let block = FAKE_ADDRESS as *mut c_void;
+        track_alloc(block, 8);
+        let before = FREE_CALLS.load(Ordering::Relaxed);
+
+        record_module_release(ModuleRelease::Block(block));
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+
+        record_module_release(ModuleRelease::Block(block));
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+    }
+
+    /// A block no shim counted out adds nothing on its way back, and is not read
+    /// as a foreign free either: the release did not pass through a shim.
+    #[test]
+    fn test_module_release_of_an_uncounted_block_counts_nothing() {
+        const FAKE_ADDRESS: usize = 0xA11C_0004_0000;
+        let _serial = COUNTER_READERS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let before = FREE_CALLS.load(Ordering::Relaxed);
+        let foreign_before = FOREIGN_FREES.load(Ordering::Relaxed);
+
+        record_module_release(ModuleRelease::Block(FAKE_ADDRESS as *mut c_void));
+
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before);
+        assert_eq!(FOREIGN_FREES.load(Ordering::Relaxed), foreign_before);
+    }
+
+    /// A sized release counts once and adds the bytes that came back.
+    #[test]
+    fn test_module_release_of_a_counted_sized_block_adds_its_bytes() {
+        const FAKE_ADDRESS: usize = 0xA11C_0005_0000;
+        const BLOCK_BYTES: usize = 40;
+        let _serial = COUNTER_READERS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let block = FAKE_ADDRESS as *mut c_void;
+        track_alloc(block, BLOCK_BYTES as u64);
+        let freed_before = FREED_BYTES.load(Ordering::Relaxed);
+
+        record_module_release(ModuleRelease::SizedBlock {
+            base: block,
+            bytes: BLOCK_BYTES,
+        });
+
+        assert!(FREED_BYTES.load(Ordering::Relaxed) >= freed_before + BLOCK_BYTES as u64);
     }
 
     /// A measured run that counted nothing still answers, every field present

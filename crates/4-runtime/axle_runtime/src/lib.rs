@@ -79,6 +79,11 @@ pub(crate) mod block_cache;
 #[allow(unsafe_code)]
 #[path = "mem/heap/global_alloc.rs"]
 pub mod global_alloc;
+/// The door the runtime returns a module-allocated block through, so a measured
+/// build counts the release the redirect cannot see.
+#[allow(unsafe_code)]
+#[path = "mem/stats/module_release.rs"]
+pub(crate) mod module_release;
 
 /// Rust's `Box` / `Vec` / `String` go through libc like Axle's own heap.
 /// Two heaps in one process is a mismatched free waiting for a block to

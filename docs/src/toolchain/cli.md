@@ -102,7 +102,8 @@ in the linked program, stdlib bodies included, is counted. Each allocation then
 costs a call and two atomics, so measure time without the flag. The runtime's own
 internal allocations are not counted: `Shared<T>` blocks, task argument blocks,
 task stacks and the strings the runtime itself builds (a string's release is counted
-only when its allocation was). See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
+only when its allocation was). A block your program allocated and the runtime releases
+for it, such as a task's result, is counted at both ends. See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
 
 ## `run`
 

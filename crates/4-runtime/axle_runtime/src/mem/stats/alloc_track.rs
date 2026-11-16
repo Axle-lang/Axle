@@ -113,23 +113,36 @@ pub(crate) static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
 /// behind it. Apart from [`TRACKED`] on purpose — the recycler hands the same
 /// address out again, and a tombstone kept for it would read the next
 /// legitimate release as a double one.
+///
+/// An entry leaves only through [`take_counted_string`]. A release the runtime
+/// makes without passing through the counted string door leaves its entry
+/// behind; see the stale-entry limit in `alloc_stats`'s module doc.
 static COUNTED_STRINGS: Mutex<HashSet<usize, FxBuildHasher>> =
     Mutex::new(HashSet::with_hasher(FxBuildHasher::new()));
 
 /// Record that the string buffer at `base` was allocated through a counting
 /// shim. A null `base` (the allocation failed) is not recorded.
+///
+/// Under the re-entrance guard of [`outside_shim`]: the set allocates when it
+/// grows, exactly as [`TRACKED`] does. A re-entrant call is the tracker's own
+/// bookkeeping and records nothing.
 pub(crate) fn note_counted_string(base: *mut u8) {
     if base.is_null() {
         return;
     }
-    COUNTED_STRINGS.lock().insert(base as usize);
+    outside_shim_value(|| {
+        COUNTED_STRINGS.lock().insert(base as usize);
+    });
 }
 
 /// Whether the string buffer at `base` was allocated through a counting shim,
 /// consuming the record: the answer is `true` once per allocation, so a release
 /// is counted once.
+///
+/// Under the same re-entrance guard as [`note_counted_string`]; a re-entrant
+/// call answers `false` and leaves the record in place.
 pub(crate) fn take_counted_string(base: *mut u8) -> bool {
-    COUNTED_STRINGS.lock().remove(&(base as usize))
+    outside_shim_value(|| COUNTED_STRINGS.lock().remove(&(base as usize)))
 }
 
 thread_local! {
@@ -153,14 +166,21 @@ thread_local! {
 /// bookkeeping allocation, which is not part of the program's memory
 /// behaviour and must not be counted as if it were.
 fn outside_shim(f: impl FnOnce()) {
+    outside_shim_value(f);
+}
+
+/// [`outside_shim`] for a body that answers: a re-entrant call yields the
+/// type's default (`false` for a membership answer, which counts nothing).
+fn outside_shim_value<R: Default>(f: impl FnOnce() -> R) -> R {
     IN_SHIM.with(|flag| {
         if flag.get() {
-            return;
+            return R::default();
         }
         flag.set(true);
-        f();
+        let answer = f();
         flag.set(false);
-    });
+        answer
+    })
 }
 
 /// Record that `ptr` was handed out.
@@ -181,6 +201,19 @@ pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
             .lock()
             .insert(ptr as usize, Slot::Live(Origin { node, bytes }));
     });
+}
+
+/// Whether a counting shim handed `ptr` out and has not seen it returned.
+///
+/// For a release made outside the shims, which counts only a block they counted
+/// out: a block never handed out, or already returned, answers `false` — neither
+/// is a foreign free nor a double one, since no shim took part. Holds the lock
+/// for one lookup, which allocates nothing, so it needs no re-entrance guard.
+pub(crate) fn is_live(ptr: *mut c_void) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    matches!(TRACKED.lock().get(&(ptr as usize)), Some(Slot::Live(_)))
 }
 
 /// Record that `ptr` was returned, and abort if it was returned already.
@@ -313,6 +346,22 @@ mod tests {
         Slot::Live(Origin::UNPLACED)
     }
 
+    /// Only a block handed out and not yet returned is live; a returned one, a
+    /// never-seen one and null are not.
+    #[test]
+    fn test_is_live_holds_only_for_a_handed_out_block() {
+        const FAKE_ADDRESS: usize = 0xA11C_0002_0000;
+        assert!(!super::is_live(FAKE_ADDRESS as *mut c_void));
+        assert!(!super::is_live(core::ptr::null_mut()));
+
+        super::track_alloc(FAKE_ADDRESS as *mut c_void, 8);
+        assert!(super::is_live(FAKE_ADDRESS as *mut c_void));
+
+        super::track_free(FAKE_ADDRESS as *mut c_void);
+        assert!(!super::is_live(FAKE_ADDRESS as *mut c_void));
+        TRACKED.lock().remove(&FAKE_ADDRESS);
+    }
+
     /// A returned block, with the fields the classification does not read.
     fn freed() -> Slot {
         Slot::Freed {
@@ -373,6 +422,27 @@ mod tests {
         let mut after = 0;
         outside_shim(|| after += 1);
         assert_eq!(after, 1);
+    }
+
+    /// The string-membership set honours the same guard: a re-entrant take
+    /// answers `false` and leaves the record, and a re-entrant note records
+    /// nothing. Without the guard the inner take would consume the record.
+    #[test]
+    fn test_counted_string_set_drops_re_entrant_calls() {
+        const FAKE_BASE: usize = 0xA11C_0003_0000;
+        const FAKE_REENTRANT_BASE: usize = 0xA11C_0004_0000;
+        let base = FAKE_BASE as *mut u8;
+        let reentrant = FAKE_REENTRANT_BASE as *mut u8;
+
+        super::note_counted_string(base);
+        outside_shim(|| {
+            assert!(!super::take_counted_string(base));
+            super::note_counted_string(reentrant);
+        });
+        assert!(super::take_counted_string(base), "the record survived");
+        assert!(!super::take_counted_string(base), "taken once");
+        assert!(!super::take_counted_string(reentrant), "never recorded");
+        assert!(!super::take_counted_string(core::ptr::null_mut()));
     }
 
     /// A tombstone keeps what a double free has to name: the block's size, and

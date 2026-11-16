@@ -32,6 +32,7 @@ placement.**
 | `mem/recycle/string_cache.rs` | the string-buffer instance of the recycler | `axle_string_pool_alloc` / `_free` |
 | `concurrency/frame_pool.rs` | spawn-args and coroutine frames | `frame_pool::alloc` / `free` |
 | `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | twelve `__axle_stats_*` shims |
+| `mem/stats/module_release.rs` | the door the runtime frees module-allocated blocks through | `release_module_block`, `release_module_array`, `release_module_string` |
 
 ## `mem/arena/` — bump allocator, one per execution context
 
@@ -196,6 +197,14 @@ codegen emission of `axle_spawn_args_free` found is the composite-result unbox.
   (an address set in `alloc_track.rs`, apart from the double-free tracker because
   the recycler reuses addresses). A string the runtime built inside the staticlib
   is counted at neither end, so the two ends of one block always share a mechanism;
+- a release the runtime makes itself of a block the module allocated is counted
+  through `mem/stats/module_release.rs`: `release_module_block` (a task's owned
+  result, an owned frame slot), `release_module_array` (a join's children buffer)
+  and `release_module_string` (a string result). Each performs the release it
+  always did, preceded by one relaxed load of a hook the shims install on their
+  first allocation; with none installed that is all it costs. The hook counts the
+  release only when the tracker knows the block as handed out by a shim, so a
+  block the module never counted adds nothing on return;
 - feeding five atomic counters plus a 32-band power-of-two histogram of
   requested sizes;
 - printed at exit as two fixed-shape lines. `report` always answers in a

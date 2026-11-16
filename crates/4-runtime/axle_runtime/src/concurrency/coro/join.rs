@@ -51,7 +51,7 @@ use crate::coro::types::ResultDrop;
 use crate::coro::{StashedException, PARK_DEP};
 use crate::coro_scheduler::capture_pending;
 use crate::refusal::{self, Door, Refusal};
-use crate::{diag, memory};
+use crate::{diag, module_release};
 
 /// The join's cross-suspension state, reached by the join-resume function
 /// through an opaque `*mut u8` its frame holds. Minted by [`axle_join_begin`],
@@ -300,9 +300,9 @@ pub(crate) unsafe fn drop_join_state(p: *mut u8) {
 ///
 /// The byte size, `header + capacity * 8`, is read back out of the buffer's own
 /// header — the `CountBound::HeaderRoundTrip` argument the dynamic-array free
-/// makes. The bytes go to [`memory::__axle_runtime_huge_free`] because the
-/// buffer's tier is a run-time fact: `munmap` for a huge one, `libc::free` for
-/// a small one.
+/// makes. The bytes go to the huge tier's deallocator, through
+/// [`module_release::release_module_array`], because the buffer's tier is a
+/// run-time fact: `munmap` for a huge one, `libc::free` for a small one.
 ///
 /// # Safety
 ///
@@ -335,6 +335,6 @@ unsafe fn free_handle_array(user_ptr: *mut u8) {
     // one.
     unsafe {
         let base = user_ptr.offset(-(ARRAY_HEADER_SIZE as isize));
-        memory::__axle_runtime_huge_free(base as *mut libc::c_void, total as usize);
+        module_release::release_module_array(base as *mut libc::c_void, total as usize);
     }
 }

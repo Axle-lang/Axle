@@ -428,6 +428,51 @@ fn main() : i32 {
     }
 }
 
+/// A block the module allocated and the runtime releases is counted at both
+/// ends.
+///
+/// The runtime frees a coroutine frame's owned slot and a join's buffer from
+/// inside the staticlib, where the redirect of the module's `free` does not
+/// reach; unless that release is reported, each of these programs reads as
+/// `frees=0` while the objects are in fact released.
+#[test]
+fn test_alloc_stats_runtime_release_of_a_module_block_is_counted() {
+    const ASYNC_OWN_OBJECT: &str = r#"
+class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+
+async fn work(own n : Node) : i32 {
+    return n.v;
+}
+
+fn main() : i32 {
+    let r : i32 = await work(new Node(7));
+    if (r != 7) { return 1; }
+    return 0;
+}
+"#;
+    const AWAIT_ALL_OBJECTS: &str = r#"
+class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+
+async fn make(v : i32) : Node {
+    return new Node(v);
+}
+
+fn main() : i32 {
+    let nodes : Node[] = await all [ make(1), make(2), make(3) ];
+    if (nodes[0].v + nodes[1].v + nodes[2].v != 6) { return 1; }
+    return 0;
+}
+"#;
+    for (tag, src) in [
+        ("async_own_object", ASYNC_OWN_OBJECT),
+        ("await_all_objects", AWAIT_ALL_OBJECTS),
+    ] {
+        let (allocs, frees) = tally_at(src, tag, OptLevel::O0);
+        assert!(allocs >= 1, "{tag}: the program allocates, got {allocs}");
+        assert_eq!(frees, allocs, "{tag}: every allocation is released");
+    }
+}
+
 /// The other direction: a body that hands the parameter on must **not** release
 /// it too.
 ///
