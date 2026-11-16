@@ -203,7 +203,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3722  (29 fichiers)
+  abi/                                      3725  (29 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -229,7 +229,7 @@ src/
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
-    symbol.rs                                660
+    symbol.rs                                663
     symbol_dispatch.rs                        40
     runtime_fn/                              758  (2 fichiers)
       catalogue.rs                           622
@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6195  (38 fichiers)
+  expr/                                     6295  (39 fichiers)
     access_bytes.rs                          132
     allocation.rs                            129
     arena_placement.rs                        27
@@ -401,8 +401,9 @@ src/
     evaluation.rs                             82
     field_leaves.rs                           58
     field_write.rs                            68
+    hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   576
+    mod.rs                                   577
     new_array.rs                             134
     predicates.rs                            306
     project.rs                               348

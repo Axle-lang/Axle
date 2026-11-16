@@ -281,8 +281,8 @@ src/
       mod.rs                                  26
       required.rs                             76
       sysroot.rs                              89
-  compiler/                                 1777  (9 fichiers)
-    alloc_stats.rs                            60
+  compiler/                                 1780  (9 fichiers)
+    alloc_stats.rs                            63
     codegen_options.rs                        54
     emit.rs                                  391
     fold.rs                                  124
