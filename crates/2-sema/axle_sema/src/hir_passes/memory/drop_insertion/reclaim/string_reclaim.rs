@@ -18,6 +18,11 @@
 //! is a no-op, which is what lets the first store release the initial value
 //! whatever it was.
 //!
+//! A `string | null` local is taken over by the same predicate, with `null` as
+//! its own value: the snapshot and its release keep the local's nullable type,
+//! and the string door skips a null, so the store that displaces the initial
+//! `null` releases nothing.
+//!
 //! Entry: the author's body, before any cleanup is inserted. Exit: every
 //! accumulator store is followed by the release of what it superseded, and
 //! every accumulator declaration walked by the block rewrite is registered for
@@ -27,12 +32,12 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId,
-    NodeBuilder,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, LocalId, NodeBuilder,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
+use crate::error::SemanticError;
 use crate::hir_analyses::memory::string_accumulator::{
     accumulator_locals, call_only_reads, StringCallees,
 };
@@ -141,11 +146,22 @@ impl Walker<'_> {
     /// `s = v;` → `let old = s; s = v; drop old;`.
     fn release_superseded(&mut self, local: LocalId, store: HirStmt, out: &mut Vec<HirStmt>) {
         let span = store.span;
-        let held = self.build_expr(span, HirType::String, HirExprKind::Local(local));
+        // The snapshot and its release keep the local's own type: a
+        // `string | null` stays nullable, so the null the first store displaces
+        // is released as the null it is.
+        let Some(ty) = self.local_tys.get(&local).cloned() else {
+            self.errors.push(SemanticError::cleanup_local_type_missing(
+                local.0,
+                self.fn_span,
+            ));
+            self.handle_stmt(store, out);
+            return;
+        };
+        let held = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
         let (superseded, snapshot) = self.hoist_into_temp(held, span);
         out.push(snapshot);
         self.handle_stmt(store, out);
-        let released = self.build_expr(span, HirType::String, HirExprKind::Local(superseded));
+        let released = self.build_expr(span, ty, HirExprKind::Local(superseded));
         out.push(HirStmt::new(HirStmtKind::StringFree(released), span));
     }
 
@@ -238,6 +254,57 @@ fn main() : i32 {
         assert!(
             string_frees(function(&program, "grow")) >= 1,
             "the store must release the value it supersedes"
+        );
+    }
+
+    const MINE_PRELUDE: &str = "exception Mine {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+fn throwBuilt(i : i64) : void ! Mine {
+    throw Mine(\"bad \" + i.toString());
+}
+";
+
+    /// A `string | null` declared outside a `try` and assigned the handler's
+    /// message owns the copy the handler makes: the store releases what it
+    /// displaces, and every exit releases the final value. Without it the copy
+    /// has no release at all.
+    #[test]
+    fn test_string_accumulator_nullable_kept_from_a_handler_is_released() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{MINE_PRELUDE}fn main() : i32 {{
+    let mut kept : string | null = null;
+    try {{ throwBuilt(1); }} catch e : Mine {{ kept = e.message; }}
+    if (kept == null) {{ return 1; }}
+    return 0;
+}}
+"
+        ));
+        assert!(
+            string_frees(function(&program, "main")) >= 2,
+            "the nullable must release the value its store displaces and its final value"
+        );
+    }
+
+    /// A nullable read through `??` yields a view of the buffer, so the local
+    /// is not taken over — the leak it had, never a release of storage the view
+    /// still names.
+    #[test]
+    fn test_string_accumulator_nullable_read_through_coalesce_is_not_taken_over() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{MINE_PRELUDE}fn main() : i32 {{
+    let mut kept : string | null = null;
+    try {{ throwBuilt(1); }} catch e : Mine {{ kept = e.message; }}
+    let got : string = kept ?? \"\";
+    return got.length - 5;
+}}
+"
+        ));
+        assert_eq!(
+            string_frees(function(&program, "main")),
+            0,
+            "a nullable whose value is viewed through `??` must not be released"
         );
     }
 

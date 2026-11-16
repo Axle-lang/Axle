@@ -201,7 +201,7 @@ an `Error` statement so the rest of the block still walks.
 | Owning-payload enum | `DropEnumPayload` | the enum is an inline value, so only the embedded resources are freed, by tag |
 | Heap-env closure owner | `DropClosureEnv` | a stack env dies with the frame; the layout names the co-owned `Shared<T>` fields |
 | Abandoned `Future<T>` | `CancelFutureHandle` | `walk/decl.rs` registers it only for a handle no path reads, or whose only reads are stores that clear the local, so the cancel cannot race a surviving owner |
-| `string` accumulator | `StringFree` | only accumulators register (`string_reclaim`); the string door skips a static literal |
+| `string` accumulator (or `string \| null`) | `StringFree` | only accumulators register (`string_reclaim`); the string door skips a static literal and a null |
 | Stdlib handle class | `CloseStdlibHandle` | the teardown `FunctionId` was resolved at registration, so codegen emits one FFI call |
 | Heap buffer with a plan | `FreeArray` or `DropArray` | an owning-element array must release each live slot first; `FreeArray` carries that walk only over the header-prefixed libc shape, so any other owning buffer keeps the cleanup-less `DropArray` and leaks its elements (memory-safe). `DropArray` frees `ptr - ARRAY_HEADER_SIZE` with no null guard, sound because a binding reaches it only with a plan and sema refuses `null` on a `T[]` slot |
 | Struct or stack class | `StackDtor` | never a dynamic array (a `debug_assert` stops `stack_alloc_class_with_dtor` routing one here and skipping the per-slot walk). Every destructor's `self` is a pointer: a class local holds one, a struct local is the storage and passes its address, since reading it would hand the teardown a copy |

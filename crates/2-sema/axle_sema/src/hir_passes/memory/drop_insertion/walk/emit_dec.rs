@@ -91,9 +91,10 @@ impl Walker<'_> {
             return HirStmt::new(HirStmtKind::CancelFutureHandle { handle: inner }, span);
         }
 
-        // Only a `string` accumulator registers here (`string_reclaim`); the
-        // string door skips a static literal.
-        if matches!(local_ty, HirType::String) {
+        // Only a `string` accumulator, or its `string | null` lift, registers
+        // here (`string_reclaim`); the string door skips a static literal and a
+        // null.
+        if local_ty.carries_string() {
             return HirStmt::new(HirStmtKind::StringFree(inner), span);
         }
 
@@ -363,6 +364,22 @@ mod tests {
             matches!(&stmt.kind, HirStmtKind::StringFree(e)
                 if matches!(e.kind, HirExprKind::Local(id) if id == LocalId::new(0))),
             "a string binding must be released by StringFree over itself"
+        );
+    }
+
+    /// A `string | null` accumulator is released through `StringFree` as well:
+    /// the nullable shares the buffer's pointer and the string door skips a
+    /// null, whereas the refcount fallthrough would read a header it lacks.
+    #[test]
+    fn test_mk_dec_stmt_nullable_string_binding_emits_string_free() {
+        let mut fx = Fixture::new();
+        let nullable = HirType::Nullable(Box::new(HirType::String));
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), nullable)]);
+        let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
+        assert!(
+            matches!(&stmt.kind, HirStmtKind::StringFree(e)
+                if matches!(e.kind, HirExprKind::Local(id) if id == LocalId::new(0))),
+            "a nullable string binding must be released by StringFree over itself"
         );
     }
 

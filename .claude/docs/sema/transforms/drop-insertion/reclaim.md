@@ -359,6 +359,14 @@ the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_recla
   either a copy or the whole returned value, and no closure capture. The body must
   also not be async, carried, or one that launches a task, builds a lambda or an
   async block.
+- **The nullable lift:** a `string | null` local qualifies by the same rule, with
+  `null` and a `NullableWrap` of an owning value counting as owning. The release
+  skips a null, so the store that displaces the initial `null` frees nothing. The
+  snapshot and its `StringFree` keep the local's nullable type. This is what owns
+  the copy a handler stores into a nullable declared outside its `try`
+  (`kept = e.message`; [`../../../memory/runtime/propagated-exception.md`](../../../memory/runtime/propagated-exception.md#a-handlers-message-kept-in-a-nullable)).
+  A nullable read through `??`, `?.` or `!` is a view the predicate does not follow,
+  so it stays unreleased.
 - **Rewrite:** at each store, `let old = s; s = V; StringFree(old)`, which is what
   `release_superseded` emits. The old value is registered for a scope-exit
   `StringFree` as well. The new value is computed first, so `s = s + s` reads the

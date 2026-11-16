@@ -146,6 +146,18 @@ in `crates/6-tools/axle_cli/tests/integration/unwind_floor_reach.rs` makes the o
 visible: the buffer is a huge (mmap) one, so a release that ran before the `finally`
 faults rather than reading freed storage.
 
+## A handler's message kept in a nullable
+
+An exception's `message` is a view of a buffer the exception frees with itself, so a
+handler that stores it into a name declared outside the `try` stores a copy
+(`string_acquire`). When that name is a `string | null`, the copy has an owner: the
+local is a string accumulator, so each store releases the value it displaces and
+every exit of the declaring scope, the early `return` and the end of the iteration
+included, releases the last. The release is null-safe, so a path on which no handler
+stored anything frees nothing. A nullable that is also read through `??`, `?.` or `!`
+is left alone, since those reads yield a view of the buffer. Guard:
+`tests/samples/compile_pass/exceptions/caught_message_kept_in_a_nullable_local_is_released.axle`.
+
 ## Async bodies
 
 A body that is an `async fn` stamps no withheld levels. Its locals become fields of
