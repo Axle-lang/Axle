@@ -558,10 +558,8 @@ mod tests {
     /// A shared handle holds its block in the shared tier, arena shape or not.
     #[test]
     fn test_decide_new_array_confined_dynamic_shared_holder_stays_shared() {
-        let (strat, _) = decide_new_array(
-            &confined_new_array(dynamic_count()),
-            ArrayHolder::Shared,
-        );
+        let (strat, _) =
+            decide_new_array(&confined_new_array(dynamic_count()), ArrayHolder::Shared);
         assert_eq!(strat, HirAllocStrategy::SharedAlloc);
     }
 

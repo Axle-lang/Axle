@@ -92,6 +92,8 @@ impl HirVisit for TransferredLocals<'_> {
 mod tests {
     use axle_hir::collect_binding_writes;
 
+    use axle_hir::naming;
+
     use super::*;
     use crate::tests;
 
@@ -119,7 +121,7 @@ mod tests {
             .locals
             .iter()
             .filter(|l| transferred.locals.contains(&l.id))
-            .filter(|l| !l.name.starts_with("__"))
+            .filter(|l| !naming::is_internal(&l.name))
             .map(|l| l.name.clone())
             .collect();
         (params, locals)

@@ -17,8 +17,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
-    HirType, LocalId,
+    HirArraySegment, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirType,
+    LocalId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -66,48 +66,6 @@ impl<'a> Checker<'a> {
         let operands = spawn.launch_args();
         self.is_arena_value(&spawn.call) || operands.iter().any(|a| self.is_arena_value(a))
     }
-
-    /// The value a statement carries out of the function, if any.
-    fn exit_value(stmt: &HirStmt) -> Option<&HirExpr> {
-        match &stmt.kind {
-            HirStmtKind::Return(value) => value.as_ref(),
-            HirStmtKind::Throw(throw) => Some(&throw.value),
-            // Leaves no frame: a nested loop and every other statement is
-            // walked, and its expressions are gated where they appear.
-            HirStmtKind::VariableDecl(_)
-            | HirStmtKind::Expression(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Synchronized(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::Error => None,
-        }
-    }
 }
 
 impl<'a> HirVisit for Checker<'a> {
@@ -116,12 +74,17 @@ impl<'a> HirVisit for Checker<'a> {
     /// mark — after running every finalizer registered since. So the exit
     /// reclaims the iteration's storage whether or not the loop rewinds, and
     /// only the value carried out matters: one that names an arena value of
-    /// the body dangles in the caller or the handler.
+    /// the body dangles in the caller or the handler. A nested loop and every
+    /// other statement is walked, and its expressions are gated where they
+    /// appear.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if self.escapes {
             return;
         }
-        if Self::exit_value(stmt).is_some_and(|value| self.is_arena_value(value)) {
+        if stmt
+            .exit_value()
+            .is_some_and(|value| self.is_arena_value(value))
+        {
             self.escapes = true;
             return;
         }

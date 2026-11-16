@@ -45,7 +45,8 @@ impl IterationScopes for ScopeStamper<'_> {
     fn enter_loop(&mut self, meta: &mut HirLoopMeta, body: &HirBlock, outer: &HashSet<LocalId>) {
         let iteration = IterationArena::of(body, outer, self.facts, ArenaStorage::Placed);
         meta.set_arena_per_iteration(iteration.rewinds());
-        meta.arena_finalizers_per_iteration =
-            meta.arena_per_iteration && axle_hir::block_registers_arena_finalizer(body);
+        meta.set_arena_finalizers_per_iteration(
+            meta.arena_per_iteration && axle_hir::block_registers_arena_finalizer(body),
+        );
     }
 }

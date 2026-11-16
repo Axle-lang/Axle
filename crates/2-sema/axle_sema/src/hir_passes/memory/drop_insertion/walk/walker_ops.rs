@@ -1007,14 +1007,16 @@ mod tests {
         let mut fx = Fixture::new();
         let mut w = walker_with(&mut fx, vec![Vec::new()], Vec::new());
         assert_eq!(
-            w.return_chain(&HashSet::new()).value_order(ValueReach::Quiet),
+            w.return_chain(&HashSet::new())
+                .value_order(ValueReach::Quiet),
             ValueOrder::InTerminator
         );
         w.exits
             .register(CleanupEntry::Defer(Box::new(marker_stmt())))
             .expect("a frame is open");
         assert_eq!(
-            w.return_chain(&HashSet::new()).value_order(ValueReach::Quiet),
+            w.return_chain(&HashSet::new())
+                .value_order(ValueReach::Quiet),
             ValueOrder::BeforeChain
         );
     }

@@ -9,8 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt,
-    HirStmtKind,
+    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
 };
 
 use super::{place_root, CaptureChannel, CapturePolicy};

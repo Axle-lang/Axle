@@ -16,6 +16,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::pretty;
 
 /// A place the copy reads.
+#[derive(Clone)]
 pub(super) enum CopySource {
     /// The copy function's parameter.
     Param { id: ParamId, ty: HirType },
@@ -123,7 +124,7 @@ impl CopySource {
             .iter()
             .zip(0u32..)
             .map(|(field, index)| CopySource::Field {
-                of: Box::new(self.again()),
+                of: Box::new(self.clone()),
                 origin: struct_id,
                 index,
                 name: field.name.clone(),
@@ -142,37 +143,5 @@ impl CopySource {
             requested_at,
         ));
         self.read(ctx, requested_at)
-    }
-
-    /// The same place, named a second time.
-    pub(super) fn again(&self) -> CopySource {
-        match self {
-            CopySource::Param { id, ty } => CopySource::Param {
-                id: *id,
-                ty: ty.clone(),
-            },
-            CopySource::Field {
-                of,
-                origin,
-                index,
-                name,
-                ty,
-            } => CopySource::Field {
-                of: Box::new(of.again()),
-                origin: *origin,
-                index: *index,
-                name: name.clone(),
-                ty: ty.clone(),
-            },
-            CopySource::Element { of, at, ty } => CopySource::Element {
-                of: Box::new(of.again()),
-                at: *at,
-                ty: ty.clone(),
-            },
-            CopySource::Present { of, ty } => CopySource::Present {
-                of: Box::new(of.again()),
-                ty: ty.clone(),
-            },
-        }
     }
 }

@@ -37,7 +37,6 @@ use axle_hir::{
 };
 
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
-use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 
@@ -98,9 +97,8 @@ pub(crate) fn run(program: &mut HirProgram) {
             types: &program.types,
             handle_classes: &program.stdlib_handle_classes,
         };
-        let ownership = OwnershipFacts::build(program);
         let plans = synthesis_plans(program, &teardowns, &facts);
-        let tails = ExplicitTail::of_program(program, &teardowns, &facts, &ownership);
+        let tails = ExplicitTail::of_program(program, &teardowns, &facts, string_facts.ownership());
         (plans, tails)
     };
     // What the stamp reads to tell a synth-only destructor from a user one.

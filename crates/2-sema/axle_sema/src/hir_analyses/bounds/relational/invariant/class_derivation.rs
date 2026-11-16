@@ -26,7 +26,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirFunction, HirFunctionKind, HirProgram, TypeId};
+use axle_hir::{HirFunction, HirProgram, TypeId};
 
 use super::edge_fields::{edge_names_field, positive_fields};
 use super::external_write::FieldWrites;
@@ -61,10 +61,7 @@ pub(super) struct ClassDerivation<'a> {
 impl ClassDerivation<'_> {
     /// The first constructor of the class, whose exits give the candidates.
     pub(super) fn constructor(&self) -> Option<&HirFunction> {
-        self.fns
-            .iter()
-            .copied()
-            .find(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
+        self.fns.iter().copied().find(|f| f.is_constructor())
     }
 
     /// The edges published for the class: the stages of the module doc, run
@@ -130,7 +127,7 @@ impl ClassDerivation<'_> {
         };
         self.fns
             .iter()
-            .filter(|f| !matches!(f.kind, HirFunctionKind::Constructor { .. }) && f.is_private())
+            .filter(|f| !f.is_constructor() && f.is_private())
             .filter_map(|f| {
                 let helper = self.scope.tables.helpers.get(&f.id)?;
                 let edges = precondition_edges(f.id, helper, verified, grow);

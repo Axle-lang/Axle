@@ -53,7 +53,6 @@ impl Walker<'_> {
     /// replay it.
     ///
     /// A batch that is nothing but releases takes an id its twins share;
-    ///
     /// a batch holding a `defer` body does not — that body is user code, and a
     /// second site would run it against its own frame — so it answers
     /// [`CleanupSetId::UNSHAREABLE`] and codegen gives it an arm of its own.

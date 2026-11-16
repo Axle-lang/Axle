@@ -223,11 +223,7 @@ fn trait_slot_methods(program: &HirProgram) -> HashSet<FunctionId> {
         if traits.is_empty() {
             continue;
         }
-        let slots: Option<HashSet<&str>> = traits
-            .iter()
-            .map(|t| trait_method_names(program, *t))
-            .collect::<Option<Vec<_>>>()
-            .map(|names| names.into_iter().flatten().collect());
+        let slots = trait_slot_names(program, traits);
         for (name, fid) in class_methods(program, *id) {
             let fills_a_slot = match &slots {
                 Some(slots) => slots.contains(name),
@@ -239,6 +235,16 @@ fn trait_slot_methods(program: &HirProgram) -> HashSet<FunctionId> {
         }
     }
     out
+}
+
+/// The slot names of every trait in `traits`, joined; `None` as soon as one
+/// entry is not a trait, for the reason [`trait_method_names`] gives.
+fn trait_slot_names<'p>(program: &'p HirProgram, traits: &[TypeId]) -> Option<HashSet<&'p str>> {
+    let mut slots = HashSet::new();
+    for trait_id in traits {
+        slots.extend(trait_method_names(program, *trait_id)?);
+    }
+    Some(slots)
 }
 
 /// The method names a trait requires, or `None` when the entry is not a trait.

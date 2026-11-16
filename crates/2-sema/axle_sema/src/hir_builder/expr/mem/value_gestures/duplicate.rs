@@ -122,7 +122,7 @@ impl CopySource {
             return self.refused(ctx, at);
         };
         let payload = CopySource::Present {
-            of: Box::new(self.again()),
+            of: Box::new(self.clone()),
             ty: (**payload_ty).clone(),
         };
         let mut duplicate = payload.duplicate(ctx, at);

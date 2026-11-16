@@ -33,13 +33,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         if f.is_native {
             f.set_uses_arena(false);
-            f.uses_arena_finalizers = false;
+            f.set_uses_arena_finalizers(false);
             continue;
         }
         f.set_uses_arena(axle_hir::block_contains_arena_alloc(&f.body));
         // The narrower sibling, written here so the two answers come from one
         // walk of one body and cannot disagree about which arena a scope is.
-        f.uses_arena_finalizers = axle_hir::block_registers_arena_finalizer(&f.body);
+        f.set_uses_arena_finalizers(axle_hir::block_registers_arena_finalizer(&f.body));
         any |= f.uses_arena || f.uses_arena_finalizers;
     }
     program.set_uses_arena(any);

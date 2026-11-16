@@ -51,15 +51,22 @@ pub(crate) fn release_of(ty: &HirType, shapes: ReleaseShapes<'_>) -> Option<Hand
             {
                 Some(HandedRelease::Object(Some(*class)))
             }
-            HirType::User(id) if shapes.traits.contains(id) => Some(HandedRelease::Trait(*id)),
-            HirType::TraitObject { trait_id, .. } => Some(HandedRelease::Trait(*trait_id)),
-            _ => None,
+            behind_the_owner => trait_release(behind_the_owner, shapes),
         },
-        HirType::User(id) if shapes.traits.contains(id) => Some(HandedRelease::Trait(*id)),
-        HirType::TraitObject { trait_id, .. } => Some(HandedRelease::Trait(*trait_id)),
         HirType::User(id) if shapes.structs.contains(id) && shapes.destructors.contains(id) => {
             Some(HandedRelease::Struct(*id))
         }
+        other => trait_release(other, shapes),
+    }
+}
+
+/// The release of a value typed by a trait, applied (`TraitObject`) or bare
+/// (`User(trait)`), owned or not: the worker releases through the trait's
+/// destructor slot either way. `None` for every other shape.
+fn trait_release(ty: &HirType, shapes: ReleaseShapes<'_>) -> Option<HandedRelease> {
+    match ty {
+        HirType::User(id) if shapes.traits.contains(id) => Some(HandedRelease::Trait(*id)),
+        HirType::TraitObject { trait_id, .. } => Some(HandedRelease::Trait(*trait_id)),
         _ => None,
     }
 }

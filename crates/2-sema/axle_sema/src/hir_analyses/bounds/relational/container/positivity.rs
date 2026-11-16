@@ -34,8 +34,7 @@
 use std::collections::HashSet;
 
 use axle_hir::{
-    ArithOp, BitOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram,
-    ParamId, TypeId,
+    ArithOp, BitOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, ParamId, TypeId,
 };
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint;
@@ -104,25 +103,21 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
 /// The constructor is the base case — the inferred candidate already certifies
 /// it — so its own rebind (`self.cap = initialCap`) is not re-checked.
 fn field_stays_positive(f: u32, scope: ClassScope<'_>, positive: &HashSet<u32>) -> bool {
-    scope
-        .fns
-        .iter()
-        .filter(|m| !matches!(m.kind, HirFunctionKind::Constructor { .. }))
-        .all(|m| {
-            let mut ok = true;
-            for_each_self_field_write(&m.body, m.receiver_param(), |w| {
-                // A read-modify-write (`op=` / `++`) reports no stored value, so
-                // it can never be proven `>= 1` — the field loses its floor.
-                if w.field == f
-                    && !w
-                        .value
-                        .is_some_and(|v| rebind_keeps_positive(v, m, scope, positive))
-                {
-                    ok = false;
-                }
-            });
-            ok
-        })
+    scope.fns.iter().filter(|m| !m.is_constructor()).all(|m| {
+        let mut ok = true;
+        for_each_self_field_write(&m.body, m.receiver_param(), |w| {
+            // A read-modify-write (`op=` / `++`) reports no stored value, so
+            // it can never be proven `>= 1` — the field loses its floor.
+            if w.field == f
+                && !w
+                    .value
+                    .is_some_and(|v| rebind_keeps_positive(v, m, scope, positive))
+            {
+                ok = false;
+            }
+        });
+        ok
+    })
 }
 
 /// `true` when the RHS of `self.f = rhs` is provably `>= 1`: a positive literal,

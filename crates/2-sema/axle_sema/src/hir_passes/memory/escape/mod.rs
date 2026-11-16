@@ -43,19 +43,19 @@
 
 mod arena;
 mod collector;
+#[cfg(test)]
+mod conditional_tests;
 mod frame_confinement;
 mod handover;
 mod origin;
+mod overwritten_fields;
 mod owned_arena;
 mod owned_graph;
 mod owned_stack;
 mod owned_util;
-mod overwritten_fields;
 mod promoter;
 mod seal;
 mod stamp;
-#[cfg(test)]
-mod conditional_tests;
 #[cfg(test)]
 mod tests;
 

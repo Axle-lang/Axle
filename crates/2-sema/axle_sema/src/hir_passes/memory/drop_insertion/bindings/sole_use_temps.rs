@@ -36,15 +36,23 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 /// The `string` locals of one function that a literal may take the value of.
-#[derive(Default)]
 pub(in crate::hir_passes) struct SoleUseTemps<'a> {
     ids: HashSet<u32>,
-    /// The type definitions a literal's fields are read against. Absent, no
-    /// `User` field is vouched for and each one is asked for a provenance.
-    types: Option<&'a OwnershipFacts>,
+    /// The type definitions a literal's fields are read against.
+    types: &'a OwnershipFacts,
 }
 
 impl<'a> SoleUseTemps<'a> {
+    /// The set for a function nothing was scanned in: no local is a temp, and
+    /// a literal's fields are still read against `types`.
+    #[cfg(test)]
+    pub(in crate::hir_passes) fn without_temps(types: &'a OwnershipFacts) -> SoleUseTemps<'a> {
+        SoleUseTemps {
+            ids: HashSet::new(),
+            types,
+        }
+    }
+
     /// Scan `f` for them: a `string` binding whose initialiser is a fresh
     /// owned allocation — or a call `strings` proves mints one — and which the
     /// body reads exactly once.
@@ -71,7 +79,7 @@ impl<'a> SoleUseTemps<'a> {
                 .copied()
                 .filter(|id| scan.reads.get(id).copied() == Some(1))
                 .collect(),
-            types: Some(ownership),
+            types: ownership,
         }
     }
 }
@@ -82,8 +90,7 @@ impl FreshTemps for SoleUseTemps<'_> {
     }
 
     fn owns_nothing(&self, ty: &HirType) -> bool {
-        self.types
-            .is_some_and(|types| types.store_holds_nothing(ty))
+        self.types.store_holds_nothing(ty)
     }
 }
 

@@ -111,17 +111,26 @@ impl Placements {
 
     /// How many heap objects of `class` the body allocates.
     pub(super) fn heap_of(&self, class: &str) -> usize {
-        self.heap.iter().filter(|name| name.as_str() == class).count()
+        self.heap
+            .iter()
+            .filter(|name| name.as_str() == class)
+            .count()
     }
 
     /// How many stack objects of `class` the body allocates.
     pub(super) fn stack_of(&self, class: &str) -> usize {
-        self.stack.iter().filter(|name| name.as_str() == class).count()
+        self.stack
+            .iter()
+            .filter(|name| name.as_str() == class)
+            .count()
     }
 
     /// The arena sites of `class`.
     pub(super) fn arena_of(&self, class: &str) -> Vec<&ArenaSite> {
-        self.arena.iter().filter(|site| site.class == class).collect()
+        self.arena
+            .iter()
+            .filter(|site| site.class == class)
+            .collect()
     }
 
     /// The tier of the body's one `new T[n]`; refuses a body that holds any other
@@ -223,14 +232,16 @@ struct ArenaBound {
 impl HirVisit for ArenaBound {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            let in_arena = decl
-                .init
-                .as_ref()
-                .is_some_and(|init| match &init.peel_transparent().kind {
-                    HirExprKind::ArenaAlloc(_) => true,
-                    HirExprKind::NewArray(array) => array.strategy == HirAllocStrategy::ArenaBump,
-                    _ => false,
-                });
+            let in_arena =
+                decl.init
+                    .as_ref()
+                    .is_some_and(|init| match &init.peel_transparent().kind {
+                        HirExprKind::ArenaAlloc(_) => true,
+                        HirExprKind::NewArray(array) => {
+                            array.strategy == HirAllocStrategy::ArenaBump
+                        }
+                        _ => false,
+                    });
             if in_arena {
                 self.locals.push(decl.local);
             }

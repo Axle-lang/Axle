@@ -11,7 +11,8 @@ use axle_hir::{
 
 use super::value_needs::Needs;
 
-const EIGHT: i128 = 8;
+/// The element count of the repeat a fixture allocates.
+const REPEAT_COUNT: i128 = 8;
 
 /// Needs naming exactly these locals and parameters.
 pub(super) fn all_of(locals: &[u32], params: &[u32]) -> Needs {
@@ -49,7 +50,7 @@ pub(super) fn global() -> HirExpr {
 pub(super) fn fresh() -> HirExpr {
     expr(HirExprKind::ArrayRepeat {
         value: Box::new(expr(HirExprKind::IntLiteral(0))),
-        count: Box::new(expr(HirExprKind::IntLiteral(EIGHT))),
+        count: Box::new(expr(HirExprKind::IntLiteral(REPEAT_COUNT))),
         uninit_ok: false,
         strategy: Default::default(),
         fill_byte: None,

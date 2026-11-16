@@ -98,6 +98,12 @@ impl ResultSources {
     }
 
     /// The summaries of every function of `program`, solved to a fixpoint.
+    ///
+    /// Solved by re-summarising every body per round rather than by a
+    /// worklist: a summary is a function of its callees' summaries, not a
+    /// label pushed along an edge, so there is nothing a propagation engine
+    /// could carry for it. Each round only adds argument positions, so the
+    /// rounds are bounded by the widest summary.
     pub fn of_program(program: &HirProgram) -> Self {
         let mut sources = ResultSources {
             follows_calls: true,

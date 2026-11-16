@@ -197,7 +197,10 @@ fn test_buffer_of_owning_elements_stays_libc_and_is_released() {
 fn test_buffer_lent_to_a_reading_callee_stays_in_the_frame() {
     let program = program();
     assert_eq!(tier_of(&program, "lends"), HirAllocStrategy::ArenaBump);
-    assert_eq!(tier_of(&program, "small_lent"), HirAllocStrategy::StackAlloca);
+    assert_eq!(
+        tier_of(&program, "small_lent"),
+        HirAllocStrategy::StackAlloca
+    );
 }
 
 /// A callee that keeps the buffer, a `return`, and a loop whose iteration
@@ -238,6 +241,9 @@ fn test_buffer_declared_in_a_rewinding_loop_is_arena_bumped_and_released_by_nobo
 fn test_confined_small_constant_buffer_takes_a_frame_slot() {
     let program = program();
     let small = function(&program, "small");
-    assert_eq!(BufferTrace::of(small).only_tier(), HirAllocStrategy::StackAlloca);
+    assert_eq!(
+        BufferTrace::of(small).only_tier(),
+        HirAllocStrategy::StackAlloca
+    );
     assert!(!small.uses_arena, "a frame slot needs no rewind");
 }

@@ -94,7 +94,10 @@ impl Walker<'_> {
         };
         let mut collector = AssignPairs::default();
         collector.visit_expr(e);
-        let nested = collector.pairs.into_iter().skip(usize::from(is_own_pair));
+        let mut nested = collector.pairs.into_iter();
+        if is_own_pair {
+            nested.next();
+        }
         for pair in nested {
             if pair.src == pair.target {
                 continue;
@@ -211,14 +214,6 @@ mod tests {
     /// The statement walk's order for one top-level store: the ledger pass
     /// first, then the release of the displaced value and the move of the name.
     fn store(w: &mut Walker<'_>, e: &HirExpr) -> Vec<HirStmt> {
-        w.defuse_realiased_assigns(e);
-        let mut out = Vec::new();
-        w.reclaim_reassigned_local(e, Span::new(0, 1), &mut out);
-        out
-    }
-
-    /// The same for a store parked in the result of the block `serial` names.
-    fn tail_store(w: &mut Walker<'_>, e: &HirExpr, _serial: ScopeSerial) -> Vec<HirStmt> {
         w.defuse_realiased_assigns(e);
         let mut out = Vec::new();
         w.reclaim_reassigned_local(e, Span::new(0, 1), &mut out);
@@ -357,10 +352,10 @@ mod tests {
     #[test]
     fn test_tail_store_to_a_target_of_the_same_block_passes_it_the_release() {
         with_walker(|w| {
-            let serial = push_scope(w);
+            push_scope(w);
             declare_owner(w, 0);
             declare_owner(w, 2);
-            let _ = tail_store(w, &assign(0, 2), serial);
+            let _ = store(w, &assign(0, 2));
             assert_eq!(
                 pending(w),
                 vec![LocalId::new(0)],
@@ -376,9 +371,9 @@ mod tests {
         with_walker(|w| {
             push_scope(w);
             declare_owner(w, 0);
-            let inner = push_scope(w);
+            push_scope(w);
             declare_owner(w, 2);
-            let _ = tail_store(w, &assign(0, 2), inner);
+            let _ = store(w, &assign(0, 2));
             assert_eq!(
                 pending(w),
                 vec![LocalId::new(0)],

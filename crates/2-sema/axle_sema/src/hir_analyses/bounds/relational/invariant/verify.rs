@@ -39,7 +39,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirFunction, HirFunctionKind, TypeId};
+use axle_hir::{HirFunction, TypeId};
 
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
@@ -118,7 +118,7 @@ impl Round<'_> {
                 continue;
             }
             let mut solved_this_round;
-            let solved = match is_constructor(f) {
+            let solved = match f.is_constructor() {
                 true => constructors.of(f),
                 false => {
                     let assumed_edges = self.assumed_by(f);
@@ -187,8 +187,4 @@ impl Round<'_> {
             trace::invariant_refusal(self.scope.class.0, &f.name, Refusal::Unmodellable, edge);
         }
     }
-}
-
-fn is_constructor(f: &HirFunction) -> bool {
-    matches!(f.kind, HirFunctionKind::Constructor { .. })
 }

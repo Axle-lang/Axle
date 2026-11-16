@@ -131,11 +131,12 @@ fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
 /// known, so a call on a return path is `Unproven`.
 #[cfg(test)]
 fn returned_storage(f: &HirFunction) -> ReturnedStorage {
+    let facts = OwnershipFacts::build(&HirProgram::new());
     returned_storage_under(
         f,
-        &SoleUseTemps::default(),
+        &SoleUseTemps::without_temps(&facts),
         CalleeReturns {
-            facts: &OwnershipFacts::build(&HirProgram::new()),
+            facts: &facts,
             proven: &[],
             dispatch: &TraitDispatch::default(),
         },

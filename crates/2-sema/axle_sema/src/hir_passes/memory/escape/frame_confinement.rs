@@ -382,7 +382,7 @@ mod tests {
     fn dynamic_malloc() -> HirExpr {
         let mut m = malloc(HirType::I64, SLOTS);
         if let HirExprKind::NewArray(buffer) = &mut m.kind {
-            buffer.count = Box::new(expr(HirType::I64, HirExprKind::Local(LocalId::new(9))));
+            *buffer.count = expr(HirType::I64, HirExprKind::Local(LocalId::new(9)));
         }
         m
     }

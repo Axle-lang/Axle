@@ -99,7 +99,7 @@ pub(super) fn check_function(
     tracker.visit_block(&f.body);
 
     for p in muts {
-        if !tracker.mutated.contains(&p.id.0) {
+        if !tracker.mutated.contains(&p.id) {
             errors.push(SemanticError::mut_param_never_mutated(&p.name, p.span));
         }
     }
@@ -110,7 +110,7 @@ struct MutationTracker<'a> {
     names: &'a StorageNames<'a>,
     /// The `mut` parameters whose mutation is being looked for.
     guarded: Vec<ParamId>,
-    mutated: HashSet<u32>,
+    mutated: HashSet<ParamId>,
 }
 
 impl MutationTracker<'_> {
@@ -119,13 +119,13 @@ impl MutationTracker<'_> {
     fn mark(&mut self, root: RootBinding) {
         match root {
             RootBinding::Param(id) => {
-                self.mutated.insert(id);
+                self.mutated.insert(ParamId::new(id));
             }
             RootBinding::Local(id) => {
                 for param in &self.guarded {
                     let is_param = |name| name == StorageName::Param(*param);
                     if self.names.local_reaches(LocalId::new(id), is_param) {
-                        self.mutated.insert(param.0);
+                        self.mutated.insert(*param);
                     }
                 }
             }
@@ -138,7 +138,7 @@ impl MutationTracker<'_> {
         for param in &self.guarded {
             let is_param = |name| name == StorageName::Param(*param);
             if self.names.reaches(lent, is_param) {
-                self.mutated.insert(param.0);
+                self.mutated.insert(*param);
             }
         }
     }

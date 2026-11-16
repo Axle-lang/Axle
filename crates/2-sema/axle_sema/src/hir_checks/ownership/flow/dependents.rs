@@ -21,12 +21,14 @@
 //! is not followed, and a field dropped by hand poisons only the aliases of that
 //! field. A missed diagnostic is the side that errs, never a refused program.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType, PlaceRef};
 use axle_hir_facts::ownership::escape::for_each_value_out;
 use axle_hir_facts::place::result_sources::Containment;
 use axle_hir_facts::place::storage_names::{may_name_storage, StorageName};
+
+use axle_sema_kernel::ownership::Reach;
 
 use super::state::{BindingKey, State};
 use super::tracker::Tracker;
@@ -41,16 +43,15 @@ impl Dependents {
     /// Every binding that reads storage freed when `owner` is released, through
     /// any chain of edges, in a deterministic order.
     pub(super) fn released_with(&self, owner: BindingKey) -> Vec<BindingKey> {
-        let mut reached = BTreeSet::new();
-        let mut pending = vec![owner];
-        while let Some(released) = pending.pop() {
-            for (dependent, of) in &self.edges {
-                if *of == released && *dependent != owner && reached.insert(*dependent) {
-                    pending.push(*dependent);
-                }
-            }
+        let mut dependents_of = Reach::new();
+        for (dependent, of) in &self.edges {
+            dependents_of.record(*of, [*dependent]);
         }
-        reached.into_iter().collect()
+        let mut reached = dependents_of.closure_of([owner]);
+        reached.remove(&owner);
+        let mut reached: Vec<BindingKey> = reached.into_iter().collect();
+        reached.sort_unstable();
+        reached
     }
 
     /// `binding` now holds a value that may be the storage of `sources`.

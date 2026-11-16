@@ -357,7 +357,11 @@ fn test_tier_array_rebound_buffer_stays_libc() {
     let program = program_with_classes(REBOUND_BUFFER);
     let found = Placements::of(&program, "f");
     assert!(!found.arrays.is_empty(), "the buffers must exist");
-    assert!(found.arrays.iter().all(|tier| is_libc(*tier)), "{:?}", found.arrays);
+    assert!(
+        found.arrays.iter().all(|tier| is_libc(*tier)),
+        "{:?}",
+        found.arrays
+    );
 }
 
 /// A second name reaches the storage with a lifetime of its own.

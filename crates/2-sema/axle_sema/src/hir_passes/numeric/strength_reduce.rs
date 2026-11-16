@@ -22,9 +22,7 @@
 //!
 //! Tier `Optimise`: `-O0` drops it. The shift family is then redundant with
 //! instcombine and kept so the cheaper shape is in the HIR the later sema
-//! passes read;
-//!
-//! the `Div` / `Mod` family is not — its proof reaches LLVM only as the
+//! passes read; the `Div` / `Mod` family is not — its proof reaches LLVM only as the
 //! rewrite, so dropping the pass costs the proof, and nothing else, since the
 //! `Div` / `Mod` left standing is the shape codegen lowers on every other path.
 
@@ -791,8 +789,10 @@ mod tests {
         }
     }
 
-    const EIGHT: i128 = 8;
-    const THREE: i128 = 3;
+    /// The power of two a `Div` / `Mod` / `Mul` is reduced against.
+    const POWER_OF_TWO: i128 = 8;
+    /// The shift `POWER_OF_TWO` reduces to.
+    const POWER_OF_TWO_SHIFT: i128 = 3;
     const FOUR: i128 = 4;
     const NEG_ONE: i128 = -1;
     const NEG_FOUR: i128 = -4;
@@ -852,7 +852,7 @@ mod tests {
         let mut e = arith(
             ArithOp::Div,
             var_of(HirType::U32),
-            lit_of(EIGHT, HirType::U32),
+            lit_of(POWER_OF_TWO, HirType::U32),
             HirType::U32,
         );
         reduce(&mut e);
@@ -922,14 +922,14 @@ mod tests {
     /// as on the right: `8 * x` becomes `x << 3` with `x` kept as the operand.
     #[test]
     fn test_strength_reduce_literal_on_the_left_becomes_shl() {
-        let mut e = arith(ArithOp::Mul, lit(EIGHT), var(), HirType::I32);
+        let mut e = arith(ArithOp::Mul, lit(POWER_OF_TWO), var(), HirType::I32);
         reduce(&mut e);
         assert!(matches!(
             &e.kind,
             HirExprKind::BitBinary(bb)
                 if bb.op == BitOp::Shl
                     && matches!(bb.lhs.kind, HirExprKind::Local(_))
-                    && matches!(bb.rhs.kind, HirExprKind::IntLiteral(THREE))
+                    && matches!(bb.rhs.kind, HirExprKind::IntLiteral(POWER_OF_TWO_SHIFT))
         ));
     }
 
@@ -937,7 +937,7 @@ mod tests {
     /// operators act on the integer bit pattern. The same shape at `i32` shifts.
     #[test]
     fn test_strength_reduce_float_division_is_never_shifted() {
-        let mut integer = arith(ArithOp::Div, var(), lit(EIGHT), HirType::I32);
+        let mut integer = arith(ArithOp::Div, var(), lit(POWER_OF_TWO), HirType::I32);
         reduce_with_nonneg(&mut integer, nonneg_set(0));
         assert!(matches!(
             &integer.kind,
@@ -946,7 +946,7 @@ mod tests {
         let mut float = arith(
             ArithOp::Div,
             var_of(HirType::F64),
-            lit_of(EIGHT, HirType::F64),
+            lit_of(POWER_OF_TWO, HirType::F64),
             HirType::F64,
         );
         reduce_with_nonneg(&mut float, nonneg_set(0));
@@ -962,7 +962,12 @@ mod tests {
     #[test]
     fn test_strength_reduce_visit_function_recomputes_the_nonneg_set() {
         let ret = HirStmt::new(
-            HirStmtKind::Return(Some(arith(ArithOp::Div, var(), lit(EIGHT), HirType::I32))),
+            HirStmtKind::Return(Some(arith(
+                ArithOp::Div,
+                var(),
+                lit(POWER_OF_TWO),
+                HirType::I32,
+            ))),
             Span::dummy(),
         );
         let mut function = HirFunction {
