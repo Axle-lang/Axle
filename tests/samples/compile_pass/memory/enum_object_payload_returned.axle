@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 0
+// An enum payload is stored by pointer in the variant and owned by the enum
+// value. `make` returns `Opt::Some(new Node(..))`, so the payload escapes the
+// frame and must stay heap-resident: an arena-promoted payload would be rewound
+// at `make`'s exit and the caller would read a dangling object.
+
+class Node {
+    pub(file) value : i32;
+
+    constructor(own value : i32) {
+        self.value = value;
+    }
+}
+
+enum Opt {
+    Some(Node),
+    None,
+}
+
+fn make() : Opt {
+    return Opt::Some(new Node(42));
+}
+
+fn main() : i32 {
+    let o : Opt = make();
+    return match o {
+        Opt::Some(n) => n.value - 42,
+        Opt::None => 1,
+    };
+}
