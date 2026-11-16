@@ -35,7 +35,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 330 | Pas de multiversion des boucles auto-vectorisées (base v2 contre CPU moderne) | 🟡 | runtime + codegen |
 | 395 | `ArrayList.removeAt` réalloue tout le tampon à chaque suppression | 🟡 | stdlib + sema |
 | 396 | `indexOf` / `lastIndexOf` sont des scans naïfs, et `charAt(i)` est O(n) | 🟡 | stdlib |
-| 462 | Une plage inclusive paie un `icmp` + `br` de wrap par itération | 🟢 | codegen · loops |
 | 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
 | 668 | L'arène : base de sûreté, trou des fermetures, dérives de doc | 🟡 | sema mémoire + docs |
 | 669 | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | 🔴 | sema mémoire |
@@ -63,7 +62,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 572 | Un tampon rempli en entier juste après son allocation est d'abord mis à zéro | 🟢 | sema allocation |
 | 574 | Une transcendante « vectorisée » retombe en appels libm scalaires : aucune bibliothèque mathématique vectorielle | 🔴 | runtime SIMD + codegen |
 | 575 | Des opérations à une instruction n'ont pas de nom dans le langage : `fma`, `copysign`, `clamp`, rotations, comptage de bits | 🟡 | stdlib math + langage |
-| 576 | Les arrondis vers un entier d'un `f32` passent par `f64` et rendent un `i64`, ce qui les sort du vectoriseur | 🟡 | stdlib math |
 | 577 | `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division | 🟡 | codegen attributs |
 | 578 | `cbrt` est un appel libm scalaire qui bloque la vectorisation de sa boucle | 🟢 | stdlib math |
 | 643 | Un indice `base + i` dont `base` ne bouge pas dans la boucle est pris pour un accès dispersé et reçoit le déroulage ×8 | 🟡 | sema boucles |
@@ -1153,23 +1151,6 @@ dont une classe dérivée oublie un champ possédé dans la base garde son `mems
 **Dépendances.** Aucune entrée ouverte.
 
 ---
-
-### 462. Une plage inclusive paie un `icmp` + `br` de wrap par itération 🟢
-
-**Le fait.** Le latch inclusif ne peut pas porter `nsw`/`nuw` — le pas sort du
-domaine quand `hi` vaut le maximum du type — donc il émet un `add` wrapping
-suivi de `icmp {ult|slt} next, i` et d'un `cond_br` de sortie.
-Une borne littérale prouvée `< TYPE_MAX` rendrait les flags sûrs à nouveau et
-l'itération redeviendrait inconditionnelle.
-
-**Où.** `crates/3-codegen/axle_codegen/src/hir_codegen/loops/range/latch.rs`
-(`LatchOverflow`) ; le fait se stamperait en sema, avec le bump
-`CURRENT_SCHEMA_VERSION` que tout champ sérialisable exige.
-
-**Coût** 🟢 (un `icmp` + un `br` par itération sur toute plage inclusive).
-
-**Dépendances** : aucune.
-
 
 ## Allocation et propriété
 
@@ -3483,26 +3464,6 @@ coûte deux. LLVM reconnaît parfois l'idiome (15 `llvm.umin`, 12 `llvm.smax`, 1
 **Garde.** Un test d'IR par méthode : l'intrinsèque attendue est dans le module, à `-O0` compris.
 
 **Dépendances.** §546, §570.
-
-### 576. Les arrondis vers un entier d'un `f32` passent par `f64` et rendent un `i64`, ce qui les sort du vectoriseur 🟡
-
-**Coût** 🟡 (une boucle d'arrondi reste scalaire : quatre fois moins de voies qu'un
-`cvttps2dq`).
-
-**Le fait.** `__f32FloorToInt(x)` vaut `__f64FloorToInt(x as f64)` : la sonde donne
-`llvm.floor.f32`, un `fpext`, puis `llvm.fptosi.sat.i64.f64`. `round`, `ceilToInt` et
-`truncToInt` suivent la même forme. Le résultat `i64` d'un flottant n'a pas de conversion
-vectorielle sur la cible de base, donc la boucle reste scalaire (16 lignes vectorielles dans le
-module, toutes dans les boucles voisines), là où `floor` seul est vectorisé. Un programme qui
-écrit `x.floorToInt() as i32` ne récupère rien : LLVM ne rétrécit pas une conversion saturante.
-
-**Fait manquant.** Une conversion à la largeur de la destination : `i32` quand le résultat est
-rangé dans un `i32`, à partir du `f32` lui-même. §312 décrit le même défaut pour `f64`.
-
-**Garde.** Un test d'IR : `b[i] = a[i].floorToInt() as i32` sur un `f32[]` contient
-`fptosi.sat.i32.f32` sous forme vectorielle, sans `fpext`.
-
-**Dépendances.** §312, §546.
 
 ### 577. `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division 🟡
 

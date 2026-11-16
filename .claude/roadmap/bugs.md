@@ -15,7 +15,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
-| `§579` | Un alias obtenu par un appel permet encore d'écrire l'objet d'un paramètre en lecture seule | 🟡 | sema · hir_checks/ownership |
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | 🟢 | sema · hir_checks/ownership |
@@ -42,46 +41,13 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§537` | Le client HTTP laisse des tampons sans libération | 🟡 | stdlib · net ; sema · drop_insertion |
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
-| `§540` | Neuf échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
+| `§540` | Six échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 | `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | 🟡 | sema · drop_insertion/fields |
-| `§661` | Un objet passé à un constructeur qui le remet à un thread n'est jamais libéré | 🟡 | sema · escape × drop_insertion |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
-| `§680` | Ce qu'un objet rendu a reçu à sa construction n'est jamais libéré, même quand le constructeur ne fait que le lire | 🟡 | sema · drop_insertion/walk/exit_retention |
 | `§681` | La même chaîne rangée deux fois fait fuir tout le conteneur | 🟡 | sema · drop_insertion × collections |
 | `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | 🟡 | sema + codegen · allocation × unwind |
-| `§683` | Un `throw E(s)` d'une `async fn` qui relâche un local avant lui fait fuir `s` sur les chemins qui ne lèvent pas | 🟡 | sema · ffi_string_ownership × async_lowering |
-| `§685` | Réaffecter un paramètre tableau emprunté fait fuir le tableau qui le remplace | 🟡 | sema · drop_insertion/bindings |
-| `§692` | Un champ d'enum dont la charge possède un objet n'est libéré ni à son remplacement ni au démontage de la classe | 🟡 | sema · drop_insertion/fields × synth_dtor |
-| `§693` | Un objet temporaire passé à un paramètre emprunté au milieu d'une expression n'est jamais libéré | 🟡 | sema · own_arg_temps |
-| `§694` | Une fonction qui rend un local réaffecté après son `drop` n'est pas vue comme rendant un objet neuf : l'appelant fuit | 🟡 | sema · returns_fresh × drop |
 
 ## Fuites et libérations de mémoire
-
-### §694 — Une fonction qui rend un local réaffecté après son `drop` n'est pas vue comme rendant un objet neuf : l'appelant fuit 🟡
-
-```axle
-fn remake(log : Shared<Log>) : Node {
-    let mut a : Node = new Node(1, log);
-    drop a;
-    a = new Node(2, log);
-    return a;                      // juste : `remake` garde `a` pour l'appelant
-}
-fn scenario(log : Shared<Log>) : void { let n : Node = remake(log); }   // `n` jamais libéré
-```
-
-**Repro** : `-O 0 --alloc-stats` → `allocs=2 frees=1`, un seul `drop()` sur deux. Le corps de
-`remake` est juste : le `drop` libère `Node(1)`, et la sortie garde `a` pour l'appelant. C'est
-l'appelant qui ne libère pas `n`. `call_returns_fresh_owned` lit `returns_owned_fresh`, et la
-preuve de fraîcheur échoue : le `drop` marque comme échappant tout ce que le nom atteint
-(analyse insensible au flot), donc aussi le `new Node(2)` stocké après lui.
-
-**Où** : `hir_analyses` *returns fresh* (le résumé `ReturnedStorage` de `remake`), et le
-verdict d'échappement que pose le `Free` dans `escape/collector/walk.rs`.
-
-**Garde** : `drop_releases::test_explicit_drop_then_rebind_then_return` (deux `drop()`, autant de
-libérations que d'allocations), à ajouter avec la correction.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §535 — Une valeur rangée derrière un trait, ou une boîte de conversion vers un trait, n'est pas libérée 🟡
 
@@ -187,11 +153,11 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
 
-### §540 — Neuf échantillons déséquilibrés dont la cause n'est pas classée 🟡
+### §540 — Six échantillons déséquilibrés dont la cause n'est pas classée 🟡
 
-Neuf échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue. Trois d'entre eux (`net/socket_write_above_one_transfer_round_trips.axle`, `stdlib/io/file_update_modes_on_a_non_ascii_name.axle`, `types/nullable_widening_positions.axle`) fuient exactement une allocation à `-O 0` comme à `-O 2`, sans classe à `drop()` ni arène en jeu.
+Six échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue. Deux d'entre eux (`net/socket_write_above_one_transfer_round_trips.axle`, `types/nullable_widening_positions.axle`) fuient exactement une allocation à `-O 0` comme à `-O 2`, sans classe à `drop()` ni arène en jeu.
 
-**Repro** : les 9 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 6 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified`, par exemple
 `collections/upsert_fusion_answers_the_same.axle`, `memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `types/nullable_widening_positions.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
@@ -252,65 +218,6 @@ sort de sa portée. Le §5.10 de `features.md` en est la forme générale.
 **Sévérité** : 🟡. Une fuite, jamais une libération fautive, mais elle touche tout tampon
 qui grandit.
 
-### §661 — Un objet passé à un constructeur qui le remet à un thread n'est jamais libéré 🟡
-
-```axle
-fn work(done : CountDownLatch, mut k : Kernel) : void { k.data[0] = 1; done.countDown(); }
-class Pool {
-    done : CountDownLatch;
-    constructor(k : Kernel) { self.done = new CountDownLatch(1); Thread::run(work, self.done, k); }
-    pub fn waitFor(self) : void { try { self.done.waitFor(); } catch e : InterruptedException {} }
-}
-fn viaPool() : void { let k : Kernel = new Kernel(); let p : Pool = new Pool(k); p.waitFor(); }
-```
-
-**Repro** : dix appels de `viaPool()`, compilé avec `-O 0 --alloc-stats`.
-- `viaPool` : `allocs=20 frees=0`. Le même lancement fait directement dans la fonction
-  (`direct`) est équilibré, 20/20.
-- Le constructeur est réputé retenir `k` (`mark_retained_ctor_args`). `k` est donc marqué
-  échappé, et `drop_insertion/walk/decl.rs` ne lui prévoit aucune libération. Pourtant
-  `Pool` ne le range nulle part, et le thread ne le possède pas.
-- `Pool` lui-même n'a pas de destructeur : le latch n'est jamais fermé.
-
-**Effet réel** : `ludax::JobPool(workers, kernel)` construit avec un noyau local perd le
-noyau entier.
-- C'est le cas de `examples/water/fluidview/src/terrain/terrain_generate.axle`, de
-  `fall_build.axle`, et des tests `gen_world` et `gen_feature_chunks` de blockland.
-- Un `McFrame` lâché de cette façon garde ~180 Mo par tour.
-- Les sessions passent un champ (`self.frame`) et ne sont pas touchées.
-
-**À reconfirmer, cause non établie** : le remplacement d'un tel objet porté par un champ
-plante par intermittence.
-- La forme : `self.pool = new Pool(self.kernel)` après `waitFor`, cinq fois de suite.
-- Le plantage : `0xC0000374` (tas corrompu) ou segfault, à la sortie en `-O 0`, en cours de
-  route en `-O 3`. Il persiste avec 30 ms d'attente avant le remplacement.
-- Le dépouillement n'est pas fini : sans thread, thread sans noyau, thread sans latch.
-- C'est la forme de `McSession.resume()`, de `render_view` et de `render_bake_run`
-  (`self.pool = new JobPool(...)`).
-
-**Garde** : `viaPool` en échantillon équilibré, et le cas qui plante en échantillon `run` une
-fois sa cause trouvée.
-
-**Forme `own`** : `constructor(own k : Kernel)` avec le même `Thread::run(work, self.done, k)`
-ne plante plus, mais fuit `k`. Le lancement garde ses arguments, donc `own_params` ne
-libère pas `__owned_k`, et rien ne le libère ensuite : le thread ne le possède pas.
-- Ce qui manque est le transfert : quand le lancement est le dernier usage d'un paramètre
-  `own`, `escape/handover/fate.rs::baseline` devrait produire `Transferred` et le cadre
-  devrait retirer sa libération du même tampon.
-- `last_use.rs` (`handed_positions`, `last_use_at`) ne connaît que les locaux, et
-  `moved_out.rs` n'a pas de branche pour un paramètre. Les deux côtés doivent lire le même
-  tampon, sinon le cadre et le thread libèrent chacun.
-- Le chemin du résultat de `join` (`thread_result_walk` dans `fate.rs`) est à vérifier.
-
-**Garde** pour la forme `own` : l'échantillon
-`compile_pass/concurrency/thread_run_own_ctor_param_released_once.axle`, marqué
-`ALLOC_UNBALANCED` tant que le transfert manque, et `drop_releases.rs`.
-
-**Sévérité** : 🟡. Fuite pour les deux formes.
-
-**Au 7c2429c** : `viaPool` donne toujours `allocs=20 frees=0`, et le remplacement de
-`self.pool` plante toujours (4 runs sur 6 en segfault, à `-O 3` comme à `-O 0`).
-
 ### §666 — Un objet prêté à une `async fn` n'est jamais libéré 🟡
 
 ```axle
@@ -324,56 +231,6 @@ juste), donc la mémoire seule est perdue. Le même objet passé à un `spawn` e
 **Garde** : `async_fn_taking_an_object`, à ajouter à `drop_releases.rs`. Voisin de §538.
 
 **Sévérité** : 🟡.
-
-### §693 — Un objet temporaire passé à un paramètre emprunté au milieu d'une expression n'est jamais libéré 🟡
-
-```axle
-fn peek(r : Res) : i64 { return r.v; }
-let s : i64 = peek(new Res(1)) + peek(new Res(2));   // ni Res(1) ni Res(2) détruits
-if (twice(new Node(2, log)) != 4) { return 1; }     // Node jamais détruit
-```
-
-**Repro** : `-O 0 --alloc-stats` → aucun `drop()`, une allocation de plus que de libérations
-par temporaire. `own_arg_temps` ne nomme un temporaire que lorsque l'appel est toute
-l'expression de l'instruction (`let x = f(new T())`, `f(new T());`) ; un appel opérande d'un
-binaire, d'une condition ou d'un autre appel n'est pas hissé, et rien d'autre ne nomme la valeur.
-
-**Pistes** : hisser chaque appel acteur dans l'ordre d'évaluation (gauche à droite) vers des
-`let` de l'instruction, en hissant aussi les opérandes acteurs qui le précèdent pour ne pas
-réordonner leurs effets ; la condition d'un `if`/`while` reçoit les siens avant le test (le
-`while` à chaque tour).
-
-**Garde** : les formes d'origine de `borrowed_param_read_twice_by_callees.axle`,
-`temp_given_to_a_borrowed_call_param_is_released.axle`, réécrites en forme racine en
-attendant ; à rétablir en opérande, équilibrées sous `alloc_balanced`.
-
-**Sévérité** : 🟡 (fuite).
-
-### §692 — Un champ d'enum dont la charge possède un objet n'est libéré ni à son remplacement ni au démontage de la classe 🟡
-
-```axle
-enum Slot { Empty, Full(Node) }
-class Holder { pub s : Slot; constructor(log : Shared<Log>) { self.s = Slot::Full(new Node(1, log)); } }
-// h.s = Slot::Full(new Node(2, log));   // Node(1) jamais détruit
-// la classe démontée : Node(2) jamais détruit
-```
-
-**Repro** : `-O 0 --alloc-stats` sur un `Holder` dont on remplace `s`, puis qu'on laisse
-sortir de portée : une allocation de plus que de libérations par charge. Le local d'enum
-est réglé (`reclaimable_ty`, `DropEnumPayload`), pas le champ : `owned_field_cleanup`
-(`hir_builder/synth_dtor/field_cleanup.rs`) ne classe aucun champ `User(enum)`, donc ni
-`synth_dtor` ni `fields/field_store` n'ont de nettoyage à lui donner.
-
-**Pistes** : une forme `FieldCleanup::EnumPayload` portant l'enum, libérée sur un instantané
-du champ (`DropEnumPayload` sur le temp, sans nouveau variant HIR) ; la preuve que chaque
-écriture dans le champ déplace un propriétaire unique (une lecture `match self.f` qui déplace
-la charge vide-t-elle la case du champ ?) doit précéder, sans quoi le démontage libère deux
-fois ce que le liant a emporté.
-
-**Garde** : une matrice « champ remplacé » et « classe démontée » dans
-`enum_payload_matrix.rs`, équilibrée sous `alloc_balanced`.
-
-**Sévérité** : 🟡 (fuite).
 
 ### §682 — Un objet du tas dont le constructeur lève n'est jamais libéré 🟡
 
@@ -400,93 +257,6 @@ porte `// ALLOC_UNBALANCED: a heap object whose constructor raises is not releas
 correction retire la marque et abaisse `UNBALANCED_CEILING`.
 
 **Sévérité** : 🟡 (fuite sur un chemin d'exception, jamais une libération fautive).
-
-### §685 — Réaffecter un paramètre tableau emprunté fait fuir le tableau qui le remplace 🟡
-
-```axle
-fn f(a : i32[]) : i32 { let mut b = a; a = new i32[1]; return b[0]; }
-```
-
-**Repro** : `-O 0 --alloc-stats` → `allocs=1 frees=0`. Réaffecter un paramètre emprunté est
-permis et ne touche que la liaison locale ; le tableau neuf qu'elle reçoit n'est libéré par
-personne.
-
-**Garde** : un échantillon équilibré sous `alloc_balanced`.
-
-**Sévérité** : 🟡 (fuite).
-
-### §683 — Un `throw E(s)` d'une `async fn` qui relâche un local avant lui fait fuir `s` sur les chemins qui ne lèvent pas 🟡
-
-```axle
-async fn outer(fail : bool, tag : string) : i32 ! Boom {
-    let label : string = tag + "!";
-    let n : Node = new Node(1);            // relâché par le `throw`
-    await Async::sleep(1);
-    if (fail) { throw Boom(label); }
-    return label.length + n.v;
-}
-```
-
-**Repro** : attendue, non exécutée. `drop_insertion` calcule avant ses relâchements une
-valeur levée qui contient un site levant (`ExitChain::value_order`) : le HIR devient
-`let __retN = new Boom(label); <relâchement de n>; throw __retN;`. Le bras `throw_allocs`
-de `hir_analyses::memory::ffi_string_ownership::disqualify` ne reconnaît que `throw <allocation>`
-et disqualifie `label`, qui perd sa place dans `@axle.frame.drops` : il fuit sur le chemin
-`return`. Même effet observé à la main avec `let b : Boom = new Boom(label); throw b;` sur
-`tests/samples/compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle`
-(`@axle.frame.drops` passe de deux entrées à une).
-
-**Où** : le bras `throw_allocs` de `ffi_string_ownership::disqualify` et
-`hir_passes::concurrency::async_lowering::release_nulling::ThrowHoist`, qui doivent lire la
-construction à travers le temporaire que la sortie a lié, et annuler la case du cadre juste
-avant le `throw`.
-
-**Garde** : un `compile_pass` dans `concurrency/` : la repro ci-dessus, `ALLOC_BALANCED`,
-appelée une fois par chaque chemin, et un test de `release_nulling` sur la forme liée.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive : `label` disqualifié n'est libéré par
-personne d'autre que l'exception).
-
-### §680 — Ce qu'un objet rendu a reçu à sa construction n'est jamais libéré 🟡
-
-```axle
-class Tree {
-    lo : i64[];
-    constructor(bounds : i64[], count : i32) {          // lit `bounds`, ne le garde pas
-        self.lo = new i64[count as i64];
-        for (i of 0..count) { self.lo[i] = bounds[i]; }
-    }
-}
-fn make(n : i32) : Tree {
-    let mut bounds : i64[] = new i64[n as i64];
-    return new Tree(bounds, n);                         // `bounds` n'est jamais libéré
-}
-```
-
-**Repro** : dix appels de `make`, compilé avec `-O 0 --alloc-stats`.
-- `return new Tree(bounds, n)` donne `allocs=30 frees=20`.
-- `let t = new Tree(bounds, n); return t;` donne aussi `30/20`.
-- Le même `new Tree(bounds, n)` gardé dans la fonction est équilibré, 20/20.
-- Un `drop bounds;` avant le `return` équilibre aussi, 30/30.
-
-**Cause** : `ExitRetention::locals_kept_by` (`drop_insertion/walk/exit_retention.rs`, bras
-`HeapAlloc | StackAlloc | ArenaAlloc | SharedAlloc`) visite tous les arguments non
-`Shared` d'une allocation et les retient. Pour un `Call` ordinaire, le même collecteur ne
-retient que ce que l'appelé garde (`retention.facts.retains_arg`). La forme liée (`let t …;
-return t`) passe sans doute par l'alias que la construction enregistre entre `t` et ses
-arguments (`bindings/borrow_alias.rs`) : à confirmer.
-
-**Effet réel** : `McBiomeSource::tableOf` (blockland) finit par
-`return new ClimateTree(bounds, values, n)`. Le contournement par `drop` fait passer ce que
-garde un `ClimateTree` construit puis lâché de ~1,8 Mo à ~0,8 Mo. On compte 38
-`return new X(…)` dans ludax et ses programmes.
-
-**Piste** : demander au constructeur s'il retient l'argument, comme pour un appel ordinaire
-(le fait existe déjà côté escape : `mark_retained_ctor_args`).
-
-**Garde** : les deux formes en échantillons équilibrés comptés à `O0`.
-
-**Sévérité** : 🟡.
 
 ### §681 — La même chaîne rangée deux fois fait fuir tout le conteneur 🟡
 
@@ -546,28 +316,6 @@ Un paramètre reste réassignable dans son corps sans `mut` (`lower_param`).
 
 **Sévérité** : 🟢 (une promesse trompeuse, aucune miscompilation).
 
-### §579 — Un alias obtenu par un appel permet encore d'écrire l'objet d'un paramètre en lecture seule 🟡
-
-```axle
-fn reset(h : Holder) : void { let d = h.cell(); d.n = 0; }   // accepté, écrit chez l'appelant
-```
-
-Écrire à travers un paramètre sans `mut` est refusé (E0283), y compris par un local lié à
-lui, à un champ objet, à un curseur de boucle, à une variable de `for` ou à un binder de
-`match` (`StorageNames`). Un résultat d'appel n'est pas suivi : `h.cell()` peut rendre un
-champ de `h`, et le local qui le reçoit nomme alors l'objet de l'appelant.
-
-**Ce qui bloque** : rien ; il faut le résumé de retour de l'appelé (`return_summary`) : « rend
-une projection de son paramètre k », puis une arête `StorageNames` du local vers la racine de
-l'argument k. Sans ce fait l'arête se tait, et le choix du défaut (suivre tout appel dont le
-résultat peut partager du stockage, ou seulement les résumés prouvés) est à trancher : le
-premier refuse des programmes valides, le second laisse l'appel d'une fonction sans corps.
-
-**Garde** : un `compile_fail` avec l'accesseur, et un `compile_pass` d'un accesseur qui rend
-un objet neuf.
-
-**Sévérité** : 🟡 (un contrat annoncé et contourné en deux lignes).
-
 ### §580 — Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration 🟢
 
 Une déclaration `extern "C"` n'a pas de corps : rien ne vérifie qu'un tampon qu'elle remplit
@@ -616,6 +364,18 @@ ouverte (E0511 manquant), jamais une libération fautive.
 
 **Garde** : les trois tests `#[ignore]` `test_closeable_check_release_on_one_branch_only_is_e0511`,
 `…_inside_a_loop_only_…`, `…_return_on_one_path_only_…`, à réactiver.
+
+**Ce qui bloque : une décision de langage.** Un contrôle sensible au chemin a été écrit et essayé
+(marche structurée sur le treillis du noyau `Lifted<MapLattice<LocalId, Disposal>>`, `defer`
+appliqué à chaque sortie de son bloc, sorties par `throw` hors du contrôle). Il refuse à juste titre
+les trois formes ci-dessus, mais aussi sept échantillons `compile_pass` de la stdlib
+(`stdlib/io/{buffered_io,file_io,print_writer,readline_blank_line,readline_block_refill,readline_terminator_on_a_block_boundary,streams}.axle`)
+et des blocs de `docs/` : tous font un `return` anticipé avant le `close()` d'un `File` ou d'un flux
+(`if (!f.exists()) { return 1; }`). Deux voies :
+- **cassante** : le contrôle strict, et les échantillons comme la doc ferment avant chaque `return`
+  (ou passent par `defer x.close()`) ; une entrée **Breaking** au CHANGELOG ;
+- **non cassante** : le compilateur insère le `close()` aux sorties qui ne l'ont pas, comme il insère
+  les libérations, et E0511 ne reste que pour une ressource qui sort de la fonction sans être rendue.
 
 **Sévérité** : 🟡 (une ressource fuit sur un chemin, sans diagnostic).
 

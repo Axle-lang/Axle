@@ -262,7 +262,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§537` | Le client HTTP laisse des tampons sans libération | [`bugs.md`](bugs.md) |
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | [`bugs.md`](bugs.md) |
-| `§540` | Neuf échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
+| `§540` | Six échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
@@ -356,14 +356,12 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§572` | Un tampon rempli en entier juste après son allocation est d'abord mis à zéro | [`perf.md`](perf.md) |
 | `§574` | Une transcendante « vectorisée » retombe en appels libm scalaires : aucune bibliothèque mathématique vectorielle | [`perf.md`](perf.md) |
 | `§575` | Des opérations à une instruction n'ont pas de nom dans le langage : `fma`, `copysign`, `clamp`, rotations, comptage de bits | [`perf.md`](perf.md) |
-| `§576` | Les arrondis vers un entier d'un `f32` passent par `f64` et rendent un `i64`, ce qui les sort du vectoriseur | [`perf.md`](perf.md) |
 | `§577` | `@float(fast)` n'active pas les estimations de réciproque : `x / sqrt(y)` reste une racine et une division | [`perf.md`](perf.md) |
 | `§578` | `cbrt` est un appel libm scalaire qui bloque la vectorisation de sa boucle | [`perf.md`](perf.md) |
 | `§643` | Un indice `base + i` dont `base` ne bouge pas est pris pour un accès dispersé | [`perf.md`](perf.md) |
 | `§644` | Presque toutes les fonctions portent `inlinehint` : l'IR double à `-O2` par repli | [`perf.md`](perf.md) |
 | `§646` | Une dizaine de vérifications font chacune leur marche de tout le programme | [`perf.md`](perf.md) |
 | `§647` | Trois marches écrites à la main à côté d'une porte partagée | [`perf.md`](perf.md) |
-| `§579` | Un alias obtenu par un appel permet encore d'écrire l'objet d'un paramètre en lecture seule | [`bugs.md`](bugs.md) |
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | [`bugs.md`](bugs.md) |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | [`bugs.md`](bugs.md) |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | [`bugs.md`](bugs.md) |
@@ -455,7 +453,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§656` | Constats de la relecture des commentaires dans `drop_insertion`, le constructeur HIR et `peephole` | [`refactor.md`](refactor.md) |
 | `§657` | Commentaires signalés douteux par la passe d'unification, non vérifiés | [`docs.md`](docs.md) |
 | `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | [`bugs.md`](bugs.md) |
-| `§661` | Un objet passé à un constructeur qui le remet à un thread n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§668` | L'arène : base de sûreté, trou des fermetures, dérives de doc | [`perf.md`](perf.md) |
 | `§669` | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | [`perf.md`](perf.md) |
@@ -463,16 +460,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§671` | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | [`perf.md`](perf.md) |
 | `§672` | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | [`perf.md`](perf.md) |
 | `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
-| `§680` | Ce qu'un objet rendu a reçu à sa construction n'est jamais libéré, même quand le constructeur ne fait que le lire | [`bugs.md`](bugs.md) |
 | `§681` | La même chaîne rangée deux fois fait fuir tout le conteneur | [`bugs.md`](bugs.md) |
 | `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | [`bugs.md`](bugs.md) |
-| `§683` | Un `throw E(s)` d'une `async fn` qui relâche un local avant lui fait fuir `s` sur les chemins qui ne lèvent pas | [`bugs.md`](bugs.md) |
-| `§685` | Réaffecter un paramètre tableau emprunté fait fuir le tableau qui le remplace | [`bugs.md`](bugs.md) |
-| `§692` | Un champ d'enum dont la charge possède un objet n'est libéré ni à son remplacement ni au démontage de la classe | [`bugs.md`](bugs.md) |
-| `§693` | Un objet temporaire passé à un paramètre emprunté au milieu d'une expression n'est jamais libéré | [`bugs.md`](bugs.md) |
-| `§694` | Une fonction qui rend un local réaffecté après son `drop` n'est pas vue comme rendant un objet neuf : l'appelant fuit | [`bugs.md`](bugs.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
-| `§462` | Une plage inclusive paie un `icmp` + `br` de wrap par itération | [`perf.md`](perf.md) |
 | `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |
 
 ## Comment ajouter une entrée
