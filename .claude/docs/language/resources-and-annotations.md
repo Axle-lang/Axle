@@ -24,7 +24,8 @@ A local of such a type is cleared by a visible `close()` call on it, or by
 returning it, including as the implicit tail of a function. Any other local of
 such a type that reaches the end of its scope is **E0511**. Parameters are
 never checked: the caller that passed the handle in stays responsible for
-closing it. Standard-library handle classes get their scope-exit teardown from
+closing it. So is a local bound to a call that hands back a view of its own
+argument — an accessor returning a `Closeable` field — since the holder owns it. Standard-library handle classes get their scope-exit teardown from
 a *different* method — `__release`, which hands the registry slot back and which
 only the compiler names ([`../runtime/lang.md`](../runtime/lang.md)). `close()`
 releases the resource this check is about, and stays idempotent.

@@ -41,6 +41,11 @@
 //! is looked through; a field read on an unbound call result (`make().n`) is not
 //! an argument position and stays unnamed.
 //!
+//! A call result that is a view of one of the call's own arguments
+//! (`peek(cell.view())` over an accessor returning a field) has an owner already
+//! and is not named; a strong `Shared` result is the exception, since a getter
+//! hands back a count of its own.
+//!
 //! The temp is given the argument's own type and span, so the release filed
 //! against it has the same shape the analysis files for a `let`-bound value —
 //! the point is naming, not changing what the teardown does.
@@ -61,23 +66,48 @@ use axle_hir::{
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::result_sources::ResultSources;
 
-use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument};
+use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument, ViewOracle};
 use crate::hir_passes::LocalMinter;
 
 /// Bind every owned rvalue argument of a root-position call.
+///
+/// Each body is lifted out of its function for the walk: the view question reads
+/// the whole program for the callee, which a live `&mut` into one of its
+/// functions would forbid. A callee's answer comes from the summaries, never
+/// from the body held out.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
+    let sources = ResultSources::of_program(program);
     let mut ids = program.take_node_id_allocator();
-    for f in program.iter_user_functions_mut() {
+    let bodies: Vec<usize> = program
+        .functions
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.holds_a_body())
+        .map(|(index, _)| index)
+        .collect();
+    for index in bodies {
+        let Some(f) = program.functions.get_mut(index) else {
+            continue;
+        };
         let mut minter = LocalMinter::for_function(f);
+        let mut body = mem::take(&mut f.body);
         let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
+            views: ViewOracle {
+                program: &*program,
+                sources: &sources,
+            },
         };
-        binder.rewrite_block(&mut f.body);
-        minter.commit_to(f);
+        binder.rewrite_block(&mut body);
+        if let Some(f) = program.functions.get_mut(index) {
+            f.body = body;
+            minter.commit_to(f);
+        }
     }
     program.restore_node_id_allocator(ids);
 }
@@ -101,9 +131,17 @@ struct Binder<'a> {
     minter: &'a mut LocalMinter,
     ids: &'a mut NodeIdAllocator,
     facts: &'a OwnershipFacts,
+    views: ViewOracle<'a>,
 }
 
 impl Binder<'_> {
+    /// Whether `arg`, handed to `owner`, owns something nobody else names: the
+    /// type test of [`ArgsOwner::owes_release_for`], minus a call result that is
+    /// a view of one of its own arguments — its storage has an owner already.
+    fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
+        owner.owes_release_for(arg) && !self.views.is_view_of_an_argument(arg)
+    }
+
     /// The arguments of the root expression, with what owns them.
     ///
     /// A `new T(…)` hands its arguments the way a call does, and a strong
@@ -205,7 +243,7 @@ impl Binder<'_> {
         if let Some(handle) = Self::payload_handle(arg).filter(|_| is_receiver) {
             return self.lift_receiver_handle(handle);
         }
-        if owner.owes_release_for(arg) {
+        if self.owes_release(owner, arg) {
             Lift::Named(Box::new(self.bind_to_temp(arg, naming::own_argument_temp)))
         } else if is_inert(arg) {
             Lift::Passed
@@ -229,7 +267,7 @@ impl Binder<'_> {
     /// handle read that can throw (`slots[i].m(make())`) is still evaluated after
     /// what is lifted, so it closes the door.
     fn lift_receiver_handle(&mut self, handle: &mut HirExpr) -> Lift {
-        if ArgsOwner::Call.owes_release_for(handle) {
+        if self.owes_release(ArgsOwner::Call, handle) {
             Lift::Named(Box::new(
                 self.bind_to_temp(handle, naming::own_argument_temp),
             ))
@@ -278,7 +316,7 @@ impl Binder<'_> {
             return None;
         };
         let is_call = matches!(value.kind, HirExprKind::Call(_));
-        if !is_call || !ArgsOwner::Call.owes_release_for(value) {
+        if !is_call || !self.owes_release(ArgsOwner::Call, value) {
             return None;
         }
         Some(self.bind_to_temp(value, naming::own_discarded_temp))
@@ -559,11 +597,17 @@ mod tests {
     fn bind(call: &mut HirExpr) -> Vec<HirStmt> {
         let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
-        let facts = OwnershipFacts::build(&HirProgram::new());
+        let program = HirProgram::new();
+        let facts = OwnershipFacts::build(&program);
+        let sources = ResultSources::of_program(&program);
         Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
+            views: ViewOracle {
+                program: &program,
+                sources: &sources,
+            },
         }
         .bind_args(call)
     }
@@ -796,5 +840,30 @@ fn scenario() : void { let o : Outer = new Outer(new Mid(new Tag(5))); }
 fn scenario() : void { let n : i32 = peek(new Tag(5)); }
 ";
         assert_eq!(named_arguments(source, "scenario"), 1);
+    }
+
+    const CELL: &str = "fn peek(t : Tag) : i32 { return t.v; }
+class Cell {
+    t : Tag;
+    constructor() { self.t = new Tag(1); }
+    pub fn view(self) : Tag { return self.t; }
+    pub fn fresh(self) : Tag { return new Tag(2); }
+}
+";
+
+    /// An accessor handing back a field is a view of the receiver: the cell
+    /// owns the tag, so the call result owes nobody a release.
+    #[test]
+    fn test_bind_args_leaves_a_call_result_that_is_a_view_of_its_receiver() {
+        let source = format!("{CELL}fn scenario(c : Cell) : i32 {{ return peek(c.view()); }}");
+        assert_eq!(named_arguments(&source, "scenario"), 0);
+    }
+
+    /// The control: a method building a fresh object hands the caller an
+    /// allocation nothing else names.
+    #[test]
+    fn test_bind_args_names_a_call_result_that_is_a_fresh_object() {
+        let source = format!("{CELL}fn scenario(c : Cell) : i32 {{ return peek(c.fresh()); }}");
+        assert_eq!(named_arguments(&source, "scenario"), 1);
     }
 }

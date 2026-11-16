@@ -25,7 +25,11 @@
 //! un-torn-down on purpose (a leak, never a double free) and is the case to
 //! report.
 //!
-//! Parameters are never tracked: the caller keeps the duty to release.
+//! Parameters are never tracked: the caller keeps the duty to release. Nor is a
+//! local bound to a call whose result is a view of one of its arguments
+//! (`let r = self.pick();` over an accessor returning a field): the storage
+//! belongs to whoever owns the field, and a call that hands back a fresh object
+//! (`make()`) is still tracked.
 //!
 //! Out of scope, silently: **branch-aware analysis** (a release on one branch
 //! clears the local; `ownership::flow` would sharpen it) and **a resource stored
@@ -37,9 +41,10 @@ use axle_common::abi;
 use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    naming, visitor, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind, HirTypeDef, LocalId, TypeId,
+    naming, visitor, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
+    HirStmt, HirStmtKind, HirTypeDef, LocalId, TypeId,
 };
+use axle_hir_facts::place::result_sources::ResultSources;
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
@@ -66,9 +71,55 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // Absent unless some class named it or brought it in transitively.
         return;
     };
+    // Built after the early exits: most programs never reach it. The schedule
+    // runs this row on `(program, errors)` alone, so it cannot share the table
+    // `ownership::check` builds.
+    let sources = ResultSources::of_program(program);
     harness::for_each_user_function(program, errors, |f, errors| {
-        check_function(program, closeable_id, f, errors);
+        check_function(program, &sources, closeable_id, f, errors);
     });
+}
+
+/// The locals a function binds to a call whose result is a view of one of the
+/// call's arguments (`let r = self.pick();`).
+///
+/// Such a local holds storage another owner keeps, so it carries no release
+/// duty. Unresolved callees answer with every storage-naming argument, which
+/// widens the set: a missed leak, never a false refusal.
+struct ViewBindings<'a> {
+    program: &'a HirProgram,
+    sources: &'a ResultSources,
+    locals: HashSet<LocalId>,
+}
+
+impl<'a> ViewBindings<'a> {
+    fn of_body(program: &'a HirProgram, sources: &'a ResultSources, body: &HirBlock) -> Self {
+        let mut bindings = ViewBindings {
+            program,
+            sources,
+            locals: HashSet::new(),
+        };
+        walk_hir_block(&mut bindings, body);
+        bindings
+    }
+}
+
+impl HirVisit for ViewBindings<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            let init = decl.init.as_ref().map(HirExpr::peel_casts);
+            if let Some(HirExprKind::Call(call)) = init.map(|e| &e.kind) {
+                let names_argument = !self
+                    .sources
+                    .named_arguments(self.program, call, &decl.ty)
+                    .is_empty();
+                if names_argument {
+                    self.locals.insert(decl.local);
+                }
+            }
+        }
+        visitor::walk_hir_stmt(self, stmt);
+    }
 }
 
 /// The reserved [`CLOSEABLE_TRAIT_NAME`] trait, if this program carries it.
@@ -81,6 +132,7 @@ fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
 
 fn check_function(
     program: &HirProgram,
+    sources: &ResultSources,
     closeable_id: TypeId,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
@@ -111,6 +163,11 @@ fn check_function(
             }
         }
     }
+    if tracked.is_empty() {
+        return;
+    }
+    let views = ViewBindings::of_body(program, sources, &f.body);
+    tracked.retain(|id, _| !views.locals.contains(id));
     if tracked.is_empty() {
         return;
     }
@@ -894,6 +951,36 @@ fn keep() : void {
 }
 "#;
         assert!(accepts(PLAIN_LOCAL), "{:?}", refusals(PLAIN_LOCAL));
+    }
+
+    const PIPE_ACCESSOR: &str = r#"
+class Pipe : Closeable {
+    fd : i64;
+    constructor(fd : i64) { self.fd = fd; }
+    fn close(self) : void ! IOException {
+    }
+}
+class Holder {
+    p : Pipe;
+    constructor() { self.p = new Pipe(3); }
+    pub fn pick(self) : Pipe { return self.p; }
+}
+fn make() : Pipe { return new Pipe(4); }
+"#;
+
+    /// A local bound to an accessor's field is a view of storage the holder owns.
+    #[test]
+    fn test_closeable_check_local_bound_to_a_field_accessor_is_accepted() {
+        let source =
+            format!("{PIPE_ACCESSOR}fn use_it(h : Holder) : void {{ let r : Pipe = h.pick(); }}");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    /// The control: a call that builds the object hands over the duty to close.
+    #[test]
+    fn test_closeable_check_local_bound_to_a_fresh_result_is_e0511() {
+        let source = format!("{PIPE_ACCESSOR}fn use_it() : void {{ let r : Pipe = make(); }}");
+        assert_eq!(refusals(&source), vec![ErrorCode::E0511]);
     }
 
     /// A parameter is never tracked: the caller keeps the duty to release it.
