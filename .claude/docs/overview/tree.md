@@ -203,14 +203,14 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3715  (29 fichiers)
+  abi/                                      3722  (29 fichiers)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
     fn_name.rs                               273
     host_symbol.rs                            25
     io_symbol.rs                              21
-    libm_symbol.rs                            64
+    libm_symbol.rs                            71
     libraries.rs                              65
     llvm_md.rs                                93
     loop_hints.rs                             53
@@ -370,7 +370,7 @@ src/
   analysis.rs                                110
   ids.rs                                     441
   lib.rs                                     185
-  naming.rs                                   57
+  naming.rs                                   58
   ops.rs                                     224
   pattern.rs                                 182
   suspension.rs                              167
@@ -428,13 +428,13 @@ src/
       operators.rs                           206
       tests.rs                               150  [test]
       type_ops.rs                            121  [test]
-  naming/                                    697  (5 fichiers)
+  naming/                                    726  (5 fichiers)
     handles.rs                               133
     iteration.rs                              63
     lang_names.rs                             97
     member_keys.rs                           242
-    temporaries.rs                           162
-  program/                                  6940  (49 fichiers)
+    temporaries.rs                           191
+  program/                                  6946  (49 fichiers)
     analyses_run.rs                          141
     doors.rs                                 179
     error_mask.rs                            205
@@ -453,9 +453,9 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3291  (22 fichiers)
+    model/                                  3297  (22 fichiers)
       alloc_strategy.rs                      120
-      analysis_doors.rs                      201
+      analysis_doors.rs                      207
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             432
@@ -521,26 +521,27 @@ src/
       function_export.rs                     203
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     2247  (14 fichiers)
+  stmt/                                     2303  (15 fichiers)
     block.rs                                 115
     bounds_precheck.rs                       127
     bulk_array.rs                             85
     element_cleanup.rs                       426
+    inclusive_step.rs                         48
     loop_unroll.rs                            48
     loops.rs                                 122
-    mod.rs                                   435
+    mod.rs                                   437
     scope_state.rs                            53
     select_diamond.rs                        201
     trip_count.rs                             39
-    payloads/                                596  (4 fichiers)
+    payloads/                                602  (4 fichiers)
       arrays.rs                              142
       control.rs                             275
-      loops.rs                               165
+      loops.rs                               171
       mod.rs                                  14
-  tables/                                   1383  (9 fichiers)
+  tables/                                   1390  (9 fichiers)
     atomics.rs                               144
     builtin_properties.rs                    110
-    intrinsics.rs                             60
+    intrinsics.rs                             67
     mod.rs                                    14
     primitive_methods.rs                     421
     vector_math.rs                           125
@@ -548,14 +549,14 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               367
-  ty/                                       3916  (23 fichiers)
+  ty/                                       3937  (23 fichiers)
     alias.rs                                 196
     dimension.rs                             268
-    element_class.rs                          85
+    element_class.rs                         104
     indexable.rs                              98
     layout_repr.rs                            64
     leaves.rs                                165
-    mod.rs                                   313
+    mod.rs                                   315
     nullable.rs                               40
     ownership.rs                              71
     param_abi.rs                              38

@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48225  (325 fichiers)
+  hir_codegen/                             48262  (325 fichiers)
     mod.rs                                   213
     aggregates/                             1597  (16 fichiers)
       enum_ctor.rs                           100
@@ -500,24 +500,24 @@ src/
       prof_hooks.rs                          110
       return_policy.rs                        70
       tests.rs                               736  [test]
-    loops/                                  2928  (16 fichiers)
+    loops/                                  2951  (16 fichiers)
       bulk_bounds.rs                         141
       bulk_bounds_tests.rs                   310
       emit.rs                                236
       idiom.rs                               389
       metadata.rs                            110
-      mod.rs                                 353
+      mod.rs                                 354
       precheck.rs                            271
       precheck_tests.rs                      445
       tests.rs                               474  [test]
-      range/                                 673  (7 fichiers)
+      range/                                 695  (7 fichiers)
         blocks.rs                             62
         body.rs                               29
         compare.rs                            93
-        latch.rs                             259
-        lower.rs                             166
+        latch.rs                             270
+        lower.rs                             171
         mod.rs                                19
-        plan.rs                               45
+        plan.rs                               51
     mem/                                    4489  (25 fichiers)
       array_alloc_guards.rs                  180
       array_alloc_guards_tests.rs            316
@@ -546,7 +546,7 @@ src/
       new_array/                             183  (2 fichiers)
         arena.rs                              71
         grow.rs                              112
-    ops/                                    2825  (17 fichiers)
+    ops/                                    2839  (17 fichiers)
       arith.rs                               333
       atomic.rs                              296
       bit_vector.rs                           85
@@ -555,7 +555,7 @@ src/
       const_div.rs                           274
       const_div_tests.rs                      97
       div_guard.rs                           265
-      float_intrinsic.rs                      74
+      float_intrinsic.rs                      88
       guard_msg.rs                            23
       magic_div.rs                           214
       mod.rs                                 267
@@ -694,7 +694,7 @@ src/
     simd.rs                                   64
     strings.rs                                35
     testing.rs                                 9  [test]
-    tests.rs                                 376  [test]
+    tests.rs                                 377  [test]
   tests/                                     775  (4 fichiers)  [test]
     emission.rs                              287
     linkage.rs                               132
