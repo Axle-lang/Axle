@@ -11,9 +11,7 @@ use std::ptr;
 
 use super::chunk::{align_up, ArenaChunk, ALIGN, CHUNK_SIZE, MAX_FREELIST_CHUNKS};
 use super::tests_support::{on_fresh_thread, pool_counts, InlineArena, PoolCounts};
-use super::{
-    axle_arena_allocate, axle_arena_free_all, axle_arena_reset, axle_arena_reset_to_mark,
-};
+use super::{axle_arena_allocate, axle_arena_free_all, axle_arena_reset, axle_arena_reset_to_mark};
 
 /// More chunks than the freelist may keep.
 const OVER_CAP_CHUNKS: usize = MAX_FREELIST_CHUNKS + 2;

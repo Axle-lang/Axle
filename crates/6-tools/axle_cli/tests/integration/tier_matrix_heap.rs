@@ -40,11 +40,17 @@ fn scenario(log : Shared<Log>) : void {
 "#;
     let module = EmittedModule::emit(&counted_source(EXPECTED_DROPS, SCENARIO), "heap_factory");
     let make = module.function("make");
-    make.assert_calls(symbol::MALLOC, "an object that leaves its frame is a heap block");
+    make.assert_calls(
+        symbol::MALLOC,
+        "an object that leaves its frame is a heap block",
+    );
     make.assert_never_calls(symbol::FREE, "the caller owns the returned block");
     let scenario = module.function("scenario");
     scenario.assert_calls(symbol::FREE, "the holder of the result releases it");
-    scenario.assert_never_calls(symbol::MALLOC, "the caller allocates nothing of its own here");
+    scenario.assert_never_calls(
+        symbol::MALLOC,
+        "the caller allocates nothing of its own here",
+    );
     assert_counted("heap_factory", EXPECTED_DROPS, SCENARIO, ALLOCATION_FLOOR);
 }
 
@@ -78,7 +84,10 @@ fn scenario(log : Shared<Log>) : void {
     let module = EmittedModule::emit(&counted_source(EXPECTED_DROPS, SCENARIO), "heap_field");
     let build = module.function("build");
     build.assert_calls(symbol::MALLOC, "the owner it returns is a heap block");
-    build.assert_never_calls(symbol::FREE, "the owner hands the node on, it does not drop it");
+    build.assert_never_calls(
+        symbol::FREE,
+        "the owner hands the node on, it does not drop it",
+    );
     assert_counted("heap_field", EXPECTED_DROPS, SCENARIO, ALLOCATION_FLOOR);
 }
 
@@ -104,7 +113,12 @@ fn scenario(log : Shared<Log>) : void {
     for (i of 0..ROUNDS) { let a : Node = make(i, log); }
 }
 "#;
-    assert_counted("heap_global_bound", EXPECTED_DROPS, SCENARIO, ALLOCATION_FLOOR);
+    assert_counted(
+        "heap_global_bound",
+        EXPECTED_DROPS,
+        SCENARIO,
+        ALLOCATION_FLOOR,
+    );
 }
 
 /// A chain of `own` parameters moves one block down three frames and releases
@@ -314,7 +328,10 @@ fn main() : i32 {
 "#;
     let module = EmittedModule::emit(SOURCE, "heap_own_twin");
     let hand_over = module.function("hand_over");
-    hand_over.assert_calls(symbol::MALLOC, "an `own` argument is retained, so it is a heap block");
+    hand_over.assert_calls(
+        symbol::MALLOC,
+        "an `own` argument is retained, so it is a heap block",
+    );
     hand_over.assert_never_calls(symbol::FREE, "the callee took the release with the block");
     hand_over.assert_object_slots(0, "a retained object is never a frame slot");
     module

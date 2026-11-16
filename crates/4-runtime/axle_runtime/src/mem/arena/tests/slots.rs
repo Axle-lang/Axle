@@ -14,8 +14,8 @@ use std::ptr;
 use super::chunk::{ALIGN, CHUNK_SIZE};
 use super::tests_support::{on_fresh_thread, pool_counts, PoolCounts};
 use super::{
-    axle_arena_allocate, axle_arena_finalizers_len, axle_arena_free_all,
-    axle_arena_push_finalizer, current_or_mint, release_slot, slot_of, switch_arena, teardown,
+    axle_arena_allocate, axle_arena_finalizers_len, axle_arena_free_all, axle_arena_push_finalizer,
+    current_or_mint, release_slot, slot_of, switch_arena, teardown,
 };
 
 /// A small legacy request.
@@ -154,7 +154,10 @@ fn test_slots_a_switch_parks_one_contexts_chunks_and_restores_them() {
         assert!(!b_chunk.contains(&(a_first as usize)));
         switch_arena(b, a);
         assert_eq!(pool_counts().chunks, 1);
-        assert_eq!(axle_arena_allocate(SMALL) as usize, a_first as usize + SMALL);
+        assert_eq!(
+            axle_arena_allocate(SMALL) as usize,
+            a_first as usize + SMALL
+        );
         axle_arena_free_all();
         // SAFETY: both slots are parked on this test's words.
         unsafe {

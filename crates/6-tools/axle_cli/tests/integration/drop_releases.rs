@@ -940,7 +940,11 @@ fn scenario(log : Shared<Log>) : void {{
 }}
 "
     );
-    assert_drop_count("concrete_object_array_literal_keeps_its_drop_count", 3, &scenario);
+    assert_drop_count(
+        "concrete_object_array_literal_keeps_its_drop_count",
+        3,
+        &scenario,
+    );
 }
 
 /// A method returning a field must not stop the field's displaced value from

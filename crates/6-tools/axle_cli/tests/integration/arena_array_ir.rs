@@ -126,10 +126,7 @@ const LOOP_WITHOUT_REWIND: Probe = Probe {
 
 /// The module of `probe`'s sample, as codegen emitted it.
 fn ir_of(probe: &Probe) -> String {
-    raw_ir_at(
-        &format!("{MEMORY_DIR}/{}.axle", probe.sample),
-        OptLevel::O3,
-    )
+    raw_ir_at(&format!("{MEMORY_DIR}/{}.axle", probe.sample), OptLevel::O3)
 }
 
 /// `true` when `body` calls `callee`, the `declare` of it elsewhere in the module
@@ -146,7 +143,8 @@ fn allocates_from_the_allocator(body: &str) -> bool {
 
 /// `true` when `body` computes any `arena.*` value.
 fn uses_the_arena(body: &str) -> bool {
-    body.lines().any(|line| line.trim_start().starts_with("%arena."))
+    body.lines()
+        .any(|line| line.trim_start().starts_with("%arena."))
 }
 
 /// How many arena marks `body` packs: one per scope that rewinds.

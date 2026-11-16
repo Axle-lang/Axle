@@ -253,7 +253,10 @@ pub(super) fn assert_arena_finalizers(tag: &str, expected: i32, holder: &str, sc
     let scenario = guarded(scenario);
     let ir = raw_ir_of(&scenario_source(expected, &scenario), tag, OptLevel::O0);
     let body = function_body(&ir, holder);
-    for entry in [symbol::ARENA_PUSH_FINALIZER, symbol::ARENA_RUN_FINALIZERS_TO] {
+    for entry in [
+        symbol::ARENA_PUSH_FINALIZER,
+        symbol::ARENA_RUN_FINALIZERS_TO,
+    ] {
         assert!(
             calls(body, entry),
             "{tag}: premise: `{holder}` keeps its objects in the arena, so it must call \

@@ -124,7 +124,11 @@ pub(super) fn assert_released_at_most_once(
 /// exit code the program computes.
 fn plan_tally(tag: &str, source: &str, expected_exit: i32) -> (u64, u64) {
     let (code, stderr) = build_source_and_run_at(source, true, tag, OptLevel::O0);
-    assert_eq!(code, Some(expected_exit), "{tag}: exit code at O0\n{stderr}");
+    assert_eq!(
+        code,
+        Some(expected_exit),
+        "{tag}: exit code at O0\n{stderr}"
+    );
     let report = stderr
         .lines()
         .find(|line| is_tally_line(line))
@@ -134,7 +138,11 @@ fn plan_tally(tag: &str, source: &str, expected_exit: i32) -> (u64, u64) {
 
 fn assert_exit_at_o2(tag: &str, source: &str, expected_exit: i32) {
     let (code, stderr) = build_source_and_run_at(source, false, tag, OptLevel::O2);
-    assert_eq!(code, Some(expected_exit), "{tag}: exit code at O2\n{stderr}");
+    assert_eq!(
+        code,
+        Some(expected_exit),
+        "{tag}: exit code at O2\n{stderr}"
+    );
 }
 
 /// A module as codegen emitted it, before the pass pipeline.

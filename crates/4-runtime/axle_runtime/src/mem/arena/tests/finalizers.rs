@@ -12,8 +12,8 @@ use super::finalizers::run_all_finalizers;
 use super::state::ArenaState;
 use super::tests_support::{on_fresh_thread, pool_counts, InlineArena, PoolCounts};
 use super::{
-    axle_arena_allocate, axle_arena_finalizers_len, axle_arena_free_all,
-    axle_arena_push_finalizer, axle_arena_run_finalizers_to, teardown, ArenaFinalizer,
+    axle_arena_allocate, axle_arena_finalizers_len, axle_arena_free_all, axle_arena_push_finalizer,
+    axle_arena_run_finalizers_to, teardown, ArenaFinalizer,
 };
 
 /// Tag of the object stored in arena memory by the read-before-rewind test.

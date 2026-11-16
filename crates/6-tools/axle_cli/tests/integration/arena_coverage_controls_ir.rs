@@ -87,7 +87,6 @@ fn f(n : i64) : i64 {
         seed: 9,
         check: "if (f(n) != 7) { return 1; }",
         placement: Placement::Allocator,
-        ..Shape::STANDARD
     }
     .assert_placed_and_sound();
 }

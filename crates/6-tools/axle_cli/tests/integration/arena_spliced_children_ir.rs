@@ -43,7 +43,8 @@ fn calls(body: &str, callee: &str) -> bool {
 
 /// `true` when `body` computes any `arena.*` value.
 fn uses_the_arena(body: &str) -> bool {
-    body.lines().any(|line| line.trim_start().starts_with("%arena."))
+    body.lines()
+        .any(|line| line.trim_start().starts_with("%arena."))
 }
 
 /// The containers and their children are all bump allocations: the function

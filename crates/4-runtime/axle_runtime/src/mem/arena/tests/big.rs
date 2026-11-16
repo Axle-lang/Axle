@@ -148,7 +148,7 @@ fn test_big_allocations_are_distinct_non_overlapping_blocks() {
             .collect();
         starts.sort_unstable();
         for pair in starts.windows(2) {
-            assert!(pair[0] + CHUNK_SIZE + 1 <= pair[1], "{pair:?} overlap");
+            assert!(pair[0] + CHUNK_SIZE < pair[1], "{pair:?} overlap");
         }
         assert_eq!(arena.bigs_len, 3);
         axle_arena_free_all();

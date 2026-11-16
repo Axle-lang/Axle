@@ -171,7 +171,10 @@ fn test_bump_zero_size_slow_path_returns_null_and_writes_nothing() {
         assert_eq!(arena.cursor, SENTINEL_CURSOR);
         assert_eq!(arena.base as usize, SENTINEL_BASE);
         assert_eq!(arena.end, SENTINEL_END);
-        assert_eq!((arena.chunks_len, arena.bigs_len), (SENTINEL_COUNT, SENTINEL_COUNT));
+        assert_eq!(
+            (arena.chunks_len, arena.bigs_len),
+            (SENTINEL_COUNT, SENTINEL_COUNT)
+        );
         assert_eq!(
             pool_counts(),
             PoolCounts {
