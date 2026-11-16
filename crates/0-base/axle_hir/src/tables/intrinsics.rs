@@ -3,8 +3,9 @@
 //! A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM intrinsic
 //! is a correctness-preserving identity (same result, same rounding, no errno
 //! contract a real program observes). When a `@link`-bound `extern "C" fn` names
-//! one, sema stamps the matching variant on the function and codegen emits the
-//! `@llvm.<op>.f64` intrinsic instead of a `call @<sym>` into libm.
+//! one and declares the variant's float width, sema stamps the matching variant
+//! on the function and codegen emits the `@llvm.<op>.{f32,f64}` intrinsic
+//! instead of a `call @<sym>` into libm.
 //!
 //! The table lives apart from the `HirFunction` it is stamped on: the symbols it
 //! keys on are `axle_common::abi::libm_symbol`'s, and this is the one place the
@@ -48,6 +49,16 @@ pub enum IntrinsicLowering {
 }
 
 impl IntrinsicLowering {
+    /// Whether the lowering computes in `f32` (its operand and result are
+    /// `f32`) rather than `f64`. A binding qualifies for the variant only when
+    /// its declared parameter and return types are of that width.
+    pub fn is_single_precision(self) -> bool {
+        match self {
+            Self::FloorF32 | Self::CeilF32 => true,
+            Self::Sqrt | Self::Fabs | Self::Floor | Self::Ceil | Self::Trunc => false,
+        }
+    }
+
     /// Classify the symbol an `extern "C" fn`'s `@link` names into a faithful
     /// `@llvm` intrinsic, or `None` when the symbol is not one of the
     /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`

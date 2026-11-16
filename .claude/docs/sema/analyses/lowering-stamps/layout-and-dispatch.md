@@ -310,8 +310,11 @@ A per-function stamp on every faithful-libm `extern "C" fn` binding. It reads
 `HirFunction::link_symbol`. When the symbol is one of the whitelisted one-to-one
 IEEE operations (`sqrt`, `fabs`, `floor`, `ceil`, `trunc`, and the single-precision
 `floorf` and `ceilf`), it stamps
-`HirFunction::intrinsic: Option<IntrinsicLowering>` with the matching variant. Every
-other function keeps `None`. The symbol list is `axle_common::abi::libm_symbol`.
+`HirFunction::intrinsic: Option<IntrinsicLowering>` with the matching variant, provided
+the binding declares the variant's width: one parameter and a return type that are both
+`f32` for `FloorF32` and `CeilF32`, both `f64` for the others. A binding that names a
+faithful symbol with another signature (`floorf` over `f64`, `floor` over `f32`) keeps
+`None` and stays a plain libm call. Every other function keeps `None`. The symbol list is `axle_common::abi::libm_symbol`.
 
 The function-call lowerer reads `callee.intrinsic` off the resolved callee. A
 `Some(kind)` emits the `@llvm.<op>.f64` intrinsic on the single `f64` argument (`.f32`

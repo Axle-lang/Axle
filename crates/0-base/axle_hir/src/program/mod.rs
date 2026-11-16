@@ -28,6 +28,7 @@ pub use crate::tables::atomics::{AtomicCell, AtomicLowering, AtomicOperation, At
 pub use crate::tables::intrinsics::IntrinsicLowering;
 pub use analyses_run::AnalysesRun;
 pub use axle_common::DataInit;
+pub use doors::ClauseInstalled;
 pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
@@ -41,8 +42,8 @@ pub use model::alloc_strategy::{ArrayCountCheck, HirAllocStrategy};
 pub use model::annotation_value::AnnotationValue;
 pub use model::async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use model::binding::{
-    ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
-    SlotClass, UpsertRole,
+    ContainerMove, HirLocal, HirParameter, LocalRole, MapUpsertOps, ParamAbiAttrs,
+    ParamRcConvention, SlotClass, UpsertRole,
 };
 pub use model::body_keep::BodyKeep;
 pub use model::dispatch_tables::{

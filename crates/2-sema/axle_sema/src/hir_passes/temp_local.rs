@@ -10,7 +10,7 @@
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
 
-use axle_hir::{HirFunction, HirLocal, HirType, LocalId};
+use axle_hir::{HirFunction, HirLocal, HirType, LocalId, LocalRole};
 
 /// The next `LocalId.0` past the current maximum of `locals` (neither
 /// sorted nor gap-free), `0` for an empty table.
@@ -83,14 +83,28 @@ impl LocalMinter {
         ty: HirType,
         span: Span,
     ) -> LocalId {
+        self.fresh_in_role(name, ty, span, LocalRole::default())
+    }
+
+    /// [`Self::fresh`] for a local the compiler mints for a purpose a proof
+    /// must tell apart from an author's binding.
+    pub(crate) fn fresh_in_role(
+        &mut self,
+        name: impl FnOnce(LocalId) -> String,
+        ty: HirType,
+        span: Span,
+        role: LocalRole,
+    ) -> LocalId {
         let id = self.alloc.fresh();
-        self.minted.push(HirLocal {
+        let mut local = HirLocal {
             id,
             name: name(id),
             ty,
             span,
             ..HirLocal::default()
-        });
+        };
+        local.set_role(role);
+        self.minted.push(local);
         id
     }
 

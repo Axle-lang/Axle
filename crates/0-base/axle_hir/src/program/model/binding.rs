@@ -315,6 +315,32 @@ pub struct HirLocal {
     /// ([`Self::binder_owns_payload`]).
     #[serde(default)]
     pub payload_moved_out: bool,
+    /// What the compiler minted this local for, when it is not a binding the
+    /// author wrote; see [`LocalRole`]. Stamped by the synthesiser that mints the
+    /// local, through [`Self::set_role`].
+    ///
+    /// Not persisted: it is read by the whole-program proofs of the build that
+    /// synthesised the local, and the default role withholds an exemption, so a
+    /// local that reaches a later build without it costs a leak, never a double
+    /// release.
+    #[serde(skip)]
+    pub role: LocalRole,
+}
+
+/// The part a compiler-minted local plays, when it is not an author's binding.
+///
+/// A property of the binding rather than a convention of its spelling: a proof
+/// that needs to tell the minted copy from a user's `let` reads this, and a
+/// user's identifier can never collide with it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum LocalRole {
+    /// A binding the author wrote, or any minted local no proof treats apart.
+    #[default]
+    Binding,
+    /// The copy a synthesised destructor binds to the value of an enum field so
+    /// the tag-keyed payload release has a local to read. That copy is the
+    /// field's release, not a second holder of the payload.
+    FieldReleaseCopy,
 }
 
 /// Offset that marks a span as carrying no source position; `Span`'s display
@@ -347,6 +373,7 @@ impl Default for HirLocal {
             refcount_pair_is_net_zero: false,
             binder_owns_payload: false,
             payload_moved_out: false,
+            role: LocalRole::default(),
         }
     }
 }

@@ -54,7 +54,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, HirProgram, HirType, HirTypeDef, SlotOwnership, TypeId,
+    ArrayElementCleanup, ElementOwnership, HirProgram, HirType, HirTypeDef, LocalRole,
+    SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
@@ -180,9 +181,8 @@ impl FieldPlan {
         // holder carries its fields' handles to that holder.
         let mut holders = StructHolders::new();
         let mut views = AccessorViews::default();
-        // Cloned: the solve below reads `is_a_base` again, and the writers keep
-        // their own copy so the walk borrows nothing more.
-        let mut writers = FieldWriters::over(is_a_base.clone());
+        // Moved into the writers, which hand the set back once the walk is done.
+        let mut writers = FieldWriters::over(is_a_base);
         let callees = CalleeReturns {
             facts: ownership,
             proven: returns_owned_fresh,
@@ -197,6 +197,7 @@ impl FieldPlan {
                 own_params: &own_params,
                 function: f.id,
                 body: &f.body,
+                release_copies: f.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy),
                 disqualified: &mut disqualified,
                 stored: &mut stored,
                 views: &mut views,
@@ -206,6 +207,7 @@ impl FieldPlan {
             d.values.enter_body(&f.body);
             walk_hir_function(&mut d, f);
         }
+        let is_a_base = writers.overridable_classes();
         disqualified.extend(views.disqualified_keys(&writers, program));
         let viewed = views.viewed();
 
@@ -353,14 +355,13 @@ mod tests {
     use axle_ast::Mutability;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::naming;
     use axle_hir::{
         AccessBytes, ArraySize, CastKind, FunctionId, HirAllocStrategy, HirAllocation,
         HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirConditional,
         HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirLValue,
-        HirMatch, HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter, HirPattern, HirStmt,
-        HirStmtKind, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, ScalarSignedness,
-        UnwindEdge, Visibility,
+        HirLocal, HirMatch, HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter, HirPattern,
+        HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId,
+        ScalarSignedness, UnwindEdge, Visibility,
     };
 
     use super::*;
@@ -607,33 +608,52 @@ mod tests {
 
     /// `let <name> = self.data;` in a function of its own, beside a `grow` that
     /// stores a fresh array: whether the field keeps its release.
-    fn field_survives_copy_named(name: String) -> bool {
+    /// The local is named `name` and plays `role`.
+    fn field_survives_copy_named(name: &str, role: LocalRole) -> bool {
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
         let copy = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(0),
-                name,
+                name: name.to_string(),
                 ty: dyn_array_ty(),
                 init: Some(field_read(class)),
                 mutability: Mutability::Immutable,
             }),
             sp(),
         );
-        p.push_function(fn_with_body("teardown", vec![copy]));
+        let mut teardown = fn_with_body("teardown", vec![copy]);
+        let mut local = HirLocal {
+            id: LocalId::new(0),
+            name: name.to_string(),
+            ty: dyn_array_ty(),
+            span: sp(),
+            ..HirLocal::default()
+        };
+        local.set_role(role);
+        teardown.locals.push(local);
+        p.push_function(teardown);
         solve(&p).lookup(class, 0).is_some()
     }
 
     /// The copy a destructor binds to release an enum field is the release
     /// itself, so it does not count as a second holder; a copy the author wrote
-    /// does.
+    /// does, whatever it is named.
     #[test]
     fn test_field_plan_release_copy_does_not_disqualify_but_a_written_copy_does() {
-        assert!(field_survives_copy_named(naming::field_release_temp(
-            LocalId::new(0)
-        )));
-        assert!(!field_survives_copy_named("copy".to_string()));
+        assert!(field_survives_copy_named(
+            "copy",
+            LocalRole::FieldReleaseCopy
+        ));
+        assert!(!field_survives_copy_named("copy", LocalRole::Binding));
+    }
+
+    /// The role is the property; the spelling proves nothing.
+    #[test]
+    fn test_field_plan_a_local_spelled_like_a_release_copy_still_disqualifies() {
+        let spelled = axle_hir::naming::field_release_temp(LocalId::new(0));
+        assert!(!field_survives_copy_named(&spelled, LocalRole::Binding));
     }
 
     /// A struct `Holder { data : i32[] }`, a value type: its field is keyed

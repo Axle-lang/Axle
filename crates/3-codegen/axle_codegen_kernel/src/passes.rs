@@ -78,6 +78,15 @@ const NO_VERIFY_FIXPOINT: &str = "no-verify-fixpoint";
 /// build their own instcombine without the check.
 fn names_verifying_instcombine(spec: &str) -> bool {
     spec.match_indices(INSTCOMBINE).any(|(at, _)| {
+        // A pass name starts the spec or follows a separator: `aggressive-instcombine`
+        // is another pass, which verifies nothing.
+        let starts_a_name = spec[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|before| matches!(before, '(' | ','));
+        if !starts_a_name {
+            return false;
+        }
         let rest = &spec[at + INSTCOMBINE.len()..];
         let params = rest
             .strip_prefix('<')
@@ -183,5 +192,15 @@ mod tests {
             "instcombine<max-iterations=2;no-verify-fixpoint>"
         ));
         assert!(!names_verifying_instcombine("default<O3>"));
+    }
+
+    /// A pass whose name only ends in `instcombine` is another pass: the door
+    /// leaves it alone.
+    #[test]
+    fn test_names_verifying_instcombine_a_longer_pass_name_is_not_refused() {
+        assert!(!names_verifying_instcombine(
+            "function(aggressive-instcombine,simplifycfg)"
+        ));
+        assert!(!names_verifying_instcombine("aggressive-instcombine"));
     }
 }

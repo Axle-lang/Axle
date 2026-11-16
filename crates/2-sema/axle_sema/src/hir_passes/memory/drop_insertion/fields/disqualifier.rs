@@ -18,8 +18,8 @@ use std::ptr;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, ExprWrite, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    TypeId,
+    ExprWrite, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    LocalId, LocalRole, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{ctor_alloc_args, is_safe_move_in};
@@ -47,6 +47,9 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) function: FunctionId,
     /// Its body, whose tail is the function's result.
     pub(super) body: &'a HirBlock,
+    /// The locals of this function a destructor synthesiser minted as the copy
+    /// of an enum field's value ([`LocalRole::FieldReleaseCopy`]).
+    pub(super) release_copies: HashSet<LocalId>,
     pub(super) disqualified: &'a mut HashSet<(TypeId, u32)>,
     pub(super) stored: &'a mut HashSet<(TypeId, u32)>,
     pub(super) views: &'a mut AccessorViews,
@@ -134,15 +137,19 @@ impl FieldDisqualifier<'_> {
     }
 }
 
-/// `true` for the copy a destructor binds so the tag-keyed release of an enum
-/// field has a local to read.
-///
-/// That copy is the release of the field, not a second holder of its payload:
-/// nothing reads it but the release that follows. The plan is solved again once
-/// the destructors exist, and counting their own copy as an alias would refuse
-/// every enum field the destructor was synthesised for.
-fn is_release_copy(name: &str, init: &HirExpr) -> bool {
-    naming::is_field_release_temp(name) && matches!(init.kind, HirExprKind::Field(_))
+impl FieldDisqualifier<'_> {
+    /// `true` for the copy a destructor binds so the tag-keyed release of an enum
+    /// field has a local to read.
+    ///
+    /// That copy is the release of the field, not a second holder of its payload:
+    /// nothing reads it but the release that follows. The plan is solved again
+    /// once the destructors exist, and counting their own copy as an alias would
+    /// refuse every enum field the destructor was synthesised for. The copy is
+    /// known by the [`LocalRole`] its synthesiser stamped, so an author's local
+    /// can never be mistaken for it.
+    fn is_release_copy(&self, local: LocalId, init: &HirExpr) -> bool {
+        self.release_copies.contains(&local) && matches!(init.kind, HirExprKind::Field(_))
+    }
 }
 
 impl HirVisit for FieldDisqualifier<'_> {
@@ -174,7 +181,7 @@ impl HirVisit for FieldDisqualifier<'_> {
         // is judged by how the local is read and what the function can store.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = decl.init.as_ref() {
-                if !is_release_copy(&decl.name, init) {
+                if !self.is_release_copy(decl.local, init) {
                     self.disqualified.extend(init.field_leaf_keys());
                     self.views
                         .hold_in_local(&self.callees, self.function, decl.local, init);

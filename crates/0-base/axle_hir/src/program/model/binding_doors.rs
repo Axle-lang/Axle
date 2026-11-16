@@ -5,7 +5,9 @@
 //! the door names its writer: `git grep set_<fact>` lists the pass that
 //! concludes it.
 
-use super::binding::{HirLocal, HirParameter, ParamAbiAttrs, ParamRcConvention, SlotClass};
+use super::binding::{
+    HirLocal, HirParameter, LocalRole, ParamAbiAttrs, ParamRcConvention, SlotClass,
+};
 use super::body_keep::BodyKeep;
 use super::param_passing::ParamPassing;
 use crate::verdict::PointerNullability;
@@ -51,6 +53,13 @@ impl HirLocal {
     /// `hir_passes::payload_binder_move` is the single pass that concludes it.
     pub fn set_payload_moved_out(&mut self, moved: bool) {
         self.payload_moved_out = moved;
+    }
+
+    /// Stamp [`Self::role`] — the fact's one write door. The synthesiser that
+    /// mints a local for a purpose of its own (`hir_builder::synth_dtor`'s enum
+    /// field release) is the writer.
+    pub fn set_role(&mut self, role: LocalRole) {
+        self.role = role;
     }
 }
 

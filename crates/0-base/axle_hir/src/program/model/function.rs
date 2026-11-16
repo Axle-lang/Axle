@@ -242,12 +242,14 @@ pub struct HirFunction {
     #[serde(default)]
     pub upsert_role: Option<UpsertRole>,
     /// `Some(kind)` for a faithful libm `extern "C" fn` whose
-    /// `@link(symbol = …)` maps 1:1 to an `@llvm.<op>.f64` intrinsic. Codegen's
-    /// call lowerer emits the intrinsic instead of a `call` into libm, so it
-    /// never re-derives the choice from the symbol name (CONV-001).
+    /// `@link(symbol = …)` maps 1:1 to an `@llvm.<op>.{f32,f64}` intrinsic and
+    /// whose declared signature is that variant's float width. Codegen's call
+    /// lowerer emits the intrinsic instead of a `call` into libm, so it never
+    /// re-derives the choice from the symbol name (CONV-001).
     ///
     /// Stamped by `axle_sema::hir_analyses::intrinsic_lowering::run` from
-    /// [`IntrinsicLowering::for_symbol`]; `None` keeps the normal call path.
+    /// [`IntrinsicLowering::for_symbol`] and the declared signature; `None`
+    /// keeps the normal call path.
     pub intrinsic: Option<IntrinsicLowering>,
     /// `Some(kind)` for the `extern "C"` stub of a stdlib atomic-cell method
     /// (`AtomicI32.get`, …) whose body is one hardware atomic on the cell behind

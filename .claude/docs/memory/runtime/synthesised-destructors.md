@@ -160,11 +160,14 @@ storage somebody else releases.
 temp first (`let copy = self.s; DropEnumPayload(copy)`). The copy is not a second owner:
 its declaration reads a field place, which `drop_insertion` files as the container's, so
 no scope exit releases it again. The temp is a local of the destructor, minted through
-`LocalMinter` and committed onto it, like an explicit destructor's tail. Its name is the
-one `naming::field_release_temp` mints: the field plan is solved again once destructors
-exist, and it reads that name as the release itself rather than as a whole-enum copy,
-which would otherwise refuse every field the destructor was synthesised for and leave
-the stores' displaced payloads unreleased.
+`LocalMinter` and committed onto it, like an explicit destructor's tail. It carries the
+role `LocalRole::FieldReleaseCopy`, stamped through `HirLocal::set_role`: the field plan
+is solved again once destructors exist, and it reads that role as the release itself
+rather than as a whole-enum copy, which would otherwise refuse every field the
+destructor was synthesised for and leave the stores' displaced payloads unreleased. The
+role is a property of the binding, so an author's local never matches it whatever it is
+named; it is not persisted, and a local that reaches a later build without it costs a
+leak, never a second release.
 
 Whether the holder is the payload's only holder is the field plan's question, asked
 once before any destructor exists (`EnumFieldOwners`, the plan of

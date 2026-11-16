@@ -87,15 +87,17 @@ impl HirProgram {
     /// declaration lowered above the class would otherwise see a class that
     /// implements nothing and refuse a valid coercion. Only those two fields are
     /// written; the slot stays a reservation until [`Self::set_type`]. A slot that
-    /// is not a reserved class or exception is left untouched.
+    /// is not a reserved class or exception is left untouched, and the answer
+    /// says so: a clause that lands nowhere leaves the subtype relation short.
+    #[must_use]
     pub fn set_reserved_inheritance(
         &mut self,
         id: TypeId,
         base: Option<TypeId>,
         traits: Vec<TypeId>,
-    ) {
+    ) -> ClauseInstalled {
         if !self.reserved_types.contains(&id) {
-            return;
+            return ClauseInstalled::No;
         }
         match self.types.get_mut(id.0 as usize).map(|(_, def)| def) {
             Some(
@@ -112,6 +114,7 @@ impl HirProgram {
             ) => {
                 *slot_base = base;
                 *slot_traits = traits;
+                ClauseInstalled::Yes
             }
             Some(
                 HirTypeDef::Struct { .. }
@@ -119,7 +122,7 @@ impl HirProgram {
                 | HirTypeDef::Enum { .. }
                 | HirTypeDef::Alias { .. },
             )
-            | None => {}
+            | None => ClauseInstalled::No,
         }
     }
 
@@ -176,4 +179,14 @@ impl HirProgram {
         self.strings.push(s);
         id
     }
+}
+
+/// Whether [`HirProgram::set_reserved_inheritance`] wrote the clause onto its
+/// slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClauseInstalled {
+    /// The slot was a reserved class or exception and now carries the clause.
+    Yes,
+    /// The slot was not a reservation of a class or an exception.
+    No,
 }

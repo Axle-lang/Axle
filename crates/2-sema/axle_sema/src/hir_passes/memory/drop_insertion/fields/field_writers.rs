@@ -52,6 +52,11 @@ impl FieldWriters {
         }
     }
 
+    /// The classes some class extends, as the walk was given them.
+    pub(super) fn overridable_classes(&self) -> &HashSet<TypeId> {
+        &self.overridable_classes
+    }
+
     /// `function` evaluates `expr`; record what that node alone lets it write.
     pub(super) fn note_expr(
         &mut self,

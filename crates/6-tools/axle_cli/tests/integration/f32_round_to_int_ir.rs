@@ -1,10 +1,9 @@
 //! IR-text guard: an `f32` rounding to an integer converts from the `f32`.
 //!
-//! `floorToInt` and its siblings once widened the operand to `f64` before the
-//! saturating conversion. The widening is exact, so no result moved, and that is
-//! why only the IR shows it: the module carried a `fpext` and an `f64`
-//! conversion where the single-precision one does the same work, and a loop of
-//! such conversions kept its scalar form for the wider element.
+//! Widening the operand to `f64` first would be exact, so no result tells the
+//! two shapes apart and only the IR can: a `fpext` and an `f64` conversion do
+//! the single-precision one's work, and a loop of them keeps its scalar form for
+//! the wider element.
 
 use axle_codegen::OptLevel;
 

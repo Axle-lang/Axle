@@ -14,8 +14,8 @@ use axle_common::Mutability;
 use axle_hir::ty::ElementClassFacts;
 use axle_hir::{
     naming, ArrayElementCleanup, ArraySize, ElementOwnership, HirExpr, HirExprKind, HirFieldExpr,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl, NodeIdAllocator, ParamId,
-    PointerNullability, TypeId,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl, LocalRole, NodeIdAllocator,
+    ParamId, PointerNullability, TypeId,
 };
 
 use crate::hir_passes::LocalMinter;
@@ -312,7 +312,12 @@ fn enum_payload_release(
     span: axle_diagnostics::Span,
 ) -> Vec<HirStmt> {
     let ty = held.ty.clone();
-    let local = minter.fresh(naming::field_release_temp, ty.clone(), span);
+    let local = minter.fresh_in_role(
+        naming::field_release_temp,
+        ty.clone(),
+        span,
+        LocalRole::FieldReleaseCopy,
+    );
     let declaration = HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local,
@@ -412,22 +417,16 @@ pub(crate) fn field_cleanup_stmt_over(
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
-        FieldCleanup::EnumPayload(enum_ty) => {
-            let bound_copy = match &field_expr.kind {
-                HirExprKind::Local(local) => Some(*local),
-                _ => None,
-            };
-            match bound_copy {
-                Some(local) => HirStmt::new(
-                    HirStmtKind::DropEnumPayload {
-                        local,
-                        enum_ty: *enum_ty,
-                    },
-                    span,
-                ),
-                None => HirStmt::new(HirStmtKind::Expression(field_expr), span),
-            }
-        }
+        FieldCleanup::EnumPayload(enum_ty) => match field_expr.reads_local() {
+            Some(local) => HirStmt::new(
+                HirStmtKind::DropEnumPayload {
+                    local,
+                    enum_ty: *enum_ty,
+                },
+                span,
+            ),
+            None => HirStmt::new(HirStmtKind::Expression(field_expr), span),
+        },
     }
 }
 
@@ -738,6 +737,13 @@ mod tests {
             ),
             "the drop is keyed on the copy and the enum"
         );
+        let mut locals = Vec::new();
+        minter.append_to(&mut locals);
+        let [minted] = locals.as_slice() else {
+            panic!("the copy is the one local minted, got {}", locals.len());
+        };
+        assert_eq!(minted.id, copy.local);
+        assert_eq!(minted.role, LocalRole::FieldReleaseCopy);
     }
 
     #[test]

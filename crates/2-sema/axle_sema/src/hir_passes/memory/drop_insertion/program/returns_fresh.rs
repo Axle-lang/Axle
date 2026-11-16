@@ -39,7 +39,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     collect_binding_writes, collect_local_reads, record_binding_write, visitor, ArraySize,
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirMatch, HirPattern, HirProgram,
-    HirStmt, HirStmtKind, HirType, LocalId,
+    HirStmt, HirStmtKind, HirType, LocalId, MutationRef,
 };
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
@@ -487,16 +487,16 @@ fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> Returned
 
 /// The local and value of a plain `local = value;`, when `expr` is one.
 fn plain_store_to_local(expr: &HirExpr) -> Option<(LocalId, &HirExpr)> {
-    match &expr.kind {
-        HirExprKind::Assign(assign) => match &assign.target {
-            HirLValue::Local(local) => Some((*local, assign.value.as_ref())),
-            HirLValue::Param(_)
-            | HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => None,
-        },
-        _ => None,
+    let Some(MutationRef::Assign(assign)) = expr.as_mutation() else {
+        return None;
+    };
+    match &assign.target {
+        HirLValue::Local(local) => Some((*local, assign.value.as_ref())),
+        HirLValue::Param(_)
+        | HirLValue::Field { .. }
+        | HirLValue::Index { .. }
+        | HirLValue::Deref(_)
+        | HirLValue::Error => None,
     }
 }
 

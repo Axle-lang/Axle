@@ -50,10 +50,10 @@ pub use member_keys::{
 pub use temporaries::{
     async_await_temp_name, async_frame_name, async_pend_field_name, async_throw_temp_name,
     fallback_field_label, fallback_local_label, fallback_param_label, field_release_temp,
-    is_compiler_temporary, is_field_release_temp, outlined_tail, own_argument_temp,
-    own_discarded_temp, own_operand_temp, own_tail_temp, owned_param_binding_name,
-    return_temp_name, string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL,
-    ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX, OWN_TEMP_PREFIX,
+    is_compiler_temporary, moved_flag_temp, outlined_tail, own_argument_temp, own_discarded_temp,
+    own_operand_temp, own_tail_temp, owned_param_binding_name, return_temp_name, string_temp_name,
+    synthetic_arg_name, ADDRESS_EXPRESSION_LABEL, ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD,
+    ASYNC_STATE_FIELD_INDEX, OWN_TEMP_PREFIX,
 };
 
 #[cfg(test)]
@@ -159,6 +159,13 @@ mod tests {
     #[test]
     fn return_temp_name_formats_id() {
         assert_eq!(return_temp_name(3), "__ret3");
+    }
+
+    #[test]
+    fn moved_flag_temp_names_the_local_and_cannot_be_spelled_in_source() {
+        let name = moved_flag_temp(crate::LocalId::new(4));
+        assert_eq!(name, "__moved$4");
+        assert!(is_compiler_temporary(&name));
     }
 
     #[test]

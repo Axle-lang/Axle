@@ -20,6 +20,7 @@
 use axle_ast::declaration::{ClassDecl, ExceptionDecl, HasGenericParams};
 use axle_ast::Declaration;
 use axle_diagnostics::Span;
+use axle_hir::ClauseInstalled;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::declaration_visitor::DeclarationVisitor;
@@ -42,8 +43,12 @@ impl DeclarationVisitor for InheritanceClauseVisitor {
                 lower_class_inheritance(ctx, id, type_def::class_body(c), span)
             })
         });
-        ctx.program
-            .set_reserved_inheritance(id, clause.base, clause.traits.clone());
+        let installed =
+            ctx.program
+                .set_reserved_inheritance(id, clause.base, clause.traits.clone());
+        // `declared_type` answered a class or exception id, which pass 1
+        // reserved with that kind: anything else is a reservation drift.
+        debug_assert_eq!(installed, ClauseInstalled::Yes);
         ctx.naming.sigs.inheritance.insert(id, clause);
     }
 
@@ -58,8 +63,12 @@ impl DeclarationVisitor for InheritanceClauseVisitor {
             return;
         };
         let clause = lower_class_inheritance(ctx, id, type_def::exception_body(e), span);
-        ctx.program
-            .set_reserved_inheritance(id, clause.base, clause.traits.clone());
+        let installed =
+            ctx.program
+                .set_reserved_inheritance(id, clause.base, clause.traits.clone());
+        // `declared_type` answered a class or exception id, which pass 1
+        // reserved with that kind: anything else is a reservation drift.
+        debug_assert_eq!(installed, ClauseInstalled::Yes);
         ctx.naming.sigs.inheritance.insert(id, clause);
     }
 }

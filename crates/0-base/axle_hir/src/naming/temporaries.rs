@@ -143,19 +143,27 @@ pub fn return_temp_name(id: u32) -> String {
 /// mints.
 const FIELD_RELEASE_TEMP_PREFIX: &str = "__fieldrel$";
 
+/// What a drop flag starts with. The `$` cannot appear in a source identifier,
+/// so the prefix names a local only [`moved_flag_temp`] mints.
+const MOVED_FLAG_TEMP_PREFIX: &str = "__moved$";
+
+/// Name of the boolean that records, at run time, whether `local` was handed to
+/// a callee that releases it: the scope-exit release of `local` runs only while
+/// the flag is clear.
+///
+/// Example: `moved_flag_temp(LocalId::new(4))` → `"__moved$4"`.
+pub fn moved_flag_temp(local: LocalId) -> String {
+    format!("{MOVED_FLAG_TEMP_PREFIX}{}", local.0)
+}
+
 /// Name of the local a destructor binds a copy of an enum field to, so the
-/// tag-keyed payload release has a local to read. The whole-program field
-/// proof recognises the name ([`is_field_release_temp`]) because that copy is
-/// the release itself and not a second holder of the payload.
+/// tag-keyed payload release has a local to read. The name only labels the
+/// local; the whole-program field proof tells the copy apart by its
+/// [`LocalRole`](crate::LocalRole).
 ///
 /// Example: `field_release_temp(LocalId::new(4))` → `"__fieldrel$4"`.
 pub fn field_release_temp(local: LocalId) -> String {
     format!("{FIELD_RELEASE_TEMP_PREFIX}{}", local.0)
-}
-
-/// Whether `name` is a local [`field_release_temp`] minted.
-pub fn is_field_release_temp(name: &str) -> bool {
-    name.starts_with(FIELD_RELEASE_TEMP_PREFIX)
 }
 
 /// Fallback display label for a local whose source name was never
@@ -214,12 +222,5 @@ mod tests {
         assert!(!is_compiler_temporary("stream"));
         assert!(!is_compiler_temporary("own"));
         assert!(!is_compiler_temporary("owner"));
-    }
-
-    #[test]
-    fn test_field_release_temp_is_recognised_only_by_its_own_name() {
-        assert!(is_field_release_temp(&field_release_temp(LocalId::new(4))));
-        assert!(!is_field_release_temp(&return_temp_name(4)));
-        assert!(!is_field_release_temp("copy"));
     }
 }

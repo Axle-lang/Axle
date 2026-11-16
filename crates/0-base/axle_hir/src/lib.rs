@@ -124,14 +124,14 @@ pub use pattern::HirPattern;
 pub use program::{
     duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayRelease, AsyncDropKind,
     AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering, AtomicOperation,
-    AtomicOrdering, BodyKeep, CalleeReceiver, ClassFacts, ContainerMove, DataInit, DeclaredKind,
-    ErrorMask, ErrorRanks, FpMode, GuardOperands, Heat, HirAccessor, HirAllocStrategy,
-    HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm, HirFunction,
-    HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter, HirProgram,
-    HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, MapUpsertOps, NodeIdAllocator, OwnedChild, ParamAbiAttrs, ParamPassing,
-    ParamRcConvention, Reach, SlotClass, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, UpsertRole,
-    Wait, WhenMethod,
+    AtomicOrdering, BodyKeep, CalleeReceiver, ClassFacts, ClauseInstalled, ContainerMove, DataInit,
+    DeclaredKind, ErrorMask, ErrorRanks, FpMode, GuardOperands, Heat, HirAccessor,
+    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
+    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter,
+    HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
+    IntrinsicLowering, LocalRole, MapUpsertOps, NodeIdAllocator, OwnedChild, ParamAbiAttrs,
+    ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow, TraitDefaultImpl,
+    TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
