@@ -77,6 +77,17 @@ mod tests {
     }
 
     #[test]
+    fn test_run_single_precision_rounding_stamps_its_f32_kind() {
+        let mut p = HirProgram::new();
+        for s in ["floorf", "ceilf"] {
+            p.push_function(native_with_link(s));
+        }
+        run(&mut p);
+        assert_eq!(p.functions[0].intrinsic, Some(IntrinsicLowering::FloorF32));
+        assert_eq!(p.functions[1].intrinsic, Some(IntrinsicLowering::CeilF32));
+    }
+
+    #[test]
     fn test_run_transcendental_native_stays_none() {
         // `sin` / `pow` are NOT faithful 1:1 identities — their libm
         // call path must be preserved (errno / precision contract).

@@ -14,7 +14,8 @@
 //! Two families live here, told apart by what the compiler does with them:
 //!
 //! - The faithful, single-argument rounding / sign / root operations
-//!   ([`SQRT`] … [`TRUNC`]) lower to an `@llvm.*` intrinsic.
+//!   ([`SQRT`] … [`TRUNC`], and the single-precision [`FLOORF`] / [`CEILF`])
+//!   lower to an `@llvm.*` intrinsic.
 //! - The transcendentals and the other two-argument operations
 //!   ([`ERRNO_ONLY`]) keep the libm call: their `@llvm.*` forms still lower to
 //!   a libm call and carry a distinct precision contract, so redirecting buys
@@ -31,6 +32,11 @@ pub const FLOOR: &str = "floor";
 pub const CEIL: &str = "ceil";
 /// `trunc(x)` — round toward zero → `@llvm.trunc.f64`.
 pub const TRUNC: &str = "trunc";
+/// `floorf(x)` — single-precision `floor` → `@llvm.floor.f32`, so an `f32`
+/// rounds without widening to `f64` and narrowing back.
+pub const FLOORF: &str = "floorf";
+/// `ceilf(x)` — single-precision `ceil` → `@llvm.ceil.f32`.
+pub const CEILF: &str = "ceilf";
 /// `sinf(x)` — single-precision sine; the runtime carries it over vectors too.
 pub const SINF: &str = "sinf";
 /// `cosf(x)` — single-precision cosine; the runtime carries it over vectors too.
@@ -54,11 +60,12 @@ pub const ERRNO_ONLY: &[&str] = &[
     "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "log",
     "log2", "log10", "pow", "cbrt", "hypot", "round", "fmod", "sinf", "cosf", "tanf", "asinf",
     "acosf", "atanf", "sinhf", "coshf", "tanhf", "expf", "logf", "log2f", "log10f", "powf",
-    "cbrtf",
+    "cbrtf", "roundf",
 ];
 
 /// Whether a declaration of `symbol` may claim no memory effect: one of the
 /// intrinsic-lowered operations, or one of [`ERRNO_ONLY`].
 pub fn claims_no_memory_effect(symbol: &str) -> bool {
-    matches!(symbol, SQRT | FABS | FLOOR | CEIL | TRUNC) || ERRNO_ONLY.contains(&symbol)
+    matches!(symbol, SQRT | FABS | FLOOR | CEIL | TRUNC | FLOORF | CEILF)
+        || ERRNO_ONLY.contains(&symbol)
 }

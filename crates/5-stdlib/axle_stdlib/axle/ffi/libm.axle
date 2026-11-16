@@ -305,3 +305,25 @@ extern "C" fn cbrtf(x : f32) : f32;
  */
 @link(symbol = "powf")
 extern "C" fn powf(base : f32, exponent : f32) : f32;
+
+/**
+ * Largest integral value not greater than `x`, in single precision.
+ * @param x  value to round down.
+ */
+@link(symbol = "floorf")
+extern "C" fn floorf(x : f32) : f32;
+
+/**
+ * Smallest integral value not less than `x`, in single precision.
+ * @param x  value to round up.
+ */
+@link(symbol = "ceilf")
+extern "C" fn ceilf(x : f32) : f32;
+
+/**
+ * Nearest integral value to `x`, rounding halves away from zero, in single
+ * precision.
+ * @param x  value to round.
+ */
+@link(symbol = "roundf")
+extern "C" fn roundf(x : f32) : f32;

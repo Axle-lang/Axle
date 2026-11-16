@@ -253,8 +253,9 @@ fn test_int_intrinsic_stems_are_pairwise_distinct() {
 
 #[test]
 fn test_ll_float_unary_intrinsic_formats_op() {
-    assert_eq!(ll_float_unary_intrinsic("sqrt"), "llvm.sqrt.f64");
-    assert_eq!(ll_float_unary_intrinsic("fabs"), "llvm.fabs.f64");
+    assert_eq!(ll_float_unary_intrinsic("sqrt", 64), "llvm.sqrt.f64");
+    assert_eq!(ll_float_unary_intrinsic("fabs", 64), "llvm.fabs.f64");
+    assert_eq!(ll_float_unary_intrinsic("floor", 32), "llvm.floor.f32");
 }
 
 #[test]

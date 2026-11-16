@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// The inclusive latch carries a wrap guard only where the bound may be the
+// counter type's last value: a literal below it steps unconditionally, a bound
+// known only at run time keeps the guard. The body is a recurrence rather than
+// a sum, so no reduction rewrite replaces the loop under test.
+
+fn literalBound() : i32 {
+    let mut acc = 1;
+    for (i of 0..=1000) {
+        acc = acc * 3 + i;
+    }
+    return acc;
+}
+
+fn runtimeBound(n : i32) : i32 {
+    let mut acc = 1;
+    for (i of 0..=n) {
+        acc = acc * 3 + i;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    if (literalBound() != runtimeBound(1000)) { return 1; }
+    return 0;
+}

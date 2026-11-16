@@ -649,6 +649,8 @@ mod tests {
             libm_symbol::FLOOR,
             libm_symbol::CEIL,
             libm_symbol::TRUNC,
+            libm_symbol::FLOORF,
+            libm_symbol::CEILF,
         ];
         for symbol in candidates {
             let mut f = HirFunction {

@@ -148,8 +148,8 @@ pub use stmt::{
     HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
     HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel,
     HirPrecheckWindow, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
-    HirTripCount, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, LoopUnrollDirective,
-    NestedItemRef, SlotOwnership,
+    HirTripCount, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, InclusiveStep,
+    LoopUnrollDirective, NestedItemRef, SlotOwnership,
 };
 pub use ty::nullable;
 pub use ty::{

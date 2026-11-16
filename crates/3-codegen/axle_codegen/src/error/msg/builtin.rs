@@ -218,11 +218,11 @@ pub fn float_intrinsic_arity(intrinsic: impl Display, got: usize) -> String {
 }
 
 /// A faithful-libm intrinsic lowering received an operand that is not
-/// `f64`. Sema typed the libm binding's parameter `f64`, so a
-/// non-`f64` operand here is a sema↔codegen drift — surfaced rather
-/// than coerced.
-pub fn float_intrinsic_operand_not_f64(intrinsic: impl Display) -> String {
-    format!("{}: operand is not f64", intrinsic)
+/// `f<float_bits>`. Sema typed the libm binding's parameter at the width the
+/// stamped intrinsic computes in, so another width here is a sema↔codegen
+/// drift — surfaced rather than coerced.
+pub fn float_intrinsic_operand_width_mismatch(intrinsic: impl Display, float_bits: u32) -> String {
+    format!("{}: operand is not f{}", intrinsic, float_bits)
 }
 
 /// A faithful-libm intrinsic lowering called the LLVM intrinsic but
@@ -382,10 +382,14 @@ mod tests {
     }
 
     #[test]
-    fn test_float_intrinsic_operand_not_f64_embeds_intrinsic_name() {
+    fn test_float_intrinsic_operand_width_mismatch_embeds_name_and_width() {
         assert_eq!(
-            float_intrinsic_operand_not_f64("llvm.sqrt.f64"),
+            float_intrinsic_operand_width_mismatch("llvm.sqrt.f64", 64),
             "llvm.sqrt.f64: operand is not f64"
+        );
+        assert_eq!(
+            float_intrinsic_operand_width_mismatch("llvm.floor.f32", 32),
+            "llvm.floor.f32: operand is not f32"
         );
     }
 

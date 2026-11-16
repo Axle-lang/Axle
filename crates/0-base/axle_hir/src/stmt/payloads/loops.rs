@@ -54,6 +54,12 @@ pub struct HirLoopMeta {
     /// never learns a field was absent.
     #[serde(default)]
     pub trip_count: crate::HirTripCount,
+    /// Whether the last step of an inclusive range loop stays inside the
+    /// counter type, decided by sema's `trip_count` analysis. Codegen's latch
+    /// is unconditional when it does and wrap-guarded otherwise; the default
+    /// is the guarded one, correct for every bound.
+    #[serde(default)]
+    pub inclusive_step: crate::InclusiveStep,
 }
 
 impl HirLoopMeta {

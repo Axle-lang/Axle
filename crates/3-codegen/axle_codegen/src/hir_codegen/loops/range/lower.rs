@@ -95,7 +95,12 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         header_bb: blocks.header,
         exit_bb: blocks.exit,
         vectorize_hint: plan.vectorize_hint,
-        overflow: LatchOverflow::of(range, upper, plan.elem_ty.scalar_signedness()),
+        overflow: LatchOverflow::of(
+            range,
+            upper,
+            plan.elem_ty.scalar_signedness(),
+            plan.inclusive_step,
+        ),
     };
     let (next_value, increment_bb) = emit_increment(cg, &blocks, step)?;
 

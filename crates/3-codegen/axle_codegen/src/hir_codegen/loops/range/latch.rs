@@ -10,7 +10,7 @@
 //! type — see [`LatchOverflow`].
 
 use axle_common::VectorizeHint;
-use axle_hir::{HirRangeBinary, RangeSignedness, ScalarSignedness};
+use axle_hir::{HirRangeBinary, InclusiveStep, RangeSignedness, ScalarSignedness};
 
 use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::downcast;
@@ -111,10 +111,12 @@ impl StepFlags {
 pub(super) enum LatchOverflow {
     /// `lo..hi`: the header enters the body only with `i < hi`, so the step
     /// lands on `hi` at most — representable by construction, whatever `hi`
-    /// is at run time.
+    /// is at run time. Also `lo..=hi` when sema stamped
+    /// [`InclusiveStep::StaysInCounterType`]: `hi` is a literal below the
+    /// type's last value, so `i <= hi` keeps `i + 1` representable.
     Fits { flags: StepFlags },
-    /// `lo..=hi`: the last step runs from `hi` to `hi + 1`, and `hi` may be
-    /// the type's last value. A wrap flag there would make that step poison,
+    /// `lo..=hi` with no such stamp: the last step runs from `hi` to `hi + 1`,
+    /// and `hi` may be the type's last value. A wrap flag there would make that step poison,
     /// and the header's inclusive compare (`i <= hi`) is then a tautology once
     /// the value has wrapped — so the step carries no flags and one that wraps
     /// leaves the loop.
@@ -126,13 +128,21 @@ pub(super) enum LatchOverflow {
 }
 
 impl LatchOverflow {
-    /// The verdict for a range's bound form under its stamped reading.
-    pub(super) fn of(range: &HirRangeBinary, upper: UpperBound, counter: ScalarSignedness) -> Self {
-        match upper {
-            UpperBound::Exclusive => Self::Fits {
+    /// The verdict for a range's bound form under its stamped reading, and
+    /// the loop's [`InclusiveStep`] stamp.
+    pub(super) fn of(
+        range: &HirRangeBinary,
+        upper: UpperBound,
+        counter: ScalarSignedness,
+        inclusive_step: InclusiveStep,
+    ) -> Self {
+        match (upper, inclusive_step) {
+            (UpperBound::Exclusive, InclusiveStep::MayLeaveCounterType)
+            | (UpperBound::Exclusive, InclusiveStep::StaysInCounterType)
+            | (UpperBound::Inclusive, InclusiveStep::StaysInCounterType) => Self::Fits {
                 flags: StepFlags::within(range, counter),
             },
-            UpperBound::Inclusive => Self::MayOverflow {
+            (UpperBound::Inclusive, InclusiveStep::MayLeaveCounterType) => Self::MayOverflow {
                 reading: RangeCompare::reading_of(range.signedness),
             },
         }
@@ -157,8 +167,9 @@ pub(super) struct InductionStep<'ctx> {
 ///
 /// `nsw` rests on the counter's signedness and, for an exclusive range, on
 /// `i + 1 <= hi`: the last step lands on `hi`, never past it, so the addition
-/// is representable by the bound form itself. An inclusive range has no such
-/// proof — its last step leaves `hi` — so it takes the guarded shape.
+/// is representable by the bound form itself. An inclusive range has that proof
+/// only when sema stamped [`InclusiveStep::StaysInCounterType`]; without it the
+/// last step leaves `hi`, so it takes the guarded shape.
 fn emit_latch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     step: InductionStep<'ctx>,
@@ -264,8 +275,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirNodeId,
-        HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, LocalId,
-        LoopUnrollDirective, ParamId, RangeSignedness, ScalarSignedness,
+        HirParameter, HirProgram, HirRangeBinary, HirStmt, HirStmtKind, HirType, InclusiveStep,
+        LocalId, LoopUnrollDirective, ParamId, RangeSignedness, ScalarSignedness,
     };
 
     use axle_codegen_kernel::compare::Signedness;
@@ -321,6 +332,28 @@ mod tests {
         body: Vec<HirStmt>,
         directive: LoopUnrollDirective,
     ) -> String {
+        range_loop_stamped_ir(
+            lo,
+            hi,
+            inclusive,
+            signedness,
+            body,
+            directive,
+            InclusiveStep::default(),
+        )
+    }
+
+    /// [`range_loop_with_ir`] with the loop carrying `inclusive_step`, the
+    /// stamp sema's analysis would have written.
+    fn range_loop_stamped_ir(
+        lo: HirExpr,
+        hi: HirExpr,
+        inclusive: bool,
+        signedness: RangeSignedness,
+        body: Vec<HirStmt>,
+        directive: LoopUnrollDirective,
+        inclusive_step: InclusiveStep,
+    ) -> String {
         let elem = lo.ty.clone();
         let iterable = HirExpr::new(
             HirNodeId::new(0),
@@ -342,6 +375,7 @@ mod tests {
             meta: Default::default(),
         };
         for_of.meta.unroll_directive = directive;
+        for_of.meta.inclusive_step = inclusive_step;
         let f = HirFunction {
             name: "f".into(),
             params: vec![HirParameter {
@@ -555,7 +589,12 @@ mod tests {
     #[test]
     fn test_latch_overflow_exclusive_bound_fits_with_the_range_flags() {
         let range = range_binary(false, RangeSignedness::BothNonNeg);
-        match LatchOverflow::of(&range, UpperBound::Exclusive, ScalarSignedness::Signed) {
+        match LatchOverflow::of(
+            &range,
+            UpperBound::Exclusive,
+            ScalarSignedness::Signed,
+            InclusiveStep::default(),
+        ) {
             LatchOverflow::Fits { flags } => assert_eq!(flags.llvm(), IntWrapFlags::NSW_NUW),
             LatchOverflow::MayOverflow { .. } => {
                 panic!("an exclusive bound must not guard its step")
@@ -568,7 +607,12 @@ mod tests {
     #[test]
     fn test_latch_overflow_exclusive_mixed_sign_range_keeps_only_nsw() {
         let range = range_binary(false, RangeSignedness::MixedSigned);
-        match LatchOverflow::of(&range, UpperBound::Exclusive, ScalarSignedness::Signed) {
+        match LatchOverflow::of(
+            &range,
+            UpperBound::Exclusive,
+            ScalarSignedness::Signed,
+            InclusiveStep::default(),
+        ) {
             LatchOverflow::Fits { flags } => assert_eq!(flags.llvm(), IntWrapFlags::NSW),
             LatchOverflow::MayOverflow { .. } => {
                 panic!("an exclusive bound must not guard its step")
@@ -586,13 +630,82 @@ mod tests {
             &non_negative,
             UpperBound::Inclusive,
             ScalarSignedness::Signed,
+            InclusiveStep::default(),
         ) {
             LatchOverflow::MayOverflow { reading } => assert_eq!(reading, Signedness::Unsigned),
             LatchOverflow::Fits { .. } => panic!("an inclusive bound may overflow its step"),
         }
-        match LatchOverflow::of(&mixed, UpperBound::Inclusive, ScalarSignedness::Signed) {
+        match LatchOverflow::of(
+            &mixed,
+            UpperBound::Inclusive,
+            ScalarSignedness::Signed,
+            InclusiveStep::default(),
+        ) {
             LatchOverflow::MayOverflow { reading } => assert_eq!(reading, Signedness::Signed),
             LatchOverflow::Fits { .. } => panic!("an inclusive bound may overflow its step"),
+        }
+    }
+
+    /// An inclusive bound sema proved below the type's last value fits like an
+    /// exclusive one and carries the same flags.
+    #[test]
+    fn test_latch_overflow_inclusive_bound_stamped_in_type_fits_with_the_range_flags() {
+        let range = range_binary(true, RangeSignedness::BothNonNeg);
+        match LatchOverflow::of(
+            &range,
+            UpperBound::Inclusive,
+            ScalarSignedness::Signed,
+            InclusiveStep::StaysInCounterType,
+        ) {
+            LatchOverflow::Fits { flags } => assert_eq!(flags.llvm(), IntWrapFlags::NSW_NUW),
+            LatchOverflow::MayOverflow { .. } => {
+                panic!("a bound stamped in-type must not guard its step")
+            }
+        }
+    }
+
+    /// A literal bound below the type's last value makes the inclusive latch
+    /// the exclusive one: flagged add, unconditional back-edge, no wrap compare.
+    #[test]
+    fn test_inclusive_range_latch_with_a_stamped_literal_bound_is_unconditional() {
+        let ir = range_loop_stamped_ir(
+            int_lit(0, HirType::I32),
+            int_lit(100, HirType::I32),
+            true,
+            RangeSignedness::BothNonNeg,
+            Vec::new(),
+            LoopUnrollDirective::Inherit,
+            InclusiveStep::StaysInCounterType,
+        );
+        assert!(
+            increment_line(&ir).contains(" = add nuw nsw i32 "),
+            "an in-type inclusive step proves both flags:\n{ir}"
+        );
+        assert!(
+            !ir.contains("loop.i.wrap"),
+            "an in-type inclusive step needs no wrap compare:\n{ir}"
+        );
+    }
+
+    /// Without the stamp — a bound that is the type's last value, or one only
+    /// known at run time — the guarded latch stays.
+    #[test]
+    fn test_inclusive_range_latch_without_the_stamp_keeps_the_wrap_guard() {
+        for hi in [
+            int_lit(i128::from(i32::MAX), HirType::I32),
+            param(HirType::I32),
+        ] {
+            let ir = range_loop_stamped_ir(
+                int_lit(0, HirType::I32),
+                hi,
+                true,
+                RangeSignedness::BothNonNeg,
+                Vec::new(),
+                LoopUnrollDirective::Inherit,
+                InclusiveStep::MayLeaveCounterType,
+            );
+            assert!(ir.contains("loop.i.wrap = icmp ult"), "{ir}");
+            assert!(!increment_line(&ir).contains("nsw"), "{ir}");
         }
     }
 

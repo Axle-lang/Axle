@@ -22,6 +22,7 @@ mod block;
 mod bounds_precheck;
 mod bulk_array;
 mod element_cleanup;
+mod inclusive_step;
 mod loop_unroll;
 mod loops;
 mod payloads;
@@ -32,6 +33,7 @@ mod trip_count;
 pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel, HirPrecheckWindow};
 pub use bulk_array::BulkArrayOperands;
 pub use element_cleanup::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
+pub use inclusive_step::InclusiveStep;
 pub use loop_unroll::LoopUnrollDirective;
 pub use loops::{HirLoop, HirLoopMut};
 pub use payloads::{

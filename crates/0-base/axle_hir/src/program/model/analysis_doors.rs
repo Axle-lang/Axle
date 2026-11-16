@@ -12,7 +12,7 @@ use crate::stmt::LoopUnrollDirective;
 use crate::{
     BulkBounds, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirForOfStmt,
     HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray,
-    HirProgram, HirTripCount, IndexSignedness, InlineHint, IntrinsicLowering,
+    HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering,
 };
 
 impl HirFunction {
@@ -90,6 +90,12 @@ impl HirLoopMeta {
     /// Stamp [`Self::trip_count`]; `hir_analyses::trip_count` alone concludes it.
     pub fn set_trip_count(&mut self, trip_count: HirTripCount) {
         self.trip_count = trip_count;
+    }
+
+    /// Stamp [`Self::inclusive_step`]; `hir_analyses::trip_count` alone
+    /// concludes it, beside [`Self::trip_count`].
+    pub fn set_inclusive_step(&mut self, inclusive_step: InclusiveStep) {
+        self.inclusive_step = inclusive_step;
     }
 
     /// Stamp [`Self::unroll_directive`] from the heuristics; the one other

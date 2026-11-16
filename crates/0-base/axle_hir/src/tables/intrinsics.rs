@@ -22,8 +22,9 @@ use axle_common::abi::libm_symbol;
 /// `fabs`, …) instead of a call into the math library; `clang` / `gcc` / `rustc`
 /// perform the same substitution.
 ///
-/// Scope is deliberately narrow: only the faithful, single-`f64`
-/// rounding / sign / root operations. The transcendental symbols
+/// Scope is deliberately narrow: only the faithful, single-argument
+/// rounding / sign / root operations — in `f64`, plus the `f32` `floor` and
+/// `ceil` that an `f32` rounding-to-integer converts from directly. The transcendental symbols
 /// (`sin` / `exp` / `pow` / …) are excluded — their `@llvm.*` forms
 /// still lower to a libm call *and* carry a different precision contract, so
 /// there is no speed win and a real risk of semantic drift. Their
@@ -40,6 +41,10 @@ pub enum IntrinsicLowering {
     Ceil,
     /// `trunc` → `@llvm.trunc.f64`.
     Trunc,
+    /// `floorf` → `@llvm.floor.f32`.
+    FloorF32,
+    /// `ceilf` → `@llvm.ceil.f32`.
+    CeilF32,
 }
 
 impl IntrinsicLowering {
@@ -54,6 +59,8 @@ impl IntrinsicLowering {
             libm_symbol::FLOOR => Some(Self::Floor),
             libm_symbol::CEIL => Some(Self::Ceil),
             libm_symbol::TRUNC => Some(Self::Trunc),
+            libm_symbol::FLOORF => Some(Self::FloorF32),
+            libm_symbol::CEILF => Some(Self::CeilF32),
             _ => None,
         }
     }

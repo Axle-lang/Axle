@@ -91,13 +91,13 @@ pub const LL_INTR_USUB_SAT: &str = "llvm.usub.sat";
 /// `llvm.masked.compressstore.v32i16`.
 pub const LL_INTR_COMPRESS_STORE: &str = "llvm.masked.compressstore";
 
-/// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
+/// LLVM unary float math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
 /// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
-/// `"trunc"`). Used to lower a faithful libm `extern "C" fn` binding
-/// (`HirFunction::intrinsic`) to a single native instruction instead
-/// of a `call @<sym>` into libm.
-pub fn ll_float_unary_intrinsic(op: &str) -> String {
-    format!("llvm.{}.f64", op)
+/// `"trunc"`) and `float_bits` the operand width. Used to lower a faithful
+/// libm `extern "C" fn` binding (`HirFunction::intrinsic`) to a single native
+/// instruction instead of a `call @<sym>` into libm.
+pub fn ll_float_unary_intrinsic(op: &str, float_bits: u32) -> String {
+    format!("llvm.{}.f{}", op, float_bits)
 }
 
 /// LLVM saturating float→signed-int intrinsic name — e.g.

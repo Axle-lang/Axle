@@ -1389,3 +1389,19 @@ new blob read by the old one fails to decode a stdlib body, rather than silently
 the release as somebody else's.
 
 **Snapshot:** none; `AllocEscape` is not among the pinned `size_of` types.
+
+## 84 — an inclusive range loop says whether its last step stays in the counter type
+
+**What changed:** `HirLoopMeta` gains `inclusive_step: InclusiveStep`, after `trip_count`,
+and `IntrinsicLowering` gains `FloorF32` and `CeilF32`, after `Trunc`.
+
+**Why the bytes move:** every loop statement in a carried body holds a `HirLoopMeta`, and
+bincode is positional: a blob written without the field and read by a compiler that expects
+it shifts every byte after the loop's metadata by one. The two appended variants keep the
+existing indices, but a blob that names one and is read by a compiler that does not know it
+decodes an index that names nothing.
+
+**What the mis-decode would have cost:** a stdlib body decoded as garbage or refused, never a
+silently wrong loop; the stamp defaults to the guarded latch.
+
+**Snapshot:** none; `HirLoopMeta` is not among the pinned `size_of` types.

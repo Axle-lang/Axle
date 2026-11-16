@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// The `f32` roundings to an integer convert from the single-precision value
+// itself. Widening to `f64` is exact, so the answer must equal the `f64`
+// path's for every input: negatives, halves, saturation and NaN.
+
+fn agrees(x : f32) : bool {
+    let wide : f64 = x as f64;
+    if (x.floorToInt() != wide.floorToInt()) { return false; }
+    if (x.ceilToInt() != wide.ceilToInt()) { return false; }
+    if (x.truncToInt() != wide.truncToInt()) { return false; }
+    if (x.round() != wide.round()) { return false; }
+    return true;
+}
+
+fn main() : i32 {
+    let half : f32 = 2.5;
+    if (half.floorToInt() != 2) { return 1; }
+    if (half.ceilToInt() != 3) { return 2; }
+    if (half.truncToInt() != 2) { return 3; }
+    if (half.round() != 3) { return 4; }
+
+    let negative_half : f32 = -2.5;
+    if (negative_half.floorToInt() != -3) { return 5; }
+    if (negative_half.ceilToInt() != -2) { return 6; }
+    if (negative_half.truncToInt() != -2) { return 7; }
+    if (negative_half.round() != -3) { return 8; }
+
+    let small_negative : f32 = -0.4;
+    if (small_negative.floorToInt() != -1) { return 9; }
+    if (small_negative.ceilToInt() != 0) { return 10; }
+    if (small_negative.round() != 0) { return 11; }
+
+    if (!agrees(0.5)) { return 12; }
+    if (!agrees(-0.5)) { return 13; }
+    if (!agrees(1.0)) { return 14; }
+    if (!agrees(-1.0)) { return 15; }
+    if (!agrees(8388607.5)) { return 16; }
+    if (!agrees(-8388607.5)) { return 17; }
+    if (!agrees(16777216.0)) { return 18; }
+
+    let million : f32 = 1000000.0;
+    let huge : f32 = million * million * million * million * million * million;
+    let top : i64 = 9223372036854775807;
+    let bottom : i64 = -top - 1;
+    if (huge.floorToInt() != top) { return 19; }
+    if (huge.ceilToInt() != top) { return 20; }
+    if (huge.truncToInt() != top) { return 21; }
+    if (huge.round() != top) { return 22; }
+    if (!agrees(huge)) { return 23; }
+
+    let negative_huge : f32 = -huge;
+    if (negative_huge.floorToInt() != bottom) { return 24; }
+    if (negative_huge.ceilToInt() != bottom) { return 25; }
+    if (!agrees(negative_huge)) { return 26; }
+
+    let zero : f32 = 0.0;
+    let not_a_number : f32 = zero / zero;
+    if (not_a_number.floorToInt() != 0) { return 27; }
+    if (not_a_number.ceilToInt() != 0) { return 28; }
+    if (not_a_number.truncToInt() != 0) { return 29; }
+    if (not_a_number.round() != 0) { return 30; }
+
+    return 0;
+}

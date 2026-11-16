@@ -229,6 +229,12 @@ mod array_element_align_ir;
 #[path = "integration/float_div_ieee_ir.rs"]
 mod float_div_ieee_ir;
 
+#[path = "integration/f32_round_to_int_ir.rs"]
+mod f32_round_to_int_ir;
+
+#[path = "integration/inclusive_range_latch_ir.rs"]
+mod inclusive_range_latch_ir;
+
 #[path = "integration/gather_unroll_boost_ir.rs"]
 mod gather_unroll_boost_ir;
 #[path = "integration/libm_errno_only_ir.rs"]

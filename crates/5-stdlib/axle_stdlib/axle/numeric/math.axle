@@ -263,9 +263,15 @@ fn __f32Trunc(x : f32) : f32 {
     return __f64Trunc(x as f64) as f32;
 }
 
-/** `x.round()` — half away from zero, narrowed to `i64`. */
+/**
+ * `x.round()` — half away from zero, narrowed to `i64`.
+ *
+ * Rounds and converts in single precision: widening to `f64` first changes
+ * no result, since every `f32` is exact in `f64`, but it puts a `fpext` between
+ * the rounding and the conversion.
+ */
 fn __f32Round(x : f32) : i64 {
-    return __f64Round(x as f64);
+    return libm::roundf(x) as i64;
 }
 
 /** `x.abs()`. */
@@ -358,19 +364,25 @@ fn __f32Sign(x : f32) : f32 {
     return __f64Sign(x as f64) as f32;
 }
 
-/** `x.truncToInt()`. */
+/**
+ * `x.truncToInt()` — the saturating cast alone rounds toward zero, straight
+ * from the `f32`.
+ */
 fn __f32TruncToInt(x : f32) : i64 {
-    return __f64TruncToInt(x as f64);
+    return x as i64;
 }
 
-/** `x.floorToInt()`. */
+/**
+ * `x.floorToInt()` — floors in single precision, then converts from the
+ * `f32` itself; the result equals the `f64` path's for every input.
+ */
 fn __f32FloorToInt(x : f32) : i64 {
-    return __f64FloorToInt(x as f64);
+    return libm::floorf(x) as i64;
 }
 
-/** `x.ceilToInt()`. */
+/** `x.ceilToInt()` — ceils in single precision, then converts from the `f32` itself. */
 fn __f32CeilToInt(x : f32) : i64 {
-    return __f64CeilToInt(x as f64);
+    return libm::ceilf(x) as i64;
 }
 
 // ─── f64 — cube root and the remaining transcendentals ───────

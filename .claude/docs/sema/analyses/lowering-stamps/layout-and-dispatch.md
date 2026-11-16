@@ -308,12 +308,15 @@ is correct, merely unoptimised.
 
 A per-function stamp on every faithful-libm `extern "C" fn` binding. It reads
 `HirFunction::link_symbol`. When the symbol is one of the whitelisted one-to-one
-IEEE operations (`sqrt`, `fabs`, `floor`, `ceil`, `trunc`), it stamps
+IEEE operations (`sqrt`, `fabs`, `floor`, `ceil`, `trunc`, and the single-precision
+`floorf` and `ceilf`), it stamps
 `HirFunction::intrinsic: Option<IntrinsicLowering>` with the matching variant. Every
 other function keeps `None`. The symbol list is `axle_common::abi::libm_symbol`.
 
 The function-call lowerer reads `callee.intrinsic` off the resolved callee. A
-`Some(kind)` emits the `@llvm.<op>.f64` intrinsic on the single `f64` argument, which
+`Some(kind)` emits the `@llvm.<op>.f64` intrinsic on the single `f64` argument (`.f32`
+for `FloorF32` and `CeilF32`, which is how an `f32` rounds to an integer without
+widening), which
 LLVM lowers to one native instruction (`sqrtsd`, `vroundsd` and so on). Without the
 stamp the call is a `call` into libm. Codegen never inspects the symbol name to pick
 the intrinsic (CONV-001). The choice is the stamped fact.
