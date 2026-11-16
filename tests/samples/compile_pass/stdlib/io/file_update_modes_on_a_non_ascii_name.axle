@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // A file read and written by position, under a name that is not ASCII, is the
 // file `Path` names. `OPEN_RECREATE` creates it, `OPEN_UPDATE` reopens it with
 // its bytes kept and rewrites one in place, and `Path` finds and removes it.

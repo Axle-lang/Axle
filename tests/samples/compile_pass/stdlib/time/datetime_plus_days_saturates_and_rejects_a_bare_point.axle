@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified
 // std/datetime — the two edges of the module's arithmetic and its parser.
 //
 // `plus*` saturates at the i64 millisecond bounds instead of wrapping into a
