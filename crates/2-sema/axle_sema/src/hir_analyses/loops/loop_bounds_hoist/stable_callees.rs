@@ -31,6 +31,9 @@
 //!
 //! The last clause is a **least** fixpoint ([`dataflow::grow_fixpoint`]): a
 //! function joins once every callee it names has, so a call cycle never joins.
+//! A call through a trait names every implementer of the slot (the dispatch
+//! rows, coercion boxes included), and each one is judged as a body of its own:
+//! one that is not stable, or a slot some row lacks, keeps the whole call out.
 //!
 //! A cycle holding no unsafe operation would be sound to admit (nothing in it
 //! can run one), but `will_return` already refuses recursion, so admitting it
@@ -196,8 +199,9 @@ mod tests {
     use axle_hir::{
         AccessBytes, ArrayElementCleanup, ArraySize, HirAssignExpr, HirBlock, HirCallExpr,
         HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirNodeId, HirStmt,
-        HirStmtKind, HirType, LocalId, TypeId,
+        HirStmtKind, HirType, LocalId, TraitBoxRow, TypeId,
     };
+    use axle_hir_facts::call::trait_rows::TraitRows;
 
     use super::*;
 
@@ -409,6 +413,111 @@ mod tests {
     fn test_derive_callee_that_writes_through_a_raw_pointer_is_refused() {
         let program = program_of(vec![function(0, vec![raw_store()])]);
         assert_eq!(derive(&program).stored_slots(FunctionId::new(0)), None);
+    }
+
+    const TRAIT: TypeId = TypeId::new(1);
+
+    fn trait_call(method_index: u32) -> HirStmt {
+        statement(expr(
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::TraitMethod {
+                    trait_id: TRAIT,
+                    method_index,
+                },
+                args: vec![],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        ))
+    }
+
+    /// `functions` with one dispatch row of `TRAIT` per entry of `rows`.
+    fn derive_with_rows(functions: Vec<HirFunction>, rows: &[&[u32]]) -> StableCallees {
+        const FIRST_BOX_CLASS: u32 = 100;
+        let mut program = program_of(functions);
+        for (class, shims) in rows.iter().enumerate() {
+            program.trait_box_rows.push(TraitBoxRow {
+                trait_id: TRAIT,
+                value_ty: HirType::I32,
+                box_class: TypeId::new(FIRST_BOX_CLASS + class as u32),
+                shims: shims.iter().copied().map(FunctionId::new).collect(),
+            });
+        }
+        let mut facts = ProgramFacts {
+            trait_rows: TraitRows::of(&program),
+            ..Default::default()
+        };
+        StableCallees::derive(&program, &mut facts);
+        facts.stable
+    }
+
+    /// Every implementer of the slot is stable: the caller is, and it stores
+    /// what any of them stores.
+    #[test]
+    fn test_derive_trait_call_is_stable_when_every_implementer_is() {
+        let stable = derive_with_rows(
+            vec![
+                function(0, vec![trait_call(0)]),
+                function(1, vec![scalar_field_store(2)]),
+                function(2, vec![scalar_field_store(5)]),
+            ],
+            &[&[1], &[2]],
+        );
+        assert_eq!(
+            stable.stored_slots(FunctionId::new(0)),
+            Some(&HashSet::from([slot(2), slot(5)]))
+        );
+    }
+
+    #[test]
+    fn test_derive_trait_call_is_refused_when_one_implementer_is_not_stable() {
+        let stable = derive_with_rows(
+            vec![
+                function(0, vec![trait_call(0)]),
+                function(1, vec![scalar_field_store(2)]),
+                function(2, vec![array_field_store()]),
+            ],
+            &[&[1], &[2]],
+        );
+        assert!(stable.stored_slots(FunctionId::new(1)).is_some());
+        assert_eq!(stable.stored_slots(FunctionId::new(2)), None);
+        assert_eq!(stable.stored_slots(FunctionId::new(0)), None);
+    }
+
+    #[test]
+    fn test_derive_trait_call_is_refused_when_an_implementer_throws() {
+        let mut throwing = function(2, vec![]);
+        throwing.set_may_throw(true);
+        let stable = derive_with_rows(
+            vec![
+                function(0, vec![trait_call(0)]),
+                function(1, vec![]),
+                throwing,
+            ],
+            &[&[1], &[2]],
+        );
+        assert_eq!(stable.stored_slots(FunctionId::new(0)), None);
+    }
+
+    #[test]
+    fn test_derive_trait_call_is_refused_when_a_row_lacks_the_slot() {
+        let stable = derive_with_rows(
+            vec![
+                function(0, vec![trait_call(1)]),
+                function(1, vec![]),
+                function(2, vec![]),
+            ],
+            &[&[1, 2], &[2]],
+        );
+        assert_eq!(stable.stored_slots(FunctionId::new(0)), None);
+    }
+
+    /// An implementer that reaches the caller again never joins.
+    #[test]
+    fn test_derive_trait_call_through_a_cycle_is_not_stable() {
+        let stable = derive_with_rows(vec![function(0, vec![trait_call(0)])], &[&[0]]);
+        assert_eq!(stable.stored_slots(FunctionId::new(0)), None);
     }
 
     /// A trait, indirect or imported target names no single body.

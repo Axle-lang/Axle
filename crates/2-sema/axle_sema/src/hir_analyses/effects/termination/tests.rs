@@ -16,7 +16,7 @@ use axle_hir::{
     HirBlock, HirCallExpr, HirCallTarget, HirCmpBinary, HirDoWhileStmt, HirExpr, HirExprKind,
     HirFieldExpr, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIncDecExpr, HirLValue,
     HirLoopMeta, HirNodeId, HirStmt, HirStmtKind, HirType, HirTypeDef, HirVariableDecl,
-    HirWhileStmt, IncDecOp, LocalId, ParamId, ScalarSignedness,
+    HirWhileStmt, IncDecOp, LocalId, ParamId, ScalarSignedness, TraitBoxRow,
 };
 use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId};
 
@@ -727,8 +727,72 @@ fn test_classify_intrinsic_call_in_bounded_loop_is_not_progressing() {
     assert!(!info.must_progress);
 }
 
-/// A trait-method call dispatches to a body the table cannot name, so it is an
-/// opaque edge and denies both proofs.
+const DISPATCHED_TRAIT: TypeId = TypeId::new(3);
+const FIRST_BOX_CLASS: u32 = 100;
+
+fn dispatch_through_trait() -> HirStmt {
+    stmt(HirStmtKind::Expression(node(HirExprKind::Call(
+        HirCallExpr {
+            target: HirCallTarget::TraitMethod {
+                trait_id: DISPATCHED_TRAIT,
+                method_index: 0,
+            },
+            args: vec![],
+            callee_span: sp(),
+            effect: Default::default(),
+        },
+    ))))
+}
+
+/// `funcs` with one dispatch row of the trait per entry of `implementers`,
+/// each naming that function as its only slot; reads back function 0.
+fn info_with_rows(funcs: Vec<HirFunction>, implementers: &[u32]) -> TerminationInfo {
+    let mut p = HirProgram::default();
+    p.functions = funcs;
+    for (class, body) in implementers.iter().enumerate() {
+        p.trait_box_rows.push(TraitBoxRow {
+            trait_id: DISPATCHED_TRAIT,
+            value_ty: HirType::I32,
+            box_class: TypeId::new(FIRST_BOX_CLASS + class as u32),
+            shims: vec![FunctionId::new(*body)],
+        });
+    }
+    compute(&mut p);
+    p.termination
+        .get(&FunctionId::new(0))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// A trait call returns when every body its dispatch can run does.
+#[test]
+fn test_classify_trait_call_returns_when_every_implementer_does() {
+    let info = info_with_rows(
+        vec![
+            func_id(0, vec![dispatch_through_trait()]),
+            func_id(1, vec![]),
+            func_id(2, vec![]),
+        ],
+        &[1, 2],
+    );
+    assert!(info.will_return);
+}
+
+/// One implementer that spins keeps the whole call from being proven.
+#[test]
+fn test_classify_trait_call_is_refused_when_one_implementer_spins() {
+    let info = info_with_rows(
+        vec![
+            func_id(0, vec![dispatch_through_trait()]),
+            func_id(1, vec![]),
+            func_id(2, vec![spin_forever()]),
+        ],
+        &[1, 2],
+    );
+    assert!(!info.will_return);
+}
+
+/// A trait call with no dispatch row names no body, so it denies both proofs.
 #[test]
 fn test_classify_trait_method_call_is_opaque() {
     let dispatch = node(HirExprKind::Call(HirCallExpr {

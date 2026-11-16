@@ -10,6 +10,7 @@ use axle_hir::{
     MethodId, NodeIdAllocator, TypeId,
 };
 
+use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use super::bound_invariance::bound_is_invariant;
@@ -38,6 +39,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut facts = ProgramFacts {
         methods: program.method_functions().collect(),
         families: super::writes::ClassFamilies::of(program),
+        trait_rows: TraitRows::of(program),
         ..ProgramFacts::default()
     };
     StableCallees::derive(program, &mut facts);
@@ -78,6 +80,9 @@ pub(in crate::hir_analyses) struct ProgramFacts {
     pub(super) methods: HashMap<(TypeId, MethodId), FunctionId>,
     /// The class each field store is recorded against ([`writes`]).
     pub(super) families: super::writes::ClassFamilies,
+    /// The bodies a call through a trait-typed receiver can run, class rows and
+    /// coercion boxes alike.
+    pub(super) trait_rows: TraitRows,
 }
 
 impl ProgramFacts {
@@ -85,6 +90,23 @@ impl ProgramFacts {
     /// dispatches at run time or names no body.
     pub(super) fn callee_of(&self, target: &HirCallTarget) -> Option<FunctionId> {
         target.named_function(|class, method| self.methods.get(&(class, method)).copied())
+    }
+
+    /// Every body a call can run, or `None` when the set is not known to be
+    /// whole.
+    ///
+    /// A trait call reaches one body per implementer: the type arguments of the
+    /// application are ignored, which only widens the set. The set is closed
+    /// because the dispatch `switch` codegen emits is keyed on exactly these rows.
+    pub(super) fn callees_of(&self, target: &HirCallTarget) -> Option<Vec<FunctionId>> {
+        if let HirCallTarget::TraitMethod {
+            trait_id,
+            method_index,
+        } = target
+        {
+            return self.trait_rows.bodies(*trait_id, *method_index);
+        }
+        self.callee_of(target).map(|callee| vec![callee])
     }
 }
 

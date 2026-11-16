@@ -37,8 +37,9 @@
 //! in [`stable_callees::StableCallees`] — one that cannot free, reallocate or
 //! re-point an array, cannot store through a pointer, stores only scalars, lets
 //! no exception out and always returns or traps. The callee is the function
-//! the target names: a free function, or a method (class dispatch is static, so
-//! a `Method` target is one body). Anything else keeps its guards
+//! the target names: a free function, a method (class dispatch is static, so a
+//! `Method` target is one body), or every implementer of a trait slot, all of
+//! which must be stable. Anything else keeps its guards
 //! ([`scan::BodyScan::note_call`]). The slots a stable callee stores join the
 //! region's own writes, so a bound or an index reading one is no longer
 //! invariant.

@@ -402,8 +402,9 @@ The argument, premise by premise, is in [`../analyses/effects.md`](../analyses/e
 
 The slots a stable callee stores are filed with the loop's own stores, so a bound or
 an index reading one of them fails the invariance test exactly as if the loop body
-had stored it. A target that names no single body — a trait method, an indirect
-call, an import — is never exempt.
+had stored it. A trait call is exempt only when every implementer of the slot is
+stable; a target whose bodies are not all known — an indirect call, an import, a
+trait slot with no whole set of rows — is never exempt.
 
 #### The base, and why it is substituted
 

@@ -48,9 +48,10 @@ template) and:
 4. **passes the region scan** as a body: no `Free` / `Drop*` / `ReclaimSlot`,
    no release (`RefcountDec`, `ShareOwned`, …), no constructor, no `super(…)`,
    no `await` / `spawn`, no `synchronized`, no store through a pointer
-   (`Deref` lvalue), no call to a target that names no single body
-   (`TraitMethod`, `Indirect`, `Import`, `Constructor`), no builtin that writes
-   caller memory, and no side-effecting vector builtin.
+   (`Deref` lvalue), no call to a target whose bodies are not all known
+   (`Indirect`, `Import`, `Constructor`, a `TraitMethod` slot with no whole
+   set of rows), no builtin that writes caller memory, and no side-effecting
+   vector builtin.
 5. **stores only what `callee_stores` admits**:
    - to its own `Local` / `Param` — arguments pass by value, so rebinding one
      never reaches the caller's binding;
@@ -65,6 +66,33 @@ template) and:
      block the caller may still name, with no `Free` statement left to say so.
 6. **calls only stable callees** — a *least* fixpoint (`grow_fixpoint`): a
    function joins once every callee it names has. A cycle never joins.
+
+A call through a trait-typed receiver (`TraitMethod`) names **every** body its
+slot can run: one per implementing class plus the unbox shim of each coercion
+box (`TraitRows::bodies`, the same rows codegen's dispatch `switch` is keyed
+on). Each body is judged as any other, the call waits in the fixpoint for all
+of them, and the slots it stores are the union of theirs. The rows are rebuilt
+from the class and box tables inside the pass, so the verdict does not depend on
+`trait_dispatch_rows` having published (the pass lists it in `requires` only to
+fix the order). The type arguments of the application are ignored, which only
+widens the set.
+
+| Case | Verdict |
+|---|---|
+| every row's body is stable | the call is stable; its slots are the union |
+| one body is not stable (or is not a source body) | the call keeps the guard |
+| a row lacks the slot, or the trait has no row | the set is not whole: the call keeps the guard |
+| a box shim | judged as a body: it only forwards to the concrete body, whose own verdict (and `may_throw`) decides |
+
+The synthesised `__trait_call$Trait$method` trampoline a loop body calls is a
+named callee whose body is the trait call, so its verdict is the call's: it is a
+candidate only because `termination` expands a trait slot into one edge per
+implementer (a slot treated as opaque denied its `will_return`).
+
+`may_throw` expands only class rows, so it does not taint a caller of a
+boxed-receiver call; the verdict does not lean on it for the trait call itself,
+because the shim and the body it forwards to are each required to pass
+`returns_without_unwinding` before the caller can join.
 
 A callee whose purity stamp is already write-free and `no_free` is stable with
 nothing to report (the stamp is stricter than clauses 2–6, and the classifier
@@ -120,8 +148,9 @@ unsound shape above, each red without its guard),
 `crates/2-sema/axle_sema/src/tests/loop_hoist_purity.rs` (front-end programs,
 each refusal beside a twin that hoists), the sample pair
 `tests/samples/compile_pass/optimize/loop_hoist_callee_stores.axle` /
-`tests/samples/compile_pass/optimize/loop_hoist_method_call_writes_keeps_guard.axle`
-and `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs`.
+`tests/samples/compile_pass/optimize/loop_hoist_method_call_writes_keeps_guard.axle`,
+the trait pair `loop_hoist_trait_method_call.axle` /
+`loop_hoist_trait_method_call_writes_keeps_guard.axle` in the same folder, and `crates/6-tools/axle_cli/tests/integration/loop_hoist_method_call_ir.rs`.
 
 ## See also
 

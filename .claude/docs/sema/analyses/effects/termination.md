@@ -56,9 +56,15 @@ it. A body-less leaf — an `extern "C"` declaration, a `Builtin` /
 `VectorBuiltin` intrinsic — is assumed to return: both are leaves the compiler
 ships and controls, and denying them would forfeit `willreturn` on essentially
 every function in a real program while closing no reachable hazard. An unknown
-target — a vtable slot, a function pointer, a cross-module import, or a class
-with no registered constructor — could reach any body at all and denies both
-proofs.
+target — a function pointer, a cross-module import, a class with no registered
+constructor, or a trait slot whose dispatch rows are not known whole — could
+reach any body at all and denies both proofs.
+
+A call through a trait-typed receiver is the exception that is closed: codegen's
+dispatch `switch` is keyed on exactly the rows `TraitRows` holds (class rows and
+coercion boxes), so the walk records one edge per implementer and the call
+returns when each of them does. The pass reads `TraitRows::of` itself because
+`trait_dispatch_rows` is published later in the schedule.
 
 Two families of call edge are inserted by sema/codegen rather than written as a
 `Call` node, and both are gated:
