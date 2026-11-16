@@ -805,11 +805,14 @@ fn test_why_not_names_the_loop_the_hoist_abandoned() {
         "the detail must name the body shape that has to go: {hoist}"
     );
 
-    // The discriminating half: inline the callee and the same loop hoists, so
+    // The discriminating half: a call-free loop over the same range hoists, so
     // the refusal above is this pass's verdict on this loop and not a row it
-    // files everywhere.
-    const NO_CALL_IN_BODY: &str = "fn main() : i32 {\n\
-                                   \x20   let mut a : i32[] = [0, 0, 0, 0];\n\
+    // files everywhere. The buffer's length is a run-time value: a literal's
+    // length is proven at every access and leaves the hoist nothing to do.
+    const NO_CALL_IN_BODY: &str = "use std::sys::process::argc;\n\
+                                   fn main() : i32 {\n\
+                                   \x20   let n : i64 = (argc() as i64) + 4;\n\
+                                   \x20   let mut a : i32[] = new i32[n];\n\
                                    \x20   let mut s : i32 = 0;\n\
                                    \x20   for (i of 0..4) { a[i] = 3; s = s + a[i]; }\n\
                                    \x20   return s;\n\

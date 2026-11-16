@@ -244,15 +244,7 @@ fn main() : i32 {
 }
 "#;
     let asm = emit(SOURCE, "f32_sine_probe.axle", EmitKind::Asm, OptLevel::O3);
-    let calls: Vec<&str> = asm
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            (words.next()? == "callq" || line.trim_start().starts_with("call"))
-                .then(|| line.split_whitespace().last())
-                .flatten()
-        })
-        .collect();
+    let calls = called_routines(&asm);
     assert!(
         calls.contains(&"sinf"),
         "the loop must call the single-precision routine:
@@ -272,6 +264,26 @@ fn main() : i32 {
         "an `f32` sine must not widen its operand:
 {asm}"
     );
+}
+
+/// Every routine `asm` calls, by its bare symbol: the operand of a `call`, or
+/// the symbol a `mov` loads from the GOT into the register a later `call`
+/// goes through — how a vectorised loop calls one routine once per lane.
+#[cfg(target_arch = "x86_64")]
+fn called_routines(asm: &str) -> Vec<&str> {
+    asm.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let mnemonic = words.next()?;
+            let operands: Vec<&str> = words.collect();
+            if mnemonic.starts_with("call") {
+                let callee = operands.last()?;
+                return Some(callee.trim_end_matches("@PLT"));
+            }
+            let loaded = operands.first()?;
+            loaded.strip_suffix("@GOTPCREL(%rip),")
+        })
+        .collect()
 }
 
 /// Source of a sine and cosine loop over `f32` arrays, in a function whose
