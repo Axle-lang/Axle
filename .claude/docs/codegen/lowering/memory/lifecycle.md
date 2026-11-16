@@ -153,6 +153,12 @@ from the `HirLocal::binder_owns_payload` stamp), and the tag still names that
 variant. The release therefore reads the pointer and skips a slot the binder
 owns.
 
+The operand is always a `LocalId`: codegen reads the binding's alloca. An enum held in a
+class field is therefore released through a bound copy of the field, which sema emits
+in the holder's synthesised destructor and for the value a store displaces
+([`../../../memory/runtime/synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field));
+the lowering is the same one, and sema decides whether the field is released at all.
+
 The owning shapes are one classification, `HirType::enum_payload_drop`: `StringFree`,
 `Object(class)`, `SharedDec`, `WeakDec`, `DynArray`, or `None`. `enum_payload_owns_resource`
 is its projection, "not `None`", and it is what the declaration gate and the

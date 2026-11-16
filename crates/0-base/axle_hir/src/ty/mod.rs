@@ -54,7 +54,9 @@ mod user_id;
 pub use alias::AliasClass;
 pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
-pub use element_class::{is_heap_class, is_struct_value, ClassAnswers, ElementClassFacts};
+pub use element_class::{
+    is_heap_class, is_owning_enum, is_struct_value, ClassAnswers, ElementClassFacts,
+};
 pub use layout_repr::{LayoutRepr, RecordPacking};
 pub use render::PrintRendering;
 pub use tier::Tier;

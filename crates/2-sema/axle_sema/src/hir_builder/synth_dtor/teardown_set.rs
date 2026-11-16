@@ -7,7 +7,7 @@
 //! | # | Reason | How it is found |
 //! |---|---|---|
 //! | 1 | it declares one | the explicit set |
-//! | 2 | one of its own fields owns heap storage | the field's type, or an owned `string` field |
+//! | 2 | one of its own fields owns heap storage | the field's type, an owned `string` field, or an enum field whose payload it alone owns |
 //! | 3 | one of its fields holds a **value** whose type is in the set | closed to a fixpoint over the field graph |
 //! | 4 | an ancestor is in the set | closed over the subclass edges: a chain-only destructor |
 //!
@@ -35,6 +35,7 @@ use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::chain::walk_chain;
 
 use super::field_cleanup::is_owned_heap_field;
+use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
 
 /// The types a run leaves with a destructor.
 pub(super) struct TeardownSet {
@@ -50,8 +51,13 @@ pub(super) struct TeardownSet {
 }
 
 impl TeardownSet {
-    /// The set for `program`, given the `string` fields that own their buffer.
-    pub(super) fn of(program: &HirProgram, owned_strings: &HashSet<(TypeId, u32)>) -> Self {
+    /// The set for `program`, given the `string` fields that own their buffer
+    /// and the enum fields whose payload their holder alone owns.
+    pub(super) fn of(
+        program: &HirProgram,
+        owned_strings: &HashSet<(TypeId, u32)>,
+        enum_owners: &EnumFieldOwners,
+    ) -> Self {
         let explicit: HashSet<TypeId> = program
             .functions
             .iter()
@@ -67,7 +73,9 @@ impl TeardownSet {
             bases.insert(*tid, base);
             field_counts.insert(*tid, fields.len());
             let owns_a_field = fields.iter().enumerate().any(|(index, field)| {
-                is_owned_heap_field(&field.ty) || owned_strings.contains(&(*tid, index as u32))
+                is_owned_heap_field(&field.ty)
+                    || owned_strings.contains(&(*tid, index as u32))
+                    || enum_owners.contains(*tid, index as u32)
             });
             if owns_a_field {
                 owners.insert(*tid);

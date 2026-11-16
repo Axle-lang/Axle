@@ -4,8 +4,10 @@
 //! proves — conservatively, leaking on any doubt — that freeing the *old* value
 //! at every `receiver.field = V` store can neither double-free nor dangle:
 //! (1) its type is a single-owner owned heap slot whose release is a `FreeArray`,
-//! a `DropObject` or a `FreeString` (refcounted `HeapShared` / `HeapWeak` slots
-//! are excluded — their balance is `refcount_balance`'s); (2) `origin` is a
+//! a `DropObject`, a `FreeString` or an `EnumPayload` (refcounted `HeapShared` /
+//! `HeapWeak` slots are excluded — their balance is `refcount_balance`'s; a
+//! `Shared<T>` held *inside* an enum payload is balanced by the constructor's
+//! increment and the payload release's decrement); (2) `origin` is a
 //! standalone class (no base, no subclass), so the key names one physical field
 //! no base/derived view an upcast could alias through; (3) the value is never
 //! aliased out anywhere in the program — into a binding, a return, another
@@ -125,6 +127,15 @@ impl FieldPlan {
     /// is not eligible.
     pub(super) fn lookup(&self, origin: TypeId, index: u32) -> Option<&FieldRelease> {
         self.eligible.get(&(origin, index))
+    }
+
+    /// The eligible fields whose release is the enum payload teardown.
+    pub(super) fn enum_payload_fields(&self) -> HashSet<FieldKey> {
+        self.eligible
+            .iter()
+            .filter(|(_, release)| release.cleanup.is_enum_payload())
+            .map(|(key, _)| *key)
+            .collect()
     }
 
     /// Solve eligibility across the whole program.
@@ -302,14 +313,20 @@ impl FieldPlan {
 /// because the shape reached it: the field is on the `owned_string_fields`
 /// set, which admits a field solely when **every** store into it program-wide
 /// writes a fresh producer, a sole-use temp holding one, or a sole-use read of
-/// an `own` parameter. `NestedValue` is
+/// an `own` parameter. `EnumPayload` is admitted on the plan's own proof: the
+/// enum value is read by no binding, return or aggregate, and every store moves
+/// in a freshly built enum, so the field is the only holder of its payload.
+/// `NestedValue` is
 /// excluded on the opposite ground — it frees nothing, it runs a teardown over
 /// storage laid out inside the object, and that storage is not displaced by a
 /// store, it is overwritten by it.
 fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
     matches!(
         cleanup,
-        FieldCleanup::FreeArray(_) | FieldCleanup::DropObject(_) | FieldCleanup::FreeString
+        FieldCleanup::FreeArray(_)
+            | FieldCleanup::DropObject(_)
+            | FieldCleanup::FreeString
+            | FieldCleanup::EnumPayload(_)
     )
 }
 
@@ -327,6 +344,7 @@ mod tests {
     use axle_ast::Mutability;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
+    use axle_hir::naming;
     use axle_hir::{
         AccessBytes, ArraySize, CastKind, FunctionId, HirAllocStrategy, HirAllocation,
         HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirConditional, HirExpr,
@@ -575,6 +593,37 @@ mod tests {
             solve(&p).lookup(class, 0).is_none(),
             "a field aliased out anywhere in the program stays disqualified (leak is safe, dangle is not)"
         );
+    }
+
+    /// `let <name> = self.data;` in a function of its own, beside a `grow` that
+    /// stores a fresh array: whether the field keeps its release.
+    fn field_survives_copy_named(name: String) -> bool {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let copy = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name,
+                ty: dyn_array_ty(),
+                init: Some(field_read(class)),
+                mutability: Mutability::Immutable,
+            }),
+            sp(),
+        );
+        p.push_function(fn_with_body("teardown", vec![copy]));
+        solve(&p).lookup(class, 0).is_some()
+    }
+
+    /// The copy a destructor binds to release an enum field is the release
+    /// itself, so it does not count as a second holder; a copy the author wrote
+    /// does.
+    #[test]
+    fn test_field_plan_release_copy_does_not_disqualify_but_a_written_copy_does() {
+        assert!(field_survives_copy_named(naming::field_release_temp(
+            LocalId::new(0)
+        )));
+        assert!(!field_survives_copy_named("copy".to_string()));
     }
 
     /// A struct `Holder { data : i32[] }`, a value type: its field is keyed

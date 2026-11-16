@@ -39,6 +39,25 @@ pub fn is_struct_value(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
     )
 }
 
+/// `true` when `id` names an enum with at least one payload field that owns a
+/// resource ([`crate::HirType::enum_payload_owns_resource`]) — the enums whose
+/// values need a tag-keyed release wherever they die.
+pub fn is_owning_enum(types: &[(TypeId, HirTypeDef)], id: TypeId) -> bool {
+    match types.get(id.0 as usize).map(|(_, def)| def) {
+        Some(HirTypeDef::Enum { variants, .. }) => variants
+            .iter()
+            .any(|v| v.fields.iter().any(|t| t.enum_payload_owns_resource())),
+        Some(
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Trait { .. }
+            | HirTypeDef::Alias { .. },
+        )
+        | None => false,
+    }
+}
+
 /// What the program knows about a class-shaped element.
 pub struct ElementClassFacts<D, T, H, V> {
     /// Whether the class owns a destructor, explicit or synthesised.

@@ -10,6 +10,7 @@ use axle_hir::{
 };
 
 use super::TeardownSet;
+use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
 
 fn span() -> Span {
     Span::new(0, 1)
@@ -90,7 +91,7 @@ fn push_destructor(program: &mut HirProgram, of: TypeId) {
 }
 
 fn teardowns(program: &HirProgram) -> TeardownSet {
-    TeardownSet::of(program, &HashSet::new())
+    TeardownSet::of(program, &HashSet::new(), &EnumFieldOwners::default())
 }
 
 // ── Reason 1: the type declares a destructor ─────────────────────────
@@ -143,7 +144,30 @@ fn test_teardown_set_string_field_counts_only_when_proven_owned() {
     );
     assert!(!teardowns(&program).all().contains(&class));
     let owned = HashSet::from([(class, 1)]);
-    assert!(TeardownSet::of(&program, &owned).all().contains(&class));
+    let set = TeardownSet::of(&program, &owned, &EnumFieldOwners::default());
+    assert!(set.all().contains(&class));
+}
+
+/// An enum id no fixture type shares: the field's type is named, never read.
+const ENUM_TYPE_ID: u32 = 99;
+
+#[test]
+fn test_teardown_set_enum_field_counts_only_when_its_payload_is_proven_sole_owned() {
+    let mut program = HirProgram::new();
+    let slot = TypeId::new(ENUM_TYPE_ID);
+    let class = push_class(
+        &mut program,
+        "Holder",
+        None,
+        vec![scalar(), field("slot", HirType::User(slot))],
+    );
+    assert!(
+        !teardowns(&program).all().contains(&class),
+        "an enum field nothing proves unaliased leaves its holder without a teardown"
+    );
+    let proven = EnumFieldOwners::proving([(class, 1)]);
+    let set = TeardownSet::of(&program, &HashSet::new(), &proven);
+    assert!(set.all().contains(&class));
 }
 
 #[test]
@@ -152,7 +176,7 @@ fn test_teardown_set_owned_string_of_another_field_index_does_not_count() {
     let class = push_class(&mut program, "Named", None, vec![scalar()]);
     let other = push_class(&mut program, "Other", None, vec![scalar()]);
     let owned = HashSet::from([(other, 0)]);
-    let set = TeardownSet::of(&program, &owned);
+    let set = TeardownSet::of(&program, &owned, &EnumFieldOwners::default());
     assert!(!set.all().contains(&class));
     assert!(set.all().contains(&other));
 }

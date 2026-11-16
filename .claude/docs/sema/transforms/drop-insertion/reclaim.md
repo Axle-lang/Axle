@@ -16,8 +16,8 @@ this order:
    release. It is owed at that local's own block.
 2. Otherwise, when `field_plan` proves the field single-owner, the old value is
    snapshotted before the store and released from the snapshot right after it. The
-   release uses the destructor's own `FreeArray`, `DropObject` or `FreeString` shape
-   (`synth_dtor::field_cleanup`).
+   release uses the destructor's own `FreeArray`, `DropObject`, `FreeString` or
+   `EnumPayload` shape (`synth_dtor::field_cleanup`).
 3. Otherwise the old value is left alone, and the ledger holds the `Decline` that
    says why.
 
@@ -63,6 +63,24 @@ owner in. A unique owner is a fresh allocation, a clean single-owner temp, a cal
 hands its result over, or an `own` parameter the body names exactly once (the caller
 gave it up, and a second mention would be a second holder; `fields/own_param_moves.rs`).
 Any doubt leaks, and nothing is double-freed.
+
+### A field holding an enum
+
+An enum field whose payload owns a resource (`enum Slot { Empty, Full(Node) }`) is a
+single-owner slot like the rest, with one difference in the release: `DropEnumPayload`
+reads a local, so the snapshot temp of step 2 is the operand
+(`let old = h.s; h.s = V; DropEnumPayload(old)`), and no copy is needed. The enum is an
+inline value, so a whole-enum read out of the field (`let t = h.s`) copies the payload
+pointers and is an alias like any other: it disqualifies the field, as does a bound call to
+an accessor that returns it. A store qualifies when it moves a fresh enum in
+(`is_fresh_owned_alloc` accepts an enum constructor whose owning operands are fresh). A
+`match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
+a candidate.
+
+The same plan decides the destructor: `synth_dtor` asks it once, before any destructor
+exists (`fields/enum_field_owners.rs`), and releases the field at teardown only when the
+plan keeps it ([`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
+The plan is the single proof; replacement and teardown cannot disagree on a field.
 
 ### A field a method returns
 

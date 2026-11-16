@@ -30,9 +30,10 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use super::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
+use super::field_cleanup::{field_cleanup_stmts_with_receiver, OwnedField};
 use super::plan::{base_dtor_chain_stmt, DtorFacts};
 use super::teardown_set::TeardownSet;
+use crate::hir_passes::LocalMinter;
 
 /// What one explicit destructor gains at its end.
 pub(super) struct ExplicitTail {
@@ -100,6 +101,7 @@ impl ExplicitTail {
         // after the tail: a field released ahead of the body's last line, which
         // may still read it, and the base destructor ahead of the derived one.
         f.body.settle_result_as_statement(|_| true);
+        let mut minter = LocalMinter::for_function(f);
         for field in self.fields.iter().rev() {
             let receiver = HirExpr::new(
                 ids.fresh(),
@@ -107,13 +109,15 @@ impl ExplicitTail {
                 HirType::heap_owned_class(class),
                 HirExprKind::Param(self_param),
             );
-            let release = field_cleanup_stmt_with_receiver(ids, receiver, class, span, field);
-            f.body.stmts.push(release);
+            let release =
+                field_cleanup_stmts_with_receiver(ids, &mut minter, receiver, class, span, field);
+            f.body.stmts.extend(release);
         }
         if let Some(base) = self.base {
             let chain = base_dtor_chain_stmt(ids, class, self_param, base, span);
             f.body.stmts.push(chain);
         }
+        minter.commit_to(f);
     }
 }
 

@@ -100,7 +100,7 @@ registry.
 ## Field release shapes
 
 `hir_builder::synth_dtor::field_cleanup::owned_field_cleanup` maps each owned field
-type to a `FieldCleanup`, and `field_cleanup_stmt_with_receiver` builds the statement.
+type to a `FieldCleanup`, and `field_cleanup_stmts_with_receiver` builds the statements.
 
 | Field type | `FieldCleanup` | Emitted release | Null handling |
 |---|---|---|---|
@@ -111,6 +111,7 @@ type to a `FieldCleanup`, and `field_cleanup_stmt_with_receiver` builds the stat
 | `HeapOwned<non-class>` | `DropObject(None)` | `Free` | null-safe `free` |
 | `string` the object allocated | `FreeString` | `axle_string_free` | null-safe |
 | a struct value with owning fields | `NestedValue(type)` | the type's destructor over the field's address | no allocation to free |
+| an enum whose payload owns a resource, proven unaliased | `EnumPayload(enum)` | a bound copy of the field, then `DropEnumPayload` over it: the tag selects the variant's release | each payload slot behind a null test |
 | `T | null` / `T[] | null` over an owned object | the payload, as above | the same release | skips a null |
 
 The element cleanup of a `T[]` field is the same `ArrayElementCleanup` a local array gets, `ValueDtor` included: a
@@ -147,10 +148,33 @@ A new `FieldCleanup` variant carries its own null-skip.
 | `Weak<T>` | One weak decrement, not a strong one | The weak slot never reaches zero and the refcount block leaks, defeating the cycle break a `Weak` edge exists for |
 | `string` | `owns_string` carries what the program stores into it | The type cannot say literal (a release crashes) or allocation (no release leaks) |
 | Struct value with a teardown | The teardown runs over the field's address | The inner value has no binding, so no scope exit reaches it |
+| Enum with an owning payload | Released only for a field the field plan proves has no second holder; a `T | null` enum field is not released | The enum is an inline value, so a copy read out of the field names the same payload pointers; releasing under that copy is a use after free |
 | Everything else | Each owns-nothing variant is named, never a `_` arm | A swept variant answers "no release" indistinguishably from "owns nothing", and a family of fields leaks |
 
 A static-size array lives inline; `Borrow`, `Ptr`, `ArenaRef` and `Vec` name
 storage somebody else releases.
+
+### An enum field
+
+`DropEnumPayload` reads a **local**, so the destructor binds the field's value to a
+temp first (`let copy = self.s; DropEnumPayload(copy)`). The copy is not a second owner:
+its declaration reads a field place, which `drop_insertion` files as the container's, so
+no scope exit releases it again. The temp is a local of the destructor, minted through
+`LocalMinter` and committed onto it, like an explicit destructor's tail. Its name is the
+one `naming::field_release_temp` mints: the field plan is solved again once destructors
+exist, and it reads that name as the release itself rather than as a whole-enum copy,
+which would otherwise refuse every field the destructor was synthesised for and leave
+the stores' displaced payloads unreleased.
+
+Whether the holder is the payload's only holder is the field plan's question, asked
+once before any destructor exists (`EnumFieldOwners`, the plan of
+[`reclaim.md`](../../sema/transforms/drop-insertion/reclaim.md#field-reclaim) restricted to
+enum fields). It is also what lets a class whose only owning field is an enum receive a
+destructor at all (`teardown_set.rs`, reason 2). A field the plan refuses keeps its
+payload unreleased, which leaks and never frees under a live copy: a whole-enum copy out
+of the field (`let t = h.s`, `return self.s` whose call is bound), a store that does not
+move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum field.
+A read through a `match` binder is not an alias and keeps the field eligible.
 
 ### The `!nonnull` load
 

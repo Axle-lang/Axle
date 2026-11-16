@@ -18,7 +18,9 @@ use axle_hir::{
     HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
-use super::field_cleanup::{field_cleanup_stmt, owned_field_cleanup, OwnedField};
+use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
+use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
+use crate::hir_passes::LocalMinter;
 
 /// A class that needs a synthesised destructor, with everything the
 /// body builder needs — collected under a shared borrow of the
@@ -64,6 +66,9 @@ pub(super) struct DtorFacts<'a> {
     /// is not a unique owner: its objects may also sit in another owner's slot,
     /// so the destructor must not release them.
     pub(super) shared_slots: &'a HashSet<(TypeId, u32)>,
+    /// The fields holding an enum whose payload the holder alone owns: the only
+    /// enum fields a destructor releases.
+    pub(super) enum_owners: &'a EnumFieldOwners,
     /// The program's type table and stdlib handle set, so an element cleanup
     /// tells a heap class from an inline struct/enum or a handle.
     pub(super) types: &'a [(TypeId, HirTypeDef)],
@@ -109,6 +114,9 @@ impl DtorFacts<'_> {
                     ElementOwnership { strings, objects },
                     self.owned_strings.contains(&key),
                 )
+                .filter(|cleanup| {
+                    !cleanup.is_enum_payload() || self.enum_owners.contains(tid, i as u32)
+                })
                 .map(|cleanup| OwnedField {
                     index: i as u32,
                     ty: f.ty.clone(),
@@ -201,8 +209,12 @@ pub(super) fn plan_for_class(
 /// in reverse declaration order (LIFO, mirroring scope-exit cleanup),
 /// then the base-destructor chain call — derived releases before base,
 /// mirroring construction order.
+///
+/// `minter` mints the locals a field release binds (an enum's copy); they belong
+/// to the destructor the block becomes the body of.
 pub(super) fn build_body(
     ids: &mut NodeIdAllocator,
+    minter: &mut LocalMinter,
     class_id: TypeId,
     span: axle_diagnostics::Span,
     owned: &[OwnedField],
@@ -211,7 +223,7 @@ pub(super) fn build_body(
     let mut stmts: Vec<HirStmt> = owned
         .iter()
         .rev()
-        .map(|field| field_cleanup_stmt(ids, class_id, span, field))
+        .flat_map(|field| field_cleanup_stmts(ids, minter, class_id, span, field))
         .collect();
     if let Some(base) = chain_base {
         stmts.push(base_dtor_chain_stmt(

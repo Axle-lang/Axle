@@ -138,6 +138,26 @@ pub fn return_temp_name(id: u32) -> String {
     format!("__ret{}", id)
 }
 
+/// What a field-release temporary starts with. The `$` cannot appear in a
+/// source identifier, so the prefix names a local only [`field_release_temp`]
+/// mints.
+const FIELD_RELEASE_TEMP_PREFIX: &str = "__fieldrel$";
+
+/// Name of the local a destructor binds a copy of an enum field to, so the
+/// tag-keyed payload release has a local to read. The whole-program field
+/// proof recognises the name ([`is_field_release_temp`]) because that copy is
+/// the release itself and not a second holder of the payload.
+///
+/// Example: `field_release_temp(LocalId::new(4))` → `"__fieldrel$4"`.
+pub fn field_release_temp(local: LocalId) -> String {
+    format!("{FIELD_RELEASE_TEMP_PREFIX}{}", local.0)
+}
+
+/// Whether `name` is a local [`field_release_temp`] minted.
+pub fn is_field_release_temp(name: &str) -> bool {
+    name.starts_with(FIELD_RELEASE_TEMP_PREFIX)
+}
+
 /// Fallback display label for a local whose source name was never
 /// recorded — e.g. compiler-synthesised temporaries surfacing in a
 /// diagnostic. Format: `local#{id}`.
@@ -184,6 +204,7 @@ mod tests {
             own_operand_temp(local),
             own_discarded_temp(local),
             return_temp_name(4),
+            field_release_temp(local),
             string_temp_name(4),
             async_await_temp_name(4),
             owned_param_binding_name("xs"),
@@ -193,5 +214,12 @@ mod tests {
         assert!(!is_compiler_temporary("stream"));
         assert!(!is_compiler_temporary("own"));
         assert!(!is_compiler_temporary("owner"));
+    }
+
+    #[test]
+    fn test_field_release_temp_is_recognised_only_by_its_own_name() {
+        assert!(is_field_release_temp(&field_release_temp(LocalId::new(4))));
+        assert!(!is_field_release_temp(&return_temp_name(4)));
+        assert!(!is_field_release_temp("copy"));
     }
 }

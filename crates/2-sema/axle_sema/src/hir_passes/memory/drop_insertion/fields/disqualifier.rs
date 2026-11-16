@@ -14,7 +14,7 @@ use std::ptr;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, TypeId,
+    naming, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{ctor_alloc_args, is_safe_move_in};
@@ -96,6 +96,17 @@ impl FieldDisqualifier<'_> {
     }
 }
 
+/// `true` for the copy a destructor binds so the tag-keyed release of an enum
+/// field has a local to read.
+///
+/// That copy is the release of the field, not a second holder of its payload:
+/// nothing reads it but the release that follows. The plan is solved again once
+/// the destructors exist, and counting their own copy as an alias would refuse
+/// every enum field the destructor was synthesised for.
+fn is_release_copy(name: &str, init: &HirExpr) -> bool {
+    naming::is_field_release_temp(name) && matches!(init.kind, HirExprKind::Field(_))
+}
+
 impl HirVisit for FieldDisqualifier<'_> {
     fn visit_block(&mut self, block: &HirBlock) {
         if let Some(tail) = block.result.as_ref() {
@@ -121,7 +132,9 @@ impl HirVisit for FieldDisqualifier<'_> {
         // `let b = x.f` — b aliases the field's buffer.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = decl.init.as_ref() {
-                self.disqualify_escaping(init);
+                if !is_release_copy(&decl.name, init) {
+                    self.disqualify_escaping(init);
+                }
             }
         }
         walk_hir_stmt(self, stmt);
