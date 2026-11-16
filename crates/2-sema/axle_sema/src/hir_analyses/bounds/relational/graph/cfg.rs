@@ -41,6 +41,7 @@
 
 mod access_fact;
 pub(crate) mod expr;
+mod extremum;
 mod queries;
 pub(crate) mod shape;
 pub(crate) mod stmt;
@@ -57,16 +58,13 @@ use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, ParamId};
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
-use super::cfg_types::{
-    CallSiteRec, MaskRec, Payload, ProductRec, QuotientRec, SelectionRec, Shift,
-};
+use super::cfg_types::{CallSiteRec, MaskRec, Payload, ProductRec, QuotientRec, Shift};
 use super::extract::{len_of_target, lvalue_term, self_alias_locals};
 use super::field_barrier::WriteFacts;
 use super::record::Rec;
 use super::seed::{literal_step, seed_assign};
 use crate::hir_analyses::relational::domain::decompose::{
-    mask_operands, operand_affine, product_operand, quotient_operand, selection_operands, to_edge,
-    Selection,
+    mask_operands, operand_affine, product_operand, quotient_operand, to_edge,
 };
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Rel, Term};
 use crate::hir_analyses::relational::interproc::size_ctx::SizeCtx;
@@ -359,48 +357,8 @@ impl<'a> Cfg<'a> {
                     });
                 }
             }
-            // A selection `target = a < b ? a : b` (or its maximum mirror).
-            // Both effects come from one recognition: the edges that hold
-            // unconditionally, and — for a minimum — the operand pair whose
-            // `target >= 0` floor only the solved state can discharge.
-            //
-            // Both upper edges of a minimum hold at once — the ordinary join of
-            // the arms can only say `target <= max(a, b)`, no difference edge. A
-            // maximum is the mirror: `target >= a` is already one of its edges.
-            if let Some((then_arm, else_arm, kind)) = selection_operands(rhs, self.receiver) {
-                let pair = (
-                    operand_affine(then_arm, self.receiver),
-                    operand_affine(else_arm, self.receiver),
-                );
-                if let (Some((at, ao)), Some((bt, bo))) = pair {
-                    if let (Some(tk), Some(ak), Some(bk)) = (
-                        self.keys.intern(target),
-                        self.keys.intern(at),
-                        self.keys.intern(bt),
-                    ) {
-                        match kind {
-                            Selection::Min => {
-                                self.assume_edge(DiffKey::new(tk, ak), ao);
-                                self.assume_edge(DiffKey::new(tk, bk), bo);
-                                // The floor is `>= 0` only for a bare pair: an
-                                // offset would make it `>= min(ao, bo)`, a
-                                // different (and unneeded) fact.
-                                if ao == 0 && bo == 0 {
-                                    self.cur.selections.push(SelectionRec {
-                                        target: tk,
-                                        then_arm: ak,
-                                        else_arm: bk,
-                                    });
-                                }
-                            }
-                            Selection::Max => {
-                                self.assume_edge(DiffKey::new(ak, tk), -ao);
-                                self.assume_edge(DiffKey::new(bk, tk), -bo);
-                            }
-                        }
-                    }
-                }
-            }
+            // A minimum or maximum, spelled as a ternary or as a call.
+            self.seed_extremum(target, rhs);
 
             // A genuine rebind `target = <other affine term>` (`i = parent`, `i =
             // size`) — never a self-shift (`i = i - 1`, handled by `shifts`): mark

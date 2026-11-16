@@ -27,9 +27,10 @@ use axle_hir::LocalId;
 use axle_sema_kernel::relational::{query_diff, scale_bound, tighten, Dbc, DiffKey, MaxBound};
 
 use super::InvEdge;
+use crate::hir_analyses::relational::domain::decompose::Selection;
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Term};
 use crate::hir_analyses::relational::graph::cfg_types::{
-    MaskRec, ProductRec, QuotientRec, SelectionRec,
+    ClampRec, MaskRec, ProductRec, QuotientRec, SelectionRec,
 };
 use crate::hir_analyses::relational::trace;
 
@@ -123,6 +124,43 @@ pub(crate) fn close_selections(d: &mut Dbc, selections: &[SelectionRec]) {
             && query_diff(d, 0, s.else_arm, limits::REL_MAX_HOPS) <= 0
         {
             tighten(d, DiffKey::new(0, s.target), 0); // 0 − target ≤ 0  (target ≥ 0)
+        }
+    }
+}
+
+/// Materialise the bound a clamp proves — `max(min(v, X), B)` is `X` when
+/// `B <= X` and `B` otherwise, so `target <= X` holds only where the state
+/// orders them; `min(max(v, X), B)` mirrors it with `target >= X` once
+/// `X <= B`. Each half is the one the outer call does *not* already give
+/// unconditionally, which the CFG builder seeds straight onto the node.
+///
+/// The ordering is read off the solved state, so a clamp whose bounds the state
+/// cannot compare adds nothing and the access keeps its check. An offset
+/// difference that overflows leaves the premise unproven.
+pub(crate) fn close_clamps(d: &mut Dbc, clamps: &[ClampRec]) {
+    for c in clamps {
+        match c.outer {
+            Selection::Max => {
+                // `B <= X`  ⟺  `bound − operand <= operand_offset − bound_offset`.
+                let Some(gap) = c.operand_offset.checked_sub(c.bound_offset) else {
+                    continue;
+                };
+                if query_diff(d, c.bound, c.operand, limits::REL_MAX_HOPS) <= gap {
+                    tighten(d, DiffKey::new(c.target, c.operand), c.operand_offset);
+                }
+            }
+            Selection::Min => {
+                // `X <= B`  ⟺  `operand − bound <= bound_offset − operand_offset`.
+                let (Some(gap), Some(floor)) = (
+                    c.bound_offset.checked_sub(c.operand_offset),
+                    c.operand_offset.checked_neg(),
+                ) else {
+                    continue;
+                };
+                if query_diff(d, c.operand, c.bound, limits::REL_MAX_HOPS) <= gap {
+                    tighten(d, DiffKey::new(c.operand, c.target), floor);
+                }
+            }
         }
     }
 }

@@ -361,7 +361,13 @@ write** — Axle assignments / `++` / compound ops are expressions, so an
   the index interval `fits_index(N)`, write `Elided`. The value of the read is
   ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables),
   whose join over its writers is kept when it fits the type the read is typed at.
-- containers (`Call`, `*Alloc`, `StructInit`, …) descend to reach nested
+- `Call` — descends into the arguments, then reads the callee's
+  [conditional return summary](#conditional-return-summaries). A call stamped
+  as a signed `min` / `max` (`CallEffect::int_extremum`, written where the
+  primitive method is resolved) returns one of its two arguments, so its value
+  is `Interval::min_with` / `max_with` over theirs and no summary is read;
+  `x.min(7)` on an unbounded `x` is `(-∞, 7]`.
+- containers (`*Alloc`, `StructInit`, …) descend to reach nested
   index sites but yield ⊤ as their own value.
 
 `eval_pure` is the read-only twin used for `for-of` range bounds and the

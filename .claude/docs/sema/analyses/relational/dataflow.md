@@ -156,8 +156,8 @@ the ceiling of step 6, derived once per solve. The order the code applies:
    `len ≥ 0`).
 7. **`close_fields`**: close the field subgraph over κ0 to direct edges.
 8. Inject **nonneg** locals as κ0 edges.
-9. **`close_masks`**, then **`close_quotients`**, **`close_products`** and
-   **`close_selections`**, each gated on the state.
+9. **`close_masks`**, then **`close_quotients`**, **`close_products`**,
+   **`close_selections`** and **`close_clamps`**, each gated on the state.
 10. Re-assert the snapshot edges from step 1.
 11. Instantiate the **callee summary** at this call's exits.
 
@@ -167,20 +167,21 @@ sparse merge cannot see.
 
 ## The closure steps
 
-Four recognisers turn a value-producing shape into an edge. The premises are not
+Five recognisers turn a value-producing shape into an edge. The premises are not
 optional — each one is what keeps the edge from being a claim about a value the
 seam may not hold.
 
 | Step | Recognised shape | Edge it proves | Premise |
 |---|---|---|---|
 | `close_masks` | `slot = X & self.mask` | `0 <= slot <= mask` | `mask >= 0` |
-| `close_selections` | `target = a < b ? a : b` | `target >= 0` | **both** operands non-negative |
+| `close_selections` | `target = a < b ? a : b`, `target = a.min(b)` | `target >= 0` | **both** operands non-negative |
+| `close_clamps` | `max(min(v, X), B)`, `min(max(v, X), B)` | `target <= X`, or `target >= X` | `B <= X`, or `X <= B` |
 | `close_quotients` | `(base + off) / k`, `(base + off) >> s` | `0 <= target <= base + off` | a non-negative dividend |
 | `close_products` | `target = base * k + c`, `k >= 1`, `c >= 0` | `target >= base + c >= 0` | `base >= 0`, **and** a constant ceiling on `base` |
 
-`close_masks`, `close_selections`, `close_quotients` and `close_products` live in
-`invariant/consume.rs`. The upper half of a minimum comes from the CFG builder's
-own recognition (see `close_selections` below).
+`close_masks`, `close_selections`, `close_clamps`, `close_quotients` and
+`close_products` live in `invariant/consume.rs`. The upper half of a minimum
+comes from the CFG builder's own recognition (see `close_selections` below).
 
 ### `close_fields`
 
@@ -246,6 +247,29 @@ What makes it a minimum rather than an arbitrary selection is that the compariso
 and the arms close on the same pair in the operator's orientation. Swap the arms
 and it is a maximum, which needs no conditional step: `target >= a` is already one
 of its own edges.
+
+The same recognition covers the call spelling. A signed `a.min(b)` / `a.max(b)`
+reaches the graph as an ordinary call of a stdlib function, so sema stamps which
+extremum it is on the call (`CallEffect::int_extremum`) where the method is
+resolved, and `decompose::ExtremumCall` reads that stamp — never the callee's
+name. Each operand the domain can name bounds the result on its own, so
+`(x + k).min(w - 1)` keeps `result <= w - 1` although `x + k` is not an affine
+term. An operand that could write a binding is refused, and an operand naming the
+target itself is its *old* value and is skipped. The seeding lives in
+`graph/cfg/extremum.rs`, for the ternary spelling and the call spelling alike.
+
+### `close_clamps`
+
+A clamp nests the two extrema: `max(min(v, X), B)` or `min(max(v, X), B)`. The
+outer call gives its own half unconditionally (`result >= B` for the first).
+The other half is `X` only where `X` and `B` are ordered: `max(min(v, X), B)` is
+`X` when `B <= X` and `B` otherwise, so `result <= X` is added **only when the
+state proves `B <= X`**. The mirror adds `result >= X` once `X <= B`.
+
+That premise is what keeps `max(min(e, w - 1), 0)` honest at `w = 0`, where the
+result is `0` and no `px[a]` with `a <= w - 1` holds. Inside `for (x of 0..w)`
+the state has `w >= 1` and the ceiling is added; with `w <= px.length` it
+composes to `a < px.length`.
 
 ### `close_quotients`
 

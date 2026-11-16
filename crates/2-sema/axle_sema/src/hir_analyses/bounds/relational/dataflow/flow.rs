@@ -231,7 +231,7 @@ fn at_least_zero(key: u32) -> (DiffKey, MaxBound) {
 ///    survives the next merge. The proven non-negative locals follow: they hold
 ///    at every node, whatever a counter's own increment killed.
 /// 5. **Derived bounds**, each only where the state now proves its premise: a
-///    masked index, a quotient, a product, a selection.
+///    masked index, a quotient, a product, a selection, a clamp.
 /// 6. **Re-assert** what step 1 read, and what a callee summary guarantees at
 ///    its exits, instantiated onto the actuals.
 struct Transfer<'a> {
@@ -276,6 +276,7 @@ impl Transfer<'_> {
         consume::close_quotients(&mut d, &payload.quotients);
         consume::close_products(&mut d, &payload.products);
         consume::close_selections(&mut d, &payload.selections);
+        consume::close_clamps(&mut d, &payload.clamps);
 
         tighten_all(&mut d, &reasserted);
         if let Some(summary) = self.edges.summary_at.get(node) {

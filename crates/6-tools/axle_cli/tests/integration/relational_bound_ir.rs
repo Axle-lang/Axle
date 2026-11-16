@@ -96,6 +96,13 @@ const DOWHILE_COVERED: &str = "tests/samples/compile_pass/optimize/relational_do
 const DOWHILE_UNCOVERED: &str =
     "tests/samples/compile_pass/optimize/relational_dowhile_uncovered.axle";
 
+const MIN_BOUND_COVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_min_bound_covered.axle";
+const MIN_BOUND_UNCOVERED: &str =
+    "tests/samples/compile_pass/optimize/relational_min_bound_uncovered.axle";
+const MIN_BOUND_REASSIGNED: &str =
+    "tests/samples/compile_pass/optimize/relational_min_bound_reassigned_uncovered.axle";
+
 fn oob_mentions(ir: &str) -> usize {
     ir.matches(&format!("@{}", symbol::PANIC_OOB)).count()
 }
@@ -520,6 +527,44 @@ fn relational_grow_precondition_discharges_only_for_a_private_helper() {
          covered mentions = {}, uncovered mentions = {}\ncovered IR:\n{c}\nuncovered IR:\n{u}",
         oob_mentions(&c),
         oob_mentions(&u),
+    );
+}
+
+/// A `min` / `max` clamp bounds an index by its operands. `(x + k).min(w -
+/// 1).max(0)` is at most `w - 1` and at least `0` whatever `x + k` is, so under
+/// `w <= px.length` the read `px[a]` is in range and its trap folds. The control
+/// drops the guard, so nothing relates `w` to the length and the trap stays;
+/// the reassigned twin rewrites `w`'s stand-in between the clamp and the read,
+/// so the relation describes a value it no longer holds and the trap must stay
+/// as well. Without the extremum seeds all three keep the trap (equal counts).
+#[test]
+fn relational_min_max_clamp_elides_only_under_the_dominating_length_bound() {
+    let covered = emit_ir_raw(&workspace_root().join(MIN_BOUND_COVERED), OptLevel::O1)
+        .expect("O1 emit min-bound covered");
+    let uncovered = emit_ir_raw(&workspace_root().join(MIN_BOUND_UNCOVERED), OptLevel::O1)
+        .expect("O1 emit min-bound uncovered");
+    let reassigned = emit_ir_raw(&workspace_root().join(MIN_BOUND_REASSIGNED), OptLevel::O1)
+        .expect("O1 emit min-bound reassigned");
+
+    assert!(
+        oob_mentions(&uncovered) > 0,
+        "the control must carry the trap this measures against, or the \
+         comparison proves nothing:\n{uncovered}"
+    );
+    assert!(
+        oob_mentions(&covered) < oob_mentions(&uncovered),
+        "the clamp must elide `px[a]` under `w <= px.length` the control keeps:\n\
+         covered mentions = {}, uncovered mentions = {}\ncovered IR:\n{covered}\n\
+         uncovered IR:\n{uncovered}",
+        oob_mentions(&covered),
+        oob_mentions(&uncovered),
+    );
+    assert!(
+        oob_mentions(&covered) < oob_mentions(&reassigned),
+        "a bound rewritten after the clamp must keep the check:\n\
+         covered mentions = {}, reassigned mentions = {}\nreassigned IR:\n{reassigned}",
+        oob_mentions(&covered),
+        oob_mentions(&reassigned),
     );
 }
 

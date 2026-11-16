@@ -207,6 +207,51 @@ fn test_mul_endpoints() {
 }
 
 #[test]
+fn test_min_with_takes_the_lower_endpoints() {
+    assert_eq!(
+        Interval::range(0, 100).min_with(Interval::range(5, 9)),
+        Interval::range(0, 9)
+    );
+}
+
+#[test]
+fn test_min_with_unbounded_side_is_capped_by_the_bounded_one() {
+    // The clamp shape: an unknown value capped by a known upper bound.
+    assert_eq!(
+        Interval::top().min_with(Interval::constant(7)),
+        Interval::range(NEG_INF, 7)
+    );
+    assert_eq!(
+        Interval::range(0, POS_INF).min_with(Interval::constant(7)),
+        Interval::range(0, 7)
+    );
+}
+
+#[test]
+fn test_max_with_takes_the_higher_endpoints() {
+    assert_eq!(
+        Interval::range(-4, 3).max_with(Interval::constant(0)),
+        Interval::range(0, 3)
+    );
+    assert_eq!(
+        Interval::top().max_with(Interval::constant(0)),
+        Interval::range(0, POS_INF)
+    );
+}
+
+#[test]
+fn test_min_max_with_empty_operand_is_empty() {
+    assert_eq!(
+        Interval::empty().min_with(Interval::range(1, 2)),
+        Interval::Empty
+    );
+    assert_eq!(
+        Interval::range(1, 2).max_with(Interval::empty()),
+        Interval::Empty
+    );
+}
+
+#[test]
 fn test_shl_const_is_power_of_two_mul() {
     assert_eq!(Interval::range(1, 3).shl_const(2), Interval::range(4, 12));
 }

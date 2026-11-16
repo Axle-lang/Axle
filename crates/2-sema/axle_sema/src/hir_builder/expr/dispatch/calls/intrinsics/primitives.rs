@@ -22,7 +22,9 @@
 //! `string_concat` uses.
 
 use axle_diagnostics::Span;
-use axle_hir::{primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirType, VectorMath};
+use axle_hir::{
+    primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirType, IntExtremum, VectorMath,
+};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::signature;
@@ -57,6 +59,9 @@ pub(crate) fn try_numeric_method(
         payload
             .effect
             .set_vector_math(VectorMath::of_method(fn_name));
+        payload
+            .effect
+            .set_int_extremum(IntExtremum::of_method(fn_name));
     }
     Some(lowered)
 }

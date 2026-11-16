@@ -16,6 +16,7 @@
 
 use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
 use super::AccessBytes;
+use super::IntExtremum;
 use crate::stmt::HirStmt;
 use crate::tables::vector_math::VectorMath;
 use crate::verdict::ProvenRange;
@@ -171,6 +172,13 @@ pub struct CallSiteFacts {
     /// knows which routine `x.sin()` is. Codegen offers the kernels on such a
     /// call from a function in `FpMode::Fast`.
     pub vector_math: Option<VectorMath>,
+    /// Which operand a signed `min` / `max` call returns; read through
+    /// [`CallEffect::int_extremum`].
+    ///
+    /// Stamped where the primitive method is resolved, the one place that
+    /// knows `a.min(b)` picks one of its two arguments. The interval
+    /// interpreter and the relational graph bound the result by the operands.
+    pub int_extremum: Option<IntExtremum>,
 }
 
 impl CallEffect {
@@ -261,6 +269,21 @@ impl CallEffect {
             (Some(site), _) => site.vector_math = routine,
             (None, None) => {}
             (None, Some(_)) => self.site_mut().vector_math = routine,
+        }
+    }
+
+    /// Which operand this call returns, when it is a signed `min` / `max`.
+    pub fn int_extremum(&self) -> Option<IntExtremum> {
+        self.site.as_ref().and_then(|facts| facts.int_extremum)
+    }
+
+    /// Stamp `CallSiteFacts::int_extremum`. The one writer is the primitive
+    /// method dispatch; a call that is no such routine allocates nothing.
+    pub fn set_int_extremum(&mut self, extremum: Option<IntExtremum>) {
+        match (self.site.as_mut(), extremum) {
+            (Some(site), _) => site.int_extremum = extremum,
+            (None, None) => {}
+            (None, Some(_)) => self.site_mut().int_extremum = extremum,
         }
     }
 
@@ -366,6 +389,16 @@ mod tests {
         let mut e = CallEffect::default();
         e.set_vector_math(Some(VectorMath::SinF32));
         assert_eq!(e.vector_math(), Some(VectorMath::SinF32));
+    }
+
+    #[test]
+    fn test_set_int_extremum_reads_back_and_none_on_a_bare_call_allocates_nothing() {
+        let mut e = CallEffect::default();
+        e.set_int_extremum(None);
+        assert!(e.site.is_none());
+        assert_eq!(e.int_extremum(), None);
+        e.set_int_extremum(Some(IntExtremum::Min));
+        assert_eq!(e.int_extremum(), Some(IntExtremum::Min));
     }
 
     #[test]

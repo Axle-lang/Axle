@@ -40,6 +40,7 @@ mod effect;
 mod evaluation;
 mod field_leaves;
 mod field_write;
+mod int_extremum;
 mod new_array;
 mod payloads;
 mod predicates;
@@ -65,6 +66,7 @@ pub use closure::{
 };
 pub use effect::NodeEffect;
 pub use field_write::FieldWrite;
+pub use int_extremum::IntExtremum;
 pub use payloads::{
     ArgHandover, CompoundOp, CountSource, HandedRelease, HirAllocation, HirArenaAllocation,
     HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout,

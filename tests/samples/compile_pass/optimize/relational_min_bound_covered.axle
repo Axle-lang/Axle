@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 42
+// The COVERED half of the `min` / `max` clamp guard. `(x + k).min(w - 1).max(0)`
+// is the clamp idiom: the inner `min` puts the index at or below `w - 1`, the
+// outer `max` puts it at or above `0`. Under the dominating `w <= px.length`
+// that is `0 <= a < px.length` whatever `x + k` is, so `px[a]` drops its bounds
+// check.
+//
+// The ceiling is the conditional half: `max(min(v, w - 1), 0)` is `w - 1` only
+// where `w - 1 >= 0`, and the loop `for (x of 0..w)` is what gives `w >= 1`.
+//
+// Paired with `relational_min_bound_uncovered` (no `w <= px.length` guard) and
+// `relational_min_bound_reassigned_uncovered` (the bound is rewritten between
+// the clamp and the read).
+//
+// clampedSum(px, 6, 2)  = px[2] + px[3] + px[4] + px[5] + px[5] + px[5] = 30
+// clampedSum(px, 6, -2) = px[0] + px[0] + px[0] + px[1] + px[2] + px[3] = 12
+@inline(never)
+fn clampedSum(px : i32[], w : i32, k : i32) : i32 {
+    let mut s : i32 = 0;
+    if (w <= px.length) {
+        for (x of 0..w) {
+            let a : i32 = (x + k).min(w - 1).max(0);
+            s = s + px[a];
+        }
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let px : i32[] = [1, 2, 3, 4, 5, 6];
+    return clampedSum(px, 6, 2) + clampedSum(px, 6, -2);
+}

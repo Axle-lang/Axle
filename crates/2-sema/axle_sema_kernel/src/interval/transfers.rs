@@ -144,6 +144,20 @@ impl Interval {
         }
     }
 
+    /// The smaller of two values, one from each interval: `[min(a, c), min(b, d)]`.
+    /// `min` is monotone in both arguments, so the endpoints alone decide it, and
+    /// an infinite endpoint needs no case — `min(x, +inf)` is `x`, `min(x, -inf)`
+    /// is `-inf`. ⊥ in either operand yields ⊥: no pair exists to take a minimum of.
+    pub fn min_with(self, other: Interval) -> Interval {
+        self.pointwise(other, i128::min, i128::min)
+    }
+
+    /// The larger of two values, one from each interval: `[max(a, c), max(b, d)]`.
+    /// The [`Interval::min_with`] mirror.
+    pub fn max_with(self, other: Interval) -> Interval {
+        self.pointwise(other, i128::max, i128::max)
+    }
+
     /// `self % c` for a **constant non-zero** `c`. When the dividend is proven
     /// non-negative the result is `[0, |c|-1]`; otherwise the signed remainder
     /// spans `[-(|c|-1), |c|-1]`. `c == 0` yields ⊤ (the caller keeps the guard).

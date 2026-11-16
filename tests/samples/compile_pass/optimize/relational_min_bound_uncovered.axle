@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 42
+// The control of `relational_min_bound_covered`: the same clamp with the
+// `w <= px.length` guard removed. `a <= w - 1` still holds, but nothing relates
+// `w` to the length, so `px[a]` keeps its bounds check. The call sites stay in
+// range, so the program returns the same value.
+@inline(never)
+fn clampedSum(px : i32[], w : i32, k : i32) : i32 {
+    let mut s : i32 = 0;
+    for (x of 0..w) {
+        let a : i32 = (x + k).min(w - 1).max(0);
+        s = s + px[a];
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let px : i32[] = [1, 2, 3, 4, 5, 6];
+    return clampedSum(px, 6, 2) + clampedSum(px, 6, -2);
+}

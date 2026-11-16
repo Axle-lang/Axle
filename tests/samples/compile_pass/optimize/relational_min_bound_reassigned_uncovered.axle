@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 42
+// The soundness control of `relational_min_bound_covered`: the bound `w` is
+// rewritten between the clamp and the read, so `a <= w - 1` describes a value
+// `w` no longer holds and the relation is dead by the time `px[a]` runs. The
+// check must stay. Every call site keeps `a` in range, so the program returns
+// the same value as the covered one.
+@inline(never)
+fn clampedSum(px : i32[], w : i32, k : i32, rewritten : i32) : i32 {
+    let mut s : i32 = 0;
+    let mut bound : i32 = w;
+    if (bound <= px.length) {
+        for (x of 0..w) {
+            let a : i32 = (x + k).min(bound - 1).max(0);
+            bound = rewritten;
+            s = s + px[a];
+        }
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let px : i32[] = [1, 2, 3, 4, 5, 6];
+    return clampedSum(px, 6, 2, 6) + clampedSum(px, 6, -2, 6);
+}

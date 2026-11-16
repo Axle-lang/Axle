@@ -71,6 +71,33 @@ around the loop, with `n` supplied by the caller — is not the same
 situation: the relation has to survive the call boundary, which is
 the subject of the next section.
 
+### A clamped index
+
+`min` and `max` on an `i32` or `i64` bound what they return by their
+operands, so a **clamped** index is proven without looking at what is being
+clamped:
+
+```axle
+fn clamped_sum(px : i32[], w : i32, k : i32) : i32 {
+    let mut s : i32 = 0;
+    if (w <= px.length) {
+        for (x of 0..w) {
+            let a : i32 = (x + k).min(w - 1).max(0);   // 0 <= a <= w - 1
+            s = s + px[a];                              // a < px.length — no check
+        }
+    }
+    return s;
+}
+```
+
+`x + k` could be anything, but the `min` puts the index at or below
+`w - 1`, the `max` puts it at or above `0`, and the guard
+`w <= px.length` closes the chain. The ceiling is the conditional half:
+a clamp that ends in `max(…, 0)` is `w - 1` only where `w - 1 ≥ 0`, so the
+compiler needs to know `w ≥ 1` too — here the loop `0..w` says so. Without
+the `w <= px.length` guard, or when `w` is rewritten between the clamp and
+the read, the check stays.
+
 ### Across a function call
 
 The chain can cross a call boundary. When **every** call site of a
