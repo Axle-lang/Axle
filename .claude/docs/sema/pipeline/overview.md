@@ -94,6 +94,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               class declared further down  │
 │    check_inheritance        — E0001 subclasses-Exception + │
 │                               E0032 cycle, order-independent│
+│    preregister_inheritance  — every `: Base, Trait` clause │
+│                               onto its reserved slot       │
 │    (record_exports          — workspace only)              │
 │    lower_declarations       — bodies → HIR                 │
 │    freeze():                                               │

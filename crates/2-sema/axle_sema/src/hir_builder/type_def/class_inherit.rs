@@ -10,7 +10,7 @@
 //! Entry invariant: `passes::preregister_field_layouts` has recorded every
 //! user class's layout in base-first order, so a base's layout is present here
 //! whatever the source declaration order. Exit: a resolved
-//! `(base, traits)` pair, and a field list in base-first offset order.
+//! [`InheritanceClause`], and a field list in base-first offset order.
 
 use axle_ast::declaration::ClassBody;
 use axle_ast::AxleType;
@@ -21,6 +21,7 @@ use super::{as_named, layout};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::stdlib_class;
+use crate::hir_builder::tables::InheritanceClause;
 use crate::hir_builder::types::resolve_type;
 
 /// Prepend the immediate base-class fields to `own_fields`/`own_layout`
@@ -69,12 +70,12 @@ pub(super) fn prepend_base_fields(
 /// `TypeId`s via the `IdTable`. Unknown names silently drop —
 /// the duplicate diagnostic would have already fired during
 /// preregister; emitting again here would double-report.
-pub(super) fn lower_class_inheritance(
+pub(in crate::hir_builder) fn lower_class_inheritance(
     ctx: &mut LowerCtx,
     class_id: TypeId,
     decl: ClassBody<'_>,
     span: Span,
-) -> (Option<TypeId>, Vec<TypeId>) {
+) -> InheritanceClause {
     let edges = ClassEdges { class_id, span };
     // An `exception` states its base; a `class`'s `: …` clause leaves the base
     // unset and lists every supertype in `traits`, each classified by the
@@ -91,7 +92,7 @@ pub(super) fn lower_class_inheritance(
         // the complete base chain (a forward-referenced base is still a
         // placeholder here in pass 3), so they live in
         // `passes::check_inheritance`, order-independent.
-        return (base, traits);
+        return InheritanceClause { base, traits };
     }
 
     let mut base: Option<TypeId> = None;
@@ -108,7 +109,25 @@ pub(super) fn lower_class_inheritance(
             SupertypeKind::Trait => traits.push(supertype.id),
         }
     }
-    (base, traits)
+    InheritanceClause { base, traits }
+}
+
+/// The clause `passes::preregister_inheritance` resolved for `class_id`, or a
+/// resolution here when that pass did not reach the declaration.
+///
+/// Taken rather than read: the entry exists to be consumed by the one lowering
+/// of its declaration, and resolving a second time would report the clause's
+/// diagnostics twice.
+pub(super) fn inheritance_of(
+    ctx: &mut LowerCtx,
+    class_id: TypeId,
+    decl: ClassBody<'_>,
+    span: Span,
+) -> InheritanceClause {
+    match ctx.naming.sigs.inheritance.remove(&class_id) {
+        Some(clause) => clause,
+        None => lower_class_inheritance(ctx, class_id, decl, span),
+    }
 }
 
 /// The class whose `:` clause is being lowered: the edges it writes to the

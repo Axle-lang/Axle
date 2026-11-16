@@ -79,6 +79,50 @@ impl HirProgram {
         self.types.get(id.0 as usize).map(|(_, def)| def)
     }
 
+    /// Install a reserved class's or exception's inheritance clause ahead of the
+    /// rest of its definition.
+    ///
+    /// The subtype relation (`class_implements`, the base chain) reads `base` and
+    /// `traits` off the type table while bodies are still being lowered, so a
+    /// declaration lowered above the class would otherwise see a class that
+    /// implements nothing and refuse a valid coercion. Only those two fields are
+    /// written; the slot stays a reservation until [`Self::set_type`]. A slot that
+    /// is not a reserved class or exception is left untouched.
+    pub fn set_reserved_inheritance(
+        &mut self,
+        id: TypeId,
+        base: Option<TypeId>,
+        traits: Vec<TypeId>,
+    ) {
+        if !self.reserved_types.contains(&id) {
+            return;
+        }
+        match self.types.get_mut(id.0 as usize).map(|(_, def)| def) {
+            Some(
+                HirTypeDef::Class {
+                    base: slot_base,
+                    traits: slot_traits,
+                    ..
+                }
+                | HirTypeDef::Exception {
+                    base: slot_base,
+                    traits: slot_traits,
+                    ..
+                },
+            ) => {
+                *slot_base = base;
+                *slot_traits = traits;
+            }
+            Some(
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Trait { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Alias { .. },
+            )
+            | None => {}
+        }
+    }
+
     /// Overwrite the type definition at `id`, preserving the id — the type
     /// counterpart of [`Self::set_function`]. This is what ends a reservation:
     /// afterwards [`Self::resolved_def`] hands the definition out.

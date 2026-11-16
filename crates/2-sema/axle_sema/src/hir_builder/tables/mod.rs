@@ -25,5 +25,6 @@ mod signatures;
 
 pub(crate) use names::{ConflictKind, IdTable, NameView};
 pub(crate) use signatures::{
-    resolve_user_type_in, FieldLayoutEntry, MethodEntry, NamingCache, Sight, SignatureTable,
+    resolve_user_type_in, FieldLayoutEntry, InheritanceClause, MethodEntry, NamingCache, Sight,
+    SignatureTable,
 };
