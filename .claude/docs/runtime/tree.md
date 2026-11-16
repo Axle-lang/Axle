@@ -312,8 +312,8 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5812  (38 fichiers)
-    contract_tests.rs                        146
+  ffi/                                      5827  (38 fichiers)
+    contract_tests.rs                        148
     ffi.rs                                    97
     os_env.rs                                284
     os_sleep.rs                              224
@@ -321,21 +321,21 @@ src/
     printf.rs                                367
     stdio_streams.rs                          83
     win32.rs                                  74
-    fs_shims/                               2355  (16 fichiers)
+    fs_shims/                               2368  (16 fichiers)
       abi.rs                                 193
-      mod.rs                                 157
+      mod.rs                                 164
       path.rs                                158
       tree.rs                                145
-      sys_unix/                              553  (3 fichiers)
+      sys_unix/                              555  (3 fichiers)
         mod.rs                               345
-        open.rs                               85
+        open.rs                               87
         process_path.rs                      123
-      sys_windows/                          1149  (9 fichiers)
+      sys_windows/                          1153  (9 fichiers)
         descend.rs                           171
         ffi.rs                               191
         mod.rs                                50
         mutate.rs                             86
-        open.rs                              101
+        open.rs                              105
         process_path.rs                       84
         query.rs                             124
         walk.rs                               84
@@ -363,15 +363,23 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      3978  (19 fichiers)
-    arena/                                  1423  (7 fichiers)
+  mem/                                      6269  (26 fichiers)
+    arena/                                  3714  (14 fichiers)
       bump.rs                                194
       chunk.rs                               123
       finalizers.rs                          140
       legacy.rs                              160
-      mod.rs                                 276
+      mod.rs                                 297
       slot.rs                                307
       state.rs                               223
+      tests/                                2270  (7 fichiers)
+        big.rs                               327
+        bump.rs                              395
+        chunks.rs                            330
+        finalizers.rs                        368
+        marks.rs                             416
+        slots.rs                             261
+        support.rs                           173
     heap/                                    743  (5 fichiers)
       global_alloc.rs                        185
       huge_pages.rs                           65

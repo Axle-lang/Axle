@@ -169,12 +169,12 @@ axle/
     bytes.axle                               385
     checks.axle                              132
     util.axle                                115
-  ffi/                                       964  (6 fichiers)
+  ffi/                                       980  (6 fichiers)
     libm.axle                                307
-    runtime.axle                             296
-    libc/                                    361  (4 fichiers)
+    runtime.axle                             305
+    libc/                                    368  (4 fichiers)
       cstr.axle                               95
-      fs.axle                                141
+      fs.axle                                148
       mem.axle                               100
       proc.axle                               25
   io/                                       1779  (2 fichiers)

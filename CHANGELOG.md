@@ -124,6 +124,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A buffer grown inside its own loop reads its new length.** `let mut buf = new i8[64];`
+  followed by a loop that replaces it under a guard (`if (…) { … buf = bigger; }`) kept reading
+  `buf.length` from the first buffer, freed by the growth, at every optimisation level: the
+  program's answer changed from one run to the next. Each block now reloads the slot it reads.
+
 - **A buffer allocated before a loop is no longer overwritten by one the loop body allocates.**
   `let flat = new u16[n];` followed by a loop whose body allocates `new u64[n]` gave the body's
   buffer the same memory as `flat`, at every optimisation level: its zero-fill erased `flat`, and
