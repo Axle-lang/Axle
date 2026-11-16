@@ -13,6 +13,32 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Changed
+
+- **`min` / `max` bound an index.** `let a = (x + k).min(w - 1).max(0);` on `i32` or `i64`
+  proves `0 <= a < w`, so `px[a]` loses its bounds check when a guard such as
+  `if (w <= px.length)` dominates the loop. The clamped read of a stencil no longer pays a
+  check per load.
+- **A loop calling a method through a trait can hoist its bounds checks.** When every class
+  implementing the trait method leaves the loop's arrays alone, the per-element checks become
+  one check before the loop, as they already did for a direct method call.
+
+### Fixed
+
+- **`-O3` no longer stops the compiler inside LLVM** with `Instruction Combining … did not reach
+  a fixpoint` on valid code.
+- **Declaration order no longer decides subtyping.** A class declared below the code that uses
+  it is accepted where its trait or its base is expected (`Shared<Sum>` for `Shared<Kern>`, a
+  `Der` for a `Base`); this was refused with `E0001`.
+- **The fallback of an expression `catch` takes the caught type.**
+  `let r : i64 = risky() catch _ { 0; };` was an internal codegen error; a literal fallback now
+  takes the width of the expression it replaces.
+- **An accessor returning a `Closeable` field no longer asks the caller to close it.**
+  `let r : Res = self.pick();` over a field was refused with `E0511`; a result that is a view of
+  its receiver carries no `close()` obligation. A fresh resource bound to a local still does.
+- **`drop a; a = new T(..);` releases the new object.** The object stored after a `drop` was
+  never released; it is now released once, at its scope's exit or its next replacement.
+
 ## [0.22.0] - 2026-11-16
 
 ### Added
