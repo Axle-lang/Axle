@@ -11,7 +11,9 @@
 //! locals and parameters named anywhere but as the plain operand of a `return`,
 //! the base of an index, a field access or a `.length`, a base of a bulk array
 //! statement (the loop it replaced indexed it), a `let` that only renames
-//! them, or an argument the callee provably does not keep. A rename joins its two
+//! them, the operand of a `drop` (which ends the block rather than handing it
+//! on, unless a rename gives the block a second name), or an argument the
+//! callee provably does not keep. A rename joins its two
 //! names to one verdict, so a buffer parked through a second name is parked.
 //!
 //! Which way it errs: every shape not listed counts as parking, which withholds
@@ -59,6 +61,7 @@ impl ParkedLocals {
             retains,
             parked: HashSet::new(),
             renames: Vec::new(),
+            dropped: Vec::new(),
         };
         // The body's own tail is returned like a `return` operand; a nested
         // block's tail is an intermediate value and is read as a name.
@@ -93,6 +96,8 @@ struct Scan<'a> {
     retains: RetainsArgument<'a>,
     parked: HashSet<Name>,
     renames: Vec<Rename>,
+    /// The names a `drop` releases directly.
+    dropped: Vec<Name>,
 }
 
 impl Scan<'_> {
@@ -129,9 +134,26 @@ impl Scan<'_> {
         }
     }
 
+    /// A `drop` of a name ends the block it held and parks nothing: the place is
+    /// dead until a store refills it, and reading it first is refused upstream.
+    /// A dropped name that shares its block with another through a rename is the
+    /// exception, since the other name still reads the released block.
+    fn park_dropped_renames(&mut self) {
+        for name in &self.dropped {
+            let renamed = self
+                .renames
+                .iter()
+                .any(|rename| rename.origin == *name || Name::Local(rename.alias) == *name);
+            if renamed {
+                self.parked.insert(*name);
+            }
+        }
+    }
+
     /// A rename joins its two names: they hold one block, so parking either parks
     /// both. Repeated until nothing joins, so a chain of renames settles.
     fn settle_renames(&mut self) {
+        self.park_dropped_renames();
         loop {
             let before = self.parked.len();
             for rename in &self.renames {
@@ -160,6 +182,9 @@ impl HirVisit for Scan<'_> {
                 }),
                 None => walk_hir_stmt(self, stmt),
             },
+            HirStmtKind::Free(operand) if Name::of(operand).is_some() => {
+                self.dropped.extend(Name::of(operand));
+            }
             HirStmtKind::ArrayFill(_) | HirStmtKind::ArrayCopy(_) | HirStmtKind::ArrayMove(_) => {
                 self.visit_bulk_array(stmt)
             }
@@ -378,6 +403,37 @@ mod tests {
             vec![statement(HirStmtKind::Expression(outer)), returns(BUFFER)],
             true,
         );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// `drop <local>;`
+    fn drops(local: LocalId) -> HirStmt {
+        statement(HirStmtKind::Free(read(local)))
+    }
+
+    /// A `drop` ends the block the name held; it hands it to nobody.
+    #[test]
+    fn test_parked_locals_a_dropped_local_is_not_parked() {
+        let found = parked(
+            vec![
+                declare(BUFFER, expr(HirExprKind::Error)),
+                drops(BUFFER),
+                returns(BUFFER),
+            ],
+            false,
+        );
+        assert!(!found.contains(BUFFER));
+    }
+
+    /// A name that shares its block with a dropped one still reads released
+    /// storage, so the drop parks both.
+    #[test]
+    fn test_parked_locals_a_dropped_rename_parks_its_origin() {
+        let found = parked(
+            vec![declare(ALIAS, read(BUFFER)), drops(ALIAS), returns(BUFFER)],
+            false,
+        );
+        assert!(found.contains(ALIAS));
         assert!(found.contains(BUFFER));
     }
 

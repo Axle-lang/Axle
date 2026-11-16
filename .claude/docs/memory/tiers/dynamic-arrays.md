@@ -799,6 +799,13 @@ is the caller's object, and a release at the binding of the result would be its
 second. The receiver is therefore excluded from the transfer whatever its
 declared ownership says.
 
+A returned local that is **rewritten** keeps its verdict only when every write
+is a plain `a = <value>` and every value is itself proven (an allocation, or a
+call that hands its result over). The weakest of the initialiser and the stores
+is the verdict. Anything else leaves it `Unproven`, the leak side: a compound
+write, `++`, an address taken, a store from a parameter or another name, a
+`match`, or a value that reads the local it overwrites (`a = new Node(a)`).
+
 ### Why a re-bind is an alias
 
 The relaxation that makes `let b = xs` an alias rather than a hand-off is

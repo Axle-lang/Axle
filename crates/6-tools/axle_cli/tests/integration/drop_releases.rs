@@ -269,6 +269,39 @@ fn scenario(log : Shared<Log>) : void { let a : Node = outer(log); }
 }
 
 #[test]
+fn test_explicit_drop_then_rebind_then_return() {
+    assert_drop_count(
+        "explicit_drop_then_rebind_then_return",
+        2,
+        r#"
+fn remake(log : Shared<Log>) : Node {
+    let mut a : Node = new Node(1, log);
+    drop a;
+    a = new Node(2, log);
+    return a;
+}
+fn scenario(log : Shared<Log>) : void { let n : Node = remake(log); }
+"#,
+    );
+}
+
+#[test]
+fn test_rebind_then_return_is_released_by_the_caller() {
+    assert_drop_count(
+        "rebind_then_return_is_released_by_the_caller",
+        2,
+        r#"
+fn remake(log : Shared<Log>) : Node {
+    let mut a : Node = new Node(1, log);
+    a = new Node(2, log);
+    return a;
+}
+fn scenario(log : Shared<Log>) : void { let n : Node = remake(log); }
+"#,
+    );
+}
+
+#[test]
 fn test_own_parameter_is_dropped_by_the_callee() {
     assert_drop_count(
         "own_parameter_is_dropped_by_the_callee",

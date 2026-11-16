@@ -708,6 +708,19 @@ is not a transfer. A rename joins both names, so parking either parks both.
   (`test_returns_fresh_*_parked_*`, `test_parked_locals_*`); the bulk-statement half
   also has `compile_pass/memory/field_replaced_by_an_idiom_copy_releases_the_old_buffer.axle`.
 
+### A rewritten local is fresh only if every write is
+
+`let mut a = new Node(1); a = new Node(2); return a;` returns the second
+allocation, which only `a` holds. `returns_fresh` keeps a rewritten local proven
+when each write is a plain `a = <value>` whose value is proven on its own
+(an allocation or a handing-over call) and does not read `a`; the verdict is the
+weakest of the initialiser and the stores. A compound write, `++`, an address
+taken, a store from a parameter, another local or a `match`, and a self-reading
+value (`a = new Node(a)`) all leave the function `Unproven`: the caller then
+registers no release, the leak side. A transferred name keeps the stricter rule,
+no rewrite at all. Guards: `test_returns_fresh_local_rewritten_*` and
+`drop_releases::test_rebind_then_return_is_released_by_the_caller`.
+
 ### Freshness is not independence
 
 A **method call** gets no special path — the receiver is an operand like any

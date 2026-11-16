@@ -37,8 +37,9 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::query::BindingWrites;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirMatch, HirPattern, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    collect_binding_writes, collect_local_reads, record_binding_write, visitor, ArraySize,
+    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirMatch, HirPattern, HirProgram,
+    HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
@@ -249,11 +250,13 @@ fn returned_storage_under(
         payload_binders: &payload_binders,
         fresh_locals: HashMap::new(),
     };
-    // The locals that hold a proven value: declared from one and never
-    // written again. Collected in statement order, so a local declared from
-    // another proven local is proven too.
-    let mut binder = FreshLocals { ctx: &mut ctx };
+    // The locals that hold a proven value: declared from one and either never
+    // written again or only overwritten by proven stores. Collected in
+    // statement order, so a local declared from another proven local is
+    // proven too.
+    let mut binder = FreshLocals::new(&mut ctx);
     visitor::walk_hir_block(&mut binder, &f.body);
+    binder.settle();
     // Explicit returns and the body's own tail; nested block tails are
     // intermediate values and are not enumerated.
     let mut verdict = ReturnedStorage::FreshAlloc;
@@ -317,7 +320,10 @@ impl FreshTemps for PathCtx<'_> {
 /// declaration would stamp the function fresh, and drop-insertion would free
 /// the caller's `let x = f()` binding at scope exit → a double-free. Treating
 /// a reassigned local as unproven keeps the failure on the safe side (a leak).
-/// The same guard covers the transferred names ([`Transferred`]).
+/// The one exception is a local every write of which is a plain store of a
+/// proven value ([`FreshLocals`]): it holds a proven value at every `return`.
+/// The same guard covers the transferred names ([`Transferred`]), with no
+/// exception.
 fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = e.peel_transparent();
     if is_fresh_owned_alloc_with(leaf, ctx) {
@@ -395,20 +401,117 @@ fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
     verdict
 }
 
-/// Collects the locals declared from a proven value and never written again —
-/// `let a = new i64[4];`, `let b = make();`, `let c = a;`.
+/// Collects the locals that hold a proven value at every `return`:
+/// `let a = new i64[4];`, `let b = make();`, `let c = a;` never written again,
+/// and a local whose every later write is a plain store of a proven value
+/// (`a = new Node(2);`).
+///
+/// A rewritten local is settled once the walk has seen all its writes
+/// ([`FreshLocals::settle`]): the verdict is the weakest of its initialiser and
+/// each store, and any other write — compound, `++`, address taken — leaves it
+/// unproven, since a pointer may store through it.
 struct FreshLocals<'a, 'b> {
     ctx: &'a mut PathCtx<'b>,
+    /// The verdict of the initialiser of each rewritten local.
+    declared: HashMap<LocalId, ReturnedStorage>,
+    /// The weakest verdict among the plain stores to each local.
+    stores: HashMap<LocalId, ReturnedStorage>,
+    /// The locals written by something other than a plain store.
+    opaque: HashSet<LocalId>,
+}
+
+impl<'a, 'b> FreshLocals<'a, 'b> {
+    fn new(ctx: &'a mut PathCtx<'b>) -> Self {
+        Self {
+            ctx,
+            declared: HashMap::new(),
+            stores: HashMap::new(),
+            opaque: HashSet::new(),
+        }
+    }
+
+    /// Records the verdict of `local = value;`.
+    fn note_store(&mut self, local: LocalId, value: &HirExpr) {
+        let verdict = store_storage(value, local, self.ctx);
+        let slot = self
+            .stores
+            .entry(local)
+            .or_insert(ReturnedStorage::FreshAlloc);
+        *slot = slot.meet(verdict);
+    }
+
+    /// Publishes every rewritten local whose initialiser and stores all prove.
+    fn settle(self) {
+        let Self {
+            ctx,
+            declared,
+            stores,
+            opaque,
+        } = self;
+        for (local, initial) in declared {
+            if opaque.contains(&local) {
+                continue;
+            }
+            let stored = stores
+                .get(&local)
+                .copied()
+                .unwrap_or(ReturnedStorage::FreshAlloc);
+            let verdict = initial.meet(stored);
+            if verdict.caller_solely_owns() {
+                ctx.fresh_locals.insert(local, verdict);
+            }
+        }
+    }
+}
+
+/// What `local = value;` leaves in `local`.
+///
+/// A value that is itself a name (`a = b;`, a parameter, a `match` over one) is
+/// refused: the store would share storage another binding still releases. A
+/// value that reads `local` (`a = a.next;`) is refused too, since the old
+/// object is still reachable from the new one.
+fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> ReturnedStorage {
+    let leaf = value.peel_transparent();
+    let names_storage = matches!(
+        &leaf.kind,
+        HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::SelfExpr
+            | HirExprKind::Match(_)
+    );
+    if names_storage || collect_local_reads(value).contains(&local) {
+        return ReturnedStorage::Unproven;
+    }
+    path_storage(value, ctx)
+}
+
+/// The local and value of a plain `local = value;`, when `expr` is one.
+fn plain_store_to_local(expr: &HirExpr) -> Option<(LocalId, &HirExpr)> {
+    match &expr.kind {
+        HirExprKind::Assign(assign) => match &assign.target {
+            HirLValue::Local(local) => Some((*local, assign.value.as_ref())),
+            HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        },
+        _ => None,
+    }
 }
 
 impl HirVisit for FreshLocals<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = &d.init {
-                if !self.ctx.written.contains(&d.local) && !self.ctx.parked.contains(d.local) {
+                if !self.ctx.parked.contains(d.local) {
                     let v = path_storage(init, self.ctx);
                     if v.caller_solely_owns() {
-                        self.ctx.fresh_locals.insert(d.local, v);
+                        if self.ctx.written.contains(&d.local) {
+                            self.declared.insert(d.local, v);
+                        } else {
+                            self.ctx.fresh_locals.insert(d.local, v);
+                        }
                     }
                 }
             }
@@ -417,6 +520,14 @@ impl HirVisit for FreshLocals<'_, '_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        match plain_store_to_local(expr) {
+            Some((local, value)) => self.note_store(local, value),
+            None => {
+                // Params are not tracked here; the scratch set only absorbs them.
+                let mut params = HashSet::new();
+                record_binding_write(expr, &mut self.opaque, &mut params);
+            }
+        }
         walk_hir_expr(self, expr);
     }
 }
@@ -647,6 +758,92 @@ mod tests {
         let f = owned_fn(vec![
             let_decl(0, heap_alloc()),
             reassign(0, param_read()),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `let m = new Box(); m = new Box(); return m;` — every write to the local
+    /// is a fresh allocation, so it holds one at the `return`.
+    #[test]
+    fn test_returns_fresh_local_rewritten_from_fresh_allocations_is_fresh() {
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            reassign(0, heap_alloc()),
+            reassign(0, heap_alloc()),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
+    }
+
+    /// `let m = new Box(); drop m; m = new Box(); return m;` — the drop ends the
+    /// first object and the store refills the name, so a fresh one is returned.
+    #[test]
+    fn test_returns_fresh_local_dropped_then_rewritten_is_fresh() {
+        let dropped = HirStmt::new(
+            HirStmtKind::Free(HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                box_ty(),
+                HirExprKind::Local(LocalId::new(0)),
+            )),
+            sp(),
+        );
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            dropped,
+            reassign(0, heap_alloc()),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
+    }
+
+    /// One store from a parameter among fresh ones poisons the local.
+    #[test]
+    fn test_returns_fresh_local_rewritten_from_fresh_and_a_param_is_unproven() {
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            reassign(0, heap_alloc()),
+            reassign(0, param_read()),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `m = new Box(m);` — the new object holds the old one, so the store reads
+    /// the local it overwrites and proves nothing.
+    #[test]
+    fn test_returns_fresh_local_rewritten_from_a_value_reading_itself_is_unproven() {
+        let mut wrapping = heap_alloc();
+        if let HirExprKind::HeapAlloc(alloc) = &mut wrapping.kind {
+            alloc.args = vec![HirExpr::new(
+                HirNodeId::new(0),
+                sp(),
+                box_ty(),
+                HirExprKind::Local(LocalId::new(0)),
+            )];
+        }
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            reassign(0, wrapping),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
+    /// `m = other;` where `other` is a fresh local: two names for one block.
+    #[test]
+    fn test_returns_fresh_local_rewritten_from_another_local_is_unproven() {
+        let other = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            let_decl(1, heap_alloc()),
+            reassign(0, other),
             return_local(0),
         ]);
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
