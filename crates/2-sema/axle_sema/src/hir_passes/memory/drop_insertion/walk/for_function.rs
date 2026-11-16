@@ -153,6 +153,7 @@ impl<'a> Walker<'a> {
             block_position: BlockPosition::of_body(f),
             self_param: f.receiver_param(),
             adopted_params: HashSet::new(),
+            caller_owned_entries: HashSet::new(),
             local_tys,
             local_nullability,
             errors,

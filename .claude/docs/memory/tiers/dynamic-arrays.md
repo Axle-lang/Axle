@@ -712,6 +712,38 @@ Which parameters are written — a store to the slot, or its address handed out 
 is `axle_hir::collect_binding_writes`' answer, the same scan `returns_fresh`
 reads.
 
+### A written borrowed parameter
+
+A borrowed parameter names storage the caller owns and releases, and writing to
+it rebinds only the name inside the callee. The value it is given is therefore
+this body's, and nobody else will release it:
+
+```axle
+fn f(a : i32[]) : i32 {
+    let mut b = a;
+    a = new i32[1];     // owned by `f`, released at its exit
+    return b[0];        // still the caller's array
+}
+```
+
+`bindings/caller_owned_params` gives such a parameter an entry binding, as a
+written `own` parameter gets one, but the binding starts on the **caller-owned
+backing** and releases nothing. A store moves it onto a backing of its own
+(`rebind`, then the ordinary filing door) only when it is
+
+- a statement of the block that declares the binding, so no path reaches the
+  exit the release is emitted at without running it, and
+- a heap array, a heap object or a call that hands its result over.
+
+From there `local_reclaim` releases each value a later store supersedes and scope
+exit the last. A store under a branch or a loop leaves the binding on the
+caller's backing — a release at the exit would free the caller's value on the path
+that skipped the store — so its value leaks, the safe direction. A parameter the
+body hands on in any form (returns it, parks it, passes it to a retaining callee,
+drops it) gets no binding: the receiver of that hand-off releases it, and a
+release here would be a second one. An `async` body, a receiver and a `mut`
+parameter are not rebound.
+
 ### The caller's side of a hand-off
 
 And the caller's side of a hand-off reads the same convention. A callee that

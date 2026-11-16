@@ -232,7 +232,11 @@ walk. Each one carries its reason (`Withheld`, in `ledger/release/vocab.rs`):
    as a bare `i64` (`inp.rawHandle()`). That index has a holder that no name in the
    HIR reaches, so the scope releases nothing;
 5. **caller owned**: a parameter whose convention is not `own`. Its owner is the
-   caller, who releases it at the call site;
+   caller, who releases it at the call site. A borrowed parameter the body overwrites
+   with a value it owns is named through an entry binding that starts on this
+   withheld backing and leaves it at a qualifying store, filed by
+   `bindings/caller_owned_params` (see
+   [`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md));
 6. **displaced field value**: a value that a field store displaces and that
    `field_store` declines to release. The decline reason is recorded with it.
 

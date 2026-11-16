@@ -252,6 +252,7 @@ impl Walker<'_> {
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
                         self.rearm_after_hand_release(e);
+                        self.rearm_caller_owned_store(e);
                         displaced_local_release = mem::take(&mut self.store_epilogue);
                         displaced_field_release = self.handle_field_store(e, out);
                         self.reclaim_element_store(e, span, out);

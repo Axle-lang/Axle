@@ -91,18 +91,7 @@ fn owned_param_verdicts(
     value_destructors: &HashSet<TypeId>,
     facts: &OwnershipFacts,
 ) -> Vec<OwnedParam> {
-    let captured = capture::captured_params_policy(
-        &f.body,
-        f.receiver_param().map(|p| p.0),
-        CapturePolicy {
-            // An argument a proven non-retaining parameter lends is a read, not
-            // a hand-off: counting it as one withheld the release of every
-            // `own` value the body so much as passed to a getter — a trait
-            // method's receiver included.
-            arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
-            decl_rebind_is_alias: true,
-        },
-    );
+    let captured = captured_by_body(f, facts);
     let written = collect_binding_writes(&f.body).params;
     let surrendered = SurrenderedScrutinees::of(f);
     let transferred = f
@@ -136,6 +125,23 @@ fn owned_param_verdicts(
             naming: ParamNaming::Scrutinised,
         });
     transferred.chain(taken_over).collect()
+}
+
+/// The parameters of `f` the body hands on: returns, parks, passes to a
+/// retaining callee, drops, spawns or captures.
+///
+/// An argument a proven non-retaining parameter lends is a read, not a
+/// hand-off: counting it as one withheld the release of every value the body
+/// so much as passed to a getter — a trait method's receiver included.
+pub(super) fn captured_by_body(f: &HirFunction, facts: &OwnershipFacts) -> HashSet<u32> {
+    capture::captured_params_policy(
+        &f.body,
+        f.receiver_param().map(|p| p.0),
+        CapturePolicy {
+            arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
+            decl_rebind_is_alias: true,
+        },
+    )
 }
 
 /// The parameters a `match` of this body takes over from its callers.
@@ -348,7 +354,8 @@ impl Walker<'_> {
             self.value_destructors,
             self.exit_retention.facts,
         );
-        let entry = self.file_owned_params(&owned_params);
+        let mut entry = self.file_owned_params(&owned_params);
+        self.bind_caller_owned_params(f, &mut entry);
         let through_binding: HashMap<ParamId, LocalId> = entry
             .retargeted
             .iter()

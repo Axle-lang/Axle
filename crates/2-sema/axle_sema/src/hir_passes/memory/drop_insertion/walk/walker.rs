@@ -92,6 +92,10 @@ pub(in super::super) struct Walker<'a> {
     /// one of these carries a provenance the initialiser's *shape* cannot show,
     /// a bare parameter being neither an allocation nor a call.
     pub(in super::super) adopted_params: HashSet<LocalId>,
+    /// The entry bindings minted for the borrowed parameters the body
+    /// overwrites (`bindings::caller_owned_params`). Each starts on the
+    /// caller's backing; a store this body owns moves it onto one of its own.
+    pub(in super::super) caller_owned_entries: HashSet<LocalId>,
     /// The frames of the blocks the walk is inside, the loop bodies and `try`
     /// bodies it is under, and what each way out of them runs.
     ///

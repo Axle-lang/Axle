@@ -38,6 +38,7 @@ impl Walker<'_> {
     fn store_owes_an_epilogue(&self, store: &HirExpr) -> bool {
         self.string_accumulators.store_target(store).is_some()
             || self.store_follows_a_hand_drop(store)
+            || self.store_may_own_into_caller_owned(store)
             || self.superseding_shared_store(store).is_some()
             || self.superseded_shared_field(store).is_some()
             || self.displaces_owned_field_value(store)

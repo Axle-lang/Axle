@@ -5,6 +5,7 @@
 //! when it registers or withholds a release.
 
 pub(super) mod borrow_alias;
+pub(super) mod caller_owned_params;
 pub(super) mod classify;
 pub(super) mod explicit_free;
 pub(super) mod hand_release;

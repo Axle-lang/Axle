@@ -746,6 +746,9 @@ mod local_generation_matrix;
 #[path = "integration/branch_owner_matrix.rs"]
 mod branch_owner_matrix;
 
+#[path = "integration/borrowed_param_store_matrix.rs"]
+mod borrowed_param_store_matrix;
+
 #[path = "integration/soundness_matrix_support.rs"]
 mod soundness_matrix_support;
 
