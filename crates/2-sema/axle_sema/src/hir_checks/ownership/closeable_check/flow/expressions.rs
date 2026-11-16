@@ -98,7 +98,8 @@ impl Walk<'_> {
         }
     }
 
-    /// A store into a tracked binding gives it a new value to close.
+    /// A store into a tracked binding gives it a new value to close, and
+    /// drops the old one: a value still open at the store is never closed.
     fn rebind(&mut self, target: &HirLValue) {
         let resource = match target {
             HirLValue::Local(id) => Resource::Local(*id),
@@ -109,6 +110,9 @@ impl Walk<'_> {
             | HirLValue::Error => return,
         };
         if self.owed.contains_key(&resource) {
+            if self.path.holds(resource) {
+                self.unreleased.insert(resource);
+            }
             self.path.declare(resource);
         }
     }

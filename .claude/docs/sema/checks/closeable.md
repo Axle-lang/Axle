@@ -45,6 +45,12 @@ the cycle it is, and the path that skips its body counts: a `close()` written
 only inside a `while` leaves the zero-iteration path open. A loop that only a
 `break` leaves (`while (true)`, `for (;;)`) has no such path.
 
+The header is re-walked at most `owed resources + 2` times: the state only
+ascends a finite-height must-lattice, where each resource flips from `Released`
+to `Held` at most once, so it stabilises within that bound. A run cut short
+anyway keeps a state some execution reaches at the header, which can miss a
+refusal and never invents one.
+
 ```text
 let p = …;            p: Held
 if (c) { p.close(); } then: Released      else: Held
@@ -63,7 +69,7 @@ if (c) { p.close(); } then: Released      else: Held
 | Skipped: pattern bindings | a `for … of` variable, a `match` or `catch` binder: each names storage another owner keeps; only `let` / `const` declare a resource |
 | Released | the reserved `close` called on the binding (through `Cast` wrappers); a `defer` / `try (…)` close; `return local`, or the implicit tail `f.body.result` that is the bare local; the binding passed to a parameter declared `own`; the binding passed to an `own` parameter of a constructor (`new C(f)`, `super(f)`); a store of the binding into a field, a slot or a pointee; the binding as a field of a struct literal |
 | Not a release | passing the binding to a borrowed or `mut` parameter: the callee only looks at it |
-| Rebound | an assignment to the binding starts a new value that owes a release of its own |
+| Rebound | an assignment to the binding starts a new value that owes a release of its own, and drops the old one: when the binding is still `Held` at the store, the value it held is never closed and the binding is reported (`let p = open1(); p = open2(); p.close();`). A binding already closed, handed over or declared without a value is not |
 
 A call is read as the release only when the method name *is* `close`: the
 segment after the dotted `Class.close`, the bare `close`, or the trailing
@@ -74,7 +80,7 @@ direction for this check.
 
 ## Defers and `try (…)` resources
 
-The check runs **after** `drop_insertion`, which takes over every `defer` and
+The check runs **after** `drop_insertion` (its schedule row `requires` it), which takes over every `defer` and
 splices a copy of its body into each exit of the block that registered it: a
 `return`, a `break`, a `continue` and the end of the block. A `try (r : T = …)`
 is a block holding the binding and a `defer r.close()`, so its close is spliced

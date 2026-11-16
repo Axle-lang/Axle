@@ -15,12 +15,16 @@ use axle_sema_kernel::dataflow;
 
 use super::{Path, Walk};
 
-/// Turns a loop is re-walked before its header state is taken as it stands.
+/// Turns beyond one per owed resource that a header may need: the turn that
+/// introduces the resources the body declares, and the turn that confirms
+/// nothing moved.
 ///
-/// An obligation moves one step per resource, so a header converges in a
-/// handful of turns. A capped run keeps a state some execution really reaches
-/// at the header: it can miss a refusal, never invent one.
-const LOOP_TURN_CAP: u32 = 8;
+/// The header state only ascends a finite-height must-lattice: an owed
+/// resource flips from `Released` to `Held` at most once, and nothing flips
+/// back. A header therefore stabilises within `owed + LOOP_TURN_MARGIN` turns.
+/// A run cut short anyway keeps an ascent of states some execution really
+/// reaches at the header, so it can miss a refusal and never invents one.
+const LOOP_TURN_MARGIN: u32 = 2;
 
 /// Which end of a loop's cycle runs its test.
 #[derive(Clone, Copy)]
@@ -95,7 +99,8 @@ impl Walk<'_> {
             continues: Path::unreached(),
         });
         let entry = self.path.clone();
-        let header = dataflow::iterate_to_fixpoint(entry, LOOP_TURN_CAP, |header| {
+        let turn_cap = self.loop_turn_cap();
+        let header = dataflow::iterate_to_fixpoint(entry, turn_cap, |header| {
             self.path = header.clone();
             self.turn(&shape);
             header.join(&self.path)
@@ -118,6 +123,14 @@ impl Walk<'_> {
             Some(finished) => normal_exit.join(&finished.breaks),
             None => normal_exit,
         };
+    }
+
+    /// The turns a loop header is allowed, derived from the height of the
+    /// lattice it ascends; saturating, so a huge count still yields a bound.
+    fn loop_turn_cap(&self) -> u32 {
+        u32::try_from(self.owed.len())
+            .unwrap_or(u32::MAX)
+            .saturating_add(LOOP_TURN_MARGIN)
     }
 
     /// One trip around the cycle, ending at the state the back edge carries.

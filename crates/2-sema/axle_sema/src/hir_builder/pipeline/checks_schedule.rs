@@ -225,7 +225,13 @@ fn blocking_checks(
             &["double_await", "drop_insertion"],
             checks::async_check::check,
         ),
-        check("closeable_check", &[], checks::closeable_check::check),
+        // The walk reads the `defer` / `try (…)` closes `drop_insertion` spliced
+        // into every exit; before it, those exits would read as leaks.
+        check(
+            "closeable_check",
+            &["drop_insertion"],
+            checks::closeable_check::check,
+        ),
         // Capturing-closure concurrency gate (E0734). Runs after the
         // other concurrency checks; no hard data dependency.
         check("closure_capture", &[], checks::closure_capture::check),

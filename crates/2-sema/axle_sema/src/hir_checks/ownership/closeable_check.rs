@@ -1228,6 +1228,42 @@ fn keep() : Holder {
         assert!(accepts(&source), "{:?}", refusals(&source));
     }
 
+    /// A store over a value still open drops that value: the first resource is
+    /// never closed although the second one is.
+    #[test]
+    fn test_closeable_check_rebind_over_an_open_resource_is_e0511() {
+        let source = with_pipe(
+            r#"
+fn open1() : Pipe { return new Pipe(1); }
+fn open2() : Pipe { return new Pipe(2); }
+fn rebind() : void ! IOException {
+    let mut p : Pipe = open1();
+    p = open2();
+    p.close();
+}
+"#,
+        );
+        assert_eq!(refusals(&source), vec![ErrorCode::E0511]);
+    }
+
+    /// The control: the old value is closed before the store.
+    #[test]
+    fn test_closeable_check_rebind_after_closing_the_old_value_is_accepted() {
+        let source = with_pipe(
+            r#"
+fn open1() : Pipe { return new Pipe(1); }
+fn open2() : Pipe { return new Pipe(2); }
+fn rebind() : void ! IOException {
+    let mut p : Pipe = open1();
+    p.close();
+    p = open2();
+    p.close();
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
     /// A counted handle is released by its reference count, not by `close()`.
     #[test]
     fn test_closeable_check_shared_handle_is_not_tracked() {
