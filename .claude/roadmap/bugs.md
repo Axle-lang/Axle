@@ -41,10 +41,138 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
+| `§695` | Un objet prêté à un `spawn` par une projection, ou nommé après le lancement, n'est libéré par personne | 🟡 | sema · escape × handover × drop_insertion |
+| `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | 🟡 | sema · drop_insertion (drapeaux de libération) |
+| `§697` | `new C(raisingCall())` : le bloc du tas est perdu quand un argument lève | 🟡 | codegen · alloc/heap × exceptions |
+| `§698` | Un constructeur qui lève ne libère pas son bloc sur `SharedAlloc` ni sur un site `ctor_inline` | 🟡 | sema + codegen · allocation × exceptions |
+| `§699` | Le destructeur d'un champ d'enum décide sur une preuve prise avant les transformations : aucune garde ne vérifie qu'elle tient encore | 🟡 | sema · synth_dtor × field_plan |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
-| `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | 🟡 | sema + codegen · allocation × unwind |
 
 ## Fuites et libérations de mémoire
+
+### §699 — Le destructeur d'un champ d'enum décide sur une preuve prise avant les transformations : aucune garde ne vérifie qu'elle tient encore 🟡
+
+`synth_dtor` libère la charge d'un champ d'enum quand `EnumFieldOwners::of` (un `FieldPlan::build`
+résolu une fois, avant que les destructeurs existent) prouve que le champ est son seul
+propriétaire. Le remplacement du champ, lui, relit un second `FieldPlan::build` pris après les
+transformations. Si une transformation tardive fait apparaître une copie du champ entier
+(`let t = h.slot;` issue de l'inlining d'un accesseur), la seconde preuve disqualifie le champ
+alors que le destructeur le libère déjà : la copie lirait une charge libérée.
+
+**État** : non reproduit. À la lecture, le cas de l'accesseur inliné est disqualifié par les
+deux preuves (une liaison du résultat d'un accesseur compte comme une copie dans la première, la
+lecture directe du champ dans la seconde) ; rien ne garantit que toute transformation future
+garde cet accord.
+
+**Garde à écrire** : un test qui, pour chaque classe du corpus, vérifie
+`{champs libérés par le destructeur synthétisé} ⊆ FieldPlan::build(programme final).enum_payload_fields()`,
+montré rouge en faisant apparaître une copie par une transformation.
+
+**Sévérité** : 🟡 (aucun cas connu ; un désaccord serait une libération sous une copie vivante).
+
+### §696 — Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin 🟡
+
+```axle
+fn eat(own n : Node) : void {}
+let b : Node = make(log);        // initialiseur : un appel, pas une allocation visible
+if (log.n == 7) { eat(b); }      // déplacé sur un chemin seulement
+                                 // chemin sauté : b n'est libéré par personne
+```
+
+**Repro** : `-O 0 --alloc-stats` sur le chemin où `eat` n'est pas appelé → une allocation de plus
+que de libérations. Le drapeau de libération (`bindings/drop_flags`) ne sert que le `let` d'une
+allocation nue (`new T(..)`, `new T[n]`) ; restent retenus par nom : un local initialisé par un
+appel ou par un autre nom, un nom copié vers ou depuis un autre, un nom nommé par un `drop`, déclaré
+dans l'en-tête d'un `for` ou dans une `async fn`, un déplacement hors d'une instruction (condition,
+`&&`, ternaire) et la stdlib HTTP quand un `throw` précède le `grow` dans le même corps de boucle
+(`httpline.axle` ~92, à reprouver).
+
+**Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
+aucun drapeau ne le sert ; rien ne dit alors à la sortie quel chemin a déplacé la valeur.
+
+**Piste** : étendre les candidats du drapeau (`bindings/flag_candidates`) à un initialiseur qui est
+un appel livrant son résultat, puis à un nom dont l'alias est suivi.
+
+**Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`
+et les cas `test_own_move_in_a_*` de `drop_releases.rs` tiennent la forme servie ; un cas par forme
+retenue s'ajoute à l'extension.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+### §697 — `new C(raisingCall())` : le bloc du tas est perdu quand un argument lève 🟡
+
+```axle
+@inline(never) fn refuse() : string ! Boom { throw Boom("refused"); }
+class Holder { pub s : string; constructor(s : string) { self.s = s; } }
+fn mk() : Holder ! Boom { return new Holder(refuse()); }
+// main : try { let h = mk(); } catch e : Boom { }
+```
+
+**Repro** : `axle build -O 0 --alloc-stats` puis exécution : un `malloc` de plus que de `free`.
+`lower_alloc` (`alloc/heap.rs`) obtient le bloc **avant** d'évaluer les arguments du constructeur
+(`construct_into` les abaisse après `allocate_storage`). L'arête de déroulement de l'appel qui lève
+rejoue les locaux vivants, pas ce bloc.
+
+**Piste** : évaluer les arguments avant l'allocation sur le tier tas (change l'ordre des
+allocations imbriquées `new A(new B())`, à mesurer contre les planchers IR), ou libérer le bloc sur
+l'arête de chaque appel d'argument, sous la même preuve `self_contained_ctors` que §682.
+
+**Garde** : un échantillon `compile_pass/exceptions/` de cette forme, tenu par le balayage
+`alloc_balanced`.
+
+**Sévérité** : 🟡 (fuite sur un chemin d'exception).
+
+### §698 — Un constructeur qui lève ne libère pas son bloc sur `SharedAlloc` ni sur un site `ctor_inline` 🟡
+
+```axle
+class Cell { pub v : i32; constructor(v : i32) ! Boom { self.v = v; if (v < 0) { throw Boom("neg"); } } }
+fn mk(v : i32) : Shared<Cell> ! Boom { return share new Cell(v); }   // SharedAlloc
+```
+
+**Repro** : `mk(-1)` dans un `try`, `-O 0 --alloc-stats` : le bloc partagé n'est libéré sur aucun
+chemin. `alloc/heap.rs::lower_alloc` ne libère l'objet abandonné que pour `AllocKind::Heap`. Un site
+dont `ctor_inline` a fusionné le corps n'émet aucun appel de constructeur, donc aucune arête.
+
+**Piste** : étendre `released_on_raise` au tier partagé (libération du bloc à compteur, gardée par
+`self_contained_ctors`) ; refuser de fusionner un constructeur qui lève quand le site est sur le tas.
+
+**Garde** : un échantillon par forme (`share new`, constructeur fusionné), tenu par le balayage.
+
+**Sévérité** : 🟡 (fuite sur un chemin d'exception).
+
+### §695 — Un objet prêté à un `spawn` par une projection, ou nommé après le lancement, n'est libéré par personne 🟡
+
+```axle
+let j : Job = new Job(new DayState(3));
+let f = spawn work(j.ds);     // `j` est prêté par sa projection
+await f;                      // ni `j` ni `j.ds` ne sont libérés
+```
+
+**Repro** : `-O 0 --alloc-stats` → `allocs=2 frees=0`. Même cause pour un local nommé après le
+lancement, lancé deux fois, ou réaffecté ensuite : `concurrency/synchronized_on_an_object_launched_to_a_task.axle`
+(1/0), `spawn_nested_class_field.axle` (2/0), `spawn_nested_class_field_grandchild.axle` (3/0),
+`generic_box_shared_across_spawn.axle` (1/0), `l1b_spawn_then_reassign_no_uaf.axle` (5/4), qui
+portent la marque de la famille §538. Un `spawn w(b)` où `b` n'est plus nommé ensuite est
+équilibré : `last_use` le fait passer à `Transferred`.
+
+**Cause** : un argument de lancement s'échappe (`escape/collector/walk.rs` ~211-219, la projection
+remonte au receveur), et `drop_insertion/walk/decl.rs` ~325-340 ne dépose aucune libération de
+sortie pour un local du tas qui s'échappe. La tâche ne devient pas propriétaire :
+`handover/fate.rs` ~151-187 rend `Lent` pour une projection, `handover/last_use.rs` ~172-195 ne
+considère que les arguments nus, et le thunk ne reçoit que `ds`, pas `j`.
+
+**Voies** : (1) la tâche libère la racine — une variante d'`ArgHandover`, une case de racine dans le
+bloc d'arguments (`spawn.rs`, thunk, clé du cache de thunks, reprise d'un lancement refusé), une
+règle `last_use` pour les projections ; couvre les trois échantillons « champ ». (2) le cadre
+libère à sa sortie — sûr seulement avec une preuve que la tâche est attendue sur chaque chemin
+avant la fin de portée et que le local n'est ni réaffecté ni relancé entre-temps ; cette preuve
+n'existe pas. Desserrer l'échappement est écarté : c'est le use-after-free que
+`spawn_nested_class_field.axle` garde.
+
+**Garde** : les cinq échantillons ci-dessus, dont la marque tombe avec la correction, et un
+échantillon équilibré `concurrency/spawn_with_a_field_argument_releases_once.axle`.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §535 — Une valeur rangée derrière un trait, ou une boîte de conversion vers un trait, n'est pas libérée 🟡
 
@@ -181,32 +309,6 @@ juste), donc la mémoire seule est perdue. Le même objet passé à un `spawn` e
 **Garde** : `async_fn_taking_an_object`, à ajouter à `drop_releases.rs`. Voisin de §538.
 
 **Sévérité** : 🟡.
-
-### §682 — Un objet du tas dont le constructeur lève n'est jamais libéré 🟡
-
-```axle
-@inline(never)
-fn refuse() : string ! Boom { throw Boom("refused"); }
-exception Fussy : RuntimeException {
-    constructor(m : string) ! Boom { super(refuse()); }
-}
-fn mk() : Fussy ! Boom { return new Fussy("never built"); }   // ou `throw Fussy(..)`
-// main : try { let r = mk(); } catch e : Boom { }
-```
-
-**Repro** : `axle build -O 0 --alloc-stats` puis l'exécution : `allocs=2 frees=1`. Le `Boom`
-levé par `refuse()` est libéré par le `catch` ; le bloc de `Fussy`, alloué avant l'appel du
-constructeur, ne l'est sur aucun chemin. Même fuite à `-O 2`, et pour `throw Fussy(..)`.
-
-**Piste** (non localisée) : l'arête de déroulement d'une allocation à constructeur rejoue
-les locaux vivants (`UnwindEdge`) ; rien n'y rend le bloc que l'allocation vient d'obtenir.
-Une allocation confinée, promue sur la pile, ne fuit pas.
-
-**Garde** : `tests/samples/compile_pass/exceptions/throw_raising_value_releases_once.axle`
-porte `// ALLOC_UNBALANCED: a heap object whose constructor raises is not released` ; la
-correction retire la marque et abaisse `UNBALANCED_CEILING`.
-
-**Sévérité** : 🟡 (fuite sur un chemin d'exception, jamais une libération fautive).
 
 ### §524 — `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien
 

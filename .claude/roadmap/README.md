@@ -262,6 +262,11 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
+| `§695` | Un objet prêté à un `spawn` par une projection, ou nommé après le lancement, n'est libéré par personne | [`bugs.md`](bugs.md) |
+| `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | [`bugs.md`](bugs.md) |
+| `§697` | `new C(raisingCall())` : le bloc du tas est perdu quand un argument lève | [`bugs.md`](bugs.md) |
+| `§698` | Un constructeur qui lève ne libère pas son bloc sur `SharedAlloc` ni sur un site `ctor_inline` | [`bugs.md`](bugs.md) |
+| `§699` | Le destructeur d'un champ d'enum décide sur une preuve prise avant les transformations : aucune garde ne vérifie qu'elle tient encore | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
@@ -453,11 +458,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§668` | L'arène : base de sûreté, trou des fermetures, dérives de doc | [`perf.md`](perf.md) |
 | `§669` | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | [`perf.md`](perf.md) |
-| `§670` | Un `new T[n]` de scalaires confiné à sa trame ne va jamais à l'arène | [`perf.md`](perf.md) |
 | `§671` | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | [`perf.md`](perf.md) |
 | `§672` | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | [`perf.md`](perf.md) |
 | `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
-| `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |
 

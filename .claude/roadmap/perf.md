@@ -38,7 +38,6 @@ chaud, 🟡 occasionnel, 🟢 froid).
 | 356 | `huge_calloc` peuple de force une mapping que `calloc` laisserait paresseuse | 🟡 | runtime |
 | 668 | L'arène : base de sûreté, trou des fermetures, dérives de doc | 🟡 | sema mémoire + docs |
 | 669 | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | 🔴 | sema mémoire |
-| 670 | Un `new T[n]` de scalaires confiné à sa trame ne va jamais à l'arène | 🔴 | sema mémoire + codegen |
 | 671 | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | 🟡 | sema + codegen + runtime |
 | 672 | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | 🟡 | sema mémoire |
 | 674 | Un petit objet rendu puis libéré par l'appelant passe par le tas | 🟡 | sema mémoire + codegen |
@@ -3586,7 +3585,6 @@ sont dans [`audit/proposals/memory/arena-placement.md`](../audit/proposals/memor
 |---|---|---|
 | `§668` | base : un local d'arène ne reçoit aucune libération ; une fermeture qui capture un local d'arène le fait fuir ; dérives de doc | test sema de la libération, échantillon de la capture |
 | `§669` | la position d'appel qui prête (`OwnershipFacts::lends_arg`) ne disqualifie ni une boucle d'arène, ni un tableau de trame | tests `loop_arena_scope` et `frame_confinement`, chacun avec son contrôle qui garde |
-| `§670` | `decide_new_array` route `ArenaBump` un tableau confiné que la pile ne peut pas prendre ; codegen émet le bump de taille d'exécution | test IR sans `malloc` / `calloc` / `free` dans une boucle chaude, échantillons équilibrés |
 | `§671` | un finaliseur par tableau d'arène dont les éléments se libèrent ; il copie le parcours de libération des éléments (case écrasée, `dyn Trait[]`), et `element_reclaim` / `reclaim_proof` refusent un tampon d'arène | échantillon qui compte les `drop()` des éléments |
 | `§672` | un conteneur d'arène construit par un appel de constructeur (ni inliné ni à enfants feuilles) garde ses enfants possédés dans l'arène ; le cas inliné est fait (`escape/owned_arena.rs`) | test `escape/owned_arena`, échantillon équilibré |
 
