@@ -38,6 +38,42 @@ impl AddressTaken {
     pub fn is_empty(&self) -> bool {
         self.locals.is_empty() && self.params.is_empty()
     }
+
+    /// Whether evaluating `expr` reads the value of a binding of this set.
+    ///
+    /// The address of a binding (`&x`) reads no value, so it is skipped: it is
+    /// the very expression that put `x` in the set.
+    pub fn is_read_by(&self, expr: &HirExpr) -> bool {
+        let mut reads = ValueReads {
+            taken: self,
+            found: false,
+        };
+        reads.visit_expr(expr);
+        reads.found
+    }
+}
+
+/// Walks an expression looking for a read of an address-taken binding.
+struct ValueReads<'a> {
+    taken: &'a AddressTaken,
+    found: bool,
+}
+
+impl HirVisit for ValueReads<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::AddrOf(place) = &expr.kind {
+            if place.is_binding_place() {
+                return;
+            }
+        }
+        if let Some(local) = expr.reads_local() {
+            self.found |= self.taken.locals.contains(&local);
+        }
+        if let Some(param) = expr.reads_param() {
+            self.found |= self.taken.params.contains(&param);
+        }
+        walk_hir_expr(self, expr);
+    }
 }
 
 /// Collect every binding whose address is taken (`&x` over a bare
@@ -115,6 +151,16 @@ mod tests {
         let b = block(vec![expr_stmt(addr_of(param))]);
         let taken = collect(&b);
         assert!(taken.params.contains(&ParamId::new(2)));
+    }
+
+    #[test]
+    fn test_is_read_by_reports_a_value_read_and_not_the_address() {
+        let local = || expr(HirExprKind::Local(LocalId::new(3)), HirType::I32);
+        let taken = collect(&block(vec![expr_stmt(addr_of(local()))]));
+        assert!(taken.is_read_by(&local()));
+        assert!(!taken.is_read_by(&addr_of(local())));
+        let other = expr(HirExprKind::Local(LocalId::new(4)), HirType::I32);
+        assert!(!taken.is_read_by(&other));
     }
 
     #[test]

@@ -35,7 +35,9 @@
 //! becomes `let a = new A(); let first = peek(a); let b = new B();` and the
 //! expression `first + peek(b)`. An acting operand that is not a plain scalar
 //! (an object, a handle) cannot be copied into a temp without a second owner,
-//! so it closes the walk: what follows it leaks.
+//! so it closes the walk: what follows it leaks. A read of a binding whose
+//! address is taken somewhere in the function is an acting operand too, since a
+//! lifted call can write it through the pointer.
 //!
 //! The receiver's handle and an indirect call's callee expression are evaluated
 //! with the call and obey the same rule: a handle read out of an index or a call
@@ -87,6 +89,7 @@ use axle_hir::{
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 use axle_hir_facts::place::result_sources::ResultSources;
 
 use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument, ViewOracle};
@@ -115,10 +118,12 @@ pub(crate) fn run(program: &mut HirProgram) {
         };
         let mut minter = LocalMinter::for_function(f);
         let mut body = mem::take(&mut f.body);
+        let address_taken = addr_taken::collect(&body);
         let mut binder = Binder {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
+            address_taken: &address_taken,
             views: ViewOracle {
                 program: &*program,
                 sources: &sources,
@@ -137,6 +142,10 @@ struct Binder<'a> {
     minter: &'a mut LocalMinter,
     ids: &'a mut NodeIdAllocator,
     facts: &'a OwnershipFacts,
+    /// The bindings of the function whose value a call can change through a
+    /// pointer: a lifted call may run before a read of one of them that the
+    /// source evaluated first.
+    address_taken: &'a AddressTaken,
     views: ViewOracle<'a>,
 }
 
@@ -356,6 +365,10 @@ impl HirStmtRewrite for Binder<'_> {
 /// hang off a call, and this pass has no business proving otherwise when the
 /// cost of being wrong is a reordered program and the cost of being
 /// conservative is the leak that was already there.
+///
+/// A read of a binding whose address is taken is not inert either: the lifted
+/// call can write it through the pointer (`Residue::of` decides, with the
+/// function's address-taken set).
 ///
 /// A hoisted argument becomes a `Local` read, so hoisting one keeps the prefix
 /// inert and a run of owned arguments lifts whole. A payload projection adds
@@ -578,6 +591,10 @@ mod tests {
     }
 
     fn bind(call: &mut HirExpr) -> Vec<HirStmt> {
+        bind_with(call, &AddressTaken::default())
+    }
+
+    fn bind_with(call: &mut HirExpr, address_taken: &AddressTaken) -> Vec<HirStmt> {
         let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
         let program = HirProgram::new();
@@ -587,6 +604,7 @@ mod tests {
             minter: &mut minter,
             ids: &mut ids,
             facts: &facts,
+            address_taken,
             views: ViewOracle {
                 program: &program,
                 sources: &sources,
@@ -706,6 +724,66 @@ mod tests {
         let named = node(HirExprKind::Local(LocalId::new(0)), shared_ty());
         let mut call = a_method_call(method_target(), payload_of(named));
         assert!(bind(&mut call).is_empty());
+    }
+
+    /// `f(n, make())` where a call can write `n` through its address: the read
+    /// of `n` is copied into a temporary ahead of the lifted argument, so it
+    /// still sees the value the source read first.
+    #[test]
+    fn test_bind_args_spills_an_address_taken_scalar_ahead_of_a_lifted_argument() {
+        let mut taken = AddressTaken::default();
+        taken.locals.insert(LocalId::new(0));
+        let mut call = scalar_then_owned_call(HirType::I32);
+        let decls = bind_with(&mut call, &taken);
+        assert_eq!(decls.len(), 2);
+        let HirStmtKind::VariableDecl(spill) = &decls[0].kind else {
+            panic!("the first declaration is the spill");
+        };
+        let read = spill.init.as_ref().and_then(HirExpr::reads_local);
+        assert_eq!(read, Some(LocalId::new(0)));
+    }
+
+    /// The control: the same shape with nothing taking the address lifts the
+    /// argument with no spill.
+    #[test]
+    fn test_bind_args_lifts_past_a_scalar_nothing_can_write() {
+        let mut call = scalar_then_owned_call(HirType::I32);
+        assert_eq!(bind(&mut call).len(), 1);
+    }
+
+    /// An address-taken operand that is not a scalar cannot be copied, so it
+    /// pins the walk and what follows is declined.
+    #[test]
+    fn test_bind_args_declines_past_an_address_taken_object() {
+        let mut taken = AddressTaken::default();
+        taken.locals.insert(LocalId::new(0));
+        let mut call = scalar_then_owned_call(owned_ty());
+        assert!(bind_with(&mut call, &taken).is_empty());
+        let mut untaken = scalar_then_owned_call(owned_ty());
+        assert_eq!(bind(&mut untaken).len(), 1);
+    }
+
+    /// `f(&n, make())`: the address of a name reads no value, so it stays inert
+    /// although it is what puts `n` in the address-taken set.
+    #[test]
+    fn test_bind_args_lifts_past_the_address_of_a_name() {
+        let mut taken = AddressTaken::default();
+        taken.locals.insert(LocalId::new(0));
+        let name = node(HirExprKind::Local(LocalId::new(0)), HirType::I64);
+        let pointer = node(HirExprKind::AddrOf(Box::new(name)), HirType::I64);
+        let mut call = a_call(vec![pointer, a_call(Vec::new(), owned_ty())], HirType::I32);
+        assert_eq!(bind_with(&mut call, &taken).len(), 1);
+    }
+
+    /// `f(<local 0 of type first>, make())`.
+    fn scalar_then_owned_call(first: HirType) -> HirExpr {
+        a_call(
+            vec![
+                node(HirExprKind::Local(LocalId::new(0)), first),
+                a_call(Vec::new(), owned_ty()),
+            ],
+            HirType::I32,
+        )
     }
 
     /// Only a method's first argument is a receiver; the same cast handed to a

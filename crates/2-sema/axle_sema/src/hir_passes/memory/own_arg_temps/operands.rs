@@ -23,6 +23,8 @@
 
 use axle_hir::{naming, HirExpr, HirExprKind, HirStmt, HirType};
 
+use axle_hir_facts::place::addr_taken::AddressTaken;
+
 use super::{is_inert, ArgsOwner, Binder};
 
 /// One operand of an ordered sequence.
@@ -47,8 +49,13 @@ enum Residue {
 }
 
 impl Residue {
-    fn of(operand: &HirExpr) -> Residue {
-        if is_inert(operand) || operand.is_repeatable_operand() {
+    /// What `operand` leaves behind. A read of a binding whose address is taken
+    /// is never inert: a call lifted ahead of it can write the binding through
+    /// the pointer, so the read must keep its place (spilled when it is a
+    /// scalar, pinning the walk otherwise).
+    fn of(operand: &HirExpr, address_taken: &AddressTaken) -> Residue {
+        let inert = is_inert(operand) || operand.is_repeatable_operand();
+        if inert && !address_taken.is_read_by(operand) {
             return Residue::Inert;
         }
         let ty = &operand.ty;
@@ -201,7 +208,7 @@ impl Binder<'_> {
                 }
                 decls.extend(lifted);
             }
-            match Residue::of(expr) {
+            match Residue::of(expr, self.address_taken) {
                 Residue::Inert => {}
                 Residue::Spillable => acting_before.push(expr),
                 Residue::Pinned => break,
