@@ -50,7 +50,7 @@ use super::overwritten_fields::OverwrittenFields;
 use super::owned_arena::ArenaChildHosts;
 use super::owned_graph::OwnedGraphInputs;
 use super::owned_util::ClassTeardowns;
-use frame_escape::{collect_frame_escape, FrameEscape};
+use frame_escape::collect_frame_escape;
 use promote::ArenaPromoter;
 
 /// Promote every scope-only-escaped `HeapAlloc` to `ArenaAlloc`.
@@ -85,13 +85,9 @@ pub(super) fn promote_arena_allocations(program: &mut HirProgram, facts: &Owners
         // Planned once per body, after the stack twin has taken its containers
         // and before the fixpoint reads which stores hold a child.
         let hosts = ArenaChildHosts::of_block(&f.body, &inputs);
-        let FrameEscape {
-            escaped,
-            released_at_overwrite,
-        } = collect_frame_escape(&f.body, facts, &hosts.locals);
+        let escaped = collect_frame_escape(&f.body, facts, &hosts.locals);
         ArenaPromoter {
             frame_escaped: escaped,
-            released_at_overwrite,
             teardowns: &teardowns,
             stdlib_handle_classes,
             child_hosts: hosts.locals,

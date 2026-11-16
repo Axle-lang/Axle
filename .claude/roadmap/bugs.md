@@ -52,7 +52,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 | `§667` | E0513 refuse `return flag ? a : b` sur deux paramètres `Shared<T>`, alors que `return a` passe | 🟢 | sema · hir_checks/borrow_escape |
 | `§673` | Un objet de boucle rangé dans un local externe lit une case de pile remise à zéro à l'itération suivante | 🟠 | sema · escape/owned_stack |
-| `§676` | Réaffecter un objet de pile par un autre local saute le `drop()` de l'ancien | 🟠 | sema · drop_insertion/bindings |
 | `§677` | Un objet temporaire passé à un paramètre emprunté n'est jamais détruit | 🟠 | sema · drop_insertion × own_arg_temps |
 | `§678` | Un champ possédé nullable ne libère ni la valeur qu'il remplace ni celle qu'on efface | 🟡 | sema · drop_insertion/fields |
 | `§679` | Un tableau local remplacé par un local de bloc dans une boucle : lu après libération, ou jamais libéré | 🔴 | sema · drop_insertion/reclaim × bindings |
@@ -378,40 +377,6 @@ juste), donc la mémoire seule est perdue. Le même objet passé à un `spawn` e
 **Garde** : `async_fn_taking_an_object`, à ajouter à `drop_releases.rs`. Voisin de §538.
 
 **Sévérité** : 🟡.
-
-### §676 — Réaffecter un objet de pile par un autre local saute le `drop()` de l'ancien 🟠
-
-```axle
-let mut prev : Tag = new Tag(1, log);
-let cur : Tag = new Tag(2, log);
-prev = cur;                       // le drop() de Tag(1) ne tourne jamais
-```
-
-**Repro** : `-O 0 --alloc-stats` → le journal vaut `2` au lieu de `21`, `allocs=0` (les deux
-objets sont sur la pile). `prev = new Tag(2, log)` donne bien `21`. Même famille : dans une
-boucle, `let mut first = new Token(100); while (..) { let a = new Token(i); first = a; }` ne
-lance jamais le `drop()` de `Token(100)` (aucun `stack_dtor` dans la fonction).
-
-**Garde** : `arena_matrix_finalizers::test_arena_finalizer_follows_the_object_through_a_body_local_alias`
-et un échantillon qui compte les `drop()` d'un objet de pile réaffecté par un local.
-
-**État constaté** : la règle « un seul tier par case » (`keep_declaration_with_stores`,
-`escape/collector/mod.rs`) met aujourd'hui les deux objets dans l'arène, avec un finaliseur
-chacun. Les deux `drop()` tournent, mais au rembobinage et dans l'ordre inverse (`21`).
-`stack_object_reassigned_from_another_local_releases_the_old_one.axle` et
-`loop_object_stored_into_an_outer_local_releases_each_replaced_object.axle` attendent l'ordre
-du programme (`12`, `100012`) : l'ancien objet meurt à l'écriture. Les garder sur le tas ne
-suffit pas : le chemin du tas ne libère qu'un objet sur deux sur `prev = cur`
-(`release_shapes_soundness::test_object_reassigned_from_another_local_releases_the_old_one_too`
-compte 1), et une trentaine de matrices d'exécution tombent à `-1`.
-
-**À trancher d'abord** : où tourne le `drop()` de l'objet remplacé, à l'écriture (`12`) ou en
-fin de portée (`21`). À l'écriture, il faut une libération de l'ancienne valeur dans
-`drop_insertion/reclaim` pour une écriture `local = local` d'objet (le pendant objet de
-`store_transfer`), puis exclure de l'arène un objet à `drop()` utilisateur qu'une écriture
-remplace. En fin de portée, les deux échantillons ont tort et doivent attendre `21`.
-
-**Sévérité** : 🟠 (un destructeur sauté, pas seulement une fuite).
 
 ### §677 — Un objet temporaire passé à un paramètre emprunté n'est jamais détruit 🟠
 

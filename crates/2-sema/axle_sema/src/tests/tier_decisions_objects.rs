@@ -431,11 +431,12 @@ const LOGGED: &str = "class Logged {
 }
 ";
 
-/// `prev = cur` owes the old object's `drop()` at the store; the rewind would
-/// run it at the end of the function, after `cur`'s, so neither may go there.
-/// Both stay on the heap, and the frame releases both.
+/// `prev = cur` puts two objects with a `drop()` through one slot. Both share
+/// the slot's tier, the arena, and each registers its destructor: the rewind
+/// drains them newest first, and the store releases nothing, since a release
+/// there would run the displaced destructor a second time.
 #[test]
-fn test_tier_user_drop_object_superseded_by_a_reassignment_stays_off_the_arena() {
+fn test_tier_user_drop_object_superseded_by_a_reassignment_shares_the_arena() {
     let program = analyze_code_uninlined(
         &[
             LOGGED,
@@ -449,19 +450,19 @@ fn test_tier_user_drop_object_superseded_by_a_reassignment_stays_off_the_arena()
         .concat(),
     );
     let placed = Placements::of(&program, "f");
-    assert_eq!(placed.heap.len(), 2, "heap {:?}", placed.heap);
-    assert!(
-        placed.arena.is_empty(),
-        "{} arena site(s)",
-        placed.arena.len()
-    );
-    assert_eq!(Releases::of(&program, "f").object_total(), 2);
+    assert!(placed.heap.is_empty(), "heap {:?}", placed.heap);
+    let sites = placed.arena_of("Logged");
+    assert_eq!(sites.len(), 2, "{} arena site(s)", sites.len());
+    assert!(sites.iter().all(|site| site.registers_finalizer));
+    assert_eq!(Releases::of(&program, "f").object_total(), 0);
 }
 
 /// The loop form: each turn's object supersedes the last one stored in the
-/// outer local, so its `drop()` runs at the next store, in order.
+/// outer local, and the declaration value shares their tier, so every object
+/// the slot ever held is in the arena and registered, and the rewind drains
+/// them all.
 #[test]
-fn test_tier_user_drop_object_stored_into_an_outer_local_from_a_loop_stays_off_the_arena() {
+fn test_tier_user_drop_object_stored_into_an_outer_local_from_a_loop_shares_the_arena() {
     let program = analyze_code_uninlined(
         &[
             LOGGED,
@@ -477,16 +478,10 @@ fn test_tier_user_drop_object_stored_into_an_outer_local_from_a_loop_stays_off_t
         .concat(),
     );
     let placed = Placements::of(&program, "f");
-    assert_eq!(placed.heap.len(), 2, "heap {:?}", placed.heap);
-    assert!(
-        placed.arena.is_empty(),
-        "{} arena site(s)",
-        placed.arena.len()
-    );
-    assert!(
-        Releases::of(&program, "f").object_total() >= 2,
-        "the overwrite and the scope exit each release one"
-    );
+    assert!(placed.heap.is_empty(), "heap {:?}", placed.heap);
+    let sites = placed.arena_of("Logged");
+    assert_eq!(sites.len(), 2, "{} arena site(s)", sites.len());
+    assert!(sites.iter().all(|site| site.registers_finalizer));
 }
 
 /// A loop object stored into an outer local keeps the arena when its class has

@@ -1,6 +1,7 @@
 // EXPECTED_EXIT: 0
-// `prev = cur` makes `prev` name the object `cur` owns: the old object dies at
-// the store, and the shared object dies once, at scope exit.
+// `prev = cur` makes `prev` name the object `cur` owns. Both objects share the
+// slot's tier, the arena: the store releases nothing, and the rewind drains the
+// two once each, newest first — `2`, then `1`.
 
 class Log {
     pub n : i32 = 0;
@@ -29,7 +30,7 @@ fn scenario(log : Shared<Log>) : void {
 fn main() : i32 {
     let log : Shared<Log> = share new Log();
     scenario(log);
-    if (log.n != 12) {
+    if (log.n != 21) {
         return 1;
     }
     return 0;

@@ -10,6 +10,7 @@ use axle_hir::visitor::{walk_hir_block, HirVisit};
 use axle_hir::{visitor, AllocEscape, HirExpr, HirExprKind, HirProgram};
 
 use super::analyze_code;
+use super::tier_probe::Placements;
 
 /// The verdict on every allocation of the named function, in body order.
 ///
@@ -104,7 +105,9 @@ const LOGGED: &str = "class Logged {
 ";
 
 /// `prev = cur` keeps both objects off the stack, and the frame still owns both:
-/// the stamp says so, rather than handing their release to nobody.
+/// the stamp sends them to the arena, each with its destructor registered,
+/// rather than handing their release to nobody. No heap or stack site is left
+/// to carry a verdict.
 #[test]
 fn test_escape_stamp_reassigned_objects_outlive_their_slot_and_stay_the_frames() {
     let program = analyze_code(
@@ -120,10 +123,13 @@ fn test_escape_stamp_reassigned_objects_outlive_their_slot_and_stay_the_frames()
         .concat(),
     )
     .expect("the fixture compiles");
-    assert_eq!(
-        verdicts(&program, "f"),
-        vec![AllocEscape::OutlivesItsSlot, AllocEscape::OutlivesItsSlot]
-    );
+    assert_eq!(verdicts(&program, "f"), Vec::new());
+    let placed = Placements::of(&program, "f");
+    assert!(placed.heap.is_empty(), "heap {:?}", placed.heap);
+    assert_eq!(placed.stack_of("Logged"), 0);
+    let sites = placed.arena_of("Logged");
+    assert_eq!(sites.len(), 2, "{} arena site(s)", sites.len());
+    assert!(sites.iter().all(|site| site.registers_finalizer));
 }
 
 /// Control: the same objects returned from the frame escape it, and the stamp

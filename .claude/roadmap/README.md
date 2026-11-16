@@ -469,7 +469,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§672` | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | [`perf.md`](perf.md) |
 | `§673` | Un objet de boucle rangé dans un local externe lit une case de pile remise à zéro à l'itération suivante | [`bugs.md`](bugs.md) |
 | `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
-| `§676` | Réaffecter un objet de pile par un autre local saute le `drop()` de l'ancien | [`bugs.md`](bugs.md) |
 | `§677` | Un objet temporaire passé à un paramètre emprunté n'est jamais détruit | [`bugs.md`](bugs.md) |
 | `§678` | Un champ possédé nullable ne libère ni la valeur qu'il remplace ni celle qu'on efface | [`bugs.md`](bugs.md) |
 | `§679` | Un tableau local remplacé par un local de bloc dans une boucle : lu après libération, ou jamais libéré | [`bugs.md`](bugs.md) |

@@ -1,9 +1,10 @@
 // EXPECTED_EXIT: 0
 // A local that holds a class with a destructor and is assigned a new object runs
-// the destructor of every object it held: each superseded one at the overwrite, the
-// last at scope exit. A frame slot is torn down once, over whatever it holds last,
-// so such an object does not live in the frame; the program answered correctly and
-// two of the three destructors never ran.
+// the destructor of every object it held, once each: a heap value at the
+// overwrite that supersedes it, an arena value at the rewind of the scope. A
+// frame slot is torn down once, over whatever it holds last, so such an object
+// does not live in the frame; the program answered correctly and two of the
+// three destructors never ran.
 use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;
 

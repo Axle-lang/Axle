@@ -482,6 +482,15 @@ synthesised. A class whose verdict allows promotion but which registers no
 destructor **function** is not promoted — there would be nothing to push, and
 refusing the tier is the direction that cannot skip an effect.
 
+A value a store supersedes keeps the tier of the slot's other values. `prev =
+cur`, and a loop that stores each turn's object into an outer local, put every
+value the slot ever held in the arena: the store releases nothing, and the
+rewind drains them all, newest first. A `drop()` the program observes therefore
+runs late there — the contract the user pages state for the arena — never at
+the store. Keeping such a class on the heap at an overwrite would hold one
+slot's values in two tiers and release them in two shapes, which is how the
+heap path came to free one object of `prev = cur` and skip the other.
+
 `defer obj.close()` remains available and still flushes LIFO **before** the
 rewind (see [`../runtime/destructors.md`](../runtime/destructors.md)); it is a
 choice, not the only way to get cleanup out of an arena.

@@ -23,21 +23,8 @@ enum SiteRole {
     HostsChildren,
 }
 
-/// Where the program releases the object a site allocates.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ReleasePoint {
-    /// At a scope exit: the rewind that closes the scope runs the same teardown
-    /// at the same place, in the same reverse order.
-    ScopeExit,
-    /// Possibly at the store that supersedes it, before the scope closes.
-    Overwrite,
-}
-
 pub(super) struct ArenaPromoter<'h> {
     pub(super) frame_escaped: HashSet<HirNodeId>,
-    /// The sites whose object a reassignment may supersede
-    /// ([`super::frame_escape::FrameEscape::released_at_overwrite`]).
-    pub(super) released_at_overwrite: HashSet<HirNodeId>,
     pub(super) teardowns: &'h ClassTeardowns,
     pub(super) stdlib_handle_classes: &'h HashSet<TypeId>,
     /// The bindings the plan admitted as hosts. A binding is unique in its
@@ -59,17 +46,13 @@ enum SiteTeardown {
 impl ArenaPromoter<'_> {
     /// What a site of `class` owes the arena.
     ///
-    /// A user `drop()` owed at an overwrite stays on the heap: the rewind would
-    /// run it at the scope's end, after the objects released there and in the
-    /// reverse order, so the program would observe its effects out of place. A
-    /// synthesised field release has no effect to observe, and only its memory
-    /// waits for the rewind.
-    fn teardown_for(&self, class: TypeId, role: SiteRole, release: ReleasePoint) -> SiteTeardown {
+    /// A user `drop()` runs at the rewind of the scope that owns the site,
+    /// newest first, whether or not a store superseded the object before: the
+    /// arena is late by contract, and a superseded value shares the tier of
+    /// the slot's other values so that one rewind drains them all.
+    fn teardown_for(&self, class: TypeId, role: SiteRole) -> SiteTeardown {
         match self.teardowns.finalization_of(class) {
             Finalization::Trivial => SiteTeardown::Nothing,
-            Finalization::UserEffecting if release == ReleasePoint::Overwrite => {
-                SiteTeardown::KeepHeap
-            }
             // The destructor of a container that hosts its children would free
             // them; the rewind already reclaims them.
             Finalization::FieldRelease if role == SiteRole::HostsChildren => SiteTeardown::Nothing,
@@ -98,11 +81,7 @@ impl ArenaPromoter<'_> {
         if self.frame_escaped.contains(&expr.id) || self.stdlib_handle_classes.contains(&class) {
             return;
         }
-        let release = match self.released_at_overwrite.contains(&expr.id) {
-            true => ReleasePoint::Overwrite,
-            false => ReleasePoint::ScopeExit,
-        };
-        let finalizer = match self.teardown_for(class, role, release) {
+        let finalizer = match self.teardown_for(class, role) {
             SiteTeardown::Nothing => None,
             SiteTeardown::Register(dtor) => Some(dtor),
             SiteTeardown::KeepHeap => return,

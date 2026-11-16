@@ -40,4 +40,4 @@ mod collect;
 mod visit;
 mod walker;
 
-pub(super) use collect::{collect_frame_escape, FrameEscape};
+pub(super) use collect::collect_frame_escape;
