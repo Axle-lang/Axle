@@ -22,6 +22,10 @@ under **Breaking**.
 - **A loop calling a method through a trait can hoist its bounds checks.** When every class
   implementing the trait method leaves the loop's arrays alone, the per-element checks become
   one check before the loop, as they already did for a direct method call.
+- **A literal inclusive range costs what an exclusive one does.** `for (i of 0..=100)` no longer
+  pays a wrap test per iteration; a bound at the type's maximum or known only at run time keeps it.
+- **`f32` rounding to an integer stays in single precision.** `floorToInt`, `ceilToInt`, `round`
+  and `truncToInt` on `f32` no longer widen to `f64` first; every result is unchanged.
 
 ### Fixed
 
@@ -38,6 +42,14 @@ under **Breaking**.
   its receiver carries no `close()` obligation. A fresh resource bound to a local still does.
 - **`drop a; a = new T(..);` releases the new object.** The object stored after a `drop` was
   never released; it is now released once, at its scope's exit or its next replacement.
+- **Leaks closed.** Each of these is now released once:
+  - an owned temporary handed to a borrowed parameter in the middle of an expression
+    (`peek(new A()) + peek(new B())`, an `if` condition, a nested call argument);
+  - a value stored into a borrowed parameter (`fn f(a : i32[]) { a = new i32[1]; }`);
+  - the payload of an enum held in a class field, when the field is replaced and when the object is
+    torn down;
+  - an object returned from a local that was reassigned (`a = new Node(2); return a;`);
+  - a scalar buffer a constructor only reads, when the new object is returned.
 
 ## [0.22.0] - 2026-11-16
 
