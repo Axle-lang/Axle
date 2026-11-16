@@ -255,14 +255,13 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§272` | Une base de pointeur qui vient d'un `i64` perd la provenance, et ses accès sont `align 1` | [`perf.md`](perf.md) |
 | `§273` | `dijkstra_heap` lit son tas par un accès qui se tait hors bornes | [`tooling.md`](tooling.md) |
 | `§274` | Les tags `llvm.ident` de rustc survivent dans un module sans code Rust | [`tooling.md`](tooling.md) |
-| `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | [`tooling.md`](tooling.md) |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | [`tooling.md`](tooling.md) |
 | `§535` | Une valeur rangée derrière un trait, ou une boîte de conversion vers un trait, n'est pas libérée | [`bugs.md`](bugs.md) |
 | `§536` | Le chemin d'exception laisse une allocation sans libération | [`bugs.md`](bugs.md) |
 | `§537` | Le client HTTP laisse des tampons sans libération | [`bugs.md`](bugs.md) |
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | [`bugs.md`](bugs.md) |
-| `§540` | Six échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
+| `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
@@ -365,7 +364,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | [`bugs.md`](bugs.md) |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | [`bugs.md`](bugs.md) |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | [`bugs.md`](bugs.md) |
-| `§618` | Une ressource `Closeable` fermée sur une seule branche, dans une boucle ou après un `return` conditionnel n'est pas refusée | [`bugs.md`](bugs.md) |
 | `§582` | `===` compare le contenu, `==` compare l'adresse (et la valeur pour un nombre) | [`features.md`](features.md) |
 | `§583` | `Path` ne sait pas lister un dossier | [`features.md`](features.md) |
 | `§585` | Le runtime refuse tout pointeur de 32 bits : choisir `wasm64` ou `wasm32` | [`wasm.md`](wasm.md) |
@@ -452,7 +450,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§655` | Constats de la relecture du noyau sema, de `axle_hir_facts` et des vérifications | [`refactor.md`](refactor.md) |
 | `§656` | Constats de la relecture des commentaires dans `drop_insertion`, le constructeur HIR et `peephole` | [`refactor.md`](refactor.md) |
 | `§657` | Commentaires signalés douteux par la passe d'unification, non vérifiés | [`docs.md`](docs.md) |
-| `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | [`bugs.md`](bugs.md) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§668` | L'arène : base de sûreté, trou des fermetures, dérives de doc | [`perf.md`](perf.md) |
 | `§669` | Un argument prêté à un appel disqualifie la boucle d'arène et le tableau de trame | [`perf.md`](perf.md) |
@@ -460,7 +457,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§671` | Un tableau d'arène dont les éléments se libèrent n'a pas de finaliseur | [`perf.md`](perf.md) |
 | `§672` | L'enfant possédé d'un conteneur d'arène construit par un appel (non inliné) est forcé sur le tas | [`perf.md`](perf.md) |
 | `§674` | Un petit objet rendu puis libéré par l'appelant passe par le tas | [`perf.md`](perf.md) |
-| `§681` | La même chaîne rangée deux fois fait fuir tout le conteneur | [`bugs.md`](bugs.md) |
 | `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | [`bugs.md`](bugs.md) |
 | `§457` | La table des faits sema→codegen (passe 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§472` | Les constats de la revue RFC-AXLE-2026-11 (surface du langage) | [`features.md`](features.md) |

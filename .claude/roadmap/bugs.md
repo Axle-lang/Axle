@@ -18,7 +18,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | 🟢 | sema · hir_checks/ownership |
-| `§618` | Une ressource `Closeable` fermée sur une seule branche, dans une boucle ou après un `return` conditionnel n'est pas refusée | 🟡 | sema · hir_checks/ownership |
 | `§482` | Un `drop` dans une branche ou un `defer` / `finally` fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
@@ -41,10 +40,8 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§537` | Le client HTTP laisse des tampons sans libération | 🟡 | stdlib · net ; sema · drop_insertion |
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
-| `§540` | Six échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
-| `§659` | Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme : chaque `ByteBuf.grow` perd l'ancien tableau | 🟡 | sema · drop_insertion/fields |
+| `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
-| `§681` | La même chaîne rangée deux fois fait fuir tout le conteneur | 🟡 | sema · drop_insertion × collections |
 | `§682` | Un objet du tas dont le constructeur lève n'est jamais libéré | 🟡 | sema + codegen · allocation × unwind |
 
 ## Fuites et libérations de mémoire
@@ -85,7 +82,7 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 Un message d'exception lu, relayé ou reconstruit (`e.message` dans un autre `throw`, une vue du message liée à un local, lue dans une lambda), ou une exception levée par une fonction de la stdlib avec un message emprunté, laisse un tampon ou l'objet d'exception sans libération. Les échantillons qui lèvent en boucle fuient une allocation par tour.
 
-**Repro** : les 17 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 15 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased`, par exemple
 `concurrency/async_catch_reads_exception_field.axle`, `concurrency/async_throw_with_a_borrowed_message_then_cancel.axle`, `concurrency/await_all_throws_first.axle`, `concurrency/thread_entry_throws_a_borrowed_message.axle`, `exceptions/catch_rethrows_its_message_in_another_exception.axle`, `exceptions/caught_exception_message_reads_field_zero.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
@@ -139,9 +136,9 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 Une chaîne clé ou élément copiée dans une `HashMap`, un `HashSet` ou une `ArrayList`, un élément lu puis conservé pendant qu'un appel le déplace, un tableau de tableaux ré-aliasé : une des copies reste sans libération.
 
-**Repro** : les 15 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 6 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: a string or an element shared with a container is not released`, par exemple
-`collections/hashmap_string_key_outlives_its_pool.axle`, `memory/element_read_kept_across_a_displacing_call.axle`, `memory/element_read_kept_across_a_loop_that_displaces.axle`, `memory/element_read_kept_for_a_deferred_read.axle`, `memory/owned_class_element_aliased_between_buffers.axle`, `memory/shared_array_element_balanced.axle`.
+`memory/element_read_kept_across_a_displacing_call.axle`, `memory/element_read_kept_across_a_loop_that_displaces.axle`, `memory/element_read_kept_for_a_deferred_read.axle`, `memory/owned_class_element_aliased_between_buffers.axle`, `memory/shared_array_element_balanced.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/string_acquire/`, `hir_passes/memory/drop_insertion/elements/` ; les corps portés des collections dans `crates/5-stdlib/axle_stdlib/axle/`.
@@ -153,13 +150,13 @@ abaisse `UNBALANCED_CEILING` d'autant.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
 
-### §540 — Six échantillons déséquilibrés dont la cause n'est pas classée 🟡
+### §540 — Cinq échantillons déséquilibrés dont la cause n'est pas classée 🟡
 
-Six échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue. Deux d'entre eux (`net/socket_write_above_one_transfer_round_trips.axle`, `types/nullable_widening_positions.axle`) fuient exactement une allocation à `-O 0` comme à `-O 2`, sans classe à `drop()` ni arène en jeu.
+Cinq échantillons comptent moins de libérations que d'allocations sans entrer dans une des familles ci-dessus. Chacun est à réduire avant qu'on puisse dire s'il s'agit d'une fuite nouvelle ou d'un cas d'une famille connue. Deux d'entre eux (`net/socket_write_above_one_transfer_round_trips.axle`, `types/nullable_widening_positions.axle`) fuient exactement une allocation à `-O 0` comme à `-O 2`, sans classe à `drop()` ni arène en jeu.
 
-**Repro** : les 6 échantillons de `tests/samples/compile_pass/` qui portent
+**Repro** : les 5 échantillons de `tests/samples/compile_pass/` qui portent
 `// ALLOC_UNBALANCED: an allocation is not released, cause not yet classified`, par exemple
-`collections/upsert_fusion_answers_the_same.axle`, `memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `types/nullable_widening_positions.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
+`memory/match_arm_store_abandons_the_handle_on_the_other_path.axle`, `memory/realias_array_of_arrays.axle`, `types/nullable_widening_positions.axle`, `ownership/own_self_keeps_the_user_drop.axle`.
 Chacun se mesure par `axle build -O 2 --alloc-stats`, puis en lançant le binaire.
 
 **Où** : à déterminer échantillon par échantillon ; partir de `axle build -O 0 --alloc-stats` puis de `AXLE_OWNERSHIP_AUDIT=1 axle check`.
@@ -170,53 +167,6 @@ qui garde sa marque fait échouer le balayage : la correction retire les marques
 abaisse `UNBALANCED_CEILING` d'autant.
 
 **Sévérité** : 🟡 (fuite sur un chemin correct, jamais une libération fautive).
-
-### §659 — Une vue d'accesseur liée à un local fait fuir le champ dans tout le programme 🟡
-
-Un `return self.f` ne disqualifie plus le champ quand la vue est consommée dans
-l'expression (`h.raw()[0]`, `h.raw().length`, un argument prêté). Mais une vue **liée**
-(`let raw : i8[] = b.raw();`) disqualifie toujours le champ pour tout le programme
-(`AccessorViews::bound_keys`, `fields/accessor_views.rs`), même quand aucun appel qui
-réécrit ce champ ne s'exécute pendant que la vue vit.
-
-```axle
-class ByteBuf {
-    data : i8[]; pub used : i32; room : i32;
-    constructor() { self.data = new i8[8]; self.used = 0; self.room = 8; }
-    pub fn raw(self) : i8[] { return self.data; }
-    pub fn push(mut self, b : i8) : void {
-        if (self.used == self.room) { self.grow(self.room * 2); }
-        self.data[self.used] = b; self.used = self.used + 1;
-    }
-    fn grow(mut self, n : i32) : void {
-        let mut bigger : i8[] = new i8[n as i64];
-        for (i of 0..self.used) { bigger[i] = self.data[i]; }
-        self.data = bigger; self.room = n;
-    }
-}
-fn checksum(b : ByteBuf) : i32 {
-    let raw : i8[] = b.raw();          // la vue liée disqualifie `data` partout
-    let mut s : i32 = 0;
-    for (i of 0..b.used) { s = s + (raw[i] as i32); }
-    return s;
-}
-fn main() : i32 { let mut b = new ByteBuf(); for (i of 0..1000) { b.push(1); } return checksum(b) - 1000; }
-```
-
-**Repro** : `-O 0 --alloc-stats` → `allocs=8 frees=1`. ludax lie `raw()` à un local dans une
-quinzaine de sites (`lz4.axle`, `name_table.axle`, `nbt_reader.axle`, `region_file.axle`…),
-donc `ByteBuf.grow` et `Inflater.output()` fuient toujours ; c'est l'essentiel des ~17 Mo
-gardés à chaque réouverture d'un monde de blockland.
-
-**Piste** : une vue liée ne disqualifie le champ que si un appel qui peut réécrire ce champ
-(résumé transitif des écrivains du champ) s'exécute pendant que la vue vit, ou si la vue
-sort de sa portée. Le §5.10 de `features.md` en est la forme générale.
-
-**Garde** : l'échantillon ci-dessus équilibré sous `alloc_balanced`, et son contrôle (un
-`grow` appelé pendant que la vue vit) qui garde le champ disqualifié.
-
-**Sévérité** : 🟡. Une fuite, jamais une libération fautive, mais elle touche tout tampon
-qui grandit.
 
 ### §666 — Un objet prêté à une `async fn` n'est jamais libéré 🟡
 
@@ -257,45 +207,6 @@ porte `// ALLOC_UNBALANCED: a heap object whose constructor raises is not releas
 correction retire la marque et abaisse `UNBALANCED_CEILING`.
 
 **Sévérité** : 🟡 (fuite sur un chemin d'exception, jamais une libération fautive).
-
-### §681 — La même chaîne rangée deux fois fait fuir tout le conteneur 🟡
-
-```axle
-let names : ArrayList<string> = new ArrayList<string>();
-let ids : HashMap<string, i32> = new HashMap<string, i32>();
-for (i of 0..65) {
-    let name : string = fresh(i);      // une chaîne neuve
-    names.add(name);
-    ids.put(name, i);                  // la même chaîne, dans un second conteneur
-}
-```
-
-**Repro** : dix tours, `-O 0` comme `-O 3` (`--alloc-stats`).
-
-| Forme | allocs | frees |
-|---|---|---|
-| `names.add(name)` seul | 80 | 80 |
-| `ids.put(name, i)` seul | 100 | 100 |
-| deux chaînes distinctes, une par conteneur | 160 | 160 |
-| la même chaîne dans la liste et la map | 1 440 | 140 |
-| la même chaîne ajoutée deux fois à la liste | 1 390 | 90 |
-
-Ce ne sont pas seulement les chaînes qui fuient : ce sont aussi les tampons d'agrandissement
-de la liste. Le défaut est le même quand les conteneurs sont des champs d'un objet. `"${name}"`
-ne fait pas de copie et ne contourne pas le défaut ; `DataText::copy(name)` dans l'un des deux
-le contourne.
-
-**Même famille, déjà au `§539`** : une chaîne lue dans une liste (`found.get(i) ?? ""`) et
-ajoutée à une autre fuit elle aussi (760 allocations, 110 libérations).
-
-**Effet réel** : dans blockland, `GenBiomeTable` (`names.add(name)` puis `ids.put(name, i)`)
-perd 65 × 2 allocations, et son `found.add(line)` 65 de plus. La même double insertion est
-dans `feat_steps.number`, `GenCompiler.noiseSlot` et `FeatCompile.parseState`. Ce sont de
-petites chaînes : quelques dizaines de Ko par construction.
-
-**Garde** : un échantillon équilibré par ligne du tableau ci-dessus.
-
-**Sévérité** : 🟡.
 
 ### §524 — `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien
 
@@ -344,40 +255,6 @@ aucune vérification, y compris les règles ajoutées depuis.
 **Garde** : `axle check` du projet dans la CI des programmes.
 
 **Sévérité** : 🟢.
-
-### §618 — Une ressource `Closeable` fermée sur une seule branche, dans une boucle ou après un `return` conditionnel n'est pas refusée 🟡
-
-```axle
-fn use_pipe(c : bool) : void ! IOException {
-    let p : Pipe = new Pipe(3);
-    if (c) { p.close(); }          // le chemin faux laisse p ouvert : accepté
-}
-// de même : `while (i < n) { p.close(); … }` (zéro itération), et
-// `if (c) { return p; } return new Pipe(4);` (le `return` efface le suivi de toute la fonction)
-```
-
-`closeable_check` accepte tout `close()` visible n'importe où dans le corps ; l'analyse sensible
-aux branches est hors périmètre dans la doc du module. Le résultat est une ressource laissée
-ouverte (E0511 manquant), jamais une libération fautive.
-
-**Où** : `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`.
-
-**Garde** : les trois tests `#[ignore]` `test_closeable_check_release_on_one_branch_only_is_e0511`,
-`…_inside_a_loop_only_…`, `…_return_on_one_path_only_…`, à réactiver.
-
-**Ce qui bloque : une décision de langage.** Un contrôle sensible au chemin a été écrit et essayé
-(marche structurée sur le treillis du noyau `Lifted<MapLattice<LocalId, Disposal>>`, `defer`
-appliqué à chaque sortie de son bloc, sorties par `throw` hors du contrôle). Il refuse à juste titre
-les trois formes ci-dessus, mais aussi sept échantillons `compile_pass` de la stdlib
-(`stdlib/io/{buffered_io,file_io,print_writer,readline_blank_line,readline_block_refill,readline_terminator_on_a_block_boundary,streams}.axle`)
-et des blocs de `docs/` : tous font un `return` anticipé avant le `close()` d'un `File` ou d'un flux
-(`if (!f.exists()) { return 1; }`). Deux voies :
-- **cassante** : le contrôle strict, et les échantillons comme la doc ferment avant chaque `return`
-  (ou passent par `defer x.close()`) ; une entrée **Breaking** au CHANGELOG ;
-- **non cassante** : le compilateur insère le `close()` aux sorties qui ne l'ont pas, comme il insère
-  les libérations, et E0511 ne reste que pour une ressource qui sort de la fonction sans être rendue.
-
-**Sévérité** : 🟡 (une ressource fuit sur un chemin, sans diagnostic).
 
 ### §641 — Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument 🟢
 

@@ -27,7 +27,6 @@
 | `§194` | Aucun test de bout en bout ne voit le `probe-stack` d'un thunk de `spawn` ou de `join` | 🟡 | Tests, fuzzing et CI |
 | `§X9` | Profils de test : environnement, redirection réseau, serveurs à démarrer | 🟡 | Tests, fuzzing et CI |
 | `§X13` | Suite d'évaluation agents, avec cliquet | 🟡 | Tests, fuzzing et CI |
-| `§276` | Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » | 🟢 | Tests, fuzzing et CI |
 | `§362` | Deux échantillons « parked then returned » fuient à `-O1` | 🟡 | Tests, fuzzing et CI |
 | `§471` | Le formateur reconstruit commentaires, lignes vides et étendues depuis les octets | 🟡 | CLI, projet et chaîne de build |
 | `§16.2` | Property-based tests (proptest) | — | Tests, fuzzing et CI |
@@ -582,58 +581,6 @@ réussite baisse de plus de N points par rapport à la référence.
 
 **Garde** : chaque tâche a sa solution de référence verte en CI.
 
-### §276 — Le balayage `ALLOC_BALANCED` est rouge à HEAD sur un échantillon « string » 🟢
-
-`alloc_balanced::every_marked_sample_releases_what_it_allocates` échoue sur
-`tests/samples/compile_pass/classes/class_string_field_from_own_param_is_released.axle` :
-`allocs=1 frees=2 sized_freed_bytes=11`. Le fichier de test **documente déjà** ce
-cas — « a string-heavy sample reports more releases than allocations », les deux
-compteurs comptant deux populations différentes — et ceux-là sont
-délibérément **non marqués** ; cet échantillon porte le marqueur alors qu'il
-appartient à cette famille.
-
-Le rouge est **antérieur à la branche de travail courante**, vérifié par A/B :
-un arbre de travail sur `HEAD` (87b35c122) donne la lecture identique
-(`-O 2` → `allocs=1 frees=2`, `-O 1` → `allocs=1 frees=1`). Le second `free` est
-`axle_string_pool_free` — l'IR à `-O 2` montre `Box::__dtor` (le champ `string`)
-puis `free` (l'objet) : rien n'est libéré deux fois, c'est l'*allocation* de la
-chaîne qui passe par un chemin que la redirection ne compte pas.
-
-**Où** : `crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`,
-`tests/samples/compile_pass/classes/class_string_field_from_own_param_is_released.axle`,
-`crates/4-runtime/axle_runtime/src/mem/heap/global_alloc.rs` (le drapeau à lire).
-**Docs** : `.claude/docs/memory/README.md`.
-**Taille** : M. **Dépendances** : aucune.
-
-**Pour le fermer** — une seule voie : compter, dans un build `--alloc-stats`,
-les allocations que le **runtime** fait pour lui-même. Le tampon d'une
-concaténation naît dans une `String` Rust de l'archive (donc sous l'allocateur
-global, invisible à la redirection du module) et se libère par
-`axle_string_pool_free`, que le module appelle : deux populations, un
-déséquilibre qui ne veut rien dire. La voie courte — retirer le marqueur de
-l'échantillon — est **écartée** : le marqueur est la seule garde du fix qui l'a
-posé, puisque ses codes de sortie n'observent pas une fuite (un tampon fuité
-garde le bon texte). Il faut donc un drapeau runtime (positionné par un prologue
-que codegen émet dans un build instrumenté) lu par l'allocateur global de
-`mem/heap/global_alloc.rs` — ~40 lignes, et un chargement plus une branche par
-allocation dans les builds ordinaires.
-
-**Garde** : le balayage vert, et un échantillon « string » marqué qui reste
-équilibré — sans quoi la voie 2 se vérifie sur du vide.
-
-**Le balayage est rouge sur cinq autres échantillons** (mesuré à `HEAD` propre, avant
-tout changement de la branche) : `arrays/concat_chained_rvalue` (320 allocations pour
-256 libérations), `exceptions/unwind_edge_and_rethrow_tail_release_a_local_once` (2/1),
-`loops/for_of_iterator_throws` (2/0), `loops/for_of_mutates_collection` (10/17) et
-`loops/for_of_owning_collections` (14/19). Pour `for_of_iterator_throws` l'IR à `-O1`
-montre que l'objet itéré est promu sur la pile : les deux allocations comptées sont les
-exceptions lancées, que le runtime libère par `axle_exception_free`, un chemin que la
-redirection ne compte pas, comme pour la chaîne ci-dessus. Les deux derniers
-échantillons libèrent plus qu'ils n'allouent et sont à regarder séparément : un excès de
-libérations n'a pas la même cause qu'un tampon que le runtime libère.
-**Repro** : `cargo test -p axle_cli --test integration alloc_balanced`.
-
-
 ### §362 — Deux échantillons « parked then returned » fuient à `-O1` 🟡
 
 Le balayage `ALLOC_BALANCED` construit à `-O2`, où l'optimiseur peut retirer ou
@@ -984,7 +931,7 @@ donnée avec assurance est pire que pas de réponse pour un agent. Deux sources,
 **Taille** : M.
 **Première étape** : exposer le seul fait statique « tier de stockage » par symbole, sans mesure.
 
-**Ce qui le bloque** : **§42 / §276**. Le compteur d'allocations n'est juste qu'en
+**Ce qui le bloque** : **§42**. Le compteur d'allocations n'est juste qu'en
 **différentiel**. Un outil qui exposerait `alloc_stats` en absolu rendrait à un agent
 des déséquilibres qui ne veulent rien dire, avec l'air d'un fait.
 
@@ -1572,7 +1519,7 @@ boucle qui accepte une amélioration de 2 % dans le bruit fait une marche aléat
 - **Métadonnées matérielles** jointes à chaque mesure (§18.4) : la taille du L2 varie
   d'une machine à l'autre, une décision prise sur la machine de dev ne vaut pas pour la
   cible.
-- Allocations : **différentiel uniquement** tant que §42 / §276 ne sont pas fermées.
+- Allocations : **différentiel uniquement** tant que §42 n'est pas fermée.
 
 **Constat (vérifié)** : `axle bench --baseline` rend l'intervalle bootstrap et « not significant » (`crates/6-tools/axle_bench/src/resample.rs`) ; `axle profile` existe (`crates/6-tools/axle_bench/README.md`). Les compteurs matériels ne sont pas branchés.
 
@@ -1940,7 +1887,7 @@ dont l'en-tête dit lui-même « recouvrement à trancher avant de reprendre ».
 | §X9 profils de test | §X8 | — |
 | §X10 build depuis AST | format de `--emit ast`, formatter | SaaS |
 | §X11 ancrage MCP | §X1 | §X13 |
-| §X12 coût | §42 / §276 | — |
+| §X12 coût | §42 | — |
 | §X16 MD5 | — | — |
 
 ---
@@ -3032,7 +2979,6 @@ ou un garde doc).
 — aujourd'hui il passe.
 
 **Dépendances** : §417 (l'autre garde manquante de la même frontière).
-
 
 ---
 
