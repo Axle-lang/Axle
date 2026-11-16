@@ -30,9 +30,11 @@ use super::walker::{BlockPosition, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
+use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
+use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::{DropFlags, FlagInputs};
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
-    collect_moved_out, TeardownFacts,
+    collect_moved_out, MovedLocals, TeardownFacts,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
@@ -88,14 +90,20 @@ impl<'a> Walker<'a> {
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
         let rebound_locals = collect_binding_writes(&f.body).locals;
-        let moved_out = collect_moved_out(
+        let call_moves = CallMoves {
+            facts: retention.facts,
+            results: tables.results,
+            handle_classes: tables.handle_teardowns,
+        };
+        let MovedLocals {
+            all: moved_out,
+            rebindable: rebindable_moves,
+        } = collect_moved_out(
             &f.body,
-            retention.facts,
-            tables.results,
+            call_moves,
             TeardownFacts {
                 destructors: tables.destructors,
                 rebound_locals: &rebound_locals,
-                handle_classes: tables.handle_teardowns,
             },
         );
         let reclaim = ReclaimInputs {
@@ -110,8 +118,19 @@ impl<'a> Walker<'a> {
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
-        let released_by_name =
+        let dropped_by_hand = DroppedLocals::in_body(&f.body);
+        let withheld_by_text =
             withheld_by_name(f, &moved_out, retention.facts, tables.raw_index_fns);
+        let drop_flags = DropFlags::planned(
+            f,
+            FlagInputs {
+                calls: call_moves,
+                rebindable: &rebindable_moves,
+                dropped: &dropped_by_hand,
+                withheld: &withheld_by_text,
+            },
+        );
+        let released_by_name = drop_flags.without_flagged_moves(withheld_by_text);
         let awaited = AwaitedValues::of(f, tables.results);
         let clean_temps = clean_move_in_locals(f, retention.facts);
         let element_facts = ElementFacts {
@@ -176,7 +195,10 @@ impl<'a> Walker<'a> {
             decl_scope: HashMap::new(),
             awaiting_store_release: HashSet::new(),
             hand_released: HashMap::new(),
-            dropped_by_hand: DroppedLocals::in_body(&f.body),
+            dropped_by_hand,
+            call_moves,
+            rebindable_moves,
+            drop_flags,
             handed_on: HashSet::new(),
             store_epilogue: Vec::new(),
             borrow_aliases,

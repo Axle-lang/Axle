@@ -1,0 +1,469 @@
+//! Drop flags: a local handed to a callee on some paths only still releases on
+//! the others.
+//!
+//! A name passed to an `own` parameter is released by the callee, so its
+//! scope-exit release must not run on that path. When the move sits under a
+//! branch the release has to run on the path that skipped it, and which path ran
+//! is a fact only the program knows. The walk therefore mints a boolean local
+//! beside the binding and states the fact in ordinary HIR:
+//!
+//! ```text
+//! let a = new T();   let __moved$a = false;
+//! __moved$a = true;  eat(a);                      // ahead of the call
+//! if (!__moved$a) { release(a); }                 // every exit that releases `a`
+//! ```
+//!
+//! The flag is set **before** the statement that moves, not after it: a callee
+//! that raises has taken the value, and a handler of this frame that resumes
+//! past the call would otherwise find the flag clear and release a value that is
+//! gone. A raise ahead of the call, in an argument, leaves the flag set over a
+//! value nobody took, which leaks and never frees twice.
+//!
+//! A store into the name displaces the value it held, which only a clear flag
+//! lets the store release (`bindings::flagged_stores`). Every release the pass
+//! files for the name goes through [`Walker::guarded_by_drop_flag`], so the
+//! scope exit, a `return`, a `break`, and every unwind edge read the same flag.
+//!
+//! Which locals qualify is `bindings::flag_candidates`, read before the walk.
+//! The declaration decides the rest: a candidate whose release cannot be filed
+//! under its own name keeps being withheld, which leaks and never frees twice.
+//!
+//! Entry: the candidate set, with the candidates' withholding lifted from the
+//! release ledger. Exit: each candidate is either enrolled, with a flag declared
+//! right after it and its release filed, or withheld again.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_common::Mutability;
+use axle_diagnostics::Span;
+use axle_hir::{
+    naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
+    HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, NodeBuilder, UnaryOp,
+};
+
+use super::call_moves::CallMoves;
+use super::flag_candidates::flag_candidates;
+use super::hand_release::DroppedLocals;
+use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
+use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
+
+/// What the pre-walk knows when it plans the flags of one body.
+pub(in super::super) struct FlagInputs<'a> {
+    /// What a call keeps of its arguments.
+    pub(in super::super) calls: CallMoves<'a>,
+    /// The locals that leave only as an argument of a call on a statement's spine.
+    pub(in super::super) rebindable: &'a HashSet<LocalId>,
+    /// The locals a `drop` names: their release is written by hand.
+    pub(in super::super) dropped: &'a DroppedLocals,
+    /// Every withholding the body's own text implies, with its reason.
+    pub(in super::super) withheld: &'a [(LocalId, Withheld)],
+}
+
+/// The state of a flag: whether the value its local names was handed on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in super::super) enum FlagState {
+    /// The local still holds a value this scope releases.
+    Clear,
+    /// The value left, or the local names storage this scope does not release.
+    Set,
+}
+
+/// What the walk decides about a binding when it reaches the declaration.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in super::super) enum FlagIntent {
+    /// The pre-walk named no flag for the binding.
+    NoFlag,
+    /// A candidate that holds storage this body owns: file its release and mint
+    /// the flag.
+    Mint(LocalId),
+    /// A candidate whose value this body does not own, so nothing releases it
+    /// here: it is withheld, as a name moved on every path is.
+    Withhold(LocalId),
+}
+
+/// The flags of one body: the planned candidates, and the flag minted for each.
+#[derive(Debug, Default)]
+pub(in super::super) struct DropFlags {
+    candidates: HashSet<LocalId>,
+    minted: HashMap<LocalId, LocalId>,
+}
+
+impl DropFlags {
+    /// The candidates of `f`.
+    ///
+    /// Empty for an `async fn`: its locals become coroutine-frame fields after
+    /// this pass, and a guard reading a flag would address storage the edges
+    /// that replay it do not have.
+    pub(in super::super) fn planned(f: &HirFunction, inputs: FlagInputs<'_>) -> Self {
+        if f.is_async {
+            return Self::default();
+        }
+        let candidates = flag_candidates(&f.body, inputs.calls, inputs.rebindable)
+            .into_iter()
+            .filter(|local| !inputs.dropped.contains(*local))
+            .filter(|local| {
+                !inputs
+                    .withheld
+                    .iter()
+                    .any(|(named, reason)| named == local && !matches!(reason, Withheld::MovedOut))
+            })
+            .collect();
+        Self {
+            candidates,
+            minted: HashMap::new(),
+        }
+    }
+
+    /// `withheld` without the moves a flag answers for.
+    pub(in super::super) fn without_flagged_moves(
+        &self,
+        withheld: Vec<(LocalId, Withheld)>,
+    ) -> Vec<(LocalId, Withheld)> {
+        withheld
+            .into_iter()
+            .filter(|(local, reason)| {
+                !(self.candidates.contains(local) && matches!(reason, Withheld::MovedOut))
+            })
+            .collect()
+    }
+
+    /// `true` when the pre-walk named `local` a candidate.
+    pub(in super::super) fn is_candidate(&self, local: LocalId) -> bool {
+        self.candidates.contains(&local)
+    }
+
+    /// The flag minted for `local`, once its declaration enrolled it.
+    pub(in super::super) fn flag_of(&self, local: LocalId) -> Option<LocalId> {
+        self.minted.get(&local).copied()
+    }
+
+    /// `true` when no local has a flag yet, so no statement owes one anything.
+    fn is_idle(&self) -> bool {
+        self.minted.is_empty()
+    }
+
+    fn enrol(&mut self, local: LocalId, flag: LocalId) {
+        self.minted.insert(local, flag);
+    }
+}
+
+impl Walker<'_> {
+    /// What the declaration `decl` owes the flags, asked before it is handled.
+    ///
+    /// Asked of the initialiser and the type rather than of the shape the
+    /// pre-walk saw: the flagged release frees the value the name holds, so the
+    /// value must be storage this body obtained and the type one a release
+    /// frees.
+    pub(in super::super) fn flag_intent(&self, decl: &HirVariableDecl) -> FlagIntent {
+        let local = decl.local;
+        if !self.drop_flags.is_candidate(local) {
+            return FlagIntent::NoFlag;
+        }
+        let fresh = decl
+            .init
+            .as_ref()
+            .is_some_and(|init| self.stored_value_is_owned(init));
+        let owns_storage = self.local_tys.get(&local).is_some_and(|ty| {
+            ty.peel_nullable().is_dynamic_array() || self.owned_object_drop(ty).is_some()
+        });
+        match fresh && owns_storage {
+            true => FlagIntent::Mint(local),
+            false => FlagIntent::Withhold(local),
+        }
+    }
+
+    /// Carry out `intent` once the declaration has been handled, pushing the flag
+    /// declaration to `out` right behind it.
+    pub(in super::super) fn settle_drop_flag(
+        &mut self,
+        intent: FlagIntent,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        match intent {
+            FlagIntent::NoFlag => {}
+            FlagIntent::Withhold(local) => self.withhold_moved(local),
+            FlagIntent::Mint(local) => self.mint_flag_or_withhold(local, span, out),
+        }
+    }
+
+    /// File the release of `local` under its own name, then declare its flag.
+    ///
+    /// The declaration did not file one when the allocation's escape verdict
+    /// says it left the frame, and that is exactly the case a flag serves: the
+    /// storage leaves on some paths only. A name that does not end up holding
+    /// its own release — another name reached the storage first — cannot carry a
+    /// guard that frees it, so it is withheld.
+    fn mint_flag_or_withhold(&mut self, local: LocalId, span: Span, out: &mut Vec<HirStmt>) {
+        self.file_release_acquired(local, ReleasePlan::ByType);
+        if !self.releases.holds_release(&Backed::Local(local)) {
+            self.withhold_moved(local);
+            return;
+        }
+        let flag = self
+            .minter
+            .fresh(|_| naming::moved_flag_temp(local), HirType::Bool, span);
+        self.local_tys.insert(flag, HirType::Bool);
+        self.drop_flags.enrol(local, flag);
+        let initial = self.flag_value(FlagState::Clear, span);
+        let declaration = HirVariableDecl {
+            local: flag,
+            name: naming::moved_flag_temp(local),
+            ty: HirType::Bool,
+            init: Some(initial),
+            mutability: Mutability::Mutable,
+        };
+        out.push(HirStmt::new(HirStmtKind::VariableDecl(declaration), span));
+    }
+
+    /// Withhold `local`'s release: its moves leave nothing for this scope to
+    /// free, and the walk gives a later store the release back
+    /// (`bindings::hand_release`).
+    fn withhold_moved(&mut self, local: LocalId) {
+        let displaced = self
+            .releases
+            .withhold(Backed::Local(local), Withheld::MovedOut);
+        self.honour(displaced);
+        self.drop_scope_entry(local);
+    }
+
+    fn flag_value(&mut self, state: FlagState, span: Span) -> HirExpr {
+        let value = matches!(state, FlagState::Set);
+        self.build_expr(span, HirType::Bool, HirExprKind::BoolLiteral(value))
+    }
+
+    /// `flag = <state>;`
+    pub(in super::super) fn flag_assignment(
+        &mut self,
+        flag: LocalId,
+        state: FlagState,
+        span: Span,
+    ) -> HirStmt {
+        let value = self.flag_value(state, span);
+        let store = self.build_expr(
+            span,
+            HirType::Bool,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(flag),
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(store), span)
+    }
+
+    /// The statements that set the flag of each enrolled local `expr` hands to a
+    /// callee on its spine, to run ahead of the statement that holds `expr`.
+    pub(in super::super) fn flag_moves_before(
+        &mut self,
+        expr: &HirExpr,
+        span: Span,
+    ) -> Vec<HirStmt> {
+        if self.drop_flags.is_idle() {
+            return Vec::new();
+        }
+        let mut flags: Vec<LocalId> = Vec::new();
+        for local in self.call_moves.spine_moves(expr) {
+            if let Some(flag) = self.drop_flags.flag_of(local) {
+                if !flags.contains(&flag) {
+                    flags.push(flag);
+                }
+            }
+        }
+        flags
+            .into_iter()
+            .map(|flag| self.flag_assignment(flag, FlagState::Set, span))
+            .collect()
+    }
+
+    /// `release` behind the flag of `local`, when it has one:
+    /// `if (!flag) { release }`. A local without a flag keeps `release` as is.
+    pub(in super::super) fn guarded_by_drop_flag(
+        &mut self,
+        local: LocalId,
+        release: HirStmt,
+        span: Span,
+    ) -> HirStmt {
+        let Some(flag) = self.drop_flags.flag_of(local) else {
+            return release;
+        };
+        let read = self.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
+        let condition = self.build_expr(
+            span,
+            HirType::Bool,
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::LogicalNot,
+                operand: Box::new(read),
+            }),
+        );
+        let guard = HirIfStmt {
+            condition,
+            then_block: HirBlock::new(vec![release], span),
+            else_arm: None,
+        };
+        HirStmt::new(HirStmtKind::If(guard), span)
+    }
+
+    /// `true` when `store` assigns a local the pre-walk named a candidate, so the
+    /// statement walk owes it an epilogue (`bindings::flagged_stores`).
+    pub(in super::super) fn store_targets_flag_candidate(&self, store: &HirExpr) -> bool {
+        let HirExprKind::Assign(assign) = &store.kind else {
+            return false;
+        };
+        matches!(&assign.target, HirLValue::Local(local) if self.drop_flags.is_candidate(*local))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+    use axle_hir::{HirFunction, HirProgram};
+
+    use super::*;
+    use crate::tests;
+
+    /// What a flag-bearing body contains, in the order the walk meets it.
+    #[derive(Default)]
+    struct Shape {
+        flag_declarations: Vec<(LocalId, bool)>,
+        flag_stores: Vec<(LocalId, bool)>,
+        guarded_releases: usize,
+        unguarded_releases: usize,
+    }
+
+    /// The flag local of `f`, by its minted name.
+    fn flags_of(f: &HirFunction) -> Vec<LocalId> {
+        f.locals
+            .iter()
+            .filter(|local| local.name.starts_with("__moved$"))
+            .map(|local| local.id)
+            .collect()
+    }
+
+    fn is_release(stmt: &HirStmt) -> bool {
+        matches!(
+            stmt.kind,
+            HirStmtKind::FreeArray { .. }
+                | HirStmtKind::DropArray { .. }
+                | HirStmtKind::DropOwnedObject { .. }
+        )
+    }
+
+    fn literal_bool(expr: &HirExpr) -> Option<bool> {
+        match expr.kind {
+            HirExprKind::BoolLiteral(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    impl HirVisit for Shape {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            match &stmt.kind {
+                HirStmtKind::VariableDecl(decl) if decl.name.starts_with("__moved$") => {
+                    let initial = decl.init.as_ref().and_then(literal_bool);
+                    self.flag_declarations
+                        .push((decl.local, initial.unwrap_or(true)));
+                }
+                HirStmtKind::Expression(expr) => {
+                    if let HirExprKind::Assign(assign) = &expr.kind {
+                        if let (HirLValue::Local(target), Some(value)) =
+                            (&assign.target, literal_bool(&assign.value))
+                        {
+                            self.flag_stores.push((*target, value));
+                        }
+                    }
+                }
+                HirStmtKind::If(guard) => {
+                    let releases = matches!(
+                        guard.then_block.stmts.as_slice(),
+                        [only] if is_release(only)
+                    );
+                    if releases {
+                        self.guarded_releases += 1;
+                        return;
+                    }
+                }
+                _ if is_release(stmt) => self.unguarded_releases += 1,
+                _ => {}
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+
+    fn function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
+        program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the fixture declares the function")
+    }
+
+    const MOVED_IN_A_BRANCH: &str = "fn sink(own xs : i64[]) : void {}
+fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { sink(a); }
+    return 0;
+}
+";
+
+    /// A move under a branch mints one flag, declared clear, set to `true` ahead
+    /// of the move, and the release of the name sits behind it.
+    #[test]
+    fn test_drop_flag_is_declared_clear_set_before_the_move_and_guards_the_release() {
+        let program = tests::analyze_code_uninlined(MOVED_IN_A_BRANCH);
+        let f = function(&program, "caller");
+        let flags = flags_of(f);
+        assert_eq!(flags.len(), 1, "one conditional move, one flag");
+        let mut shape = Shape::default();
+        shape.visit_block(&f.body);
+        assert_eq!(shape.flag_declarations, vec![(flags[0], false)]);
+        assert_eq!(shape.flag_stores, vec![(flags[0], true)]);
+        assert!(
+            shape.guarded_releases >= 1,
+            "the scope-exit release reads the flag"
+        );
+        assert_eq!(
+            shape.unguarded_releases, 0,
+            "no release of the name runs without the flag"
+        );
+    }
+
+    /// A move on every path of the declaring block needs no flag, and keeps no
+    /// release of the name.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_move_in_the_declaring_block() {
+        let program = tests::analyze_code_uninlined(
+            "fn sink(own xs : i64[]) : void {}
+fn caller() : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    sink(a);
+    return 0;
+}
+",
+        );
+        let f = function(&program, "caller");
+        assert!(flags_of(f).is_empty());
+        let mut shape = Shape::default();
+        shape.visit_block(&f.body);
+        assert_eq!(shape.guarded_releases + shape.unguarded_releases, 0);
+    }
+
+    /// A name no `own` call takes is released plainly: the flag exists only where
+    /// a move does.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_borrowed_argument() {
+        let program = tests::analyze_code_uninlined(
+            "fn peek(xs : i64[]) : void {}
+fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { peek(a); }
+    return 0;
+}
+",
+        );
+        let f = function(&program, "caller");
+        assert!(flags_of(f).is_empty());
+    }
+}

@@ -33,7 +33,6 @@ use axle_hir::{
     HirStmtKind, HirVariableDecl, LocalId, NodeBuilder,
 };
 
-use crate::hir_analyses::alloc_routing::reclaimed_with_frame;
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::{
     captured_by_body, EntryBindings, RetargetedParam, SurrenderedScrutinees,
 };
@@ -110,12 +109,7 @@ impl Walker<'_> {
             return None;
         }
         let value: &HirExpr = &assign.value;
-        let allocated = match &value.kind {
-            HirExprKind::NewArray(_) => !reclaimed_with_frame(value),
-            HirExprKind::HeapAlloc(_) => true,
-            _ => false,
-        };
-        (allocated || self.call_returns_fresh_owned(Some(value))).then_some((*local, value))
+        self.stored_value_is_owned(value).then_some((*local, value))
     }
 
     /// `true` when `store` is the kind this module may give a release to, so

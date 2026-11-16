@@ -182,6 +182,261 @@ fn scenario(log : Shared<Log>) : void {
 }
 
 #[test]
+fn test_own_move_then_rebind() {
+    assert_drop_count(
+        "own_move_then_rebind",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    eat(a);
+    a = new Node(2, log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_then_rebind_in_a_loop() {
+    assert_drop_count(
+        "own_move_then_rebind_in_a_loop",
+        4,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(9, log);
+    for (i of 0..3) { eat(a); a = new Node(i, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_then_rebind_to_a_factory_result() {
+    assert_drop_count(
+        "own_move_then_rebind_to_a_factory_result",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn remake(log : Shared<Log>) : Node { return new Node(7, log); }
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    eat(a);
+    a = remake(log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_then_rebind_then_move_again() {
+    assert_drop_count(
+        "own_move_then_rebind_then_move_again",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    eat(a);
+    a = new Node(2, log);
+    eat(a);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_then_rebind_in_a_taken_branch() {
+    assert_drop_count(
+        "own_move_then_rebind_in_a_taken_branch",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 0) { eat(a); a = new Node(2, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_then_rebind_in_a_skipped_branch() {
+    assert_drop_count(
+        "own_move_then_rebind_in_a_skipped_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 7) { eat(a); a = new Node(2, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_in_a_taken_branch_then_rebind_after_the_join() {
+    assert_drop_count(
+        "own_move_in_a_taken_branch_then_rebind_after_the_join",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 0) { eat(a); }
+    a = new Node(2, log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_in_a_skipped_branch_then_rebind_after_the_join() {
+    assert_drop_count(
+        "own_move_in_a_skipped_branch_then_rebind_after_the_join",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 7) { eat(a); }
+    a = new Node(2, log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_in_a_taken_branch_without_rebind() {
+    assert_drop_count(
+        "own_move_in_a_taken_branch_without_rebind",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    if (log.n == 0) { eat(a); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_in_a_skipped_branch_without_rebind() {
+    assert_drop_count(
+        "own_move_in_a_skipped_branch_without_rebind",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    if (log.n == 7) { eat(a); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_in_one_arm_and_rebind_in_the_other_taken() {
+    assert_drop_count(
+        "own_move_in_one_arm_and_rebind_in_the_other_taken",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 0) { eat(a); } else { a = new Node(2, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_in_one_arm_and_rebind_in_the_other_skipped() {
+    assert_drop_count(
+        "own_move_in_one_arm_and_rebind_in_the_other_skipped",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    if (log.n == 7) { eat(a); } else { a = new Node(2, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_on_one_iteration_of_a_loop_then_rebind() {
+    assert_drop_count(
+        "own_move_on_one_iteration_of_a_loop_then_rebind",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(0, log);
+    for (i of 0..4) { if (i == 2) { eat(a); a = new Node(10, log); } }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_on_the_last_iteration_of_a_loop() {
+    assert_drop_count(
+        "own_move_on_the_last_iteration_of_a_loop",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(0, log);
+    for (i of 0..3) { if (i == 2) { eat(a); } }
+}
+"#,
+    );
+}
+
+/// The callee that raises has taken the object, so the handler that resumes
+/// past the call must not release it a second time.
+#[test]
+fn test_own_move_into_a_callee_that_raises_then_caught() {
+    assert_drop_count(
+        "own_move_into_a_callee_that_raises_then_caught",
+        1,
+        r#"
+exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    if (log.n == 0) {
+        try { eatThenFail(a); } catch e : Boom { }
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_skipped_before_a_try_releases_at_exit() {
+    assert_drop_count(
+        "own_move_skipped_before_a_try_releases_at_exit",
+        1,
+        r#"
+exception Boom : RuntimeException { constructor(m : string) { super(m); } }
+fn eatThenFail(own n : Node) : void ! Boom { throw Boom("x"); }
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    if (log.n == 7) {
+        try { eatThenFail(a); } catch e : Boom { }
+    }
+}
+"#,
+    );
+}
+
+#[test]
 fn test_shared_with_two_handles_drops_once() {
     assert_drop_count(
         "shared_with_two_handles_drops_once",

@@ -19,14 +19,24 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    HirType, LocalId, TypeId,
-};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId};
 
-use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultProofs};
+use super::call_moves::CallMoves;
+
+/// The locals a body gives away, split by how they leave.
+#[derive(Debug, Default)]
+pub(in super::super) struct MovedLocals {
+    /// Every local moved out of its scope.
+    pub(in super::super) all: HashSet<LocalId>,
+    /// The locals of [`Self::all`] that leave **only** as an argument of a call
+    /// the statement evaluates unconditionally, and never through a store, a
+    /// spawn, an enum payload, a constructor or a deferred body. Each
+    /// such departure is one the walk sees, so a value stored into the name
+    /// afterwards can be given its release back (`bindings::hand_release`);
+    /// a departure the walk cannot see would release that value twice.
+    pub(in super::super) rebindable: HashSet<LocalId>,
+}
 
 /// Collect every local that is *moved out* of its scope — passed to an
 /// `own` parameter of a call, stored into a field / array slot / through
@@ -43,19 +53,21 @@ use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, Re
 /// conservatively treated as a move, which at worst leaks (memory-safe).
 pub(in super::super) fn collect_moved_out(
     body: &HirBlock,
-    facts: &OwnershipFacts,
-    results: ResultProofs<'_>,
+    calls: CallMoves<'_>,
     teardown: TeardownFacts<'_>,
-) -> HashSet<LocalId> {
+) -> MovedLocals {
     let mut v = MovedOutCollector {
         moved: HashSet::new(),
-        facts,
-        results,
+        moved_beyond_calls: HashSet::new(),
+        call_departures: HashMap::new(),
+        spine_departures: HashMap::new(),
+        unseen_depth: 0,
+        calls,
         teardown,
         declaring: None,
     };
     v.visit_block(body);
-    v.moved
+    v.finish()
 }
 
 /// The two facts that decide whether an object's teardown will actually run,
@@ -70,18 +82,21 @@ pub(in super::super) struct TeardownFacts<'a> {
     /// registered against the *local*, and `classify` withholds it for a
     /// rebound one — so nothing releases what that object holds either.
     pub(in super::super) rebound_locals: &'a HashSet<LocalId>,
-    /// The classes whose instances are a registry index rather than storage
-    /// ([`axle_hir::HirProgram::stdlib_handle_teardowns`]). Passing one is a
-    /// copy of that index, so no argument position moves it.
-    pub(in super::super) handle_classes: &'a HashMap<TypeId, FunctionId>,
 }
 
 struct MovedOutCollector<'a> {
     moved: HashSet<LocalId>,
-    facts: &'a OwnershipFacts,
-    /// What a call's result hands its consumer — read to tell an `async`
-    /// argument the frame takes over from one it leaves with the caller.
-    results: ResultProofs<'a>,
+    /// The locals moved by anything other than a call argument.
+    moved_beyond_calls: HashSet<LocalId>,
+    /// How many call-argument departures each local has in the whole body.
+    call_departures: HashMap<LocalId, usize>,
+    /// How many of those sit on the spine of a statement the walk reads.
+    spine_departures: HashMap<LocalId, usize>,
+    /// How deep the visit is inside a statement the drop-insertion walk does
+    /// not read in place (a deferred one, scheduled onto the exits instead): a
+    /// departure there is counted but never on a spine.
+    unseen_depth: usize,
+    calls: CallMoves<'a>,
     teardown: TeardownFacts<'a>,
     /// The local this allocation is being bound to, when the site is a
     /// declaration's initialiser.
@@ -89,60 +104,36 @@ struct MovedOutCollector<'a> {
 }
 
 impl MovedOutCollector<'_> {
-    /// `true` when `ty` names a stdlib handle class — an `i64` registry index,
-    /// which every position copies rather than moves.
-    fn is_handle_class(&self, ty: &HirType) -> bool {
-        ty.sole_owned_class_id()
-            .is_some_and(|id| self.teardown.handle_classes.contains_key(&id))
+    /// Close the visit: the moved set, and the part of it only calls move.
+    fn finish(self) -> MovedLocals {
+        let rebindable = self
+            .moved
+            .iter()
+            .copied()
+            .filter(|local| !self.moved_beyond_calls.contains(local))
+            .filter(|local| self.call_departures.get(local) == self.spine_departures.get(local))
+            .collect();
+        MovedLocals {
+            all: self.moved,
+            rebindable,
+        }
     }
 
-    /// `true` when the call through `target` keeps argument `index`, of type
-    /// `ty`, past the call: a sync `own` param, or a param of an `async` callee
-    /// captured by value into the coroutine frame the `Future` owns. The async
-    /// capture is [`OwnershipFacts::retains_arg_async`], the reading the escape
-    /// pass takes; below, the frame is shown not to take over the argument when
-    /// its result may name it.
-    ///
-    /// Two kinds answer the narrower `retains_arg` instead, because what the
-    /// frame captures is a **copy of a scalar**: the storage behind it gained
-    /// no owner and the caller lost none. A strong-refcounted argument is
-    /// co-owned; a handle class is an `i64` registry index. Reading either as
-    /// moved gives the slot to nobody — the caller withholds, the callee never
-    /// adopts.
-    ///
-    /// An `async` callee whose result may name storage an argument owns takes
-    /// that argument over no more than a sync one does: the frame would release
-    /// the object under the alias it resolved to. The argument stays with the
-    /// caller — the frame files no drop for it
-    /// ([`crate::hir_passes::concurrency::async_lowering`] reads the same
-    /// predicate) — so the caller must not withhold its release here.
-    ///
-    /// The refinement touches the **async-only** capture alone. A parameter the
-    /// callee declares `own` keeps its argument as it always did, sync or async
-    /// (`retains_arg` is the rung that says so), because the callee's body
-    /// releases what it took.
-    fn call_keeps_arg(
-        &self,
-        call: &HirExpr,
-        target: &HirCallTarget,
-        index: usize,
-        ty: &HirType,
-    ) -> bool {
-        if ty.is_strong_refcounted() || self.is_handle_class(ty) {
-            return self.facts.retains_arg(target, index);
-        }
-        let kept = self.facts.retains_arg_async(target, index);
-        if !kept || self.facts.retains_arg(target, index) {
-            return kept;
-        }
-        !self.result_may_borrow_arguments(call)
+    /// Record a departure that is not a call argument.
+    fn move_beyond_calls(&mut self, local: LocalId) {
+        self.moved.insert(local);
+        self.moved_beyond_calls.insert(local);
     }
 
-    /// `true` when the value `call` resolves to may name storage one of its
-    /// arguments owns, read off the call's own result type and the proof it
-    /// hands a fresh value over.
-    fn result_may_borrow_arguments(&self, call: &HirExpr) -> bool {
-        result_may_borrow_arguments(&call.ty, self.results.launched_hands_over(call))
+    /// Count the departures on the spine of `expr`, a statement or a block
+    /// tail the walk reads — unless the visit is inside a body it does not.
+    fn count_spine(&mut self, expr: &HirExpr) {
+        if self.unseen_depth > 0 {
+            return;
+        }
+        for local in self.calls.spine_moves(expr) {
+            *self.spine_departures.entry(local).or_default() += 1;
+        }
     }
 
     /// Will something release what this object keeps?
@@ -181,7 +172,8 @@ impl MovedOutCollector<'_> {
         if !self.teardown_will_run(class) {
             return;
         }
-        for arg in self.facts.allocation_ctor_args(alloc) {
+        let facts = self.calls.facts;
+        for arg in facts.allocation_ctor_args(alloc) {
             let HirExprKind::Local(id) = arg.value.kind else {
                 continue;
             };
@@ -189,7 +181,7 @@ impl MovedOutCollector<'_> {
                 continue;
             }
             if arg.retains() {
-                self.moved.insert(id);
+                self.move_beyond_calls(id);
             }
         }
     }
@@ -203,7 +195,28 @@ impl HirVisit for MovedOutCollector<'_> {
             self.declaring = outer;
             return;
         }
+        if let HirStmtKind::Expression(expr) = &stmt.kind {
+            self.count_spine(expr);
+        }
+        // A deferred statement is scheduled onto the exits, not walked where it
+        // is written.
+        let deferred = matches!(stmt.kind, HirStmtKind::Defer(_));
+        if deferred {
+            self.unseen_depth += 1;
+        }
         walk_hir_stmt(self, stmt);
+        if deferred {
+            self.unseen_depth -= 1;
+        }
+    }
+
+    /// A block's tail is a statement the walk reads too: a store parked there is
+    /// lifted into the statement list, and any other tail is noted in place.
+    fn visit_block(&mut self, block: &HirBlock) {
+        if let Some(result) = &block.result {
+            self.count_spine(result);
+        }
+        walk_hir_block(self, block);
     }
 
     /// Rebinding a local (`h = new Holder(..)`) allocates into the same slot a
@@ -228,13 +241,10 @@ impl HirVisit for MovedOutCollector<'_> {
     fn visit_expr_post(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
-            HirExprKind::Call(c) => {
-                for (i, a) in c.args.iter().enumerate() {
-                    if let Some(id) = a.peel_to_local() {
-                        if self.call_keeps_arg(expr, &c.target, i, &a.ty) {
-                            self.moved.insert(id);
-                        }
-                    }
+            HirExprKind::Call(_) => {
+                for id in self.calls.moved_arguments(expr) {
+                    self.moved.insert(id);
+                    *self.call_departures.entry(id).or_default() += 1;
                 }
             }
 
@@ -251,12 +261,12 @@ impl HirVisit for MovedOutCollector<'_> {
             // worker's to release; codegen reads the same stamp.
             HirExprKind::Spawn(spawn) => {
                 if let HirExprKind::Local(id) = spawn.call.kind {
-                    self.moved.insert(id);
+                    self.move_beyond_calls(id);
                 }
                 for (index, arg) in spawn.launch_args().iter().enumerate() {
                     if let HirExprKind::Local(id) = arg.kind {
                         if spawn.arg_handover(index).frame_gives_up() {
-                            self.moved.insert(id);
+                            self.move_beyond_calls(id);
                         }
                     }
                 }
@@ -275,7 +285,7 @@ impl HirVisit for MovedOutCollector<'_> {
                 for arg in payload {
                     if let HirExprKind::Local(id) = arg.kind {
                         if !arg.ty.is_strong_refcounted() {
-                            self.moved.insert(id);
+                            self.move_beyond_calls(id);
                         }
                     }
                 }
@@ -296,7 +306,7 @@ impl HirVisit for MovedOutCollector<'_> {
                 // reading only a bare local left the scope releasing storage the
                 // field's owner releases too.
                 if let Some(id) = a.value.peel_to_local() {
-                    self.moved.insert(id);
+                    self.move_beyond_calls(id);
                 }
             }
 
@@ -377,18 +387,19 @@ impl HirVisit for MovedOutCollector<'_> {
 #[cfg(test)]
 mod support {
     use axle_hir::{HirFunction, HirProgram, TypeIndices};
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
     use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
     use super::*;
-    use crate::hir_analyses::memory::launch_result::CalleeVerdicts;
+    use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 
     /// `collect_moved_out` over one function, with the teardown facts resolved
     /// from the program exactly as `run` resolves them.
-    pub(super) fn moved_out_of(
+    pub(super) fn moved_locals_of(
         program: &HirProgram,
         f: &HirFunction,
         facts: &OwnershipFacts,
-    ) -> HashSet<LocalId> {
+    ) -> MovedLocals {
         let destructors: HashSet<TypeId> = TypeIndices::compute(program)
             .destructors
             .keys()
@@ -399,23 +410,36 @@ mod support {
         let callees = CalleeVerdicts::new(program, HashSet::new());
         collect_moved_out(
             &f.body,
-            facts,
-            ResultProofs {
-                ownership: facts,
-                strings: &strings,
-                callees: &callees,
+            CallMoves {
+                facts,
+                results: ResultProofs {
+                    ownership: facts,
+                    strings: &strings,
+                    callees: &callees,
+                },
+                handle_classes: &program.stdlib_handle_teardowns,
             },
             TeardownFacts {
                 destructors: &destructors,
                 rebound_locals: &rebound_locals,
-                handle_classes: &program.stdlib_handle_teardowns,
             },
         )
+    }
+
+    /// The locals the body moves out, whichever way.
+    pub(super) fn moved_out_of(
+        program: &HirProgram,
+        f: &HirFunction,
+        facts: &OwnershipFacts,
+    ) -> HashSet<LocalId> {
+        moved_locals_of(program, f, facts).all
     }
 }
 
 #[cfg(test)]
 mod ctor_arg_tests {
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
+
     use super::support::moved_out_of;
     use super::*;
     use crate::tests;
@@ -582,8 +606,9 @@ fn main() : i32 {
 
 #[cfg(test)]
 mod call_site_tests {
-    use super::support::moved_out_of;
-    use super::*;
+    use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+    use super::support::{moved_locals_of, moved_out_of};
     use crate::tests;
 
     /// The names of the locals of `function` in `source` that the move collector
@@ -602,6 +627,89 @@ mod call_site_tests {
             .filter(|local| moved.contains(&local.id))
             .map(|local| local.name.clone())
             .collect()
+    }
+
+    /// The names of the locals of `function` in `source` that leave only as the
+    /// argument of a call on a statement's spine, in the function's own order.
+    fn rebindable_names(source: &str, function: &str) -> Vec<String> {
+        let program = tests::analyze_code_uninlined(source);
+        let facts = OwnershipFacts::build(&program);
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture declares the function");
+        let moved = moved_locals_of(&program, f, &facts);
+        f.locals
+            .iter()
+            .filter(|local| moved.rebindable.contains(&local.id))
+            .map(|local| local.name.clone())
+            .collect()
+    }
+
+    /// The callee every rebind case hands its argument to.
+    const OWN_SINK: &str = "fn sink(own xs : i64[]) : void {}
+fn probe(own xs : i64[]) : i64 {
+    return xs[0];
+}
+";
+
+    /// A move on a statement of its own, then a store into the name, is one the
+    /// walk sees end to end.
+    #[test]
+    fn test_collect_moved_out_a_statement_call_move_is_rebindable() {
+        let source = format!(
+            "{OWN_SINK}fn caller() : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 5;
+    sink(a);
+    a = new i64[4];
+    return 0;
+}}
+"
+        );
+        assert_eq!(rebindable_names(&source, "caller"), vec!["a".to_string()]);
+    }
+
+    /// A call nested in a branch's condition runs on a path the statement does
+    /// not fix, so the walk cannot see the move: the name is not rebindable.
+    #[test]
+    fn test_collect_moved_out_a_call_in_a_condition_is_not_rebindable() {
+        let source = format!(
+            "{OWN_SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 5;
+    if (n > 0 && probe(a) > 0) {{
+        return 1;
+    }}
+    return 0;
+}}
+"
+        );
+        assert!(rebindable_names(&source, "caller").is_empty());
+    }
+
+    /// A name that also leaves through a field store has a departure no rebind
+    /// may be reasoned across.
+    #[test]
+    fn test_collect_moved_out_a_call_move_plus_a_field_store_is_not_rebindable() {
+        let source = format!(
+            "{OWN_SINK}class Keeper {{
+    pub(file) data : i64[] | null;
+
+    constructor() {{}}
+}}
+fn park(mut s : Keeper) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 6;
+    sink(a);
+    a = new i64[4];
+    s.data = a;
+    return 0;
+}}
+"
+        );
+        assert!(rebindable_names(&source, "park").is_empty());
     }
 
     /// An `own` parameter takes the buffer its caller passed, so the caller's

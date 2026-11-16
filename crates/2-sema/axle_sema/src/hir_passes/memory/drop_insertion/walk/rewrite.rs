@@ -34,10 +34,13 @@ impl Walker<'_> {
     /// handle's, a shared field's or an owned field's — the clearing of the
     /// handle it gives away, or the release it hands back to a name a `drop`
     /// released (`bindings::hand_release`), which must be filed after the
-    /// store's unwind snapshot and so cannot be left to the tail.
+    /// store's unwind snapshot and so cannot be left to the tail. A store into a
+    /// name a call took by `own` is the same case: its release is handed back
+    /// there too.
     fn store_owes_an_epilogue(&self, store: &HirExpr) -> bool {
         self.string_accumulators.store_target(store).is_some()
-            || self.store_follows_a_hand_drop(store)
+            || self.store_follows_a_release_elsewhere(store)
+            || self.store_targets_flag_candidate(store)
             || self.store_may_own_into_caller_owned(store)
             || self.superseding_shared_store(store).is_some()
             || self.superseded_shared_field(store).is_some()
@@ -99,12 +102,19 @@ impl HirStmtRewrite for Walker<'_> {
         // without the move double-releases a buffer the name no longer holds.
         if let Some(result) = block.result.as_mut() {
             let tail_span = result.span;
+            // A tail that hands a name to a callee is read as a statement is: the
+            // pre-walk counted it on a spine, so the walk must note it. A flagged
+            // name is marked ahead of the tail, which runs after every statement.
+            let marks = self.flag_moves_before(result, tail_span);
+            rewritten.extend(marks);
+            self.note_own_moves(result);
             // A branch that ends on `a = v` parks it in the block's result, so
             // the statement walk never sees the store: file the acquisition it
             // hands a value-less buffer here, before the ledger move.
             self.claim_store_release(result);
             self.defuse_realiased_assigns(result);
             self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
+            self.flagged_store(result, tail_span, &mut rewritten);
             self.handle_block_value_field_store(result, &mut rewritten);
             // A statement block's tail is discarded, so an element store parked
             // there owes the same release the statement arm emits. A value

@@ -90,6 +90,10 @@ impl Walker<'_> {
         match entry {
             CleanupEntry::Release(local) => {
                 let dec = self.mk_dec_stmt(local, span);
+                // The one door every exit, jump and unwind edge emits a release
+                // through, so a name handed on some paths reads its flag at all of
+                // them.
+                let dec = self.guarded_by_drop_flag(local, dec, span);
                 out.push(dec);
                 false
             }

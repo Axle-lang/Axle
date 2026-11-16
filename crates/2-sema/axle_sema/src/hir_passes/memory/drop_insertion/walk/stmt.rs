@@ -138,7 +138,11 @@ impl Walker<'_> {
     pub(in super::super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
-            HirStmtKind::VariableDecl(decl) => self.handle_variable_decl(decl, span, out),
+            HirStmtKind::VariableDecl(decl) => {
+                let flag = self.flag_intent(&decl);
+                self.handle_variable_decl(decl, span, out);
+                self.settle_drop_flag(flag, span, out);
+            }
             HirStmtKind::Return(expr) => self.handle_return(expr, span, out),
             HirStmtKind::Throw(throw) => self.handle_throw(throw, span, out),
             HirStmtKind::While(mut s) => {
@@ -244,6 +248,13 @@ impl Walker<'_> {
                 let mut displaced_local_release = Vec::new();
                 let around = match &mut other {
                     HirStmtKind::Expression(e) => {
+                        // A flagged name is marked handed on ahead of the call,
+                        // so every edge that leaves the call reads the mark.
+                        out.extend(self.flag_moves_before(e, span));
+                        // A name this statement hands to a callee stops holding
+                        // its release before the unwind snapshot is taken, so a
+                        // raise in the call never releases what the callee took.
+                        self.note_own_moves(e);
                         // The store may be a value-less buffer's acquisition:
                         // file its release before the unwind snapshot, so the
                         // edge sees the slot it would release.
@@ -251,6 +262,7 @@ impl Walker<'_> {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
+                        self.flagged_store(e, span, out);
                         self.rearm_after_hand_release(e);
                         self.rearm_caller_owned_store(e);
                         displaced_local_release = mem::take(&mut self.store_epilogue);

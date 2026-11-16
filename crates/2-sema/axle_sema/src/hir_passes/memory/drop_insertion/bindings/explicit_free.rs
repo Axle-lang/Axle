@@ -61,28 +61,13 @@ impl Walker<'_> {
             Some(stmt) => stmt,
             None => self.operand_release(ptr, span),
         };
-        self.retract_scope_release_of(ptr_local);
+        // From here on the backing a hand-written `drop local` released is spoken
+        // for.
+        if let Some(local) = ptr_local {
+            self.withdraw_release(local, Withheld::ReleasedByHand);
+        }
         out.push(release);
         out.extend(clear);
-    }
-
-    /// From here on the backing a hand-written `drop local` released is spoken
-    /// for: the scope-exit release of the binding — and of every name merged
-    /// onto its storage — is taken off the stack, so the exits this `drop` does
-    /// not dominate keep theirs and the ones it does run it once.
-    fn retract_scope_release_of(&mut self, local: Option<LocalId>) {
-        let Some(local) = local else {
-            return;
-        };
-        let already_withheld = self.releases.is_withheld(&Backed::Local(local));
-        let displaced = self
-            .releases
-            .withhold(Backed::Local(local), Withheld::ReleasedByHand);
-        self.honour(displaced);
-        self.drop_scope_entry(local);
-        if !already_withheld {
-            self.note_hand_release(local);
-        }
     }
 
     /// The scope-exit statement for the local `ptr` names, when it is a type a

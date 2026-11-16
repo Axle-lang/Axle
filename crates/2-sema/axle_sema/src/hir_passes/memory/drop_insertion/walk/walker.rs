@@ -33,6 +33,8 @@ use axle_sema_kernel::ownership::{Closed, ExitFrames, Reach, ReleaseLedger};
 use super::exit_retention::ExitRetention;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
+use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
+use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::DropFlags;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
 };
@@ -191,12 +193,24 @@ pub(in super::super) struct Walker<'a> {
     /// [`Self::decl_scope`]; until one runs, the null is what an early exit
     /// releases.
     pub(in super::super) awaiting_store_release: HashSet<LocalId>,
-    /// The locals a hand-written `drop` released and no store has answered yet
-    /// (`bindings::hand_release`): the evidence a later `a = new T(..)` needs
-    /// before it may give the name a release again.
+    /// The locals whose value was released elsewhere — by a hand-written `drop`
+    /// or by the callee an `own` argument went to — and no store has answered
+    /// yet (`bindings::hand_release`): the evidence a later store of an owned
+    /// value needs before it may give the name a release again.
     pub(in super::super) hand_released: HashMap<LocalId, HandRelease>,
     /// Every local some `drop` of the body names, read before the walk.
     pub(in super::super) dropped_by_hand: DroppedLocals,
+    /// What a call keeps of its arguments: the one reading the pre-walk that
+    /// withheld the moved names used, so the walk notes exactly those moves.
+    pub(in super::super) call_moves: CallMoves<'a>,
+    /// The locals that leave only as an argument of a call on a statement's
+    /// spine (`MovedLocals::rebindable`): the ones a store after the move may
+    /// give a release back to.
+    pub(in super::super) rebindable_moves: HashSet<LocalId>,
+    /// The locals handed to a callee on some paths only, and the flag each one
+    /// carries once its declaration is walked (`bindings::drop_flags`). A local
+    /// with a flag is answered there, never by `rebindable_moves`.
+    pub(in super::super) drop_flags: DropFlags,
     /// Which local names storage another local owns — the relation a `let` or
     /// a pattern carries and a returned expression cannot show
     /// (`bindings::borrow_alias`). Read at every exit, so

@@ -1,16 +1,29 @@
-//! A binding released by hand, then handed a fresh object.
+//! A binding whose value was released elsewhere, then handed a fresh one.
 //!
-//! `drop a;` takes the scope-exit release of `a` away for good
-//! ([`Walker::free_stmt`]), which is right for the value it freed and wrong for
+//! Two things take the value a name holds away and leave the name behind: a
+//! `drop a;` ([`Walker::free_stmt`]), and passing `a` to an `own` parameter,
+//! whose callee releases it. Either takes the scope-exit release of the name
+//! away for the whole body, which is right for the value that left and wrong for
 //! the next one: `a = new Node(2);` after it gives the name an object nobody
 //! releases. This module is the one place that gives the release back, and it
 //! does so only when the store provably runs on every path that reaches the
-//! exit the release will be emitted at. Where that cannot be shown the object
-//! leaks, because a release on a path where `a` still names the freed object is
-//! a double free.
+//! exit the release will be emitted at. Where that cannot be shown the value
+//! leaks, because a release on a path where `a` still names the departed value
+//! is a double free.
 //!
-//! Entry: a `drop local` walked as the first word on its backing records a
-//! [`HandRelease`]; a break or a continue marks every record as jumped.
+//! A move is noted only for a name that leaves **nowhere but** an argument of a
+//! call on a statement's spine (`MovedLocals::rebindable`, from `moved_out`):
+//! each such departure is one the walk sees, so a later one can take the
+//! re-armed release off again. A departure the walk cannot see would release the
+//! stored value twice.
+//!
+//! A name moved under a branch while the declaring block holds a fresh allocation
+//! is not answered here: it carries a drop flag (`bindings::drop_flags`), which
+//! states at run time which path moved it.
+//!
+//! Entry: a `drop local` walked as the first word on its backing, or a spine
+//! call moving a rebindable local, records a [`HandRelease`]; a break or a
+//! continue marks every record as jumped.
 //! Exit: a store that passes the block rule below moves the name onto a fresh
 //! backing and files the release in the block that declared it.
 
@@ -19,7 +32,8 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
-use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
+use crate::hir_analyses::alloc_routing::reclaimed_with_frame;
+use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -67,10 +81,11 @@ pub(in super::super) enum PathsAfterDrop {
     Jumped,
 }
 
-/// A `drop local` the walk has passed and no store has answered yet.
+/// A `drop local`, or a spine call moving `local`, the walk has passed and no
+/// store has answered yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in super::super) struct HandRelease {
-    /// The block the `drop` was written in.
+    /// The block the `drop` or the call was written in.
     pub(in super::super) block: ScopeSerial,
     /// Whether a path out of that block has been seen since.
     pub(in super::super) paths: PathsAfterDrop,
@@ -90,6 +105,57 @@ impl Walker<'_> {
         self.hand_released.insert(local, record);
     }
 
+    /// Take `local`'s scope-exit release off the stack because something else
+    /// releases the value it names now: the release of the backing — and of
+    /// every name merged onto it — is spoken for, so the exits the cause does not
+    /// dominate keep theirs and the ones it does run it once.
+    ///
+    /// Records the departure for a later store to answer, unless the backing was
+    /// already withheld: its releaser is then one this pass cannot see the end of.
+    pub(in super::super) fn withdraw_release(&mut self, local: LocalId, reason: Withheld) {
+        let already_withheld = self.releases.is_withheld(&Backed::Local(local));
+        let displaced = self.releases.withhold(Backed::Local(local), reason);
+        self.honour(displaced);
+        self.drop_scope_entry(local);
+        if !already_withheld {
+            self.note_hand_release(local);
+        }
+    }
+
+    /// Note the moves `expr` makes unconditionally into a callee, for each name
+    /// the pre-walk proved leaves nowhere else.
+    ///
+    /// A name still on the backing the pre-walk withheld is recorded as is. A
+    /// name a store already re-armed holds a release of its own, which the
+    /// callee now supersedes — it is withdrawn at once, before the call's unwind
+    /// snapshot is taken, so a raise in the call never releases a value the
+    /// callee took.
+    pub(in super::super) fn note_own_moves(&mut self, expr: &HirExpr) {
+        for local in self.call_moves.spine_moves(expr) {
+            // A flagged name is answered by its flag, whichever path moved it.
+            if !self.rebindable_moves.contains(&local) || self.drop_flags.flag_of(local).is_some() {
+                continue;
+            }
+            let name = Backed::Local(local);
+            match self.releases.withheld_reason(&name).copied() {
+                Some(Withheld::MovedOut) => self.note_hand_release(local),
+                // Not withheld: a store re-armed the name, or a name merged onto
+                // its backing holds the release. Either way the callee now
+                // supersedes it, and leaving it filed would release the value twice.
+                None => self.withdraw_release(local, Withheld::MovedOut),
+                // Withheld for another reason: no release of this name's to hand
+                // back or to take off.
+                Some(
+                    Withheld::ReleasedByHand
+                    | Withheld::HandleIndexEscaped
+                    | Withheld::TransitionConsumed
+                    | Withheld::CallerOwned
+                    | Withheld::DisplacedFieldValue(_),
+                ) => {}
+            }
+        }
+    }
+
     /// A `break` or `continue` is being walked: every pending `drop` may now
     /// be followed, on some path, by code its store does not precede.
     pub(in super::super) fn mark_hand_releases_jumped(&mut self) {
@@ -98,12 +164,19 @@ impl Walker<'_> {
         }
     }
 
-    /// `true` when `store` assigns a local some `drop` of this body names.
-    pub(in super::super) fn store_follows_a_hand_drop(&self, store: &HirExpr) -> bool {
+    /// `true` when `store` assigns a local whose value this body may release
+    /// elsewhere: one some `drop` names, or one a call takes by `own`.
+    pub(in super::super) fn store_follows_a_release_elsewhere(&self, store: &HirExpr) -> bool {
         let HirExprKind::Assign(assign) = &store.kind else {
             return false;
         };
-        matches!(&assign.target, HirLValue::Local(local) if self.dropped_by_hand.contains(*local))
+        matches!(
+            &assign.target,
+            HirLValue::Local(local)
+                if self.dropped_by_hand.contains(*local)
+                    || (self.rebindable_moves.contains(local)
+                        && self.drop_flags.flag_of(*local).is_none())
+        )
     }
 
     /// Give `a = new T(..)` the release of the object it stores when `a` was
@@ -159,32 +232,50 @@ impl Walker<'_> {
         (in_declaring_block || straight_from_the_drop).then_some(declared_in)
     }
 
-    /// `true` when `value` is an object this body owns and a scope-exit release
-    /// of `local` can free: the binding is a single heap object filed with the
-    /// plan its type reads, not a view of a container's field, and the value is
-    /// a heap allocation or a call that hands its result over.
+    /// `true` when `value` is storage this body owns and a scope-exit release
+    /// of `local` can free: the binding is a single heap object or a dynamic
+    /// array filed with the plan its type reads, not a view of a container's
+    /// field, and the value is a heap allocation or a call that hands its result
+    /// over.
     ///
-    /// The allocation's escape verdict is not read. The `drop` itself marks every
-    /// allocation the name reaches as escaping, the store's included, so the
-    /// verdict always refuses here. What it would guard against is covered by
+    /// The allocation's escape verdict is not read. The departure itself marks
+    /// every allocation the name reaches as escaping, the store's included, so
+    /// the verdict always refuses here. What it would guard against is covered by
     /// the name: a value stored straight into `local` leaves the frame only
-    /// through `local`, a name moved out anywhere in the body is withheld before
-    /// the walk (so its `drop` records nothing to re-arm), and a returned name is
-    /// kept by the exit that returns it.
+    /// through `local`; a name moved out in any way the walk cannot see is not
+    /// recorded as departed (so nothing re-arms it), and one moved into a call
+    /// the walk sees has its release taken off again by that call; a returned
+    /// name is kept by the exit that returns it.
     fn stores_an_owned_object(&self, local: LocalId, value: &HirExpr) -> bool {
         let Some(ty) = self.local_tys.get(&local) else {
             return false;
         };
-        // The declaration's own allocation escapes through the same `drop`, so
-        // the binding usually never had a filing: no plan reads as the type's.
+        // The declaration's own allocation escapes through the same departure,
+        // so the binding usually never had a filing: no plan reads as the type's.
         let filed_by_type = matches!(
             self.releases.plan(&Backed::Local(local)),
             None | Some(ReleasePlan::ByType)
         );
-        let owns_object = self.owned_object_drop(ty).is_some();
-        let owned_value = matches!(value.kind, HirExprKind::HeapAlloc(_))
-            || self.call_returns_fresh_owned(Some(value));
-        filed_by_type && owns_object && owned_value && self.container_slot_of(local).is_none()
+        let owns_storage = ty.is_dynamic_array() || self.owned_object_drop(ty).is_some();
+        filed_by_type
+            && owns_storage
+            && self.stored_value_is_owned(value)
+            && self.container_slot_of(local).is_none()
+    }
+
+    /// `true` when `value` is storage this body owns the moment it is stored: an
+    /// array allocated outside the frame's reclaim, an object allocated on the
+    /// heap, or a call that hands its result over.
+    ///
+    /// A frame-resident array is excluded: the frame reclaims it, and a release
+    /// would hand a stack address to the allocator.
+    pub(in super::super) fn stored_value_is_owned(&self, value: &HirExpr) -> bool {
+        let allocated = match &value.kind {
+            HirExprKind::NewArray(_) => !reclaimed_with_frame(value),
+            HirExprKind::HeapAlloc(_) => true,
+            _ => false,
+        };
+        allocated || self.call_returns_fresh_owned(Some(value))
     }
 }
 

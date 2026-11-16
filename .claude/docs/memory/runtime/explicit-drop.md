@@ -139,6 +139,76 @@ value is taken: a constructor that raises must not release the name it was about
 replace. A store from a local (`a = c`) after the `drop` is not re-armed, and carries the
 by-hand withholding onto the storage it joins.
 
+## A store after an `own` move
+
+Passing a local to an `own` parameter ends its generation the way a `drop` does: the
+callee releases the value, and the name is withheld from the scope exit for the whole
+body. `b = grow(b, ..)`, or `eat(a); a = new Node(2);`, then stores a value nobody
+releases. The same module gives it back, under the same block rule and the same store
+requirements as above, plus two more:
+
+- the store may be a `new T[n]` outside the frame's reclaim as well as a heap object, and
+  the binding may be a dynamic array as well as an owned object;
+- the name must leave **nowhere but** an `own` argument of a call that a statement (or a
+  block tail) evaluates unconditionally. `moved_out` records, beside the moved set, the
+  names whose every departure is such a call — the departures the walk sees. A name that
+  also leaves through a field store, a spawn, an enum payload, a constructor, a deferred
+  statement, or a call under a condition, a loop header or a short-circuit has one the walk
+  cannot see, and a release filed for the value stored after it would run a second time.
+
+The walk notes a spine call as it passes, exactly as it notes a `drop`: a name still on the
+backing `moved_out` withheld is recorded; a name a store already re-armed holds a release
+of its own, which the next move takes off at once, before the call's unwind snapshot, so a
+raise in the call never releases a value the callee took.
+
+| Shape | Result |
+|---|---|
+| `eat(a); a = new T();` in one block | the new value is released at the scope exit, once |
+| `for (..) { b = grow(b, ..); }`, or the same in a branch holding move and store | released once at the declaring block's exit, whichever path ran |
+| `eat(a); a = new T(); eat(a);` | the second move takes the re-armed release off: nothing at the exit |
+| `if (c) { eat(a); } a = new T();` | a drop flag answers it: the displaced value is released on the path that skipped the move, the new value at the exit (below) |
+| a name that also leaves by a field store, spawn or any unseen call | not re-armed: the stored value leaks |
+
+## Drop flags
+
+A move under a branch leaves the scope exit unable to tell which path ran. A fresh local
+that leaves **only** as an `own` argument of a statement-spine call, from a block other than
+the one that declared it, carries a **drop flag**: a boolean local the walk mints beside the
+binding (`drop_insertion::bindings::drop_flags`, named `__moved$<id>` through
+`naming::moved_flag_temp`). The decision is sema's and the result is ordinary HIR, so codegen
+transcribes it.
+
+```
+let a = new T();        let __moved$a = false;     // right after the declaration
+__moved$a = true;       eat(a);                     // ahead of the statement that moves
+if (!__moved$a) { release(a); }                     // every exit that releases `a`
+```
+
+| Where | What the flag does |
+|---|---|
+| declaration | declared clear right after the `let`; the release is filed under the name's own backing, which the pre-walk's withholding no longer takes |
+| a spine call that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
+| scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
+| a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own |
+| a store of any other value | the flag is set after the store, so the exit does not release a value another owner frees |
+
+`drop_insertion::bindings::flag_candidates` reads the body before the walk. A local qualifies when it is a
+`let` of a bare `new T(..)` / `new T[n]`, is moved from a different block than it was declared
+in, never leaves except through such a call, and has every store as a statement of its own or
+a block's tail. A name copied into or out of another name, named by a `drop`, declared in a
+`for` header, in an `async fn`, or moved by the same statement that stores into it
+(`b = grow(b)`) is not a candidate, and the declaration withholds it as before. A candidate
+whose release cannot be filed under its own name when the declaration is reached is withheld
+again.
+
+What still leaks, never frees twice:
+
+- a name that is not a candidate (the list above): the value leaks on the path that did not
+  move it;
+- a call argument that raises before the callee is entered: the flag is already set, so the
+  name's value leaks on that path;
+- a store of a value this body does not own: the displaced value leaks.
+
 ## See also
 
 - [`destructors.md`](destructors.md): index.

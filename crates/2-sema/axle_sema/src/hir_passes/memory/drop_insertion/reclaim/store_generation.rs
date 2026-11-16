@@ -187,7 +187,7 @@ impl Walker<'_> {
 
     /// Copy the value `local` holds into a temp, pushed to `out` ahead of the
     /// store, and build the release of that copy shaped by `local`'s plan.
-    fn release_over_snapshot(
+    pub(in super::super) fn release_over_snapshot(
         &mut self,
         local: LocalId,
         span: Span,
