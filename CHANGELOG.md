@@ -13,6 +13,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-11-16
+
 ### Added
 
 - **`copy a` and `own a` on a struct.** `let b = copy a;` gives `b` a value of its own: every
