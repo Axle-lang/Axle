@@ -13,7 +13,9 @@
 //! aliased out anywhere in the program — into a binding, a return, another
 //! aggregate / lvalue, or a move call argument; a function that returns the
 //! field is an accessor, and the field is aliased out only where a call to it
-//! has its result bound ([`AccessorViews`]); (4) every store into it moves in
+//! has its result kept ([`AccessorViews`]): past its function, or in a local
+//! of a function that can store into the field ([`FieldWriters`]);
+//! (4) every store into it moves in
 //! a **unique owner** — a fresh allocation, a clean single-owner temp local, or a
 //! hand-over call result ([`ReturnedStorage::caller_solely_owns`]) — never a bare
 //! alias, a self-reference, or a call whose result the callee may still own.
@@ -37,8 +39,9 @@
 //! the field as it was. Condition 3 is what makes the release safe: a value never
 //! aliased out is named by nothing else, so freeing it after the store frees no
 //! storage a binding still reads. A viewed field ([`FieldPlan::is_viewed`]) is
-//! disqualified wherever a call to its accessor is bound, and is otherwise read
-//! only inside one expression.
+//! disqualified wherever a call to its accessor is kept past its function or
+//! held by a function that can store into it, and is otherwise read only inside
+//! one expression or a local no store can outlive.
 //!
 //! Widening 3 turns a leak into a use-after-free — the same edge
 //! `element_reclaim::movable_source` holds for a slot store, by admitting a
@@ -70,6 +73,7 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 
 use super::accessor_views::{AccessorViews, FieldKey};
 use super::disqualifier::FieldDisqualifier;
+use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
 use super::whole_values::{StructHolders, WholeValues};
 
@@ -176,6 +180,9 @@ impl FieldPlan {
         // holder carries its fields' handles to that holder.
         let mut holders = StructHolders::new();
         let mut views = AccessorViews::default();
+        // Cloned: the solve below reads `is_a_base` again, and the writers keep
+        // their own copy so the walk borrows nothing more.
+        let mut writers = FieldWriters::over(is_a_base.clone());
         let callees = CalleeReturns {
             facts: ownership,
             proven: returns_owned_fresh,
@@ -193,11 +200,13 @@ impl FieldPlan {
                 disqualified: &mut disqualified,
                 stored: &mut stored,
                 views: &mut views,
+                writers: &mut writers,
+                read_in_place: HashSet::new(),
             };
             d.values.enter_body(&f.body);
             walk_hir_function(&mut d, f);
         }
-        disqualified.extend(views.bound_keys());
+        disqualified.extend(views.disqualified_keys(&writers, program));
         let viewed = views.viewed();
 
         // Finalise: a stored, non-disqualified field of a standalone class
@@ -347,10 +356,11 @@ mod tests {
     use axle_hir::naming;
     use axle_hir::{
         AccessBytes, ArraySize, CastKind, FunctionId, HirAllocStrategy, HirAllocation,
-        HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirConditional, HirExpr,
-        HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirLValue, HirMatch,
-        HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter, HirPattern, HirStmt, HirStmtKind,
-        HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, ScalarSignedness, Visibility,
+        HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirConditional,
+        HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirLValue,
+        HirMatch, HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter, HirPattern, HirStmt,
+        HirStmtKind, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, ScalarSignedness,
+        UnwindEdge, Visibility,
     };
 
     use super::*;
@@ -754,6 +764,55 @@ mod tests {
         assert!(solve(&p).lookup(class, 0).is_none(), "{why}");
     }
 
+    /// Whether `Buffer.data` keeps its release when `user` runs beside the
+    /// accessor `expose` and the writer `grow`.
+    fn field_survives_user(user: impl FnOnce(TypeId) -> Vec<HirStmt>) -> bool {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        push_accessor(&mut p, class);
+        p.push_function(fn_with_body("user", user(class)));
+        solve(&p).lookup(class, 0).is_some()
+    }
+
+    /// The function id `grow`, the writer of the field, receives.
+    const GROW: u32 = 0;
+
+    /// A call that returns nothing, to the function `function`.
+    fn unit_call(function: u32) -> HirExpr {
+        expr(
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(function)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// `v[0]`, the view `bind_stmt` holds read in place.
+    fn held_view_slot_read() -> HirExpr {
+        expr(
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(expr(dyn_array_ty(), HirExprKind::Local(LocalId::new(0)))),
+                idx: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(0))),
+                idx_signedness: Default::default(),
+                check: Default::default(),
+                len_source: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    /// `let v = expose(); <statements>` — the shape a function that binds the
+    /// accessor's view and goes on to do something.
+    fn bind_then(rest: Vec<HirStmt>) -> Vec<HirStmt> {
+        let mut user = vec![bind_stmt(accessor_call())];
+        user.extend(rest);
+        user
+    }
+
     #[test]
     fn test_field_plan_accessor_used_in_expression_stays_eligible() {
         let mut p = HirProgram::new();
@@ -802,10 +861,133 @@ mod tests {
     }
 
     #[test]
-    fn test_field_plan_bound_accessor_view_still_disqualifies() {
+    fn test_field_plan_held_accessor_view_with_no_reachable_store_stays_eligible() {
+        assert!(
+            field_survives_user(|_| bind_then(Vec::new())),
+            "a view only the binding function holds, in a function that stores nothing, outlives no release"
+        );
+        assert!(
+            field_survives_user(|_| bind_then(vec![statement(held_view_slot_read())])),
+            "reading the held array in place keeps the view inside the function"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_with_a_store_in_the_function_disqualifies() {
+        assert!(
+            !field_survives_user(|class| bind_then(vec![store_stmt(class, fresh_array())])),
+            "a store of the field while the view lives frees the buffer the view reads"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_with_a_call_that_stores_disqualifies() {
+        assert!(
+            !field_survives_user(|_| bind_then(vec![statement(unit_call(GROW))])),
+            "a callee that stores the field frees the buffer under the held view"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_with_a_call_that_reaches_a_store_disqualifies() {
+        // `user` binds, then calls `helper`, which calls `grow`.
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        push_accessor(&mut p, class);
+        const HELPER: u32 = 3;
+        p.push_function(fn_with_body(
+            "user",
+            bind_then(vec![statement(unit_call(HELPER))]),
+        ));
+        p.push_function(fn_with_body("helper", vec![statement(unit_call(GROW))]));
+        assert!(
+            solve(&p).lookup(class, 0).is_none(),
+            "the writer is reached through a callee of a callee"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_with_a_call_to_a_reader_stays_eligible() {
+        // `user` binds, then calls `helper`, which only reads.
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        push_accessor(&mut p, class);
+        const HELPER: u32 = 3;
+        p.push_function(fn_with_body(
+            "user",
+            bind_then(vec![statement(unit_call(HELPER))]),
+        ));
+        p.push_function(fn_with_body("helper", Vec::new()));
+        assert!(
+            solve(&p).lookup(class, 0).is_some(),
+            "a callee that reaches no store cannot free the buffer"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_with_an_unnamed_call_disqualifies() {
+        let trait_call = expr(
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::TraitMethod {
+                    trait_id: TypeId::new(5),
+                    method_index: 0,
+                },
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        );
+        assert!(
+            !field_survives_user(|_| bind_then(vec![statement(trait_call)])),
+            "a call no body can be named for may store anything"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_across_a_suspension_disqualifies() {
+        let suspend = expr(
+            HirType::Unit,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(0))),
+                unwind: UnwindEdge::default(),
+            }),
+        );
+        assert!(
+            !field_survives_user(|_| bind_then(vec![statement(suspend)])),
+            "another task may store the field while this one is suspended"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_returned_through_its_local_disqualifies() {
         assert_bound_view_disqualifies(
-            vec![bind_stmt(accessor_call())],
-            "`let v = h.raw()` holds the buffer past a reassignment",
+            bind_then(vec![HirStmt::new(
+                HirStmtKind::Return(Some(expr(
+                    dyn_array_ty(),
+                    HirExprKind::Local(LocalId::new(0)),
+                ))),
+                sp(),
+            )]),
+            "a view returned through its local reaches a caller this analysis cannot bound",
+        );
+    }
+
+    #[test]
+    fn test_field_plan_held_accessor_view_copied_into_another_local_disqualifies() {
+        let copy = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(1),
+                name: "w".to_string(),
+                ty: dyn_array_ty(),
+                init: Some(expr(dyn_array_ty(), HirExprKind::Local(LocalId::new(0)))),
+                mutability: Mutability::Immutable,
+            }),
+            sp(),
+        );
+        assert_bound_view_disqualifies(
+            bind_then(vec![copy]),
+            "a second name for the view is a read the analysis does not follow",
         );
     }
 
@@ -1302,29 +1484,35 @@ mod tests {
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         push_branching_accessor(&mut p, class);
-        p.push_function(fn_with_body("user", vec![bind_stmt(accessor_call())]));
+        p.push_function(fn_with_body(
+            "user",
+            vec![bind_stmt(accessor_call()), store_stmt(class, fresh_array())],
+        ));
         assert!(
             solve(&p).lookup(class, 0).is_none(),
-            "binding a call to a function that returns the field on one branch keeps the view"
+            "binding a call to a function that returns the field on one branch holds the view"
         );
     }
 
     #[test]
     fn test_field_plan_accessor_call_bound_through_a_branch_disqualifies() {
-        assert_bound_view_disqualifies(
-            vec![bind_stmt(choose(accessor_call(), fresh_array()))],
-            "`let v = c ? h.raw() : x` binds the accessor's view on one branch",
+        assert!(
+            !field_survives_user(|class| vec![
+                bind_stmt(choose(accessor_call(), fresh_array())),
+                store_stmt(class, fresh_array()),
+            ]),
+            "`let v = c ? h.raw() : x` holds the accessor's view on one branch"
         );
     }
 
     #[test]
     fn test_field_plan_accessor_call_bound_through_a_cast_and_a_branch_disqualifies() {
-        assert_bound_view_disqualifies(
-            vec![bind_stmt(widened(choose(
-                widened(accessor_call()),
-                fresh_array(),
-            )))],
-            "a cast around the branch and around the call hides neither",
+        assert!(
+            !field_survives_user(|class| vec![
+                bind_stmt(widened(choose(widened(accessor_call()), fresh_array(),))),
+                store_stmt(class, fresh_array()),
+            ]),
+            "a cast around the branch and around the call hides neither"
         );
     }
 

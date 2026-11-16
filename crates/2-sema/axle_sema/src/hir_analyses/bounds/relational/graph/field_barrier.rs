@@ -132,95 +132,6 @@ pub(crate) fn body_has_field_barrier(body: &HirBlock, recv: Option<ParamId>) -> 
     walk.found
 }
 
-/// Whether evaluating `kind` may let another task run before the enclosing
-/// statement completes — a task launch (`Spawn`, `AsyncBlock`), a suspension
-/// (`Await`, `AwaitTimeout`), or a registration with the runtime scheduler
-/// (`CoroCreate`, `JoinCreate`).
-///
-/// The one table two independent guards classify by: the field-barrier scan
-/// here and the conditional-fault guard-kill walk. A form that hands off
-/// control in one hands it off in the other, so the list is written once and
-/// the two cannot drift.
-///
-/// Exhaustive, with no wildcard: a new expression kind is a compile error here
-/// until it is placed. A hand-off left out lets a stale guard through on both
-/// sides — for the class invariants, a field relation read as still true; for
-/// the conditional-fault guards, an out-of-bounds access.
-pub(crate) fn hands_off_to_another_task(kind: &HirExprKind) -> bool {
-    match kind {
-        HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
-        | HirExprKind::Await(_)
-        | HirExprKind::AwaitTimeout(_)
-        | HirExprKind::CoroCreate(_)
-        | HirExprKind::JoinCreate(_) => true,
-        HirExprKind::Call(_)
-        | HirExprKind::Assign(_)
-        | HirExprKind::Compound(_)
-        | HirExprKind::IncDec(_)
-        | HirExprKind::IntLiteral(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::StringLiteral(_)
-        | HirExprKind::NullLiteral
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_)
-        | HirExprKind::Global(_)
-        | HirExprKind::Field(_)
-        | HirExprKind::SafeField(_)
-        | HirExprKind::Index(_)
-        | HirExprKind::ArrayLen(_)
-        | HirExprKind::ScopedPath { .. }
-        | HirExprKind::EnumCtor { .. }
-        | HirExprKind::SelfExpr
-        | HirExprKind::ArithBinary(_)
-        | HirExprKind::CmpBinary(_)
-        | HirExprKind::LogicBinary(_)
-        | HirExprKind::BitBinary(_)
-        | HirExprKind::RangeBinary(_)
-        | HirExprKind::StringConcat { .. }
-        | HirExprKind::Unary(_)
-        | HirExprKind::StackAlloc(_)
-        | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::HeapAlloc(_)
-        | HirExprKind::SharedAlloc(_)
-        | HirExprKind::NewArray(_)
-        | HirExprKind::StructInit(_)
-        | HirExprKind::ArrayInit(_)
-        | HirExprKind::HeapArrayInit { .. }
-        | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::ArrayConcat { .. }
-        | HirExprKind::TupleInit(_)
-        | HirExprKind::TupleAccess { .. }
-        | HirExprKind::Block(_)
-        | HirExprKind::Ternary(_)
-        | HirExprKind::Match(_)
-        | HirExprKind::MatchType(_)
-        | HirExprKind::NullCoalesce(_)
-        | HirExprKind::Deref(_)
-        | HirExprKind::AddrOf(_)
-        | HirExprKind::RefcountInc { .. }
-        | HirExprKind::RefcountDec { .. }
-        | HirExprKind::ShareOwned(_)
-        | HirExprKind::TryUnwrapShared(_)
-        | HirExprKind::Downgrade(_)
-        | HirExprKind::UpgradeWeak(_)
-        | HirExprKind::WeakDec(_)
-        | HirExprKind::LayoutQuery(_)
-        | HirExprKind::Cast(_)
-        | HirExprKind::TypeCheck(_)
-        | HirExprKind::HandleIsDone(_)
-        | HirExprKind::HandleIsAlive(_)
-        | HirExprKind::Lambda(_)
-        | HirExprKind::FnValue(_)
-        | HirExprKind::Closure(_)
-        | HirExprKind::EnvCapture(_)
-        | HirExprKind::Prefetch(_)
-        | HirExprKind::Error => false,
-    }
-}
-
 /// The statement-level walk behind [`body_has_field_barrier`].
 struct BodyBarrier<'a> {
     found: bool,
@@ -287,15 +198,16 @@ impl FieldBarrierScan<'_> {
     ///
     /// A control hand-off — a launch, a suspension or a scheduler registration
     /// — may run another task that rebinds a field the guard still names, so
-    /// those kinds are barriers on the one list [`hands_off_to_another_task`]
-    /// holds. No other kind touches foreign state.
+    /// those kinds are barriers on the one list
+    /// [`HirExprKind::hands_off_to_another_task`] holds. No other kind touches
+    /// foreign state.
     fn is_barrier(&self, kind: &HirExprKind) -> bool {
         match kind {
             HirExprKind::Call(call) => self.call_hands_over_self(call),
             HirExprKind::Lambda(_) | HirExprKind::Closure(_) | HirExprKind::AddrOf(_) => true,
             // Every other kind is a barrier only if it hands control to another
             // task; the classifier above decides that, and is exhaustive.
-            other => hands_off_to_another_task(other),
+            other => other.hands_off_to_another_task(),
         }
     }
 }
@@ -323,9 +235,7 @@ mod tests {
         ParamId, SpawnRuntime, TypeId, UnwindEdge,
     };
 
-    use super::{
-        body_has_field_barrier, contains_field_barrier, hands_off_to_another_task, WriteFacts,
-    };
+    use super::{body_has_field_barrier, contains_field_barrier, WriteFacts};
     use crate::hir_analyses::relational::graph::extract::self_alias_locals;
     use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -736,7 +646,7 @@ mod tests {
             )),
         ];
         for kind in &transfers {
-            assert!(hands_off_to_another_task(kind));
+            assert!(kind.hands_off_to_another_task());
         }
         let plain = [
             HirExprKind::IntLiteral(1),
@@ -745,7 +655,7 @@ mod tests {
             HirExprKind::Block(Box::new(HirBlock::new(vec![], Span::dummy()))),
         ];
         for kind in &plain {
-            assert!(!hands_off_to_another_task(kind));
+            assert!(!kind.hands_off_to_another_task());
         }
     }
 

@@ -22,7 +22,6 @@ use axle_hir::{
 
 use super::lower::{Binding, LenGuard, Lower};
 use super::splice::binding;
-use crate::hir_analyses::relational::graph::field_barrier::hands_off_to_another_task;
 use crate::hir_analyses::relational::methods::MethodTable;
 
 /// The bindings a statement's whole subtree may write — the target of an
@@ -173,8 +172,9 @@ impl GuardKillWalk<'_> {
     ///
     /// Kill too when another task may run between the guard and the access — a
     /// launch, a suspension or a scheduler registration — on the one list
-    /// [`hands_off_to_another_task`] holds, shared with the field-barrier scan
-    /// so the two cannot disagree about which kinds hand off control. A guard a
+    /// [`HirExprKind::hands_off_to_another_task`] holds, shared with the
+    /// field-barrier scan so the two cannot disagree about which kinds hand off
+    /// control. A guard a
     /// missed hand-off fails to kill is an out-of-bounds access; an extra one
     /// only keeps a checked call.
     ///
@@ -194,7 +194,7 @@ impl GuardKillWalk<'_> {
             }
             // Every other kind kills only if it hands control to another task;
             // the classifier above decides that, and is exhaustive.
-            other => hands_off_to_another_task(other),
+            other => other.hands_off_to_another_task(),
         }
     }
 }

@@ -64,7 +64,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 | `ledger/` | the release vocabulary and its bookkeeping | `release` (`ReleasePlan` and the one filing door), `release/vocab` (`Backed`, `Withheld`, `FieldReader`), `withheld`, `release_order`, `release_audit`, `acquisition`, `scope` |
 | `walk/` | the per-function walk and the steps it takes | `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`, `element_store`, `decl`, `branch_owner`, `return_exit`, `throw_exit`, `exit_value`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`, `terminates` |
 | `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign` |
-| `fields/` | the value a field store displaces | `field_plan`, `field_store`, `snapshot` |
+| `fields/` | the value a field store displaces | `field_plan`, `field_store`, `field_writers`, `snapshot` |
 | `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
 | `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `deferred_buffer`, `owned_array_producers`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
 | `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |

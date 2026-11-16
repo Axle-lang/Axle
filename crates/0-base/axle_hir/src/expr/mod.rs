@@ -40,6 +40,7 @@ mod effect;
 mod evaluation;
 mod field_leaves;
 mod field_write;
+mod hand_off;
 mod int_extremum;
 mod new_array;
 mod payloads;

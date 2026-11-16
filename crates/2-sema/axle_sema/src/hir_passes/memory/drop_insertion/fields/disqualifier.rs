@@ -4,7 +4,11 @@
 //! value escapes to a binding, an aggregate, a retained argument or a store
 //! that moves in a value nothing proves unique. A bare `return self.f` is not an
 //! escape on its own: it makes the function an accessor, and the field is
-//! disqualified only where a call to it is bound ([`AccessorViews`]).
+//! disqualified only where a call to it is kept ([`AccessorViews`]).
+//!
+//! A `let` that holds an accessor's view is the one binding that does not
+//! disqualify at once: the walk tracks how the local is read, and the stores the
+//! function can reach ([`FieldWriters`]), and the solve decides.
 //!
 //! Entry: one body at a time, in program order. Exit: the shared sets the solve
 //! in `field_plan` reads once the last body is walked.
@@ -14,7 +18,8 @@ use std::ptr;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    naming, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, TypeId,
+    naming, ExprWrite, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{ctor_alloc_args, is_safe_move_in};
@@ -22,6 +27,7 @@ use axle_hir_facts::ownership::reclaim::{ctor_alloc_args, is_safe_move_in};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::accessor_views::AccessorViews;
+use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
 use super::whole_values::WholeValues;
 
@@ -44,6 +50,12 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) disqualified: &'a mut HashSet<(TypeId, u32)>,
     pub(super) stored: &'a mut HashSet<(TypeId, u32)>,
     pub(super) views: &'a mut AccessorViews,
+    /// What each function can store into, read by the same solve.
+    pub(super) writers: &'a mut FieldWriters,
+    /// The reads of a view-holding local that leave the view in place: the
+    /// array an index, a length or a loop reads. Any other read of such a local
+    /// lets the view leave the function.
+    pub(super) read_in_place: HashSet<*const HirExpr>,
 }
 
 impl FieldDisqualifier<'_> {
@@ -81,6 +93,32 @@ impl FieldDisqualifier<'_> {
     fn disqualify_escaping(&mut self, expr: &HirExpr) {
         self.disqualified.extend(expr.field_leaf_keys());
         self.views.bind_result(&self.callees, expr);
+    }
+
+    /// `operand` is read as an array in place — indexed, measured or iterated —
+    /// so a view it names stays in this function.
+    fn mark_read_in_place(&mut self, operand: &HirExpr) {
+        self.read_in_place.insert(ptr::from_ref(operand));
+    }
+
+    /// The reads of a view-holding local in `expr`: the three shapes that keep
+    /// the view in place are marked before their operand is visited, and every
+    /// other read of such a local lets the view leave the function.
+    fn note_local_reads(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Index(index) = &expr.kind {
+            self.mark_read_in_place(&index.receiver);
+        }
+        if let HirExprKind::ArrayLen(length) = &expr.kind {
+            self.mark_read_in_place(&length.receiver);
+        }
+        if let Some(ExprWrite::Place(HirLValue::Index { receiver, .. })) = expr.kind.write() {
+            self.mark_read_in_place(receiver);
+        }
+        if let HirExprKind::Local(local) = &expr.kind {
+            if !self.read_in_place.remove(&ptr::from_ref(expr)) {
+                self.views.local_escapes(self.function, *local);
+            }
+        }
     }
 
     /// `expr` leaves the function as its result. A leaf that is a bare field
@@ -124,16 +162,22 @@ impl HirVisit for FieldDisqualifier<'_> {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             self.escape_through_return(e);
         }
-        // The loop reads its iterable across iterations, so a view bound to it
-        // outlives the expression.
+        self.writers.note_stmt(self.function, stmt);
+        // The loop reads its iterable across iterations, so a view it walks
+        // outlives the expression, though not the function.
         if let HirStmtKind::ForOf(each) = &stmt.kind {
-            self.views.bind_result(&self.callees, &each.iterable);
+            self.views
+                .iterate_result(&self.callees, self.function, &each.iterable);
+            self.mark_read_in_place(&each.iterable);
         }
-        // `let b = x.f` — b aliases the field's buffer.
+        // `let b = x.f` — b aliases the field's buffer. A call's view it holds
+        // is judged by how the local is read and what the function can store.
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = decl.init.as_ref() {
                 if !is_release_copy(&decl.name, init) {
-                    self.disqualify_escaping(init);
+                    self.disqualified.extend(init.field_leaf_keys());
+                    self.views
+                        .hold_in_local(&self.callees, self.function, decl.local, init);
                 }
             }
         }
@@ -143,6 +187,9 @@ impl HirVisit for FieldDisqualifier<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         self.values.file(expr);
         self.values.enter(expr);
+        self.writers
+            .note_expr(self.function, expr, self.callees.facts);
+        self.note_local_reads(expr);
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Field { origin, index, .. } = &a.target {
                 let key = (*origin, *index);

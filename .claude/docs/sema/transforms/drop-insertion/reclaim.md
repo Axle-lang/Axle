@@ -86,18 +86,41 @@ The plan is the single proof; replacement and teardown cannot disagree on a fiel
 
 A function that returns `recv.f` (an accessor: `return self.f`, or the body's own
 tail) hands the caller a view, and does not by itself make `f` ineligible. The
-field is disqualified where a call to an accessor has its result **bound**
+field is disqualified where a call to an accessor has its result **kept**
 (`fields/accessor_views.rs`):
 
 | Position of the call | Verdict |
 |---|---|
 | inside one expression (`out.raw()[0]`, `h.raw().len`) | stays eligible |
-| `let` initialiser, assignment or compound value, `return`, a non-primitive block tail, an aggregate or constructor operand, a `for` iterable | disqualifies |
+| `let` initialiser, a `for` iterable | the view lives in this function: disqualifies only when the function can store into the field, or reads the local as anything but an array in place (below) |
+| assignment or compound value, `return`, a non-primitive block tail, an aggregate or constructor operand | disqualifies |
 | argument a callee may retain | disqualifies |
 | argument of a call whose own result names storage (it may hand the view back) | disqualifies |
 | result of a trait-slot call, a function value, or a callee that does not resolve | disqualifies every viewed field |
 
-A call whose result is a primitive or `void` cannot carry a view and binds nothing.
+A call whose result is a primitive or `void` cannot carry a view and keeps nothing.
+
+**A view held by a local.** `let raw = b.raw();` cannot outlive the function that
+binds it, so the buffer is at risk only while something stores a new one into the
+field. Two facts decide, both gathered by the field walk:
+
+- *How the local is read.* Indexing it (`raw[i]`, as a read or a write), its
+  length and iterating it (`for (x of raw)`) keep the view in place. Any other
+  read (a `return`, a copy into another local, an argument, a store, an operand)
+  lets the view leave, and the field is disqualified as for a kept call.
+- *What the function can store.* `fields/field_writers.rs` records, per function,
+  the fields it stores into and the functions it calls, and answers which
+  functions may store a given field: a direct store, a store reached through a
+  callee, or code the walk cannot follow, which counts as a store of every field
+  (a call that names no body, a function value or lambda, a launch, a suspension,
+  a `synchronized` body, an address taken, a `super` call, a constructor the site
+  does not resolve, a method call on a class some other class extends). A callee
+  that is a native shim stores no Axle field.
+
+A held view whose function reaches no store of the field leaves it eligible, so
+the displaced buffer is released; any doubt keeps the field disqualified and the
+buffer leaks. The calls the function makes are the ones the call graph names, so
+a callee that is only a reader keeps the field eligible too.
 
 The value is followed through the constructs that select it. A `c ? h.data : x`, a
 `match` arm, an `a ?? h.f` and a block tail are each read leaf by leaf, casts around a

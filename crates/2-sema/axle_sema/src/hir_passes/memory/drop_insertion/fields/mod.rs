@@ -10,6 +10,7 @@ mod disqualifier;
 pub(super) mod enum_field_owners;
 pub(super) mod field_plan;
 pub(super) mod field_store;
+mod field_writers;
 mod own_param_moves;
 mod snapshot;
 #[cfg(test)]
