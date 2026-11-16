@@ -109,7 +109,8 @@ pub(crate) fn catch_expr(
                 mutability: Mutability::Mutable,
             },
         );
-        let hb = block::convert(ctx, handler);
+        // The handler's value lands in the `T` slot, so a bare literal takes `T`'s width.
+        let hb = block::convert_into_slot(ctx, handler, &result_ty);
         finalize_handler(ctx, hb, tmp, &result_ty, span)
     });
 

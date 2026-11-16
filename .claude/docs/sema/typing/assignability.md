@@ -294,6 +294,11 @@ never-returns stamp that call lowering wrote from the one `axle_common::abi`
 list that also stamps LLVM's `noreturn`, so `exit` is known here without a
 termination analysis and without a second list to keep true. A `void` tail that is anything else earns `catch_expr_no_value`.
 
+The handler's tail is lowered into the `__catch_tmp` slot (`block::convert_into_slot`, which
+goes through `into_slot::lower_into_slot`), so a bare literal takes the guarded expression's
+type like the initialiser of a `let` with that annotation. A tail of another type still reaches
+`catch_expr_type_mismatch`.
+
 ## Numeric promotion
 
 When a binary operator receives two different numeric types
