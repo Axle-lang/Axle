@@ -388,20 +388,21 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6128  (37 fichiers)
+  expr/                                     6195  (38 fichiers)
     access_bytes.rs                          132
     allocation.rs                            129
     arena_placement.rs                        27
     arg_mem.rs                               155
     branching.rs                              40
-    call_effect.rs                           273
+    call_effect.rs                           296
     call_target.rs                           294
     closure.rs                               178
     effect.rs                                148
     evaluation.rs                             82
     field_leaves.rs                           58
     field_write.rs                            68
-    mod.rs                                   574
+    int_extremum.rs                           42
+    mod.rs                                   576
     new_array.rs                             134
     predicates.rs                            306
     project.rs                               348
@@ -433,9 +434,9 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           162
-  program/                                  6896  (49 fichiers)
+  program/                                  6940  (49 fichiers)
     analyses_run.rs                          141
-    doors.rs                                 135
+    doors.rs                                 179
     error_mask.rs                            205
     fact_doors.rs                            218
     fingerprint.rs                           418
@@ -661,13 +662,13 @@ src/
     poly.rs                                  180
     recurrence.rs                            137
     span.rs                                  211
-  interval/                                  909  (6 fichiers)
+  interval/                                  923  (6 fichiers)
     bitwise.rs                               194
     cell.rs                                   55
     mod.rs                                   350
     soundness_tests.rs                      1022  [test]
-    tests.rs                                1026  [test]
-    transfers.rs                             310
+    tests.rs                                1071  [test]
+    transfers.rs                             324
   ownership/                                1930  (16 fichiers)
     backing.rs                               319
     close.rs                                  90
@@ -734,7 +735,7 @@ src/
   lld.rs                                     196
   loop_skeleton.rs                            64
   native_ir.rs                               164
-  passes.rs                                   89
+  passes.rs                                  130
   redirect.rs                                181
   scoped_cache.rs                            256
   synth_fn.rs                                105

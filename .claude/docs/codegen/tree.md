@@ -250,7 +250,7 @@ src/
   abi_resolver.rs                             84
   attribution.rs                             149
   bitcode_link.rs                            120
-  config.rs                                  271
+  config.rs                                  273
   lib.rs                                      89
   post_link.rs                               202
   target.rs                                  104
@@ -281,7 +281,7 @@ src/
       mod.rs                                  26
       required.rs                             76
       sysroot.rs                              89
-  compiler/                                 1775  (9 fichiers)
+  compiler/                                 1777  (9 fichiers)
     alloc_stats.rs                            60
     codegen_options.rs                        54
     emit.rs                                  391
@@ -290,7 +290,7 @@ src/
     mod.rs                                   368
     parallel.rs                              152
     pipeline.rs                              380
-    vector_kernels.rs                        142
+    vector_kernels.rs                        144
   error/                                    2242  (16 fichiers)
     mod.rs                                   173
     msg/                                    2069  (15 fichiers)
