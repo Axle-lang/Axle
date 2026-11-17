@@ -262,11 +262,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
-| `§695` | Un objet prêté à un `spawn` par une projection, ou nommé après le lancement, n'est libéré par personne | [`bugs.md`](bugs.md) |
+| `§695` | Une valeur réaffectée pendant qu'une tâche la lit n'est libérée par personne | [`bugs.md`](bugs.md) |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | [`bugs.md`](bugs.md) |
-| `§697` | `new C(raisingCall())` : le bloc du tas est perdu quand un argument lève | [`bugs.md`](bugs.md) |
-| `§698` | Un constructeur qui lève ne libère pas son bloc sur `SharedAlloc` ni sur un site `ctor_inline` | [`bugs.md`](bugs.md) |
-| `§699` | Le destructeur d'un champ d'enum décide sur une preuve prise avant les transformations : aucune garde ne vérifie qu'elle tient encore | [`bugs.md`](bugs.md) |
+| `§700` | Un local déplacé quelque part dans son corps n'est pas libéré sur l'arête d'un appel qui lève avant le déplacement | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |

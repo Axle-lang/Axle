@@ -1,0 +1,391 @@
+# Ownership decision centre — architecture sketch
+
+Status: proposal for decision. Author: `arch`. Date: 2026-11-17.
+
+The rule this sketch enforces: **every ownership question has one decider,
+stamped once, read everywhere**. A reader that recomputes a verdict is a second
+decider, and two deciders diverge.
+
+---
+
+## 1. The three failure patterns, as design constraints
+
+| Pattern | Constraint it imposes |
+|---|---|
+| Fact derived from the spelling (`let x = new T`, bare spawn arg, `HeapAlloc` only) | The engine's input is a **property** (fresh storage, sole owner, retains), never a node kind |
+| One question, several answerers | One writer per fact; a second computation is a compile-time impossibility, not a review item |
+| Silent default ("nobody releases") | The verdict enum has **no default variant that means an answer**; `Unproven` is a refusal and the verifier rejects it |
+
+---
+
+## 2. Inventory
+
+Five questions. `D` = decides, `R` = reads, `R!` = reads and re-derives
+(a hidden second decider).
+
+### q1 — does a callee / constructor keep `self` or an argument?
+
+| Site | Role | Note |
+|---|---|---|
+| `axle_hir_facts/src/ownership/param/self_contained.rs:66` `SelfContainedConstructors::of` | **D** (receiver) | greatest fixpoint over the base chain |
+| `axle_hir_facts/src/ownership/param/capture/mod.rs:241` `captured_params_policy` | **D** (engine under both q1 halves) | the one capture walk |
+| `axle_hir_facts/src/ownership/retention.rs:170` `OwnershipFacts::build` | **D** (recomputes `SelfContainedConstructors` per build) | built at `escape/mod.rs:147`, `:167`, and per drop_insertion run |
+| `axle_hir_facts/src/ownership/retention.rs:185` `allocation_may_park_receiver` | R | escape reads q1 here |
+| `axle_sema/src/hir_analyses/memory/ctor_self_containment.rs:18` | **D (again)** | recomputes after the transforms; publishes `HirProgram::self_contained_ctors` |
+| `axle_codegen/src/hir_codegen/read/function.rs:275` `keeps_no_receiver` | R | codegen reads the published set |
+| `axle_codegen/src/hir_codegen/alloc/heap.rs:319` | R | gates the abandoned-block free |
+| `axle_hir_facts/src/ownership/retention/kept.rs:166` `retains_arg` | **D** (argument) | `own` param or body parks it |
+| `axle_hir_facts/src/ownership/retention/kept.rs:173` `retains_arg_async` | **D (variant)** | widens with the coroutine frame |
+| `axle_hir_facts/src/ownership/retention/kept.rs:183,198` `moves_into_container`, `lends_arg` | D (projections of `holders_of`) | sound: one table |
+| `drop_insertion/program/callee_returns.rs:108` `CalleeReturns::retains_arg` | R (forwarder) | a door that refuses nothing |
+| `drop_insertion/bindings/call_moves.rs:113-116` | R, picks **both** variants | the async/sync choice is made at the reader |
+| `escape/handover/fate.rs:136` | R `retains_arg` (sync) | |
+| `escape/handover/last_use.rs:496` | R `retains_arg_async` | |
+| `hir_checks/concurrency/async_check/lent_launch.rs:94-95,251` | R, **both** variants | |
+| `drop_insertion/elements/element_reclaim.rs:152,235` | R async | |
+| `drop_insertion/fields/disqualifier.rs:224`, `whole_values.rs:124`, `elem_disqualifier.rs:202,358,362`, `reclaim_lends.rs:47`, `returns_fresh.rs:241`, `exit_retention.rs:129`, `own_params.rs:141` | R sync | |
+| `hir_builder/synth_dtor/explicit_tail.rs:217`, `string_acquire/container.rs:31`, `string_accumulator.rs:59,64`, `ffi_string_ownership/facts.rs:187,282`, `axle_hir_facts/src/ownership/reclaim.rs:308` | R mixed | |
+
+**Duplicates.** (a) The receiver verdict is computed at least four times per
+compile, at two points of the pipeline: before `ctor_inline` / `escape_*` and
+after the transforms. `inline_trivial` and `ctor_inline` rewrite constructor
+bodies between the two, so escape and the abandoned-block free can read two
+different answers — the `Pinned` class of bug, closed today by reading the same
+engine, but not by reading the same *result*. (b) The sync/async choice is
+made by each of ~20 readers; `async-arg-move-drop-divergence` was one reader
+choosing wrong.
+
+### q2 — does the allocation escape, which tier?
+
+| Site | Role | Note |
+|---|---|---|
+| `escape/mod.rs:146` `stamp_escapes` → `escape/stamp.rs` | **D** `AllocEscape` on the node | `verdict/escape.rs:33`, default `Unproven` |
+| `escape/frame_confinement.rs` | **D** `FrameConfinement` on `new T[k]` | |
+| `escape/promoter.rs:69,121` | R `is_stack_promotable` | rewrites tier |
+| `escape/owned_stack.rs:44` | **D (tier)** for owned children | second tier decider, keyed on container shape |
+| `escape/arena/mod.rs:63` | **D (tier)** arena | reads `HeapAlloc` survivors — the tier is decided by "what the previous pass left" |
+| `hir_analyses/memory/alloc_routing/strategy.rs` | **D (tier)** for buffers | reads `FrameConfinement` |
+| `drop_insertion/walk/decl.rs:337`, `walk/branch_owner.rs:102` | R `is_confined` **only on `HeapAlloc`** | spelling: tier read as the release question |
+
+**Duplicates.** Tier is decided by three passes in sequence, each reading the
+node kind the previous one left. Not a divergence today, but every reader of
+"who releases" has to know all three rewrites.
+
+### q3 — who releases this allocation, where, on which paths?
+
+| Site | Role | Note |
+|---|---|---|
+| `drop_insertion` walk + kernel `ReleaseLedger` (`axle_sema_kernel/src/ownership/ledger/mod.rs:80`) | **D** normal + raise paths | at-most-once by construction |
+| `drop_insertion/ledger/release_audit.rs` + kernel `Closed` | verifier, floor | refuses *acquired and undecided* only inside one body walk |
+| `escape/handover/*` → `ArgHandover` (`axle_hir/src/expr/payloads/concurrency.rs:85`) | **D** task-side release | decided outside the ledger; ledger sees a `withhold` |
+| `drop_insertion/bindings/flag_candidates.rs` | **D** drop flags | `let`-only (spelling, header :10) |
+| `drop_insertion/bindings/hand_release` | **D** unconditional moves | |
+| `hir_analyses/memory/join_release.rs`, `thread_result_release.rs`, `launch_result/*` | **D** join / thread-result release | |
+| `axle_codegen/src/hir_codegen/alloc/heap.rs:309-326` + `alloc/abandoned.rs:28` `BlockOwner` | **D in codegen** | the raising-constructor release: tier + `keeps_no_receiver` + `callee_may_throw` combined at emit time |
+| `refcount_balance`, `object_sharing` | **D** counted release | separate `SharingLedger` |
+| `field_reclaim`, `local_reclaim` | **D** overwrite release | |
+
+**Duplicates.** The unwind release of a raising constructor's block is
+*assembled in codegen* from three stamps (CONV-001 violation in spirit: the
+verdict "release on unwind with primitive P" exists nowhere in the HIR). The
+handover, join, thread-result and drop-flag deciders each file outside the
+one-body ledger, so the floor check sees their result only as a `withhold`.
+
+### q4 — does this binding own its value / is it moved?
+
+| Site | Role | Note |
+|---|---|---|
+| `drop_insertion/program/callee_returns.rs:102` `hands_over` | **D** (call result fresh) | resolves through trait dispatch |
+| `object_sharing/source.rs:74` `hands_over` | **D (second)** | `resolve` only, **no trait dispatch** → answers `false` where the first answers `true` on a trait call |
+| `launch_result/awaited.rs:103` `hands_over` | D (future) | distinct question, same name |
+| `drop_insertion/bindings/call_moves.rs`, `MovedLocals` | **D** moves | |
+| `hir_checks/ownership/receiver_move.rs`, `closeable_check.rs`, `borrow_escape.rs` | **D (checks)** | user-facing use-after-move, independent walks |
+| `payload_binder_move.rs`, `own_arg_temps.rs`, `arg_owner.rs` | D (rewrites) | |
+| `flag_candidates.rs:214`, `walker_ops.rs:348`, `acquisition.rs:82`, `reclaim_proof.rs:201`, `whole_values.rs:194`, `disqualifier.rs:84`, `elem_ownership.rs:291`, `returns_fresh.rs:307` | R `hands_over` | |
+
+**Duplicates.** `object_sharing/source.rs:74` is a confirmed second decider of
+"the caller solely owns this call's result", narrower than the first.
+
+### q5 — does this class own this field's payload?
+
+| Site | Role | Note |
+|---|---|---|
+| `drop_insertion/fields/field_plan.rs:503` `FieldPlan::build` | **D** engine | |
+| `drop_insertion/fields/enum_field_owners.rs:63` | **D #1** (before transforms, from synth_dtor) | publishes `released_enum_fields` |
+| `drop_insertion/program/program_facts.rs:164` | **D #2** (inside drop_insertion) | cross-checked against the claim; refuses on a second holder |
+| `hir_builder/synth_dtor/mod.rs:93-125` | R #1, writes `released_enum_fields` | also `owned_string_fields`, `CleanMoveIns`, `shared_slots` |
+| `drop_insertion/elements/element_reclaim.rs:192` `owns_field` | R | |
+| `FieldElementOwners::of` (`program_facts.rs:172`) | D (elements) | parallel plan for element slots |
+
+**Duplicates.** Two solves of one plan at two pipeline points, guarded by a
+one-directional check (claim ⊆ second solve's sole holders). The reverse
+direction (second solve releases what no destructor tears down) is unchecked.
+
+### Count
+
+| Question | Deciders that should be one | Confirmed duplicate pairs |
+|---|---|---|
+| q1 receiver | 4 computations, 2 pipeline points | 1 (pre- vs post-transform) |
+| q1 argument | 2 variants chosen by ~20 readers | 1 (sync/async choice at the reader) |
+| q2 tier | 3 sequential tier deciders | 0 divergent, 1 spelling reader |
+| q3 release | 7 independent deciders, 1 in codegen | 1 (codegen-assembled unwind release) |
+| q4 sole owner | 2 `hands_over` | 1 (`object_sharing` narrower) |
+| q5 field | 2 `FieldPlan::build` | 1 (one-way cross-check) |
+
+Six duplicate pairs; the three that matter first are the q1 receiver, the q4
+`hands_over`, and the codegen-assembled unwind release.
+
+---
+
+## 3. Design
+
+### 3.1 Shape
+
+```
+            HIR (sema)                         kernel (HIR-free)
+ ┌────────────────────────────┐        ┌──────────────────────────────┐
+ │ adapters: read HIR, emit   │ facts  │ ownership::decide            │
+ │ property facts per site    ├───────►│  RetentionTable  (q1)        │
+ │ (fresh? retains? confined?)│        │  ReleaseOwner    (q3, total) │
+ └────────────┬───────────────┘        │  FieldClaims     (q5)        │
+              │                        │  ledger / backing (exists)   │
+              │◄───────────────────────┤  verdicts #[must_use]        │
+              ▼        verdicts        └──────────────────────────────┘
+ ┌────────────────────────────┐
+ │ stamps on HIR nodes        │──► codegen read/ (transcribes)
+ │ + verifier (exactly one)   │
+ └────────────────────────────┘
+```
+
+The kernel builds on what exists: `ownership::ledger` (arity), `backing`
+(identity), `exits` (where), `sharing` (multiplicity), `close::Closed` (the
+floor). The new module is the **decision layer above them**: it turns property
+facts into one verdict per site and refuses when no rule claims the site.
+
+### 3.2 Kernel module `axle_sema_kernel::ownership::decide`
+
+Language-agnostic (R-09): callers supply `S` (site key), `F` (function key),
+`P` (release plan). No Axle type.
+
+```rust
+/// What a function does with one of its inputs (receiver or argument).
+#[must_use]
+pub enum Retention { Contained, Kept(KeptAt), Unread }
+
+pub enum KeptAt { Field, Element, Global, Closure, Launch, Returned, Thrown,
+                  Callee, CoroutineFrame, Container }
+
+/// Who owes the release of one allocation. No variant means "nobody".
+#[must_use]
+pub enum ReleaseOwner<L, T> {
+    Frame,                       // scope exit of the allocating frame
+    FrameFlagged { flag: L },    // scope exit guarded by a runtime drop flag
+    FrameAfterJoin { join: T },  // released when a join returns it
+    Task,                        // the launched task releases it
+    Callee,                      // an `own` parameter took it
+    Container,                   // moved into a container slot
+    Field,                       // stored into an owned field: the dtor releases
+    Counted,                     // refcounted: last drop releases
+    Unwind,                      // only on the raising path (abandoned block)
+    Leaked { reason: LeakReason }, // declared, never silent
+    Unproven { reason: Refusal },  // no rule claimed it — a refusal
+}
+
+pub enum LeakReason { ReceiverParked, OpenTraitSlot, NativeOwned, HandleAbandoned }
+pub enum Refusal   { NoRuleClaimed, TwoRulesClaimed, UnreadCallee }
+
+/// The property facts an adapter states about one allocation site.
+pub struct SiteFacts<L, T> {
+    pub escape: Escape,                 // Confined | OutlivesItsSlot | Escapes
+    pub raising_ctor: Option<Retention>,// receiver fate if the ctor may throw
+    pub departures: Departures<L, T>,   // each way the value leaves the frame
+}
+
+/// Total: every SiteFacts gets exactly one normal-path owner and, when the
+/// constructor may raise, exactly one unwind owner.
+pub struct Decision<L, T> { pub normal: ReleaseOwner<L, T>,
+                            pub unwind: Option<ReleaseOwner<L, T>> }
+
+pub fn decide<L, T>(facts: &SiteFacts<L, T>) -> Decision<L, T>;
+
+/// One verdict per site, a second one refused.
+pub struct DecisionTable<S, L, T> { /* BTreeMap<S, Decision> */ }
+impl DecisionTable { pub fn file(&mut self, s: S, d: Decision) -> Filed; // Filed::Held on 2nd
+                     pub fn close(self) -> Closed<S>; }                 // unproven + missing
+```
+
+`decide` is a pure function: the rule table lives here once. The
+`RetentionTable<F>` is the fixpoint `SelfContainedConstructors` runs today
+(greatest fixpoint over a base chain), lifted generic over `F` with the walk
+injected as a closure — the kernel owns the fixpoint, sema owns the walk.
+
+`FieldClaims<C>` holds `(class, field)` claims and answers
+`verify(final: &FieldClaims) -> FieldClaimCheck` with both directions:
+`ClaimedNotSole` and `SoleNotTornDown`.
+
+### 3.3 What stays in sema
+
+| Adapter | Feeds | Replaces |
+|---|---|---|
+| `axle_hir_facts::ownership::param::self_contained` (walk only) | `RetentionTable` | the fixpoint loop |
+| `axle_hir_facts::ownership::retention::OwnershipFacts` | argument `Retention` per `(fn, param)` | `retains_arg` / `retains_arg_async` pair |
+| `escape/stamp.rs` | `SiteFacts.escape` | unchanged writer of `AllocEscape` |
+| new `hir_analyses/memory/release_owner.rs` | `SiteFacts` → `decide` → stamp | the codegen assembly in `heap.rs:319` |
+| `drop_insertion` | files against `DecisionTable` and the ledger | its private flag / handover choices become departures |
+| `FieldPlan::build` | `FieldClaims` | one solve, then verify |
+
+### 3.4 Placement decision
+
+| Fact | On node or side table | Why |
+|---|---|---|
+| `ReceiverRetention` | field on `HirFunction` | keyed by `FunctionId`, which is append-only and never renumbered; per-function, survives inlining of call sites |
+| `ArgRetention` | `Vec<Retention>` field on `HirFunction` (one per param) | same |
+| `ReleaseOwner` | `axle_hir::verdict::release` total enum on `HeapAlloc` / `StackAlloc` / `ArenaAlloc` / `NewArray` payloads | a `HirNodeId` key dies at `inline_trivial` and generic instantiation; `AllocEscape` already rides the node for that reason |
+| `FieldClaim` | `HirProgram::released_fields` keyed `(TypeId, field index)` | type-level, ids stable; widens today's `released_enum_fields` (one carrier, not a second) |
+
+`HirProgram::self_contained_ctors` is **deleted**; codegen reads
+`HirFunction::receiver_retention` through `read::function`.
+
+### 3.5 Fact table
+
+| Fact | Carrier | Single writer | Window | Freeze | Readers |
+|---|---|---|---|---|---|
+| receiver retention | `HirFunction::receiver_retention: Retention` (new `verdict/retention.rs`) | `hir_analyses::memory::retention` via `set_receiver_retention` | after build + `synth_dtor`, **before** `ctor_inline` | no transform may rewrite a constructor body after it, or the transform re-runs the writer (see 3.6) | escape (`allocation_may_park_receiver`), `release_owner`, codegen `read::function` |
+| argument retention | `HirFunction::param_retention: Vec<Retention>` | same pass, `set_param_retention` | same | same | every `retains_arg*` caller; `KeptAt::CoroutineFrame` replaces the async variant |
+| escape | `AllocEscape` on the alloc node (exists) | `escape::stamp` (exists) | `escape_analyse` | before `escape_promote` | promoter, `release_owner`, drop_insertion |
+| release owner | `ReleaseOwner` on the alloc node | `hir_analyses::memory::release_owner` via `set_release_owner` | after `escape_analyse` + handover, before `drop_insertion` | `drop_insertion` reads, never writes | drop_insertion (files the owner), codegen (unwind arm), verifier |
+| caller-solely-owns result | `ReturnedStorage` table (exists in `CalleeReturns`) | `returns_fresh::compute` | drop_insertion prologue | per run | all `hands_over` readers incl. `object_sharing` |
+| field claim | `HirProgram::released_fields` | `synth_dtor` (the only solve) via `set_released_fields` | build | before transforms | drop_insertion field reclaim, verifier |
+
+No row has two writers. `ctor_self_containment` loses its writer role.
+
+### 3.6 Mutation map
+
+```
+ build ─► synth_dtor ─► retention ─► ctor_inline ─► escape_analyse ─► handover
+  (FieldClaims W, frozen)  (W)          (R)            (W AllocEscape)   (W ArgHandover)
+                                                                │
+   escape_promote ◄──── release_owner (W ReleaseOwner) ◄────────┘
+        │
+        ▼
+   drop_insertion (R all, files ledger + DecisionTable, verifier) ─► inline_trivial ─► codegen (R)
+```
+
+`retention` must run before `ctor_inline`. `ctor_inline` splices a constructor
+body into a *call site*; it does not rewrite the callee, so the per-function
+verdict stays true. `inline_trivial` likewise rewrites callers. Any transform
+that rewrites a constructor's own body must declare `requires`-after and
+re-run `retention` — the schedule's `check_order` holds that.
+
+Writers own `&mut HirProgram` for their window; readers borrow. The setters
+are the only write (CONV-040); `axle_internal_lint`'s
+`fact-write-outside-setter` picks them up from their names.
+
+### 3.7 Verifier
+
+`hir_checks::release_owner_total` (a `Verify` row after `drop_insertion`):
+
+| Finding | Severity |
+|---|---|
+| an alloc node with `ReleaseOwner::Unproven` | internal error `SemanticError::release_owner_unproven` with the node's span |
+| `DecisionTable::file` returned `Held` (two rules) | internal error at filing time, inside drop_insertion |
+| `FieldClaimCheck::ClaimedNotSole` / `SoleNotTornDown` | internal error |
+| `Leaked { reason }` | allowed; listed under `AXLE_OWNERSHIP_AUDIT` |
+
+`AXLE_OWNERSHIP_AUDIT` keeps its meaning — a trace of what nobody vouched for —
+and gains one line per `Leaked` verdict. The refusal half no longer needs the
+env var: `Unproven` is always an error, as the "acquired and undecided" half
+of `release_audit.rs` already is.
+
+---
+
+## 4. Migration
+
+Each step lands alone with the corpus green and names the duplicate it removes.
+
+| # | Step | Removes |
+|---|---|---|
+| 1 | Kernel: `ownership::decide` with `Retention`, `KeptAt`, `RetentionTable` (fixpoint generic over `F`), unit tests. No caller. | — |
+| 2 | `object_sharing/source.rs:74` reads `CalleeReturns::hands_over` (needs `TraitDispatch` passed in). | q4 second `hands_over` |
+| 3 | `verdict/retention.rs` + `HirFunction::{receiver_retention, param_retention}` + setters; pass `hir_analyses::memory::retention` before `ctor_inline`; `CURRENT_SCHEMA_VERSION` bump. Dual-run: assert the new field equals `SelfContainedConstructors::of` in debug. | — |
+| 4 | `OwnershipFacts::allocation_may_park_receiver` and codegen `keeps_no_receiver` read the field; delete `ctor_self_containment` and `HirProgram::self_contained_ctors` (+ fingerprint, fact_doors). | q1 receiver: 4 computations → 1 |
+| 5 | `retains_arg` / `retains_arg_async` become projections of `param_retention` with an explicit `RetentionView::{Call, Launch}` argument — the variant is chosen by the call kind, recorded in the HIR, not by the reader. | q1 sync/async choice at ~20 readers |
+| 6 | Kernel `ReleaseOwner`, `SiteFacts`, `decide`, `DecisionTable`. Unit tests only. | — |
+| 7 | `verdict/release.rs` on alloc payloads; `release_owner` pass stamps only the **unwind** owner; codegen `heap.rs:319` reads it; `BlockOwner` derives from it. | q3 codegen-assembled unwind release |
+| 8 | `release_owner` stamps the **normal** owner; `drop_insertion/walk/decl.rs:337` and `branch_owner.rs:102` read `ReleaseOwner` instead of `HeapAlloc + is_confined`. | q2/q3 spelling reader (Heap-tier only) |
+| 9 | Drop flags and handover become `Departures` fed to `decide`; `flag_candidates` keeps the *proof*, not the decision. | q3 flag decider keyed on `let` |
+| 10 | Verifier `release_owner_total` as a `Verify` row. | q3 silent default |
+| 11 | `FieldClaims`: synth_dtor's solve is the only one; drop_insertion verifies both directions instead of re-solving; `released_enum_fields` → `released_fields`. | q5 second `FieldPlan::build` |
+
+Steps 2, 4, 7, 11 each remove a confirmed divergent pair and can be ordered by
+risk. Step 11 is last because the second solve also feeds overwrite reclaim
+for non-enum fields; it needs the claim widened first.
+
+---
+
+## 5. Test plan
+
+### 5.1 Kernel engines (`axle_sema_kernel/src/ownership/decide/tests.rs`)
+
+| Test | Locks |
+|---|---|
+| `test_retention_table_no_base_chain_contained_stays_contained` | fixpoint base case |
+| `test_retention_table_base_parks_derived_parked` | the chain propagates |
+| `test_retention_table_cycle_in_chain_terminates_contained` | greatest fixpoint |
+| `test_retention_table_unread_function_answers_unread` | refusal is a value |
+| `test_decide_confined_no_departure_frame` | |
+| `test_decide_conditional_departure_frame_flagged` | flag on a property, not on `let` |
+| `test_decide_launch_departure_task` | |
+| `test_decide_own_param_departure_callee` | |
+| `test_decide_escapes_with_no_departure_unproven` | silent default refused |
+| `test_decide_two_departures_on_one_path_unproven_two_rules` | |
+| `test_decide_raising_ctor_contained_unwind_owner_set` | |
+| `test_decide_raising_ctor_parked_unwind_leaked_receiver_parked` | the `Pinned` case |
+| `test_decide_raising_ctor_unread_unwind_leaked` | |
+| `test_decide_outlives_its_slot_frame_not_stack` | |
+| `test_decision_table_second_filing_held` | exactly once |
+| `test_decision_table_close_lists_unproven_and_missing` | floor |
+| `test_field_claims_claimed_not_sole_refused` | q5, direction 1 |
+| `test_field_claims_sole_not_torn_down_refused` | q5, direction 2 |
+| `test_decide_every_site_facts_combination_yields_one_owner` | exhaustive product over `Escape × Option<Retention> × Departures` shapes |
+
+### 5.2 Sema adapters
+
+| Test | Where |
+|---|---|
+| `test_retention_ctor_stores_self_in_arg_field_parked` | `hir_analyses/memory/retention.rs` (source: `reg.last = self`) |
+| `test_retention_ctor_super_into_contained_base_contained` | same |
+| `test_retention_async_ctor_unread` | same |
+| `test_retention_survives_ctor_inline_same_verdict` | same; runs with and without `ctor_inline` |
+| `test_param_retention_async_callee_kept_at_coroutine_frame` | same |
+| `test_hands_over_trait_call_object_sharing_agrees_with_callee_returns` | `object_sharing` |
+| `test_release_owner_raising_ctor_parked_no_unwind_free` | `release_owner.rs` |
+| `test_release_owner_stack_tier_conditional_move_frame_flagged` | spelling pattern 1, non-`let` binding |
+| `test_release_owner_spawn_field_chain_arg_task` | spelling pattern 1, non-bare spawn arg |
+| `test_release_owner_arena_tier_raising_ctor_unwind_decided` | spelling pattern 1, non-Heap tier |
+| `test_release_owner_verifier_unproven_site_internal_error` | `hir_checks` |
+| `test_field_claims_enum_field_second_holder_refused` | drop_insertion |
+
+### 5.3 Cross-checks over the corpus (`axle_sema/tests/ownership_agreement.rs`)
+
+| Test | Property |
+|---|---|
+| `test_corpus_escape_confined_implies_receiver_not_parked` | every `Confined` `new C(..)` has a ctor whose `receiver_retention != Kept` |
+| `test_corpus_every_allocation_has_one_release_owner` | no `Unproven`; one filing per site |
+| `test_corpus_dtor_released_fields_subset_of_final_plan` | q5 both ways |
+| `test_corpus_codegen_unwind_free_matches_release_owner` | codegen IR: an abandoned-block free exists iff the stamp says `Unwind` (IR lock, `emit_ir_raw`) |
+| `test_corpus_release_owner_same_at_o0_and_o3` | stamps independent of `Optimise` transforms |
+
+Each corpus test carries a non-vacuity floor (at least N sites inspected).
+
+### 5.4 Samples (`tests/samples/compile_pass/memory/`)
+
+| Sample | `EXPECTED_EXIT` and alloc balance |
+|---|---|
+| `ctor_parks_self_raises.axle` | no free of a stack pointer; leak declared |
+| `conditional_move_non_let_binding.axle` | balanced |
+| `spawn_field_chain_argument.axle` | balanced |
+| `arena_ctor_raises.axle` | balanced |
+| `trait_call_result_shared.axle` | balanced, the `object_sharing` divergence |
+
+Every test must be seen red with its step reverted (CLAUDE.md rule 10).
