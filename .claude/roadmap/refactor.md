@@ -2738,7 +2738,6 @@ la compilation d'une allocation sans verdict ou avec deux.
 
 | # | Étape | Doublon supprimé |
 |---|---|---|
-| 5 | rétention des arguments en champ de `HirFunction` (`param_retention`, posée par la passe `retention`) et genre d'appel (sync / async) posé sur le HIR | ~20 lecteurs qui choisissent `retains_arg` / `retains_arg_async` |
 | 7 | propriétaire au déroulement posé par sema ; codegen le lit (`call_ctor`) | libération d'un bloc abandonné décidée en codegen |
 | 8 | propriétaire normal posé par sema ; drop_insertion ne s'appuie plus sur `HeapAlloc` | tier tas seul couvert |
 | 9 | drapeaux de libération et transferts aux tâches deviennent des départs donnés à `decide` | ferme §695, le reste de §696, §700 |
