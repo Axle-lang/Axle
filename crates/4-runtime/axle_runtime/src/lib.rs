@@ -66,6 +66,11 @@ pub mod alloc_stats;
 /// [`alloc_stats`] makes.
 #[path = "mem/stats/alloc_track.rs"]
 mod alloc_track;
+
+/// The tally a measured process prints at exit, read from [`alloc_stats`]'s
+/// counters.
+#[path = "mem/stats/alloc_report.rs"]
+mod alloc_report;
 #[allow(unsafe_code)]
 #[path = "mem/arena/mod.rs"]
 pub mod arena;
