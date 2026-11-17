@@ -51,8 +51,12 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             walk_expr(t, e, state);
             reject_escaping_binder(t, e, stmt.span, state);
             t.leave_function(state);
+            state.leave_path();
         }
-        HirStmtKind::Return(None) => t.leave_function(state),
+        HirStmtKind::Return(None) => {
+            t.leave_function(state);
+            state.leave_path();
+        }
         HirStmtKind::Free(target) => {
             walk_expr(t, target, state);
             charge_release(t, target, stmt.span, state);
@@ -164,7 +168,8 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         }
 
         // ── Exception / concurrency / cleanup flow ────────────────
-        HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
+        HirStmtKind::Break => t.leave_by_break(state),
+        HirStmtKind::Continue => t.leave_by_continue(state),
         HirStmtKind::Throw(thr) => {
             walk_expr(t, &thr.value, state);
             reject_escaping_binder(t, &thr.value, stmt.span, state);

@@ -120,6 +120,30 @@ body really begins a first turn with. Every state the fixpoint holds is one such
 turn produced, so the modelling can cost a later-turn diagnostic but cannot
 invent one.
 
+## A jump goes where it leads
+
+A path that ends in `return`, `throw`, `break` or `continue` is not a way into
+whatever follows, so it constrains nothing there. The walker marks its state as
+having left (`State::leave_path`), and `meet` returns the other side whole when
+one side left.
+
+| Jump | The state goes to |
+|---|---|
+| `break` | the loop's exit, joined with the header state the test's false arm leaves |
+| `continue` | the loop's latch, joined with the body's fall-through before the `for` update runs |
+| `return` | out of the function: nothing joins it |
+
+The states are collected per loop turn on `Tracker::loop_jumps`, innermost last,
+so a `break` inside a nested loop reaches that loop's exit and the outer loop
+still turns again. Body-local bindings are forgotten from each collected state
+before the join, as at the end of a turn.
+
+So `for (…) { if (c) { eat(a); break; } }` is accepted: the header joins the
+entry and the latch, and no latch state carries the consume. After the loop `a`
+is `MaybeConsumed` — the exit joins the paths that broke with those that did
+not — and a read there is E0505. The same body ending in `continue`, or with no
+jump, is E0505 at the next turn.
+
 ## A handler starts where its `try` can raise
 
 A `catch` is entered from any point its protected block can raise, so its entry

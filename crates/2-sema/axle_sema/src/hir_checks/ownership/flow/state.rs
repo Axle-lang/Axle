@@ -8,248 +8,41 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
-use axle_diagnostics::{SourceId, Span, SyntheticReason};
+use axle_diagnostics::Span;
 use axle_hir::HirParameter;
 
 use super::dependents::Dependents;
 use super::field_chain::FieldChain;
+
+pub(super) use super::binding_state::{BindingKey, BindingRoot, BindingState};
 use crate::error::SemanticError;
 
-/// Typed key for the binding state map.
-/// `BindingKey::{Local, Param}` carries the binding's id and kind
-/// at every call site without bias arithmetic.
-// `Ord` so diagnostics keyed by binding come out in a deterministic order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) enum BindingKey {
-    Local(u32),
-    Param(u32),
-    /// A **field** of a local or parameter, keyed by the root it belongs to
-    /// and the whole chain of fields read out of it (`n.l.buf` is `n` then
-    /// `l` then `buf`, never `n` and `buf`).
-    ///
-    /// A transfer out of a field leaves only that field: charging the root
-    /// instead would refuse a read of a field that never moved, and would
-    /// refuse an object refilled field by field. What the root keeps is the
-    /// release its synthesised destructor performs, so a field still charged
-    /// when that destructor runs is a block two owners will free — which the
-    /// tracker reports where the binding leaves scope or the function
-    /// returns, not this key.
-    Field {
-        root: BindingRoot,
-        chain: FieldChain,
-    },
-    /// A **slot** of an array local or parameter, addressed by a constant
-    /// index (`a[0]`). A variable index names no single place, so it has no
-    /// key: the lattice answers for the slots it can name and leaves the rest
-    /// to the runtime, where a released slot is emptied (see
-    /// `drop_insertion::bindings::explicit_free`).
-    Element {
-        root: BindingRoot,
-        index: i128,
-    },
-}
-
-/// The binding an object is held in — where a field chain bottoms out.
-///
-/// Its own type rather than a [`BindingKey`] because a projection chain bottoms
-/// out at the binding it started from: `a.b.buf` roots at `a`. Naming the two
-/// roots a field can have keeps the key finite, which a `root: BindingKey`
-/// could not be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) enum BindingRoot {
-    Local(u32),
-    Param(u32),
-}
-
-impl BindingRoot {
-    /// The key this root addresses in the state map.
-    pub(super) fn key(self) -> BindingKey {
-        match self {
-            BindingRoot::Local(id) => BindingKey::Local(id),
-            BindingRoot::Param(id) => BindingKey::Param(id),
-        }
-    }
-
-    fn is_local_of(self, locals: &[u32]) -> bool {
-        matches!(self, BindingRoot::Local(id) if locals.contains(&id))
-    }
-}
-
-impl BindingKey {
-    /// Whether this key addresses a field read out of one of `locals`.
-    pub(super) fn is_field_of(&self, locals: &[u32]) -> bool {
-        matches!(self, BindingKey::Field { root, .. } if root.is_local_of(locals))
-    }
-
-    /// Whether this key addresses `Local(id)` for one of `locals`, or a field
-    /// read out of such a local. Used to drop a scope's bindings — and the
-    /// fields of the objects they hold — before a branch or loop join.
-    fn is_local_or_field_of(&self, locals: &[u32]) -> bool {
-        match self {
-            BindingKey::Local(id) => locals.contains(id),
-            BindingKey::Field { root, .. } | BindingKey::Element { root, .. } => {
-                root.is_local_of(locals)
-            }
-            BindingKey::Param(_) => false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BindingState {
-    LiveOwned,
-    LiveBorrow,
-    Consumed {
-        at: Span,
-    },
-    Dropped {
-        at: Span,
-    },
-    /// Branch join where one path consumed and another didn't.
-    /// Carries the consume span for diagnostic context.
-    MaybeConsumed {
-        at: Span,
-    },
-    /// Branch join where one path dropped the binding by hand and another left
-    /// it alive: the path that did not drop releases nothing, because the
-    /// explicit `drop` withdraws the scope-end release on every path.
-    MaybeDropped {
-        at: Span,
-    },
-}
-
-/// The per-binding algebra: what two branches meeting on one binding
-/// answer.
-///
-/// Stated as a join, the operation is **total by construction**: every pair has
-/// an answer, so there is no unreachable pair to assert about. Each arm
-/// destructures the span it keeps from its own pattern, so no arm invents a
-/// state for an impossible `None` — and the tempting one
-/// ([`BindingState::LiveBorrow`]) resurrects a consumed binding.
-///
-/// **Commutative and associative**, both checked exhaustively: the walker folds
-/// a branch's arms in no stated order and the fixpoint compares rounds with
-/// `==`, so an order-dependent answer never settles. The span comparison
-/// carries that property — see [`earliest`].
-///
-/// The order runs from most to least permission, and it is a **diamond** rather
-/// than a chain: [`BindingState::LiveOwned`] at the bottom (the binding is the
-/// writer's), [`BindingState::LiveBorrow`] and [`BindingState::Consumed`] above
-/// it and incomparable with each other — one weakens the claim, the other ends
-/// it — their join [`BindingState::MaybeConsumed`], and
-/// [`BindingState::Dropped`] at the top. A join therefore only ever weakens: no
-/// arm below answers with a state more permissive than either arm it met, and
-/// none resurrects a binding a path consumed.
-impl BindingState {
-    fn join(&self, other: &Self) -> Self {
-        use BindingState::*;
-        // Every arm keeps the earliest span present, so a fold over three
-        // branches is association-independent and the double-move diagnostic
-        // does not name whichever arm came last.
-        match (*self, *other) {
-            // A drop on some paths only: absorbs every other state, so neither
-            // the use-after-free nor the leak the surviving path carries is
-            // hidden. The span is the earliest **drop**, never a `Consumed`
-            // one, which would report a move as the release.
-            (MaybeDropped { at: a }, MaybeDropped { at: b })
-            | (MaybeDropped { at: a }, Dropped { at: b })
-            | (Dropped { at: a }, MaybeDropped { at: b }) => MaybeDropped {
-                at: earliest(Some(a), Some(b)).unwrap_or(a),
-            },
-            (
-                MaybeDropped { at },
-                LiveOwned | LiveBorrow | Consumed { .. } | MaybeConsumed { .. },
-            )
-            | (
-                LiveOwned | LiveBorrow | Consumed { .. } | MaybeConsumed { .. },
-                MaybeDropped { at },
-            ) => MaybeDropped { at },
-            (Dropped { at: a }, Dropped { at: b }) => Dropped {
-                at: earliest(Some(a), Some(b)).unwrap_or(a),
-            },
-            // Released on both paths, by a drop and by a move: gone either way.
-            (Dropped { at }, Consumed { .. }) | (Consumed { .. }, Dropped { at }) => Dropped { at },
-            (Dropped { at }, LiveOwned | LiveBorrow | MaybeConsumed { .. })
-            | (LiveOwned | LiveBorrow | MaybeConsumed { .. }, Dropped { at }) => {
-                MaybeDropped { at }
-            }
-            // Consumed on one path, readable on the other — the case this
-            // lattice exists for. The readable states are enumerated, not
-            // guarded, so a third one breaks this match instead of falling
-            // through to a weaker arm.
-            (Consumed { at }, LiveOwned | LiveBorrow)
-            | (LiveOwned | LiveBorrow, Consumed { at }) => MaybeConsumed { at },
-            (MaybeConsumed { at }, other) | (other, MaybeConsumed { at }) => MaybeConsumed {
-                at: earliest(Some(at), other.span()).unwrap_or(at),
-            },
-            // Consumed on both paths: the binding is gone whichever way
-            // control went, and the earliest span is the first move.
-            (Consumed { at: a }, Consumed { at: b }) => Consumed {
-                at: earliest(Some(a), Some(b)).unwrap_or(a),
-            },
-            (LiveOwned, LiveOwned) => LiveOwned,
-            // An owned and a borrowed view of one binding meet as borrowed:
-            // the weaker claim, so the next consume is what reports.
-            (LiveBorrow, _) | (_, LiveBorrow) => LiveBorrow,
-        }
-    }
-
-    /// The span this state carries, when it carries one.
-    fn span(self) -> Option<Span> {
-        match self {
-            BindingState::LiveOwned | BindingState::LiveBorrow => None,
-            BindingState::Consumed { at }
-            | BindingState::Dropped { at }
-            | BindingState::MaybeDropped { at }
-            | BindingState::MaybeConsumed { at } => Some(at),
-        }
-    }
-}
-
-/// The earlier of two optional spans — the one a diagnostic should name.
-///
-/// **Total, because the join has to be commutative.** [`State::meet`] folds a
-/// branch's arms in no order and the fixpoint compares rounds with `==`, so a
-/// comparison answering "not less than" both ways makes the fold return
-/// whichever arm came first. `b.start() < a.start()` does exactly that for two
-/// spans starting at the same byte — and `Span::Source(s)` and
-/// `Span::Inherited { from: s, .. }` do tie, while not being equal.
-///
-/// `source` leads the key because `start` is an offset *within* a file:
-/// comparing across files by it alone answers about nothing. Across files the
-/// order is arbitrary but stable, which is what the fold needs; within one, it
-/// is source order.
-fn earliest(a: Option<Span>, b: Option<Span>) -> Option<Span> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if order_key(b) < order_key(a) { b } else { a }),
-        (Some(x), None) | (None, Some(x)) => Some(x),
-        (None, None) => None,
-    }
-}
-
-/// A total order over `Span`, injective: same key means same span.
-///
-/// The variant rank is spelled here rather than derived on `Span`, where an
-/// `Ord` would read at every call site as "earlier in the source". It is a
-/// tie-break and nothing more.
-fn order_key(s: Span) -> (SourceId, u32, u32, u8, Option<SyntheticReason>) {
-    let p = s.primary();
-    let (rank, reason) = match s {
-        Span::Source(_) => (0, None),
-        Span::Inherited { reason, .. } => (1, Some(reason)),
-        Span::RuntimeSynth { .. } => (2, None),
-    };
-    (p.source, p.start, p.end, rank, reason)
+/// Whether control can reach the point a [`State`] describes.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    #[default]
+    Reachable,
+    /// Past a `return`, `throw`, `break` or `continue`: the path left, so the
+    /// state it holds is not one any later statement is entered with.
+    Left,
 }
 
 #[derive(Default, Clone, PartialEq, Eq)]
 pub(super) struct State {
     binds: HashMap<BindingKey, BindingState>,
+    reach: Reach,
     /// The names that read storage another name releases.
     pub(super) dependents: Dependents,
 }
 
 impl State {
+    /// Mark the path as having left through a jump or an exit. The bindings
+    /// stay as they are, for whoever collected a copy at the jump; the join
+    /// ignores them, so a path that left constrains no later read.
+    pub(super) fn leave_path(&mut self) {
+        self.reach = Reach::Left;
+    }
+
     pub(super) fn get(&self, key: BindingKey) -> Option<BindingState> {
         self.binds.get(&key).copied()
     }
@@ -376,7 +169,15 @@ impl State {
     ///
     /// The two conventions are opposite and both are right for their domain.
     /// The kernel says so itself: its map has no representable ⊥.
+    ///
+    /// A path that left ([`Self::leave_path`]) is not a way into the join: the
+    /// other side is the answer, whole.
     pub(super) fn meet(&self, other: &State) -> State {
+        match (self.reach, other.reach) {
+            (Reach::Left, Reach::Reachable) => return other.clone(),
+            (Reach::Reachable, Reach::Left) => return self.clone(),
+            (Reach::Reachable, Reach::Reachable) | (Reach::Left, Reach::Left) => {}
+        }
         let mut out = State::default();
         let keys = self
             .binds
@@ -395,6 +196,7 @@ impl State {
             out.set(k, merged);
         }
         out.dependents = self.dependents.union(&other.dependents);
+        out.reach = self.reach;
         out
     }
 }
@@ -438,7 +240,7 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
 
 #[cfg(test)]
 mod tests {
-    use axle_diagnostics::SourceSpan;
+    use axle_diagnostics::{SourceId, SourceSpan, SyntheticReason};
     use axle_hir::{
         AccessBytes, HirExpr, HirExprKind, HirFieldExpr, HirNodeId, HirParameter, HirType,
         LoadAbiAttrs, LocalId, ParamId, TypeId,

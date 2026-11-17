@@ -49,7 +49,8 @@ pub(super) struct LoopCycle<'a> {
 ///
 /// ```text
 /// cycle:  entry → header(test) → body → update → header …
-/// exit:   the header's false arm
+///                                  │ continue ──► update
+/// exit:   the header's false arm, joined with every `break`
 /// ```
 ///
 /// Walking once with the entry state misses any binding consumed during
@@ -64,7 +65,9 @@ pub(super) struct LoopCycle<'a> {
 /// Control leaves a loop on the test's false arm, so the state the code after
 /// the loop reads is the header state with the test applied once more. With a
 /// test that changes nothing that is the header itself; a test that consumes
-/// leaves the consumption visible past the loop.
+/// leaves the consumption visible past the loop. Each `break` is another way
+/// out, joined in with the body-locals forgotten: a path that consumed a binding
+/// and broke leaves the loop with it consumed, and never reaches the latch.
 ///
 /// # The cap widens, and only widens
 ///
@@ -102,17 +105,28 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopCycle<'_>, stat
     // One full turn: the test on the joined header, the body from what the test
     // left, the latch, then the join back into the header. Diagnostics are a
     // side effect, deduped below.
+    let mut exits: Vec<State> = Vec::new();
     let outcome = dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |header| {
         let mut next = header.clone();
+        t.open_loop_scope();
         if let Some(test) = cycle.test {
             walk_expr(t, test, &mut next);
         }
         walk_block(t, cycle.body, &mut next);
-        t.leave_scope(&mut next, &body_locals);
+        let jumps = t.close_loop_scope();
+        exits.extend(jumps.breaks);
+
+        // A `continue` reaches the latch, a `break` does not: the body's end and
+        // every `continue` are the ways into the update and back to the header.
+        let mut latch = jumps
+            .continues
+            .iter()
+            .fold(next, |latch, continued| latch.meet(continued));
+        t.leave_scope(&mut latch, &body_locals);
         if let Some(update) = cycle.update {
-            walk_expr(t, update, &mut next);
+            walk_expr(t, update, &mut latch);
         }
-        next.meet(header)
+        latch.meet(header)
     });
     // Hitting the cap is sound: the lattice widens to the last computed state,
     // which may miss a diagnostic but never reports a false one, so the walk
@@ -122,6 +136,10 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopCycle<'_>, stat
     let mut exit = outcome.widened();
     if let Some(test) = cycle.test {
         walk_expr(t, test, &mut exit);
+    }
+    for broken in &mut exits {
+        t.leave_scope(broken, &body_locals);
+        exit = exit.meet(broken);
     }
     *state = exit;
     // `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1` logs to stderr so a user can confirm
@@ -174,4 +192,63 @@ pub(super) fn collect_block_locals(block: &HirBlock, out: &mut Vec<u32>) {
 
     let mut c = Collector { out };
     walk_hir_block(&mut c, block);
+}
+
+/// Source-level tests of where a `break` and a `continue` leave a loop to.
+#[cfg(test)]
+mod tests {
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::{accepts, refusals};
+
+    /// The shared prologue: an owned parameter the loop under test may consume.
+    const PROLOGUE: &str = "fn eat(own xs : i32[]) : void {}\n";
+
+    fn scenario(body: &str) -> String {
+        format!("{PROLOGUE}fn run(own xs : i32[]) : void {{\n{body}\n}}\nfn main() : i32 {{ return 0; }}\n")
+    }
+
+    #[test]
+    fn test_loop_consume_then_break_is_accepted() {
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); break; } }");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    #[test]
+    fn test_loop_consume_then_return_is_accepted() {
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); return; } }");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
+    #[test]
+    fn test_loop_consume_without_exit_is_e0505() {
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); } }");
+        assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
+    }
+
+    #[test]
+    fn test_loop_consume_then_continue_is_e0505() {
+        let source = scenario("for (i of 0..3) { if (i == 2) { eat(xs); continue; } }");
+        assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
+    }
+
+    #[test]
+    fn test_loop_consume_then_break_read_after_the_loop_is_e0505() {
+        let source =
+            scenario("for (i of 0..3) { if (i == 2) { eat(xs); break; } }\nlet n = xs.length;");
+        assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
+    }
+
+    #[test]
+    fn test_inner_break_does_not_leave_the_outer_loop_is_e0505() {
+        let source =
+            scenario("for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(xs); break; } } }");
+        assert_eq!(refusals(&source), vec![ErrorCode::E0505]);
+    }
+
+    #[test]
+    fn test_loop_consume_then_outer_break_from_the_inner_loop_is_accepted() {
+        let source =
+            scenario("for (i of 0..3) { for (j of 0..3) { if (j == 2) { eat(xs); return; } } }");
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
 }

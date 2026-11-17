@@ -64,6 +64,7 @@
 //! releases) and [`explicit_drops`] (bindings released by hand with `drop`).
 
 mod binders;
+mod binding_state;
 mod dependents;
 mod diagnostics;
 mod element_views;
@@ -113,6 +114,7 @@ pub(super) fn check_function(
         errors,
         deferred_frames: Vec::new(),
         raise_scopes: Vec::new(),
+        loop_jumps: Vec::new(),
         reported_charges: Vec::new(),
         scrutinee_owned_binders: binders::ScrutineeOwnedBinders::collect(
             program, &f.body, &f.locals,

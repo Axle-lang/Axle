@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0505
+// The break exits only the inner loop; the outer loop turns again and reads the consumed binding.
+class Log { pub n : i32 = 0; }
+class Node { pub v : i32; log : Shared<Log>; constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; } drop() { self.log.n = self.log.n + 1; } }
+fn eat(own n : Node) : void {}
+
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(0, log);
+    for (i of 0..3) {
+        for (j of 0..3) { if (j == 2) { eat(a); break; } }
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    scenario(log);
+    return 0;
+}
