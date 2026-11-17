@@ -107,11 +107,28 @@ fn test_retention_table_unread_function_answers_unread() {
 
 // ---- decide ----------------------------------------------------------------
 
+/// The departures of one path, in the shape an adapter states them.
+fn on_one_path(departures: Vec<Dep>) -> Departures<&'static str, &'static str> {
+    match departures.len() {
+        0 => Departures::None,
+        1 => Departures::One(departures.into_iter().next().expect("one departure")),
+        _ => Departures::Stacked(departures),
+    }
+}
+
 fn site(escape: Escape, departures: Vec<Dep>) -> Facts {
     SiteFacts {
         escape,
         constructor: ConstructorRaising::CannotRaise,
-        departures,
+        departures: on_one_path(departures),
+    }
+}
+
+fn exclusive(escape: Escape, arms: Vec<DepartureKind<&'static str>>) -> Facts {
+    SiteFacts {
+        escape,
+        constructor: ConstructorRaising::CannotRaise,
+        departures: Departures::Exclusive { flag: FLAG, arms },
     }
 }
 
@@ -133,7 +150,7 @@ fn raising(receiver: Retention) -> Facts {
     SiteFacts {
         escape: Escape::Confined,
         constructor: ConstructorRaising::MayRaise { receiver },
-        departures: Vec::new(),
+        departures: Departures::None,
     }
 }
 
@@ -194,6 +211,44 @@ fn test_decide_two_departures_on_one_path_unproven_two_rules() {
             reason: Refusal::TwoRulesClaimed
         }
     );
+}
+
+/// Moved to an `own` parameter on one branch and stored into a field on the
+/// other: one departure per path, so the frame owns the value on the paths
+/// that kept it, behind the flag.
+#[test]
+fn test_decide_two_exclusive_departures_frame_flagged() {
+    let d = decide(&exclusive(
+        Escape::Escapes,
+        vec![DepartureKind::OwnParam, DepartureKind::Field],
+    ));
+    assert_eq!(d.normal, Owner::FrameFlagged { flag: FLAG });
+}
+
+/// A count on one branch and a transfer on the other name two owners for one
+/// value: no single rule covers both paths.
+#[test]
+fn test_decide_exclusive_mixed_arms_unproven() {
+    let d = decide(&exclusive(
+        Escape::Escapes,
+        vec![DepartureKind::Counted, DepartureKind::Launch],
+    ));
+    assert_eq!(
+        d.normal,
+        Owner::Unproven {
+            reason: Refusal::MixedArms
+        }
+    );
+}
+
+/// Branches that agree on an owner that is not a transfer keep it.
+#[test]
+fn test_decide_exclusive_arms_agreeing_on_a_count_counted() {
+    let d = decide(&exclusive(
+        Escape::Escapes,
+        vec![DepartureKind::Counted, DepartureKind::Counted],
+    ));
+    assert_eq!(d.normal, Owner::Counted);
 }
 
 #[test]
@@ -257,7 +312,7 @@ fn test_decide_join_counted_and_declared_leak_answer_by_kind() {
     );
 }
 
-fn departure_alphabet() -> Vec<Dep> {
+fn departure_kinds() -> Vec<DepartureKind<&'static str>> {
     let mut kinds = vec![
         DepartureKind::Launch,
         DepartureKind::OwnParam,
@@ -268,18 +323,68 @@ fn departure_alphabet() -> Vec<Dep> {
     ];
     kinds.extend(ALL_LEAKS.map(|reason| DepartureKind::Leaks { reason }));
     kinds
+}
+
+fn departure_alphabet() -> Vec<Dep> {
+    departure_kinds()
         .into_iter()
         .flat_map(|kind| [always(kind.clone()), conditional(kind)])
         .collect()
 }
 
-fn departure_shapes() -> Vec<Vec<Dep>> {
+/// The owner an exclusive branch names, written out independently of the rule
+/// table: every transfer leaves the frame flag-guarded, every other kind names
+/// itself.
+fn arm_key(kind: &DepartureKind<&'static str>) -> String {
+    match kind {
+        DepartureKind::Launch
+        | DepartureKind::OwnParam
+        | DepartureKind::Container
+        | DepartureKind::Field => "flagged".to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// One departure shape and whether the rule table must refuse it, for a value
+/// that does not escape (an escaping one is refused on top when nothing departs).
+struct Shape {
+    departures: Departures<&'static str, &'static str>,
+    two_rules: bool,
+    departs: bool,
+}
+
+fn departure_shapes() -> Vec<Shape> {
     let alphabet = departure_alphabet();
-    let mut shapes = vec![Vec::new()];
+    let mut shapes = vec![Shape {
+        departures: Departures::None,
+        two_rules: false,
+        departs: false,
+    }];
     for first in &alphabet {
-        shapes.push(vec![first.clone()]);
+        shapes.push(Shape {
+            departures: Departures::One(first.clone()),
+            two_rules: false,
+            departs: true,
+        });
         for second in &alphabet {
-            shapes.push(vec![first.clone(), second.clone()]);
+            shapes.push(Shape {
+                departures: Departures::Stacked(vec![first.clone(), second.clone()]),
+                two_rules: true,
+                departs: true,
+            });
+        }
+    }
+    let kinds = departure_kinds();
+    for first in &kinds {
+        for second in &kinds {
+            shapes.push(Shape {
+                departures: Departures::Exclusive {
+                    flag: FLAG,
+                    arms: vec![first.clone(), second.clone()],
+                },
+                two_rules: arm_key(first) != arm_key(second),
+                departs: true,
+            });
         }
     }
     shapes
@@ -309,22 +414,22 @@ fn test_decide_every_site_facts_combination_yields_one_owner() {
     let mut unproven = 0usize;
     for escape in escapes {
         for constructor in constructors() {
-            for departures in &shapes {
+            for shape in &shapes {
                 let facts = SiteFacts {
                     escape,
                     constructor,
-                    departures: departures.clone(),
+                    departures: shape.departures.clone(),
                 };
                 let d = decide(&facts);
                 inspected += 1;
 
-                let refused = match (departures.len(), escape) {
-                    (0, Escape::Escapes) => true,
-                    (0, _) | (1, _) => false,
-                    (_, _) => true,
+                let refused = match (shape.departs, escape) {
+                    (false, Escape::Escapes) => true,
+                    (false, _) => false,
+                    (true, _) => shape.two_rules,
                 };
                 assert_eq!(d.normal.is_unproven(), refused, "{facts:?}");
-                assert_eq!(d.normal == Owner::Frame, departures.is_empty() && !refused);
+                assert_eq!(d.normal == Owner::Frame, !shape.departs && !refused);
                 assert!(
                     !matches!(d.normal, Owner::Unwind),
                     "the raising-path owner never answers the normal path"

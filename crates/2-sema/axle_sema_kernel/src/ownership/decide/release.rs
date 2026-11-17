@@ -71,6 +71,10 @@ pub enum Refusal {
     NoRuleClaimed,
     /// Two departures on one path each claim the release.
     TwoRulesClaimed,
+    /// Exclusive branches answer with different kinds of owner: a transfer on
+    /// one, a count, a join or a declared leak on another. No single owner
+    /// covers both paths.
+    MixedArms,
 }
 
 /// The verdict for one site: the owner on the normal path and, when the

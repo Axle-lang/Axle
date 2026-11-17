@@ -40,7 +40,9 @@ pub mod table;
 mod tests;
 
 pub use claims::{FieldClaim, FieldClaimCheck, FieldClaims};
-pub use facts::{ConstructorRaising, Departure, DepartureKind, DepartureReach, Escape, SiteFacts};
+pub use facts::{
+    ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
+};
 pub use release::{Decision, LeakReason, Refusal, ReleaseOwner};
 pub use retention::{CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged};
 pub use rules::decide;

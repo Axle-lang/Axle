@@ -74,6 +74,30 @@ pub struct Departure<L, T> {
     pub reach: DepartureReach<L>,
 }
 
+/// Every way the value leaves the frame, shaped by the paths they lie on.
+///
+/// The shape is what separates one rule per path from two rules on one path:
+/// a value moved to an `own` parameter in the `if` and stored into a field in
+/// the `else` departs once on every path, where the same two departures in
+/// sequence would each claim the release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Departures<L, T> {
+    /// The value never leaves the frame.
+    None,
+    /// One departure.
+    One(Departure<L, T>),
+    /// Departures on mutually exclusive branches: at most one runs on any
+    /// path, and `flag` records at run time whether one did.
+    Exclusive {
+        /// The runtime flag the frame's exit can test.
+        flag: L,
+        /// What the value is handed to on each branch that hands it on.
+        arms: Vec<DepartureKind<T>>,
+    },
+    /// Departures that can run on one path, each claiming the release.
+    Stacked(Vec<Departure<L, T>>),
+}
+
 /// The facts one allocation site is decided from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteFacts<L, T> {
@@ -82,5 +106,5 @@ pub struct SiteFacts<L, T> {
     /// Whether, and how, the constructor raises.
     pub constructor: ConstructorRaising,
     /// Every way the value leaves the frame.
-    pub departures: Vec<Departure<L, T>>,
+    pub departures: Departures<L, T>,
 }

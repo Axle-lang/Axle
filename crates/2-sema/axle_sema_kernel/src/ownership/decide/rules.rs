@@ -5,29 +5,76 @@
 //! new fact or variant must be handled here before it compiles.
 
 use super::{
-    facts::{ConstructorRaising, Departure, DepartureKind, DepartureReach, Escape, SiteFacts},
+    facts::{
+        ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
+    },
     release::{Decision, LeakReason, Refusal, ReleaseOwner},
     retention::Retention,
 };
 
 /// Decide who releases the allocation `facts` describes.
 #[must_use = "a decision nobody files is a release nobody emits"]
-pub fn decide<L: Clone, T: Clone>(facts: &SiteFacts<L, T>) -> Decision<L, T> {
+pub fn decide<L: Clone + PartialEq, T: Clone + PartialEq>(
+    facts: &SiteFacts<L, T>,
+) -> Decision<L, T> {
     Decision {
         normal: normal_owner(facts),
         unwind: unwind_owner(facts.constructor),
     }
 }
 
-fn normal_owner<L: Clone, T: Clone>(facts: &SiteFacts<L, T>) -> ReleaseOwner<L, T> {
-    match (facts.departures.as_slice(), facts.escape) {
-        ([], Escape::Confined | Escape::OutlivesItsSlot) => ReleaseOwner::Frame,
-        ([], Escape::Escapes) => ReleaseOwner::Unproven {
+/// A shape that carries fewer departures than its name promises answers as the
+/// shape it is: an empty list departs nowhere, a list of one departs once.
+fn normal_owner<L: Clone + PartialEq, T: Clone + PartialEq>(
+    facts: &SiteFacts<L, T>,
+) -> ReleaseOwner<L, T> {
+    match &facts.departures {
+        Departures::None => staying_owner(facts.escape),
+        Departures::One(only) => departure_owner(only),
+        Departures::Exclusive { flag, arms } => match arms.as_slice() {
+            [] => staying_owner(facts.escape),
+            [first, rest @ ..] => exclusive_owner(flag, first, rest),
+        },
+        Departures::Stacked(stacked) => match stacked.as_slice() {
+            [] => staying_owner(facts.escape),
+            [only] => departure_owner(only),
+            [_, _, ..] => ReleaseOwner::Unproven {
+                reason: Refusal::TwoRulesClaimed,
+            },
+        },
+    }
+}
+
+/// A value that never departs is the frame's, unless it reaches past the frame
+/// with nothing to account for where it went.
+fn staying_owner<L, T>(escape: Escape) -> ReleaseOwner<L, T> {
+    match escape {
+        Escape::Confined | Escape::OutlivesItsSlot => ReleaseOwner::Frame,
+        Escape::Escapes => ReleaseOwner::Unproven {
             reason: Refusal::NoRuleClaimed,
         },
-        ([only], _) => departure_owner(only),
-        ([_, _, ..], _) => ReleaseOwner::Unproven {
-            reason: Refusal::TwoRulesClaimed,
+    }
+}
+
+/// Each branch is decided as a conditional departure of its own; the site has
+/// an owner only when every branch names the same one. Transfers on every
+/// branch all leave the frame flag-guarded, so they agree.
+fn exclusive_owner<L: Clone + PartialEq, T: Clone + PartialEq>(
+    flag: &L,
+    first: &DepartureKind<T>,
+    rest: &[DepartureKind<T>],
+) -> ReleaseOwner<L, T> {
+    let arm_owner = |kind: &DepartureKind<T>| {
+        departure_owner(&Departure {
+            kind: kind.clone(),
+            reach: DepartureReach::Conditional { flag: flag.clone() },
+        })
+    };
+    let owner = arm_owner(first);
+    match rest.iter().all(|kind| arm_owner(kind) == owner) {
+        true => owner,
+        false => ReleaseOwner::Unproven {
+            reason: Refusal::MixedArms,
         },
     }
 }

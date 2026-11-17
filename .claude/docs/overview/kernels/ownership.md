@@ -450,12 +450,20 @@ constructor can raise and what it does with the receiver, every way the value
 departs the frame — and `decide` answers one owner for the normal path and, when
 the constructor may raise, one for the raising path.
 
+The departures come shaped by the paths they lie on (`Departures`), because two
+departures on exclusive branches are one rule per path, and the same two in
+sequence are two rules for one value.
+
 | Input shape | Normal owner |
 |---|---|
-| confined or outlives its slot, no departure | `Frame` |
-| escapes, no departure | `Unproven { NoRuleClaimed }` |
-| one departure | by kind: `Task`, `Callee`, `Container`, `Field`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged` |
-| two or more departures | `Unproven { TwoRulesClaimed }` |
+| `None`, confined or outlives its slot | `Frame` |
+| `None`, escapes | `Unproven { NoRuleClaimed }` |
+| `One` | by kind: `Task`, `Callee`, `Container`, `Field`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged` |
+| `Exclusive { flag, arms }` | each arm decided as a conditional departure; the shared owner when every arm agrees (transfers all leave `FrameFlagged`), else `Unproven { MixedArms }` |
+| `Stacked`, two or more on one path | `Unproven { TwoRulesClaimed }` |
+
+A shape holding fewer departures than its name promises answers as the shape it
+is: an empty list departs nowhere, a list of one departs once.
 
 | Constructor receiver | Raising-path owner |
 |---|---|

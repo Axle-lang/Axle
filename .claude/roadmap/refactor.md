@@ -2738,7 +2738,6 @@ la compilation d'une allocation sans verdict ou avec deux.
 
 | # | Étape | Doublon supprimé |
 |---|---|---|
-| 1b | `SiteFacts` gagne une structure par chemin : deux départs sur des branches exclusives ne sont pas « deux règles » | faux `Unproven` qui rendrait le vérificateur bloquant sur un programme valide |
 | 2 | `object_sharing` lit le même `hands_over` que drop_insertion (dispatch par trait comprise) | deux `hands_over` |
 | 3 | rétention du receveur et des arguments en champs de `HirFunction`, passe `retention` avant `ctor_inline` ; contre-vérifiée en debug contre l'ancien moteur ; bump de schéma | rétention calculée 4 fois à 2 moments |
 | 4 | escape et codegen lisent ces champs ; `ctor_self_containment` et `self_contained_ctors` supprimés | idem |
