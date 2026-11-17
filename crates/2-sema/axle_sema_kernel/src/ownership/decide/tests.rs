@@ -261,7 +261,7 @@ fn test_decide_exclusive_arms_agreeing_on_a_count_counted() {
 fn test_decide_raising_ctor_contained_unwind_owner_set() {
     assert_eq!(
         decide(&raising(Retention::Contained)).unwind,
-        Some(Owner::Unwind)
+        Some(UnwindOwner::Allocation)
     );
 }
 
@@ -270,7 +270,7 @@ fn test_decide_raising_ctor_parked_unwind_leaked_receiver_parked() {
     let kept = Retention::Kept { at: KeptAt::Field };
     assert_eq!(
         decide(&raising(kept)).unwind,
-        Some(Owner::Leaked {
+        Some(UnwindOwner::Leaked {
             reason: LeakReason::ReceiverParked
         })
     );
@@ -280,7 +280,7 @@ fn test_decide_raising_ctor_parked_unwind_leaked_receiver_parked() {
 fn test_decide_raising_ctor_unread_unwind_leaked() {
     assert_eq!(
         decide(&raising(Retention::Unread)).unwind,
-        Some(Owner::Leaked {
+        Some(UnwindOwner::Leaked {
             reason: LeakReason::ReceiverUnread
         })
     );
@@ -436,20 +436,16 @@ fn test_decide_every_site_facts_combination_yields_one_owner() {
                 };
                 assert_eq!(d.normal.is_unproven(), refused, "{facts:?}");
                 assert_eq!(d.normal == Owner::Frame, !shape.departs && !refused);
-                assert!(
-                    !matches!(d.normal, Owner::Unwind),
-                    "the raising-path owner never answers the normal path"
-                );
 
                 match constructor {
                     ConstructorRaising::CannotRaise => assert_eq!(d.unwind, None),
                     ConstructorRaising::MayRaise { receiver } => {
-                        let owner = d
-                            .unwind
-                            .as_ref()
-                            .expect("a raising ctor has an unwind owner");
-                        assert!(!owner.is_unproven(), "unwind never refuses");
-                        assert_eq!(*owner == Owner::Unwind, receiver == Retention::Contained);
+                        let owner = d.unwind.expect("a raising ctor has an unwind owner");
+                        assert_eq!(
+                            owner == UnwindOwner::Allocation,
+                            receiver == Retention::Contained
+                        );
+                        assert_eq!(decide_unwind(constructor), Some(owner));
                     }
                 }
                 unproven += usize::from(d.is_unproven());
@@ -487,19 +483,6 @@ fn test_decision_table_close_lists_unproven_and_missing() {
     assert_eq!(closed.unproven(), &[2]);
     assert_eq!(closed.acquired(), &[3]);
     assert!(!closed.is_empty());
-}
-
-#[test]
-fn test_decision_table_close_unproven_unwind_alone_is_listed() {
-    let mut table: DecisionTable<u32, &str, &str> = DecisionTable::new();
-    let decision = Decision {
-        normal: Owner::Frame,
-        unwind: Some(Owner::Unproven {
-            reason: Refusal::NoRuleClaimed,
-        }),
-    };
-    assert_eq!(table.file(5, decision), Filed::Accepted);
-    assert_eq!(table.close([5]).unproven(), &[5]);
 }
 
 // ---- field claims ----------------------------------------------------------

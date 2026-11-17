@@ -1181,7 +1181,7 @@ src/
       range_check.rs                          85
       return_type.rs                         108
       shared_value_type.rs                    58
-  hir_passes/                              47872  (281 fichiers)
+  hir_passes/                              47906  (281 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1277,7 +1277,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                27532  (169 fichiers)
+    memory/                                27566  (169 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1288,7 +1288,7 @@ src/
       payload_binder_move.rs                 431
       ptr_offset.rs                          255
       refcount_balance.rs                    441
-      retention.rs                            48
+      retention.rs                            82
       drop_insertion/                      17590  (102 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            126

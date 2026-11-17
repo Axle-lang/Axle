@@ -268,6 +268,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         visibility,
         accessor,
         receiver_retention,
+        unwind_owner,
         locals,
         next_local_id,
         nonneg_locals,
@@ -322,6 +323,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(visibility, h);
     debug_hash(accessor, h);
     debug_hash(receiver_retention, h);
+    debug_hash(unwind_owner, h);
     // A local is where `slot_class`, the FFI-string ownership stamp and the
     // static element count land. `HirLocal` derives `Debug`, so a stamp added
     // to it reaches this line without anyone editing it.

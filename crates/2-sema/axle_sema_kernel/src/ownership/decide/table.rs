@@ -52,7 +52,7 @@ impl<S: Ord + Clone, L, T> DecisionTable<S, L, T> {
     }
 
     /// Close against the sites the program holds: `unproven()` lists those whose
-    /// decision is a refusal on either path, `acquired()` those with none filed.
+    /// decision is a refusal, `acquired()` those with none filed.
     pub fn close(self, sites: impl IntoIterator<Item = S>) -> Closed<S> {
         let missing = sites
             .into_iter()

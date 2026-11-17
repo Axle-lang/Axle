@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 
-use axle_sema_kernel::ownership::decide::Retention;
+use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
@@ -118,6 +118,18 @@ pub struct HirFunction {
     /// over every body of each compilation, a carried body included.
     #[serde(skip)]
     pub receiver_retention: Retention,
+    /// Who releases the block an allocation obtained when this constructor
+    /// raises: the allocation itself, or nobody, declared. Decided by the
+    /// ownership kernel from [`Self::receiver_retention`] and read by the
+    /// allocation lowering, which only picks the release that matches the tier
+    /// (a heap `free`, a refcounted release; nothing for a stack slot or the
+    /// arena).
+    ///
+    /// Stamped by `hir_passes::memory::retention` on every constructor, through
+    /// [`Self::set_unwind_owner`]. `None` on any other function, and before the
+    /// pass: no release, which leaks and never frees storage a copy still names.
+    #[serde(skip)]
+    pub unwind_owner: Option<UnwindOwner>,
     /// Locals introduced in the body, addressed by `LocalId`.
     ///
     /// **Not every live `LocalId` appears here.** A `for-of` induction is bound

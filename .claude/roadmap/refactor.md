@@ -2738,7 +2738,6 @@ la compilation d'une allocation sans verdict ou avec deux.
 
 | # | Étape | Doublon supprimé |
 |---|---|---|
-| 7 | propriétaire au déroulement posé par sema ; codegen le lit (`call_ctor`) | libération d'un bloc abandonné décidée en codegen |
 | 8 | propriétaire normal posé par sema ; drop_insertion ne s'appuie plus sur `HeapAlloc` | tier tas seul couvert |
 | 9 | drapeaux de libération et transferts aux tâches deviennent des départs donnés à `decide` | ferme §695, le reste de §696, §700 |
 | 10 | vérificateur `release_owner_total` (Verify) : `Unproven`, double verdict, champ libéré non prouvé = erreur interne | défaut silencieux « personne ne libère » |

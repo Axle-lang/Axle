@@ -8,7 +8,7 @@ use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout,
     FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint,
-    InlineRequest, IntrinsicLowering, PointerNullability, Retention, SelfAbiKind, TypeId,
+    InlineRequest, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId, UnwindOwner,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -267,20 +267,20 @@ pub(in crate::hir_codegen) fn may_throw(cg: &ProgramCodegen<'_, '_>, id: Functio
     cg.hir.may_throw_for(id)
 }
 
-/// Whether constructor `id` keeps no copy of its receiver past the construction
-/// (`HirFunction::receiver_retention`, stamped by `hir_passes::memory::retention`).
+/// Whether the allocation releases the block constructor `id` abandons by
+/// raising — `HirFunction::unwind_owner`, which sema decided.
 ///
-/// Only [`Retention::Contained`] answers yes: a kept or unread receiver leaves
-/// the block a raising constructor abandons to leak instead of freeing storage
+/// Only [`UnwindOwner::Allocation`] answers yes: a declared leak and an
+/// unstamped constructor leave the block to leak instead of freeing storage
 /// something may still name.
-pub(in crate::hir_codegen) fn keeps_no_receiver(
+pub(in crate::hir_codegen) fn allocation_releases_abandoned_block(
     cg: &ProgramCodegen<'_, '_>,
     id: FunctionId,
 ) -> bool {
     cg.hir
         .functions
         .get(id.0 as usize)
-        .is_some_and(|f| f.receiver_retention == Retention::Contained)
+        .is_some_and(|f| f.unwind_owner == Some(UnwindOwner::Allocation))
 }
 
 /// Whether the function's body exits via `throw` on every path, so LLVM should

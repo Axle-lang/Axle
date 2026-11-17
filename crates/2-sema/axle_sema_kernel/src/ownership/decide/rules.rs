@@ -8,7 +8,7 @@ use super::{
     facts::{
         ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
     },
-    release::{Decision, LeakReason, Refusal, ReleaseOwner},
+    release::{Decision, LeakReason, Refusal, ReleaseOwner, UnwindOwner},
     retention::Retention,
 };
 
@@ -19,7 +19,7 @@ pub fn decide<L: Clone + PartialEq, T: Clone + PartialEq>(
 ) -> Decision<L, T> {
     Decision {
         normal: normal_owner(facts),
-        unwind: unwind_owner(facts.constructor),
+        unwind: decide_unwind(facts.constructor),
     }
 }
 
@@ -104,17 +104,22 @@ fn on_reach<L: Clone, T>(
     }
 }
 
+/// Decide who releases the block a raising constructor abandons — the half of
+/// [`decide`] that reads the constructor alone, so a caller that knows nothing
+/// yet of the normal path asks it without stating facts it does not hold.
+///
 /// A constructor that parks or may park its receiver leaves a block something
 /// else holds, so freeing it on the raising path would free live storage.
-fn unwind_owner<L, T>(constructor: ConstructorRaising) -> Option<ReleaseOwner<L, T>> {
+#[must_use = "a raising-path owner nobody stamps is a block nobody releases"]
+pub fn decide_unwind(constructor: ConstructorRaising) -> Option<UnwindOwner> {
     match constructor {
         ConstructorRaising::CannotRaise => None,
         ConstructorRaising::MayRaise { receiver } => Some(match receiver {
-            Retention::Contained => ReleaseOwner::Unwind,
-            Retention::Kept { .. } => ReleaseOwner::Leaked {
+            Retention::Contained => UnwindOwner::Allocation,
+            Retention::Kept { .. } => UnwindOwner::Leaked {
                 reason: LeakReason::ReceiverParked,
             },
-            Retention::Unread => ReleaseOwner::Leaked {
+            Retention::Unread => UnwindOwner::Leaked {
                 reason: LeakReason::ReceiverUnread,
             },
         }),

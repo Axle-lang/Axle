@@ -64,8 +64,11 @@ constructor it can read: `Contained` when the shared capture walk
 body, `Kept { at }` otherwise. The walk (`ReceiverWalk`) clears exactly one position
 the `nocapture` stamp refuses, `super(…)`, and only into a base constructor that is
 itself contained; the ownership kernel's `RetentionTable` solves that greatest
-fixpoint over the base chain. A constructor that is not `Contained` keeps the
-conservative behaviour: the block leaks on the throwing path.
+fixpoint over the base chain. The same pass asks the kernel's `decide_unwind` who
+releases the abandoned block and stamps `HirFunction::unwind_owner`: `Allocation`
+for a contained receiver, a declared `Leaked` otherwise, which keeps the
+conservative behaviour: the block leaks on the throwing path. Codegen transcribes
+the owner and picks the release the tier needs.
 
 The stamp is taken before `factory_inline` and `ctor_inline` rewrite any
 constructor body, and the escape analysis reads the same stamp: a constructor

@@ -38,7 +38,8 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
-| `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | `read::function::keeps_no_receiver`, in `alloc/heap.rs::call_ctor`; escape through `OwnershipFacts` | `Contained`: the constructor keeps no copy of `self`, so a block it abandons by raising is freed on the unwind edge |
+| `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
+| `HirFunction.unwind_owner` | `Option<UnwindOwner>` | `retention` (pre-check), the kernel's `decide_unwind` | `read::function::allocation_releases_abandoned_block`, in `alloc/heap.rs::call_ctor` | `Some(Allocation)`: a block the constructor abandons by raising is freed on the unwind edge; `Some(Leaked { reason })` and `None` leave it |
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
 `hir_analyses::memory::array_count_check_downgrade`, `hir_passes::idioms::realloc_idiom`
@@ -269,8 +270,10 @@ is declared to the scheduler.
 
 ## `retention`
 
-Stamps `HirFunction::receiver_retention` on every constructor it can read: what the
-constructor does with the object it builds. A constructor that raises abandons the
+Stamps `HirFunction::receiver_retention` on every constructor it can read (what the
+constructor does with the object it builds) and `HirFunction::unwind_owner` on every
+constructor (who releases the block an allocation obtained when that constructor
+raises). A constructor that raises abandons the
 block its allocation obtained, and the allocation frees it on the unwind edge only for
 a `Contained` one; a constructor that parked `self` in a field, a collection or a
 callee that may keep it would otherwise leave a reference to freed memory.
@@ -285,6 +288,13 @@ the walk's capture channel) or `Unread` (native, body-less, `async`: outside the
 solve). A solve the kernel refuses as unconverged stamps every readable constructor
 `Kept { at: Unmodelled }`.
 
+The raising-path owner is the ownership kernel's `decide_unwind` over that verdict:
+`Allocation` for a contained receiver, `Leaked { ReceiverParked }` for a kept one,
+`Leaked { ReceiverUnread }` for an unread one. Every constructor is asked as one that
+may raise, since nothing this early proves otherwise; whether the raising path exists
+is the poll codegen emits from `may_throw`, and codegen picks only the release that
+matches the tier.
+
 **When.** A pre-check row, before `factory_inline` and `ctor_inline` splice bodies into
 constructors. Escape analysis and the allocation lowering read this one stamp rather
 than two verdicts taken at two points of the pipeline. A transform after the stamp may
@@ -294,7 +304,7 @@ walk over every `compile_pass` sample's final program and holds that direction.
 
 | Reader | Behaviour |
 |---|---|
-| `read::function::keeps_no_receiver` | only `Contained` frees: kept or unread leaves the block to leak on the throwing path |
+| `read::function::allocation_releases_abandoned_block` | only `unwind_owner == Some(Allocation)` frees: a declared leak or an unstamped constructor leaves the block on the throwing path |
 | `OwnershipFacts::allocation_may_park_receiver` (escape `collector::mark_retained_ctor_args`, arena `frame_escape`) | a `Kept` constructor escapes its own allocation: never `stack`, never arena, released by the holder; an `Unread` one is left where it was, a native constructor building a handle the runtime owns |
 
 ## See also

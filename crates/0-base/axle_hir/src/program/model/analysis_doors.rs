@@ -7,7 +7,7 @@
 //! protocol between writers (when there is more than one) lives on the door
 //! that owns it.
 
-use axle_sema_kernel::ownership::decide::Retention;
+use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 
 use crate::program::AnalysesRun;
 use crate::stmt::LoopUnrollDirective;
@@ -33,6 +33,12 @@ impl HirFunction {
     /// alone concludes it.
     pub fn set_receiver_retention(&mut self, receiver_retention: Retention) {
         self.receiver_retention = receiver_retention;
+    }
+
+    /// Stamp [`Self::unwind_owner`]; `hir_passes::memory::retention` alone
+    /// concludes it.
+    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner>) {
+        self.unwind_owner = unwind_owner;
     }
 
     /// Stamp [`Self::ctor_inits_all`]; `hir_analyses::ctor_init` alone concludes it.

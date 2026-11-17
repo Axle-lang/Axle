@@ -26,8 +26,6 @@ pub enum ReleaseOwner<L, T> {
     Field,
     /// The last drop of a counted object.
     Counted,
-    /// Only the raising path: the block a constructor abandons by raising.
-    Unwind,
     /// Declared to be left unreleased, never silently.
     Leaked {
         /// Why the storage is not released.
@@ -45,6 +43,24 @@ impl<L, T> ReleaseOwner<L, T> {
     pub fn is_unproven(&self) -> bool {
         matches!(self, ReleaseOwner::Unproven { .. })
     }
+}
+
+/// Who releases the block a constructor abandons by raising.
+///
+/// Its own type rather than a variant of [`ReleaseOwner`]: the raising path
+/// never refuses and never names a flag or a join, and the normal path never
+/// answers with the allocation's own release of an unbuilt object.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UnwindOwner {
+    /// The allocation releases its own block, the object being unbuilt and
+    /// nothing else naming it.
+    Allocation,
+    /// Declared to be left unreleased, never silently.
+    Leaked {
+        /// Why the block is not released.
+        reason: LeakReason,
+    },
 }
 
 /// Why a declared leak is not released.
@@ -85,12 +101,13 @@ pub struct Decision<L, T> {
     /// Who releases when the allocation completes normally.
     pub normal: ReleaseOwner<L, T>,
     /// Who releases when the constructor raises; `None` when it cannot.
-    pub unwind: Option<ReleaseOwner<L, T>>,
+    pub unwind: Option<UnwindOwner>,
 }
 
 impl<L, T> Decision<L, T> {
-    /// `true` when either path ended in a refusal.
+    /// `true` when the normal path ended in a refusal; the raising path has no
+    /// refusal to end in.
     pub fn is_unproven(&self) -> bool {
-        self.normal.is_unproven() || self.unwind.as_ref().is_some_and(ReleaseOwner::is_unproven)
+        self.normal.is_unproven()
     }
 }

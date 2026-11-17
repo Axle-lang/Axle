@@ -82,6 +82,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         atomic_lowering,
         accessor,
         receiver_retention,
+        unwind_owner,
         self_abi,
         visibility,
         is_template_body,
@@ -155,9 +156,10 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "params": params.len(),
         "locals": locals.len(),
     });
-    // Set after the literal: one more key would take `json!` past its
-    // recursion limit.
+    // Set after the literal: more keys would take `json!` past its recursion
+    // limit.
     record["receiver_retention"] = json!(format!("{receiver_retention:?}"));
+    record["unwind_owner"] = json!(format!("{unwind_owner:?}"));
     record
 }
 

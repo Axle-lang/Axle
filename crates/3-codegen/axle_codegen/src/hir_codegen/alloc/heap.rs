@@ -301,9 +301,10 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, site: AllocSite<'_>) -> Option<Func
 /// The allocation's unwind edge carries sema's owned-local cleanup list, as a
 /// throwing call's does. The block the allocation obtained is on no such list
 /// (no local names it yet), so a raising constructor's edge releases it first —
-/// but only when sema proved the constructor keeps no copy of `self`
-/// ([`read::function::keeps_no_receiver`]); a constructor that parked it in a
-/// field, a collection or a callee leaves the block to leak rather than dangle.
+/// but only when sema decided the allocation owns that release
+/// ([`read::function::allocation_releases_abandoned_block`]); a constructor that
+/// parked `self` in a field, a collection or a callee leaves the block to leak
+/// rather than dangle.
 /// Fields the constructor already wrote are not released: the object is not
 /// built, so its destructor does not run, and nothing tracks which were set.
 fn call_ctor<'ctx, 'hir>(
@@ -316,7 +317,8 @@ fn call_ctor<'ctx, 'hir>(
     let ctor = cg.resolve_function(ctor_fid)?;
     cg.ir().call(ctor, lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
-        let abandoned = abandoned.filter(|_| read::function::keeps_no_receiver(cg, ctor_fid));
+        let abandoned =
+            abandoned.filter(|_| read::function::allocation_releases_abandoned_block(cg, ctor_fid));
         match abandoned {
             Some(block) => exceptions::emit_polled_unwind_check_abandoning(cg, unwind, block)?,
             None => exceptions::emit_polled_unwind_check(cg, unwind)?,
@@ -375,7 +377,7 @@ mod tests {
     use axle_hir::{
         naming, ArenaId, CtorDisposition, HirAllocStrategy, HirAllocation, HirArenaAllocation,
         HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, HirType, HirTypeDef, KeptAt, ParamId, Retention, Visibility,
+        HirStmt, HirStmtKind, HirType, HirTypeDef, LeakReason, ParamId, UnwindOwner, Visibility,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -536,22 +538,24 @@ mod tests {
             .map(|f| f.id)
             .expect("box_program registers the constructor");
         hir.set_may_throw_table(HashSet::from([constructor]));
-        set_box_ctor_retention(&mut hir, Retention::Contained);
+        set_box_ctor_unwind_owner(&mut hir, UnwindOwner::Allocation);
         hir
     }
 
-    /// Stamp what [`box_program`]'s constructor does with its receiver, as the
-    /// sema retention pass would.
-    fn set_box_ctor_retention(hir: &mut HirProgram, retention: Retention) {
+    /// Stamp who releases the block [`box_program`]'s constructor abandons by
+    /// raising, as the sema retention pass would.
+    fn set_box_ctor_unwind_owner(hir: &mut HirProgram, owner: UnwindOwner) {
         hir.functions
             .iter_mut()
             .find(|f| f.name == BOX_CTOR)
             .expect("box_program registers the constructor")
-            .set_receiver_retention(retention);
+            .set_unwind_owner(Some(owner));
     }
 
-    /// A receiver parked in a field of an argument.
-    const KEPT_IN_A_FIELD: Retention = Retention::Kept { at: KeptAt::Field };
+    /// The raising-path owner of a constructor that parks its receiver.
+    const RECEIVER_PARKED: UnwindOwner = UnwindOwner::Leaked {
+        reason: LeakReason::ReceiverParked,
+    };
 
     /// A raising constructor sema could not prove contained leaves its block
     /// alone: freeing storage a field or a collection may still name is a
@@ -559,7 +563,7 @@ mod tests {
     #[test]
     fn test_heap_alloc_raising_constructor_that_keeps_self_does_not_free() {
         let mut hir = raising_box_program(HirExprKind::HeapAlloc);
-        set_box_ctor_retention(&mut hir, KEPT_IN_A_FIELD);
+        set_box_ctor_unwind_owner(&mut hir, RECEIVER_PARKED);
         let body = make_body(&hir);
         assert!(
             body.contains(BOX_CTOR),
@@ -651,7 +655,7 @@ mod tests {
     #[test]
     fn test_shared_alloc_raising_constructor_that_keeps_self_does_not_release() {
         let mut hir = raising_box_program(HirExprKind::SharedAlloc);
-        set_box_ctor_retention(&mut hir, KEPT_IN_A_FIELD);
+        set_box_ctor_unwind_owner(&mut hir, RECEIVER_PARKED);
         let body = make_body(&hir);
         assert!(
             !body.contains(&format!("@{}(", symbol::SHARED_FREE)),

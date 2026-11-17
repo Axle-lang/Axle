@@ -17,7 +17,7 @@ release and drops the answer may still emit it.
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 | `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
-| `ownership::decide` | **who owes** — one verdict per allocation site from property facts: `Retention` and the greatest-fixpoint `RetentionTable` (the caller supplies the body walk as `CaptureWalk`), `ReleaseOwner`, `SiteFacts` and the pure total `decide`, `DecisionTable` (a second filing is `Filed::Held`; `close` returns a `Closed`), `FieldClaims::verify` (both directions) |
+| `ownership::decide` | **who owes** — one verdict per allocation site from property facts: `Retention` and the greatest-fixpoint `RetentionTable` (the caller supplies the body walk as `CaptureWalk`), `ReleaseOwner` and `UnwindOwner`, `SiteFacts` and the pure total `decide` (its raising half `decide_unwind`), `DecisionTable` (a second filing is `Filed::Held`; `close` returns a `Closed`), `FieldClaims::verify` (both directions) |
 
 The ledger answers *whether* a storage is released and *with what plan*; it
 holds no order. Where a release runs is the exit frames' answer, kept apart
@@ -465,15 +465,18 @@ sequence are two rules for one value.
 A shape holding fewer departures than its name promises answers as the shape it
 is: an empty list departs nowhere, a list of one departs once.
 
-| Constructor receiver | Raising-path owner |
+| Constructor receiver | Raising-path owner (`UnwindOwner`) |
 |---|---|
-| contained | `Unwind` |
+| contained | `Allocation` |
 | kept | `Leaked { ReceiverParked }` |
 | unread | `Leaked { ReceiverUnread }` |
 
+The raising side is its own type: it never refuses and never names a flag or a
+join, and `decide_unwind` answers it from the constructor alone, for a caller
+that knows nothing yet of the normal path (`hir_passes::memory::retention`).
+
 No variant means "nobody": `Unproven` is a refusal, listed by
-`DecisionTable::close` for a verifier to reject, and the unwind side never
-refuses. The rule table has no default arm, so a new fact must be handled in
+`DecisionTable::close` for a verifier to reject. The rule table has no default arm, so a new fact must be handled in
 `decide` before the crate compiles; an exhaustive test enumerates every fact
 combination.
 
