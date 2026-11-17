@@ -1,6 +1,6 @@
 # Ownership decision centre — architecture sketch
 
-Status: accepted; migration in progress (step 1 + 6 landed, `cff27b334`). Author: `arch`. Date: 2026-11-17.
+Status: accepted; migration in progress (steps 1, 1b, 2, 3, 4, 6, 7 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18.
 Resume from §0 below; the open work is ledger entry `§701` (`.claude/roadmap/refactor.md`).
 
 The rule this sketch enforces: **every ownership question has one decider,
@@ -9,7 +9,29 @@ decider, and two deciders diverge.
 
 ---
 
-## 0. Where the work stands (handoff, 2026-11-17)
+## 0. Where the work stands
+
+### 0.0 Update 2026-11-18
+
+| Commit | Content |
+|---|---|
+| `aec9270f8` | step 1b: `Departures { None, One, Exclusive, Stacked }`, `Refusal::MixedArms` |
+| `e05312a5d` | step 2: `object_sharing` reads `CalleeReturns::hands_over` |
+| `cdb6d6c3d` / `b4cdd5e5f` | §702 filed then fixed: `synth_dtor`'s shared-slot test was a third reader of "is this store a transfer"; `ProgramCallees` |
+| `4d1950f58` | steps 3 + 4: `HirFunction::receiver_retention`, pass `retention` before the inliners, `ctor_self_containment` deleted, corpus guard `axle_sema/tests/receiver_retention.rs` |
+| `70351efd6` | step 5 dropped (see §4) |
+| `ed5456303` | step 7: `UnwindOwner`, `decide_unwind`, `HirFunction::unwind_owner`; codegen transcribes |
+
+Deviations from §3, decided on reading the code:
+
+- No schema bump: the stamps are `#[serde(skip)]`, recomputed per compilation like `AllocEscape`.
+- `param_retention` is not built: no reader needs it once step 5 fell.
+- The unwind owner rides on the constructor (`HirFunction`), not on each allocation payload: it depends on the constructor alone, and the payloads have no `Default` (96 literals).
+- Step 8 alone would only rename `AllocEscape` (each tier already has its one releaser: stack dtor, heap scope release, arena rewind, refcount). It is worth doing only with step 9's departures, so 8 and 9 land together. The drop flag is a local `drop_insertion` mints itself, so a verdict stamped before it cannot name the flag: the flag key is the owning binding.
+
+Next: steps 8 + 9 together (departures fed to `decide`; closes §695, the rest of §696, §700), then 10 (the verifier), then 11 (one field plan).
+
+## 0.A Handoff, 2026-11-17
 
 ### 0.1 Branch and commits
 
