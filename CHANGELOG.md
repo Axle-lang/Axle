@@ -43,6 +43,33 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object whose constructor stores `self` elsewhere is no longer placed in the arena.**
+  `constructor(mut reg : Registry) { reg.last = self; }` hands the object to `reg`, which outlives
+  the allocating function; the arena rewound it under the holder, whose destructor then freed it.
+  Such an object now lives on the heap, owned by the holder.
+
+- **A move followed by `break` or `return` inside a loop is no longer refused as `E0505`.**
+  `for (…) { if (c) { eat(a); break; } }` leaves the loop on the path that consumed `a`, so no
+  later turn reads it; the check used to send that path back to the loop header. A move followed
+  by `continue`, or by nothing, is still refused, and so is a read of `a` after the loop.
+- **An object whose constructor stores `self` somewhere that outlives the frame is no longer
+  placed on the stack.** `reg.last = self;` in a constructor made its holder free a stack slot
+  (`free(): invalid pointer`); such an object now stays on the heap and its holder releases it.
+- **An object a task is launched on and the function awaits is released.** `let c = new Counter();
+  let f = spawn bump(c); …; await f; return c.n;` leaked `c` whenever the function named it after
+  the launch, launched it twice or read it in the loop that joins each turn. The function now
+  releases it after the awaits, on every normal exit. A path that raises between the launch and
+  the await still leaves it unreleased, and an object whose task is never awaited on some path, is
+  awaited under `.timeout(ms)`, or sits in a function with a `try` is left as before.
+- **An object lent to a `spawn` through one of its fields is released.** `spawn work(j.ds)`, where
+  the launching function never names `j` again, leaked `j` and `j.ds`; the task now takes the
+  whole object and releases it once the target returns.
+- **A function's result handed to an `own` parameter on one branch is released on the other.**
+  `let b = make(); if (c) { eat(b); }` leaked `b` whenever `c` was false; the result of a call
+  that returns a fresh value is now released on the path that did not move it.
+- **A buffer or object moved through a copy of its name on one branch is released on the other.**
+  `let b = a; if (c) { eat(b); }` (or `eat(a)`) leaked the value whenever `c` was false; the two
+  names are one value and one flag now says which path gave it away.
 - **A value stored after an `own` move is released.** `b = grow(b, ..)` (and any
   `eat(a); a = new Node(2);`) left the new value unreleased; it is now released once, at the
   scope's exit or the next replacement. The http client's read loops no longer leak a buffer per
@@ -50,6 +77,15 @@ under **Breaking**.
 - **A heap object whose constructor raises is freed**, unless the constructor stored `self`
   somewhere before raising (then it is left, as before). Fields the constructor set before raising
   are not released.
+- **A `share new` whose constructor raises releases its block**, under the same condition as a
+  heap object (the constructor kept no copy of `self`).
+- **`new C(f())` no longer leaks when `f()` raises.** The arguments of a construction are now
+  evaluated before its memory is taken, so a raising argument leaves nothing behind. The memory of
+  a nested `new A(new B())` is taken in the order `B`, `A`; no program can observe it.
+- **A constructor that declares what it throws is released when it raises, wherever its object
+  goes.** An object that outlives the function keeps the constructor call, which frees what the
+  constructor built; one confined to the function is merged into its `let` site as before and
+  keeps its stack and arena placement.
 - **A caught exception's message kept in a `string | null` local is released.**
 - **Rebinding a `Closeable` that is still open is `E0511`** (`p = open2();` while `p` holds an
   unclosed resource).
