@@ -1,10 +1,119 @@
 # Ownership decision centre — architecture sketch
 
-Status: proposal for decision. Author: `arch`. Date: 2026-11-17.
+Status: accepted; migration in progress (step 1 + 6 landed, `cff27b334`). Author: `arch`. Date: 2026-11-17.
+Resume from §0 below; the open work is ledger entry `§701` (`.claude/roadmap/refactor.md`).
 
 The rule this sketch enforces: **every ownership question has one decider,
 stamped once, read everywhere**. A reader that recomputes a verdict is a second
 decider, and two deciders diverge.
+
+---
+
+## 0. Where the work stands (handoff, 2026-11-17)
+
+### 0.1 Branch and commits
+
+Branch `fix/ledger-sweep`, **local only, not pushed** (the user pushes on request).
+No `Co-Authored-By` trailer in any commit (user rule). Commit with
+`rtk proxy git commit -F <file>`: the `rtk` proxy drops a commit body otherwise.
+
+| Commit | Content |
+|---|---|
+| `cff27b334` | kernel `ownership::decide` — steps 1 and 6 of §4 |
+| `ee0ccd5fd` | flow check: `break` / `continue` / `return` route out of a loop (`Reach`, `LoopJumps`) |
+| `07eaae486` | runtime: `alloc_report.rs` split from `alloc_stats.rs` |
+| `db4f6a16e` | `tools/hooks/before_done.sh`: every changed run sample held to allocation balance |
+| `934a752a2` | memory fixes: parked receiver off stack **and** arena, joined-task release, own-move flags + alias sets, `share new` raise release, raising ctor inline gate, enum-field claim check |
+| `b747b0090` | ledger §695 / §696 / §700 + this record |
+| `61f71e0f9` | CHANGELOG |
+| `301b97eb5` | ledger `§701` = the rest of this migration |
+
+At `61f71e0f9` the whole definition of done was green: fmt, clippy `-D warnings`,
+`cargo test --workspace --no-fail-fast` (169 binaries ok), every watchdog +
+`test_watchdogs.sh`, integration corpus with `--include-ignored` (1099 passed,
+0 failed, `UNBALANCED_CEILING` = 58). Each of the first three commits passes
+`cargo check --workspace --all-targets` alone.
+
+Untouched and not ours: `tests/programs/smalt` (submodule, modified) and the
+`v0.*-discord.md` files at the root (untracked).
+
+### 0.2 What exists now
+
+Kernel (`crates/2-sema/axle_sema_kernel/src/ownership/decide/`, HIR-free, generic):
+
+| Item | File | Note |
+|---|---|---|
+| `Retention { Contained, Kept { at: KeptAt }, Unread }`, `worst()` | `retention.rs` | order Contained < Unread < Kept |
+| `CaptureWalk<F>` trait, `RetentionTable::solve(functions, &walk) -> Result<_, Unconverged>`, `get`, `iter` | `retention.rs` | greatest fixpoint, round cap `2n+2`; `get` answers `Unread` outside the solve |
+| `Escape { Confined, OutlivesItsSlot, Escapes }`, `ConstructorRaising { CannotRaise, MayRaise { receiver } }`, `Departure { kind, reach }`, `DepartureReach { Always, Conditional { flag } }`, `DepartureKind { Launch, OwnParam, Container, Field, Counted, Join { join }, Leaks { reason } }`, `SiteFacts { escape, constructor, departures: Vec<Departure> }` | `facts.rs` | |
+| `ReleaseOwner` (11 variants), `LeakReason`, `Refusal { NoRuleClaimed, TwoRulesClaimed }`, `Decision { normal, unwind: Option<_> }` | `release.rs` | |
+| `decide(&SiteFacts) -> Decision` | `rules.rs` | pure, `#[must_use]`, no `_` arm |
+| `DecisionTable::{new, file -> Filed { Accepted, Held }, get, close -> Closed<S>}` | `table.rs` | `close` reuses the ledger's `Closed` (`Closed::from_parts`, `ownership/close.rs`) |
+| `FieldClaims::{claim, holds, verify -> FieldClaimCheck}` | `claims.rs` | both directions |
+
+24 tests in `decide/tests.rs`, including the exhaustive
+`test_decide_every_site_facts_combination_yields_one_owner`. **No sema caller yet.**
+
+Other engines that landed in this batch and that the migration must absorb,
+not duplicate:
+
+| Engine / fact | Where | Absorbed by step |
+|---|---|---|
+| `dataflow::pending` (open obligations, `PendingVerdict`) | `axle_sema_kernel/src/dataflow/pending/` | 9 (feeds `DepartureKind::Join`) |
+| `AllocEscape::EscapesToJoinedTasks` + `ExitPaths::{EveryExit, NormalExitsOnly}` + `CleanupEntry::ReleaseAfterTasks` | `axle_hir/src/verdict/escape.rs`, `drop_insertion/ledger/` | 8–9 (`ReleaseOwner::FrameAfterJoin`) |
+| `SelfContainedConstructors` → `ReceiverFate { Contained, Parked, Unread }` | `axle_hir_facts/src/ownership/param/self_contained.rs` | 3–4 (becomes `Retention`) |
+| `OwnershipFacts::allocation_may_park_receiver` read by the stack collector **and** the arena walker (`escape/arena/frame_escape/visit.rs`) | `axle_hir_facts/src/ownership/retention.rs` | 4 |
+| `OwnerSet { owner, aliases }`, `Departures { all, rebindable }` | `drop_insertion/bindings/flag_candidates.rs`, `drop_flags.rs` | 9 |
+| `CtorThrows { Declared, Never }` + `escaping_allocations()` | `ctor_inline/mod.rs`, `escape/escaping_allocations.rs` | 7 |
+| `ArgHandover::RootTransferred { root, release }` | `axle_hir/src/expr/payloads/handover.rs` | 9 |
+
+### 0.3 The next step: 1b, before anything else
+
+`decide` treats any two departures as `Refusal::TwoRulesClaimed`. Two
+departures on **mutually exclusive branches** (moved to an `own` parameter in the
+`if`, stored in a field in the `else`) are one rule per path, not two. Today that
+is harmless (no caller); once step 10's verifier is a `Verify` row it would
+refuse a valid program.
+
+Fix: give `SiteFacts` per-path structure — e.g. `departures: Vec<PathDepartures>`
+where each path carries at most one departure, or a `DepartureReach::Exclusive
+{ group }` — and make the exhaustive test cover "two exclusive departures → one
+owner (`FrameFlagged`)" and "two departures on one path → `Unproven`". Kernel
+only; no sema change.
+
+Then step 2 (§4): `object_sharing/source.rs:~74` reads
+`CalleeReturns::hands_over` (`drop_insertion/program/callee_returns.rs:~102`)
+with the trait dispatch passed in. Write first a repro where the two disagree
+(a trait call whose implementer hands over its result) and see it red.
+
+### 0.4 How to run the work (lessons paid for in this session)
+
+- **Agent type.** `memory`, `sema`, `codegen`, `dev` agents have **no Bash**:
+  they cannot compile and stopped without writing code. A writer that must
+  see a test red uses `debugger` (has Bash), told not to touch git.
+- **Narrow lots, disjoint files**; agents running in parallel rebuild the same
+  `target/debug/axle` — the hook and manual runs report spurious "does not
+  compile" (`Text file busy`) while another build links.
+- **Every `cargo test` / `cargo build` through `guard`**; the verdict is the
+  whole definition of done with `--no-fail-fast` and `--include-ignored`.
+- **The corpus at HEAD was red before this batch** and nobody saw it. Start a
+  session by one guard run of `-- --ignored alloc_balanced` before trusting the
+  tree.
+- **An agent's claim is not a proof.** Three of this batch's designs were wrong
+  on first reading (children-first splice: premise false, memset is kept for a
+  raising ctor; E0505: half true positive; arena: unsound, found only by the
+  red test). Each fix was kept only after a test was seen red.
+- Hook: `bash tools/hooks/before_done.sh` builds each changed `compile_pass`
+  sample under `target/hook-samples/` (the sandbox refuses `/tmp`).
+
+### 0.5 Open ledger entries tied to this record
+
+| Entry | File | Closed by |
+|---|---|---|
+| `§701` the migration itself | `refactor.md` | steps 1b–11 |
+| `§695` a value reassigned before the join (`l1b_spawn_then_reassign_no_uaf.axle`) | `bugs.md` | 9 (needs a release deferred to the join) |
+| `§696` own-move forms still withheld: `b = a`, store into an alias-set member, `drop`, `for` header, `async fn`, move inside a condition / `&&` / ternary, call result that may alias, `httpline.axle` ~92 | `bugs.md` | 9 |
+| `§700` a local moved later in its body is not released on an earlier raising call's unwind edge | `bugs.md` | 8–9 (owner up to the departure point, not for the whole body) |
 
 ---
 
@@ -305,12 +414,12 @@ Each step lands alone with the corpus green and names the duplicate it removes.
 
 | # | Step | Removes |
 |---|---|---|
-| 1 | Kernel: `ownership::decide` with `Retention`, `KeptAt`, `RetentionTable` (fixpoint generic over `F`), unit tests. No caller. | — |
+| 1 ✅ | Kernel: `ownership::decide` with `Retention`, `KeptAt`, `RetentionTable` (fixpoint generic over `F`), unit tests. No caller. | — |
 | 2 | `object_sharing/source.rs:74` reads `CalleeReturns::hands_over` (needs `TraitDispatch` passed in). | q4 second `hands_over` |
 | 3 | `verdict/retention.rs` + `HirFunction::{receiver_retention, param_retention}` + setters; pass `hir_analyses::memory::retention` before `ctor_inline`; `CURRENT_SCHEMA_VERSION` bump. Dual-run: assert the new field equals `SelfContainedConstructors::of` in debug. | — |
 | 4 | `OwnershipFacts::allocation_may_park_receiver` and codegen `keeps_no_receiver` read the field; delete `ctor_self_containment` and `HirProgram::self_contained_ctors` (+ fingerprint, fact_doors). | q1 receiver: 4 computations → 1 |
 | 5 | `retains_arg` / `retains_arg_async` become projections of `param_retention` with an explicit `RetentionView::{Call, Launch}` argument — the variant is chosen by the call kind, recorded in the HIR, not by the reader. | q1 sync/async choice at ~20 readers |
-| 6 | Kernel `ReleaseOwner`, `SiteFacts`, `decide`, `DecisionTable`. Unit tests only. | — |
+| 6 ✅ | Kernel `ReleaseOwner`, `SiteFacts`, `decide`, `DecisionTable`. Unit tests only. | — |
 | 7 | `verdict/release.rs` on alloc payloads; `release_owner` pass stamps only the **unwind** owner; codegen `heap.rs:319` reads it; `BlockOwner` derives from it. | q3 codegen-assembled unwind release |
 | 8 | `release_owner` stamps the **normal** owner; `drop_insertion/walk/decl.rs:337` and `branch_owner.rs:102` read `ReleaseOwner` instead of `HeapAlloc + is_confined`. | q2/q3 spelling reader (Heap-tier only) |
 | 9 | Drop flags and handover become `Departures` fed to `decide`; `flag_candidates` keeps the *proof*, not the decision. | q3 flag decider keyed on `let` |
