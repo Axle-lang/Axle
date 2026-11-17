@@ -64,6 +64,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : un résultat écarté fuit | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
+| `§701` | « Qui libère cette allocation » est tranché à plusieurs endroits qui divergent | [`refactor.md`](refactor.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |

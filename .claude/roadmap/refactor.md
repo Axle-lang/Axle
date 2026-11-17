@@ -2720,3 +2720,39 @@ Relevé à la relecture de la branche, sans rien changer.
 
 **Taille** : S chacune ; M pour la marche commune des deux preuves d'éléments.
 
+
+## §701. « Qui libère cette allocation » est tranché à plusieurs endroits qui divergent 🔴
+
+Six paires de décideurs répondent séparément à une même question de propriété
+(inventaire avec `fichier:ligne` dans
+`.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`). Chaque
+divergence est un bug : le constructeur qui garde `self` promu sur la pile puis
+dans l'arène, la libération d'un argument de `spawn` dérivée par le codegen, une
+forme que personne ne réclame et qui fuit en silence.
+
+**Cible** : un seul décideur, `axle_sema_kernel::ownership::decide` (étape 1 faite),
+un verdict `ReleaseOwner` posé sur chaque allocation, et un vérificateur qui refuse
+la compilation d'une allocation sans verdict ou avec deux.
+
+**Reste, dans l'ordre (chaque étape seule, corpus vert)** :
+
+| # | Étape | Doublon supprimé |
+|---|---|---|
+| 1b | `SiteFacts` gagne une structure par chemin : deux départs sur des branches exclusives ne sont pas « deux règles » | faux `Unproven` qui rendrait le vérificateur bloquant sur un programme valide |
+| 2 | `object_sharing` lit le même `hands_over` que drop_insertion (dispatch par trait comprise) | deux `hands_over` |
+| 3 | rétention du receveur et des arguments en champs de `HirFunction`, passe `retention` avant `ctor_inline` ; contre-vérifiée en debug contre l'ancien moteur ; bump de schéma | rétention calculée 4 fois à 2 moments |
+| 4 | escape et codegen lisent ces champs ; `ctor_self_containment` et `self_contained_ctors` supprimés | idem |
+| 5 | le genre d'appel (sync / async) posé sur le HIR | ~20 lecteurs qui choisissent `retains_arg` / `retains_arg_async` |
+| 6 | (fait avec l'étape 1) | — |
+| 7 | propriétaire au déroulement posé par sema ; codegen le lit (`call_ctor`) | libération d'un bloc abandonné décidée en codegen |
+| 8 | propriétaire normal posé par sema ; drop_insertion ne s'appuie plus sur `HeapAlloc` | tier tas seul couvert |
+| 9 | drapeaux de libération et transferts aux tâches deviennent des départs donnés à `decide` | ferme §695, le reste de §696, §700 |
+| 10 | vérificateur `release_owner_total` (Verify) : `Unproven`, double verdict, champ libéré non prouvé = erreur interne | défaut silencieux « personne ne libère » |
+| 11 | un seul calcul du plan de champs, vérifié dans les deux sens | deux `FieldPlan::build` |
+
+**Garde** : les tests de la fiche §5 (kernel exhaustif, un test sema par motif
+d'écriture, accord sur tout le corpus avec plancher de non-vacuité) et le balayage
+`alloc_balanced`.
+
+**Sévérité** : 🔴 (tant qu'il n'est pas fait, chaque nouvelle forme peut fuir ou
+pendre sans qu'aucun gate ne le voie).
