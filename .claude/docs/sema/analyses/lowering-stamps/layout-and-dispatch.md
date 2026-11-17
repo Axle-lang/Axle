@@ -220,9 +220,8 @@ A per-**class** verdict on whether an instance may be held by more than one owni
 place. A class stored into a field, or into a slot of a field array, is released by
 the container's destructor on the assumption that the container is its only holder;
 `self.b[0] = self.a[0]` falsifies it, and both destructors then release the object.
-The pass runs once, after `bound-dispatch` (a direct call is what lets it prove a
-callee hands its result over) and before the field cleanups are chosen. It stamps
-and files; it rewrites no expression.
+The pass runs once, after `bound-dispatch` and before the field cleanups are
+chosen. It stamps and files; it rewrites no expression.
 
 | Stamps onto | Field |
 |---|---|
@@ -240,7 +239,10 @@ kernel (`ownership::sharing`) holds the lattice; this pass files into it.
 2. **File every store** into an owning place: a field, or a slot of an array a field
    holds, of an owned class pointer. The stored value is a unique transfer when it is
    a fresh allocation or `null`, a clean single-owner temp, an `own` parameter, or the
-   result of a call whose callee hands it over (`ReturnedStorage::caller_solely_owns`).
+   result of a call whose callee hands it over. That last answer is
+   `CalleeReturns::hands_over`, the one `drop_insertion` reads: a call through a
+   trait-typed receiver hands over when every body dispatch may reach does, so the
+   store is a transfer here exactly when the caller owes its release there.
    Anything else is a read of a second holder, and the class's family needs a count.
    A slot of an array never equals another slot, so `self.a[0] = self.a[1]` counts.
 3. **A `dyn Trait` slot** unites the trait with its implementers and forbids the family

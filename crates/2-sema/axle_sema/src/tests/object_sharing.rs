@@ -250,3 +250,57 @@ class Holder {{
         vec![SharingWitnessKind::UnprovenValue]
     );
 }
+
+const MAKERS: &str = "trait Maker {
+    fn make(self) : Item;
+}
+class One : Maker {
+    pub fn make(self) : Item { return new Item(1); }
+}
+";
+
+/// A call through a trait-typed receiver whose every implementer hands back a
+/// fresh object is a unique transfer, as a direct call to such a body is: the
+/// answer is the one `drop_insertion` reads, over the same dispatch rows.
+#[test]
+fn test_object_sharing_trait_call_result_of_fresh_returns_stays_sole() {
+    let source = format!(
+        "{ITEM}{MAKERS}
+class Two : Maker {{
+    pub fn make(self) : Item {{ return new Item(2); }}
+}}
+class Holder {{
+    a : Item[] = new Item[2];
+    pub fn fill(mut self, m : Maker) : void {{ self.a[0] = m.make(); }}
+}}
+"
+    );
+    let p = program(&source);
+    assert_eq!(sharing_of(&p, "Item"), ClassSharing::Sole);
+    assert!(witness_kinds(&p, "Item").is_empty());
+}
+
+/// One implementer that hands out an object it keeps is enough: the call's
+/// answer is the weakest over the bodies dispatch may reach.
+#[test]
+fn test_object_sharing_trait_call_with_one_aliasing_implementer_counts_the_class() {
+    let source = format!(
+        "{ITEM}{MAKERS}
+class Keeper : Maker {{
+    held : Item;
+    constructor() {{ self.held = new Item(3); }}
+    pub fn make(self) : Item {{ return self.held; }}
+}}
+class Holder {{
+    a : Item[] = new Item[2];
+    pub fn fill(mut self, m : Maker) : void {{ self.a[0] = m.make(); }}
+}}
+"
+    );
+    let (p, _refused) = analyze_code_recovering(&source);
+    assert_eq!(sharing_of(&p, "Item"), ClassSharing::Counted);
+    assert_eq!(
+        witness_kinds(&p, "Item"),
+        vec![SharingWitnessKind::UnprovenCallResult]
+    );
+}

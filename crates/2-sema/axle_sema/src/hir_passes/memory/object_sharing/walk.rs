@@ -6,27 +6,25 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVi
 use axle_hir::{
     FunctionId, HirExpr, HirExprKind, HirProgram, HirType, HirTypeDef, SharingSite, TypeId,
 };
-use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use axle_sema_kernel::ownership::{Sharing, Source};
 
 use super::families::{self, Ledger};
 use super::places::OwningPlace;
 use super::source::StoredValues;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// File every store of every body, and close the ledger.
 pub(super) fn file_stores(
     program: &HirProgram,
-    ownership: &OwnershipFacts,
-    returns_fresh: &[ReturnedStorage],
+    callees: CalleeReturns<'_>,
 ) -> Sharing<TypeId, SharingSite> {
     let mut ledger = families::declare_classes(program);
     let mut united = HashSet::new();
     for function in program.functions.iter().filter(|f| f.is_rewritable_body()) {
         let mut walker = StoreWalker {
             program,
-            values: Some(StoredValues::of(function, ownership, returns_fresh)),
+            values: Some(StoredValues::of(function, callees)),
             function: Some(function.id),
             ledger: &mut ledger,
             united: &mut united,

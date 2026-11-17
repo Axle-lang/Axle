@@ -8,9 +8,9 @@
 //!
 //! Entry: the program (for the dispatch rows) and the verdict vector as proven
 //! so far. Exit: one answer per call target, which the return-path analysis, the
-//! element reclaim proofs and the ledger's acquisition all read. They read it
-//! here rather than each resolving a callee, so a target cannot be proven fresh
-//! by one reader and aliasing by another.
+//! element reclaim proofs, the ledger's acquisition and `object_sharing` all
+//! read. They read it here rather than each resolving a callee, so a target
+//! cannot be proven fresh by one reader and aliasing by another.
 //!
 //! Which way it errs: a target that names no body, a trait with no row, or a row
 //! missing its slot answers `Unproven`. That withholds a release — a leak —
