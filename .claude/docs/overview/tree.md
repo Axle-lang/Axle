@@ -369,7 +369,7 @@ src/
 src/
   analysis.rs                                110
   ids.rs                                     441
-  lib.rs                                     185
+  lib.rs                                     188
   naming.rs                                   58
   ops.rs                                     224
   pattern.rs                                 182
@@ -436,29 +436,29 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7069  (51 fichiers)
+  program/                                  7076  (51 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
-    fact_doors.rs                            230
+    fact_doors.rs                            224
     fingerprint.rs                           425
     hir_program.rs                           436
     invariants.rs                            240
     mod.rs                                    67
-    facts/                                   307  (6 fichiers)
+    facts/                                   297  (6 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
       loop_guard.rs                           56
       mod.rs                                  12
-      ownership_proofs.rs                     41
+      ownership_proofs.rs                     31
       return_bound.rs                         22
     mint/                                    189  (3 fichiers)
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3346  (23 fichiers)
+    model/                                  3369  (23 fichiers)
       alloc_strategy.rs                      120
-      analysis_doors.rs                      207
+      analysis_doors.rs                      215
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             380
@@ -466,7 +466,7 @@ src/
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            379
+      function.rs                            394
       function_hints.rs                       85
       function_kind.rs                        90
       function_methods.rs                    379
@@ -680,22 +680,22 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                1071  [test]
     transfers.rs                             324
-  ownership/                                2536  (24 fichiers)
+  ownership/                                2623  (24 fichiers)
     backing.rs                               319
     close.rs                                  96
     mod.rs                                    53
     reach.rs                                 118
     resource.rs                              247
     sharing.rs                               244
-    decide/                                  599  (8 fichiers)
+    decide/                                  686  (8 fichiers)
       claims.rs                               79
-      facts.rs                                86
-      mod.rs                                  47
-      release.rs                              92
-      retention.rs                           151
-      rules.rs                                75
+      facts.rs                               110
+      mod.rs                                  49
+      release.rs                              96
+      retention.rs                           161
+      rules.rs                               122
       table.rs                                69
-      tests.rs                               438  [test]
+      tests.rs                               549  [test]
     exits/                                   508  (5 fichiers)
       fault.rs                                96
       frames.rs                              214

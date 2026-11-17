@@ -36,6 +36,9 @@ pub enum KeptAt {
     CoroutineFrame,
     /// Moved into a container slot.
     Container,
+    /// Reached a position the caller's walk does not model, which it reads as
+    /// keeping the input rather than guess that it does not.
+    Unmodelled,
 }
 
 /// What a function does with one of its inputs (receiver or argument).
@@ -51,6 +54,13 @@ pub enum Retention {
     },
     /// The function could not be read, so nothing is claimed about the input.
     Unread,
+}
+
+/// A function no solve has answered for claims nothing about its input.
+impl Default for Retention {
+    fn default() -> Self {
+        Retention::Unread
+    }
 }
 
 impl Retention {

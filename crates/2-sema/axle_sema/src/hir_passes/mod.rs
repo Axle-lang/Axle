@@ -44,6 +44,7 @@ pub use redundancy::{cse, dce};
 pub(crate) use memory::object_sharing;
 pub(crate) use memory::param_rc_convention;
 pub(crate) use memory::payload_binder_move;
+pub(crate) use memory::retention;
 pub use memory::{
     drop_insertion, escape, materialize_temps, own_arg_temps, ptr_offset, refcount_balance,
     slot_class, string_acquire, unzeroed_alloc,

@@ -8,7 +8,8 @@
 //! choosing a release.
 //!
 //! The owner is the allocation's tier, which sema stamped as the node's variant;
-//! the proof that nothing else names the block is `HirProgram::self_contained_ctors`.
+//! the proof that nothing else names the block is the constructor's
+//! `HirFunction::receiver_retention`.
 //! The constructor's *arguments* are not a window: an allocation evaluates them
 //! before it obtains the block (see `heap::lower_alloc`), so an argument that
 //! raises abandons nothing.

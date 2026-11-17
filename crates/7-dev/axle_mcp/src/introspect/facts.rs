@@ -81,6 +81,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         intrinsic,
         atomic_lowering,
         accessor,
+        receiver_retention,
         self_abi,
         visibility,
         is_template_body,
@@ -111,7 +112,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         reach,
     } = f;
 
-    json!({
+    let mut record = json!({
         "name": name,
         "kind": kind_tag(kind),
         "is_async": is_async,
@@ -153,7 +154,11 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "throws": throws.iter().map(|t| pretty_type(types, t)).collect::<Vec<_>>(),
         "params": params.len(),
         "locals": locals.len(),
-    })
+    });
+    // Set after the literal: one more key would take `json!` past its
+    // recursion limit.
+    record["receiver_retention"] = json!(format!("{receiver_retention:?}"));
+    record
 }
 
 /// What the object-sharing analysis concluded about each class this program

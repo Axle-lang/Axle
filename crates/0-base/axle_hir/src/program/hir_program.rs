@@ -458,7 +458,6 @@ mod tests {
     fn test_default_program_holds_no_stamped_fact_in_its_conservative_tables() {
         let p = HirProgram::default();
         assert!(p.thread_local_shared_classes.is_empty());
-        assert!(p.ownership_proofs.self_contained_ctors.is_empty());
         assert!(p.ownership_proofs.released_enum_fields.is_empty());
         assert!(p.address_taken.is_empty());
         assert!(p.nonneg_values.is_empty());

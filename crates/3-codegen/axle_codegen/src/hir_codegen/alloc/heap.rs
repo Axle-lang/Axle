@@ -375,7 +375,7 @@ mod tests {
     use axle_hir::{
         naming, ArenaId, CtorDisposition, HirAllocStrategy, HirAllocation, HirArenaAllocation,
         HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
+        HirStmt, HirStmtKind, HirType, HirTypeDef, KeptAt, ParamId, Retention, Visibility,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -536,9 +536,22 @@ mod tests {
             .map(|f| f.id)
             .expect("box_program registers the constructor");
         hir.set_may_throw_table(HashSet::from([constructor]));
-        hir.set_self_contained_ctors(HashSet::from([constructor]));
+        set_box_ctor_retention(&mut hir, Retention::Contained);
         hir
     }
+
+    /// Stamp what [`box_program`]'s constructor does with its receiver, as the
+    /// sema retention pass would.
+    fn set_box_ctor_retention(hir: &mut HirProgram, retention: Retention) {
+        hir.functions
+            .iter_mut()
+            .find(|f| f.name == BOX_CTOR)
+            .expect("box_program registers the constructor")
+            .set_receiver_retention(retention);
+    }
+
+    /// A receiver parked in a field of an argument.
+    const KEPT_IN_A_FIELD: Retention = Retention::Kept { at: KeptAt::Field };
 
     /// A raising constructor sema could not prove contained leaves its block
     /// alone: freeing storage a field or a collection may still name is a
@@ -546,7 +559,7 @@ mod tests {
     #[test]
     fn test_heap_alloc_raising_constructor_that_keeps_self_does_not_free() {
         let mut hir = raising_box_program(HirExprKind::HeapAlloc);
-        hir.set_self_contained_ctors(HashSet::new());
+        set_box_ctor_retention(&mut hir, KEPT_IN_A_FIELD);
         let body = make_body(&hir);
         assert!(
             body.contains(BOX_CTOR),
@@ -638,7 +651,7 @@ mod tests {
     #[test]
     fn test_shared_alloc_raising_constructor_that_keeps_self_does_not_release() {
         let mut hir = raising_box_program(HirExprKind::SharedAlloc);
-        hir.set_self_contained_ctors(HashSet::new());
+        set_box_ctor_retention(&mut hir, KEPT_IN_A_FIELD);
         let body = make_body(&hir);
         assert!(
             !body.contains(&format!("@{}(", symbol::SHARED_FREE)),

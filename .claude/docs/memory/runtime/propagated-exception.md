@@ -58,15 +58,17 @@ escapes has no scope release, so it keeps the call and the edge the call owns.
 The release is conditional on a proof that nothing else names the block. A constructor
 that stored `self` in a field, a collection or a global, captured it, launched it, or
 passed it to a call that may keep it would leave a reference to freed memory.
-`hir_analyses::ctor_self_containment` publishes `HirProgram.ownership_proofs.self_contained_ctors`:
-the constructors whose receiver the shared capture walk
-(`axle_hir_facts::ownership::param::capture`) never sees leave the body. It clears
-exactly one position the `nocapture` stamp refuses, `super(…)`, and only into a base
-constructor that is itself a member (a greatest fixpoint over the base chain). A
-constructor outside the set keeps today's behaviour: the block leaks on the throwing
-path.
+`hir_passes::memory::retention` stamps `HirFunction::receiver_retention` on every
+constructor it can read: `Contained` when the shared capture walk
+(`axle_hir_facts::ownership::param::capture`) never sees the receiver leave the
+body, `Kept { at }` otherwise. The walk (`ReceiverWalk`) clears exactly one position
+the `nocapture` stamp refuses, `super(…)`, and only into a base constructor that is
+itself contained; the ownership kernel's `RetentionTable` solves that greatest
+fixpoint over the base chain. A constructor that is not `Contained` keeps the
+conservative behaviour: the block leaks on the throwing path.
 
-The same engine (`SelfContainedConstructors`) is read by escape analysis: a constructor
+The stamp is taken before `factory_inline` and `ctor_inline` rewrite any
+constructor body, and the escape analysis reads the same stamp: a constructor
 that parks `self` has its own allocation escaped, so it is neither stack-promoted nor
 arena-promoted (the arena rewinds at the allocating frame's exit, the holder outlives it). Two
 readers of one proof is the point: a block escape keeps in a frame slot is a block the

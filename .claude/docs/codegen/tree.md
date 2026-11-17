@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48574  (327 fichiers)
+  hir_codegen/                             48579  (327 fichiers)
     mod.rs                                   213
     aggregates/                             1597  (16 fichiers)
       enum_ctor.rs                           100
@@ -330,8 +330,8 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            205
-    alloc/                                  5724  (26 fichiers)
-      abandoned.rs                            56
+    alloc/                                  5725  (26 fichiers)
+      abandoned.rs                            57
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
       arena_finalizer.rs                      90
@@ -610,8 +610,8 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2601  (18 fichiers)
-      function.rs                            341
+    read/                                   2605  (18 fichiers)
+      function.rs                            345
       layout.rs                               40
       local.rs                                58
       memory.rs                               29

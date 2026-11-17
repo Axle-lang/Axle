@@ -131,7 +131,7 @@ Detail on the less obvious rows:
 
 HIR rewrites. The pre-check / post-check ones are two schedule tables in `hir_passes/transforms_schedule/` (entry points `run_pre_check` / `run_post_check`; the toggle table + presets stay in `hir_passes/pipeline.rs`).
 
-- **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
+- **Pre-check:** `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/`.
 - **Post-check:** `inline_trivial/`, `self_tail_call/`, `const_fold`/`peephole` cleanup, `safe_field_narrow`, `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `slot_class/`.
 - **Analyses-phase rewrite:** `numeric/mersenne_modulo/` is the body of the `mersenne_modulo` row of the analyses table (it reads `range`'s intervals, which no transform row can).
 - **Check-interleaved:** `payload_binder_move`, `own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` are rows of the `checks_schedule.rs` table.
@@ -152,7 +152,6 @@ Rows with no `flips` entry are the ones whose stamp is default-safe, most of the
 | Row(s) | Why an un-run pass is safe |
 |---|---|
 | `join_release` / `thread_result_release` | an absent release is a leak, never a double free — mandatory all the same, since the leak is real |
-| `ctor_self_containment` | an absent member is a block left to leak on a raising constructor's edge, never a free of storage a retained `self` still names — mandatory all the same, since the leak is real |
 | `scalar_signedness` | defaults to the conservative `Signed` |
 | `nofree` | only ever *adds* a `nofree` flag to `purity`, so an un-run pass leaves the strict body-local classification untouched |
 | `len_source` / `field_len` | only ever move a length stamp towards a constant |

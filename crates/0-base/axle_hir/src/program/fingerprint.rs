@@ -153,7 +153,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         ownership_proofs,
     } = program;
     let OwnershipProofs {
-        self_contained_ctors,
         sharing_witnesses,
         released_enum_fields,
     } = ownership_proofs;
@@ -191,7 +190,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(owned_string_array_fields, h);
     unordered(released_enum_fields, h);
     unordered(thread_local_shared_classes, h);
-    unordered(self_contained_ctors, h);
     ordered(sharing_witnesses, h);
 
     // The proof tables: what a guard was allowed to drop, and on what bound.
@@ -269,6 +267,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         c_export,
         visibility,
         accessor,
+        receiver_retention,
         locals,
         next_local_id,
         nonneg_locals,
@@ -322,6 +321,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(c_export, h);
     debug_hash(visibility, h);
     debug_hash(accessor, h);
+    debug_hash(receiver_retention, h);
     // A local is where `slot_class`, the FFI-string ownership stamp and the
     // static element count land. `HirLocal` derives `Debug`, so a stamp added
     // to it reaches this line without anyone editing it.

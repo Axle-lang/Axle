@@ -38,7 +38,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
-| `HirProgram.ownership_proofs.self_contained_ctors` | `HashSet<FunctionId>` | `ctor_self_containment` | `read::function::keeps_no_receiver`, in `alloc/heap.rs::call_ctor` | the constructor keeps no copy of `self`, so a heap block it abandons by raising is freed on the unwind edge |
+| `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | `read::function::keeps_no_receiver`, in `alloc/heap.rs::call_ctor`; escape through `OwnershipFacts` | `Contained`: the constructor keeps no copy of `self`, so a block it abandons by raising is freed on the unwind edge |
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
 `hir_analyses::memory::array_count_check_downgrade`, `hir_passes::idioms::realloc_idiom`
@@ -267,36 +267,35 @@ dead.
 The pass runs after `ctor_init`, since it reads `ctor_inits_all`. The dependency
 is declared to the scheduler.
 
-## `ctor_self_containment`
+## `retention`
 
-Stamps `HirProgram.ownership_proofs.self_contained_ctors`: the constructors that let no copy of
-`self` leave their body. A constructor that raises abandons the heap block its
-allocation obtained, and the allocation frees it on the unwind edge only for a
-member; a constructor that parked `self` in a field, a collection or a callee that
-may keep it would otherwise leave a reference to freed memory.
+Stamps `HirFunction::receiver_retention` on every constructor it can read: what the
+constructor does with the object it builds. A constructor that raises abandons the
+block its allocation obtained, and the allocation frees it on the unwind edge only for
+a `Contained` one; a constructor that parked `self` in a field, a collection or a
+callee that may keep it would otherwise leave a reference to freed memory.
 
-The proof is the capture walk `nocapture` already reads
+The walk is the capture walk `nocapture` already reads
 (`axle_hir_facts::ownership::param::capture`), relaxed at `super(…)` alone: the
 receiver handed to a base constructor is kept nothing when that base constructor is
-itself a member, so the verdict is a greatest fixpoint over the base chain. A
-native or body-less constructor, an `async` body and a `super(…)` with no resolved
-base are never members.
+itself contained. `ReceiverWalk` (`axle_hir_facts::ownership::param::receiver`) is the
+walk; the ownership kernel's `RetentionTable` solves the greatest fixpoint over the
+base chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
+the walk's capture channel) or `Unread` (native, body-less, `async`: outside the
+solve). A solve the kernel refuses as unconverged stamps every readable constructor
+`Kept { at: Unmodelled }`.
 
-The proof is one engine, `SelfContainedConstructors`
-(`axle_hir_facts::ownership::param::self_contained`), which answers a
-`ReceiverFate` per constructor: `Contained`, `Parked` (a copy leaves the body) or
-`Unread` (native, body-less, `async`). The stamp publishes the `Contained` ones; escape
-analysis reads the same engine through `OwnershipFacts::allocation_may_park_receiver`
-and keeps a `Parked` constructor's allocation off the stack, escaped, because its
-holder releases it and a frame slot is not allocator memory. The arena pass's frame-escape
-walk asks the same question: the holder outlives the frame, so the rewind at the frame's
-exit would leave it naming recycled storage, and the allocation stays on the heap. An `Unread` constructor
-is left where it was for escape: a native one builds a handle the runtime owns.
+**When.** A pre-check row, before `factory_inline` and `ctor_inline` splice bodies into
+constructors. Escape analysis and the allocation lowering read this one stamp rather
+than two verdicts taken at two points of the pipeline. A transform after the stamp may
+sharpen a body (kept before, contained after: a leak on a raising path) but must never
+make a contained receiver leave; `axle_sema/tests/receiver_retention.rs` re-runs the
+walk over every `compile_pass` sample's final program and holds that direction.
 
 | Reader | Behaviour |
 |---|---|
-| `read::function::keeps_no_receiver` | absent reads as "may keep it": the block leaks on the throwing path and nothing is freed |
-| `escape::collector::mark_retained_ctor_args` | a `Parked` constructor escapes its own allocation: never `stack`, released by the holder |
+| `read::function::keeps_no_receiver` | only `Contained` frees: kept or unread leaves the block to leak on the throwing path |
+| `OwnershipFacts::allocation_may_park_receiver` (escape `collector::mark_retained_ctor_args`, arena `frame_escape`) | a `Kept` constructor escapes its own allocation: never `stack`, never arena, released by the holder; an `Unread` one is left where it was, a native constructor building a handle the runtime owns |
 
 ## See also
 

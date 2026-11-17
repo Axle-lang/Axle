@@ -368,8 +368,8 @@ Two more sites take the same path:
   `callee_may_throw`. A constructor cannot carry the failure in its return, so
   the runtime-slot probe is the question; the locals live at `new C(…)` are
   released when the ctor throws. A **heap** or **shared** allocation also owes
-  the block it obtained before the call, when `HirProgram.ownership_proofs.self_contained_ctors`
-  lists the constructor: `emit_polled_unwind_check_abandoning` releases it through
+  the block it obtained before the call, when the constructor's
+  `HirFunction::receiver_retention` is `Contained`: `emit_polled_unwind_check_abandoning` releases it through
   `AbandonedBlock::release` (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`: `free` for a heap block, the
   refcounted release for a shared one) on the arm ahead of those locals (the
   object is not built, so no destructor runs) and keeps the arm out of the

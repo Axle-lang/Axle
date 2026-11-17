@@ -65,6 +65,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirSuperCall};
 
+use axle_sema_kernel::ownership::decide::KeptAt;
+
 use self::walk::ParamCaptureWalk;
 
 /// Whether handing a parameter to argument slot `i` of `target` is a
@@ -187,6 +189,26 @@ pub enum CaptureChannel {
 }
 
 impl CaptureChannel {
+    /// Where an input that left through this channel is kept, in the
+    /// ownership kernel's vocabulary.
+    ///
+    /// A value stored away is read as kept in a field whatever it was stored
+    /// into; a channel the walk does not classify is kept somewhere it does not
+    /// model, which is still a keep.
+    pub fn kept_at(self) -> KeptAt {
+        match self {
+            CaptureChannel::Returned => KeptAt::Returned,
+            CaptureChannel::Thrown => KeptAt::Thrown,
+            CaptureChannel::StoredAway => KeptAt::Field,
+            CaptureChannel::PassedToCall => KeptAt::Callee,
+            CaptureChannel::Spawned => KeptAt::Launch,
+            CaptureChannel::ClosureCapture => KeptAt::Closure,
+            CaptureChannel::AddressTaken | CaptureChannel::BoundToLocal | CaptureChannel::Other => {
+                KeptAt::Unmodelled
+            }
+        }
+    }
+
     /// The phrase a report uses for the channel.
     pub fn describe(self) -> &'static str {
         match self {
@@ -251,6 +273,16 @@ pub fn captured_params_policy(
 /// set.
 pub fn capture_channels(body: &HirBlock, self_id: Option<u32>) -> HashMap<u32, CaptureChannel> {
     walk_body(body, self_id, CapturePolicy::default()).channels
+}
+
+/// [`capture_channels`] under a full [`CapturePolicy`]: the channel each
+/// parameter [`captured_params_policy`] reports first left through.
+pub fn capture_channels_policy(
+    body: &HirBlock,
+    self_id: Option<u32>,
+    policy: CapturePolicy<'_>,
+) -> HashMap<u32, CaptureChannel> {
+    walk_body(body, self_id, policy).channels
 }
 
 /// Run the capture walk over `body`. The tail is visited as the return position

@@ -89,10 +89,6 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["ctor_init"],
             flips = zero_init
         ),
-        // Constructors whose receiver outlives no construction — `Lower`: codegen's
-        // allocation frees a raising constructor's block only on this proof, and
-        // unstamped leaks it. Reads no other stamp, so it names no `requires`.
-        analysis!("ctor_self_containment", ctor_self_containment::run),
         // Per-loop outer-continue shape — read by codegen's update-block choice.
         analysis!("loop_shape", loop_shape::run, flips = loop_shape),
         // Per-allocation tier (`HirAllocStrategy`); `unzeroed_alloc` ran in an
@@ -411,7 +407,6 @@ mod tests {
         "nofree",
         "ctor_init",
         "zero_init",
-        "ctor_self_containment",
         "loop_shape",
         "alloc_routing",
         "loop_arena_scope",

@@ -168,6 +168,9 @@ pub use axle_common::VectorizeHint;
 // takes a direct `axle_sema_kernel` dependency: the field type and its consumer
 // share one `Interval` through this single path.
 pub use axle_sema_kernel::interval::{Interval, POS_INF};
+// Re-exported for the same reason: `HirFunction::receiver_retention` carries the
+// ownership kernel's verdict, and codegen reads it through this one path.
+pub use axle_sema_kernel::ownership::decide::{KeptAt, Retention};
 // The layout solver, re-exported so `axle_sema`'s driver reaches it through
 // the same path every other shared L0 type takes. The *result* type comes with
 // it, but nothing stores one: the arrangement is a decision (`field_slots`),

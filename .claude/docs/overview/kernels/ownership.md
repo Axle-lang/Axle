@@ -482,7 +482,9 @@ input": it starts from every function contained and only moves toward unread or
 kept, so a cycle in a base chain stays contained. The kernel owns the loop; the
 caller's `CaptureWalk` reads one body. A function outside the solve answers
 `Unread`, a value rather than a guess, and a walk that would not converge is
-`Unconverged`.
+`Unconverged`. The receiver of a constructor is solved this way
+(`axle_hir_facts`' `ReceiverWalk`, stamped by `hir_passes::memory::retention`);
+a position the walk does not classify is `KeptAt::Unmodelled`, still a keep.
 
 `FieldClaims::verify` compares a destructor's claims against the final solve in
 both directions: a claim not proven sole would free storage another holder keeps,

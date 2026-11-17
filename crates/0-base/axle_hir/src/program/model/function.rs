@@ -10,6 +10,8 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 
+use axle_sema_kernel::ownership::decide::Retention;
+
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
 use super::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
@@ -103,6 +105,19 @@ pub struct HirFunction {
     /// body's nodes; a carried stamp would describe the old numbering.
     #[serde(skip)]
     pub accessor: Option<HirAccessor>,
+    /// What a constructor does with the object it builds: whether a copy of
+    /// its receiver outlives the construction. The escape analysis keeps a
+    /// parked receiver off the stack and the arena, and the allocation lowering
+    /// frees the block a raising constructor abandons only when it is
+    /// contained — one verdict, so the two cannot read different answers.
+    ///
+    /// Stamped by `hir_passes::memory::retention` before any transform rewrites
+    /// a constructor's body, through [`Self::set_receiver_retention`].
+    /// Defaults to [`Retention::Unread`]: no claim, which the release reader
+    /// answers with a leak on the raising path. Not serialised: the pass runs
+    /// over every body of each compilation, a carried body included.
+    #[serde(skip)]
+    pub receiver_retention: Retention,
     /// Locals introduced in the body, addressed by `LocalId`.
     ///
     /// **Not every live `LocalId` appears here.** A `for-of` induction is bound

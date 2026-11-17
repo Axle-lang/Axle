@@ -183,12 +183,6 @@ impl HirProgram {
         self.thread_local_shared_classes = classes;
     }
 
-    /// Publish [`OwnershipProofs::self_contained_ctors`]; `hir_analyses::ctor_self_containment`
-    /// alone concludes it.
-    pub fn set_self_contained_ctors(&mut self, ctors: HashSet<FunctionId>) {
-        self.ownership_proofs.self_contained_ctors = ctors;
-    }
-
     /// Publish [`OwnershipProofs::released_enum_fields`]; `hir_builder::synth_dtor` alone
     /// concludes it, from the destructor bodies it emits.
     pub fn set_released_enum_fields(&mut self, fields: HashSet<(TypeId, u32)>) {

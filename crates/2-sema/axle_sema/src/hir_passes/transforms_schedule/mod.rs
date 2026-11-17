@@ -34,8 +34,8 @@ use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, branch_outline, cse, ctor_inline, dce, escape,
     factory_inline, gather_prefetch, inline_trivial, licm, monotonic_break, param_passing,
-    peephole, ptr_offset, safe_field_narrow, self_tail_call, slot_class, strength_reduce,
-    unzeroed_alloc,
+    peephole, ptr_offset, retention, safe_field_narrow, self_tail_call, slot_class,
+    strength_reduce, unzeroed_alloc,
 };
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
@@ -333,6 +333,7 @@ mod tests {
                 "peephole",
                 "abs_idiom",
                 "array_idioms",
+                "retention",
                 "factory_inline",
                 "ctor_inline",
                 "escape_analyse",

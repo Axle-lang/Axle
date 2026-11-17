@@ -11,7 +11,7 @@ type Dep = Departure<&'static str, &'static str>;
 const FLAG: &str = "moved_in_branch";
 const JOIN: &str = "worker_join";
 
-const ALL_KEPT_AT: [KeptAt; 10] = [
+const ALL_KEPT_AT: [KeptAt; 11] = [
     KeptAt::Field,
     KeptAt::Element,
     KeptAt::Global,
@@ -22,6 +22,7 @@ const ALL_KEPT_AT: [KeptAt; 10] = [
     KeptAt::Callee,
     KeptAt::CoroutineFrame,
     KeptAt::Container,
+    KeptAt::Unmodelled,
 ];
 
 const ALL_LEAKS: [LeakReason; 5] = [
@@ -93,6 +94,11 @@ fn test_retention_table_cycle_in_chain_terminates_contained() {
     let walk = graph(&[], &[(1, 2), (2, 3), (3, 1)]);
     let table = RetentionTable::solve([1, 2, 3], &walk).expect("converges");
     assert!(table.iter().all(|(_, r)| r == Retention::Contained));
+}
+
+#[test]
+fn test_retention_default_claims_nothing() {
+    assert_eq!(Retention::default(), Retention::Unread);
 }
 
 #[test]

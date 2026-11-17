@@ -16,11 +16,11 @@
 //!   `Consumes` / `Borrows` refcount convention and by the `readonly` /
 //!   `writeonly` / `nocapture` ABI-attribute stamp. One walk, so an attribute
 //!   cannot claim what the convention denies.
-//! - [`self_contained`] — does this constructor keep a copy of the object it
-//!   builds; read by the escape analysis and by the stamp the allocation
-//!   lowering frees a raising constructor's block on.
+//! - [`receiver`] — does this constructor keep a copy of the object it builds;
+//!   the walk behind the receiver retention the escape analysis and the
+//!   allocation lowering both read.
 
 pub mod capture;
 pub mod keep;
-pub mod self_contained;
+pub mod receiver;
 pub mod store_away;

@@ -92,6 +92,22 @@ pub(super) fn pre_check_schedule(
             body: RowBody::Rewrite(array_idioms::run),
         }
         .into_entry(),
+        // What each constructor does with its receiver, stamped before the two
+        // inliners below splice bodies into constructors: the escape stamp and
+        // the allocation lowering read this one verdict, so it is taken over the
+        // bodies as written rather than over whichever rewrite each reader ran
+        // after. `Lower`: the raising-constructor release frees a block only on
+        // it. Stamps a function fact and moves no binding, so it destroys
+        // nothing.
+        Row {
+            label: "retention",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(retention::run),
+        }
+        .into_entry(),
         // Factory inlining, then ctor inlining, then `escape_promote`: splicing
         // `let a = make(i)` into `let a = new Node(i)` produces the site
         // `ctor_inline` opens in turn, and what both leave behind is the
