@@ -36,6 +36,7 @@ use crate::hir_analyses::alloc_routing::{
     classify_constant_libc_buffer, reclaimed_with_frame, ArrayBufferDrop,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
 /// The pass a broken-invariant diagnostic names.
 const PASS_NAME: &str = "drop_insertion";
@@ -270,7 +271,9 @@ impl Walker<'_> {
     ///
     /// A plain surviving `HeapAlloc` has ESCAPED (`escape_promote` would have
     /// rewritten a non-escaping `new T()` to `StackAlloc`), so it is left for
-    /// its new owner to free.
+    /// its new owner to free — except one whose every escape is a launch the
+    /// frame awaits, which the frame releases at its normal exits only
+    /// ([`ExitPaths::owed_for`]).
     fn register_owned_object_cleanup(
         &mut self,
         decl: axle_hir::HirVariableDecl,
@@ -334,8 +337,8 @@ impl Walker<'_> {
                     decl.init.as_ref().map_or(self.fn_span, |i| i.span),
                 ));
             }
-            if alloc.escape.is_confined() {
-                self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
+            if let Some(paths) = ExitPaths::owed_for(alloc.escape) {
+                self.file_release_on(decl.local, decl.init.as_ref(), ReleasePlan::ByType, paths);
             }
         }
         out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));

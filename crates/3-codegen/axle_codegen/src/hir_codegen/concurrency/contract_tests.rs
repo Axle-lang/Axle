@@ -32,8 +32,8 @@ use axle_codegen_kernel::types::{FloatBits, IntRepr, Packing, Repr};
 use axle_codegen_kernel::widths::{Abi64Encoding, SignFill};
 
 use super::abi64_map::abi64_encoding_of;
+use super::args_plan::lower_arg_types;
 use super::await_op::narrow_i64_to_hir_type;
-use super::spawn::lower_arg_types;
 use super::spawn_args_layout::SpawnArgsLayout;
 use super::spawn_door::SpawnDoor;
 use super::thunk::widen_value_to_i64;

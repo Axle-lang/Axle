@@ -284,6 +284,24 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     Ok(())
 }
 
+/// Releases a shared block whose object was never constructed: the allocation
+/// obtained it and the constructor raised before any handle existed.
+///
+/// No count is decremented and no destructor runs, since the one reference the
+/// allocation holds was never handed out and the fields were not all written.
+/// The storage goes back through the release a last strong drop would call
+/// ([`free_role`]), so the block's weak side is settled the same way.
+pub(in crate::hir_codegen) fn emit_unconstructed_block_release<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: Pointer<'ctx>,
+) -> Result<(), CodegenError> {
+    let free_sym = runtime_symbol(free_role(cg))?;
+    RuntimeCall::new(cg, free_sym)
+        .arg(ptr)
+        .build(labels::LL_REFCOUNT_FREE_CALL)?;
+    Ok(())
+}
+
 /// Which release the last strong drop calls.
 ///
 /// A program that creates no `Weak<T>` (`program_weak_free`, proven by

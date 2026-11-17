@@ -34,6 +34,7 @@ fn witness_kinds(program: &HirProgram, class: &str) -> Vec<SharingWitnessKind> {
         .map(|(id, _)| *id)
         .unwrap_or_else(|| panic!("no class named {class}"));
     program
+        .ownership_proofs
         .sharing_witnesses
         .iter()
         .filter(|w| w.class == id)
@@ -86,7 +87,7 @@ class Holder {{
     );
     let p = program(&source);
     assert_eq!(sharing_of(&p, "Item"), ClassSharing::Sole);
-    assert!(p.sharing_witnesses.is_empty());
+    assert!(p.ownership_proofs.sharing_witnesses.is_empty());
 }
 
 #[test]
@@ -186,8 +187,8 @@ class Holder {{
 }}
 "
     );
-    let first = program(&source).sharing_witnesses;
-    let second = program(&source).sharing_witnesses;
+    let first = program(&source).ownership_proofs.sharing_witnesses;
+    let second = program(&source).ownership_proofs.sharing_witnesses;
     assert_eq!(first.len(), 2);
     assert_eq!(first, second);
 }
@@ -209,7 +210,7 @@ class Holder {{
     );
     let p = program(&source);
     assert_eq!(sharing_of(&p, "Item"), ClassSharing::Sole);
-    assert!(p.sharing_witnesses.is_empty());
+    assert!(p.ownership_proofs.sharing_witnesses.is_empty());
 }
 
 /// A call whose callee hands its caller a fresh object is a unique transfer, so
@@ -227,7 +228,7 @@ class Holder {{
     );
     let p = program(&source);
     assert_eq!(sharing_of(&p, "Item"), ClassSharing::Sole);
-    assert!(p.sharing_witnesses.is_empty());
+    assert!(p.ownership_proofs.sharing_witnesses.is_empty());
 }
 
 /// A borrowed parameter stored into an element is not handed over, exactly as

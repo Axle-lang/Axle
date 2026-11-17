@@ -2,9 +2,18 @@
 //! carry (an out-of-range fixture id) answers with the field's safe default, so
 //! every reader is total.
 
-use axle_hir::{LocalId, SlotClass};
+use axle_hir::{HirType, LocalId, SlotClass};
 
 use crate::hir_codegen::ProgramCodegen;
+
+/// The type the binding was declared with, or `None` for a binding the current
+/// function's table does not carry.
+pub(in crate::hir_codegen) fn declared_type(
+    cg: &ProgramCodegen<'_, '_>,
+    id: LocalId,
+) -> Option<HirType> {
+    cg.current_local(id).map(|l| l.ty.clone())
+}
 
 /// Where the binding lives, stamped by sema's `slot_class::run`: a `Direct` SSA
 /// value with no storage, or an entry-block alloca. A missing binding answers

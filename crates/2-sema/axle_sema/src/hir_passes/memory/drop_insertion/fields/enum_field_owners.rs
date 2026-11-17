@@ -20,8 +20,12 @@
 //! # Which way it errs
 //!
 //! A field the plan refuses keeps its payload unreleased: a leak, measurable and
-//! memory-safe. The proof is taken once, before the destructors exist; the stores
-//! it reads are the ones the author wrote, which later passes only restructure.
+//! memory-safe. The proof is taken before the destructors exist, and the claim it
+//! admits is recorded on the program (`HirProgram::ownership_proofs.released_enum_fields`). The
+//! field-store reclaim solves the plan again after the transforms, and
+//! `drop_insertion` refuses the program when that second solve finds a second
+//! holder for a field the claim lists: the two answers cannot drift apart
+//! unseen.
 
 use std::collections::HashSet;
 

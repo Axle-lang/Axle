@@ -170,6 +170,7 @@ fn class_records(unit: &Unit) -> Vec<Value> {
         .filter(|(_, _, facts)| facts.origin.layout_is_mutable_here())
         .map(|(id, def, facts)| {
             let because: Vec<Value> = hir
+                .ownership_proofs
                 .sharing_witnesses
                 .iter()
                 .filter(|w| w.class == *id)

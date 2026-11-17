@@ -20,12 +20,12 @@ use crate::stmt::ColdArm;
 
 impl HirProgram {
     /// Replace the sites behind every class's sharing verdict — the one write
-    /// door of [`Self::sharing_witnesses`]. The list is sorted here, so a report
+    /// door of [`OwnershipProofs::sharing_witnesses`]. The list is sorted here, so a report
     /// read from it is byte-stable whatever order the analysis found the sites.
     pub fn set_sharing_witnesses(&mut self, mut witnesses: Vec<crate::SharingWitness>) {
         witnesses.sort();
         witnesses.dedup();
-        self.sharing_witnesses = witnesses;
+        self.ownership_proofs.sharing_witnesses = witnesses;
     }
 
     /// Record the type arguments a class states for a generic trait it lists.
@@ -183,10 +183,16 @@ impl HirProgram {
         self.thread_local_shared_classes = classes;
     }
 
-    /// Publish [`Self::self_contained_ctors`]; `hir_analyses::ctor_self_containment`
+    /// Publish [`OwnershipProofs::self_contained_ctors`]; `hir_analyses::ctor_self_containment`
     /// alone concludes it.
     pub fn set_self_contained_ctors(&mut self, ctors: HashSet<FunctionId>) {
-        self.self_contained_ctors = ctors;
+        self.ownership_proofs.self_contained_ctors = ctors;
+    }
+
+    /// Publish [`OwnershipProofs::released_enum_fields`]; `hir_builder::synth_dtor` alone
+    /// concludes it, from the destructor bodies it emits.
+    pub fn set_released_enum_fields(&mut self, fields: HashSet<(TypeId, u32)>) {
+        self.ownership_proofs.released_enum_fields = fields;
     }
 
     /// Stamp [`Self::program_weak_free`]; `hir_analyses::shared_weak_usage` alone

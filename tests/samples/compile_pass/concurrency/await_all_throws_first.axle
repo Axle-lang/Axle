@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
 // Wait-for-all, raise-first: two futures both throw, but the FIRST one by
 // ARRAY ORDER wins — not the first one to settle. Worker 0 sleeps longer
 // (settles later) than worker 1, yet its exception is the one re-raised,

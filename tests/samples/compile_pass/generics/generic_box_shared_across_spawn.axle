@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // CROSSING: a USER generic class × `Shared<T>` as its type argument × the
 // spawn boundary × a bounded type parameter's method called in the task.
 //

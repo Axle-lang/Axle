@@ -39,8 +39,9 @@ use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget, WalkedRelease};
 use super::{coro_create, discard};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free::{emit_dtor_then_free, FreeDoor};
+use crate::hir_codegen::concurrency::args_plan::SpawnArgsPlan;
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
-use crate::hir_codegen::concurrency::spawn::{ConstructorLaunch, SpawnArgsPlan, SpawnKind};
+use crate::hir_codegen::concurrency::spawn::{ConstructorLaunch, SpawnKind};
 use crate::hir_codegen::exceptions::post_call_check;
 use crate::hir_codegen::runtime::returned;
 use crate::hir_codegen::ProgramCodegen;
@@ -129,8 +130,8 @@ fn thunk_key<'ctx>(
         target,
         result,
         arg_reprs: args_plan.arg_llvm_tys.clone(),
-        arg_tys: args_plan.arg_exprs.iter().map(|a| a.ty.clone()).collect(),
-        handover: args_plan.handover.iter().map(|&h| h.clone()).collect(),
+        arg_tys: args_plan.slot_tys(),
+        handover: args_plan.slot_handovers(),
     }
 }
 
@@ -181,8 +182,11 @@ fn emit_thunk<'ctx, 'hir>(
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
             // Registered on THIS task's carrier, whose task table and reactor
             // are its own; the scheduler's teardown frees the frame.
+            let target_args = unpacked
+                .get(..args_plan.arg_exprs.len())
+                .unwrap_or_default();
             let fut =
-                coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
+                coro_create::build_coro_frame_and_register(cg, resume, frame_type, target_args)?;
             let fut_handle = returned::narrow::<Int>(fut, symbol::CORO_CREATE)?;
             let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
             let site = cg.ir().call(
@@ -535,6 +539,7 @@ mod tests {
             arg_exprs: &exprs,
             arg_llvm_tys: Vec::new(),
             handover: Vec::new(),
+            roots: Vec::new(),
         };
         let scalar: Value = cg
             .ir()

@@ -31,6 +31,10 @@
 //! explicit destructor keeps its user body as written (the registry forbids two
 //! dtors per class) and gains a tail after it ([`explicit_tail`]): the release
 //! of every owned field the body leaves alone, then the chain statement.
+//!
+//! The enum fields whose payload a destructor releases are recorded on the
+//! program ([`axle_hir::HirProgram::ownership_proofs.released_enum_fields`]): the claim the field
+//! plan is held to once the transforms have run.
 
 use std::collections::{HashMap, HashSet};
 
@@ -115,6 +119,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     };
     // What the stamp reads to tell a synth-only destructor from a user one.
     let synthesised: HashSet<TypeId> = plans.iter().map(|plan| plan.class_id).collect();
+    let mut released_enum_fields = program.ownership_proofs.released_enum_fields.clone();
+    released_enum_fields.extend(plans.iter().flat_map(DtorPlan::released_enum_fields));
+    released_enum_fields.extend(tails.iter().flat_map(ExplicitTail::released_enum_fields));
+    program.set_released_enum_fields(released_enum_fields);
 
     if !(plans.is_empty() && tails.is_empty()) {
         let mut ids = program.take_node_id_allocator();

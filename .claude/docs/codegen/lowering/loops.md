@@ -114,7 +114,7 @@ followed by `loop.i.wrap = icmp {ult|slt} next, i` and a `cond_br` that leaves t
 loop when the step wrapped. That exit is what makes `..=INT_MAX` terminate.
 
 **Inclusive with a bound sema proved in-type.** `hir_analyses::trip_count` stamps
-`HirLoopMeta::inclusive_step` (`InclusiveStep`, written by `InclusiveStep::of`) on
+`HirLoopMeta::inclusive_step` (`InclusiveStep`, written by `InclusiveStep::for_range`) on
 a `for-of` whose `hi` is an integer literal strictly below the counter type's last
 value. `RangeLoopPlan::inclusive_step` carries it, and `LatchOverflow::of` answers
 `Fits` for it: the latch is the exclusive one, with the flags of the table above

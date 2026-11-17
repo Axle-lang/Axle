@@ -179,6 +179,17 @@ of the field (`let t = h.s`, `return self.s` whose call is bound), a store that 
 move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum field.
 A read through a `match` binder is not an alias and keeps the field eligible.
 
+The proof is taken before the transforms and the stores read it after them, so the two
+answers are tied by one recorded claim. `synth_dtor::run` writes every enum field a
+destructor (synthesised, or the tail of an explicit one) releases by payload to
+`HirProgram.ownership_proofs.released_enum_fields`, through `set_released_enum_fields`, and nowhere else.
+`drop_insertion` solves the field plan again over the transformed program and, before it
+rewrites a body, refuses the program with an internal error for every claimed field that
+plan found a second holder for (`ProgramFacts::refuse_unproven_enum_releases`). A transform
+that makes a whole-field copy appear after the destructor was admitted therefore stops the
+build instead of freeing under the copy. A field the plan merely never saw stored is not
+accused: the destructor frees what a constructor stored, and no copy exists to read it.
+
 ### The `!nonnull` load
 
 The load that feeds such a release must not carry `!nonnull`

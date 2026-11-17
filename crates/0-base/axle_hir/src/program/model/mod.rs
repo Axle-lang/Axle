@@ -25,4 +25,5 @@ mod param_rc_convention;
 pub mod reach;
 pub mod type_def;
 mod type_def_accessors;
+pub mod upsert;
 pub mod value_type;

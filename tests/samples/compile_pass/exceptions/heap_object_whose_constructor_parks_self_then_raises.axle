@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a constructor that parked its receiver and then raised leaves its block to the holder
 // A constructor that stores `self` where something else can still read it and
 // then raises must not have its block freed on the raising edge: the registry
 // would name freed memory. Sema's proof that a constructor keeps no copy of its

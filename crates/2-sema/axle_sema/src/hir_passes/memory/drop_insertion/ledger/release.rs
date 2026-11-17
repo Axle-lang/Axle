@@ -28,15 +28,17 @@
 //! ledger granting one release per backing would drop a dec an alias owes. It
 //! registers directly and the ledger never sees it.
 
+mod plan;
 mod vocab;
 
+pub(in super::super) use plan::ReleasePlan;
 pub(in super::super) use vocab::{Backed, FieldReader, Withheld};
 
 use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, TypeId};
 
 use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
 
-use super::scope::ScopeSerial;
+use super::scope::{ExitPaths, ScopeSerial};
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
@@ -97,37 +99,12 @@ enum ReleaseOrigin {
     Acquired,
 }
 
-/// The release a backing owes, decided where its allocation is declared.
-///
-/// Filing the plan at the declaration is what keeps the free synchronised with
-/// the alloc: the tier, the header offset and the field layout are properties
-/// of *how the storage was obtained*, and a consumer that re-derived them from
-/// the binding's type at emit time could disagree with what was allocated.
-#[derive(Clone, Debug, PartialEq)]
-pub(in super::super) enum ReleasePlan {
-    /// The container that owns this storage releases it — a field or element
-    /// projection parked in a local. Nothing in this scope emits a release,
-    /// and the filing is what makes a second name reaching the same storage
-    /// get [`Claim::Held`] instead of registering its own free.
-    Container,
-    /// A headerless heap array buffer (`T[N](v)` / `new T[n]`) —
-    /// `DropArray`, freed at the tier and offset the allocation determined.
-    Buffer(ArrayBufferDrop),
-    /// A heap closure environment — `DropClosureEnv`, releasing each co-owned
-    /// `Shared<T>` field named in the layout before the buffer.
-    ClosureEnv(ClosureEnvDrop),
-    /// A stack-promoted class value with a destructor — `StackDtor`. No
-    /// allocation to free; the frame reclaims the storage.
-    StackDtor(TypeId),
-    /// The shape `emit_dec` reads off the binding's type: a dynamic `T[]`
-    /// (`FreeArray`), a `Weak<T>` (`WeakDec`), a handle class
-    /// (`CloseStdlibHandle`), an owning enum (`DropEnumPayload`), an owned
-    /// object (`DropOwnedObject`), the struct elements of a `T[N]` in the
-    /// frame (one `StackDtor` per slot).
-    ByType,
-    /// The value a field store displaces, released right before that store
-    /// (`field_store`). Emitted where it is decided, so no scope exit reads it.
-    BeforeFieldStore,
+/// Where a filing registers its cleanup, how its origin is stated, and which
+/// exits run it — the three things the one filing needs besides the binding.
+struct Filing {
+    scope: ScopeSerial,
+    origin: ReleaseOrigin,
+    paths: ExitPaths,
 }
 
 impl Walker<'_> {
@@ -175,8 +152,26 @@ impl Walker<'_> {
         init: Option<&HirExpr>,
         plan: ReleasePlan,
     ) {
+        self.file_release_on(local, init, plan, ExitPaths::EveryExit);
+    }
+
+    /// [`Self::file_release`] for a release that runs only at the exits `paths`
+    /// names — the filing of an object whose tasks are awaited before a normal
+    /// exit and may still run at an unwinding one.
+    pub(in super::super) fn file_release_on(
+        &mut self,
+        local: LocalId,
+        init: Option<&HirExpr>,
+        plan: ReleasePlan,
+        paths: ExitPaths,
+    ) {
         let scope = self.current_scope();
-        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived);
+        let filing = Filing {
+            scope,
+            origin: ReleaseOrigin::Derived,
+            paths,
+        };
+        self.file_release_with(local, init, plan, filing);
     }
 
     /// [`Self::file_release`] for a binding **this body acquired by moving the
@@ -187,8 +182,12 @@ impl Walker<'_> {
     /// The origin is still stated in this module and nowhere else; this is the
     /// second way in through the same door, not a second door.
     pub(in super::super) fn file_release_acquired(&mut self, local: LocalId, plan: ReleasePlan) {
-        let scope = self.current_scope();
-        self.file_release_with(local, None, plan, scope, ReleaseOrigin::Acquired);
+        let filing = Filing {
+            scope: self.current_scope(),
+            origin: ReleaseOrigin::Acquired,
+            paths: ExitPaths::EveryExit,
+        };
+        self.file_release_with(local, None, plan, filing);
     }
 
     /// [`Self::file_release`] registered in the block `scope` names, for a
@@ -201,7 +200,12 @@ impl Walker<'_> {
         plan: ReleasePlan,
         scope: ScopeSerial,
     ) {
-        self.file_release_with(local, init, plan, scope, ReleaseOrigin::Derived);
+        let filing = Filing {
+            scope,
+            origin: ReleaseOrigin::Derived,
+            paths: ExitPaths::EveryExit,
+        };
+        self.file_release_with(local, init, plan, filing);
     }
 
     /// The one filing: join the backing, state the origin it lacks, claim, and
@@ -214,8 +218,7 @@ impl Walker<'_> {
         local: LocalId,
         init: Option<&HirExpr>,
         plan: ReleasePlan,
-        scope: ScopeSerial,
-        origin: ReleaseOrigin,
+        filing: Filing,
     ) {
         self.join_backing(local, init);
         // Asked of the **backing**, not of whether the join happened: a name
@@ -228,7 +231,7 @@ impl Walker<'_> {
         // nothing files, so `a` aliases a backing with no origin and the claim
         // comes back `Unproven`.
         if self.releases.origin(&Backed::Local(local)).is_none() {
-            let stated = match origin {
+            let stated = match filing.origin {
                 ReleaseOrigin::Derived => self.acquisition_of(local, init).map(|a| a.origin()),
                 ReleaseOrigin::Acquired => Some(Origin::Acquired),
             };
@@ -238,7 +241,7 @@ impl Walker<'_> {
         }
         let claim: Claim = self.releases.claim(Backed::Local(local), plan);
         if claim.is_granted() {
-            self.register_cleanup_in(local, scope);
+            self.register_release_in(local, filing.scope, filing.paths);
         }
     }
 

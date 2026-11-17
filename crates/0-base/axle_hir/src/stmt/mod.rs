@@ -25,6 +25,7 @@ mod element_cleanup;
 mod inclusive_step;
 mod loop_unroll;
 mod loops;
+mod once_evaluated;
 mod payloads;
 mod scope_state;
 mod select_diamond;

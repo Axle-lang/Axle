@@ -35,11 +35,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    collect_binding_writes, collect_local_reads, record_binding_write, visitor, ArraySize,
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirMatch, HirPattern, HirProgram,
-    HirStmt, HirStmtKind, HirType, LocalId, MutationRef,
+    collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirMatch, HirPattern, HirProgram, HirType, LocalId,
 };
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
@@ -53,6 +51,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUse
 use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
+use super::fresh_locals::FreshLocals;
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///
@@ -275,23 +274,23 @@ fn returned_storage_under(
 /// What the path analysis reads: the callee verdicts so far, the names the
 /// caller transferred in, the slots the body writes after binding them, and
 /// the locals found to hold a proven value.
-struct PathCtx<'a> {
-    callees: CalleeReturns<'a>,
+pub(super) struct PathCtx<'a> {
+    pub(super) callees: CalleeReturns<'a>,
     /// The `string` temps a returned struct literal may take a buffer over
     /// from ([`SoleUseTemps`]).
-    temps: &'a SoleUseTemps<'a>,
-    transferred: &'a Transferred,
-    written: &'a HashSet<LocalId>,
+    pub(super) temps: &'a SoleUseTemps<'a>,
+    pub(super) transferred: &'a Transferred,
+    pub(super) written: &'a HashSet<LocalId>,
     /// The locals and parameters the body hands to a second owner: one of them
     /// is not the caller's alone however it was declared or transferred in.
-    parked: &'a ParkedLocals,
+    pub(super) parked: &'a ParkedLocals,
     /// The payload binders `payload_binder_move` stamped
     /// ([`axle_hir::HirLocal::binder_owns_payload`]): their union slot is
     /// cleared for the arm, so a returned binder hands the payload out instead
     /// of aliasing what the local enum still releases.
-    payload_binders: &'a HashSet<LocalId>,
+    pub(super) payload_binders: &'a HashSet<LocalId>,
     /// The verdict of the value each local was declared from.
-    fresh_locals: HashMap<LocalId, ReturnedStorage>,
+    pub(super) fresh_locals: HashMap<LocalId, ReturnedStorage>,
 }
 
 impl FreshTemps for PathCtx<'_> {
@@ -324,7 +323,7 @@ impl FreshTemps for PathCtx<'_> {
 /// proven value ([`FreshLocals`]): it holds a proven value at every `return`.
 /// The same guard covers the transferred names ([`Transferred`]), with no
 /// exception.
-fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
+pub(super) fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = e.peel_transparent();
     if is_fresh_owned_alloc_with(leaf, ctx) {
         return ReturnedStorage::FreshAlloc;
@@ -399,137 +398,6 @@ fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
         verdict = verdict.meet(handed_out);
     }
     verdict
-}
-
-/// Collects the locals that hold a proven value at every `return`:
-/// `let a = new i64[4];`, `let b = make();`, `let c = a;` never written again,
-/// and a local whose every later write is a plain store of a proven value
-/// (`a = new Node(2);`).
-///
-/// A rewritten local is settled once the walk has seen all its writes
-/// ([`FreshLocals::settle`]): the verdict is the weakest of its initialiser and
-/// each store, and any other write — compound, `++`, address taken — leaves it
-/// unproven, since a pointer may store through it.
-struct FreshLocals<'a, 'b> {
-    ctx: &'a mut PathCtx<'b>,
-    /// The verdict of the initialiser of each rewritten local.
-    declared: HashMap<LocalId, ReturnedStorage>,
-    /// The weakest verdict among the plain stores to each local.
-    stores: HashMap<LocalId, ReturnedStorage>,
-    /// The locals written by something other than a plain store.
-    opaque: HashSet<LocalId>,
-}
-
-impl<'a, 'b> FreshLocals<'a, 'b> {
-    fn new(ctx: &'a mut PathCtx<'b>) -> Self {
-        Self {
-            ctx,
-            declared: HashMap::new(),
-            stores: HashMap::new(),
-            opaque: HashSet::new(),
-        }
-    }
-
-    /// Records the verdict of `local = value;`.
-    fn note_store(&mut self, local: LocalId, value: &HirExpr) {
-        let verdict = store_storage(value, local, self.ctx);
-        let slot = self
-            .stores
-            .entry(local)
-            .or_insert(ReturnedStorage::FreshAlloc);
-        *slot = slot.meet(verdict);
-    }
-
-    /// Publishes every rewritten local whose initialiser and stores all prove.
-    fn settle(self) {
-        let Self {
-            ctx,
-            declared,
-            stores,
-            opaque,
-        } = self;
-        for (local, initial) in declared {
-            if opaque.contains(&local) {
-                continue;
-            }
-            let stored = stores
-                .get(&local)
-                .copied()
-                .unwrap_or(ReturnedStorage::FreshAlloc);
-            let verdict = initial.meet(stored);
-            if verdict.caller_solely_owns() {
-                ctx.fresh_locals.insert(local, verdict);
-            }
-        }
-    }
-}
-
-/// What `local = value;` leaves in `local`.
-///
-/// A value that is itself a name (`a = b;`, a parameter, a `match` over one) is
-/// refused: the store would share storage another binding still releases. A
-/// value that reads `local` (`a = a.next;`) is refused too, since the old
-/// object is still reachable from the new one.
-fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> ReturnedStorage {
-    let leaf = value.peel_transparent();
-    let names_storage = matches!(
-        &leaf.kind,
-        HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::SelfExpr
-            | HirExprKind::Match(_)
-    );
-    if names_storage || collect_local_reads(value).contains(&local) {
-        return ReturnedStorage::Unproven;
-    }
-    path_storage(value, ctx)
-}
-
-/// The local and value of a plain `local = value;`, when `expr` is one.
-fn plain_store_to_local(expr: &HirExpr) -> Option<(LocalId, &HirExpr)> {
-    let Some(MutationRef::Assign(assign)) = expr.as_mutation() else {
-        return None;
-    };
-    match &assign.target {
-        HirLValue::Local(local) => Some((*local, assign.value.as_ref())),
-        HirLValue::Param(_)
-        | HirLValue::Field { .. }
-        | HirLValue::Index { .. }
-        | HirLValue::Deref(_)
-        | HirLValue::Error => None,
-    }
-}
-
-impl HirVisit for FreshLocals<'_, '_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if let Some(init) = &d.init {
-                if !self.ctx.parked.contains(d.local) {
-                    let v = path_storage(init, self.ctx);
-                    if v.caller_solely_owns() {
-                        if self.ctx.written.contains(&d.local) {
-                            self.declared.insert(d.local, v);
-                        } else {
-                            self.ctx.fresh_locals.insert(d.local, v);
-                        }
-                    }
-                }
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        match plain_store_to_local(expr) {
-            Some((local, value)) => self.note_store(local, value),
-            None => {
-                // Params are not tracked here; the scratch set only absorbs them.
-                let mut params = HashSet::new();
-                record_binding_write(expr, &mut self.opaque, &mut params);
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
 }
 
 #[cfg(test)]

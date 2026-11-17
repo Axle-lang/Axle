@@ -32,18 +32,33 @@ The `Thread::create` door raises nothing, so its edge is never taken.
 
 ## The block a raising constructor abandons
 
-A heap allocation takes its block **before** the constructor runs, so when the
-constructor raises no local names the block and no stamped release can reach it.
+A heap or shared allocation takes its block **before** the constructor runs, so when
+the constructor raises no local names the block and no stamped release can reach it.
 The `HeapAlloc` site (and a bare `Foo(args)` construction, which always heap-allocates)
 frees it on the constructor's unwind arm, before the replayed locals, with the same
-`free` the scope exit of a raw heap block uses. The arm is private to the site: the
-address is a value of that site, so it is never shared with a twin of the same
-cleanup set.
+`free` the scope exit of a raw heap block uses; a `SharedAlloc` site returns its
+refcounted block through the release a last strong drop calls, without a destructor or
+a count change. Both go through one door, `AbandonedBlock::release`
+(`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`), whose owner is the allocation's tier. The arm is private to
+the site: the address is a value of that site, so it is never shared with a twin of
+the same cleanup set.
+
+The constructor's **arguments** open no such window: the allocation evaluates them
+before it obtains the block, so an argument that raises finds nothing to release. A
+nested `new A(new B())` takes `B`'s block before `A`'s.
+
+A constructor that declares what it throws is spliced into its `let` site by
+`ctor_inline` only when the container does not escape. A spliced body has no
+constructor call, hence no edge on which the allocation could release the block;
+the container is a named local instead, whose scope release and unwind replay free
+what the stores wrote, and its block is zeroed because a constructor that can raise
+never proves it writes every field (`hir_analyses::ctor_init`). A container that
+escapes has no scope release, so it keeps the call and the edge the call owns.
 
 The release is conditional on a proof that nothing else names the block. A constructor
 that stored `self` in a field, a collection or a global, captured it, launched it, or
 passed it to a call that may keep it would leave a reference to freed memory.
-`hir_analyses::ctor_self_containment` publishes `HirProgram::self_contained_ctors`:
+`hir_analyses::ctor_self_containment` publishes `HirProgram.ownership_proofs.self_contained_ctors`:
 the constructors whose receiver the shared capture walk
 (`axle_hir_facts::ownership::param::capture`) never sees leave the body. It clears
 exactly one position the `nocapture` stamp refuses, `super(…)`, and only into a base
@@ -51,18 +66,28 @@ constructor that is itself a member (a greatest fixpoint over the base chain). A
 constructor outside the set keeps today's behaviour: the block leaks on the throwing
 path.
 
+The same engine (`SelfContainedConstructors`) is read by escape analysis: a constructor
+that parks `self` has its own allocation escaped, so it is neither stack-promoted nor
+arena-promoted (the arena rewinds at the allocating frame's exit, the holder outlives it). Two
+readers of one proof is the point: a block escape keeps in a frame slot is a block the
+holder's teardown would hand to `free`.
+
 | Case | On the constructor's unwind edge |
 |---|---|
 | the block of a constructor proven to keep no copy of `self` | freed once; the object is not built, so no destructor runs |
 | the block of a constructor that parks `self`, or whose callee or base may keep it | left alone: a leak, never a dangling reference |
 | a field the constructor wrote before it raised | not released: nothing records which fields were written, and the destructor is the only thing that walks them |
 | storage inside a parent object (an inlined field) | untouched: the parent's teardown frees it |
-| a stack slot, an arena bump, a `Shared<T>` payload | untouched: the frame, the arena rewind, or the refcount owns it |
+| the payload of a `share new` whose constructor is proven contained | returned through the refcounted release once; no destructor runs and no count moves |
+| a stack slot, an arena bump | untouched: the frame or the arena rewind owns it |
 
 The tier is the node's own kind and the containment is the stamped set, so codegen
 reads both and derives nothing. Guards:
-`tests/samples/compile_pass/exceptions/heap_object_whose_constructor_raises_is_freed.axle`
-and `throw_raising_value_releases_once.axle`, both held to balanced allocation counts,
+`tests/samples/compile_pass/exceptions/heap_object_whose_constructor_raises_is_freed.axle`,
+`share_new_with_a_raising_constructor_releases_the_block.axle`,
+`new_with_a_raising_argument_releases_the_block.axle`,
+`inlined_raising_constructor_releases_the_block.axle` and
+`throw_raising_value_releases_once.axle`, all held to balanced allocation counts,
 and `heap_object_whose_constructor_parks_self_then_raises.axle` for the case that must
 not free.
 

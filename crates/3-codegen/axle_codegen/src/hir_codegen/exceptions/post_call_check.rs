@@ -13,11 +13,11 @@ use axle_common::abi::symbol;
 use axle_hir::UnwindReplay;
 
 use axle_codegen_kernel::bounds::{GuardSplit, SplitLabels};
-use axle_codegen_kernel::ir::{Cond, Int, Pointer};
+use axle_codegen_kernel::ir::{Cond, Int};
 
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::tier_resolver::emit_buffer_free;
+use crate::hir_codegen::alloc::abandoned::AbandonedBlock;
 use crate::hir_codegen::ctx::cache::block_cache_state::{FailureSource, SharedArm};
 use crate::hir_codegen::ctx::PendingException;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
@@ -62,15 +62,15 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
 /// owe the release of a block nothing else names.
 ///
 /// `abandoned_block` is the storage an allocation obtained before its
-/// constructor ran. On the unwind arm it is freed **before** the replayed
+/// constructor ran. On the unwind arm it is released **before** the replayed
 /// cleanups, since no local holds it and no statement of the replay can reach
-/// it. Its address is a value of this site, so the arm is never shared with a
-/// twin of the same cleanup set.
+/// it, and by the release its owner names. Its address is a value of this site,
+/// so the arm is never shared with a twin of the same cleanup set.
 fn emit_unwind_check<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
     failure: RaisedFailure<'ctx>,
-    abandoned_block: Option<Pointer<'ctx>>,
+    abandoned_block: Option<AbandonedBlock<'ctx>>,
 ) -> Result<(), CodegenError> {
     let RaisedFailure {
         raised: has_exc,
@@ -110,7 +110,7 @@ fn emit_unwind_check<'ctx>(
         .ok_or_else(|| internal_err(msg::POST_CALL_GUARD_FOLDED))?;
     // The release does not touch the failure slot, so it may precede the take.
     if let Some(block) = abandoned_block {
-        emit_buffer_free(cg, block, None)?;
+        block.release(cg)?;
     }
     // Nothing else runs on this edge and the failure already sits where this
     // frame's caller looks; taking it only to put it back would be a round-trip.
@@ -159,15 +159,15 @@ pub(in crate::hir_codegen) fn emit_polled_unwind_check<'ctx>(
     emit_polled_check(cg, replay, None)
 }
 
-/// [`emit_polled_unwind_check`] for a constructor call over a heap block the
-/// allocation just obtained: on the unwind arm the block is freed with the same
-/// `free` a raw heap block's scope exit uses, then the cleanups run. The object
-/// is not constructed, so no destructor runs, and the fields the constructor
-/// already wrote are not released.
+/// [`emit_polled_unwind_check`] for a constructor call over a block the
+/// allocation just obtained: on the unwind arm the block is released through
+/// [`AbandonedBlock::release`], whichever tier it came from, then the cleanups
+/// run. The object is not constructed, so no destructor runs, and the fields the
+/// constructor already wrote are not released.
 pub(in crate::hir_codegen) fn emit_polled_unwind_check_abandoning<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
-    abandoned_block: Pointer<'ctx>,
+    abandoned_block: AbandonedBlock<'ctx>,
 ) -> Result<(), CodegenError> {
     emit_polled_check(cg, replay, Some(abandoned_block))
 }
@@ -175,7 +175,7 @@ pub(in crate::hir_codegen) fn emit_polled_unwind_check_abandoning<'ctx>(
 fn emit_polled_check<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
-    abandoned_block: Option<Pointer<'ctx>>,
+    abandoned_block: Option<AbandonedBlock<'ctx>>,
 ) -> Result<(), CodegenError> {
     if cg.current_block_is_terminated() {
         return Ok(());

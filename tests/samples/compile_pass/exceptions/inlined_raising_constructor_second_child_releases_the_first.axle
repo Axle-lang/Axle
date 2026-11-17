@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A container whose constructor stores two children, the second of which can
+// raise. The container never leaves `build`, so the constructor is spliced into
+// its `let` and the stores run in the caller: when the second child raises, the
+// container is a named local half built, and its release must free the first
+// child and treat the second field as empty — not free an address the block never
+// held. `rebound` is the same shape on a container the frame keeps for its whole
+// run (reassigned, so it is not a stack slot).
+//
+// The program is held to as many releases as allocations, which is what a leaked
+// first child, a leaked block or a free of a stray field each break.
+//
+// exit codes: 1 — a construction that raised on its second child did not raise
+//             2 — a construction that raised on its first child did not raise
+//             3 — the control built a wrong object
+//             4 — the control raised
+//             5 — the reassigned container raised late and did not report it
+//             6 — the reassigned container built a wrong object
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+class Leaf {
+    pub(file) v : i32;
+    constructor(v : i32) ! Boom {
+        self.v = v;
+        if (v < 0) {
+            throw Boom("negative");
+        }
+    }
+}
+
+class Pair {
+    pub(file) a : Leaf;
+    pub(file) b : Leaf;
+    constructor(x : i32, y : i32) ! Boom {
+        self.a = new Leaf(x);
+        self.b = new Leaf(y);
+    }
+}
+
+@inline(never)
+fn build(x : i32, y : i32) : i32 ! Boom {
+    let p : Pair = new Pair(x, y);
+    return p.a.v + p.b.v;
+}
+
+@inline(never)
+fn rebound(x : i32, y : i32, z : i32) : i32 ! Boom {
+    let mut p : Pair = new Pair(x, y);
+    p = new Pair(z, z);
+    return p.a.v + p.b.v;
+}
+
+fn main() : i32 {
+    try { let v = build(1, -1); return 1; } catch e : Boom { }
+    try { let v = build(-1, 2); return 2; } catch e : Boom { }
+
+    try {
+        if (build(3, 4) != 7) { return 3; }
+    } catch e : Boom { return 4; }
+
+    try { let v = rebound(1, 2, -3); return 5; } catch e : Boom { }
+    try {
+        if (rebound(3, 4, 5) != 10) { return 6; }
+    } catch e : Boom { return 4; }
+    return 0;
+}

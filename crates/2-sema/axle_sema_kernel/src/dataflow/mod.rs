@@ -36,6 +36,9 @@
 //! - **Co-inductive loop invariants** ([`loop_invariant`]) — the same
 //!   guess-and-verify shape applied *around a loop*: assume a candidate at the
 //!   header, run the body, keep it only if the back edge re-establishes it.
+//! - **Pending obligations** ([`pending`]) — which things a point has opened
+//!   and not settled, and whether every normal exit finds them settled: the
+//!   proof behind a release placed after a join.
 //! - **Worklist fixpoints with a proved bound** ([`worklist`]) — the same three
 //!   problems solved by re-evaluating only what a change reached, over a graph
 //!   whose predecessor ids are in range by construction
@@ -53,6 +56,7 @@ pub mod gfp;
 pub mod lattice;
 pub mod loop_invariant;
 pub mod ordered;
+pub mod pending;
 pub mod transitive;
 pub mod worklist;
 

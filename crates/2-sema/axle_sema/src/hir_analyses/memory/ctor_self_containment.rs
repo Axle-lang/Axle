@@ -1,91 +1,22 @@
-//! Stamp [`HirProgram::self_contained_ctors`] — the constructors whose receiver
+//! Stamp [`HirProgram::ownership_proofs.self_contained_ctors`] — the constructors whose receiver
 //! outlives no construction, so a heap block abandoned by a constructor that
 //! raises can be freed without a surviving reference to it.
 //!
-//! The question is "does a copy of `self` leave the constructor", which the
-//! shared capture walk already answers for the `nocapture` stamp: a field, an
-//! element, a global, a closure, a launch, a returned or thrown value, or any
-//! call argument it cannot clear counts as a copy. This pass reuses that walk
-//! and relaxes exactly one position, `super(…)`, because a constructor chain is
-//! the shape every exception class has and `nocapture` must keep refusing it
-//! (the base constructor writes through the receiver).
-//!
-//! `super(…)` is cleared only when the base constructor the node names is
-//! itself in the set, so the verdict is a greatest fixpoint over the base
-//! chain: start from every constructor with a body, and drop one whenever its
-//! walk finds the receiver kept, until nothing moves. A call to an unresolved
-//! base, a native or body-less constructor, and an `async` body are never
-//! members.
-//!
-//! Which way "conservative" runs: absence costs a leak on the throwing path
-//! (the block is not freed), and membership that was wrong would cost a
-//! use-after-free, so every unmodelled position excludes. The one reader is the
-//! allocation lowering's raising-constructor edge.
+//! The proof is `axle_hir_facts`' `SelfContainedConstructors`, the one engine
+//! the escape analysis reads as well: the stamp only publishes it for the
+//! allocation lowering's raising-constructor edge, which frees an abandoned block
+//! on this proof alone. Absence there costs a leak on the throwing path.
 //!
 //! Entry: the analysed program, after the transforms. Exit: the set replaced.
 
-use std::collections::HashSet;
+use axle_hir::HirProgram;
 
-use axle_hir::{FunctionId, HirFunction, HirProgram, HirSuperCall};
-
-use axle_hir_facts::ownership::param::capture::{captured_params_policy, CapturePolicy};
+use axle_hir_facts::ownership::param::self_contained::SelfContainedConstructors;
 
 /// Publish the constructors whose receiver stays inside the construction.
 pub(crate) fn run(program: &mut HirProgram) {
-    let contained = self_contained_constructors(program);
+    let contained = SelfContainedConstructors::of(program).into_contained();
     program.set_self_contained_ctors(contained);
-}
-
-/// The greatest set of constructors none of which keeps its receiver, a
-/// `super(…)` into a member counting as keeping nothing.
-fn self_contained_constructors(program: &HirProgram) -> HashSet<FunctionId> {
-    let mut contained: HashSet<FunctionId> = program
-        .functions
-        .iter()
-        .filter(|f| is_analysable_constructor(f))
-        .map(|f| f.id)
-        .collect();
-    loop {
-        let keeping: Vec<FunctionId> = contained
-            .iter()
-            .copied()
-            .filter(|id| {
-                program
-                    .functions
-                    .get(id.0 as usize)
-                    .is_none_or(|f| keeps_receiver(f, &contained))
-            })
-            .collect();
-        if keeping.is_empty() {
-            return contained;
-        }
-        for id in keeping {
-            contained.remove(&id);
-        }
-    }
-}
-
-/// A constructor with a body this walk can read: a native one runs code the HIR
-/// does not show, and an `async` body is a state machine whose receiver is a
-/// frame field.
-fn is_analysable_constructor(f: &HirFunction) -> bool {
-    f.is_constructor() && f.holds_a_body() && !f.is_async && f.async_frame.is_none()
-}
-
-/// Whether a copy of `f`'s receiver leaves its body, taking a `super(…)` into a
-/// constructor of `contained` as handing the receiver to something that keeps
-/// nothing.
-fn keeps_receiver(f: &HirFunction, contained: &HashSet<FunctionId>) -> bool {
-    let Some(receiver) = f.receiver_param() else {
-        return true;
-    };
-    let base_keeps_nothing =
-        |call: &HirSuperCall| call.base_ctor.is_some_and(|base| contained.contains(&base));
-    let policy = CapturePolicy {
-        super_call_is_read_through: &base_keeps_nothing,
-        ..CapturePolicy::default()
-    };
-    captured_params_policy(&f.body, Some(receiver.0), policy).contains(&receiver.0)
 }
 
 #[cfg(test)]
@@ -106,7 +37,10 @@ mod tests {
             .iter()
             .find(|f| f.is_constructor() && f.name == name)
             .expect("the fixture declares the constructor");
-        program.self_contained_ctors.contains(&constructor.id)
+        program
+            .ownership_proofs
+            .self_contained_ctors
+            .contains(&constructor.id)
     }
 
     const FIELD_ONLY: &str = "\

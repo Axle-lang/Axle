@@ -32,7 +32,7 @@ impl InclusiveStep {
     /// An exclusive range, a non-literal `hi`, a `hi` outside the counter's
     /// window and a counter that is not a machine integer all answer
     /// [`Self::MayLeaveCounterType`].
-    pub fn of(range: &HirRangeBinary, counter: &HirType) -> Self {
+    pub fn for_range(range: &HirRangeBinary, counter: &HirType) -> Self {
         if !range.inclusive {
             return Self::MayLeaveCounterType;
         }
@@ -76,7 +76,7 @@ mod tests {
     fn test_inclusive_step_literal_below_type_max_stays_in_type() {
         let r = range(literal(100, HirType::I32), true, HirType::I32);
         assert_eq!(
-            InclusiveStep::of(&r, &HirType::I32),
+            InclusiveStep::for_range(&r, &HirType::I32),
             InclusiveStep::StaysInCounterType
         );
         let r = range(
@@ -85,7 +85,7 @@ mod tests {
             HirType::I32,
         );
         assert_eq!(
-            InclusiveStep::of(&r, &HirType::I32),
+            InclusiveStep::for_range(&r, &HirType::I32),
             InclusiveStep::StaysInCounterType
         );
     }
@@ -98,12 +98,12 @@ mod tests {
             HirType::I32,
         );
         assert_eq!(
-            InclusiveStep::of(&r, &HirType::I32),
+            InclusiveStep::for_range(&r, &HirType::I32),
             InclusiveStep::MayLeaveCounterType
         );
         let r = range(literal(i128::from(u8::MAX), HirType::U8), true, HirType::U8);
         assert_eq!(
-            InclusiveStep::of(&r, &HirType::U8),
+            InclusiveStep::for_range(&r, &HirType::U8),
             InclusiveStep::MayLeaveCounterType
         );
     }
@@ -118,7 +118,7 @@ mod tests {
         ));
         let r = range(hi, true, HirType::I32);
         assert_eq!(
-            InclusiveStep::of(&r, &HirType::I32),
+            InclusiveStep::for_range(&r, &HirType::I32),
             InclusiveStep::MayLeaveCounterType
         );
     }
@@ -127,7 +127,7 @@ mod tests {
     fn test_inclusive_step_exclusive_range_may_leave_type() {
         let r = range(literal(100, HirType::I32), false, HirType::I32);
         assert_eq!(
-            InclusiveStep::of(&r, &HirType::I32),
+            InclusiveStep::for_range(&r, &HirType::I32),
             InclusiveStep::MayLeaveCounterType
         );
     }
@@ -136,7 +136,7 @@ mod tests {
     fn test_inclusive_step_literal_outside_counter_window_may_leave_type() {
         let r = range(literal(300, HirType::U8), true, HirType::U8);
         assert_eq!(
-            InclusiveStep::of(&r, &HirType::U8),
+            InclusiveStep::for_range(&r, &HirType::U8),
             InclusiveStep::MayLeaveCounterType
         );
     }

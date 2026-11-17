@@ -16,7 +16,9 @@ use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::handles::stores::AroundStatement;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{
+    CleanupEntry, ExitPaths, ScopeSerial,
+};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
 
 impl Walker<'_> {
@@ -120,7 +122,21 @@ impl Walker<'_> {
     /// store that hands an abandoned buffer to a local declared elsewhere — the
     /// release is owed when *that* local's block exits, and nowhere else.
     pub(in super::super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
-        let entry = CleanupEntry::Release(local);
+        self.register_release_in(local, serial, ExitPaths::EveryExit);
+    }
+
+    /// [`Self::register_cleanup_in`] for a release that runs only at the exits
+    /// `paths` names.
+    pub(in super::super) fn register_release_in(
+        &mut self,
+        local: LocalId,
+        serial: ScopeSerial,
+        paths: ExitPaths,
+    ) {
+        let entry = match paths {
+            ExitPaths::EveryExit => CleanupEntry::Release(local),
+            ExitPaths::NormalExitsOnly => CleanupEntry::ReleaseAfterTasks(local),
+        };
         if self.exits.register_in(serial, entry).is_err() {
             self.report_drift();
         }

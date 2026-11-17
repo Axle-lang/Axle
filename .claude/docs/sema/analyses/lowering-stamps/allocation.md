@@ -38,7 +38,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
-| `HirProgram.self_contained_ctors` | `HashSet<FunctionId>` | `ctor_self_containment` | `read::function::keeps_no_receiver`, in `alloc/heap.rs::call_ctor` | the constructor keeps no copy of `self`, so a heap block it abandons by raising is freed on the unwind edge |
+| `HirProgram.ownership_proofs.self_contained_ctors` | `HashSet<FunctionId>` | `ctor_self_containment` | `read::function::keeps_no_receiver`, in `alloc/heap.rs::call_ctor` | the constructor keeps no copy of `self`, so a heap block it abandons by raising is freed on the unwind edge |
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
 `hir_analyses::memory::array_count_check_downgrade`, `hir_passes::idioms::realloc_idiom`
@@ -269,7 +269,7 @@ is declared to the scheduler.
 
 ## `ctor_self_containment`
 
-Stamps `HirProgram.self_contained_ctors`: the constructors that let no copy of
+Stamps `HirProgram.ownership_proofs.self_contained_ctors`: the constructors that let no copy of
 `self` leave their body. A constructor that raises abandons the heap block its
 allocation obtained, and the allocation frees it on the unwind edge only for a
 member; a constructor that parked `self` in a field, a collection or a callee that
@@ -282,9 +282,21 @@ itself a member, so the verdict is a greatest fixpoint over the base chain. A
 native or body-less constructor, an `async` body and a `super(…)` with no resolved
 base are never members.
 
+The proof is one engine, `SelfContainedConstructors`
+(`axle_hir_facts::ownership::param::self_contained`), which answers a
+`ReceiverFate` per constructor: `Contained`, `Parked` (a copy leaves the body) or
+`Unread` (native, body-less, `async`). The stamp publishes the `Contained` ones; escape
+analysis reads the same engine through `OwnershipFacts::allocation_may_park_receiver`
+and keeps a `Parked` constructor's allocation off the stack, escaped, because its
+holder releases it and a frame slot is not allocator memory. The arena pass's frame-escape
+walk asks the same question: the holder outlives the frame, so the rewind at the frame's
+exit would leave it naming recycled storage, and the allocation stays on the heap. An `Unread` constructor
+is left where it was for escape: a native one builds a handle the runtime owns.
+
 | Reader | Behaviour |
 |---|---|
 | `read::function::keeps_no_receiver` | absent reads as "may keep it": the block leaks on the throwing path and nothing is freed |
+| `escape::collector::mark_retained_ctor_args` | a `Parked` constructor escapes its own allocation: never `stack`, released by the holder |
 
 ## See also
 

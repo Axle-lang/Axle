@@ -21,7 +21,7 @@
 //! Both halves of the predicate are proofs the compiler already holds, and
 //! neither is re-derived here:
 //!
-//! * the allocation must be [`AllocEscape::Confined`] — *"the value dies with
+//! * the allocation must be [`axle_hir::AllocEscape::Confined`] — *"the value dies with
 //!   the scope that allocated it; nothing outside can reach it"*, the verdict
 //!   stack promotion already rests on;
 //! * the binding must be [`SlotClass::Direct`] — read-only and never
@@ -33,7 +33,7 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
-    AllocEscape, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
+    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirVariableDecl,
     MonitorExclusion, SlotClass,
 };
 
@@ -89,7 +89,7 @@ impl HirVisit for Collector<'_> {
 ///
 /// The heap and stack variants are accepted: promotion rewrites a `HeapAlloc`
 /// into a `StackAlloc` before the analyses run, and both carry the same
-/// [`AllocEscape`] the mandatory escape pass stamped.
+/// [`axle_hir::AllocEscape`] the mandatory escape pass stamped.
 ///
 /// An arena allocation is **not** accepted, though the arena also dies with the
 /// scope: `HirArenaAllocation` carries no `escape` field, so there is no verdict
@@ -97,7 +97,7 @@ impl HirVisit for Collector<'_> {
 fn is_confined_allocation(init: &HirExpr) -> bool {
     match &init.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
-            a.escape == AllocEscape::Confined
+            a.escape.is_private_to_its_frame()
         }
         _ => false,
     }

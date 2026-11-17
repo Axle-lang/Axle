@@ -31,7 +31,7 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::field_cleanup::{field_cleanup_stmts_with_receiver, OwnedField};
-use super::plan::{base_dtor_chain_stmt, DtorFacts};
+use super::plan::{base_dtor_chain_stmt, released_enum_fields_of, DtorFacts};
 use super::teardown_set::TeardownSet;
 use crate::hir_passes::LocalMinter;
 
@@ -39,6 +39,8 @@ use crate::hir_passes::LocalMinter;
 pub(super) struct ExplicitTail {
     /// The destructor's index in the program's functions.
     function: usize,
+    /// The class the destructor tears down.
+    class: TypeId,
     /// The owned fields the body leaves alone, in declaration order.
     fields: Vec<OwnedField>,
     /// The ancestor whose destructor runs last, when the body does not already
@@ -76,12 +78,19 @@ impl ExplicitTail {
                     .unwrap_or_default();
                 let tail = ExplicitTail {
                     function,
+                    class,
                     fields,
                     base,
                 };
                 (!tail.is_empty()).then_some(tail)
             })
             .collect()
+    }
+
+    /// The `(holder, field index)` of every enum field this tail releases by
+    /// payload.
+    pub(super) fn released_enum_fields(&self) -> impl Iterator<Item = (TypeId, u32)> + '_ {
+        released_enum_fields_of(self.class, &self.fields)
     }
 
     fn is_empty(&self) -> bool {

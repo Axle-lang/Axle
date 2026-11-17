@@ -3,11 +3,13 @@
 //! Each carries the handover and release facts sema stamps for the task thunk.
 
 use crate::expr::{HirExpr, HirExprKind, UnwindEdge};
-use crate::ids::{FunctionId, TypeId};
+use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::naming;
 use crate::program::AsyncDropKind;
-use crate::stmt::{ArrayElementCleanup, SlotOwnership};
+use crate::stmt::SlotOwnership;
 use crate::ty::HirType;
+
+use super::handover::{ArgHandover, HandedRelease, LENT};
 
 /// Which runtime a launch reaches. Total, so a codegen reader is an
 /// exhaustive `match` and a third runtime breaks compilation until it is
@@ -74,87 +76,6 @@ pub enum SpawnResult {
     /// twice or through the wrong primitive.
     Discarded(Option<AsyncDropKind>),
 }
-
-/// How a launch keeps one of its arguments alive for the task's whole run.
-///
-/// A task outlives the frame that launched it, so an argument the frame
-/// releases at its scope exit is a value the task may still be reading. Each
-/// argument is co-owned by the task, handed to it, or left with the frame, and
-/// which is a reading of ownership only sema may make (CONV-001).
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum ArgHandover {
-    /// The worker does nothing with it: a scalar, a value the callee takes over
-    /// through an `own` parameter, or one this frame does not own.
-    #[default]
-    Lent,
-    /// A strong `Shared<T>` reference the task co-owns: the worker drops it once
-    /// the target returns, the class naming the destructor of the last drop.
-    CoOwned {
-        class: Option<TypeId>,
-        count: CountSource,
-    },
-    /// An owned value the launching frame gives up at the launch; the worker
-    /// releases it once the target returns.
-    Transferred(HandedRelease),
-    /// A stdlib handle the launching frame stops closing: a registry index any
-    /// number of tasks may name, with no count to say when the last one is done.
-    /// Left open rather than closed under a task still using it.
-    Abandoned,
-}
-
-impl ArgHandover {
-    /// `true` when the launching frame no longer releases the argument: the
-    /// task releases it, or nothing does.
-    pub fn frame_gives_up(&self) -> bool {
-        match self {
-            ArgHandover::Transferred(_) | ArgHandover::Abandoned => true,
-            ArgHandover::Lent | ArgHandover::CoOwned { .. } => false,
-        }
-    }
-}
-
-/// Where the task's reference to a co-owned `Shared<T>` argument comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum CountSource {
-    /// The frame keeps its own reference, so the launch raises the count once
-    /// for the task when it packs the argument.
-    Raised,
-    /// The argument is a fresh reference nothing else holds (an allocation, a
-    /// call result): the task takes that count over and raises none.
-    Handed,
-}
-
-/// The release a transferred argument is owed once the target returns — the
-/// same release the launching frame would have run at its scope exit.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum HandedRelease {
-    /// An owned `string`: `axle_string_free`.
-    String,
-    /// A single heap object: its class destructor, then `libc::free`. The class
-    /// is the object's, whether or not it has a destructor.
-    Object(Option<TypeId>),
-    /// A dynamic `T[]`: the element walk this cleanup names, then the buffer.
-    Array(ArrayElementCleanup),
-    /// A struct value whose type owns heap fields: its destructor over the
-    /// worker's copy, which the frame reclaims.
-    Struct(TypeId),
-    /// A stdlib handle-class instance — an `i64` registry index, not storage,
-    /// so `free` would be handed a number. The release is the class's native
-    /// `__release` ([`crate::naming::HANDLE_RELEASE_METHOD`]), the same call
-    /// `drop_insertion` stamps at a handle local's scope exit. Carries the
-    /// resolved [`FunctionId`] — read off
-    /// [`crate::HirProgram::stdlib_handle_teardowns`] by the pass that stamps
-    /// it — so codegen needs no second lookup.
-    Handle(FunctionId),
-    /// A `dyn Trait` value: the concrete class, hence its destructor, is known
-    /// only from the object's type tag, so the worker runs the trait's tag
-    /// dispatch (destructor, then free) exactly as the frame's scope exit
-    /// would.
-    Trait(TypeId),
-}
-
-/// The handover an argument has when no analysis wrote one.
-static LENT: ArgHandover = ArgHandover::Lent;
 
 /// `Spawn` payload — the launch of a concurrent unit.
 ///
@@ -285,6 +206,23 @@ impl HirSpawn {
     /// no analysis wrote, which is the frame keeping what it passed.
     pub fn arg_handover(&self, index: usize) -> &ArgHandover {
         self.handover.get(index).unwrap_or(&LENT)
+    }
+
+    /// The objects the launch hands to the task beside its arguments: for each
+    /// argument stamped [`ArgHandover::RootTransferred`], the local its chain of
+    /// field reads starts from and the release the worker owes it, in argument
+    /// order.
+    pub fn handed_roots(&self) -> Vec<(LocalId, &HandedRelease)> {
+        self.handover
+            .iter()
+            .filter_map(|handover| match handover {
+                ArgHandover::RootTransferred { root, release } => Some((*root, release)),
+                ArgHandover::Lent
+                | ArgHandover::CoOwned { .. }
+                | ArgHandover::Transferred(_)
+                | ArgHandover::Abandoned => None,
+            })
+            .collect()
     }
 
     /// The arguments the launch packs, in the positions [`Self::handover`]

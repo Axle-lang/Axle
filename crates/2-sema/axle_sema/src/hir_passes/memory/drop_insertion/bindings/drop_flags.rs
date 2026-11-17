@@ -42,17 +42,21 @@ use axle_hir::{
 };
 
 use super::call_moves::CallMoves;
-use super::flag_candidates::flag_candidates;
+use super::flag_candidates::{flag_candidates, Departures, OwnerSet};
 use super::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// What the pre-walk knows when it plans the flags of one body.
 pub(in super::super) struct FlagInputs<'a> {
     /// What a call keeps of its arguments.
     pub(in super::super) calls: CallMoves<'a>,
-    /// The locals that leave only as an argument of a call on a statement's spine.
-    pub(in super::super) rebindable: &'a HashSet<LocalId>,
+    /// What a callee leaves its caller: which call results are storage the
+    /// binding they initialise solely owns.
+    pub(in super::super) results: CalleeReturns<'a>,
+    /// How the body's locals leave it.
+    pub(in super::super) departures: Departures<'a>,
     /// The locals a `drop` names: their release is written by hand.
     pub(in super::super) dropped: &'a DroppedLocals,
     /// Every withholding the body's own text implies, with its reason.
@@ -76,6 +80,9 @@ pub(in super::super) enum FlagIntent {
     /// A candidate that holds storage this body owns: file its release and mint
     /// the flag.
     Mint(LocalId),
+    /// A name that copies the owner of a flagged value: it shares the owner's
+    /// flag, so the move of either clears the one the release reads.
+    Join { alias: LocalId, owner: LocalId },
     /// A candidate whose value this body does not own, so nothing releases it
     /// here: it is withheld, as a name moved on every path is.
     Withhold(LocalId),
@@ -84,7 +91,10 @@ pub(in super::super) enum FlagIntent {
 /// The flags of one body: the planned candidates, and the flag minted for each.
 #[derive(Debug, Default)]
 pub(in super::super) struct DropFlags {
+    /// The owners of the planned sets.
     candidates: HashSet<LocalId>,
+    /// Each alias of a planned set, with the owner it copies.
+    aliases: HashMap<LocalId, LocalId>,
     minted: HashMap<LocalId, LocalId>,
 }
 
@@ -98,18 +108,22 @@ impl DropFlags {
         if f.is_async {
             return Self::default();
         }
-        let candidates = flag_candidates(&f.body, inputs.calls, inputs.rebindable)
-            .into_iter()
-            .filter(|local| !inputs.dropped.contains(*local))
-            .filter(|local| {
-                !inputs
-                    .withheld
-                    .iter()
-                    .any(|(named, reason)| named == local && !matches!(reason, Withheld::MovedOut))
-            })
+        let sets: Vec<OwnerSet> =
+            flag_candidates(&f.body, inputs.calls, inputs.results, inputs.departures)
+                .into_iter()
+                .filter(|set| {
+                    set.members()
+                        .all(|member| inputs.leaves_the_flag_alone(member))
+                })
+                .collect();
+        let candidates = sets.iter().map(|set| set.owner).collect();
+        let aliases = sets
+            .iter()
+            .flat_map(|set| set.aliases.iter().map(|alias| (*alias, set.owner)))
             .collect();
         Self {
             candidates,
+            aliases,
             minted: HashMap::new(),
         }
     }
@@ -122,14 +136,24 @@ impl DropFlags {
         withheld
             .into_iter()
             .filter(|(local, reason)| {
-                !(self.candidates.contains(local) && matches!(reason, Withheld::MovedOut))
+                !(self.is_member(*local) && matches!(reason, Withheld::MovedOut))
             })
             .collect()
     }
 
-    /// `true` when the pre-walk named `local` a candidate.
+    /// `true` when the pre-walk named `local` the owner of a planned set.
     pub(in super::super) fn is_candidate(&self, local: LocalId) -> bool {
         self.candidates.contains(&local)
+    }
+
+    /// The owner `local` copies, when it is an alias of a planned set.
+    pub(in super::super) fn owner_of_alias(&self, local: LocalId) -> Option<LocalId> {
+        self.aliases.get(&local).copied()
+    }
+
+    /// `true` when `local` is the owner or an alias of a planned set.
+    fn is_member(&self, local: LocalId) -> bool {
+        self.candidates.contains(&local) || self.aliases.contains_key(&local)
     }
 
     /// The flag minted for `local`, once its declaration enrolled it.
@@ -147,6 +171,19 @@ impl DropFlags {
     }
 }
 
+impl FlagInputs<'_> {
+    /// `true` when nothing else claims `member`: no `drop` names it and no
+    /// withholding but a move takes its release away.
+    fn leaves_the_flag_alone(&self, member: LocalId) -> bool {
+        let dropped = self.dropped.contains(member);
+        let withheld_otherwise = self
+            .withheld
+            .iter()
+            .any(|(named, reason)| *named == member && !matches!(reason, Withheld::MovedOut));
+        !dropped && !withheld_otherwise
+    }
+}
+
 impl Walker<'_> {
     /// What the declaration `decl` owes the flags, asked before it is handled.
     ///
@@ -156,6 +193,12 @@ impl Walker<'_> {
     /// frees.
     pub(in super::super) fn flag_intent(&self, decl: &HirVariableDecl) -> FlagIntent {
         let local = decl.local;
+        if let Some(owner) = self.drop_flags.owner_of_alias(local) {
+            return FlagIntent::Join {
+                alias: local,
+                owner,
+            };
+        }
         if !self.drop_flags.is_candidate(local) {
             return FlagIntent::NoFlag;
         }
@@ -184,6 +227,16 @@ impl Walker<'_> {
             FlagIntent::NoFlag => {}
             FlagIntent::Withhold(local) => self.withhold_moved(local),
             FlagIntent::Mint(local) => self.mint_flag_or_withhold(local, span, out),
+            FlagIntent::Join { alias, owner } => self.join_flag_or_withhold(alias, owner),
+        }
+    }
+
+    /// Give `alias` the flag of `owner`. An owner that ended up without one was
+    /// withheld, and the alias names the same withheld value.
+    fn join_flag_or_withhold(&mut self, alias: LocalId, owner: LocalId) {
+        match self.drop_flags.flag_of(owner) {
+            Some(flag) => self.drop_flags.enrol(alias, flag),
+            None => self.withhold_moved(alias),
         }
     }
 

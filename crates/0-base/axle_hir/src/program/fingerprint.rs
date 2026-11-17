@@ -3,7 +3,7 @@ use std::fmt::{Debug, Write as _};
 use std::hash::{Hash, Hasher};
 use std::{fmt, mem};
 
-use super::HirProgram;
+use super::{HirProgram, OwnershipProofs};
 use crate::decision::fields::for_each;
 use crate::program::{HirFunction, HirLambda};
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
@@ -150,9 +150,13 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         analyses_run: _,
         owned_string_array_fields,
         thread_local_shared_classes,
+        ownership_proofs,
+    } = program;
+    let OwnershipProofs {
         self_contained_ctors,
         sharing_witnesses,
-    } = program;
+        released_enum_fields,
+    } = ownership_proofs;
 
     // Declarations. The type table carries the layout a class was written
     // with, and an instantiation appended by lowering is a change to it.
@@ -185,6 +189,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
 
     // Destruction and ownership.
     unordered(owned_string_array_fields, h);
+    unordered(released_enum_fields, h);
     unordered(thread_local_shared_classes, h);
     unordered(self_contained_ctors, h);
     ordered(sharing_witnesses, h);

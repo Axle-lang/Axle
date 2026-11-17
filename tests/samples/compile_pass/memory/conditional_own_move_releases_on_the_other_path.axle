@@ -8,8 +8,10 @@
 // the two paths apart at the exit, and at the store that replaces the name's
 // value: the displaced buffer is released only while the flag is clear.
 //
-// Four shapes: the move alone, a store into the name after the join, a store in
-// the same branch as the move, and a move on one iteration of a loop. Each runs
+// Five shapes: the move alone, a store into the name after the join, a store in
+// the same branch as the move, a move on one iteration of a loop, and the move
+// of a name that copies the buffer (the copy and the buffer are one value, so
+// one flag serves both). Each runs
 // with the move taken and skipped, and the harness holds the whole run to as many
 // releases as allocations.
 
@@ -55,6 +57,17 @@ fn moved_in_a_loop(n : i64) : i64 {
     return total + last;
 }
 
+fn moved_through_a_copy(x : i64) : i64 {
+    let mut b : i8[] = new i8[48];
+    b[0] = 4 as i8;
+    let alias : i8[] = b;
+    let mut total : i64 = 0;
+    if (x > 0) {
+        total = consume(alias);
+    }
+    return total;
+}
+
 fn main() : i32 {
     let mut round : i64 = 0;
     while (round < 50) {
@@ -75,6 +88,12 @@ fn main() : i32 {
         }
         if (moved_in_a_loop(4) != 11) {
             return 6;
+        }
+        if (moved_through_a_copy(0) != 0) {
+            return 7;
+        }
+        if (moved_through_a_copy(1) != 4) {
+            return 8;
         }
         round = round + 1;
     }

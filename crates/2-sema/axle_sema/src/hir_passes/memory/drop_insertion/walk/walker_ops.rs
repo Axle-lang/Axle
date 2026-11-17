@@ -25,7 +25,7 @@ use super::exit_value::ExitChain;
 use super::terminates;
 use super::walker::Walker;
 use crate::error::SemanticError;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitPaths};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
@@ -55,9 +55,19 @@ impl Walker<'_> {
 
     /// What a site raising `raised` owes, split by who runs it: the innermost
     /// `try` that receives it sets the floor.
+    ///
+    /// A raise runs only the entries that [`ExitPaths::EveryExit`] names: the
+    /// one place every unwind edge and `throw` reads its list from, so a release
+    /// owed at normal exits only cannot reach one.
     pub(super) fn raise_of(&self, raised: &Raised) -> Raise<CleanupEntry> {
         let types = self.types;
-        self.exits.raising(|frame| frame.receives(raised, types))
+        let mut raise = self.exits.raising(|frame| frame.receives(raised, types));
+        let runs_on_unwind = |entry: &CleanupEntry| entry.exit_paths() == ExitPaths::EveryExit;
+        raise.released.retain(runs_on_unwind);
+        for level in &mut raise.withheld {
+            level.retain(runs_on_unwind);
+        }
+        raise
     }
 
     /// Emit `entries` in the order given, until one leaves the function.
@@ -88,7 +98,7 @@ impl Walker<'_> {
         span: Span,
     ) -> bool {
         match entry {
-            CleanupEntry::Release(local) => {
+            CleanupEntry::Release(local) | CleanupEntry::ReleaseAfterTasks(local) => {
                 let dec = self.mk_dec_stmt(local, span);
                 // The one door every exit, jump and unwind edge emits a release
                 // through, so a name handed on some paths reads its flag at all of

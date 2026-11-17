@@ -2,6 +2,7 @@
 //! shared), releases it, or adjusts the refcount of a `shared<T>` value. The
 //! submodule names drop the `alloc` prefix the path already conveys.
 
+pub mod abandoned;
 pub mod arena_alloc;
 pub mod arena_finalizer;
 pub mod arena_inline;

@@ -128,8 +128,11 @@ impl HirAllocation {
     }
 
     /// Stamp [`Self::escape`] — the fact's one write door.
-    /// `hir_passes::escape`'s mandatory analysis is the single pass that
-    /// concludes it.
+    /// `hir_passes::escape`'s mandatory analysis concludes it, in two steps of
+    /// the one row: the verdict from the escape walk, then the refinement of an
+    /// [`AllocEscape::Escapes`] whose every escape is a launch the frame awaits
+    /// into [`AllocEscape::EscapesToJoinedTasks`], once the launches' handovers
+    /// are written.
     pub fn set_escape(&mut self, escape: AllocEscape) {
         self.escape = escape;
     }

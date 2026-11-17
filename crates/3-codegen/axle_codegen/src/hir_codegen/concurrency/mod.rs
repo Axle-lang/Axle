@@ -29,6 +29,7 @@
 
 mod abi64_map;
 mod args_block;
+mod args_plan;
 mod array_drop;
 mod await_op;
 mod coro_create;

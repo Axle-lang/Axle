@@ -674,3 +674,52 @@ fn start(own j : Job) : Future<i32> { return spawn execute(j); }
     );
     assert_eq!(object_releases(&hir, "start"), 0);
 }
+
+const JOB: &str = "class Inner { pub(file) x : i32; constructor(x : i32) { self.x = x; } }
+class Job { pub(file) inner : Inner; constructor(own i : Inner) { self.inner = i; } }
+fn work(i : Inner) : i32 { return i.x; }
+";
+
+/// An argument that reads a field of an object the frame never names again
+/// hands the whole object over: the worker releases it, and the frame — which
+/// files no release for an escaping allocation — releases nothing.
+#[test]
+fn test_handover_field_of_an_object_named_once_hands_the_object_over() {
+    let src = format!(
+        "{JOB}fn start() : Future<i32> {{
+    let j : Job = new Job(new Inner(3));
+    return spawn work(j.inner);
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert!(
+        matches!(
+            only_handover(&hir),
+            ArgHandover::RootTransferred {
+                release: HandedRelease::Object(_),
+                ..
+            }
+        ),
+        "{:?}",
+        handovers(&hir, "start")
+    );
+    assert_eq!(object_releases(&hir, "start"), 0);
+}
+
+/// The error side: an object the frame reads again after the launch is not the
+/// task's, since the worker may already have released it.
+#[test]
+fn test_handover_field_of_an_object_read_after_the_launch_stays_lent() {
+    let src = format!(
+        "{JOB}fn start() : i32 {{
+    let j : Job = new Job(new Inner(3));
+    let f : Future<i32> = spawn work(j.inner);
+    let r : i32 = await f;
+    return r + j.inner.x;
+}}
+"
+    );
+    let hir = tests::analyze_code(&src).expect("the fixture compiles");
+    assert_eq!(only_handover(&hir), ArgHandover::Lent);
+}

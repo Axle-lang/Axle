@@ -45,6 +45,7 @@ mod arena;
 mod collector;
 #[cfg(test)]
 mod conditional_tests;
+mod escaping_allocations;
 mod frame_confinement;
 mod handover;
 mod origin;
@@ -53,6 +54,8 @@ mod owned_arena;
 mod owned_graph;
 mod owned_stack;
 mod owned_util;
+#[cfg(test)]
+mod parked_receiver_tests;
 mod promoter;
 mod seal;
 mod stamp;
@@ -70,6 +73,7 @@ use stamp::EscapeStamper;
 
 /// The `let`-init origin map both escape walkers key their reassignment
 /// reconciliation on, re-exported for the passes downstream of this one.
+pub(in crate::hir_passes) use escaping_allocations::escaping_allocations;
 pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 /// Peel a field / element read to the container it projects out of, when the
@@ -157,7 +161,7 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
             EscapeStamper::new(sets).visit_block(&mut lambda.body);
         }
     }
-    handover::stamp_handovers(program, &facts);
+    handover::stamp_handovers(program, &facts, &torn_down);
     stamp_frame_confinement(program);
 }
 

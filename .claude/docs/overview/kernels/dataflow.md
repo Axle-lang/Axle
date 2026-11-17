@@ -10,6 +10,7 @@ what is the answer shaped as?
    ├─ a set of ids closed under a rule ──▶ grow_fixpoint · grow_worklist
    ├─ a set reached along edges ─────────▶ propagate · propagate_bounded · propagate_joined
    ├─ a state per CFG node, least, fwd ──▶ solve_forward · forward_dataflow[_converged|_widened]
+   ├─ "is every opened thing settled at every exit" ─▶ pending::solve_pending
    ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
    ├─ the same, each verdict an "all of" ─▶ conjunctive::Requirements
    ├─ a state folded round by round ─────▶ iterate_to_fixpoint
@@ -25,6 +26,7 @@ what is the answer shaped as?
 | `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves; height bound | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_hir_facts::ownership::param::store_away` |
 | `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes · (height + 1) + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
+| `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over a 128-bit mask; a refusal is a value (`TooManyObligations`, `NotConverged`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; an `ObligationId` is dense and below `MAX_OBLIGATIONS`; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters`; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
 | `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |

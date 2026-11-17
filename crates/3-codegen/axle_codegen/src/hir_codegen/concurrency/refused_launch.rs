@@ -33,8 +33,8 @@ use axle_codegen_kernel::ir::{Function, Int, Pointer};
 use axle_codegen_kernel::regions::{SynthFn, SynthFnPlan};
 
 use super::args_block::ArgsBlock;
+use super::args_plan::SpawnArgsPlan;
 use super::handed_release::{HandedReleases, HandedShape};
-use super::spawn::SpawnArgsPlan;
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -62,7 +62,7 @@ impl<'ctx> LaunchReclaims<'ctx> {
         args: &SpawnArgsPlan<'_, 'ctx>,
         block: ArgsBlock<'ctx>,
     ) -> Result<Pointer<'ctx>, CodegenError> {
-        if args.arg_exprs.is_empty() {
+        if args.arg_llvm_tys.is_empty() {
             return Ok(cg.pointer_type().const_null());
         }
         let reclaim = Self::function_for(cg, args, block.size)?;

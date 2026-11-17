@@ -32,6 +32,7 @@ use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::{DropFlags, FlagInputs};
+use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Departures;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
     collect_moved_out, MovedLocals, TeardownFacts,
@@ -48,6 +49,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_ali
 use crate::hir_passes::memory::drop_insertion::ledger::withheld::{
     withheld_by_name, withheld_ledger,
 };
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::local_reclaim::ReclaimInputs;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{
@@ -125,7 +127,15 @@ impl<'a> Walker<'a> {
             f,
             FlagInputs {
                 calls: call_moves,
-                rebindable: &rebindable_moves,
+                results: CalleeReturns {
+                    facts: retention.facts,
+                    proven: tables.returns_owned_fresh,
+                    dispatch: tables.trait_dispatch,
+                },
+                departures: Departures {
+                    all: &moved_out,
+                    rebindable: &rebindable_moves,
+                },
                 dropped: &dropped_by_hand,
                 withheld: &withheld_by_text,
             },

@@ -276,7 +276,7 @@ pub(in crate::hir_codegen) fn keeps_no_receiver(
     cg: &ProgramCodegen<'_, '_>,
     id: FunctionId,
 ) -> bool {
-    cg.hir.self_contained_ctors.contains(&id)
+    cg.hir.ownership_proofs.self_contained_ctors.contains(&id)
 }
 
 /// Whether the function's body exits via `throw` on every path, so LLVM should

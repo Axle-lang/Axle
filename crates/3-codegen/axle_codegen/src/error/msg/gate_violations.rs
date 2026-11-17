@@ -62,6 +62,9 @@ pub const SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA: &str =
 pub const SPAWN_CLASS_NO_CTOR_LEAKED_PAST_SEMA: &str =
     "internal: spawn's constructor lookup found no ctor on the class — sema \
      synthesises one for every class, so the class and ctor tables drifted";
+pub const SPAWN_ROOT_LOCAL_UNKNOWN: &str =
+    "internal: a spawn's handed root names a local the function's table does not hold — \
+     the stamp and the body drifted";
 pub const SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA: &str =
     "internal: spawn on a non-call / non-`new` expression reached codegen — sema E0713 should have rejected it";
 pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =

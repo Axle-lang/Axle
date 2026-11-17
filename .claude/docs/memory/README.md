@@ -240,8 +240,14 @@ Each point below is an invariant the memory subsystem keeps end to end.
     the worker;
   - an owned value the launching frame never names again is handed over. The
     worker releases it and the frame's release is withheld;
+  - an argument that reads a field of such an owned object (`spawn work(j.ds)`)
+    hands the whole object over: the block carries the root and the worker
+    releases it after the target returns;
   - a stdlib handle is left open;
-  - anything else stays with the frame.
+  - anything else stays with the frame. An object the frame launches tasks on
+    and awaits on every path to a normal exit is released by the frame after the
+    awaits (`AllocEscape::EscapesToJoinedTasks`); a path that raises leaves it
+    unreleased.
 
   One stamp, `HirSpawn::handover`, is written by `hir_passes::escape` and read
   by `drop_insertion` and codegen. See

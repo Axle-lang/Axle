@@ -329,7 +329,10 @@ impl Walker<'_> {
         rewritten.extend(after_store);
         let released = entries
             .into_iter()
-            .filter(|e| !matches!(e, CleanupEntry::Release(local) if kept.contains(local)))
+            .filter(|e| {
+                !e.released_local()
+                    .is_some_and(|local| kept.contains(&local))
+            })
             .collect();
         self.push_entries(rewritten, released, block.span);
         block.result = Some(Box::new(self.build_expr(

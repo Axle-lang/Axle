@@ -441,6 +441,7 @@ fn test_alloc_stats_runtime_release_of_a_module_block_is_counted() {
 class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 
 async fn work(own n : Node) : i32 {
+    await Async::sleep(1);
     return n.v;
 }
 
@@ -454,6 +455,7 @@ fn main() : i32 {
 class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 
 async fn make(v : i32) : Node {
+    await Async::sleep(1);
     return new Node(v);
 }
 

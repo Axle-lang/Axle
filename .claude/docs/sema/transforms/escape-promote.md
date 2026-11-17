@@ -107,6 +107,18 @@ when class `C`:
 The un-inlined `C::__ctor` stays in the program, so an escaping `new C(...)`
 (returned, stored or thrown) still calls it.
 
+A constructor that declares what it throws is spliced only into a container that
+does not escape. The question is asked of the bodies before the splice, through
+`escape::escaping_allocations` (the escape walk, read-only, so `escape_analyse`
+still finds every allocation unproven), and only when some eligible constructor
+raises. A non-escaping container is a named local: when a spliced store raises,
+its scope release and the unwind edge free what was written, over a block the
+allocation zeroed (a raising constructor never has `ctor_inits_all`). An escaping
+container has no scope release, so a splice would leak its block and the children
+already stored; it keeps the call, which frees what it built and the block it
+abandoned. A node id no minter issued cannot carry a verdict and counts as
+escaping.
+
 **The child's tier follows the container's.** `owned_stack` runs between the
 stack pass and the arena pass:
 
@@ -294,6 +306,13 @@ The collector builds a `HashSet<HirNodeId>` of escaped allocations, and
 `AllocEscape::Confined`. The set does not leave the pass. A set keyed on node ids
 would not survive the inlining and instantiation that renumber the nodes they
 copy, which is why the verdict rides on the node itself.
+
+A fourth and fifth verdict follow the same row: `OutlivesItsSlot` (frame-owned,
+off the stack) and `EscapesToJoinedTasks` (an `Escapes` allocation every task
+launched on which the frame awaits on every normal path, so the frame releases it
+after the awaits — written by `escape/handover/joined_tasks`, after the handovers
+it reads). Neither is stack-promotable, and a monitor on the second is never
+private to its frame.
 
 ### Phase 2: StackPromoter (a `Lower` pass, by position)
 

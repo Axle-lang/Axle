@@ -33,6 +33,7 @@ pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use facts::loop_guard::{GuardOperands, HirLoopGuardRanges};
+pub use facts::ownership_proofs::OwnershipProofs;
 pub use facts::return_bound::HirReturnBound;
 pub use fingerprint::hash_program;
 pub use hir_program::HirProgram;
@@ -42,8 +43,7 @@ pub use model::alloc_strategy::{ArrayCountCheck, HirAllocStrategy};
 pub use model::annotation_value::AnnotationValue;
 pub use model::async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use model::binding::{
-    ContainerMove, HirLocal, HirParameter, LocalRole, MapUpsertOps, ParamAbiAttrs,
-    ParamRcConvention, SlotClass, UpsertRole,
+    ContainerMove, HirLocal, HirParameter, LocalRole, ParamAbiAttrs, ParamRcConvention, SlotClass,
 };
 pub use model::body_keep::BodyKeep;
 pub use model::dispatch_tables::{
@@ -59,6 +59,7 @@ pub use model::reach::Reach;
 pub use model::type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
+pub use model::upsert::{MapUpsertOps, UpsertRole};
 pub use query::accessor::HirAccessor;
 pub use query::call_resolve::CalleeReceiver;
 pub use query::hierarchy::{base_chain_of, base_chain_walk, class_base_of};

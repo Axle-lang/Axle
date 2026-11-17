@@ -293,8 +293,15 @@ Two more `HirSpawn` stamps, on every function body at every level:
 
 | Field | Writer, setter | Value | Readers |
 |---|---|---|---|
-| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local, and the parameter capture walk withholds an `own` parameter handed to any launch (`Transferred` when the launch is its only appearance outside a loop, `Lent` otherwise: a leak); `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame or dies with it unread; codegen raises and releases |
+| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `RootTransferred { root, release }` (a field-read argument whose root object the task releases, the root named by the stamp; read through `HirSpawn::handed_roots`), `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local, and the parameter capture walk withholds an `own` parameter handed to any launch (`Transferred` when the launch is its only appearance outside a loop, `Lent` otherwise: a leak); `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame or dies with it unread; codegen raises and releases |
 | `unclaimed_release` | `hir_analyses::thread_result_release`, `HirSpawn::set_unclaimed_release` | `AsyncDropKind::of_value(T)` of a **task**'s result, kept under the same proof as the `Discarded` release above; `None` for an alias-returning target and for an OS-thread launch | codegen passes it to `axle_task_spawn_releasing` |
+
+A third stamp rides the same row and the same launches: the allocation verdict
+`AllocEscape::EscapesToJoinedTasks`, written through `HirAllocation::set_escape`
+by `escape/handover/joined_tasks` after the handovers, on an allocation whose
+every escape is a launch the frame awaits on every normal path. `drop_insertion`
+files its release as a `CleanupEntry::ReleaseAfterTasks`, run at normal exits
+only. See [concurrency lowering](../../codegen/lowering/concurrency.md#the-frame-releases-after-it-awaits).
 
 Both are `#[serde(skip)]`: their writers rewrite them on every compilation,
 carried bodies included, before either reader runs. No accepted body is left

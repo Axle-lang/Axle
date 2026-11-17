@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // The array `await all` produces owns the objects in its slots: each is the
 // value one child handed over when it settled, and no other name reaches it.
 // The array's teardown destroys every one of them exactly once.

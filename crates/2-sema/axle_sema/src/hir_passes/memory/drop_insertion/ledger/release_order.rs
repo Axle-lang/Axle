@@ -60,7 +60,9 @@ impl Walker<'_> {
         let mut key: Vec<LocalId> = Vec::with_capacity(entries.len());
         for entry in entries {
             match entry {
-                CleanupEntry::Release(local) => key.push(*local),
+                CleanupEntry::Release(local) | CleanupEntry::ReleaseAfterTasks(local) => {
+                    key.push(*local)
+                }
                 CleanupEntry::Defer(_) => return CleanupSetId::UNSHAREABLE,
             }
         }
@@ -94,15 +96,15 @@ impl Walker<'_> {
     pub(super) fn mark_release_order(&mut self, entries: &[CleanupEntry]) {
         let mut last_of_root: HashMap<LocalId, usize> = HashMap::new();
         for (i, entry) in entries.iter().enumerate() {
-            if let CleanupEntry::Release(local) = entry {
-                last_of_root.insert(self.release_root(*local), i);
+            if let Some(local) = entry.released_local() {
+                last_of_root.insert(self.release_root(local), i);
             }
         }
         self.ruled_out.clear();
         for (i, entry) in entries.iter().enumerate() {
-            if let CleanupEntry::Release(local) = entry {
-                if last_of_root.get(&self.release_root(*local)) != Some(&i) {
-                    self.ruled_out.insert(*local);
+            if let Some(local) = entry.released_local() {
+                if last_of_root.get(&self.release_root(local)) != Some(&i) {
+                    self.ruled_out.insert(local);
                 }
             }
         }

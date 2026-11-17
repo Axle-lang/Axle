@@ -110,7 +110,7 @@ impl HirVisitMut for TripCountAnnotator {
 fn inclusive_step_of(iterable: &HirExpr) -> InclusiveStep {
     match (&iterable.kind, &iterable.ty) {
         (HirExprKind::RangeBinary(range), HirType::Range(counter)) => {
-            InclusiveStep::of(range, counter)
+            InclusiveStep::for_range(range, counter)
         }
         _ => InclusiveStep::MayLeaveCounterType,
     }

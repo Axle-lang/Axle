@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // `await Async::all(list)` — the stdlib-facade spelling — lowers to the
 // exact same `JoinCreate` node as the `await all` language sugar.
 

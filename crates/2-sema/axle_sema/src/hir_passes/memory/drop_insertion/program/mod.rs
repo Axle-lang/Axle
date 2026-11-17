@@ -9,6 +9,7 @@
 pub(in crate::hir_passes) mod callee_returns;
 pub(super) mod closure_env;
 pub(super) mod collectors;
+pub(super) mod fresh_locals;
 pub(super) mod join_ownership;
 pub(super) mod owned_object;
 pub(super) mod program_facts;

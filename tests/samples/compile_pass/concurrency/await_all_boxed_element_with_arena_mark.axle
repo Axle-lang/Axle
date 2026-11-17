@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // An `await all` over a struct-valued element, in a frame that also holds
 // arena-tier objects.
 //

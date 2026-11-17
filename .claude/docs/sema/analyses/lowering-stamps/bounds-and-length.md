@@ -468,7 +468,7 @@ count is the span itself, so the weight derived from it is exact too.
 ### Inclusive step — a literal bound below the type's last value
 
 The same walk stamps `HirLoopMeta::inclusive_step` (`InclusiveStep`:
-`MayLeaveCounterType` default / `StaysInCounterType`) on a `for-of`. `InclusiveStep::of`
+`MayLeaveCounterType` default / `StaysInCounterType`) on a `for-of`. `InclusiveStep::for_range`
 answers `StaysInCounterType` for an inclusive range whose `hi` is an integer literal
 strictly below the counter type's `IntKind::max()`; every other bound answers the
 default. Codegen's range latch reads it to drop the wrap compare — see

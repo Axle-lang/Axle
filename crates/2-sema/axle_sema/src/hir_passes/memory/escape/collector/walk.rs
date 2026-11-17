@@ -10,7 +10,7 @@ use axle_hir::{
     HirArraySegment, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType,
 };
 
-use super::EscapeCollector;
+use super::{EscapeCollector, LaunchArguments};
 
 impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_block(&mut self, block: &HirBlock) {
@@ -212,9 +212,14 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // The spawned expression and each launch argument escape: the
                 // thunk captures them past the current frame, whichever form
                 // the launch takes.
-                self.mark_if_heap(&spawn.call);
-                for arg in spawn.launch_args() {
-                    self.mark_if_heap(arg);
+                match self.launches {
+                    LaunchArguments::Escape => {
+                        self.mark_if_heap(&spawn.call);
+                        for arg in spawn.launch_args() {
+                            self.mark_if_heap(arg);
+                        }
+                    }
+                    LaunchArguments::Ignored => {}
                 }
             }
             // No stack-escape decision here: leaves and reads carry no

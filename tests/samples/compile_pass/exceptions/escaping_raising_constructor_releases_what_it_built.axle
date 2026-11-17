@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// A container whose constructor stores two children, the second of which can
+// raise, handed back to the caller. A container that outlives its function has
+// no scope release, so the constructor stays a call: when the second child
+// raises, the call frees the first child and the block it abandoned.
+//
+// The program is held to as many releases as allocations; splicing the body into
+// the `let` leaks both the block and the first child on the raising path.
+//
+// exit codes: 1 — a construction that raised on its second child did not raise
+//             2 — a construction that raised on its first child did not raise
+//             3 — the control built a wrong object
+//             4 — the control raised
+exception Boom : RuntimeException {
+    constructor(m : string) { super(m); }
+}
+
+class Leaf {
+    pub(file) v : i32;
+    constructor(v : i32) ! Boom {
+        self.v = v;
+        if (v < 0) {
+            throw Boom("negative");
+        }
+    }
+}
+
+class Pair {
+    pub(file) a : Leaf;
+    pub(file) b : Leaf;
+    constructor(x : i32, y : i32) ! Boom {
+        self.a = new Leaf(x);
+        self.b = new Leaf(y);
+    }
+}
+
+@inline(never)
+fn make(x : i32, y : i32) : Pair ! Boom {
+    let p : Pair = new Pair(x, y);
+    return p;
+}
+
+fn main() : i32 {
+    try { let q = make(1, -1); return 1; } catch e : Boom { }
+    try { let q = make(-1, 2); return 2; } catch e : Boom { }
+    try {
+        let q = make(3, 4);
+        if (q.a.v + q.b.v != 7) { return 3; }
+    } catch e : Boom { return 4; }
+    return 0;
+}

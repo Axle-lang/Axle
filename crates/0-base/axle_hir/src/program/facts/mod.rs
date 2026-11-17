@@ -8,4 +8,5 @@
 pub mod class_facts;
 pub mod class_invariant;
 pub mod loop_guard;
+pub mod ownership_proofs;
 pub mod return_bound;

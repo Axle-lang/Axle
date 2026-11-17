@@ -19,7 +19,7 @@ use std::ptr;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ExprWrite, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    LocalId, LocalRole, TypeId,
+    LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{ctor_alloc_args, is_safe_move_in};

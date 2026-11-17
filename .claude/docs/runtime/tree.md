@@ -150,7 +150,7 @@ src/
   halt.rs                                     51
   hash.rs                                     91
   lazy_slot.rs                               109
-  lib.rs                                     442
+  lib.rs                                     447
   stackfmt.rs                                115
   strength_reduce.rs                         138
   test_support.rs                             18
@@ -363,7 +363,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6554  (27 fichiers)
+  mem/                                      6570  (28 fichiers)
     arena/                                  3714  (14 fichiers)
       bump.rs                                194
       chunk.rs                               123
@@ -393,8 +393,9 @@ src/
     shared/                                  539  (2 fichiers)
       refcount.rs                            191
       shared_obj.rs                          348
-    stats/                                   987  (3 fichiers)
-      alloc_stats.rs                         538
+    stats/                                  1003  (4 fichiers)
+      alloc_report.rs                        143
+      alloc_stats.rs                         411
       alloc_track.rs                         331
       module_release.rs                      118
   profile/                                   974  (8 fichiers)

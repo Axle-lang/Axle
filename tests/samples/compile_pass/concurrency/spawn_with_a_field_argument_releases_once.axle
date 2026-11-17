@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 9
+// A launch argument that reads a field of an object the launching frame never
+// names again lends the task storage that object owns. The task takes the
+// whole object: the worker releases it once the target returns, so the object
+// and what it owns are freed exactly once, with no release left to the frame.
+//
+// `work(j.ds)` is the one-hop shape; `work(b.job.ds)` reaches the same storage
+// through two owners, and the worker releases the outer one only.
+//
+// exit codes:
+//  9 — both workers read their payload (3 + 6)
+
+class DayState {
+    pub(file) x : i32;
+
+    constructor(x : i32) {
+        self.x = x;
+    }
+}
+
+class Job {
+    pub(file) ds : DayState;
+
+    constructor(own ds : DayState) {
+        self.ds = ds;
+    }
+}
+
+class Batch {
+    pub(file) job : Job;
+
+    constructor(own job : Job) {
+        self.job = job;
+    }
+}
+
+fn work(ds : DayState) : i32 {
+    return ds.x;
+}
+
+fn main() : i32 {
+    let j : Job = new Job(new DayState(3));
+    let f : Future<i32> = spawn work(j.ds);
+
+    let b : Batch = new Batch(new Job(new DayState(6)));
+    let g : Future<i32> = spawn work(b.job.ds);
+
+    let x : i32 = await f;
+    let y : i32 = await g;
+    return x + y;
+}

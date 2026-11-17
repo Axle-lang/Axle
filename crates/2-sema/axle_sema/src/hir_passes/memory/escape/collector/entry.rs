@@ -1,0 +1,103 @@
+//! The doors of the escape walk: one run over a body, answered as the sets the
+//! stamp reads.
+//!
+//! Entry: a body and the program's retention facts. Exit: the sealed sets, with
+//! the alias fixpoint of [`super::super::seal`] already applied. The walk is
+//! read-only and runs once per question, so asking a second one — what escapes
+//! for a reason other than a launch — costs a second pass and shares nothing.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::visitor::HirVisit;
+use axle_hir::{HirBlock, HirNodeId, TypeId};
+
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use super::EscapeCollector;
+use crate::hir_passes::memory::escape::seal::{seal, SealPlan};
+use crate::hir_passes::memory::escape::{OriginMap, OriginVariants};
+
+/// What the escape walk learns about a body's allocations: two facts, read by
+/// two consumers.
+pub(in crate::hir_passes::memory::escape) struct EscapeSets {
+    /// The allocations a reference to which survives the frame's hold on
+    /// them: their release belongs to whoever they escaped to.
+    pub(in crate::hir_passes::memory::escape) escapes: HashSet<HirNodeId>,
+    /// The allocations kept off the stack although the frame still owns
+    /// them: a frame slot would be reused while they are read, or torn down
+    /// once over values released one by one.
+    pub(in crate::hir_passes::memory::escape) off_the_stack: HashSet<HirNodeId>,
+}
+
+/// Whether a launch argument counts as an escape in a walk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_passes::memory::escape) enum LaunchArguments {
+    /// The task outlives the statement, so what it is handed escapes.
+    Escape,
+    /// The launch is read as a borrow, to ask what escapes for another reason.
+    Ignored,
+}
+
+/// Run a read-only escape walk on `block` and return which `HeapAlloc` nodes
+/// escape and which only stay off the stack.
+///
+/// `torn_down` names the classes whose objects run a destructor when they die.
+pub(in crate::hir_passes::memory::escape) fn collect_escaped_block(
+    block: &HirBlock,
+    facts: &OwnershipFacts,
+    torn_down: &HashSet<TypeId>,
+) -> EscapeSets {
+    collect_escaped_block_with(block, facts, torn_down, LaunchArguments::Escape)
+}
+
+/// The allocations that escape for a reason other than a launch.
+///
+/// An allocation in [`EscapeSets::escapes`] and not in this set escapes only
+/// through the tasks launched on it: the set a frame that awaits every one of
+/// them may still release.
+pub(in crate::hir_passes::memory::escape) fn escapes_beyond_launches(
+    block: &HirBlock,
+    facts: &OwnershipFacts,
+    torn_down: &HashSet<TypeId>,
+) -> HashSet<HirNodeId> {
+    collect_escaped_block_with(block, facts, torn_down, LaunchArguments::Ignored).escapes
+}
+
+fn collect_escaped_block_with(
+    block: &HirBlock,
+    facts: &OwnershipFacts,
+    torn_down: &HashSet<TypeId>,
+    launches: LaunchArguments,
+) -> EscapeSets {
+    let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
+    let mut collector = EscapeCollector {
+        escaped: HashSet::new(),
+        escaped_locals: HashSet::new(),
+        pinned: HashSet::new(),
+        pinned_locals: HashSet::new(),
+        reassigns: Vec::new(),
+        loop_depth: 0,
+        decl_loop_depth: HashMap::new(),
+        facts,
+        torn_down,
+        local_origins: &local_origins,
+        launches,
+    };
+    collector.visit_block(block);
+    let escapes = seal(SealPlan {
+        escaped_locals: collector.escaped_locals,
+        escaped_allocs: collector.escaped,
+        reassigns: &collector.reassigns,
+        origins: &local_origins,
+    });
+    let pinned = seal(SealPlan {
+        escaped_locals: collector.pinned_locals,
+        escaped_allocs: collector.pinned,
+        reassigns: &collector.reassigns,
+        origins: &local_origins,
+    });
+    EscapeSets {
+        off_the_stack: pinned.difference(&escapes).copied().collect(),
+        escapes,
+    }
+}

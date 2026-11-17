@@ -7,21 +7,28 @@
 //!
 //! * the name leaves **only** as an argument of a call on a statement's spine
 //!   (`MovedLocals::rebindable`), so the walk sees each departure;
-//! * the binding is a `let` in a block, whose initialiser is a fresh allocation
-//!   the body made — the storage the flagged release will free;
+//! * the binding is a `let` in a block, whose initialiser delivers storage this
+//!   body solely owns — a fresh allocation, or a call whose callee provably
+//!   hands its result over (`CalleeReturns::hands_over`): the storage the
+//!   flagged release will free;
 //! * some departure sits in a different block than the declaration, so the move
 //!   is conditional. A move on every path of the declaring block needs no flag:
 //!   `bindings::hand_release` answers it;
 //! * every store into the name is a statement of its own or a block's tail,
 //!   where the walk can order the release of the displaced value around it, and
-//!   no store or declaration copies the value of another name into it or out of
-//!   it, so no second name reaches the storage the flag stands for;
+//!   no store copies the value of another name into it or out of it;
 //! * no statement both moves the name and stores into it.
 //!
+//! A `let alias = owner;` names the storage a second time without a second
+//! release, so the two are one [`OwnerSet`]: the flag stands for the set, the
+//! move of any member sets it, and the set is a candidate only when every
+//! departure of every member is a call the walk sees and no member is stored
+//! into, so no store displaces a value another member still names.
+//!
 //! Entry: the body as the author wrote it, with the call-move reading and the
-//! rebindable set the move collector produced. Exit: the locals that satisfy the
-//! conjunction; the walk decides at the declaration whether it can keep the
-//! promise.
+//! rebindable set the move collector produced. Exit: the owner sets that
+//! satisfy the conjunction; the walk decides at the declaration whether it can
+//! keep the promise.
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,44 +39,83 @@ use axle_hir::{
 };
 
 use super::call_moves::CallMoves;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
-/// The locals of `rebindable` a drop flag can serve in `body`.
+/// One owned value and the names that alias it: a `let alias = owner;` names the
+/// storage again without owing a release of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in super::super) struct OwnerSet {
+    /// The binding whose initialiser delivers the storage.
+    pub(in super::super) owner: LocalId,
+    /// The bindings that copy the owner, directly or through one another.
+    pub(in super::super) aliases: Vec<LocalId>,
+}
+
+impl OwnerSet {
+    /// The owner, then each alias.
+    pub(in super::super) fn members(&self) -> impl Iterator<Item = LocalId> + '_ {
+        std::iter::once(self.owner).chain(self.aliases.iter().copied())
+    }
+
+    fn has_aliases(&self) -> bool {
+        !self.aliases.is_empty()
+    }
+}
+
+/// What the move collector knows of the body's departures.
+#[derive(Clone, Copy)]
+pub(in super::super) struct Departures<'a> {
+    /// Every local some departure takes out of its scope.
+    pub(in super::super) all: &'a HashSet<LocalId>,
+    /// The locals that leave only as an argument of a call on a statement's spine.
+    pub(in super::super) rebindable: &'a HashSet<LocalId>,
+}
+
+/// The owner sets of `body` a drop flag can serve.
 pub(in super::super) fn flag_candidates(
     body: &HirBlock,
     calls: CallMoves<'_>,
-    rebindable: &HashSet<LocalId>,
-) -> HashSet<LocalId> {
+    results: CalleeReturns<'_>,
+    departures: Departures<'_>,
+) -> Vec<OwnerSet> {
     let mut scan = Scan {
         calls,
+        results,
         depth: 0,
         declared_at: HashMap::new(),
-        allocated: HashSet::new(),
+        acquired: Vec::new(),
+        copies: HashMap::new(),
         loop_inits: HashSet::new(),
-        conditional: HashSet::new(),
+        moved_at: HashMap::new(),
         entangled: HashSet::new(),
         stores: HashMap::new(),
         statement_stores: HashMap::new(),
     };
     scan.visit_block(body);
-    scan.verdict(rebindable)
+    scan.verdict(departures)
 }
 
 /// What one walk over the body gathers, per local.
 struct Scan<'a> {
     calls: CallMoves<'a>,
+    /// What a callee leaves the caller: whether a call's result is storage the
+    /// binding solely owns.
+    results: CalleeReturns<'a>,
     /// How many blocks deep the visit is; the body is the first.
     depth: usize,
     /// The block depth each `let` was written at.
     declared_at: HashMap<LocalId, usize>,
-    /// The locals whose initialiser is a bare heap allocation.
-    allocated: HashSet<LocalId>,
+    /// The locals whose initialiser delivers storage the body solely owns: a
+    /// bare heap allocation, or a call that hands its result over.
+    acquired: Vec<LocalId>,
+    /// Each `let` whose initialiser is another local, with that local.
+    copies: HashMap<LocalId, LocalId>,
     /// The locals a `for` header declares: their declaration is not a statement
     /// of a block, so nothing can follow it there.
     loop_inits: HashSet<LocalId>,
-    /// The locals a call on a statement's spine moves from a block other than
-    /// the one that declared them.
-    conditional: HashSet<LocalId>,
-    /// The locals copied into or out of another name, or moved by the statement
+    /// The block depths a call on a statement's spine moves each local from.
+    moved_at: HashMap<LocalId, HashSet<usize>>,
+    /// The locals assigned the value of another name, or moved by the statement
     /// that also stores into them.
     entangled: HashSet<LocalId>,
     /// Every store into a local, wherever it sits.
@@ -79,20 +125,68 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
-    /// The candidates among `rebindable`.
-    fn verdict(self, rebindable: &HashSet<LocalId>) -> HashSet<LocalId> {
-        rebindable
+    /// The owner sets that pass every clause.
+    fn verdict(&self, departures: Departures<'_>) -> Vec<OwnerSet> {
+        self.owner_sets()
+            .into_iter()
+            .filter(|set| self.serves(set, departures))
+            .collect()
+    }
+
+    /// Each acquired binding with the names that copy it.
+    fn owner_sets(&self) -> Vec<OwnerSet> {
+        self.acquired
             .iter()
-            .copied()
-            .filter(|local| {
-                self.declared_at.contains_key(local)
-                    && self.allocated.contains(local)
-                    && self.conditional.contains(local)
-                    && !self.loop_inits.contains(local)
-                    && !self.entangled.contains(local)
-                    && self.stores.get(local) == self.statement_stores.get(local)
+            .map(|owner| OwnerSet {
+                owner: *owner,
+                aliases: self.aliases_of(*owner),
             })
             .collect()
+    }
+
+    /// The copies whose chain of `let`s ends at `owner`, in declaration order.
+    fn aliases_of(&self, owner: LocalId) -> Vec<LocalId> {
+        let mut aliases: Vec<LocalId> = self
+            .copies
+            .keys()
+            .copied()
+            .filter(|copy| self.copy_chain_ends_at(*copy) == Some(owner))
+            .collect();
+        aliases.sort_by_key(|alias| alias.0);
+        aliases
+    }
+
+    /// The binding a chain of copies starts from. Each link was declared after
+    /// its source, so the chain is as long as the copies at most.
+    fn copy_chain_ends_at(&self, copy: LocalId) -> Option<LocalId> {
+        let mut at = copy;
+        for _ in 0..=self.copies.len() {
+            match self.copies.get(&at) {
+                Some(source) => at = *source,
+                None => return Some(at),
+            }
+        }
+        None
+    }
+
+    fn serves(&self, set: &OwnerSet, departures: Departures<'_>) -> bool {
+        let Some(owner_depth) = self.declared_at.get(&set.owner) else {
+            return false;
+        };
+        let every_member_is_sound = set.members().all(|member| {
+            self.declared_at.contains_key(&member)
+                && !self.loop_inits.contains(&member)
+                && !self.entangled.contains(&member)
+                && self.stores.get(&member) == self.statement_stores.get(&member)
+                && (!departures.all.contains(&member) || departures.rebindable.contains(&member))
+                && (!set.has_aliases() || !self.stores.contains_key(&member))
+        });
+        let moved_somewhere_else = set.members().any(|member| {
+            self.moved_at
+                .get(&member)
+                .is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
+        });
+        every_member_is_sound && moved_somewhere_else
     }
 
     fn note_declaration(&mut self, decl: &HirVariableDecl) {
@@ -100,15 +194,25 @@ impl Scan<'_> {
         let Some(init) = &decl.init else {
             return;
         };
-        if matches!(
-            init.kind,
-            HirExprKind::HeapAlloc(_) | HirExprKind::NewArray(_)
-        ) {
-            self.allocated.insert(decl.local);
+        if self.delivers_owned_storage(init) {
+            self.acquired.push(decl.local);
         }
         if let Some(source) = init.peel_to_local() {
-            self.entangled.insert(source);
-            self.entangled.insert(decl.local);
+            self.copies.insert(decl.local, source);
+        }
+    }
+
+    /// `true` when `init` hands the binding storage nothing else names: a bare
+    /// allocation, or a call whose callee provably returns a fresh value.
+    ///
+    /// The walk asks the same question again at the declaration
+    /// (`Walker::flag_intent`) with the tables it holds, so this answer only
+    /// has to keep out the bindings that can never pass it.
+    fn delivers_owned_storage(&self, init: &HirExpr) -> bool {
+        match &init.kind {
+            HirExprKind::HeapAlloc(_) | HirExprKind::NewArray(_) => true,
+            HirExprKind::Call(call) => self.results.hands_over(&call.target),
+            _ => false,
         }
     }
 
@@ -125,9 +229,7 @@ impl Scan<'_> {
     fn note_statement(&mut self, expr: &HirExpr) {
         let moved = self.calls.spine_moves(expr);
         for local in &moved {
-            if self.declared_at.get(local) != Some(&self.depth) {
-                self.conditional.insert(*local);
-            }
+            self.moved_at.entry(*local).or_default().insert(self.depth);
         }
         let HirExprKind::Assign(assign) = &expr.kind else {
             return;
@@ -188,6 +290,8 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
         collect_moved_out, TeardownFacts,
     };
+    use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
+    use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
     use crate::tests;
     use axle_hir::TypeIndices;
     use axle_hir_facts::ownership::strings::OwnedStringProducers;
@@ -230,10 +334,22 @@ mod tests {
                 rebound_locals: &rebound_locals,
             },
         );
-        let found = flag_candidates(&f.body, calls, &moved.rebindable);
+        let dispatch = TraitDispatch::of(&program);
+        let returns_owned_fresh = returns_fresh::compute(&program, &facts, &dispatch);
+        let results = CalleeReturns {
+            facts: &facts,
+            proven: &returns_owned_fresh,
+            dispatch: &dispatch,
+        };
+        let departures = Departures {
+            all: &moved.all,
+            rebindable: &moved.rebindable,
+        };
+        let found = flag_candidates(&f.body, calls, results, departures);
+        let members: HashSet<LocalId> = found.iter().flat_map(OwnerSet::members).collect();
         f.locals
             .iter()
-            .filter(|local| found.contains(&local.id))
+            .filter(|local| members.contains(&local.id))
             .map(|local| local.name.clone())
             .collect()
     }
@@ -269,20 +385,98 @@ mod tests {
         assert!(candidate_names(&source).is_empty());
     }
 
-    /// A second name for the storage means the flag would stand for a release
-    /// another name also reaches.
+    /// A call whose callee returns a fresh array is storage the body solely
+    /// owns, so a conditional move of its result is a case for a flag.
     #[test]
-    fn test_flag_candidates_refuses_a_name_copied_into_another() {
+    fn test_flag_candidates_accepts_a_fresh_call_result_moved_in_one_branch() {
+        let source = format!(
+            "{SINK}fn make() : i64[] {{
+    let mut xs : i64[] = new i64[4];
+    xs[0] = 1;
+    return xs;
+}}
+fn caller(n : i64) : i64 {{
+    let a : i64[] = make();
+    if (n > 0) {{ sink(a); }}
+    return 0;
+}}
+"
+        );
+        assert_eq!(candidate_names(&source), vec!["a".to_string()]);
+    }
+
+    /// A callee that hands back its argument delivers storage the caller's own
+    /// binding already names: no flag stands for a release the caller does not
+    /// owe.
+    #[test]
+    fn test_flag_candidates_refuses_a_call_result_that_aliases_an_argument() {
+        let source = format!(
+            "{SINK}fn same(xs : i64[]) : i64[] {{ return xs; }}
+fn caller(n : i64) : i64 {{
+    let mut base : i64[] = new i64[4];
+    base[0] = 1;
+    let a : i64[] = same(base);
+    if (n > 0) {{ sink(a); }}
+    return 0;
+}}
+"
+        );
+        assert!(!candidate_names(&source).contains(&"a".to_string()));
+    }
+
+    /// A name copying the owner joins its set: a move through either is the
+    /// conditional move of the one value.
+    #[test]
+    fn test_flag_candidates_accepts_an_alias_moved_in_one_branch() {
         let source = format!(
             "{SINK}fn caller(n : i64) : i64 {{
     let mut a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
+    if (n > 0) {{ sink(b); }}
+    return 0;
+}}
+"
+        );
+        assert_eq!(
+            candidate_names(&source),
+            vec!["a".to_string(), "b".to_string()]
+        );
+    }
+
+    /// A store into a member of a set displaces a value another member still
+    /// names: no flag stands for that.
+    #[test]
+    fn test_flag_candidates_refuses_a_set_whose_member_is_stored_into() {
+        let source = format!(
+            "{SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 0) {{ sink(b); }}
+    a = new i64[2];
+    return 0;
+}}
+"
+        );
+        assert!(candidate_names(&source).is_empty());
+    }
+
+    /// A name assigned the value of another is a second owner the flag cannot
+    /// follow: only a `let` copy joins a set.
+    #[test]
+    fn test_flag_candidates_refuses_a_name_assigned_from_another() {
+        let source = format!(
+            "{SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let mut b : i64[] = new i64[4];
+    b = a;
     if (n > 0) {{ sink(a); }}
     return b[0];
 }}
 "
         );
-        assert!(candidate_names(&source).is_empty());
+        assert!(!candidate_names(&source).contains(&"a".to_string()));
     }
 }

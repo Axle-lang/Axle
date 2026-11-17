@@ -212,6 +212,14 @@ member into `AllocEscape::Escapes` and every other allocation into `Confined`. A
 set keyed on node ids would not survive the inlining that renumbers nodes, which
 is why the verdict is carried on the node.
 
+An `Escapes` allocation whose every escape is a launch the frame awaits is then
+refined to `AllocEscape::EscapesToJoinedTasks` by `escape/handover/joined_tasks`,
+once the launches' handovers are written: the frame owes its release after the
+awaits, at its normal exits only. The collector is asked a second time with the
+launch arguments read as borrows, so an allocation that also escapes for another
+reason never reaches the refinement. See
+[`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-frame-releases-after-it-awaits).
+
 ### 2. `StackPromoter`
 
 Mutates the HIR. For each `HirExprKind::HeapAlloc` whose `AllocEscape` stamp is

@@ -339,6 +339,55 @@ fn scenario(log : Shared<Log>) : void {
 }
 
 #[test]
+fn test_own_move_of_a_call_result_in_a_taken_branch() {
+    assert_drop_count(
+        "own_move_of_a_call_result_in_a_taken_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn make(log : Shared<Log>) : Node { return new Node(1, log); }
+fn scenario(log : Shared<Log>) : void {
+    let b : Node = make(log);
+    if (log.n == 0) { eat(b); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_a_call_result_in_a_skipped_branch() {
+    assert_drop_count(
+        "own_move_of_a_call_result_in_a_skipped_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn make(log : Shared<Log>) : Node { return new Node(1, log); }
+fn scenario(log : Shared<Log>) : void {
+    let b : Node = make(log);
+    if (log.n == 7) { eat(b); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_a_call_result_in_a_skipped_branch_then_rebind_after_the_join() {
+    assert_drop_count(
+        "own_move_of_a_call_result_in_a_skipped_branch_then_rebind_after_the_join",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn make(log : Shared<Log>) : Node { return new Node(1, log); }
+fn scenario(log : Shared<Log>) : void {
+    let mut b : Node = make(log);
+    if (log.n == 7) { eat(b); }
+    b = make(log);
+}
+"#,
+    );
+}
+
+#[test]
 fn test_own_move_in_one_arm_and_rebind_in_the_other_taken() {
     assert_drop_count(
         "own_move_in_one_arm_and_rebind_in_the_other_taken",
@@ -392,7 +441,7 @@ fn test_own_move_on_the_last_iteration_of_a_loop() {
 fn eat(own n : Node) : void {}
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(0, log);
-    for (i of 0..3) { if (i == 2) { eat(a); } }
+    for (i of 0..3) { if (i == 2) { eat(a); break; } }
 }
 "#,
     );
@@ -1366,6 +1415,118 @@ fn scenario(log : Shared<Log>) : void {
     h.refill(10, log);
     h.refill(20, log);
     let seen : i32 = h.output().v;
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_an_alias_in_a_taken_branch() {
+    assert_drop_count(
+        "own_move_of_an_alias_in_a_taken_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = a;
+    if (log.n == 0) { eat(b); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_an_alias_in_a_skipped_branch() {
+    assert_drop_count(
+        "own_move_of_an_alias_in_a_skipped_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = a;
+    if (log.n == 7) { eat(b); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_the_source_of_an_alias_in_a_skipped_branch() {
+    assert_drop_count(
+        "own_move_of_the_source_of_an_alias_in_a_skipped_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = a;
+    if (log.n == 7) { eat(a); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_a_chained_alias_in_a_taken_branch() {
+    assert_drop_count(
+        "own_move_of_a_chained_alias_in_a_taken_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = a;
+    let c : Node = b;
+    if (log.n == 0) { eat(c); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_a_chained_alias_in_a_skipped_branch() {
+    assert_drop_count(
+        "own_move_of_a_chained_alias_in_a_skipped_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = a;
+    let c : Node = b;
+    if (log.n == 7) { eat(c); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_an_alias_declared_in_the_branch_in_a_taken_branch() {
+    assert_drop_count(
+        "own_move_of_an_alias_declared_in_the_branch_in_a_taken_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    if (log.n == 0) { let b : Node = a; eat(b); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_an_alias_declared_in_the_branch_in_a_skipped_branch() {
+    assert_drop_count(
+        "own_move_of_an_alias_declared_in_the_branch_in_a_skipped_branch",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    if (log.n == 7) { let b : Node = a; eat(b); }
 }
 "#,
     );

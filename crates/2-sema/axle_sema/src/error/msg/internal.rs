@@ -125,6 +125,16 @@ impl SemanticError {
     );
 
     def_error!(
+        enum_payload_released_under_a_copy(holder: &str, field: &str) = E0001,
+        "internal: the destructor of `{holder}` releases the enum payload of \
+         `{field}`, but a later transform left a second holder of that payload \
+         (a copy of the field, or a store that does not move a unique owner in), \
+         so the release would free storage a live name still reads. The proof \
+         that admitted the release no longer holds. This is a compiler bug — \
+         please report it"
+    );
+
+    def_error!(
         lowering_invariant_broken(pass: &str, detail: &str) = E0001,
         "internal: `{pass}` found its input breaking an invariant an earlier \
          stage establishes ({detail}). This is a compiler bug — please report it"

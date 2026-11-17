@@ -44,6 +44,25 @@ pub(super) struct DtorPlan {
     pub(super) crate_id: CrateId,
 }
 
+impl DtorPlan {
+    /// The `(holder, field index)` of every enum field this destructor releases
+    /// by payload.
+    pub(super) fn released_enum_fields(&self) -> impl Iterator<Item = (TypeId, u32)> + '_ {
+        released_enum_fields_of(self.class_id, &self.owned)
+    }
+}
+
+/// The enum fields among `owned`, keyed by their `holder`.
+pub(super) fn released_enum_fields_of(
+    holder: TypeId,
+    owned: &[OwnedField],
+) -> impl Iterator<Item = (TypeId, u32)> + '_ {
+    owned
+        .iter()
+        .filter(|field| field.cleanup.is_enum_payload())
+        .map(move |field| (holder, field.index))
+}
+
 /// What the driver knows about every class, snapshotted before any dtor is
 /// pushed: which classes already declare a destructor, which will have one,
 /// and which fields own strings.

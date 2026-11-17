@@ -31,7 +31,15 @@ impl FrameWalker<'_> {
 
     /// Open the container scope of an allocation and route its constructor
     /// arguments; the caller descends and closes the scope.
+    ///
+    /// A constructor that parks the object it builds hands its address to a
+    /// holder that outlives this frame, and the rewind at the frame's exit would
+    /// leave the holder naming recycled storage: the allocation is a frame
+    /// escape, as it is for the stack pass.
     fn enter_allocation(&mut self, alloc: &HirExpr) {
+        if self.facts.allocation_may_park_receiver(alloc) {
+            self.mark_frame(alloc);
+        }
         self.alloc_stack.push(alloc.id);
         for arg in self.facts.allocation_ctor_args(alloc) {
             self.place_ctor_arg(alloc.id, arg);

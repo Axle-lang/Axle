@@ -101,20 +101,25 @@ about who releases.
 | a fresh owned rvalue (`spawn f(new Obj())`, a fresh call result, a `+` concatenation) | `Transferred(release)` | — | runs the release |
 | either of the two rows above, when the target may return a value naming storage an argument owns (`fn child(h : Holder) : Node { return h.n; }` — a value result not proven to hand its caller ownership) | `Lent` | releases at its scope exit, after its own `await` | nothing — releasing the argument would release the field the task resolved to |
 | an `own` parameter of the launching function whose only appearance in the body is this launch, outside a loop (a `dyn Trait` one included) | `Transferred(release)` | withholds its release, as it does for any `own` parameter handed on | runs that release: an object's dtor + `free`, a `dyn Trait` value's tag dispatch (`HandedRelease::Trait`, the same `trait_drop::release` door a scope exit calls) |
+| an argument that is a chain of field reads (`j.ds`, `b.job.ds`) out of a local bound to a `new T()` that escaped, every owner on the chain a class or struct, the local named once, by this launch, with nothing between its declaration and the launch naming it, and the target neither keeping the argument nor returning a value that may name it | `RootTransferred { root, release }` | files nothing: an escaped allocation has no scope-exit release | runs the root's release (dtor + `free`, which takes the field with it) once the target returns |
 | a stdlib handle the frame names | `Abandoned` | stops closing it | nothing |
 | a value the target keeps (`own`, a parameter it stores, a constructor argument it parks), or anything else | `Lent` | unchanged | nothing |
 
 Which way each refusal runs:
 
-- **`Lent` leaves the release with nobody** when the lent value is a heap
-  object. A launch argument escapes (`escape/collector`), and drop insertion
-  files no scope-exit release for an escaping heap local, so neither the frame
-  nor the task releases it: a leak, never a second release. This covers a
-  projection (`spawn work(j.ds)` lends `j`), a local the frame names after the
-  launch, one launched twice, and one reassigned after the launch. Releasing it
-  in the frame would be sound only once the task is proven awaited on every path
-  before the scope ends; handing it over would need the root carried to the
-  task, which the argument block does not do.
+- **`Lent` leaves the release with the frame, or with nobody.** A launch
+  argument escapes (`escape/collector`). When the escape is the only one, the
+  object is the bare initialiser of a local never reassigned, every launch on
+  it is a pooled task whose future a `let` holds and that only borrows what it
+  is given, and a plain `await` of each future settles it on every path to a
+  normal exit with no launch repeated over a running task, the object is stamped
+  `AllocEscape::EscapesToJoinedTasks` ([below](#the-frame-releases-after-it-awaits))
+  and the frame releases it. Anything else — a local named after the launch
+  that fails one of those, a launch through an alias, a reassigned local — is
+  released by nobody: a leak, never a second release. This covers a projection
+  whose root fails any condition of the `RootTransferred` row (`spawn work(j.ds)`
+  with `j` read afterwards lends `j`, and is released by the frame when the
+  conditions above hold).
 - **An `own` parameter used anywhere else in the body leaks.** The frame
   withholds an `own` parameter handed to any launch, so a launch that is not its
   only appearance (or sits in a loop) leaves the release with nobody: a leak,
@@ -132,6 +137,16 @@ Which way each refusal runs:
 - **A path that leaves the block between the declaration and the launch**
   releases nothing for a transferred local — the frame's release is withheld
   for the whole function: a leak on that path, never a second release.
+
+A `RootTransferred` argument is still a borrow when the target runs; what moves
+is the object it was read out of. The argument block therefore carries one extra
+slot per such argument after the target's own, holding the chain's root
+(the local the stamp names, read by `HirSpawn::handed_roots`; sema derives it with
+`HirExpr::field_chain`, codegen never walks the argument). The thunk calls the
+target with the leading values only, and the one release body of
+`handed_release.rs` — shared with the refused-launch reclaim — runs the root's
+release from the trailing slot, so a refused launch gives it back too. The
+slot's type and handover are part of the thunk's cache key.
 
 The struct is the one release that needs an address: a destructor takes its
 receiver by pointer, and the worker holds the struct as a value, so it is
@@ -633,3 +648,39 @@ object twice.
 | Step 3 snippet calls `axle_task_spawn_releasing(@thunk, %args, kind, dtor)` with four arguments | The task door takes five: the reclaim function goes last, as the diagram and "A launch the door refuses" say | wrong | `crates/0-base/axle_common/src/abi/symbol.rs`, `TASK_SPAWN_RELEASING` |
 | "The two thread entries are `(ptr thunk, ptr args) -> i64` and the task entry adds only the release pair" | Both thread entries also take the reclaim last, and the task door takes release pair plus reclaim | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/spawn_door.rs`, `SpawnDoor::of` |
 | Common tail of the three thunk bodies is "`axle_spawn_args_free` + `ret`" after the value is settled | The block is unpacked and freed before the target runs; the tail is `HandedReleases::release` then `ret` | wrong | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/thunk.rs`, `emit_thunk` |
+
+## The frame releases after it awaits
+
+An object a task is launched on cannot be freed under the task, so the escape
+walk marks it `Escapes` and no scope releases it. When the frame awaits every
+such task, the verdict is refined to `AllocEscape::EscapesToJoinedTasks` and the
+frame owes the release after the awaits.
+
+The proof is the pending-obligations engine
+(`axle_sema_kernel::dataflow::pending`), fed by
+`escape/handover/joined_tasks`: each launch that is the whole initialiser of a
+`let f = spawn …` opens an obligation, and a plain `await f` that is evaluated on
+every path through its statement settles it. The object qualifies when no
+normal exit finds any of its obligations open and none was opened again while
+open.
+
+| Not a join | Why |
+|---|---|
+| `f.timeout(ms)` | the deadline may fire with the task still running |
+| `f.isAlive()`, `f.isDone()` | they observe, they wait for nothing |
+| an `await` under a conditional value, a short-circuit's right operand, a closure | it may not run |
+| an `await` of a rebound future | it may name another launch |
+
+| Refused outright | Why |
+|---|---|
+| a body with `try`/`catch` | the handler's state is not in the graph |
+| a launch that is not a `let`'s whole initialiser, or an OS thread | nothing to await by name |
+| a launch whose task keeps an argument, or whose result may name one | someone else releases it |
+| a launch through an alias of the object | its task is not among the obligations |
+
+The release is filed as `CleanupEntry::ReleaseAfterTasks`, which a normal exit
+runs and an unwind edge or a `throw` does not (`Walker::raise_of` is the one
+place every raise reads its entries from). A throw between the launch and the
+join therefore leaks the object and frees it under no running task — memory-safe,
+unbalanced. A reassignment of the local never reaches the verdict: a reassigned
+local is not a candidate.

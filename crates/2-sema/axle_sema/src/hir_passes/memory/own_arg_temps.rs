@@ -186,48 +186,6 @@ impl Binder<'_> {
         }
     }
 
-    /// The expression a statement evaluates once, before anything that follows
-    /// it, so a declaration placed ahead of the statement runs in the same
-    /// order. A loop condition is absent on purpose: it runs every iteration.
-    fn statement_operand(stmt: &mut HirStmt) -> Option<&mut HirExpr> {
-        match &mut stmt.kind {
-            HirStmtKind::Expression(e) | HirStmtKind::Return(Some(e)) => Some(e),
-            HirStmtKind::VariableDecl(d) => d.init.as_mut(),
-            HirStmtKind::If(i) => Some(&mut i.condition),
-            HirStmtKind::Return(None)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Synchronized(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => None,
-        }
-    }
-
     /// What a declaration is initialised with.
     fn initialiser_of(decl: &mut HirStmt) -> Option<&mut HirExpr> {
         if let HirStmtKind::VariableDecl(d) = &mut decl.kind {
@@ -344,7 +302,7 @@ impl HirStmtRewrite for Binder<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        if let Some(operand) = Binder::statement_operand(&mut stmt) {
+        if let Some(operand) = stmt.once_evaluated_operand_mut() {
             let decls = self.lift_operand(operand);
             out.extend(decls);
         }

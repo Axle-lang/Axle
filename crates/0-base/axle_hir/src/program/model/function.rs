@@ -11,10 +11,11 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
-use super::binding::{self, HirParameter, UpsertRole};
+use super::binding::{self, HirParameter};
 use super::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
 use super::function_kind::HirFunctionKind;
 use super::reach::Reach;
+use super::upsert::UpsertRole;
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LocalId, TypeId};
 use crate::program::HirAccessor;

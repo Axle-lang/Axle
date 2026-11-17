@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // Deliberately NOT `ALLOC_BALANCED`: the release this sample observes is run by
 // the *runtime* when it settles the abandoned outcome, and the allocation
 // counter's redirect only rewrites the user module — so the count reads

@@ -227,7 +227,7 @@ and files; it rewrites no expression.
 | Stamps onto | Field |
 |---|---|
 | `ClassFacts` | `sharing: ClassSharing` (`Sole` default, `Counted`, or `Unrepresentable`), through `set_sharing` |
-| `HirProgram` | `sharing_witnesses: Vec<SharingWitness>`, sorted: one row per site that decided a class's verdict, for every member of its family |
+| `HirProgram.ownership_proofs` | `sharing_witnesses: Vec<SharingWitness>`, sorted: one row per site that decided a class's verdict, for every member of its family |
 | the decision journal | `Subject::ObjectSharing`, one `Declined(Blocker)` per site |
 
 **Algorithm** (`hir_passes/memory/object_sharing/`). A `SharingLedger` from the sema

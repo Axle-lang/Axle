@@ -221,8 +221,9 @@ walk. Each one carries its reason (`Withheld`, in `ledger/release/vocab.rs`):
    or spawned. The new holder releases it. A name that leaves only as an `own`
    argument of an unconditionally evaluated call gets the release of a value stored
    into it afterwards back from `bindings/hand_release`, with the same block rule as
-   a `drop` (see [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md)). A fresh
-   local moved only under a branch is not withheld: it carries a drop flag
+   a `drop` (see [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md)). A local
+   owning fresh storage (an allocation, or a call's handed-over result) and moved only
+   under a branch is not withheld: it carries a drop flag
    (`bindings/drop_flags`, same page) and its release is filed and guarded by the flag;
 2. **released by hand**: a `drop local` the author wrote. A second release of the
    same handle would be a double free. The release itself is lowered by

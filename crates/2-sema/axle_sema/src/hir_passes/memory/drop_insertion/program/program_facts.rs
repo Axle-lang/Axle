@@ -10,6 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_diagnostics::Span;
 use axle_hir::{
     naming, FunctionId, HirFunction, HirProgram, HirType, HirTypeDef, PassId, Reason, Stamped,
     TypeId, TypeIndices,
@@ -22,6 +23,7 @@ use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
 use super::collectors::collect_owning_enums;
 use super::program_tables::ProgramTables;
 use super::returns_fresh::{self, ReturnedStorage};
+use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
 use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
@@ -35,6 +37,9 @@ use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
+
+/// What a diagnostic calls a field index its holder does not declare.
+const UNNAMED_FIELD: &str = "<undeclared field>";
 
 /// Every table [`ProgramTables`] lends out, and the owner of what they borrow.
 pub(in super::super) struct ProgramFacts {
@@ -202,6 +207,32 @@ impl ProgramFacts {
                 .collect(),
             returns_owned_fresh,
             string_facts,
+        }
+    }
+
+    /// Refuse a program whose destructors release an enum payload that the field
+    /// plan, taken now that the transforms have run, finds a second holder for.
+    ///
+    /// The destructor was admitted by a proof taken before it existed; a transform
+    /// since then may have introduced a copy of the field, and the release would
+    /// then free storage that copy still reads. Nothing but this check ties the
+    /// two proofs together.
+    pub(in super::super) fn refuse_unproven_enum_releases(
+        &self,
+        program: &HirProgram,
+        errors: &mut Vec<SemanticError>,
+    ) {
+        for (holder, index) in self
+            .field_plan
+            .refuting(&program.ownership_proofs.released_enum_fields)
+        {
+            let def = program.type_def(holder);
+            let field = def.declared_fields().get(index as usize);
+            errors.push(SemanticError::enum_payload_released_under_a_copy(
+                def.name(),
+                field.map_or(UNNAMED_FIELD, |field| field.name.as_str()),
+                field.map_or(Span::new(0, 0), |field| field.span),
+            ));
         }
     }
 

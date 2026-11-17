@@ -10,73 +10,23 @@
 //! point), and [`super::seal`] owns the alias fixpoint that closes over the
 //! reassignment edges both promotion stages record.
 
-use axle_hir::HirType;
-
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-
-use super::seal::{seal, ReassignSource, SealPlan};
-use super::{OriginMap, OriginVariants};
-
-mod walk;
-
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, LocalId, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId, TypeId};
 
-/// What the escape walk learns about a body's allocations: two facts, read by
-/// two consumers.
-pub(super) struct EscapeSets {
-    /// The allocations a reference to which survives the frame's hold on
-    /// them: their release belongs to whoever they escaped to.
-    pub(super) escapes: HashSet<HirNodeId>,
-    /// The allocations kept off the stack although the frame still owns
-    /// them: a frame slot would be reused while they are read, or torn down
-    /// once over values released one by one.
-    pub(super) off_the_stack: HashSet<HirNodeId>,
-}
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-/// Run a read-only escape walk on `block` and return which `HeapAlloc` nodes
-/// escape and which only stay off the stack.
-///
-/// `torn_down` names the classes whose objects run a destructor when they die.
-pub(super) fn collect_escaped_block(
-    block: &HirBlock,
-    facts: &OwnershipFacts,
-    torn_down: &HashSet<TypeId>,
-) -> EscapeSets {
-    let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
-    let mut collector = EscapeCollector {
-        escaped: HashSet::new(),
-        escaped_locals: HashSet::new(),
-        pinned: HashSet::new(),
-        pinned_locals: HashSet::new(),
-        reassigns: Vec::new(),
-        loop_depth: 0,
-        decl_loop_depth: HashMap::new(),
-        facts,
-        torn_down,
-        local_origins: &local_origins,
-    };
-    collector.visit_block(block);
-    let escapes = seal(SealPlan {
-        escaped_locals: collector.escaped_locals,
-        escaped_allocs: collector.escaped,
-        reassigns: &collector.reassigns,
-        origins: &local_origins,
-    });
-    let pinned = seal(SealPlan {
-        escaped_locals: collector.pinned_locals,
-        escaped_allocs: collector.pinned,
-        reassigns: &collector.reassigns,
-        origins: &local_origins,
-    });
-    EscapeSets {
-        off_the_stack: pinned.difference(&escapes).copied().collect(),
-        escapes,
-    }
-}
+use super::seal::ReassignSource;
+use super::OriginMap;
+
+mod entry;
+mod walk;
+
+use entry::LaunchArguments;
+pub(in crate::hir_passes::memory::escape) use entry::{
+    collect_escaped_block, escapes_beyond_launches, EscapeSets,
+};
 
 struct EscapeCollector<'a> {
     escaped: HashSet<HirNodeId>,
@@ -103,6 +53,7 @@ struct EscapeCollector<'a> {
     /// The classes whose objects run a destructor when they die.
     torn_down: &'a HashSet<TypeId>,
     local_origins: &'a OriginMap,
+    launches: LaunchArguments,
 }
 
 impl<'a> EscapeCollector<'a> {
@@ -181,6 +132,13 @@ impl<'a> EscapeCollector<'a> {
     /// `StackAlloc` / `SharedAlloc` / `ArenaAlloc` nodes, whose payload
     /// structs differ but both carry `(ty, args)`.
     fn mark_retained_ctor_args(&mut self, alloc: &HirExpr) {
+        // The constructor can park the object it builds — in a field of an
+        // argument, a global, a collection — where its holder releases it as an
+        // allocator-owned block, which a frame slot is not. The same proof the
+        // raising-constructor release rests on.
+        if self.facts.allocation_may_park_receiver(alloc) {
+            self.mark_reaching_allocs(alloc);
+        }
         for arg in self.facts.allocation_ctor_args(alloc) {
             if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
                 self.mark_if_heap(arg.value);

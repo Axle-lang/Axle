@@ -35,6 +35,7 @@ use axle_hir::{
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::call::trait_rows::TraitRows;
 use crate::ownership::param::keep::Keep;
+use crate::ownership::param::self_contained::{ReceiverFate, SelfContainedConstructors};
 use crate::ownership::param::store_away;
 
 mod kept;
@@ -82,6 +83,9 @@ pub struct OwnershipFacts {
     /// Whether `trait_rows` is every implementer the value will ever meet
     /// ([`OwnershipFacts::lends_arg`]).
     implementers: ImplementerSet,
+    /// The constructors proven to keep no copy of their receiver
+    /// ([`SelfContainedConstructors`]).
+    self_contained: SelfContainedConstructors,
 }
 
 /// One value argument of a `new Class(..)` site, with what the constructor
@@ -163,7 +167,25 @@ impl OwnershipFacts {
             inert_value_types,
             trait_rows,
             implementers: ImplementerSet::of(program),
+            self_contained: SelfContainedConstructors::of(program),
         }
+    }
+
+    /// Whether the constructor a `new Class(..)` site runs may leave a copy of the
+    /// object it builds somewhere that outlives the frame — the object's address
+    /// then escapes through the constructor, not through any use of the result.
+    ///
+    /// A site that names no constructor runs none (`site_constructor` settles
+    /// every class whose chain declares one), so nothing can park the receiver.
+    /// A constructor whose body the proof cannot read (native, `async`) is left
+    /// to the handle machinery that owns such objects. The one proof the
+    /// allocation lowering frees a raising constructor's block on
+    /// ([`SelfContainedConstructors`]), so a block one reader keeps off the
+    /// stack is a block the other does not free.
+    pub fn allocation_may_park_receiver(&self, alloc: &HirExpr) -> bool {
+        alloc
+            .allocation_ctor_fid()
+            .is_some_and(|fid| self.self_contained.fate_of(fid) == ReceiverFate::Parked)
     }
 
     /// A call target's `FunctionId.0`, or `None` for a target with no static

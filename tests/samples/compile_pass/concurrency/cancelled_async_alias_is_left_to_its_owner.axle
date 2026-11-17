@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A coroutine that resolves to a field of its argument hands back an object the
 // argument still owns. A cancel that discards that result unawaited must leave
 // it to its owner. A coroutine that resolves to an object it made hands that

@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // `await all` — one suspension point joining every `Future<i32>` in the array.
 // Each handle is driven concurrently under the same event loop; the join
 // collects their results in array order into a fresh `i32[]`.

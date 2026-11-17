@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A `.timeout(ms)` that expires on a spawned task gives up the handle, and the
 // task runs on to its end. The value it then returns has no consumer: the
 // runtime releases it, through the release the launch handed it, exactly once.

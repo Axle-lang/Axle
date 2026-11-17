@@ -119,9 +119,31 @@ pub(in super::super) struct FieldPlan {
     eligible: HashMap<(TypeId, u32), FieldRelease>,
     /// The fields some function returns bare, eligible or not.
     viewed: HashSet<FieldKey>,
+    /// The fields the walk found a second holder for: a copy read out, a store
+    /// that does not move a unique owner in, a struct copied whole, or a holder
+    /// with a base or a subclass. A field absent from both this set and
+    /// `eligible` was merely never stored, or releases nothing a store reclaims.
+    refuted: HashSet<FieldKey>,
 }
 
 impl FieldPlan {
+    /// The fields among `released` that this plan found a second holder for,
+    /// ordered, so a diagnostic over them is stable.
+    ///
+    /// `released` is a claim made before the transforms ran: that a destructor
+    /// may free the field's payload because its holder owns it alone. A field
+    /// listed here is one a copy now names, and the destructor frees under it.
+    #[must_use]
+    pub(in super::super) fn refuting(&self, released: &HashSet<FieldKey>) -> Vec<FieldKey> {
+        let mut refuted: Vec<FieldKey> = released
+            .iter()
+            .filter(|key| self.refuted.contains(key))
+            .copied()
+            .collect();
+        refuted.sort_by_key(|(holder, index)| (holder.0, *index));
+        refuted
+    }
+
     /// `true` when some function returns the field, so a call may hand a view
     /// of its buffer.
     pub(super) fn is_viewed(&self, origin: TypeId, index: u32) -> bool {
@@ -218,13 +240,19 @@ impl FieldPlan {
         // The eligible fields whose release would walk their element slots.
         let mut owned_element_fields: HashSet<(TypeId, u32)> = HashSet::new();
         let holders = holders.close();
+        let mut refuted_by_holder: HashSet<FieldKey> = HashSet::new();
         for key @ (origin, index) in stored {
-            if disqualified.contains(&key) || holders.arity(&origin) != Arity::Sole {
+            if disqualified.contains(&key) {
+                continue;
+            }
+            if holders.arity(&origin) != Arity::Sole {
+                refuted_by_holder.insert(key);
                 continue;
             }
             let standalone =
                 base_of.get(&origin).copied().flatten().is_none() && !is_a_base.contains(&origin);
             if !standalone {
+                refuted_by_holder.insert(key);
                 continue;
             }
             let Some(ty) = program
@@ -264,7 +292,13 @@ impl FieldPlan {
             }
             eligible.insert(key, FieldRelease { ty, cleanup });
         }
-        let mut plan = FieldPlan { eligible, viewed };
+        let mut refuted = disqualified;
+        refuted.extend(refuted_by_holder);
+        let mut plan = FieldPlan {
+            eligible,
+            viewed,
+            refuted,
+        };
         plan.free_bare_where_elements_moved(inputs, &owned_element_fields);
         plan
     }
@@ -1181,6 +1215,55 @@ mod tests {
         assert!(
             solve(&p).lookup(class, 0).is_none(),
             "a field moved into a constructor argument is retained — not eligible"
+        );
+    }
+
+    // ── The claim a destructor was admitted under ───────────────────
+
+    /// `grow` storing a fresh array beside a `peek` that copies the field into a
+    /// binding when `copied`: the program a destructor claim is checked against.
+    fn program_claiming_the_field(copied: bool) -> (HirProgram, TypeId) {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        if copied {
+            p.push_function(fn_with_body("peek", vec![bind_stmt(field_read(class))]));
+        }
+        (p, class)
+    }
+
+    #[test]
+    fn test_field_plan_refuting_names_a_claimed_field_a_copy_aliases() {
+        let (p, class) = program_claiming_the_field(true);
+        let claimed = HashSet::from([(class, 0)]);
+        assert_eq!(
+            solve(&p).refuting(&claimed),
+            vec![(class, 0)],
+            "a destructor that frees the field while `peek` holds a copy frees under it"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_refuting_is_empty_when_the_proof_still_holds() {
+        let (p, class) = program_claiming_the_field(false);
+        let claimed = HashSet::from([(class, 0)]);
+        assert!(solve(&p).refuting(&claimed).is_empty());
+    }
+
+    #[test]
+    fn test_field_plan_refuting_ignores_a_field_nobody_claimed() {
+        let (p, _) = program_claiming_the_field(true);
+        assert!(solve(&p).refuting(&HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn test_field_plan_refuting_does_not_accuse_a_field_nothing_stores() {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        let claimed = HashSet::from([(class, 0)]);
+        assert!(
+            solve(&p).refuting(&claimed).is_empty(),
+            "no store and no copy: nothing found a second holder"
         );
     }
 
