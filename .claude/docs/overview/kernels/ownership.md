@@ -17,6 +17,7 @@ release and drops the answer may still emit it.
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 | `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
+| `ownership::decide` | **who owes** — one verdict per allocation site from property facts: `Retention` and the greatest-fixpoint `RetentionTable` (the caller supplies the body walk as `CaptureWalk`), `ReleaseOwner`, `SiteFacts` and the pure total `decide`, `DecisionTable` (a second filing is `Filed::Held`; `close` returns a `Closed`), `FieldClaims::verify` (both directions) |
 
 The ledger answers *whether* a storage is released and *with what plan*; it
 holds no order. Where a release runs is the exit frames' answer, kept apart
@@ -440,3 +441,41 @@ ceiling runs between them: both cannot be granted.
 | `ExitFault` names what the stack could not do: no frame open, serial not open, region not entered, frame closed under a region | Also `SerialsExhausted`, raised when every serial has been handed out | missing | `crates/2-sema/axle_sema_kernel/src/ownership/exits/fault.rs` `ExitFault` |
 | The second Reach (what a net-zero `Shared<T>` alias reads through) is named, but its use is not | `Walker::reads_through` widens an expression's reads by it, called from `walker_ops.rs` and `block_tail.rs`. `kept_at_exit` and `read_at_exit` close only the first (borrow alias) Reach and do not read it | missing | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/net_zero_alias.rs` `reads_through` |
 
+
+## The decision layer: `ownership::decide`
+
+Above the ledger sits the one place that turns facts into a verdict. A caller
+states **properties** of a site — how far the allocation escapes, whether its
+constructor can raise and what it does with the receiver, every way the value
+departs the frame — and `decide` answers one owner for the normal path and, when
+the constructor may raise, one for the raising path.
+
+| Input shape | Normal owner |
+|---|---|
+| confined or outlives its slot, no departure | `Frame` |
+| escapes, no departure | `Unproven { NoRuleClaimed }` |
+| one departure | by kind: `Task`, `Callee`, `Container`, `Field`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged` |
+| two or more departures | `Unproven { TwoRulesClaimed }` |
+
+| Constructor receiver | Raising-path owner |
+|---|---|
+| contained | `Unwind` |
+| kept | `Leaked { ReceiverParked }` |
+| unread | `Leaked { ReceiverUnread }` |
+
+No variant means "nobody": `Unproven` is a refusal, listed by
+`DecisionTable::close` for a verifier to reject, and the unwind side never
+refuses. The rule table has no default arm, so a new fact must be handled in
+`decide` before the crate compiles; an exhaustive test enumerates every fact
+combination.
+
+`RetentionTable` is the greatest fixpoint of "what does a function keep of its
+input": it starts from every function contained and only moves toward unread or
+kept, so a cycle in a base chain stays contained. The kernel owns the loop; the
+caller's `CaptureWalk` reads one body. A function outside the solve answers
+`Unread`, a value rather than a guess, and a walk that would not converge is
+`Unconverged`.
+
+`FieldClaims::verify` compares a destructor's claims against the final solve in
+both directions: a claim not proven sole would free storage another holder keeps,
+and a proven release no destructor tears down has no owner.

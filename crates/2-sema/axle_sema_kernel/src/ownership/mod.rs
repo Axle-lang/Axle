@@ -37,6 +37,7 @@
 
 pub mod backing;
 pub mod close;
+pub mod decide;
 pub mod exits;
 pub mod ledger;
 pub mod reach;

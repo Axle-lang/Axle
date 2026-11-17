@@ -36,6 +36,12 @@ pub struct Closed<K> {
 }
 
 impl<K> Closed<K> {
+    /// A reading assembled by a consumer that closed its own table rather than
+    /// a [`ReleaseLedger`].
+    pub(crate) fn from_parts(acquired: Vec<K>, unproven: Vec<K>) -> Self {
+        Closed { acquired, unproven }
+    }
+
     /// Storage this body **acquired** and no producer released — the leak by
     /// omission, and the set a consumer should find empty.
     ///
