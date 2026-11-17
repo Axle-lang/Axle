@@ -6,7 +6,7 @@
 //! owned object or closure, which enums own a payload — that the per-function walk
 //! consumes and never recomputes.
 
-pub(in crate::hir_passes) mod callee_returns;
+pub(crate) mod callee_returns;
 pub(super) mod closure_env;
 pub(super) mod collectors;
 pub(super) mod fresh_locals;

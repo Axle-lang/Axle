@@ -66,7 +66,7 @@ mod elements;
 mod fields;
 mod handles;
 mod ledger;
-pub(in crate::hir_passes) mod program;
+pub(crate) mod program;
 mod reclaim;
 mod unwind;
 mod walk;

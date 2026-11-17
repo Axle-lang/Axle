@@ -21,7 +21,7 @@ use axle_hir::{HirCallTarget, HirProgram};
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
 
 /// The bodies a call through a trait-typed receiver may run ([`TraitRows`]).
 ///
@@ -75,10 +75,44 @@ impl TraitDispatch {
     }
 }
 
+/// One program's call verdicts, owned: the dispatch rows and the solved
+/// returns-fresh table a [`CalleeReturns`] reads.
+///
+/// Built by a pass that asks "does this call hand its result over" without
+/// holding the parts, so it reads the answer `drop_insertion` reads rather than
+/// resolving callees on its own.
+pub(crate) struct ProgramCallees<'a> {
+    facts: &'a OwnershipFacts,
+    dispatch: TraitDispatch,
+    proven: Vec<ReturnedStorage>,
+}
+
+impl<'a> ProgramCallees<'a> {
+    /// Solve the call verdicts of `program` over `facts`.
+    pub(crate) fn of(program: &HirProgram, facts: &'a OwnershipFacts) -> Self {
+        let dispatch = TraitDispatch::of(program);
+        let proven = returns_fresh::compute(program, facts, &dispatch);
+        Self {
+            facts,
+            dispatch,
+            proven,
+        }
+    }
+
+    /// The view every reader asks through.
+    pub(crate) fn callees(&self) -> CalleeReturns<'_> {
+        CalleeReturns {
+            facts: self.facts,
+            proven: &self.proven,
+            dispatch: &self.dispatch,
+        }
+    }
+}
+
 /// The verdict of one call target, read over the callee facts and the verdicts
 /// proven so far.
 #[derive(Clone, Copy)]
-pub(in crate::hir_passes) struct CalleeReturns<'a> {
+pub(crate) struct CalleeReturns<'a> {
     /// Resolution and the per-parameter argument conventions.
     pub(in crate::hir_passes) facts: &'a OwnershipFacts,
     pub(in crate::hir_passes) proven: &'a [ReturnedStorage],
@@ -99,7 +133,7 @@ impl CalleeReturns<'_> {
     }
 
     /// `true` when the caller is the call's only owner and owes its release.
-    pub(in crate::hir_passes) fn hands_over(&self, target: &HirCallTarget) -> bool {
+    pub(crate) fn hands_over(&self, target: &HirCallTarget) -> bool {
         self.verdict(target).caller_solely_owns()
     }
 

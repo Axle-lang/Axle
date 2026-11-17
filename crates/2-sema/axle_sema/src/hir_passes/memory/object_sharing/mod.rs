@@ -38,21 +38,12 @@ mod walk;
 use axle_hir::HirProgram;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
-    CalleeReturns, TraitDispatch,
-};
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
 
 /// Compute and stamp the sharing verdict of every class.
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
-    let dispatch = TraitDispatch::of(program);
-    let returns_fresh = returns_fresh::compute(program, &ownership, &dispatch);
-    let callees = CalleeReturns {
-        facts: &ownership,
-        proven: &returns_fresh,
-        dispatch: &dispatch,
-    };
-    let sharing = walk::file_stores(program, callees);
+    let callees = ProgramCallees::of(program, &ownership);
+    let sharing = walk::file_stores(program, callees.callees());
     stamp::stamp(program, &sharing);
 }

@@ -203,7 +203,11 @@ field as the raw slot it is.
 A `T[]` field of owned objects is walked only while nothing else can hold a slot's
 object. `synth_dtor/shared_slots.rs` lists the fields that some element store fills
 with a value that is not a unique owner: an allocation, a `null`, a clean temporary,
-or an `own` parameter read once. Example: `self.b[0] = self.a[0]` lists `b`. Its
+a call whose callee hands its result over, or an `own` parameter read once. The call
+verdict is `CalleeReturns::hands_over`, the one `drop_insertion` and `object_sharing`
+read, so a slot the store-time reclaim treats as owned is one this walk releases.
+Example: `self.b[0] = self.a[0]` lists `b`; `self.items[i] = make(v)` with a `make`
+that returns a fresh object does not. Its
 destructor frees the buffer and abandons the objects, so `a` alone releases the shared
 one. Without the list, both destructors would release the same object.
 

@@ -43,6 +43,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object a function returns, stored into an array field, is released with its holder.**
+  `self.items[i] = make(v)`, where `make` returns a fresh object, left every such element behind
+  when the holder was destroyed, while `self.items[i] = new Item(v)` released them. Both now
+  release each element once, and so does a call through a trait whose every implementation
+  returns a fresh object.
+
 - **An object whose constructor stores `self` elsewhere is no longer placed in the arena.**
   `constructor(mut reg : Registry) { reg.last = self; }` hands the object to `reg`, which outlives
   the allocating function; the arena rewound it under the holder, whose destructor then freed it.

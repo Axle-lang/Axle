@@ -20,8 +20,9 @@
 //!
 //! A field is listed when any store into one of its elements writes something
 //! other than a unique owner: an allocation made here, a `null`, a clean
-//! single-owner temp, or an `own` / container-consumed parameter this store is
-//! the only reader of. A listed field keeps its buffer release and abandons its
+//! single-owner temp, a call whose callee hands its result over (the answer
+//! `drop_insertion` and `object_sharing` read, through `CalleeReturns`), or an
+//! `own` / container-consumed parameter this store is the only reader of. A listed field keeps its buffer release and abandons its
 //! objects. That is a leak, measurable and memory-safe; the opposite error
 //! frees what another holder still reads.
 //!
@@ -37,6 +38,8 @@ use axle_hir::{ContainerMove, HirExpr, HirExprKind, HirLValue, HirProgram, TypeI
 
 use axle_hir_facts::ownership::reclaim::{is_safe_move_in, CleanMoveIns};
 
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+
 /// A field key: the declaring type and the flattened field index — the
 /// `HirFieldExpr` coordinates.
 type FieldKey = (TypeId, u32);
@@ -44,7 +47,8 @@ type FieldKey = (TypeId, u32);
 /// What one element store put into a slot.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Wrote {
-    /// An allocation, a `null` or a clean single-owner temp.
+    /// An allocation, a `null`, a clean single-owner temp, or a call whose
+    /// callee hands its result over.
     Unique,
     /// A read of one of this function's `own` or container-consumed parameters:
     /// the caller gave the reference up, provided this store is its only reader.
@@ -59,6 +63,7 @@ enum Wrote {
 pub(crate) fn fields_with_shared_slots(
     program: &HirProgram,
     clean_move_ins: &CleanMoveIns,
+    callees: CalleeReturns<'_>,
 ) -> HashSet<FieldKey> {
     let mut shared = HashSet::new();
     for f in program.iter_user_functions() {
@@ -70,6 +75,7 @@ pub(crate) fn fields_with_shared_slots(
         }
         let mut scan = Scan {
             clean: clean_move_ins.in_body(f),
+            callees,
             own_params: f
                 .params
                 .iter()
@@ -101,6 +107,7 @@ pub(crate) fn fields_with_shared_slots(
 /// each parameter is read.
 struct Scan<'a> {
     clean: &'a HashSet<u32>,
+    callees: CalleeReturns<'a>,
     own_params: HashSet<u32>,
     param_reads: HashMap<u32, usize>,
     stores: Vec<(FieldKey, Wrote)>,
@@ -114,6 +121,7 @@ impl Scan<'_> {
         }
         match &v.kind {
             HirExprKind::Param(id) if self.own_params.contains(&id.0) => Wrote::OwnParam(id.0),
+            HirExprKind::Call(call) if self.callees.hands_over(&call.target) => Wrote::Unique,
             _ => Wrote::Shared,
         }
     }
@@ -134,5 +142,87 @@ impl HirVisit for Scan<'_> {
             _ => {}
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::{ArrayElementCleanup, HirFunctionKind, HirStmtKind};
+
+    use crate::tests::{analyze_code, analyze_code_recovering};
+
+    use super::*;
+
+    const ITEM: &str = "class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+";
+
+    /// The element cleanup of the first field array `class`'s destructor frees.
+    fn element_cleanup(program: &HirProgram, class: &str) -> ArrayElementCleanup {
+        let id = program
+            .types
+            .iter()
+            .find(|(_, def)| def.name() == class)
+            .map(|(id, _)| *id)
+            .expect("the fixture declares the class");
+        program
+            .functions
+            .iter()
+            .find(|f| matches!(f.kind, HirFunctionKind::Destructor { class, .. } if class == id))
+            .expect("the class gets a destructor")
+            .body
+            .stmts
+            .iter()
+            .find_map(|stmt| match &stmt.kind {
+                HirStmtKind::FreeArray {
+                    element_cleanup, ..
+                } => Some(element_cleanup.clone()),
+                _ => None,
+            })
+            .expect("the destructor frees the field array")
+    }
+
+    /// A call whose callee hands its result over fills the slot with a unique
+    /// owner, as an allocation written in place does: the destructor walks the
+    /// slots.
+    #[test]
+    fn test_shared_slots_store_of_a_fresh_call_result_keeps_the_element_walk() {
+        let source = format!(
+            "{ITEM}
+fn make(v : i32) : Item {{ return new Item(v); }}
+class Holder {{
+    items : Item[] = new Item[2];
+    pub fn fill(mut self, at : i64, v : i32) : void {{ self.items[at] = make(v); }}
+}}
+"
+        );
+        let program = analyze_code(&source).expect("the fixture compiles");
+        assert!(matches!(
+            element_cleanup(&program, "Holder"),
+            ArrayElementCleanup::DtorThenFree(_)
+        ));
+    }
+
+    /// A call that may hand back an object another slot still holds is not a
+    /// unique owner: the destructor frees the buffer and abandons the objects.
+    #[test]
+    fn test_shared_slots_store_of_an_aliasing_call_result_abandons_the_elements() {
+        let source = format!(
+            "{ITEM}
+fn first(items : Item[]) : Item {{ return items[0]; }}
+class Holder {{
+    items : Item[] = new Item[2];
+    pub fn fill(mut self) : void {{ self.items[1] = first(self.items); }}
+}}
+"
+        );
+        let (program, _refused) = analyze_code_recovering(&source);
+        assert_eq!(
+            element_cleanup(&program, "Holder"),
+            ArrayElementCleanup::None
+        );
     }
 }

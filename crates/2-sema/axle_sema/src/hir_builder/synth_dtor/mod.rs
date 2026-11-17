@@ -46,6 +46,7 @@ use axle_hir::{
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
 use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
 use crate::hir_passes::LocalMinter;
 
@@ -101,7 +102,12 @@ pub(crate) fn run(program: &mut HirProgram) {
     let teardowns = TeardownSet::of(program, &owned_strings, &enum_owners);
     let (plans, tails) = {
         let trait_ids = trait_ids(program);
-        let shared_slots = shared_slots::fields_with_shared_slots(program, &clean_move_ins);
+        let program_callees = ProgramCallees::of(program, string_facts.ownership());
+        let shared_slots = shared_slots::fields_with_shared_slots(
+            program,
+            &clean_move_ins,
+            program_callees.callees(),
+        );
         let facts = DtorFacts {
             explicit: teardowns.explicit(),
             all_dtors: teardowns.all(),

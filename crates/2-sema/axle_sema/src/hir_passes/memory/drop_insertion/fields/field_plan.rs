@@ -186,7 +186,12 @@ impl FieldPlan {
             .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
             .map(|(id, _)| *id)
             .collect();
-        let shared_slots = fields_with_shared_slots(program, clean_move_ins);
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: returns_owned_fresh,
+            dispatch,
+        };
+        let shared_slots = fields_with_shared_slots(program, clean_move_ins, callees);
         let base_of: HashMap<TypeId, Option<TypeId>> = program
             .types
             .iter()
@@ -205,11 +210,6 @@ impl FieldPlan {
         let mut views = AccessorViews::default();
         // Moved into the writers, which hand the set back once the walk is done.
         let mut writers = FieldWriters::over(is_a_base);
-        let callees = CalleeReturns {
-            facts: ownership,
-            proven: returns_owned_fresh,
-            dispatch,
-        };
         for f in program.iter_user_functions() {
             let own_params = OwnParamMoves::of(f);
             let mut d = FieldDisqualifier {

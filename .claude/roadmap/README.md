@@ -266,7 +266,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§695` | Une valeur réaffectée pendant qu'une tâche la lit n'est libérée par personne | [`bugs.md`](bugs.md) |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | [`bugs.md`](bugs.md) |
 | `§700` | Un local déplacé quelque part dans son corps n'est pas libéré sur l'arête d'un appel qui lève avant le déplacement | [`bugs.md`](bugs.md) |
-| `§702` | Un objet rendu par un appel et rangé dans un tableau champ n'est pas libéré par le destructeur | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |
 | `§544` | `axle toolchain install` n'a jamais été joué de bout en bout | [`tooling.md`](tooling.md) |
