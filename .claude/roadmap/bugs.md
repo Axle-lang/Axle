@@ -44,9 +44,39 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§695` | Une valeur réaffectée pendant qu'une tâche la lit n'est libérée par personne | 🟡 | sema · escape × handover × drop_insertion |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | 🟡 | sema · drop_insertion (drapeaux de libération) |
 | `§700` | Un local déplacé quelque part dans son corps n'est pas libéré sur l'arête d'un appel qui lève avant le déplacement | 🟡 | sema · drop_insertion (déroulement) |
+| `§702` | Un objet rendu par un appel et rangé dans un tableau champ n'est pas libéré par le destructeur | 🟡 | sema · synth_dtor × drop_insertion (plan de champs) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 
 ## Fuites et libérations de mémoire
+
+### §702 — Un objet rendu par un appel et rangé dans un tableau champ n'est pas libéré par le destructeur 🟡
+
+```axle
+fn make(v : i32) : Item { return new Item(v); }
+class Holder {
+    items : Item[] = new Item[2];
+    pub fn fill(mut self, at : i64, v : i32) : void { self.items[at] = make(v); }
+}
+```
+
+**Repro** : un `main` qui appelle `fill` deux fois puis lit `items`, construit en
+`-O 0 --alloc-stats` → 3 allocations, 1 libération (les deux `Item`). Avec
+`self.items[at] = new Item(v)` : 3 / 3. Même fuite quand l'appel passe par un
+receveur typé par un trait.
+
+**Cause** : deux décideurs pour un même champ. Au store, drop_insertion lit l'appel
+comme un transfert (`CalleeReturns::hands_over`) et libère le slot déplacé en
+`dtor_then_free`. Le destructeur, fixé par `synth_dtor` à la construction du HIR,
+avant que `returns_fresh` existe, n'accepte que la forme `new` : `free_array` sans
+libération des éléments.
+
+**Piste** : étape 11 de §701 — un seul plan de champs, vérifié dans les deux sens ;
+le sens « prouvé seul, non démonté » de `FieldClaims::verify` est cette fuite.
+
+**Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
+`alloc_balanced`.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §700 — Un local déplacé quelque part dans son corps n'est pas libéré sur l'arête d'un appel qui lève avant le déplacement 🟡
 
