@@ -40,7 +40,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    LocalId, TypeId,
+    LocalId, SlotFill, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
@@ -175,26 +175,19 @@ impl ElementFacts<'_, '_> {
     /// launch is proven to hand its value over. A child whose target may return
     /// an alias fills a slot with an object its real owner still releases.
     pub(super) fn allocates_fresh_buffer(&self, init: &HirExpr) -> bool {
-        match &init.peel_transparent().kind {
-            // Every `new T[n]` is zeroed unless `unzeroed_alloc` proved a
-            // scalar element written before any read, and an element that owns
-            // something is never proven that way: its slots read null before
-            // the first store. `alloc_routing` derives the tier from that stamp
-            // and runs after this transform, so the stamp is not read here.
-            HirExprKind::NewArray(_) => true,
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
-                self.awaited.join_slots_owned(init)
-            }
-            // A literal fills its slots at construction, so each element
-            // expression is a store and answers the same question a later
-            // `arr[i] = …` does.
-            HirExprKind::ArrayInit(elems) => elems
+        match init.slot_fill() {
+            SlotFill::ZeroedBuffer => true,
+            SlotFill::Awaited => self.awaited.join_slots_owned(init),
+            SlotFill::ArrayLiteral(elements) => elements
                 .iter()
                 .all(|elem| self.literal_element_is_unique(elem)),
-            HirExprKind::HeapArrayInit { elements, .. } => elements
-                .iter()
-                .all(|elem| self.literal_element_is_unique(elem)),
-            _ => false,
+            SlotFill::NewObject
+            | SlotFill::Null
+            | SlotFill::StructLiteral(_)
+            | SlotFill::Call(_)
+            | SlotFill::LocalRead(_)
+            | SlotFill::ParamRead(_)
+            | SlotFill::Other => false,
         }
     }
 
@@ -204,18 +197,17 @@ impl ElementFacts<'_, '_> {
     /// the locals that were allocated for it), or the unnamed result of a call
     /// proven to hand its value over.
     fn literal_element_is_unique(&self, elem: &HirExpr) -> bool {
-        if self.stores_fresh_object_shape(elem) {
-            return true;
-        }
-        if elem
-            .peel_to_local()
-            .is_some_and(|local| self.clean_temps.contains(&local.0))
-        {
-            return true;
-        }
-        match &elem.peel_transparent().kind {
-            HirExprKind::Call(call) => self.call_hands_over(&call.target),
-            _ => false,
+        match elem.slot_fill() {
+            SlotFill::LocalRead(local) => self.clean_temps.contains(&local.0),
+            SlotFill::Call(call) => self.call_hands_over(&call.target),
+            SlotFill::NewObject
+            | SlotFill::Null
+            | SlotFill::StructLiteral(_)
+            | SlotFill::ParamRead(_)
+            | SlotFill::ZeroedBuffer
+            | SlotFill::ArrayLiteral(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => self.stores_fresh_object_shape(elem),
         }
     }
 
@@ -228,15 +220,16 @@ impl ElementFacts<'_, '_> {
     /// walk ([`super::elem_disqualifier`]), which holds the per-callee
     /// verdicts.
     pub(super) fn stores_fresh_object_shape(&self, value: &HirExpr) -> bool {
-        let value = value.peel_transparent();
-        match &value.kind {
-            HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::NullLiteral => true,
-            HirExprKind::StructInit(_) => is_fresh_owned_alloc_with(value, self),
-            _ => false,
+        match value.slot_fill() {
+            SlotFill::NewObject | SlotFill::Null => true,
+            SlotFill::StructLiteral(literal) => is_fresh_owned_alloc_with(literal, self),
+            SlotFill::Call(_)
+            | SlotFill::LocalRead(_)
+            | SlotFill::ParamRead(_)
+            | SlotFill::ZeroedBuffer
+            | SlotFill::ArrayLiteral(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => false,
         }
     }
 
