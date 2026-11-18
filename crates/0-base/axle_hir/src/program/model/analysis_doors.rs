@@ -12,9 +12,10 @@ use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 use crate::program::AnalysesRun;
 use crate::stmt::LoopUnrollDirective;
 use crate::{
-    BulkBounds, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirForOfStmt,
-    HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray,
-    HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering,
+    BulkBounds, FailureRecord, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen,
+    HirForOfStmt, HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta,
+    HirNewArray, HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint,
+    IntrinsicLowering,
 };
 
 impl HirFunction {
@@ -39,6 +40,12 @@ impl HirFunction {
     /// concludes it.
     pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner>) {
         self.unwind_owner = unwind_owner;
+    }
+
+    /// Stamp [`Self::failure_record`]; `hir_analyses::failure_record` alone
+    /// concludes it.
+    pub fn set_failure_record(&mut self, failure_record: FailureRecord) {
+        self.failure_record = failure_record;
     }
 
     /// Stamp [`Self::ctor_inits_all`]; `hir_analyses::ctor_init` alone concludes it.

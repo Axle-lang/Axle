@@ -83,3 +83,25 @@ pub enum InlineHint {
     /// small (`HirFunction::split_from`); folding it back undoes the move.
     Never,
 }
+
+/// Whether a function's signature may carry the failure transport: a trailing
+/// failure record its caller owns, and a return of `{ i64 tag, T }`.
+///
+/// Decided by `hir_analyses::failure_record` from what the HIR says about the
+/// function. The build's linkage (a relocatable blob owns bodies a linker
+/// declares elsewhere) is not a fact about the program and is asked beside this
+/// verdict by codegen, which declares the signature and every call site from the
+/// two together, so a disagreement cannot arise.
+///
+/// Defaults to [`Self::Barred`]: a function the pass never reached keeps the
+/// plain signature on both sides of every call.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FailureRecord {
+    /// The signature stays plain: the function either throws nothing or has a
+    /// caller that holds no record to hand over.
+    #[default]
+    Barred,
+    /// A function that can raise, whose every caller is a direct call the
+    /// program emits.
+    Admitted,
+}

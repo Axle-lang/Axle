@@ -14,7 +14,7 @@ use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
-use super::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
+use super::function_hints::{FailureRecord, FpMode, Heat, InlineHint, InlineRequest, Wait};
 use super::function_kind::HirFunctionKind;
 use super::reach::Reach;
 use super::upsert::UpsertRole;
@@ -130,6 +130,15 @@ pub struct HirFunction {
     /// pass: no release, which leaks and never frees storage a copy still names.
     #[serde(skip)]
     pub unwind_owner: Option<UnwindOwner>,
+    /// Whether this function's signature may carry the failure transport — see
+    /// [`FailureRecord`]. Stamped by `hir_analyses::failure_record` through
+    /// [`Self::set_failure_record`], from [`Self::escapes`],
+    /// [`crate::HirProgram::address_taken`] and the function's own shape.
+    ///
+    /// Not serialised: it rests on those two per-compilation facts, and the pass
+    /// runs over every body of each compilation, a carried body included.
+    #[serde(skip)]
+    pub failure_record: FailureRecord,
     /// Locals introduced in the body, addressed by `LocalId`.
     ///
     /// **Not every live `LocalId` appears here.** A `for-of` induction is bound

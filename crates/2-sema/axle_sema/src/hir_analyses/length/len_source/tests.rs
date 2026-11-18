@@ -7,8 +7,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, BoundsCheckPolicy, CallEffect, FunctionId, HirCallExpr, HirIndexExpr, HirNodeId,
-    HirType, IndexSignedness, VectorElem, VectorOp, VectorShape,
+    AccessBytes, BoundsCheckPolicy, CallEffect, HirCallExpr, HirIndexExpr, HirNodeId, HirType,
+    IndexSignedness, VectorElem, VectorOp, VectorShape,
 };
 
 use super::*;

@@ -306,6 +306,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["trait_dispatch_rows"],
             flips = address_taken
         ),
+        // Which signatures may carry the failure transport — `Lower`: the
+        // declaration and every call site read it, and unstamped is the plain
+        // signature on both sides.
+        analysis!(
+            "failure_record",
+            failure_record::run,
+            requires = &["may_throw", "address_taken"]
+        ),
         // Parameter non-negativity from every visible call site's interval.
         optional(analysis!(
             "nonneg_params",
@@ -453,6 +461,7 @@ mod tests {
         "join_release",
         "thread_result_release",
         "address_taken",
+        "failure_record",
         "nonneg_params",
         "short_trip",
         "unpredictable_branch",

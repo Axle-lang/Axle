@@ -7,8 +7,9 @@
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout,
-    FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType, InlineHint,
-    InlineRequest, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId, UnwindOwner,
+    FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType,
+    InlineHint, InlineRequest, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
+    UnwindOwner,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -29,30 +30,14 @@ use crate::hir_codegen::ProgramCodegen;
 /// links it computes. Shaping a signature there would ship a definition whose
 /// caller declares another one, so a blob never tags anything.
 ///
-/// The rest names the edges that keep a signature out of the transport's
-/// reach: a native symbol the linker resolves, an `extern "C"` export
-/// something outside calls, the entry point the C runtime calls, a coroutine
-/// machine the reactor drives, a constructor the allocation path calls, a
-/// destructor the runtime invokes through a function pointer, and any function
-/// whose address is taken — a dispatch row, a spawn target, a first-class
-/// value. Each has a caller holding no failure record to hand over.
+/// The edges that keep a signature out of the transport's reach are sema's
+/// verdict, `HirFunction::failure_record`; the linkage is the one input that is
+/// a property of the build, so it is asked here beside it.
 pub(in crate::hir_codegen) fn takes_failure_slot(
     cg: &ProgramCodegen<'_, '_>,
     f: &HirFunction,
 ) -> bool {
-    call_conv::has_internal_linkage(cg, f)
-        && !f.escapes.is_empty()
-        && !is_native(f)
-        && !c_export(f)
-        && !f.is_program_entry()
-        && !f.is_async
-        && f.async_frame.is_none()
-        && f.closure_env.is_none()
-        && !matches!(
-            f.kind,
-            HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. }
-        )
-        && !cg.hir.address_taken.contains(&f.id)
+    call_conv::has_internal_linkage(cg, f) && f.failure_record == FailureRecord::Admitted
 }
 
 /// The failure axis `f`'s signature carries.

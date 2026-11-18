@@ -6,8 +6,9 @@
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ClosureEnvLayout, FunctionId, HirEnumVariant, HirFunction, HirParameter, HirProgram, HirType,
-    HirTypeDef, LocalId, ParamId, ParamPassing, SelfAbiKind, SlotClass, TypeId,
+    ClosureEnvLayout, FailureRecord, FunctionId, HirEnumVariant, HirFunction, HirParameter,
+    HirProgram, HirType, HirTypeDef, LocalId, ParamId, ParamPassing, SelfAbiKind, SlotClass,
+    TypeId,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -206,6 +207,55 @@ fn test_fail_shape_of_an_unknown_function_takes_no_failure_record() {
     let cg = fresh_codegen(&context, &hir);
     assert!(matches!(
         function::fail_shape_of(&cg, FunctionId::new(9)),
+        FailShape::None
+    ));
+}
+
+/// The failure shape of a function stamped `record`, in a build whose linkage
+/// is `internal_linkage_default`.
+fn fail_shape_of_stamped(record: FailureRecord, internal_linkage_default: bool) -> FailShape {
+    let context = Context::new();
+    let mut hir = HirProgram::new();
+    let mut f = HirFunction {
+        name: "work".into(),
+        ..Default::default()
+    };
+    f.set_failure_record(record);
+    let id = hir.push_function(f);
+    let cg = ProgramCodegen::new_with_opts(
+        &context,
+        "read_test",
+        StdlibMetadata::empty(),
+        &hir,
+        CodegenOptions {
+            internal_linkage_default,
+            ..CodegenOptions::default()
+        },
+    )
+    .expect("ProgramCodegen::new_with_opts must succeed for a hand-built program");
+    function::fail_shape_of(&cg, id)
+}
+
+/// The signature carries the record only when sema admitted it and the build
+/// owns the body's linkage; codegen derives nothing else.
+#[test]
+fn test_fail_shape_follows_sema_s_verdict_in_an_internal_build() {
+    assert!(matches!(
+        fail_shape_of_stamped(FailureRecord::Admitted, true),
+        FailShape::Tagged
+    ));
+    assert!(matches!(
+        fail_shape_of_stamped(FailureRecord::Barred, true),
+        FailShape::None
+    ));
+}
+
+/// A relocatable blob owns bodies a linker declares elsewhere, so it never tags
+/// a signature whatever sema admitted.
+#[test]
+fn test_fail_shape_of_an_admitted_function_stays_plain_in_a_blob_build() {
+    assert!(matches!(
+        fail_shape_of_stamped(FailureRecord::Admitted, false),
         FailShape::None
     ));
 }

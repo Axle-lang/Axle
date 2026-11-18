@@ -10,6 +10,7 @@ pub(crate) mod arena_usage;
 pub(crate) mod call_effects;
 pub(crate) mod cold_fn;
 pub(crate) mod error_numbering;
+pub(crate) mod failure_record;
 pub(crate) mod hash_key_usage;
 pub(crate) mod may_throw;
 pub(crate) mod nofree;
@@ -17,3 +18,6 @@ pub(crate) mod purity;
 pub(crate) mod tail_call;
 pub(crate) mod tail_expr;
 pub(crate) mod termination;
+
+#[cfg(test)]
+mod failure_record_tests;

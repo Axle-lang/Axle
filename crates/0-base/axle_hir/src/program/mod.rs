@@ -51,7 +51,7 @@ pub use model::dispatch_tables::{
     ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };
 pub use model::function::HirFunction;
-pub use model::function_hints::{FpMode, Heat, InlineHint, InlineRequest, Wait};
+pub use model::function_hints::{FailureRecord, FpMode, Heat, InlineHint, InlineRequest, Wait};
 pub use model::function_kind::HirFunctionKind;
 pub use model::lambda::HirLambda;
 pub use model::owned_children::OwnedChild;
