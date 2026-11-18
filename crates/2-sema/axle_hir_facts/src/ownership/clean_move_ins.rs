@@ -26,12 +26,13 @@
 //! leaks, and never frees a value a slot also frees.
 
 use std::collections::{HashMap, HashSet};
+use std::ptr;
 
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
+    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
     HirStmtKind, LocalId,
 };
 
@@ -54,6 +55,7 @@ pub fn clean_move_in_locals(f: &HirFunction, ownership: &OwnershipFacts) -> Hash
         bad: HashSet::new(),
         moved_in: HashMap::new(),
         moved_seen: HashSet::new(),
+        stored_payloads: HashSet::new(),
     };
     walk_hir_function(&mut c, f);
     c.def_alloc
@@ -117,6 +119,10 @@ struct CleanCollect<'a> {
     moved_in: HashMap<u32, u32>,
     /// Locals whose value a slot has already taken, in visiting order.
     moved_seen: HashSet<u32>,
+    /// The payload operands of an enum constructor stored straight into a slot:
+    /// the enum is built in the slot's own store, so each operand is moved
+    /// there and not aliased by the constructor.
+    stored_payloads: HashSet<*const HirExpr>,
 }
 
 impl CleanCollect<'_> {
@@ -152,6 +158,32 @@ impl CleanCollect<'_> {
         }
     }
 
+    /// The locals an enum constructor in `value` takes over, when `value` is
+    /// that constructor: the owner of the slot it is stored into is then their
+    /// only holder.
+    fn stored_payload_locals(&self, value: &HirExpr) -> Vec<u32> {
+        let HirExprKind::EnumCtor { payload, .. } = &value.peel_casts().kind else {
+            return Vec::new();
+        };
+        payload
+            .iter()
+            .filter(|operand| self.stored_payloads.contains(&ptr::from_ref(*operand)))
+            .filter_map(HirExpr::peel_to_local)
+            .map(|local| local.0)
+            .collect()
+    }
+
+    /// File the payload operands of the enum constructor `a` stores into a
+    /// slot, before they are visited as the operands of a constructor.
+    fn file_stored_payloads(&mut self, a: &HirAssignExpr) {
+        let HirExprKind::EnumCtor { payload, .. } = &a.value.peel_casts().kind else {
+            return;
+        };
+        for operand in payload {
+            self.stored_payloads.insert(ptr::from_ref(operand));
+        }
+    }
+
     /// The moves `expr` itself performs, recorded once its operands have been
     /// visited so that the operand which *is* the moved value is not read as a
     /// use after the move.
@@ -166,6 +198,9 @@ impl CleanCollect<'_> {
             {
                 if let HirExprKind::Local(LocalId(id)) = a.value.kind {
                     self.record_move(id);
+                }
+                for local in self.stored_payload_locals(&a.value) {
+                    self.record_move(local);
                 }
             }
             // A heap literal parks each element in its buffer, which then owns
@@ -221,7 +256,9 @@ impl HirVisit for CleanCollect<'_> {
         match &expr.kind {
             // A store into a slot is a move, recorded after its value is visited.
             HirExprKind::Assign(a) => match &a.target {
-                HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => {}
+                HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => {
+                    self.file_stored_payloads(a);
+                }
 
                 // `a = b` between locals/params — a competing alias.
                 HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {
@@ -248,7 +285,9 @@ impl HirVisit for CleanCollect<'_> {
             HirExprKind::ArrayRepeat { value, .. } => self.disqualify_read(value),
             HirExprKind::EnumCtor { payload, .. } => {
                 for p in payload {
-                    self.disqualify_read(p);
+                    if !self.stored_payloads.contains(&ptr::from_ref(p)) {
+                        self.disqualify_read(p);
+                    }
                 }
             }
             _ => {}
@@ -271,3 +310,7 @@ impl HirVisit for CleanCollect<'_> {
         self.record_moves_of(expr);
     }
 }
+
+#[cfg(test)]
+#[path = "clean_move_ins_tests.rs"]
+mod tests;

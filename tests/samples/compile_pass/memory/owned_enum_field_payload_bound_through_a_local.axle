@@ -1,9 +1,8 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
-// A payload built into a named local and then stored into an enum field leaves
-// the field with no proven sole holder, so the destructor does not release it:
-// the object and the array both leak. Written with the payload built in place
-// (`Slot::Full(new Node(1))`) the same field is released.
+// A payload built into a named local and then stored into an enum field is
+// moved there: the local is the payload's only name, so the field is its sole
+// holder and the destructor releases the object and the array, as it does for a
+// payload built in place (`Slot::Full(new Node(1))`).
 class Node {
     pub v : i32;
     constructor(v : i32) { self.v = v; }

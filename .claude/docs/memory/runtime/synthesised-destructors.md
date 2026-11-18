@@ -186,6 +186,12 @@ of the field (`let t = h.s`, `return self.s` whose call is bound), a store that 
 move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum field.
 A read through a `match` binder is not an alias and keeps the field eligible.
 
+A payload built into a named local first (`let n = new Node(1); self.s = Slot::Full(n);`)
+is a move, not an alias, when the local is a clean move-in temp
+(`clean_move_ins`: allocated once, taken by exactly one store, never named again): the
+store's enum is then fresh and the field keeps its teardown. A local read after the store,
+stored twice, or moved under a loop it is declared outside of keeps the payload unreleased.
+
 | Finding | Meaning | Severity |
 |---|---|---|
 | a teardown left where the plan refutes it | the pruning missed a candidate: a free under a copy | internal error |

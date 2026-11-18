@@ -64,7 +64,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : un résultat écarté fuit | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
-| `§706` | Un enum rempli depuis un local nommé ne libère pas son contenu | [`bugs.md`](bugs.md) |
 | `§707` | Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne | [`bugs.md`](bugs.md) |
 | `§708` | Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit | [`bugs.md`](bugs.md) |
 | `§709` | Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite | [`bugs.md`](bugs.md) |

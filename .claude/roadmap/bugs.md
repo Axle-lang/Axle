@@ -28,7 +28,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§706` | Un enum rempli depuis un local nommé ne libère pas son contenu | 🟡 | sema · synth_dtor / drop_insertion |
 | `§707` | Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne | 🟡 | sema · drop_insertion |
 | `§708` | Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit | 🟡 | sema · exceptions / synth_dtor |
 | `§709` | Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite | 🟢 | sema · field plan |
@@ -769,24 +768,6 @@ si la classe n'a pas de destructeur qui lit ce champ.
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
 **Dépendances** : aucune.
-
-### §706 — Un enum rempli depuis un local nommé ne libère pas son contenu 🟡
-
-`self.slot = Slot::Full(node)` où `let node : Node = new Node(n);` précède, et de même
-`let xs : i32[] = [..]; self.data = Data::Ints(xs);`, laisse le champ sans propriétaire
-prouvé : le destructeur synthétisé n'écrit aucune libération pour lui (`Holder::__dtor` vide
-dans `--emit=hir`) et le contenu fuit. Écrit en place (`Slot::Full(new Node(n))`,
-`Data::Ints([1, 2, n])`) le même champ est libéré.
-
-**Où** : le plan de champ tardif (`synth_dtor::enum_teardown::prune`, plan de
-`drop_insertion`) refuse le champ dès qu'un local nommé a servi à bâtir le contenu.
-
-**Repro** : `tests/samples/compile_pass/memory/owned_enum_field_payload_bound_through_a_local.axle`
-sous `-O 0 --alloc-stats` : 2 allocations, 0 libération.
-
-**Garde** : cet échantillon, marqué `ALLOC_UNBALANCED` ; le marqueur se retire avec le correctif.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §707 — Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne 🟡
 

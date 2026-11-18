@@ -43,6 +43,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A payload built into a named local and stored into an enum field is released with its holder.**
+  `let n = new Node(1); self.slot = Slot::Full(n);` left the object (or array) unreleased for
+  the life of the program; it is now released when the holder is, as `Slot::Full(new Node(1))`
+  already was. A local read again after the store keeps leaking rather than being freed twice.
+
 - **A buffer replaced while a task still reads it is released once the task is awaited.**
   `s = [..]` after `spawn f(s)` leaked the old buffer. When the function awaits every task
   launched on `s` before it returns, the old buffer is now released after those awaits.

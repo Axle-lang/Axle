@@ -22,7 +22,9 @@ use axle_hir::{
     LocalId, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::{ctor_alloc_args, is_safe_move_in};
+use axle_hir_facts::ownership::reclaim::{
+    ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps,
+};
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -30,6 +32,18 @@ use super::accessor_views::AccessorViews;
 use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
 use super::whole_values::WholeValues;
+
+/// The clean move-in temps of a body, read as the temps whose value an enum
+/// constructor may take over.
+struct CleanTemps<'a> {
+    locals: &'a HashSet<u32>,
+}
+
+impl FreshTemps for CleanTemps<'_> {
+    fn is_sole_use_fresh(&self, local: u32) -> bool {
+        self.locals.contains(&local)
+    }
+}
 
 /// The whole-program disqualifier: records every field that is stored into,
 /// and disqualifies a field whose value is aliased-out or whose store moves
@@ -74,6 +88,10 @@ impl FieldDisqualifier<'_> {
         let producer = value.peel_casts();
         if is_safe_move_in(producer, self.clean) {
             return true;
+        }
+        if matches!(producer.kind, HirExprKind::EnumCtor { .. }) {
+            let temps = CleanTemps { locals: self.clean };
+            return is_fresh_owned_alloc_with(producer, &temps);
         }
         if let HirExprKind::Param(id) = &producer.kind {
             return self.own_params.contains(id.0);
