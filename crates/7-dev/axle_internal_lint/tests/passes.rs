@@ -3130,6 +3130,57 @@ fn test_a_node_struct_with_no_setter_is_reported_as_no_subject() {
     assert_eq!(f.len(), 1, "the subjectless rule must refuse: {f:?}");
 }
 
+const PAYLOAD_MODEL: &str = "crates/0-base/axle_hir/src/expr/mod.rs";
+
+/// An index payload reached through an `HirExprKind` variant, and an lvalue enum
+/// whose `Index` variant names its stamps: each has its setter, so `check` is a
+/// fact of both.
+const STAMPED_PAYLOADS: &str = "pub struct HirIndexExpr {\n    pub check: Policy,\n}\n\npub enum HirExprKind {\n    Index(HirIndexExpr),\n    Local(LocalId),\n}\n\npub enum HirLValue {\n    Index { check: Policy, len: u32 },\n    Local(LocalId),\n}\n\nimpl HirIndexExpr {\n    pub fn set_check(&mut self, v: Policy) {\n        self.check = v;\n    }\n}\n\nimpl HirLValue {\n    pub fn set_index_check(&mut self, v: Policy) {\n        if let Self::Index { check, .. } = self {\n            *check = v;\n        }\n    }\n}\n";
+
+/// The access an `HirExprKind::Index(i)` pattern binds is a payload like a node
+/// handed out by an accessor: `i.check = …` is the second writer.
+#[test]
+fn test_a_payload_stamp_written_off_a_pattern_binding_is_rejected() {
+    let t = tree_at(&[
+        (PAYLOAD_MODEL, STAMPED_PAYLOADS),
+        (
+            A_SEMA_PASS,
+            "pub fn elide(e: &mut HirExpr) {\n    if let HirExprKind::Index(i) = &mut e.kind {\n        i.check = Policy::Elided;\n    }\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 1, "the payload write must be reported: {f:?}");
+}
+
+/// A struct pattern on an `HirLValue` variant binds the stamp's own place:
+/// `*check = …` and `*c = …` through `check: c` both write it.
+#[test]
+fn test_a_payload_stamp_written_through_its_place_is_rejected() {
+    let t = tree_at(&[
+        (PAYLOAD_MODEL, STAMPED_PAYLOADS),
+        (
+            A_SEMA_PASS,
+            "pub fn elide(target: &mut HirLValue) {\n    if let HirLValue::Index { check, .. } = target {\n        *check = Policy::Elided;\n    }\n}\n\npub fn renamed(target: &mut HirLValue) {\n    match target {\n        HirLValue::Index { check: c, .. } => *c = Policy::Elided,\n        HirLValue::Local(_) => {}\n    }\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 2, "both place writes must be reported: {f:?}");
+}
+
+/// The setter is the door, a field no setter names is no subject, and a local
+/// that happens to be called `check` is not the stamp's place.
+#[test]
+fn test_a_payload_stamp_through_its_setter_or_a_namesake_is_accepted() {
+    let t = tree_at(&[
+        (PAYLOAD_MODEL, STAMPED_PAYLOADS),
+        (
+            A_SEMA_PASS,
+            "pub fn elide(e: &mut HirExpr, target: &mut HirLValue, slot: &mut Policy) {\n    if let HirExprKind::Index(i) = &mut e.kind {\n        i.set_check(Policy::Elided);\n    }\n    if let HirLValue::Index { len, .. } = target {\n        *len = 0;\n    }\n    let check = slot;\n    *check = Policy::Checked;\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
+}
+
 // ── every decision axis is answered ────────────────────────────────────────
 
 const SUBJECT_DEF: &str = "crates/0-base/axle_hir/src/decision/subject.rs";

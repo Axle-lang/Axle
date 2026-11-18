@@ -714,8 +714,12 @@ mechanism §11 gives to a property of code.
 **Enforcement**: `axle_internal_lint`, rule `fact-write-outside-setter` — a
 bare assignment to a fact a `set_<fact>` declares, on a node a sema or `axle_hir`
 module holds outside the declaring folder. The subject is derived from the
-setters themselves, so a fact joins the rule the day its setter is written.
-`reviewer` carries the fields no setter names yet.
+setters themselves, so a fact joins the rule the day its setter is written. The
+expression payloads `HirIndexExpr` and `HirLValue` are covered through the
+patterns that reach them: `i.check = …` on the `i` an `HirExprKind::Index(i)`
+binds, and `*check = …` on the `check` an `HirLValue::Index { check, .. }`
+binds (a setter `set_index_check` on the enum declares the `Index` variant's
+`check`). `reviewer` carries the fields no setter names yet.
 
 ---
 

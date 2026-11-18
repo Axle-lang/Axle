@@ -92,8 +92,10 @@ dereference for an answer it discards.
   pass concludes (`cold_if_arms`, `requires_zero_init`, `address_taken`,
   `thread_local_shared_classes`, `program_weak_free`) has a `set_*` door there
   too. Only the lint-confined node structs (`HirFunction`, `HirLocal`,
-  `HirParameter`) have their doors enforced mechanically; the program doors
-  are held by review. A few program facts still have no door
+  `HirParameter`) and the two lint-confined payloads (`HirIndexExpr`, reached
+  through `HirExprKind::Index(i)`, and the `Index` variant of `HirLValue`,
+  reached through its struct pattern) have their doors enforced mechanically;
+  the program doors are held by review. A few program facts still have no door
   (`subclass_closure`, `trait_dispatch_rows`).
 - **A fact two passes complete has one door and a documented split.**
   `HirParameter::abi_attrs` is written whole by `set_abi_attrs`: `param_abi_attrs`

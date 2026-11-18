@@ -133,7 +133,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `temporal-marker` | No temporal / process markers in a production comment anywhere in the workspace but the two crates that carry the vocabulary to forbid it (audit IDs, `in this commit`, `TODO`/`FIXME`/`XXX`/`WIP`, `for now`) |
 | `axle_internal_lint` `process-document-pointer` | No production comment points at the process documents (a `.claude/…` path, a `§N`, a ledger or audit reference) — the reason is stated in the comment's own words |
 | `axle_internal_lint` `hir-fact-call-in-codegen` | No codegen **call** to an `axle_hir` helper that derives a fact from a `&HirExpr`; the helper names are read off `axle_hir`'s own signatures |
-| `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder (CONV-040) |
+| `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder, on a node or on the payload a pattern binds (CONV-040) |
 | `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*` (the append-only half of CONV-027) |
 | `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `axle_internal_lint` `handwritten-hir-function` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
