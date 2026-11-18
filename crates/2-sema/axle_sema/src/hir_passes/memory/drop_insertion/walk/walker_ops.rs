@@ -25,7 +25,7 @@ use super::exit_value::ExitChain;
 use super::terminates;
 use super::walker::Walker;
 use crate::error::SemanticError;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitPaths};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
@@ -56,13 +56,13 @@ impl Walker<'_> {
     /// What a site raising `raised` owes, split by who runs it: the innermost
     /// `try` that receives it sets the floor.
     ///
-    /// A raise runs only the entries that [`ExitPaths::EveryExit`] names: the
+    /// A raise runs only the entries whose paths include a raising edge: the
     /// one place every unwind edge and `throw` reads its list from, so a release
     /// owed at normal exits only cannot reach one.
     pub(super) fn raise_of(&self, raised: &Raised) -> Raise<CleanupEntry> {
         let types = self.types;
         let mut raise = self.exits.raising(|frame| frame.receives(raised, types));
-        let runs_on_unwind = |entry: &CleanupEntry| entry.exit_paths() == ExitPaths::EveryExit;
+        let runs_on_unwind = |entry: &CleanupEntry| entry.exit_paths().runs_on(ExitEdge::Raising);
         raise.released.retain(runs_on_unwind);
         for level in &mut raise.withheld {
             level.retain(runs_on_unwind);
@@ -75,9 +75,10 @@ impl Walker<'_> {
         &mut self,
         out: &mut Vec<HirStmt>,
         entries: Vec<CleanupEntry>,
+        edge: ExitEdge,
         span: Span,
     ) {
-        for entry in self.batch(entries) {
+        for entry in self.batch(entries, edge) {
             if self.push_entry(out, entry, span) {
                 return;
             }
@@ -98,7 +99,9 @@ impl Walker<'_> {
         span: Span,
     ) -> bool {
         match entry {
-            CleanupEntry::Release(local) | CleanupEntry::ReleaseAfterTasks(local) => {
+            CleanupEntry::Release(local)
+            | CleanupEntry::ReleaseAfterTasks(local)
+            | CleanupEntry::ReleaseOnRaise(local) => {
                 let dec = self.mk_dec_stmt(local, span);
                 // The one door every exit, jump and unwind edge emits a release
                 // through, so a name handed on some paths reads its flag at all of
@@ -118,6 +121,16 @@ impl Walker<'_> {
                 out.push(body);
                 exits
             }
+            CleanupEntry::ReleaseWrittenField(mut release) => {
+                // One template, one copy per unwind edge: each copy takes
+                // fresh node ids so a fact keyed by `HirNodeId` names one
+                // statement.
+                for stmt in &mut release {
+                    build::refresh_stmt_ids(stmt, self.ids);
+                }
+                out.extend(release);
+                false
+            }
         }
     }
 
@@ -136,7 +149,7 @@ impl Walker<'_> {
 
     /// What a `return` runs: every open frame, sparing the bindings of `skip`.
     pub(super) fn return_chain(&self, skip: &HashSet<LocalId>) -> ExitChain {
-        ExitChain::sparing(self.exits.leaving_body(), skip)
+        ExitChain::sparing(self.exits.leaving_body(), skip, ExitEdge::Normal)
     }
 
     /// The scope-exit cleanups active at a site raising `raised`, down to the
@@ -218,7 +231,7 @@ impl Walker<'_> {
         span: Span,
     ) -> Vec<HirStmt> {
         let mut out = Vec::new();
-        self.emit_entries(&mut out, entries, span);
+        self.emit_entries(&mut out, entries, ExitEdge::Raising, span);
         out
     }
 
@@ -261,7 +274,7 @@ impl Walker<'_> {
         let Ok(entries) = self.exits.leaving_loop() else {
             return;
         };
-        self.emit_entries(out, entries, span);
+        self.emit_entries(out, entries, ExitEdge::Normal, span);
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the

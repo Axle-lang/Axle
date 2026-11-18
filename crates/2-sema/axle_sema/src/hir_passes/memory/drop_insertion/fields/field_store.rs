@@ -379,7 +379,7 @@ impl Walker<'_> {
     }
 
     /// `true` when the walk is in the body's own statement list.
-    fn is_straight_line(&self) -> bool {
+    pub(in super::super) fn is_straight_line(&self) -> bool {
         self.exits.depth() == 1
     }
 }

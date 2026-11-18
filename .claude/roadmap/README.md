@@ -64,7 +64,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.0` | `AsyncDropKind::of_value` rend `None` pour un tableau : un résultat écarté fuit | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
-| `§708` | Un champ que le constructeur a écrit avant de lever n'est pas libéré (enum, tableau, objet sur le tas) | [`bugs.md`](bugs.md) |
 | `§714` | Le codegen décide encore là où il devrait lire (reste du lot A) | [`refactor.md`](refactor.md) |
 | `§715` | Deux réponses partielles à « quels locaux ce sous-arbre déclare » (reste du lot C) | [`refactor.md`](refactor.md) |
 | `§716` | Deux fuites et trois récupérations restent hors du centre de décision (reste du lot D) | [`refactor.md`](refactor.md) |

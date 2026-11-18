@@ -47,6 +47,7 @@ use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_alias_roots;
@@ -241,6 +242,7 @@ impl<'a> Walker<'a> {
             field_aliases: HashMap::new(),
             field_plan: tables.field_plan,
             field_stores: FieldStoreRule::for_function(f),
+            written_fields: WrittenFields::of(f),
             handle_teardowns: tables.handle_teardowns,
             abandoned_futures,
             in_async_body: f.is_async,

@@ -305,8 +305,9 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, site: AllocSite<'_>) -> Option<Func
 /// ([`read::function::allocation_releases_abandoned_block`]); a constructor that
 /// parked `self` in a field, a collection or a callee leaves the block to leak
 /// rather than dangle.
-/// Fields the constructor already wrote are not released: the object is not
-/// built, so its destructor does not run, and nothing tracks which were set.
+/// The fields the constructor already wrote are released by the constructor's
+/// own raising paths (sema files them on the raising exits), not by this block
+/// release: the object is not built, so its destructor does not run.
 fn call_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor_fid: FunctionId,

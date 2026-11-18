@@ -17,3 +17,6 @@ mod snapshot;
 #[cfg(test)]
 mod store_order_tests;
 mod whole_values;
+pub(super) mod written_fields;
+#[cfg(test)]
+mod written_fields_tests;

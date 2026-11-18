@@ -103,7 +103,7 @@ constructor throws, and a heap or shared site also releases the block it obtaine
 before the call (`emit_polled_unwind_check_abandoning`; `lower_alloc` hands down an
 `AbandonedBlock` only for those two tiers, whose owner picks the release, and
 `call_ctor` releases only for a constructor whose `HirFunction::unwind_owner` is
-`Allocation`, so a constructor that parked `self` leaks instead of dangling). Fields the constructor wrote before raising are not released. A
+`Allocation { .. }`, so a constructor that parked `self` leaks instead of dangling). Fields the constructor wrote before raising are released by the constructor's own raising paths, not by this edge. A
 constructor cannot carry the failure in its return value, so the check reads the
 runtime slot instead. See
 [`../exceptions.md`](../exceptions.md), section "Unwind-edge cleanups".

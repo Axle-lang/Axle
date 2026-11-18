@@ -136,6 +136,7 @@ impl Walker<'_> {
         let entry = match paths {
             ExitPaths::EveryExit => CleanupEntry::Release(local),
             ExitPaths::NormalExitsOnly => CleanupEntry::ReleaseAfterTasks(local),
+            ExitPaths::RaisingExitsOnly => CleanupEntry::ReleaseOnRaise(local),
         };
         if self.exits.register_in(serial, entry).is_err() {
             self.report_drift();
@@ -288,6 +289,7 @@ impl Walker<'_> {
                         self.rearm_caller_owned_store(e);
                         displaced_local_release = mem::take(&mut self.store_epilogue);
                         displaced_field_release = self.handle_field_store(e, out);
+                        self.file_written_field_release(e);
                         self.reclaim_element_store(e, span, out);
                         self.around_hand_over(e, span)
                     }

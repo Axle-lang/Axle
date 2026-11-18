@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48523  (328 fichiers)
+  hir_codegen/                             48525  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1594  (16 fichiers)
       enum_ctor.rs                           100
@@ -330,7 +330,7 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            202
-    alloc/                                  5727  (26 fichiers)
+    alloc/                                  5728  (26 fichiers)
       abandoned.rs                            57
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
@@ -341,7 +341,7 @@ src/
       dtor.rs                                 98
       free.rs                                171
       free_tests.rs                          566
-      heap.rs                                370
+      heap.rs                                371
       mod.rs                                  24
       shape_tests.rs                         523  [test]
       site.rs                                 77
@@ -413,7 +413,7 @@ src/
       spawn.rs                               330
       spawn_args_layout.rs                    45
       spawn_door.rs                           88
-      tests.rs                               544  [test]
+      tests.rs                               546  [test]
       thunk.rs                               431
       thunk_cache.rs                          86
     ctx/                                    3238  (23 fichiers)
@@ -610,8 +610,8 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2382  (18 fichiers)
-      function.rs                            330
+    read/                                   2383  (18 fichiers)
+      function.rs                            331
       layout.rs                               40
       local.rs                                47
       memory.rs                               29

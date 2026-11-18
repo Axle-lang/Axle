@@ -49,6 +49,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     let facts = ProgramFacts::of(program);
     facts.settle_enum_teardowns(program, errors);
     facts.stamp_return_freshness(&mut program.functions);
+    facts.stamp_unwind_owners(&mut program.functions);
     let mut rewriter = FunctionRewriter {
         tables: facts.tables(&program.types, &program.stdlib_handle_teardowns),
         ids,
@@ -115,6 +116,7 @@ impl FunctionRewriter<'_> {
             walker.report_drift();
         }
         walker.audit_hand_overs(f);
+        walker.check_written_fields(f);
         // The ledger's floor — never *no* release — is a property of the walk and
         // is only answered here; the ceiling — never two — is a property of the
         // operations. See `release_audit`.

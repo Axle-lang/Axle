@@ -28,7 +28,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§708` | Un champ que le constructeur a écrit avant de lever n'est pas libéré (enum, tableau, objet sur le tas) | 🟡 | sema · exceptions / synth_dtor |
 | `§713` | Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` | 🟡 | codegen · locaux inlinés |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
@@ -739,30 +738,6 @@ si la classe n'a pas de destructeur qui lit ce champ.
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
 **Dépendances** : aucune.
-
-### §708 — Un champ que le constructeur a écrit avant de lever n'est pas libéré (enum, tableau, objet sur le tas) 🟡
-
-Un constructeur `! Boom` qui écrit `self.slot = Slot::Full(new Node(1))` (ou
-`self.data = new i32[8]`) puis lève : le bloc du porteur est libéré sur l'arc de
-déroulement, mais pas ce que le champ désigne. C'est le contrat écrit
-(`language/exceptions.md`, `memory/runtime/propagated-exception.md`) : « aucune trace ne dit
-quels champs ont été écrits, et le destructeur est le seul à les parcourir ». Le contenu écrit
-en place par une méthode qui lève (`owned_enum_field_exception_after_field_set.axle`) est libéré
-avec son porteur, parce que l'objet existe alors en entier.
-
-**Ce qui manque** : un fait posé par sema, par arc de levée du constructeur, qui dise quels champs
-sont écrits sur *tous* les chemins qui y mènent ; le destructeur ne peut pas servir tel quel,
-car il exécuterait aussi le `drop()` de l'auteur sur un objet à moitié bâti, et sur un bloc de
-tas non mis à zéro il lirait des champs jamais écrits (double libération). Sans ce fait, libérer
-serait un pari ; le laisser fuir est la direction sûre.
-
-**Repro** : `tests/samples/compile_pass/memory/owned_enum_field_exception_in_constructor.axle`
-sous `-O 0 --alloc-stats` : 3 allocations, 2 libérations. Même fuite avec un champ tableau :
-`self.data = new i32[8]; if (fail) { throw Boom("x"); }` → 2 allocations, 1 libération.
-
-**Garde** : cet échantillon, marqué `ALLOC_UNBALANCED` ; le marqueur se retire avec le correctif.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §713 — Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` 🟡
 

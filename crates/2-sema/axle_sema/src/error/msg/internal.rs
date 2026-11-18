@@ -134,6 +134,14 @@ impl SemanticError {
     );
 
     def_error!(
+        constructor_field_release_not_named(constructor: &str, field: u32) = E0001,
+        "internal: the constructor `{constructor}` releases field #{field} when \
+         it raises, but its raising-path owner does not name that field, so the \
+         release rests on no proof that nothing else holds the value. This is a \
+         compiler bug — please report it"
+    );
+
+    def_error!(
         enum_teardown_missing(holder: &str, field: &str) = E0001,
         "internal: the field plan proves `{holder}` the only holder of the enum \
          payload of `{field}`, but no destructor of `{holder}` releases it, so \

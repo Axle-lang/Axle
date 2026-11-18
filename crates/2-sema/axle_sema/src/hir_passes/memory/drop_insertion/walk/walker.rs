@@ -48,6 +48,7 @@ use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
 };
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
@@ -241,6 +242,8 @@ pub(in super::super) struct Walker<'a> {
     pub(in super::super) field_plan: &'a FieldPlan,
     /// Whether a field holds a value before a store, in this function.
     pub(in super::super) field_stores: FieldStoreRule,
+    /// The fields this constructor releases when it raises after writing them.
+    pub(in super::super) written_fields: WrittenFields,
     /// Per handle-class `TypeId` → its native `close` teardown `FunctionId`.
     /// A `let` of a handle class in this map registers a scope-exit
     /// `CloseStdlibHandle`; one absent from it is left un-closed (a leak,

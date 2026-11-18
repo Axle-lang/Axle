@@ -64,11 +64,13 @@ constructor it can read: `Contained` when the shared capture walk
 body, `Kept { at }` otherwise. The walk (`ReceiverWalk`) clears exactly one position
 the `nocapture` stamp refuses, `super(…)`, and only into a base constructor that is
 itself contained; the ownership kernel's `RetentionTable` solves that greatest
-fixpoint over the base chain. The same pass asks the kernel's `decide_unwind` who
-releases the abandoned block and stamps `HirFunction::unwind_owner`: `Allocation`
-for a contained receiver, a declared `Leaked` otherwise, which keeps the
-conservative behaviour: the block leaks on the throwing path. Codegen transcribes
-the owner and picks the release the tier needs.
+fixpoint over the base chain. `drop_insertion` asks the kernel's `decide_unwind`, with
+that retention and the field plan's sole-held fields, who releases the abandoned block and
+stamps `HirFunction::unwind_owner`: `Allocation { fields }` for a contained receiver, a
+declared `Leaked` otherwise, which keeps the conservative behaviour: the block leaks on the
+throwing path. Codegen transcribes the owner and picks the release the tier needs; the fields
+are released by the constructor itself, on its own raising paths
+([`unwind.md`](../../sema/transforms/drop-insertion/unwind.md#fields-a-raising-constructor-wrote)).
 
 The stamp is taken before `factory_inline` and `ctor_inline` rewrite any
 constructor body, and the escape analysis reads the same stamp: a constructor
@@ -81,7 +83,7 @@ holder's teardown would hand to `free`.
 |---|---|
 | the block of a constructor proven to keep no copy of `self` | freed once; the object is not built, so no destructor runs |
 | the block of a constructor that parks `self`, or whose callee or base may keep it | left alone: a leak, never a dangling reference |
-| a field the constructor wrote before it raised | not released: nothing records which fields were written, and the destructor is the only thing that walks them |
+| a field the constructor wrote before it raised | released by the constructor, at the raises its store dominates: a store that is a statement of the body files the release of the field's current value on the raising exits, so the block is freed by the allocation and the field by the constructor, and the author's `drop()` never runs. A store in a branch, a loop or a `try` leaks, declared |
 | storage inside a parent object (an inlined field) | untouched: the parent's teardown frees it |
 | the payload of a `share new` whose constructor is proven contained | returned through the refcounted release once; no destructor runs and no count moves |
 | a stack slot, an arena bump | untouched: the frame or the arena rewind owns it |

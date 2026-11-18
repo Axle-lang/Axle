@@ -16,7 +16,7 @@ use axle_hir::{HirStmt, HirStmtKind, HirThrowStmt, LocalId};
 
 use super::exit_value::ExitChain;
 use super::walker::Walker;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
@@ -65,7 +65,7 @@ impl Walker<'_> {
     fn throw_exit(&self, skip: &HashSet<LocalId>, raised: &Raised) -> ThrowExit {
         let raise = self.raise_of(raised);
         ThrowExit {
-            chain: ExitChain::sparing(raise.released, skip),
+            chain: ExitChain::sparing(raise.released, skip, ExitEdge::Raising),
             withheld: raise.withheld,
         }
     }

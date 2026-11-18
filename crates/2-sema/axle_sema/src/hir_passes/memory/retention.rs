@@ -1,6 +1,5 @@
 //! Stamp `HirFunction::receiver_retention` — what each constructor does with
-//! the object it builds — and `HirFunction::unwind_owner`, who releases the
-//! block an allocation obtained when that constructor raises.
+//! the object it builds.
 //!
 //! The walk is `axle_hir_facts`' `ReceiverWalk`, solved by the ownership
 //! kernel's greatest fixpoint. It runs before `factory_inline` and
@@ -14,24 +13,20 @@
 //! stays off the stack and the arena, and a raising constructor's block leaks
 //! instead of being freed under a holder).
 //!
-//! The raising-path owner is the ownership kernel's `decide_unwind` over the
-//! retention, so the release the allocation lowering emits is decided here and
-//! transcribed there. Every constructor is asked as one that may raise: nothing
-//! this early proves otherwise, and whether the raising path exists at all is
-//! the poll codegen emits from `may_throw`.
+//! The raising-path owner, `HirFunction::unwind_owner`, is decided from this
+//! retention and from the field plan, which only `drop_insertion` holds, so it
+//! is stamped there (`drop_insertion::program::unwind_owners`).
 //!
 //! Entry: the lowered program. Exit: every constructor carries its retention
-//! (`Unread` for one the walk cannot read) and its raising-path owner; every
-//! other function keeps the defaults, `Unread` and no owner.
+//! (`Unread` for one the walk cannot read); every other function keeps the
+//! default, `Unread`.
 
 use std::collections::HashSet;
 
 use axle_hir::{FunctionId, HirProgram};
 use axle_hir_facts::ownership::param::receiver::ReceiverWalk;
 
-use axle_sema_kernel::ownership::decide::{
-    decide_unwind, ConstructorRaising, KeptAt, Retention, RetentionTable,
-};
+use axle_sema_kernel::ownership::decide::{KeptAt, Retention, RetentionTable};
 
 /// What an unconverged solve leaves on every readable constructor: kept, the
 /// direction neither reader can be hurt by.
@@ -39,17 +34,12 @@ const UNCONVERGED: Retention = Retention::Kept {
     at: KeptAt::Unmodelled,
 };
 
-/// Stamp every constructor's receiver retention and, from it, its raising-path
-/// owner.
+/// Stamp every constructor's receiver retention.
 pub(crate) fn run(program: &mut HirProgram) {
     let retentions = ReceiverRetentions::solve(program);
     for f in program.functions.iter_mut().filter(|f| f.is_constructor()) {
         let receiver = retentions.of(f.id);
         f.set_receiver_retention(receiver);
-        f.set_unwind_owner(decide_unwind(&ConstructorRaising::MayRaise {
-            receiver,
-            sole_fields: Vec::new(),
-        }));
     }
 }
 

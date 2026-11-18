@@ -134,6 +134,19 @@ impl FieldPlan {
         self.eligible.get(&(origin, index))
     }
 
+    /// The eligible fields of `class`, by flattened index: the ones a
+    /// constructor of it may release itself, each being named by nothing else.
+    pub(in super::super) fn sole_fields_of(&self, class: TypeId) -> Vec<u32> {
+        let mut fields: Vec<u32> = self
+            .eligible
+            .keys()
+            .filter(|(holder, _)| *holder == class)
+            .map(|(_, index)| *index)
+            .collect();
+        fields.sort_unstable();
+        fields
+    }
+
     /// The eligible fields whose release is the enum payload teardown.
     pub(in super::super) fn enum_payload_fields(&self) -> HashSet<FieldKey> {
         self.eligible

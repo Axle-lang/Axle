@@ -2760,14 +2760,15 @@ Reste :
 
 Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`.
 Fait : G4 (un paramètre `own` adopté est nommé par son local d'entrée ; `held_with`,
-`ScalarReadParams` et `exit_may_read_adopted` supprimés) et G2 (§709 : une lecture de
-champ enum liée à un local est une vue que `AccessorViews` juge).
+`ScalarReadParams` et `exit_may_read_adopted` supprimés), G2 (§709 : une lecture de
+champ enum liée à un local est une vue que `AccessorViews` juge) et G1 (§708 : un champ
+qu'un constructeur a écrit avant de lever est libéré sur l'arc de levée ; `UnwindOwner`
+générique sur le champ, `ExitPaths::RaisingExitsOnly`, `fields/written_fields`).
 
 Reste, dans l'ordre :
 
 | Étape | Objet | Ce qu'il faut construire |
 |---|---|---|
-| G1 | §708, un champ écrit par un constructeur qui lève ensuite | une entrée de libération qui ne court que sur les arêtes de levée (`batch` est la seule porte des sorties normales, `raise_of` celle du déroulement) ; le constructeur de libération de champ de `synth_dtor` atteignable depuis le parcours ; `UnwindOwner::Allocation { fields }` générique sur le type de champ, décidé par `decide_unwind` |
 | G3 | §696, résultat d'appel qui peut être un alias, groupe d'alias avec stockage, `drop` d'un nom aliasé, `b = grow(b)` | le registre devient le seul modèle d'alias (drapeau par valeur), `OwnerSet` en devient une projection |
 | G.5 | récupération à l'écrasement d'un champ, des éléments, de la réaffectation | `Escape::Displaced` dans le kernel, sites indexés par le nœud de stockage, enregistrés dans la même `DecisionTable` |
 

@@ -57,6 +57,12 @@ under **Breaking**.
   non-negative. At `-O2` it wrapped to a negative value and read the bytes before the array with no
   trap. The lower-bound check now stays unless the counter's type is wide enough never to wrap in a
   run, or its own `while` / `for` header guards the step.
+- **A constructor that raises releases the fields it already wrote.** `self.data = new i32[8]`
+  or `self.slot = Slot::Full(new Node(1))` followed by a `throw`, or by a call that raises, left
+  what the field held allocated: the half-built object's block was freed, its fields were not.
+  A field written as a statement of the constructor's own body is now released on the way out,
+  without running the author's `drop()`. A field written inside a branch, a loop or a `try` still
+  leaks, never double frees.
 
 - **`spawn new C()` no longer frees an object its constructor parked.** A constructor that stored
   `self` in a registry or a collection and then raised had its object freed by the spawn, leaving a

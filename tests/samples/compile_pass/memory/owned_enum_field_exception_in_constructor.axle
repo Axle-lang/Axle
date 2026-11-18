@@ -1,8 +1,7 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: an exception path leaves an allocation unreleased
-// A constructor sets the enum field and then throws: the half-built holder's
-// payload is not released on the unwind, so the object leaks; the build that
-// does not throw is released with its scope.
+// A constructor sets the enum field and then throws: the payload the field
+// holds is released on the unwind, beside the block the allocation frees; the
+// build that does not throw is released with its scope.
 exception Boom {
     pub(file) message : string;
     constructor(m : string) { self.message = m; }

@@ -18,7 +18,7 @@ use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
 
 use super::walker::Walker;
 use super::walker_ops::CallIdCollector;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
 
 /// Where an exit's value is evaluated relative to the chain the exit runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,7 @@ pub(super) enum ValueReach {
 #[derive(Debug, Default)]
 pub(super) struct ExitChain {
     entries: Vec<CleanupEntry>,
+    edge: ExitEdge,
 }
 
 impl ExitChain {
@@ -55,16 +56,24 @@ impl ExitChain {
     /// A deferred body always runs: it is source the user wrote for this exit,
     /// and the escape analysis that spares a binding the exit value aliases has
     /// nothing to say about it.
-    pub(super) fn sparing(entries: Vec<CleanupEntry>, spared: &HashSet<LocalId>) -> Self {
+    ///
+    /// Only the entries that run on `edge` are kept, so a chain never judges
+    /// whether the value must be bound first by an entry it will not emit.
+    pub(super) fn sparing(
+        entries: Vec<CleanupEntry>,
+        spared: &HashSet<LocalId>,
+        edge: ExitEdge,
+    ) -> Self {
         let entries = entries
             .into_iter()
+            .filter(|entry| entry.exit_paths().runs_on(edge))
             .filter(|entry| {
                 entry
                     .released_local()
                     .is_none_or(|local| !spared.contains(&local))
             })
             .collect();
-        Self { entries }
+        Self { entries, edge }
     }
 
     /// Whether `value` may stay in the terminator, after this chain.
@@ -105,16 +114,14 @@ impl ExitChain {
 
     /// Whether a deferred body is part of this chain.
     fn runs_user_code(&self) -> bool {
-        self.entries
-            .iter()
-            .any(|entry| entry.released_local().is_none())
+        self.entries.iter().any(CleanupEntry::is_deferred_body)
     }
 }
 
 impl Walker<'_> {
     /// Emit `chain` into `out`, in its order.
     pub(super) fn emit_chain(&mut self, out: &mut Vec<HirStmt>, chain: ExitChain, span: Span) {
-        self.emit_entries(out, chain.entries, span);
+        self.emit_entries(out, chain.entries, chain.edge, span);
     }
 
     /// Where a raise from a site of `value` goes, read from the frames as they
@@ -222,7 +229,11 @@ mod tests {
     }
 
     fn releasing() -> ExitChain {
-        ExitChain::sparing(vec![CleanupEntry::Release(OWNED)], &HashSet::new())
+        ExitChain::sparing(
+            vec![CleanupEntry::Release(OWNED)],
+            &HashSet::new(),
+            ExitEdge::Normal,
+        )
     }
 
     /// A raise a handler of the frame receives reads what the chain releases,
@@ -268,7 +279,11 @@ mod tests {
     #[test]
     fn test_value_order_spared_release_keeps_a_handled_value_in_the_terminator() {
         let spared: HashSet<LocalId> = [OWNED].into_iter().collect();
-        let chain = ExitChain::sparing(vec![CleanupEntry::Release(OWNED)], &spared);
+        let chain = ExitChain::sparing(
+            vec![CleanupEntry::Release(OWNED)],
+            &spared,
+            ExitEdge::Normal,
+        );
         assert_eq!(
             chain.value_order(ValueReach::IntoHandler),
             ValueOrder::InTerminator
@@ -280,7 +295,11 @@ mod tests {
     #[test]
     fn test_value_order_deferred_body_forces_a_quiet_value_first() {
         let spared: HashSet<LocalId> = [OWNED].into_iter().collect();
-        let chain = ExitChain::sparing(vec![deferred(), CleanupEntry::Release(OWNED)], &spared);
+        let chain = ExitChain::sparing(
+            vec![deferred(), CleanupEntry::Release(OWNED)],
+            &spared,
+            ExitEdge::Normal,
+        );
         assert_eq!(
             chain.value_order(ValueReach::Quiet),
             ValueOrder::BeforeChain
@@ -358,7 +377,7 @@ mod tests {
                 w.register_cleanup(local);
             }
             let spared: HashSet<LocalId> = [OTHER].into_iter().collect();
-            let chain = ExitChain::sparing(w.exits.leaving_body(), &spared);
+            let chain = ExitChain::sparing(w.exits.leaving_body(), &spared, ExitEdge::Normal);
             w.stamp_throwing_calls_past(&call(), sp(), &chain);
         }
         replayed_at_call(&fx)

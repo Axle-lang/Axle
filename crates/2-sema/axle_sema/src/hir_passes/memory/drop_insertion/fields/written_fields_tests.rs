@@ -1,0 +1,219 @@
+//! Guards for the field releases a raising constructor files, read from source
+//! programs through the whole front end.
+//!
+//! Each program declares one constructor; the release statements sema leaves in
+//! its body are read back as the field they name. Statement lists on raising
+//! edges are visited as part of the body, so a release owed only when the
+//! constructor raises appears at the `throw` it follows and nowhere on the
+//! fall-through.
+
+use axle_hir::naming::ctor_of;
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::{HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, UnwindOwner};
+
+use crate::tests::analyze_code_uninlined;
+
+/// The releases of a field of `self` a body holds, one per statement.
+#[derive(Default)]
+struct FieldReleases {
+    indices: Vec<u32>,
+}
+
+impl HirVisit for FieldReleases {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        let released = match &stmt.kind {
+            HirStmtKind::DropOwnedObject { ptr, .. } | HirStmtKind::FreeArray { ptr, .. } => {
+                Some(ptr)
+            }
+            _ => None,
+        };
+        if let Some(HirExprKind::Field(field)) = released.map(|ptr| &ptr.kind) {
+            self.indices.push(field.index);
+        }
+        walk_hir_stmt(self, stmt);
+    }
+}
+
+fn constructor<'p>(program: &'p HirProgram, class: &str) -> &'p HirFunction {
+    let name = ctor_of(class);
+    program
+        .functions
+        .iter()
+        .find(|f| f.is_constructor() && f.name == name)
+        .expect("the fixture declares the constructor")
+}
+
+fn field_releases_in(program: &HirProgram, class: &str) -> Vec<u32> {
+    let mut releases = FieldReleases::default();
+    releases.visit_block(&constructor(program, class).body);
+    releases.indices
+}
+
+const PRELUDE: &str = "
+exception Boom {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+fn raise_if(fail : bool) ! Boom {
+    if (fail) { throw Boom(\"x\"); }
+}
+fn park(n : Holder) {}
+fn main() : i32 { return 0; }
+";
+
+fn program_with(holder: &str) -> HirProgram {
+    analyze_code_uninlined(&format!("{PRELUDE}\n{holder}"))
+}
+
+/// A store that is a statement of the body, then a raise: the field is
+/// released at the raise.
+#[test]
+fn test_written_field_released_at_the_raise_after_its_store() {
+    let program = program_with(
+        "
+class Holder {
+    pub a : Node;
+    constructor(fail : bool) ! Boom {
+        self.a = new Node(1);
+        if (fail) { throw Boom(\"x\"); }
+    }
+}",
+    );
+    assert_eq!(field_releases_in(&program, "Holder"), vec![0]);
+}
+
+/// A raise before the store reads a slot nothing wrote: no release is filed
+/// for it.
+#[test]
+fn test_written_field_not_released_at_a_raise_before_its_store() {
+    let program = program_with(
+        "
+class Holder {
+    pub a : Node;
+    constructor(fail : bool) ! Boom {
+        if (fail) { throw Boom(\"x\"); }
+        self.a = new Node(1);
+    }
+}",
+    );
+    assert_eq!(field_releases_in(&program, "Holder"), Vec::<u32>::new());
+}
+
+/// Two stores around a raise: only the first is released at it.
+#[test]
+fn test_written_fields_released_only_once_written() {
+    let program = program_with(
+        "
+class Holder {
+    pub a : Node;
+    pub b : Node;
+    constructor(fail : bool) ! Boom {
+        self.a = new Node(1);
+        if (fail) { throw Boom(\"x\"); }
+        self.b = new Node(2);
+    }
+}",
+    );
+    assert_eq!(field_releases_in(&program, "Holder"), vec![0]);
+}
+
+/// A store nested in a branch does not dominate the raises after it: the field
+/// leaks, declared, rather than being released on a path that may not have
+/// written it.
+#[test]
+fn test_written_field_in_a_branch_is_not_released() {
+    let program = program_with(
+        "
+class Holder {
+    pub a : Node;
+    constructor(fail : bool) ! Boom {
+        if (fail) {
+            self.a = new Node(1);
+            throw Boom(\"x\");
+        }
+        self.a = new Node(2);
+    }
+}",
+    );
+    assert_eq!(field_releases_in(&program, "Holder"), Vec::<u32>::new());
+}
+
+/// A constructor that parks `self` leaves the block, and so every field,
+/// reachable from the holder: nothing is released on the raise.
+#[test]
+fn test_written_field_of_a_parked_receiver_is_not_released() {
+    let program = program_with(
+        "
+class Holder {
+    pub a : Node;
+    constructor(fail : bool) ! Boom {
+        self.a = new Node(1);
+        park(self);
+        if (fail) { throw Boom(\"x\"); }
+    }
+}",
+    );
+    let ctor = constructor(&program, "Holder");
+    assert!(
+        matches!(ctor.unwind_owner, Some(UnwindOwner::Leaked { .. })),
+        "the receiver is parked: {:?}",
+        ctor.unwind_owner
+    );
+    assert_eq!(field_releases_in(&program, "Holder"), Vec::<u32>::new());
+}
+
+/// The verdict names the field the plan proves sole-held, and a scalar field is
+/// not one.
+#[test]
+fn test_unwind_owner_names_the_owning_fields_only() {
+    let program = program_with(
+        "
+class Holder {
+    pub count : i32;
+    pub a : Node;
+    constructor(fail : bool) ! Boom {
+        self.count = 3;
+        self.a = new Node(1);
+        if (fail) { throw Boom(\"x\"); }
+    }
+}",
+    );
+    let ctor = constructor(&program, "Holder");
+    assert_eq!(
+        ctor.unwind_owner,
+        Some(UnwindOwner::Allocation { fields: vec![1] })
+    );
+}
+
+/// A raise after the constructor's last store is the only exit that releases
+/// the field: the fall-through leaves it to the destructor.
+#[test]
+fn test_written_field_not_released_on_the_normal_exit() {
+    let program = program_with(
+        "
+class Holder {
+    pub a : Node;
+    constructor(fail : bool) ! Boom {
+        self.a = new Node(1);
+        raise_if(fail);
+    }
+}",
+    );
+    let ctor = constructor(&program, "Holder");
+    let tail_releases = {
+        let mut releases = FieldReleases::default();
+        for stmt in ctor.body.stmts.iter().rev().take(1) {
+            releases.visit_stmt(stmt);
+        }
+        releases.indices
+    };
+    assert_eq!(
+        tail_releases,
+        Vec::<u32>::new(),
+        "the fall-through carries no release of the field"
+    );
+}

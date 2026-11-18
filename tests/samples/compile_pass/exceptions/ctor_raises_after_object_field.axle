@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A constructor that has written an owned object field and then raises
+// releases that object without running the holder's own `drop()`, which would
+// read an object that was never built. A raise inside a call after the store
+// takes the same exit. The node has a destructor of its own, so it is a heap
+// object rather than storage inside the holder.
+exception Boom {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+
+    drop() {
+        self.v = 0;
+    }
+}
+
+class Holder {
+    pub node : Node;
+    constructor(mode : i32) ! Boom {
+        self.node = new Node(1);
+        check(mode + self.node.v - 1);
+        if (mode == 2) {
+            throw Boom("after the field");
+        }
+    }
+
+    drop() {
+        self.node.v = 0;
+    }
+}
+
+@inline(never)
+fn build(mode : i32) : Holder ! Boom {
+    return new Holder(mode);
+}
+
+fn check(mode : i32) ! Boom {
+    if (mode == 1) {
+        throw Boom("in a call");
+    }
+}
+
+fn main() : i32 {
+    let mut caught : i32 = 0;
+    try {
+        let a : Holder = build(1);
+    } catch e : Boom {
+        caught += 1;
+    }
+    try {
+        let b : Holder = build(2);
+    } catch e : Boom {
+        caught += 10;
+    }
+    try {
+        let ok : Holder = build(0);
+        if (ok.node.v != 1) {
+            return 2;
+        }
+    } catch e : Boom {
+        return 3;
+    }
+    return caught - 11;
+}

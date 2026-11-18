@@ -30,7 +30,7 @@ use axle_hir::{
 
 use super::terminates;
 use super::walker::Walker;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
 
 /// Whether the value a `match` arm produces is read.
 ///
@@ -262,7 +262,7 @@ impl Walker<'_> {
             .iter()
             .filter_map(CleanupEntry::released_local)
             .collect();
-        let defers_something = frame.len() != released.len();
+        let defers_something = frame.iter().any(CleanupEntry::is_deferred_body);
 
         defers_something
             || (result.ty == HirType::Unit && !frame.is_empty())
@@ -284,7 +284,7 @@ impl Walker<'_> {
     /// Emit `entries` in exit order, up to the first that leaves the block.
     fn push_entries(&mut self, out: &mut Vec<HirStmt>, entries: Vec<CleanupEntry>, span: Span) {
         let ordered: Vec<CleanupEntry> = entries.into_iter().rev().collect();
-        for entry in self.batch(ordered) {
+        for entry in self.batch(ordered, ExitEdge::Normal) {
             if self.push_entry(out, entry, span) {
                 break;
             }
