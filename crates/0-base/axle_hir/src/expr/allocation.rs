@@ -53,7 +53,8 @@ impl HirExpr {
             StorageOrigin::ArrayConcat => Some(AllocationShape::ArrayConcat),
             StorageOrigin::StringConcat => Some(AllocationShape::StringConcat),
             StorageOrigin::FrameObject
-            | StorageOrigin::CountedObject
+            | StorageOrigin::SharedObject
+            | StorageOrigin::ShareOfOwned
             | StorageOrigin::Environment
             | StorageOrigin::Call(_)
             | StorageOrigin::Awaited

@@ -103,7 +103,9 @@ impl<'e> FreshStorage<'e> {
             | StorageOrigin::ArrayConcat
             | StorageOrigin::StringConcat => Self::not_fresh(NotFreshReason::TierDecidedLater),
             StorageOrigin::FrameObject => Self::not_fresh(NotFreshReason::FrameResident),
-            StorageOrigin::CountedObject | StorageOrigin::Environment => {
+            StorageOrigin::SharedObject
+            | StorageOrigin::ShareOfOwned
+            | StorageOrigin::Environment => {
                 Self::not_fresh(NotFreshReason::OtherReleasePlan)
             }
             StorageOrigin::Awaited | StorageOrigin::Launch => {

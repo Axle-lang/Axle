@@ -19,9 +19,10 @@ pub enum StorageOrigin<'e> {
     Object(&'e HirAllocation),
     /// A stack or arena object: the frame reclaims it, no release frees it.
     FrameObject,
-    /// `share new` or a count raised on an owned value: released through its
-    /// count.
-    CountedObject,
+    /// `share new`: a counted object, released through its count.
+    SharedObject,
+    /// A count raised on an owned value: released through that count.
+    ShareOfOwned,
     /// A lambda or closure: released through its environment's teardown.
     Environment,
     /// `new T[n]`: a zeroed buffer whose slots read null until written.
@@ -73,9 +74,8 @@ impl HirExpr {
         match &self.kind {
             HirExprKind::HeapAlloc(alloc) => StorageOrigin::Object(alloc),
             HirExprKind::StackAlloc(_) | HirExprKind::ArenaAlloc(_) => StorageOrigin::FrameObject,
-            HirExprKind::SharedAlloc(_) | HirExprKind::ShareOwned(_) => {
-                StorageOrigin::CountedObject
-            }
+            HirExprKind::SharedAlloc(_) => StorageOrigin::SharedObject,
+            HirExprKind::ShareOwned(_) => StorageOrigin::ShareOfOwned,
             HirExprKind::Lambda(_) | HirExprKind::Closure(_) => StorageOrigin::Environment,
             HirExprKind::NewArray(_) => StorageOrigin::ZeroedBuffer,
             HirExprKind::ArrayInit(elements) => StorageOrigin::ArrayLiteral(elements),
