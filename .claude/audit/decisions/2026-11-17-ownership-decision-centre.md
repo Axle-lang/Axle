@@ -19,7 +19,7 @@ its audit file:
 | Entry | Lot | State |
 |---|---|---|
 | `§714` | A — codegen stops deciding | in progress, branch `codegenStopsDeciding` |
-| `§715` | C — hir_passes single deciders | in progress, branch `passesSingleDeciders` |
+| `§715` | C — hir_passes single deciders | merged; two small items remain |
 | `§716` | D — the four remaining leaks (§0.G) | in progress, branch `fourLeaksOneDecider` |
 | `§717` | B — checks and builder | not started |
 | `§718` | E — analyses | not started |

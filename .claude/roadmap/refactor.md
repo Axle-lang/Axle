@@ -2738,22 +2738,22 @@ si elle est perdue, repartir de l'audit.
 **Garde** : un test vu rouge par point (IR ou échantillon) ; une règle
 `axle_internal_lint` quand la forme est interdisable mécaniquement.
 
-## §715. Une passe sema tranche à sa manière une question partagée (lot C) 🟠
+## §715. Une passe sema tranche à sa manière une question partagée (lot C) 🟢
 
-Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-passes.md`. En cours sur la
-branche `passesSingleDeciders` au 2026-11-18.
+Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-passes.md` (constats et
+résultat du lot). Fait : une classification des écritures (`ExprWrite::binding`,
+trois portées nommées), `refcount_balance` exhaustif (`HirExpr::aggregate_flow`),
+la porte d'inlining sur `HirFunction` (`is_kept_out_of_line`), la libération du cadre
+async exhaustive. `licm` et `cse` fermés sans changement (raisons dans l'audit).
 
-| # | Constat | Décideur unique visé |
+Reste :
+
+| # | Constat | Décideur visé |
 |---|---|---|
-| 1 | « ce local est-il écrit » a trois sens (`local_collect.rs:~250`, `slot_class/mutation_visitor.rs:~51`, `unzeroed_alloc/local_uses.rs:~158`, ce dernier avec un `_ => {}`) | une classification exhaustive dans `axle_hir/src/expr/writes.rs`, projections nommées |
-| 2 | `refcount_balance.rs:~319` parcourt les agrégats en `else if` ; doute : une struct dans une charge d'enum sans son incrément | match exhaustif + échantillon `--alloc-stats` |
-| 3 | « ce corps peut-il être inliné » : `inline_trivial/mod.rs:~256` contre `is_rewritable_body` (qui ignore `kept_out_of_line`) | une porte sur `HirFunction` |
-| 4 | `licm/mod.rs:~90` recalcule pureté et `may_throw` au milieu du post-check | lire le fait, ou déclarer `destroys`/`requires` |
-| 5 | `async_lowering/frame_release.rs:~223,225` deux `_ => None` | match exhaustif |
-| 6 | passes non ouvertes par l'audit : `array_idioms`, `realloc_idiom`, `vectorize`, `field_reclaim`, `param_passing`, `string_acquire`, `object_sharing`, `nullability`, `materialize_temps`, le vérificateur d'ordre des passes | même balayage |
+| 1 | « quels locaux ce sous-arbre déclare » a deux réponses partielles (`licm` `Collector`, `gather_prefetch` `DeclaredScan`), aucune ne voit les liants de bras de `match`, de `catch` ni de fermeture ; sûres aujourd'hui car les formes qu'elles gardent n'entrent pas dans ces portées | un classifieur de liants dans `axle_hir` |
+| 2 | le veto `@inline(never)` honoré par `ctor_inline` n'a pas de test dédié (celui de `factory_inline` existe) | un test `ctor_inline` vu rouge |
 
-**Garde** : sonde ancien/nouveau sur tout le corpus avant chaque suppression (zéro
-différence), un test vu rouge par point.
+**Garde** : un test d'accord sur le corpus pour le classifieur de liants.
 
 ## §716. Les quatre fuites restantes passent par le centre de décision (lot D) 🟡
 
