@@ -26,7 +26,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+    SlotFill, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
@@ -189,20 +190,16 @@ impl OwnershipScan<'_> {
     /// fresh storage, or a call whose every return path leaves the caller the
     /// sole owner.
     fn moves_in_unique_object(&self, value: &HirExpr) -> bool {
-        let value = value.peel_transparent();
-        match &value.kind {
-            HirExprKind::HeapAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::NullLiteral => true,
-            HirExprKind::Local(id) => self.clean.contains(&id.0),
-            HirExprKind::Param(id) => self.own_params.contains(&id.0),
-            HirExprKind::Call(call) => self.callees.hands_over(&call.target),
-            // A struct value is unique when every pointer inside it was
-            // obtained at the literal.
-            HirExprKind::StructInit(_) => is_fresh_owned_alloc(value),
-            _ => false,
+        match value.slot_fill() {
+            SlotFill::NewObject | SlotFill::Null => true,
+            SlotFill::LocalRead(local) => self.clean.contains(&local.0),
+            SlotFill::ParamRead(param) => self.own_params.contains(&param.0),
+            SlotFill::Call(call) => self.callees.hands_over(&call.target),
+            SlotFill::StructLiteral(literal) => is_fresh_owned_alloc(literal),
+            SlotFill::ZeroedBuffer
+            | SlotFill::ArrayLiteral(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => false,
         }
     }
 
@@ -213,17 +210,19 @@ impl OwnershipScan<'_> {
     /// writes one object into every slot, the second copies element pointers out
     /// of two arrays, so both make the slots aliases.
     fn is_fresh_buffer(&self, value: &HirExpr) -> bool {
-        match &value.peel_transparent().kind {
-            HirExprKind::NewArray(_) => true,
-            HirExprKind::ArrayInit(elements) => {
-                elements.iter().all(|e| self.moves_in_unique_object(e))
-            }
-            HirExprKind::HeapArrayInit { elements, .. } => {
-                elements.iter().all(|e| self.moves_in_unique_object(e))
-            }
-            HirExprKind::Local(id) => self.clean.contains(&id.0),
-            HirExprKind::Param(id) => self.own_params.contains(&id.0),
-            _ => false,
+        match value.slot_fill() {
+            SlotFill::ZeroedBuffer => true,
+            SlotFill::ArrayLiteral(elements) => elements
+                .iter()
+                .all(|element| self.moves_in_unique_object(element)),
+            SlotFill::LocalRead(local) => self.clean.contains(&local.0),
+            SlotFill::ParamRead(param) => self.own_params.contains(&param.0),
+            SlotFill::NewObject
+            | SlotFill::Null
+            | SlotFill::StructLiteral(_)
+            | SlotFill::Call(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => false,
         }
     }
 
