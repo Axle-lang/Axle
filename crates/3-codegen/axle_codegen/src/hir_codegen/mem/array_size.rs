@@ -132,8 +132,9 @@ pub(in crate::hir_codegen) enum CountBound {
     /// here, so not knowing costs two intrinsics and a branch, never a wrapped
     /// product.
     Unproven,
-    /// The largest value sema proved `count` can take, read by
-    /// `program::proven_count_ceiling`.
+    /// The largest value sema proved `count` can take, concluded by
+    /// `array_count_check_downgrade` and stamped on the allocation as its
+    /// `CountCeiling`.
     Ceiling(u64),
     /// The count is a capacity read back out of a live `[capacity|length]`
     /// header. The allocation that wrote it computed this same total through this

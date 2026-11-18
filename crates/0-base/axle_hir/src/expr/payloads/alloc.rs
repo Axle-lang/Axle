@@ -6,7 +6,7 @@ use axle_diagnostics::Span;
 
 use crate::expr::{HirExpr, HirReallocSource, ObjectAllocRef, UnwindEdge};
 use crate::ids::{ArenaId, FunctionId, TypeId};
-use crate::program::{ArrayCountCheck, DataInit, HirAllocStrategy};
+use crate::program::{ArrayCountCheck, CountCeiling, DataInit, HirAllocStrategy};
 use crate::ty::HirType;
 use crate::verdict::{AllocEscape, CtorDisposition, FrameConfinement};
 
@@ -250,6 +250,11 @@ pub struct HirNewArray {
     /// downgrades to [`ArrayCountCheck::None`] when `count` is
     /// provably positive.
     pub runtime_check: ArrayCountCheck,
+    /// The largest count sema proved, which discharges the size-overflow trap.
+    /// Written through [`Self::set_count_ceiling`] by
+    /// `hir_analyses::array_count_check_downgrade` alone; never serialised.
+    #[serde(skip)]
+    pub count_ceiling: CountCeiling,
     /// What the data region holds on return — see [`DataInit`]. Zeroed unless
     /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
     /// fully written before any read or teardown. Written through

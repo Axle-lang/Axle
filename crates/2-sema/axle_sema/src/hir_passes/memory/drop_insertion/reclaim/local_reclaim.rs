@@ -490,6 +490,7 @@ mod tests {
                 count: Box::new(expr(HirExprKind::IntLiteral(3_000_000), HirType::I64)),
                 strategy: HirAllocStrategy::LibcMalloc,
                 runtime_check: ArrayCountCheck::None,
+                count_ceiling: Default::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),

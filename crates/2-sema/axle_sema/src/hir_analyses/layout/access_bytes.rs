@@ -570,6 +570,7 @@ mod tests {
                 count: Box::new(leaf(HirType::I32)),
                 strategy: axle_hir::HirAllocStrategy::LibcMalloc,
                 runtime_check: Default::default(),
+                count_ceiling: Default::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),

@@ -53,6 +53,7 @@ fn new_array_expr(count: Box<HirExpr>) -> HirExpr {
             count,
             strategy: HirAllocStrategy::default(),
             runtime_check: ArrayCountCheck::default(),
+            count_ceiling: Default::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

@@ -107,6 +107,7 @@ fn lower_kind<'ctx, 'hir>(
             strategy,
             fill_byte,
             headered,
+            count_proof,
         } => aggregates::array_repeat(
             cg,
             value,
@@ -116,6 +117,7 @@ fn lower_kind<'ctx, 'hir>(
                 fill_byte: *fill_byte,
                 content: aggregates::InitialContent::from_uninit_ok(*uninit_ok),
                 layout: aggregates::BufferLayout::from_headered(*headered),
+                count_proof: *count_proof,
             },
         ),
         HirExprKind::SelfExpr => aggregates::self_expr(cg),

@@ -62,6 +62,8 @@ pub enum Rule {
     BulkWriteOutsideFacade,
     /// The HIR, or a table derived from it, read outside `read/`.
     HirReadOutsideReadingSurface,
+    /// A proof table keyed by `HirNodeId` read by codegen.
+    NodeKeyedProofTableInCodegen,
     /// A decision axis no pass ever files a verdict on.
     SubjectHasNoProducer,
     /// A refusal (a `Blocker`) no pass ever produces.
@@ -145,6 +147,7 @@ impl Rule {
             Rule::LinkerSpawnedAsSubprocess => "linker-spawned-as-subprocess",
             Rule::BulkWriteOutsideFacade => "bulk-write-outside-facade",
             Rule::HirReadOutsideReadingSurface => "hir-read-outside-reading-surface",
+            Rule::NodeKeyedProofTableInCodegen => "node-keyed-proof-table-in-codegen",
             Rule::SubjectHasNoProducer => "subject-has-no-producer",
             Rule::BlockerHasNoProducer => "blocker-has-no-producer",
             Rule::EnvReadIsNotPrimed => "env-read-is-not-primed",
@@ -202,6 +205,7 @@ impl Rule {
             Rule::LinkerSpawnedAsSubprocess => "the linker is linked in, not spawned",
             Rule::BulkWriteOutsideFacade => "a bulk write invalidates",
             Rule::HirReadOutsideReadingSurface => "CONV-001",
+            Rule::NodeKeyedProofTableInCodegen => "CONV-001",
             Rule::SubjectHasNoProducer => "every axis is answered",
             Rule::BlockerHasNoProducer => "every refusal is answered",
             Rule::EnvReadIsNotPrimed => "the environment is read once",
@@ -254,6 +258,7 @@ impl Rule {
         Rule::LinkerSpawnedAsSubprocess,
         Rule::BulkWriteOutsideFacade,
         Rule::HirReadOutsideReadingSurface,
+        Rule::NodeKeyedProofTableInCodegen,
         Rule::SubjectHasNoProducer,
         Rule::BlockerHasNoProducer,
         Rule::EnvReadIsNotPrimed,

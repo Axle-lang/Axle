@@ -225,6 +225,7 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
             },
         );
         // NullCoalesce(lhs=AwaitTimeout, rhs=ArrayRepeat)
@@ -280,6 +281,7 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
             },
         );
         let mut c = IntCounter::default();

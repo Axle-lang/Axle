@@ -290,6 +290,7 @@ fn test_receiver_base_ptr_param_and_local_with_one_id_do_not_share_a_cached_load
             count: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(FILL_LEN))),
             strategy: HirAllocStrategy::LibcMalloc,
             runtime_check: ArrayCountCheck::None,
+            count_ceiling: Default::default(),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),

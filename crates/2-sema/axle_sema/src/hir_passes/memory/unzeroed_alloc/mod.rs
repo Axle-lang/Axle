@@ -279,6 +279,7 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
             },
         )
     }
@@ -854,6 +855,7 @@ mod tests {
                 count: Box::new(count),
                 strategy: HirAllocStrategy::default(),
                 runtime_check: ArrayCountCheck::default(),
+                count_ceiling: Default::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),
@@ -1055,6 +1057,7 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
             },
         )
     }

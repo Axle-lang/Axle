@@ -85,6 +85,7 @@ fn zeroed(elem: HirType) -> HirExpr {
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
         },
     )
 }
@@ -109,6 +110,7 @@ fn uninit_filled(elem: HirType) -> HirExpr {
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
         },
     )
 }
@@ -721,6 +723,7 @@ fn test_element_ranges_negative_initial_cells_refuse_the_nonnegative_proposal() 
             strategy: Default::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
         },
     );
     let decl = declare(table(), array_of(HirType::I32, LEN), Some(negative_fill));

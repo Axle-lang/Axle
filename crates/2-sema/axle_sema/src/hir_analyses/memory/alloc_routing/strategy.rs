@@ -356,6 +356,7 @@ mod tests {
                 strategy: HirAllocStrategy::LibcMalloc,
                 fill_byte: None,
                 headered: true,
+                count_proof: Default::default(),
             },
         );
         assert_eq!(
@@ -407,6 +408,7 @@ mod tests {
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
             runtime_check: ArrayCountCheck::RequireNonNegative,
+            count_ceiling: Default::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),
@@ -457,6 +459,7 @@ mod tests {
                 strategy: HirAllocStrategy::LibcMalloc,
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
             },
         )
     }

@@ -176,6 +176,7 @@ fn new_array_positive_literal_skips_runtime_check() {
         count: Box::new(lit_int(16, HirType::I32)),
         strategy: HirAllocStrategy::default(),
         runtime_check: ArrayCountCheck::default(),
+        count_ceiling: Default::default(),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: Default::default(),
@@ -196,6 +197,7 @@ fn new_array_dynamic_count_keeps_runtime_check() {
         )),
         strategy: HirAllocStrategy::default(),
         runtime_check: ArrayCountCheck::default(),
+        count_ceiling: Default::default(),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: Default::default(),
@@ -212,6 +214,7 @@ fn new_array_huge_total_routes_huge_alloc() {
         count: Box::new(lit_int(800_000, HirType::I32)),
         strategy: HirAllocStrategy::default(),
         runtime_check: ArrayCountCheck::default(),
+        count_ceiling: Default::default(),
         data_init: DataInit::Unzeroed,
         supersedes: None,
         confinement: Default::default(),
@@ -229,6 +232,7 @@ fn test_decide_new_array_huge_zeroed_total_routes_huge_calloc() {
         count: Box::new(lit_int(800_000, HirType::I32)),
         strategy: HirAllocStrategy::default(),
         runtime_check: ArrayCountCheck::default(),
+        count_ceiling: Default::default(),
         data_init: DataInit::Zeroed,
         supersedes: None,
         confinement: Default::default(),
@@ -243,6 +247,7 @@ fn confined_new_array(elem: HirType, count: HirExpr) -> HirNewArray {
         count: Box::new(count),
         strategy: HirAllocStrategy::default(),
         runtime_check: ArrayCountCheck::default(),
+        count_ceiling: Default::default(),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: FrameConfinement::Confined,
@@ -444,6 +449,7 @@ mod router {
             strategy: HirAllocStrategy::default(),
             fill_byte: None,
             headered: false,
+            count_proof: Default::default(),
         }
     }
 

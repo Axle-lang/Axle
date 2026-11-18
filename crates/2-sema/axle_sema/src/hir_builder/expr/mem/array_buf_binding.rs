@@ -119,6 +119,7 @@ fn new_array_decl(
             count: Box::new(count_expr),
             strategy: HirAllocStrategy::default(),
             runtime_check: ArrayCountCheck::default(),
+            count_ceiling: Default::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

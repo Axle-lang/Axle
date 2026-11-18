@@ -320,6 +320,7 @@ mod tests {
                 count: Box::new(literal(64)),
                 strategy,
                 runtime_check: Default::default(),
+                count_ceiling: Default::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: Default::default(),

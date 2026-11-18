@@ -118,3 +118,37 @@ impl Default for ArrayCountCheck {
         Self::RequireNonNegative
     }
 }
+
+/// The largest element count sema proved an array allocation can be asked for.
+///
+/// Discharges the `count × sizeof(elem)` overflow trap: the product cannot wrap
+/// when the ceiling times the element size fits, so the checked arithmetic is
+/// dead weight. A separate fact from [`ArrayCountCheck`], which discharges the
+/// sign test; the two guards cover each other, so neither is dropped on the
+/// strength of the other's proof.
+///
+/// Per-compilation: stamped by `hir_analyses::array_count_check_downgrade`
+/// from `range`'s intervals and never serialised, so a body carried in the
+/// stdlib metadata arrives `Unproven` and is re-stamped by the compile that
+/// consumes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum CountCeiling {
+    /// No finite, non-negative upper bound is known: the checked arithmetic stays.
+    #[default]
+    Unproven,
+    /// The count is at most this many elements, and never negative.
+    AtMost(u64),
+}
+
+/// What sema proved about the element count of one array allocation, read by
+/// codegen to decide which of its two guards to emit.
+///
+/// Defaults to the conservative answer on both axes: a sign test and checked
+/// size arithmetic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct ArrayCountProof {
+    /// Whether the `count >= 0` guard is emitted.
+    pub check: ArrayCountCheck,
+    /// The ceiling that discharges the size-overflow trap.
+    pub ceiling: CountCeiling,
+}

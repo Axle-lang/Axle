@@ -22,3 +22,6 @@ pub(crate) mod thread_result_release;
 pub(crate) mod zero_init;
 
 pub(in crate::hir_analyses) mod array_count_check_downgrade;
+
+#[cfg(test)]
+mod array_count_check_downgrade_tests;

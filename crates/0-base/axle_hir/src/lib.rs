@@ -123,16 +123,16 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayRelease, AsyncDropKind,
-    AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering, AtomicOperation,
-    AtomicOrdering, BodyKeep, CalleeReceiver, ClassFacts, ClauseInstalled, ContainerMove, DataInit,
-    DeclaredKind, ErrorMask, ErrorRanks, FpMode, GuardOperands, Heat, HirAccessor,
-    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
-    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirLoopGuardRanges, HirParameter,
-    HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplMethod, InlineHint, InlineRequest,
-    IntrinsicLowering, LaunchJoins, LocalRole, MapUpsertOps, NodeIdAllocator, OwnedChild,
-    ParamAbiAttrs, ParamPassing, ParamRcConvention, Reach, SlotClass, TraitBoxRow,
-    TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
+    duplicate_node_ids, AnnotationValue, ArrayCountCheck, ArrayCountProof, ArrayRelease,
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicCell, AtomicLowering,
+    AtomicOperation, AtomicOrdering, BodyKeep, CalleeReceiver, ClassFacts, ClauseInstalled,
+    ContainerMove, CountCeiling, DataInit, DeclaredKind, ErrorMask, ErrorRanks, FpMode,
+    GuardOperands, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue,
+    HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
+    HirLocal, HirLoopGuardRanges, HirParameter, HirProgram, HirReturnBound, HirTraitMethod,
+    HirTypeDef, ImplMethod, InlineHint, InlineRequest, IntrinsicLowering, LaunchJoins, LocalRole,
+    MapUpsertOps, NodeIdAllocator, OwnedChild, ParamAbiAttrs, ParamPassing, ParamRcConvention,
+    Reach, SlotClass, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, UpsertRole, Wait, WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};
@@ -165,7 +165,7 @@ pub use verdict::{
 };
 
 pub use axle_common::VectorizeHint;
-// Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`) never
+// Re-exported so `axle_codegen` (which reads the `ProvenRange` stamps) never
 // takes a direct `axle_sema_kernel` dependency: the field type and its consumer
 // share one `Interval` through this single path.
 pub use axle_sema_kernel::interval::{Interval, POS_INF};

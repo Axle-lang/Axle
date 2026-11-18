@@ -55,6 +55,7 @@ pub(super) fn fresh() -> HirExpr {
         strategy: Default::default(),
         fill_byte: None,
         headered: false,
+        count_proof: Default::default(),
     })
 }
 

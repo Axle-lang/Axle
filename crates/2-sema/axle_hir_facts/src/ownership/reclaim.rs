@@ -396,6 +396,7 @@ mod tests {
             count: Box::new(count),
             strategy: HirAllocStrategy::LibcMalloc,
             runtime_check: ArrayCountCheck::None,
+            count_ceiling: Default::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

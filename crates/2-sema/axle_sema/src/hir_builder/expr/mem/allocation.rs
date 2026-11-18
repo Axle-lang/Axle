@@ -294,6 +294,7 @@ pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Sp
             count: Box::new(count_hir),
             strategy: HirAllocStrategy::default(),
             runtime_check: ArrayCountCheck::default(),
+            count_ceiling: Default::default(),
             data_init,
             supersedes: None,
             confinement: Default::default(),

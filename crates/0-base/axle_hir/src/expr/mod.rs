@@ -37,6 +37,7 @@ mod branching;
 mod call_effect;
 mod call_target;
 mod closure;
+mod count_proof;
 mod effect;
 mod evaluation;
 mod field_leaves;
@@ -306,6 +307,14 @@ pub enum HirExprKind {
         /// Default `false`: a local `let x = T[N]` stays headerless (its
         /// `HeapOwned<T>` local is freed at `ptr`).
         headered: bool,
+        /// What sema proved about `count`, which decides the two guards the
+        /// headered path emits (the sign test and the size-overflow trap). Written
+        /// through [`HirExprKind::set_array_count_proof`] by
+        /// `hir_analyses::array_count_check_downgrade` alone; never serialised, so
+        /// a body carried in the stdlib metadata arrives with both guards and is
+        /// re-stamped by the compile that consumes it.
+        #[serde(skip)]
+        count_proof: crate::ArrayCountProof,
     },
     /// `[a, ...b, c]` / `a + b` / `a.concat(b)` — build a fresh
     /// runtime-sized heap `T[]` (`Array { size: Dynamic }`) by

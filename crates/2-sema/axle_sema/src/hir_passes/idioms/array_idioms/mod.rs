@@ -326,6 +326,7 @@ mod tests {
                 strategy: HirAllocStrategy::default(),
                 fill_byte: None,
                 headered: false,
+                count_proof: Default::default(),
             },
         )
     }
@@ -609,6 +610,7 @@ mod tests {
                         strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: false,
+                        count_proof: Default::default(),
                     },
                 )),
                 mutability: Mutability::Mutable,

@@ -546,6 +546,7 @@ fn new_array_decl(local: u32, name: &str, count: HirExpr) -> HirStmt {
                     count: Box::new(count),
                     strategy: Default::default(),
                     runtime_check: Default::default(),
+                    count_ceiling: Default::default(),
                     data_init: DataInit::default(),
                     supersedes: None,
                     confinement: Default::default(),

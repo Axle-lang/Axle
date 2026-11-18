@@ -2845,6 +2845,34 @@ fn test_hir_read_at_its_home_is_accepted() {
     assert!(findings(&t, Rule::HirReadOutsideReadingSurface).is_empty());
 }
 
+/// A proof keyed by node id, read from codegen: the shape that kept an overflow
+/// trap or a sign guard on whichever side a rebuilt node's id fell.
+#[test]
+fn test_node_keyed_proof_table_read_in_codegen_is_rejected() {
+    let t = tree_at(&[
+        (
+            &cg("read/program.rs"),
+            "pub fn ceiling(cg: &Cg, id: NodeId) -> Option<Interval> {\n    cg.hir.nonneg_values.get(&id).copied()\n}\n",
+        ),
+        (
+            &cg("mem/new_array.rs"),
+            "pub fn bound(cg: &Cg, id: NodeId) -> bool {\n    cg\n        .hir\n        .loop_guard_ranges\n        .contains_key(&id)\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::NodeKeyedProofTableInCodegen);
+    assert_eq!(f.len(), 2, "both tables, in every file: {f:?}");
+}
+
+/// Reading the stamp off the node is the door the rule points to.
+#[test]
+fn test_proof_read_off_the_node_is_accepted() {
+    let t = tree_at(&[(
+        &cg("expr/payload_lowerers.rs"),
+        "pub fn lower(cg: &mut Cg, node: &Node) {\n    let ceiling = node.count_ceiling;\n    mem::new_array(cg, ceiling);\n}\n",
+    )]);
+    assert!(findings(&t, Rule::NodeKeyedProofTableInCodegen).is_empty());
+}
+
 /// Building the derived table is not consuming it: the difference is the one
 /// between an assignment's two sides, so a lookup added beside it is still
 /// caught.

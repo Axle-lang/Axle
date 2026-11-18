@@ -310,18 +310,18 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48581  (327 fichiers)
+  hir_codegen/                             48442  (327 fichiers)
     mod.rs                                   213
-    aggregates/                             1597  (16 fichiers)
+    aggregates/                             1594  (16 fichiers)
       enum_ctor.rs                           100
       enum_layout.rs                          64
       enum_tag.rs                             23
       mod.rs                                  31
       scoped_path.rs                          49
       self_expr.rs                            32
-      tests.rs                              1054  [test]
+      tests.rs                              1149  [test]
       tuple.rs                                53
-      array/                                1245  (8 fichiers)
+      array/                                1242  (8 fichiers)
         alloc.rs                             262
         concat.rs                            346
         fill.rs                              145
@@ -329,7 +329,7 @@ src/
         init.rs                               76
         layout.rs                             65
         mod.rs                                27
-        repeat.rs                            205
+        repeat.rs                            202
     alloc/                                  5727  (26 fichiers)
       abandoned.rs                            57
       arena_alloc.rs                         371
@@ -390,7 +390,7 @@ src/
       env_layout.rs                           29
       mod.rs                                  30
       tests.rs                               245  [test]
-    concurrency/                            3849  (25 fichiers)
+    concurrency/                            3854  (25 fichiers)
       abi64_map.rs                           108
       args_block.rs                          118
       args_plan.rs                           155
@@ -413,8 +413,8 @@ src/
       spawn.rs                               330
       spawn_args_layout.rs                    45
       spawn_door.rs                           88
-      tests.rs                               513  [test]
-      thunk.rs                               426
+      tests.rs                               544  [test]
+      thunk.rs                               431
       thunk_cache.rs                          86
     ctx/                                    3238  (23 fichiers)
       cleanup_chain.rs                       178
@@ -462,13 +462,13 @@ src/
       mod.rs                                  16
       termination.rs                          38
       tests.rs                               145  [test]
-    expr/                                   4094  (28 fichiers)
+    expr/                                   4099  (28 fichiers)
       args.rs                                233
       args_tests.rs                          349
       calls.rs                               324
       casts.rs                               313
       control.rs                             202
-      dispatcher.rs                          216
+      dispatcher.rs                          218
       fn_value.rs                            142
       int_width.rs                            48
       layout_query.rs                         67
@@ -479,7 +479,7 @@ src/
       mod.rs                                  52
       narrow_guard.rs                        162
       numeric.rs                             141
-      payload_lowerers.rs                     55
+      payload_lowerers.rs                     58
       range_value.rs                         132
       rtti.rs                                133
       strings.rs                             108
@@ -520,10 +520,10 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4489  (25 fichiers)
+    mem/                                    4540  (25 fichiers)
       array_alloc_guards.rs                  180
-      array_alloc_guards_tests.rs            316
-      array_size.rs                          236
+      array_alloc_guards_tests.rs            365
+      array_size.rs                          237
       field.rs                               214
       field_tests.rs                         500
       frame_buffer.rs                         80
@@ -534,8 +534,8 @@ src/
       realloc_guard.rs                        92
       reclaim_slot.rs                        117
       struct_init.rs                          36
-      tests.rs                              1975  [test]
-      index/                                1756  (9 fichiers)
+      tests.rs                              1985  [test]
+      index/                                1757  (9 fichiers)
         field_gep.rs                          59
         gep.rs                               397
         length.rs                            177
@@ -544,7 +544,7 @@ src/
         plan.rs                               64
         read.rs                               40
         receiver.rs                          203
-        receiver_tests.rs                    431
+        receiver_tests.rs                    432
       new_array/                             183  (2 fichiers)
         arena.rs                              71
         grow.rs                              112
@@ -610,7 +610,7 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2605  (18 fichiers)
+    read/                                   2408  (18 fichiers)
       function.rs                            345
       layout.rs                               40
       local.rs                                58
@@ -618,8 +618,8 @@ src/
       mod.rs                                  36
       parameter.rs                            23
       place.rs                                93
-      program.rs                             141
-      program_tests.rs                       371
+      program.rs                              98
+      program_tests.rs                       217
       tests.rs                               280  [test]
       class/                                1469  (8 fichiers)
         hierarchy.rs                         156

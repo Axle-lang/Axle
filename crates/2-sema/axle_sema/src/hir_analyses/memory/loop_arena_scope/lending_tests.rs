@@ -75,6 +75,7 @@ fn new_array(strategy: HirAllocStrategy) -> HirExpr {
             count: Box::new(expr(HirExprKind::IntLiteral(1), HirType::I64)),
             strategy,
             runtime_check: ArrayCountCheck::default(),
+            count_ceiling: Default::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

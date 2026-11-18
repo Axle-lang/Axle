@@ -250,6 +250,7 @@ fn test_len_source_frame_buffer_counts_need_the_verdict_and_the_shape() {
                 )),
                 strategy: HirAllocStrategy::default(),
                 runtime_check: ArrayCountCheck::default(),
+                count_ceiling: Default::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement,

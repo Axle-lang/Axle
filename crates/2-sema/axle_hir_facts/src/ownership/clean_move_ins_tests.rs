@@ -28,6 +28,7 @@ fn fresh_payload() -> HirStmt {
         count: Box::new(expr(HirExprKind::IntLiteral(BUFFER_LENGTH))),
         strategy: HirAllocStrategy::LibcMalloc,
         runtime_check: ArrayCountCheck::None,
+        count_ceiling: Default::default(),
         data_init: DataInit::default(),
         supersedes: None,
         confinement: Default::default(),

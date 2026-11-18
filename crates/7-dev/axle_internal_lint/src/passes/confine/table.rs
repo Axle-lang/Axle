@@ -188,6 +188,20 @@ pub const TABLE: &[Confinement] = &[
                  has already moved — a wrong value, with nothing red",
     },
     Confinement {
+        rule: Rule::NodeKeyedProofTableInCodegen,
+        scope: CODEGEN,
+        // The intervals `range` recorded per node, and the guard operands per
+        // `while`. A proof read by node id is lost by any pass that rebuilds the
+        // node, and a missed lookup reads exactly like a fact never proven, so a
+        // guard is dropped or kept with nothing red to say which.
+        shape: Shape::FieldRead(&["nonneg_values", "loop_guard_ranges"]),
+        doors: &[],
+        remedy: "stamp the proof on the node that consumes it, from the sema pass that \
+                 reads the table (`array_count_check_downgrade` is the model), and read \
+                 that field. A table keyed by node id is a second, unguarded copy of \
+                 what the node should carry",
+    },
+    Confinement {
         rule: Rule::HirReadOutsideReadingSurface,
         scope: CODEGEN,
         // `.indices` is the HIR pre-indexed: `TypeIndices` is computed from the

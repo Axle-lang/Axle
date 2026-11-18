@@ -501,6 +501,7 @@ mod tests {
                 count: Box::new(literal(i128::from(BUFFER_ELEMENTS))),
                 strategy: HirAllocStrategy::LibcMalloc,
                 runtime_check: ArrayCountCheck::None,
+                count_ceiling: Default::default(),
                 data_init: DataInit::Unzeroed,
                 supersedes: None,
                 confinement: Default::default(),

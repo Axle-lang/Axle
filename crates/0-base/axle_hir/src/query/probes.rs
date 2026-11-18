@@ -131,6 +131,7 @@ mod tests {
                 count: Box::new(count),
                 strategy: HirAllocStrategy::default(),
                 runtime_check: Default::default(),
+                count_ceiling: Default::default(),
                 data_init: Default::default(),
                 supersedes: None,
                 confinement,

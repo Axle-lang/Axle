@@ -123,6 +123,7 @@ pub(super) fn decl_repeat_target(stmt: &HirStmt) -> Option<FillTarget> {
         strategy: _,
         fill_byte: _,
         headered: _,
+        count_proof: _,
     } = &init.kind
     else {
         return None;

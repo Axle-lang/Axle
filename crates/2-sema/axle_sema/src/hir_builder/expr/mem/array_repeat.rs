@@ -199,6 +199,7 @@ fn array_repeat_impl(
             // until then.
             fill_byte: None,
             headered,
+            count_proof: Default::default(),
         },
     )
 }

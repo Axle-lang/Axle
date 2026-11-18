@@ -57,6 +57,7 @@ impl HirVisitMut for AllocRouter {
                 strategy: strat,
                 fill_byte,
                 headered,
+                count_proof: _,
             } => {
                 *strat = strategy::decide_array_repeat(value, count, *uninit_ok, *headered);
                 // Stamp the byte-replicable fill byte alongside the tier so

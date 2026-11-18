@@ -168,6 +168,7 @@ mod tests {
             count: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
             strategy: HirAllocStrategy::LibcMalloc,
             runtime_check: ArrayCountCheck::RequireNonNegative,
+            count_ceiling: Default::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),

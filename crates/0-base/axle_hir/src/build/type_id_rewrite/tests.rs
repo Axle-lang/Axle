@@ -847,6 +847,7 @@ fn test_rewrite_retargets_new_array_elem_ty() {
             count: Box::new(dummy_expr(HirType::I32)),
             strategy: HirAllocStrategy::default(),
             runtime_check: ArrayCountCheck::default(),
+            count_ceiling: Default::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

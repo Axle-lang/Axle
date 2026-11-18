@@ -266,6 +266,7 @@ mod tests {
                 count: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))),
                 strategy: HirAllocStrategy::default(),
                 runtime_check: ArrayCountCheck::default(),
+                count_ceiling: Default::default(),
                 data_init: DataInit::default(),
                 supersedes: None,
                 confinement: FrameConfinement::default(),
