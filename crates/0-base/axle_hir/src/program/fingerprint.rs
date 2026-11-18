@@ -104,7 +104,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         // The id allocator's high-water mark. Minting an id is not a decision,
         // and the node that carries it is hashed where it lands.
         node_ids: _,
-        may_throw,
         // Derived, and held in a map whose iteration order is not stable —
         // hashing it would make two encodings of one program differ.
         errors: _,
@@ -175,7 +174,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(stdlib_exception_classes, h);
 
     // Effects and purity.
-    unordered(may_throw, h);
     unordered(cold_functions, h);
     unordered(cold_if_arms, h);
     unordered(unpredictable_branches, h);

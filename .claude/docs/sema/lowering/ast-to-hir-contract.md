@@ -36,7 +36,7 @@ tables. The Limits table at the end lists what is not yet cabled.
    - **Struct methods** — `HirTypeDef::Struct` carries `methods: Vec<FunctionId>` + `method_tables`. An instance method receives its receiver **by reference** (`&receiver`, a pointer typed `HeapOwned<User>`), so a `mut self` write is visible to the caller. An **associated function** (no receiver, called `Struct::assoc(…)`) lowers to a `HirCallTarget::Method` with no receiver prepended.
    - **Enum methods** — `HirTypeDef::Enum` carries identical `methods` + `method_tables`. An instance method receives its receiver **by value** (not `&receiver`), so `self` lowers to a `Param` read of the enum value. This lets `match self` dispatch on the variant tag. A `mut self` body mutates its local copy only.
    - Receiver kind (instance vs associated) is decided by the AST's leading `self` parameter (`self`-named, `Inferred` type), stripped by `convert_method` (class **and** struct — nothing downstream distinguishes them) / `convert_enum_method`.
-9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction.may_throw` is settled.
+9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction::escapes` is settled, and with it `HirFunction::may_throw()`.
 10. **Errors sorted deterministically.** When `analyze_with_opts` returns `Err(vec)`, the vec is sorted by `(span.start, code)`.
 11. **Identifier spans are exposed for LSP-shaped consumers.**
 

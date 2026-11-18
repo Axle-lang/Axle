@@ -19,7 +19,7 @@
 //!
 //!   * returns normally or traps — `termination.will_return`; a callee that may
 //!     never return would turn a program that hangs into one that traps;
-//!   * lets no exception out — `may_throw` is false; an exception leaves the
+//!   * lets no exception out — `may_throw()` is false; an exception leaves the
 //!     loop early, so the accesses after the call would not run and the
 //!     precheck would trap for an iteration the program never reached;
 //!   * does not use the arena, whose reset at exit is a free;
@@ -171,8 +171,7 @@ impl Body {
 /// arena reset on the way.
 fn returns_without_unwinding(program: &HirProgram, function: &HirFunction) -> bool {
     !function.uses_arena
-        && !function.may_throw
-        && !program.may_throw_for(function.id)
+        && !function.may_throw()
         && program
             .termination
             .get(&function.id)
@@ -197,9 +196,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::analysis::{MemoryEffect, PurityInfo, TerminationInfo};
     use axle_hir::{
-        AccessBytes, ArrayElementCleanup, ArraySize, HirAssignExpr, HirBlock, HirCallExpr,
-        HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirNodeId, HirStmt,
-        HirStmtKind, HirType, LocalId, TraitBoxRow, TypeId,
+        AccessBytes, ArrayElementCleanup, ArraySize, ErrorMask, HirAssignExpr, HirBlock,
+        HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirNodeId,
+        HirStmt, HirStmtKind, HirType, LocalId, TraitBoxRow, TypeId,
     };
     use axle_hir_facts::call::trait_rows::TraitRows;
 
@@ -488,7 +487,7 @@ mod tests {
     #[test]
     fn test_derive_trait_call_is_refused_when_an_implementer_throws() {
         let mut throwing = function(2, vec![]);
-        throwing.set_may_throw(true);
+        throwing.set_escapes(ErrorMask::unnamed());
         let stable = derive_with_rows(
             vec![
                 function(0, vec![trait_call(0)]),
@@ -615,13 +614,9 @@ mod tests {
             "no termination proof"
         );
 
-        let mut throws = program_of(vec![function(0, vec![])]);
-        throws.may_throw.insert(FunctionId::new(0));
-        assert_eq!(derive(&throws).stored_slots(FunctionId::new(0)), None);
-
-        let mut mirrored = function(0, vec![]);
-        mirrored.set_may_throw(true);
-        let program = program_of(vec![mirrored]);
+        let mut throws = function(0, vec![]);
+        throws.set_escapes(ErrorMask::unnamed());
+        let program = program_of(vec![throws]);
         assert_eq!(derive(&program).stored_slots(FunctionId::new(0)), None);
 
         let mut arena = function(0, vec![]);
@@ -699,7 +694,7 @@ mod tests {
             function(0, vec![scalar_field_store(2)]),
             function(1, vec![call(0)]),
         ]);
-        program.may_throw.insert(FunctionId::new(1));
+        program.functions[1].set_escapes(ErrorMask::unnamed());
         let stable = derive(&program);
         assert_eq!(
             stable.stored_slots(FunctionId::new(0)),

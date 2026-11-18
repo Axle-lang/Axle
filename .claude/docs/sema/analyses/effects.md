@@ -10,7 +10,7 @@ Effects are the facts sema proves about a function body before codegen emits an 
 
 | Page | Fact it stamps | Who reads it |
 |---|---|---|
-| [`effects/may-throw.md`](effects/may-throw.md) | `HirFunction::escapes` (an `ErrorMask`), mirrored by `HirProgram::may_throw` and `HirFunction::may_throw`; `HirTryCatchStmt::rethrow` | codegen post-call poll and dispatch chain; `ctor_init`, `branch_outline`, `licm`; `stable-callees` |
+| [`effects/may-throw.md`](effects/may-throw.md) | `HirFunction::escapes` (an `ErrorMask`), asked through `HirFunction::may_throw()` and `HirProgram::may_throw_for`; `HirTryCatchStmt::rethrow` | codegen post-call poll and dispatch chain; `ctor_init`, `branch_outline`, `licm`; `stable-callees` |
 | [`effects/purity.md`](effects/purity.md) | `HirProgram::purity` (`PurityInfo`: `MemoryEffect`, `no_free`, `no_sync`) | codegen `memory(...)` attribute; `inline_decision` |
 | [`effects/stable-callees.md`](effects/stable-callees.md) | none: derived inside `loop_bounds_hoist` | the `loop_bounds_hoist` call gate only |
 | [`effects/termination.md`](effects/termination.md) | `HirProgram::termination` (`TerminationInfo`: `will_return`, `must_progress`) | codegen `mustprogress`; the `stable-callees` gate |

@@ -1,9 +1,10 @@
-//! `may_throw` set computation — populates [`HirProgram::may_throw`] after
-//! structural passes finish.
+//! `may_throw` computation — stamps [`HirFunction::escapes`] after the
+//! structural passes finish; [`HirFunction::may_throw()`] and
+//! [`HirProgram::may_throw_for`] project it.
 //!
 //! ## The fact
 //!
-//! A function is in the set when it can let an exception out:
+//! A function's mask is non-empty when it can let an exception out:
 //!
 //! - it is bodyless (`extern "C"`, native) or `async` and declares a non-empty
 //!   `throws` — a function with a body is classified by the body alone, since
@@ -46,7 +47,7 @@
 //! [`HirProgram::reraises_captured_exception`](axle_hir::HirProgram::reraises_captured_exception)
 //! instead.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
@@ -58,10 +59,9 @@ use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_sema_kernel::dataflow;
 
-/// Populate `program.may_throw` with every function id whose body
-/// can possibly propagate an exception. Idempotent: it recomputes the
-/// set, the masks and the node flags from scratch, so it may run again
-/// after `fault_lower` has removed throw sites.
+/// Stamp on every function the classes that can leave its body. Idempotent:
+/// it recomputes the masks from scratch, so it may run again after
+/// `fault_lower` has removed throw sites.
 pub(crate) fn compute(program: &mut HirProgram) {
     // `program.trait_dispatch_rows` is filled later in the schedule, so the rows
     // come from the pure builder, box rows included: a boxed value's body is
@@ -78,12 +78,10 @@ pub(crate) fn compute(program: &mut HirProgram) {
         Err(_) => {
             // No edge is trustworthy. An empty mask would read as "nothing
             // escapes", so every function answers the unnamed escape instead.
-            let all: HashSet<FunctionId> = program.functions.iter().map(|f| f.id).collect();
             for f in program.functions.iter_mut() {
                 f.set_escapes(ErrorMask::unnamed());
                 f.set_may_throw(true);
             }
-            program.set_may_throw_table(all);
             return;
         }
     };
@@ -188,21 +186,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
         },
     );
 
-    // One loop writes all three carriers of one fact — the mask, the node flag,
-    // and the id set — so they cannot disagree. `push_function` hands a copied
-    // function a fresh id while it keeps the source's flag, so the two can
-    // drift; recomputing both from the mask re-syncs them.
-    let mut set: HashSet<FunctionId> = HashSet::new();
+    // The serialised flag is written from the mask in the same loop, so a
+    // carried body records what its mask says.
     for (node, f) in program.functions.iter_mut().enumerate() {
         let mask = labels.get(node).cloned().unwrap_or_default();
-        let may = !mask.is_empty();
-        f.set_may_throw(may);
+        f.set_may_throw(!mask.is_empty());
         f.set_escapes(mask);
-        if may {
-            set.insert(f.id);
-        }
     }
-    program.set_may_throw_table(set);
 }
 
 /// Whether the signature is the only account of what `f` raises.
@@ -347,6 +337,8 @@ fn taints(edge: &CallEdge) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use axle_diagnostics::Span;
     use axle_hir::naming::ctor_of;
     use axle_hir::{
@@ -398,12 +390,22 @@ mod tests {
         HirBlock::new(vec![], Span::dummy())
     }
 
+    /// Every function whose mask lets something out.
+    fn throwing(program: &HirProgram) -> HashSet<FunctionId> {
+        program
+            .functions
+            .iter()
+            .filter(|f| f.may_throw())
+            .map(|f| f.id)
+            .collect()
+    }
+
     #[test]
     fn pure_function_is_not_in_set() {
         let mut p = HirProgram::new();
         p.push_function(dummy_fn("pure", empty_block(), vec![]));
         compute(&mut p);
-        assert!(p.may_throw.is_empty());
+        assert!(throwing(&p).is_empty());
     }
 
     /// A body that raises nothing is clean whatever its signature declares.
@@ -417,7 +419,7 @@ mod tests {
         ));
         compute(&mut p);
         assert!(
-            p.may_throw.is_empty(),
+            throwing(&p).is_empty(),
             "a body that cannot raise is not in the set whatever its signature says"
         );
     }
@@ -432,7 +434,7 @@ mod tests {
             vec![HirType::User(TypeId::new(1))],
         ));
         compute(&mut p);
-        assert_eq!(p.may_throw.len(), 1);
+        assert_eq!(throwing(&p).len(), 1);
     }
 
     /// An `async` function is classified by its signature.
@@ -447,7 +449,7 @@ mod tests {
         f.is_async = true;
         p.push_function(f);
         compute(&mut p);
-        assert_eq!(p.may_throw.len(), 1);
+        assert_eq!(throwing(&p).len(), 1);
     }
 
     #[test]
@@ -473,7 +475,7 @@ mod tests {
         );
         p.push_function(dummy_fn("direct_throw", body, vec![]));
         compute(&mut p);
-        assert_eq!(p.may_throw.len(), 1);
+        assert_eq!(throwing(&p).len(), 1);
     }
 
     /// A `throw` the body's own `try` answers never leaves it, so the function
@@ -588,7 +590,7 @@ fn mismatched() : i32 ! Boom {
         p.push_function(dummy_fn("caller", body, vec![]));
 
         compute(&mut p);
-        assert_eq!(p.may_throw.len(), 2, "caller should also be in set");
+        assert_eq!(throwing(&p).len(), 2, "caller should also be in set");
     }
 
     /// The launch door raises with no call edge behind it, so a spawn-only body
@@ -642,15 +644,15 @@ fn mismatched() : i32 ! Boom {
 
         compute(&mut p);
         assert!(
-            p.may_throw.contains(&spawner_id),
+            throwing(&p).contains(&spawner_id),
             "the launch door raises on a platform refusal, so the spawner is tainted"
         );
         assert!(
-            p.may_throw.contains(&caller_id),
+            throwing(&p).contains(&caller_id),
             "the spawner's taint reaches its caller through the ordinary fixpoint"
         );
         assert!(
-            !p.may_throw.contains(&target_id),
+            !throwing(&p).contains(&target_id),
             "a non-throwing target is not tainted: the set must not have collapsed"
         );
     }
@@ -665,7 +667,7 @@ fn mismatched() : i32 ! Boom {
         f.is_native = true;
         p.push_function(f);
         compute(&mut p);
-        assert!(p.may_throw.is_empty());
+        assert!(throwing(&p).is_empty());
     }
 
     #[test]
@@ -679,7 +681,7 @@ fn mismatched() : i32 ! Boom {
         f.is_native = true;
         p.push_function(f);
         compute(&mut p);
-        assert_eq!(p.may_throw.len(), 1);
+        assert_eq!(throwing(&p).len(), 1);
     }
 
     /// An `Import` is an unresolved cross-module callee, so its caller is
@@ -709,7 +711,7 @@ fn mismatched() : i32 ! Boom {
         p.push_function(dummy_fn("calls_import", body, vec![]));
         compute(&mut p);
         assert_eq!(
-            p.may_throw.len(),
+            throwing(&p).len(),
             1,
             "an import call taints its caller conservatively"
         );
@@ -747,7 +749,7 @@ fn mismatched() : i32 ! Boom {
         p.push_function(dummy_fn("calls_lambda", body, vec![]));
         compute(&mut p);
         assert_eq!(
-            p.may_throw.len(),
+            throwing(&p).len(),
             1,
             "a lambda call taints its caller conservatively"
         );
@@ -844,7 +846,7 @@ fn mismatched() : i32 ! Boom {
         let make_id = p.push_function(alloc_fn("make", foo));
         compute(&mut p);
         assert!(
-            p.may_throw.contains(&make_id),
+            throwing(&p).contains(&make_id),
             "allocating a throwing ctor must taint the caller"
         );
     }
@@ -859,7 +861,7 @@ fn mismatched() : i32 ! Boom {
         let make_id = p.push_function(alloc_fn("make", foo));
         compute(&mut p);
         assert!(
-            !p.may_throw.contains(&make_id),
+            !throwing(&p).contains(&make_id),
             "a non-throwing ctor must not taint the caller"
         );
     }
@@ -874,7 +876,7 @@ fn mismatched() : i32 ! Boom {
         let make_id = p.push_function(alloc_fn("make", file));
         compute(&mut p);
         assert!(
-            p.may_throw.contains(&make_id),
+            throwing(&p).contains(&make_id),
             "a handle `_new` declaring throws must taint the caller"
         );
     }
@@ -889,7 +891,7 @@ fn mismatched() : i32 ! Boom {
         let make_id = p.push_function(alloc_fn("make", map));
         compute(&mut p);
         assert!(
-            !p.may_throw.contains(&make_id),
+            !throwing(&p).contains(&make_id),
             "a throws-free handle `_new` must not taint the caller"
         );
     }
@@ -921,7 +923,7 @@ fn mismatched() : i32 ! Boom {
         let derived_id = p.push_function(super_call_fn(&ctor_of("Derived"), base_ctor));
         compute(&mut p);
         assert!(
-            p.may_throw.contains(&derived_id),
+            throwing(&p).contains(&derived_id),
             "super-calling a throwing base ctor must taint the derived ctor"
         );
     }
@@ -957,11 +959,11 @@ class Derived : Base {
                 .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
         };
         assert!(
-            program.may_throw.contains(&fid_of("Base::__ctor")),
+            throwing(&program).contains(&fid_of("Base::__ctor")),
             "a lambda call is an opaque callee and taints the base ctor"
         );
         assert!(
-            program.may_throw.contains(&fid_of("Derived::__ctor")),
+            throwing(&program).contains(&fid_of("Derived::__ctor")),
             "the super edge is the only path that carries the taint to the derived ctor"
         );
     }
@@ -976,7 +978,7 @@ class Derived : Base {
         let derived_id = p.push_function(super_call_fn(&ctor_of("Derived"), base_ctor));
         compute(&mut p);
         assert!(
-            !p.may_throw.contains(&derived_id),
+            !throwing(&p).contains(&derived_id),
             "a non-throwing base ctor must not taint the derived ctor"
         );
     }
@@ -1009,15 +1011,13 @@ class Derived : Base {
         let caller = p.functions[1].id;
 
         compute(&mut p);
-        assert!(p.may_throw.contains(&caller), "the edge taints the caller");
-        let once = p.may_throw.clone();
+        assert!(throwing(&p).contains(&caller), "the edge taints the caller");
+        let once = throwing(&p);
         compute(&mut p);
-        assert_eq!(p.may_throw, once, "a second run must change nothing");
+        assert_eq!(throwing(&p), once, "a second run must change nothing");
         assert!(
-            p.functions
-                .iter()
-                .all(|f| f.may_throw == p.may_throw.contains(&f.id)),
-            "the per-function mirror stays in lockstep with the table"
+            p.functions.iter().all(|f| f.may_throw == f.may_throw()),
+            "the serialised flag stays in lockstep with the mask"
         );
 
         // Drop the edge, as `fault_lower` does when it retargets a bounded
@@ -1025,11 +1025,11 @@ class Derived : Base {
         p.functions[1].body = empty_block();
         compute(&mut p);
         assert!(
-            !p.may_throw.contains(&caller),
+            !throwing(&p).contains(&caller),
             "a taint whose only source is gone does not survive a recompute"
         );
         assert!(
-            p.may_throw.contains(&callee),
+            throwing(&p).contains(&callee),
             "the callee still declares it throws"
         );
     }
@@ -1065,15 +1065,15 @@ fn caller() : i32 { return swallows(); }
                 .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
         };
         assert!(
-            program.may_throw.contains(&fid_of("risky")),
+            throwing(&program).contains(&fid_of("risky")),
             "the raiser declares its throw and is in the set"
         );
         assert!(
-            !program.may_throw.contains(&fid_of("swallows")),
+            !throwing(&program).contains(&fid_of("swallows")),
             "a site whose whole `!` set is caught here emits no poll"
         );
         assert!(
-            !program.may_throw.contains(&fid_of("caller")),
+            !throwing(&program).contains(&fid_of("caller")),
             "and nothing escapes to its caller either"
         );
     }
@@ -1107,7 +1107,7 @@ fn partial() : i32 ! Bang {
                 .functions
                 .iter()
                 .find(|f| f.name == "partial")
-                .is_some_and(|f| program.may_throw.contains(&f.id)),
+                .is_some_and(|f| throwing(&program).contains(&f.id)),
             "an uncaught `Bang` is what the wrapper answers for"
         );
     }
@@ -1158,11 +1158,11 @@ fn partial() : i32 ! Bang {
         let via_axle = p.push_function(indirect_call_fn("via_axle", FnAbi::Axle));
         compute(&mut p);
         assert!(
-            !p.may_throw.contains(&via_c),
+            !throwing(&p).contains(&via_c),
             "a C function pointer names no Axle body that could raise"
         );
         assert!(
-            p.may_throw.contains(&via_axle),
+            throwing(&p).contains(&via_axle),
             "an Axle function value may hold a closure that throws"
         );
     }
@@ -1348,13 +1348,11 @@ fn pure() : i32 {{ return 1; }}
         assert!(!program.may_throw_for(user_fn(&program, "pure").id));
     }
 
-    /// The flag, the mask and the program set are written in one loop, so they
-    /// cannot disagree — the lock that lets a carrier be dropped later without a
-    /// reader left on a stale fact.
+    /// Both doors answer from the mask, so neither can disagree with what
+    /// `call_effects` and `failure_record` read off `escapes`.
     #[test]
-    fn test_may_throw_flag_mask_and_program_set_agree_on_a_real_program() {
-        let src = "\
-exception Boom : RuntimeException {
+    fn test_may_throw_doors_agree_with_the_mask_on_a_real_program() {
+        let src = "exception Boom : RuntimeException {
     constructor(m : string) { super(m); }
 }
 fn risky() : i32 ! Boom { throw Boom(\"x\"); }
@@ -1376,25 +1374,22 @@ fn runner() : i32 {
         let program = analyze_code(src).expect("the fixture compiles");
         let mut raising = 0;
         for f in &program.functions {
+            let escapes = !f.escapes.is_empty();
+            assert_eq!(f.may_throw(), escapes, "`{}`: the node door", f.name);
             assert_eq!(
-                f.may_throw,
-                !f.escapes.is_empty(),
-                "`{}`: the flag mirrors the mask",
+                program.may_throw_for(f.id),
+                escapes,
+                "`{}`: the id-keyed door",
                 f.name
             );
-            assert_eq!(
-                program.may_throw.contains(&f.id),
-                f.may_throw,
-                "`{}`: the program set mirrors the flag",
-                f.name
-            );
-            if f.may_throw {
+            assert_eq!(f.may_throw, escapes, "`{}`: the serialised flag", f.name);
+            if escapes {
                 raising += 1;
             }
         }
         assert!(
             raising > 0 && raising < program.functions.len(),
-            "the fixture holds raisers and non-raisers, so the lock is not vacuous"
+            "the fixture holds raisers and non-raisers, so the agreement is not vacuous"
         );
     }
 
@@ -1431,7 +1426,7 @@ fn runner() : i32 {
         p.functions[0].body = block_of(vec![call_stmt(odd)]);
         compute(&mut p);
         assert!(
-            p.may_throw.is_empty(),
+            throwing(&p).is_empty(),
             "a cycle with no raise anywhere is clean"
         );
     }
@@ -1452,7 +1447,7 @@ fn runner() : i32 {
         p.functions[0].body = block_of(stmts);
         compute(&mut p);
         assert!(
-            p.may_throw.contains(&raiser) && p.may_throw.contains(&partner),
+            throwing(&p).contains(&raiser) && throwing(&p).contains(&partner),
             "the raiser's taint reaches its partner through the cycle"
         );
     }
@@ -1465,7 +1460,7 @@ fn runner() : i32 {
         let looping = p.push_function(dummy_fn("looping", empty_block(), vec![]));
         p.functions[0].body = block_of(vec![call_stmt(looping)]);
         compute(&mut p);
-        assert!(!p.may_throw.contains(&looping));
+        assert!(!throwing(&p).contains(&looping));
     }
 
     /// A raise two calls below a function reaches it: the propagation is a
@@ -1477,8 +1472,8 @@ fn runner() : i32 {
         let middle = p.push_function(dummy_fn("middle", block_of(vec![call_stmt(leaf)]), vec![]));
         let top = p.push_function(dummy_fn("top", block_of(vec![call_stmt(middle)]), vec![]));
         compute(&mut p);
-        assert_eq!(p.may_throw.len(), 3, "leaf, middle and top all raise");
-        assert!(p.may_throw.contains(&top));
+        assert_eq!(throwing(&p).len(), 3, "leaf, middle and top all raise");
+        assert!(throwing(&p).contains(&top));
     }
 
     /// `await` nested inside a call's argument still re-raises a class no
@@ -1523,7 +1518,7 @@ fn runner() : i32 {
         p.reraises_captured_exception.insert(join);
         compute(&mut p);
         assert!(
-            p.may_throw.contains(&join),
+            throwing(&p).contains(&join),
             "a dynamic re-raise is an escape the body cannot name"
         );
     }

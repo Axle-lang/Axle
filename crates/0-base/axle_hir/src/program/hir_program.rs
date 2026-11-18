@@ -136,17 +136,6 @@ pub struct HirProgram {
     /// Read with [`Self::node_id_watermark`], publish with
     /// [`Self::set_node_id_watermark`].
     pub(super) node_ids: NodeIdWatermark,
-    /// Functions whose body **may** propagate an exception to the caller —
-    /// through a `throw`, a declared `!` set, or a call to a member of this set.
-    /// Populated by `hir_analyses::may_throw::compute`; [`HirFunction::escapes`]
-    /// names the classes.
-    ///
-    /// Codegen skips the `axle_has_exception` poll after a callee proven
-    /// non-throwing. Native, extern and unresolved targets are members, and a
-    /// call graph `compute` cannot resolve taints **every** function: the read
-    /// ([`HirProgram::may_throw_for`]) is a bare `contains` with no "did the
-    /// analysis run" guard, so an empty set drops every poll.
-    pub may_throw: HashSet<FunctionId>,
     /// Each exception class, densely ranked most-derived-first — the domain an
     /// escaping set is indexed on. Written by `hir_analyses::error_numbering`.
     pub errors: ErrorRanks,

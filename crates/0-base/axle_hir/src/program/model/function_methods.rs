@@ -237,6 +237,17 @@ impl HirFunction {
         self.escapes = escapes;
     }
 
+    /// Whether the body may let an exception out to its caller: some class
+    /// can leave it ([`Self::escapes`] is not empty).
+    ///
+    /// A projection of the mask, not a second carrier, so it cannot disagree
+    /// with what `call_effects` and `failure_record` read. An unanalysed
+    /// function answers `false`, the direction that drops a poll; see
+    /// [`crate::HirProgram::may_throw_for`] for why that window stays closed.
+    pub fn may_throw(&self) -> bool {
+        !self.escapes.is_empty()
+    }
+
     /// Stamp [`Self::reach`] — the fact's one write door (CONV-040).
     /// `hir_passes::reach` is the single pass that concludes it.
     ///

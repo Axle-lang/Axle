@@ -212,7 +212,7 @@ impl Scan<'_> {
                 .program
                 .resolve_call_fid(target)
                 .and_then(|fid| self.program.try_function(fid))
-                .is_none_or(|callee| callee.may_throw),
+                .is_none_or(HirFunction::may_throw),
             HirCallTarget::TraitMethod { .. }
             | HirCallTarget::Constructor(_)
             | HirCallTarget::Indirect(_)

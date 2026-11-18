@@ -8,9 +8,9 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
-    HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirThrowStmt, HirTryCatchStmt, HirType,
-    HirTypeDef, LocalId, Rethrow, TypeId, WithheldLevel,
+    ErrorMask, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr,
+    HirExprKind, HirNodeId, HirProgram, HirSpawn, HirStmt, HirStmtKind, HirThrowStmt,
+    HirTryCatchStmt, HirType, HirTypeDef, LocalId, Rethrow, TypeId, WithheldLevel,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -486,7 +486,7 @@ fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
     let mut hir = HirProgram::new();
     let thrower = hir.push_function(unit_fn("thrower"));
     hir.push_function(unit_fn("fin_marker"));
-    hir.may_throw.insert(thrower);
+    hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
     let try_stmt = HirTryCatchStmt {
         try_block: block(vec![]),
         catches: vec![catch_clause(
@@ -594,7 +594,7 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     let mut hir = HirProgram::new();
     let thrower = hir.push_function(unit_fn("thrower"));
     hir.push_function(unit_fn("cleanup_marker"));
-    hir.may_throw.insert(thrower);
+    hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
     let mut call = unit_call(0);
     if let HirExprKind::Call(c) = &mut call.kind {
         c.effect.site_mut().unwind_cleanups = axle_hir::UnwindCleanups {
@@ -654,7 +654,7 @@ impl ExitReleaseScene {
         let thrower = hir.push_function(unit_fn("thrower"));
         hir.push_function(unit_fn("cleanup_marker"));
         hir.push_function(unit_fn("finally_marker"));
-        hir.may_throw.insert(thrower);
+        hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
         Self { hir }
     }
 

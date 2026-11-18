@@ -207,7 +207,8 @@ call it holds.
 
 ### The post-call check
 
-After each call to a fn whose `may_throw` is `true`, codegen emits one of two
+After each call to a fn whose error mask lets something out
+(`read::function::may_throw`, which asks `HirProgram::may_throw_for`), codegen emits one of two
 questions — never both:
 
 ```llvm
@@ -231,7 +232,7 @@ of one cleanup set share an arm only when they read it from the same place.
 
 Sema's [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md)
 computes `may_throw`; codegen skips the check for calls proven
-non-throwing → zero cost for the normal hot path. The set is built over every
+non-throwing → zero cost for the normal hot path. The mask is built over every
 call shape — a `Call`, the constructor an allocation runs, and the base
 constructor a `super(...)` statement runs — so the poll after `new Derived()`
 is present whenever any constructor up the chain can throw. The proof is a

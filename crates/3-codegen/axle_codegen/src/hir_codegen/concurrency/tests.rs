@@ -7,16 +7,14 @@
 //! bare `ProgramCodegen` probe function and proves the emitted IR
 //! with `module.verify()`.
 
-use std::collections::HashSet;
-
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    AbandonedBlockRelease, ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirBlock, HirExpr,
-    HirExprKind, HirFunction, HirJoinCreate, HirNodeId, HirParameter, HirProgram, HirSpawn,
-    HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, UnwindEdge,
+    AbandonedBlockRelease, ArenaId, ArraySize, ErrorMask, HirAllocStrategy, HirAllocation,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirNodeId, HirParameter,
+    HirProgram, HirSpawn, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, UnwindEdge,
 };
 
 use axle_codegen_kernel::calls::FnParams;
@@ -398,7 +396,7 @@ fn test_abi64_encoding_of_refuses_what_the_slot_cannot_carry() {
 /// What sema stamped on a spawned `new` and the constructor it runs.
 #[derive(Clone, Copy)]
 enum SpawnedConstructor {
-    /// `may_throw` is false.
+    /// Its mask lets nothing out.
     CannotRaise,
     /// Raises, and the site's edge releases the block (`HeapFree`).
     RaisesAllocationOwned,
@@ -432,7 +430,7 @@ fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
         SpawnedConstructor::RaisesAllocationOwned => AbandonedBlockRelease::HeapFree,
     };
     if !matches!(stamp, SpawnedConstructor::CannotRaise) {
-        hir.set_may_throw_table(HashSet::from([constructor]));
+        hir.functions[constructor.0 as usize].set_escapes(ErrorMask::unnamed());
     }
     let mut unwind = UnwindEdge::default();
     unwind.set_abandoned_block_release(release);

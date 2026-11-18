@@ -104,9 +104,12 @@ dereference for an answer it discards.
   `buffer_bytes`) and an index lvalue's `idx_signedness` / `len_source`
   (`HirLValue::set_index_idx_signedness`, `set_index_len_source`) have the same
   doors the expression forms have, so one fact is not written through two shapes.
-- **Reading is always bare.** `f.may_throw`, never `f.may_throw()`. A read door
-  over a `pub` field guards nothing: the field is reachable either way, and the
-  accessor is one more name over one more line.
+- **Reading is always bare.** `f.uses_arena`, never `f.uses_arena()`. A read
+  door over a `pub` field guards nothing: the field is reachable either way, and
+  the accessor is one more name over one more line. A method that **projects
+  another field** is not a read door but a query, and it is how the projection
+  is read: `f.may_throw()` is `!f.escapes.is_empty()`, and
+  `CallEffect::never_returns` compares `returns`.
 - **A fact is carried once.** A node field and a `HirProgram` table holding the
   same fact, written by the same pass, are two answers to one question: they
   drift at the first pass that updates one of them, and nothing goes red. The

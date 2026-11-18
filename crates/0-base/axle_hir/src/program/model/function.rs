@@ -183,15 +183,12 @@ pub struct HirFunction {
     /// Floating-point precision contract; codegen stamps the matching fast-math
     /// flag bundle on each float instruction. Defaults to [`FpMode::Contract`].
     pub fp_mode: FpMode,
-    /// `true` when the body **may** propagate an exception to its caller — a
-    /// direct `throw`, a non-empty `! E` set, or a transitive call to a
-    /// may-throwing function. `may_throw::compute` writes this mirror and the
-    /// program-wide [`crate::HirProgram::may_throw`] set in one loop.
+    /// `!escapes.is_empty()`, written beside the mask by `may_throw::compute`
+    /// and kept in the serialised layout of a carried body.
     ///
-    /// Defaults to `false`, the direction that does **not** protect: a reader
-    /// drops the per-call exception poll on it, so a function read before the
-    /// analysis ran is taken as unable to throw. Position of the analysis and the
-    /// taint of an unresolvable call graph keep that window closed.
+    /// No reader asks it: [`HirFunction::may_throw`] projects
+    /// [`Self::escapes`], so a copy that kept its source's flag under a fresh
+    /// id cannot answer differently from its mask.
     ///
     /// Written through [`HirFunction::set_may_throw`] alone (CONV-040).
     #[serde(default)]

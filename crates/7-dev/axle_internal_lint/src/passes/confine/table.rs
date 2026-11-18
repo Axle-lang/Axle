@@ -50,8 +50,8 @@ pub enum Shape {
     /// way and for the same reason: a field name alone is too common to be a
     /// subject, and a fact reaches the HIR through a node, not a spelling. The
     /// anchor also keeps the two apart where a field and a table share a name —
-    /// `program.may_throw` is the program-wide set, written by the analysis that
-    /// fills it, and `program` is no node.
+    /// a program-wide table is written by the analysis that fills it, and
+    /// `program` is no node.
     HirNodeFieldWrite,
     /// A path ending in these segments, called or named: `TargetMachine::
     /// write_to_file`, `AddressSpace::default`. Matched right to left, so a

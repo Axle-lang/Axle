@@ -54,5 +54,5 @@ fn is_candidate(f: &HirFunction) -> bool {
         && !f.is_template_body
         && !f.carried_body
         && !f.uses_arena
-        && !f.may_throw
+        && !f.may_throw()
 }

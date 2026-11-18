@@ -31,20 +31,18 @@ impl HirProgram {
         self.functions.get(id.0 as usize)
     }
 
-    /// `true` when the function `id` is in the analyzer's `may_throw`
-    /// set — its body can propagate an exception to the caller. Codegen
-    /// consults this at every call site to decide whether the post-call
-    /// `axle_has_exception` polling check is needed (skipped for a
-    /// callee proven non-throwing).
+    /// Whether a call to `id` can let an exception out to its caller — the
+    /// id-keyed face of [`HirFunction::may_throw()`], the question codegen asks at
+    /// every call site before planting the post-call poll.
     ///
-    /// The set is the fact's one carrier, so this is the question every
-    /// id-keyed reader asks; a reader holding the node reads the mirror
-    /// on [`HirFunction`]. `false` when the analysis has not run — an
-    /// empty set therefore answers "nothing throws", which is why the
-    /// unresolvable-graph path taints every function instead of
-    /// returning; see [`HirProgram::may_throw`].
+    /// `false` for an id the program does not carry, and for a function
+    /// `may_throw::compute` has not reached: an empty mask is the default, the
+    /// direction that drops the poll. The analysis taints every function when
+    /// it cannot resolve the call graph, so it never leaves that window open.
     pub fn may_throw_for(&self, id: FunctionId) -> bool {
-        self.may_throw.contains(&id)
+        self.try_function(id)
+            .filter(|f| f.id == id)
+            .is_some_and(HirFunction::may_throw)
     }
 
     /// `expected` plus every class id whose `base` chain transitively
@@ -472,7 +470,7 @@ mod tests {
         let (p, main_fid, ..) = fixture();
         assert!(
             !p.may_throw_for(main_fid),
-            "an empty may_throw set means analysis has not run — conservative false"
+            "an empty mask means the analysis has not run, so the answer is false"
         );
     }
 

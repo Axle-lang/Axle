@@ -139,11 +139,6 @@ impl HirProgram {
         self.loop_guard_ranges.extend(ranges);
     }
 
-    /// Publish [`Self::may_throw`]; `hir_analyses::may_throw` alone concludes it.
-    pub fn set_may_throw_table(&mut self, may_throw: HashSet<FunctionId>) {
-        self.may_throw = may_throw;
-    }
-
     /// Publish [`Self::tail_call_sites`]; `hir_analyses::tail_call` alone
     /// concludes it.
     pub fn set_tail_call_sites(&mut self, tail_call_sites: HashSet<HirNodeId>) {

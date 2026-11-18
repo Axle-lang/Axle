@@ -350,14 +350,13 @@ fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use axle_common::{abi::symbol, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        naming, AbandonedBlockRelease, ArenaId, CtorDisposition, HirAllocStrategy, HirAllocation,
-        HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId,
-        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
+        naming, AbandonedBlockRelease, ArenaId, CtorDisposition, ErrorMask, HirAllocStrategy,
+        HirAllocation, HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
+        HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
+        Visibility,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -514,13 +513,11 @@ mod tests {
         release: AbandonedBlockRelease,
     ) -> HirProgram {
         let mut hir = box_program(kind, CtorDisposition::Invoked, false);
-        let constructor = hir
-            .functions
-            .iter()
+        hir.functions
+            .iter_mut()
             .find(|f| f.name == BOX_CTOR)
-            .map(|f| f.id)
-            .expect("box_program registers the constructor");
-        hir.set_may_throw_table(HashSet::from([constructor]));
+            .expect("box_program registers the constructor")
+            .set_escapes(ErrorMask::unnamed());
         let make = hir
             .functions
             .iter_mut()

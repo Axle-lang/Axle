@@ -54,7 +54,8 @@ that was already split out is never split again. Bodies that `inline_decision`
 keeps out of line (a cold heat, or `@inline(never)`) are skipped for the same
 reason: splitting them would move no cost off a caller that folds them.
 
-Those three verdicts (`is_template_body`, `uses_arena`, `may_throw`) are official
+Those three verdicts (`is_template_body`, `uses_arena`, `may_throw()` — the
+error mask's answer) are official
 stamps of `run_analyses`, which runs after this pass. The pass computes them on
 entry from the same analyses (`template_body`, `arena_usage`, `may_throw`), as
 `licm` does for `may_throw`. It stays `Optimise`, declares no inter-phase

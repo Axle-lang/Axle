@@ -256,7 +256,7 @@ fn write_function(
             .collect();
         let _ = writeln!(out, "      throws: [{}]", throws.join(", "));
     }
-    if f.may_throw {
+    if f.may_throw() {
         out.push_str("      may_throw: true\n");
     }
     if f.uses_arena {

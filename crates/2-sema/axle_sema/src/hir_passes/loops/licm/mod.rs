@@ -50,10 +50,10 @@
 //! reassignment the dependency scan would see, and Axle has no alias analysis
 //! to say otherwise.
 //!
-//! [`run`] snapshots `HirProgram::purity` / `may_throw` itself, calling
-//! `hir_analyses::purity` / `may_throw` directly, because `run_analyses` — the
-//! official phase-3 stamp — runs after this transform; the snapshot never
-//! reaches codegen.
+//! [`run`] snapshots `HirProgram::purity` and the set of functions whose mask
+//! lets something out itself, calling `hir_analyses::purity` / `may_throw`
+//! directly, because `run_analyses` — the official phase-3 stamp — runs after
+//! this transform; the snapshot never reaches codegen.
 //!
 //! A sub-expression temporary is minted through [`LocalMinter`], never
 //! `max(locals) + 1`: a `for` / `for-of` induction is bound to a phi with no
@@ -65,12 +65,14 @@
 mod invariance;
 mod load_hoist;
 
+use std::collections::HashSet;
 use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
+    FunctionId, HirBlock, HirForLoopStmt, HirForPattern, HirProgram, HirStmt, HirStmtKind,
+    NodeIdAllocator,
 };
 
 use axle_hir_facts::place::addr_taken::{self, AddressTaken};
@@ -90,7 +92,12 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     purity::run(program);
     may_throw::compute(program);
     let purity = program.purity.clone();
-    let may_throw = program.may_throw.clone();
+    let may_throw: HashSet<FunctionId> = program
+        .functions
+        .iter()
+        .filter(|f| f.may_throw())
+        .map(|f| f.id)
+        .collect();
     let mut ids = program.take_node_id_allocator();
     for f in program.iter_user_functions_mut() {
         // Whole-function aliasing floor: a binding whose address escapes the

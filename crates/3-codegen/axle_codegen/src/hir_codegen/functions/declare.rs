@@ -199,7 +199,7 @@ trait DeclaredAttrs {
     /// false.
     ///
     /// - **Axle fns** — a throw stashes a thread-local and returns normally (the
-    ///   polling model, `exceptions::post_call_check`); `program.may_throw`
+    ///   polling model, `exceptions::post_call_check`); `may_throw_for`
     ///   decides where the poll goes, never whether the stack unwinds.
     /// - **Native FFI fns** — they expand to plain `extern "C"` fns whose
     ///   `panic!` aborts the process rather than unwinding across the boundary.

@@ -224,9 +224,9 @@ pub(in crate::hir_codegen) fn returns_fresh_alloc(f: &HirFunction) -> bool {
 }
 
 /// Whether the function's own body may propagate an exception to its caller —
-/// the per-node mirror of [`may_throw`]'s id-keyed set.
+/// the node-held face of [`may_throw`]'s id-keyed question; both read the mask.
 pub(in crate::hir_codegen) fn body_may_throw(f: &HirFunction) -> bool {
-    f.may_throw
+    f.may_throw()
 }
 
 /// Whether the function's body can reach an arena allocation, so codegen emits

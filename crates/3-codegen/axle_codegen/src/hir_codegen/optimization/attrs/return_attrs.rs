@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn plan(
 mod tests {
     use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{HirProgram, PointerNullability, Stamped, TypeId};
+    use axle_hir::{ErrorMask, HirProgram, PointerNullability, Stamped, TypeId};
 
     use axle_codegen_kernel::ir::Context;
     use axle_codegen_kernel::types::Packing;
@@ -116,11 +116,14 @@ mod tests {
 
     /// A function with no fact stamped but the two the plan reads.
     fn stamped(returns_fresh: bool, may_throw: bool) -> HirFunction {
-        HirFunction {
-            may_throw,
+        let mut f = HirFunction {
             returns_fresh_alloc: Stamped::conservative(returns_fresh),
             ..Default::default()
+        };
+        if may_throw {
+            f.set_escapes(ErrorMask::unnamed());
         }
+        f
     }
 
     /// A non-null pointer return earns the nullness pair and the pointee's
