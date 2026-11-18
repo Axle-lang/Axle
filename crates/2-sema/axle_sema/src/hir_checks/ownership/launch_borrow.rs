@@ -33,6 +33,7 @@ use axle_hir::{
     LocalId, ParamId, PlaceRef,
 };
 
+use super::place_aliases::PlaceAliases;
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -58,7 +59,7 @@ pub(crate) fn check_function(
         program,
         borrowed_params,
         receiver_name,
-        aliases: HashMap::new(),
+        aliases: PlaceAliases::new(),
         errors,
     };
     visitor.visit_block(&f.body);
@@ -71,9 +72,8 @@ struct LaunchBorrow<'a> {
     /// How the borrowed receiver is named, `None` when the function owns it or
     /// has none.
     receiver_name: Option<String>,
-    /// Locals currently bound to a borrowed place, with its path. Grown and
-    /// cleared in source order, as `borrow_escape` tracks its aliases.
-    aliases: HashMap<LocalId, String>,
+    /// Locals currently bound to a borrowed place, with its path.
+    aliases: PlaceAliases<String>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -109,7 +109,7 @@ impl LaunchBorrow<'_> {
         match root {
             PlaceRef::Param(id) => self.borrowed_params.get(id).cloned(),
             PlaceRef::SelfExpr => self.receiver_name.clone(),
-            PlaceRef::Local(id) => self.aliases.get(id).cloned(),
+            PlaceRef::Local(id) => self.aliases.get(*id).cloned(),
             PlaceRef::Field(_)
             | PlaceRef::SafeField(_)
             | PlaceRef::Global(_)
@@ -121,20 +121,16 @@ impl LaunchBorrow<'_> {
 
     /// Record, or clear, what a local is bound to.
     fn rebind(&mut self, local: LocalId, value: Option<&HirExpr>) {
-        match value.and_then(|v| self.borrowed_name(v)) {
-            Some(path) => {
-                self.aliases.insert(local, path);
-            }
-            None => {
-                self.aliases.remove(&local);
-            }
-        }
+        let path = value.and_then(|v| self.borrowed_name(v));
+        self.aliases.rebind(local, path);
     }
 }
 
 impl HirVisit for LaunchBorrow<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        let region = self.aliases.enter_stmt(stmt);
         walk_hir_stmt(self, stmt);
+        self.aliases.leave(region);
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             self.rebind(decl.local, decl.init.as_ref());
         }
@@ -144,7 +140,9 @@ impl HirVisit for LaunchBorrow<'_> {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
             self.refuse_borrowed_arguments(spawn);
         }
+        let region = self.aliases.enter_expr(expr);
         walk_hir_expr(self, expr);
+        self.aliases.leave(region);
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(id) = &assign.target {
                 self.rebind(*id, Some(&assign.value));

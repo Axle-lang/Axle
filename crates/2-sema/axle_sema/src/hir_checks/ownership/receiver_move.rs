@@ -23,8 +23,8 @@
 //! the flow lattice seeds every declared local as an owner, so it would let `s`
 //! move freely — and carries the field here: handing `s` on, under a cast or
 //! not, is refused as handing `self.store` on. A rebinding to anything else
-//! clears it; the map is flow-insensitive, so a rebinding in one branch clears
-//! it for both, the one direction in which this rule stays silent.
+//! clears it only when it runs on every path (`place_aliases`): a rebinding in
+//! one branch leaves the alias standing for the path that skipped it.
 //!
 //! Conservative in the refusing direction: a field moved out and refilled
 //! before anything reads it (`take(self.store); self.store = new Store();`,
@@ -46,8 +46,6 @@
 //!
 //! [`OwnershipFacts`]: axle_hir_facts::ownership::retention::OwnershipFacts
 
-use std::collections::HashMap;
-
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId,
@@ -57,6 +55,7 @@ use axle_hir_facts::ownership::escape;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+use super::place_aliases::PlaceAliases;
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -75,7 +74,7 @@ pub(crate) fn check_function(
         facts,
         receiver,
         consumed_with_user_drop: receiver_is_consumed_by_user_drop(program, f, receiver),
-        aliases: HashMap::new(),
+        aliases: PlaceAliases::new(),
         errors,
     };
     visitor.visit_block(&f.body);
@@ -117,7 +116,7 @@ struct ReceiverMove<'a> {
     /// Locals currently bound to a field of the receiver, with the field's
     /// path. Grown and cleared in source order, as `borrow_escape` tracks its
     /// aliases.
-    aliases: HashMap<LocalId, String>,
+    aliases: PlaceAliases<String>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -177,21 +176,15 @@ impl ReceiverMove<'_> {
             value = &c.expr;
         }
         if let HirExprKind::Local(id) = &value.kind {
-            return self.aliases.get(id).cloned();
+            return self.aliases.get(*id).cloned();
         }
         self.receiver_field(value)
     }
 
     /// Record, or clear, what a local is bound to.
     fn rebind(&mut self, local: LocalId, value: Option<&HirExpr>) {
-        match value.and_then(|v| self.names_receiver_field(v)) {
-            Some(path) => {
-                self.aliases.insert(local, path);
-            }
-            None => {
-                self.aliases.remove(&local);
-            }
-        }
+        let path = value.and_then(|v| self.names_receiver_field(v));
+        self.aliases.rebind(local, path);
     }
 }
 
@@ -200,7 +193,9 @@ impl HirVisit for ReceiverMove<'_> {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.refuse_if_returned(value);
         }
+        let region = self.aliases.enter_stmt(stmt);
         walk_hir_stmt(self, stmt);
+        self.aliases.leave(region);
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             self.rebind(d.local, d.init.as_ref());
         }
@@ -224,7 +219,9 @@ impl HirVisit for ReceiverMove<'_> {
                 self.refuse_if_receiver_field(&a.value);
             }
         }
+        let region = self.aliases.enter_expr(expr);
         walk_hir_expr(self, expr);
+        self.aliases.leave(region);
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Local(id) = &a.target {
                 self.rebind(*id, Some(&a.value));

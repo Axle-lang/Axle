@@ -9,6 +9,7 @@ pub mod flow;
 pub mod launch_borrow;
 pub mod mut_struct;
 pub mod mutate;
+mod place_aliases;
 mod projection;
 pub mod receiver_move;
 pub mod receiver_mut;

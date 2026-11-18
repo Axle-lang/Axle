@@ -48,6 +48,7 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::escape;
 
+use super::place_aliases::PlaceAliases;
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -92,7 +93,7 @@ pub(crate) fn check_function(
     let mut visitor = BorrowEscapeVisitor {
         program,
         borrow_params,
-        borrow_locals: HashMap::new(),
+        borrow_locals: PlaceAliases::new(),
         errors,
     };
 
@@ -134,10 +135,9 @@ struct BorrowEscapeVisitor<'a> {
     program: &'a HirProgram,
     /// `ParamId.0` → name for every tracked borrow parameter.
     borrow_params: HashMap<u32, String>,
-    /// `LocalId.0` → the borrow a local carries via `let r = p;` or `r = p;`;
-    /// `r = <non-borrow>;` clears it. Source-order growth sees an alias before
-    /// any escape that uses it.
-    borrow_locals: HashMap<u32, Carried>,
+    /// The borrow a local carries via `let r = p;` or `r = p;`. A rebinding to a
+    /// non-borrow clears it only on a path that cannot be skipped.
+    borrow_locals: PlaceAliases<Carried>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -159,7 +159,7 @@ impl BorrowEscapeVisitor<'_> {
                 name: name.clone(),
                 shape: BorrowShape::Binding,
             }),
-            PlaceRef::Local(id) => self.borrow_locals.get(&id.0).cloned(),
+            PlaceRef::Local(id) => self.borrow_locals.get(*id).cloned(),
             PlaceRef::Global(_)
             | PlaceRef::ScopedPath { .. }
             | PlaceRef::SelfExpr
@@ -172,7 +172,7 @@ impl BorrowEscapeVisitor<'_> {
     fn borrow_name(&self, root: PlaceRef<'_>) -> Option<String> {
         match root {
             PlaceRef::Param(id) => self.borrow_params.get(&id.0).cloned(),
-            PlaceRef::Local(id) => self.borrow_locals.get(&id.0).map(|c| c.name.clone()),
+            PlaceRef::Local(id) => self.borrow_locals.get(*id).map(|c| c.name.clone()),
             PlaceRef::Field(_)
             | PlaceRef::SafeField(_)
             | PlaceRef::Global(_)
@@ -245,15 +245,16 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         match &stmt.kind {
             // A local aliasing a borrow joins the tracked set.
             HirStmtKind::VariableDecl(decl) => {
-                if let Some(carried) = decl.init.as_ref().and_then(|init| self.carried(init)) {
-                    self.borrow_locals.insert(decl.local.0, carried);
-                }
+                let carried = decl.init.as_ref().and_then(|init| self.carried(init));
+                self.borrow_locals.rebind(decl.local, carried);
             }
             // Through `flag_returned_value` so each branch of a conditional is caught.
             HirStmtKind::Return(Some(e)) => self.flag_returned_value(e),
             _ => {}
         }
+        let region = self.borrow_locals.enter_stmt(stmt);
         walk_hir_stmt(self, stmt);
+        self.borrow_locals.leave(region);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -273,14 +274,8 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 
             // `r = p;` aliases the borrow; `r = <non-borrow>` clears the stale alias.
             if let HirLValue::Local(id) = &a.target {
-                match self.carried(&a.value) {
-                    Some(carried) => {
-                        self.borrow_locals.insert(id.0, carried);
-                    }
-                    None => {
-                        self.borrow_locals.remove(&id.0);
-                    }
-                }
+                let carried = self.carried(&a.value);
+                self.borrow_locals.rebind(*id, carried);
             }
         }
 
@@ -290,7 +285,9 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 self.flag_if_borrow(&c.value, via, Position::Store);
             }
         }
+        let region = self.borrow_locals.enter_expr(expr);
         walk_hir_expr(self, expr);
+        self.borrow_locals.leave(region);
     }
 }
 

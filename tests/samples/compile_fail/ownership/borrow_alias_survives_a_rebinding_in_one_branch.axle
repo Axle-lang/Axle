@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0513
+// `r` aliases the borrowed parameter and is rebound to a fresh object on one
+// path only. On the other path the return still hands the caller's object back
+// as if it were the function's own.
+class Box {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+fn pick(b : Box, fresh : bool) : Box {
+    let mut r : Box = b;
+    if (fresh) {
+        r = new Box(1);
+    }
+    return r;
+}
+
+fn main() : i32 {
+    let b : Box = new Box(0);
+    let r : Box = pick(b, false);
+    return r.v;
+}

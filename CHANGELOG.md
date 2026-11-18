@@ -44,6 +44,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A borrowed place rebound on one path only is still tracked.** A local bound to a field of
+  `self` or to a borrowed parameter and then rebound inside an `if`, a loop or a `match` kept no
+  alias on the other path, so handing it to an `own` parameter (`E0765`), launching it (`E0509`) or
+  returning it (`E0513`) went unreported. The alias now stands until a rebinding that runs on
+  every path.
+- **A binding the body re-initialises is readable by a `do … while` test.** The ownership check
+  read the test before the body, so `do { a = new Node(); } while (a.v < 3);` after `a` had been
+  handed away was refused with `E0501`.
 - **A plain `new` into a `Shared<T>` slot gets the `share new` hint everywhere.** `E0034` was raised
   at a `let` and a `return` only; a store, an argument, a struct field, an enum payload and a
   `super(...)` argument now give the same diagnostic instead of a generic type mismatch.

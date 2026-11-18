@@ -1,0 +1,35 @@
+// EXPECT_ERROR: E0765
+// `s` names `self.store` and is rebound to a fresh object on one path only. On
+// the other path it still names the object `self` owns, so handing it to an
+// `own` parameter gives that object a second owner.
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = new i32[16];
+    }
+}
+
+class Holder {
+    store : Store,
+    constructor(own s : Store) {
+        self.store = s;
+    }
+}
+
+class Owner {
+    store : Store,
+    holder : Holder,
+    constructor(fresh : bool) {
+        self.store = new Store();
+        let mut s : Store = self.store;
+        if (fresh) {
+            s = new Store();
+        }
+        self.holder = new Holder(s);
+    }
+}
+
+fn main() : i32 {
+    let o : Owner = new Owner(false);
+    return 0;
+}
