@@ -236,6 +236,7 @@ expect_gate fail check_layer_declaration.sh     "${FIXTURES}/layer_declaration/b
 # would pass both.
 expect_gate fail check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/bad_rerolled_skeleton"     "a fully-enumerated walk that descends itself is rejected"
 expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_delegates"     "the same coverage delegating descent to walk_hir_stmt_mut is accepted"
+expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_exhaustive_classifier"     "an exhaustive classifier that binds no loop body is not a walk"
 
 
 # check_staticlib_set_is_complete — the reject case is the line that shipped:

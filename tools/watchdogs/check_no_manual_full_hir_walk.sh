@@ -163,11 +163,14 @@ if ((${#KEPT[@]} > 0)); then
                 }
 
                 if (in_match == 1) {
-                    if (line ~ /HirStmtKind::While\(/)   sw = 1
-                    if (line ~ /HirStmtKind::DoWhile\(/) sdw = 1
-                    if (line ~ /HirStmtKind::ForLoop\(/) sfl = 1
-                    if (line ~ /HirStmtKind::ForOf\(/)   sfo = 1
-                    if (line ~ /HirStmtKind::ForIn\(/)   sfi = 1
+                    # A loop arm counts only when it binds its payload: a walk
+                    # descends into the body it binds, while an exhaustive
+                    # classifier (`While(_)`) names the variant to discard it.
+                    if (line ~ /HirStmtKind::While\([^_)]/)   sw = 1
+                    if (line ~ /HirStmtKind::DoWhile\([^_)]/) sdw = 1
+                    if (line ~ /HirStmtKind::ForLoop\([^_)]/) sfl = 1
+                    if (line ~ /HirStmtKind::ForOf\([^_)]/)   sfo = 1
+                    if (line ~ /HirStmtKind::ForIn\([^_)]/)   sfi = 1
                     # Delegating descent to the canonical walker is the
                     # blessed escape — the match is a selective override,
                     # not a re-rolled skeleton.

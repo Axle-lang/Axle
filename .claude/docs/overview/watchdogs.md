@@ -25,7 +25,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_layer_declaration.sh` | R-07: every library `lib.rs` declares its layer and its dependencies, cross-checked against the manifest. The declaration is the paragraph that starts at `Depends on:` and ends at the first blank `//!` line, so a header may wrap, and prose after it names nothing |
 | `axle_internal_lint` `hir-read-outside-reading-surface` | `cg.hir` is reachable only from `hir_codegen/read/`, and so is any field of a `HirLocal` / `HirParameter` / `HirFunction` — the access-level half of CONV-001, anchored on the node's type rather than on how the value was obtained |
 | `check_no_hir_stmt_walk_wildcard.sh` | a hand-rolled statement walk carries no `_` arm |
-| `check_no_manual_full_hir_walk.sh` | and does not re-roll the visitor’s descent skeleton at all |
+| `check_no_manual_full_hir_walk.sh` | and does not re-roll the visitor’s descent skeleton at all — a loop arm counts only when it binds its body, so an exhaustive one-level classifier passes |
 | `axle_internal_lint` `raw-builder-in-codegen` | every IR op goes through the kernel’s guarded `FnBuilder`, and the one file that hands it onward is the door that builds one |
 | `axle_internal_lint` `raw-cond-br-outside-region` | every two-way branch in `axle_codegen` is opened by a kernel region, never written by hand |
 | `axle_internal_lint` `address-space-outside-kernel` | codegen asks the kernel for a pointer type rather than naming the address space — it is a target fact, and a device default that is not zero would have to be found again at every site that spelled it |
