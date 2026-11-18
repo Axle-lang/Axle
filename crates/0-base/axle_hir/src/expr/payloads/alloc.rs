@@ -253,8 +253,11 @@ pub struct HirNewArray {
     /// The largest count sema proved, which discharges the size-overflow trap.
     /// Written through [`Self::set_count_ceiling`] by
     /// `hir_analyses::array_count_check_downgrade` alone; never serialised.
+    ///
+    /// Boxed: inline, its tag would make this the largest expression payload and
+    /// grow every `HirExpr` in the program.
     #[serde(skip)]
-    pub count_ceiling: CountCeiling,
+    pub count_ceiling: Box<CountCeiling>,
     /// What the data region holds on return — see [`DataInit`]. Zeroed unless
     /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
     /// fully written before any read or teardown. Written through

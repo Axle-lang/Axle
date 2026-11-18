@@ -37,7 +37,7 @@ fn new_array() -> HirExpr {
             count: Box::new(count()),
             strategy: HirAllocStrategy::default(),
             runtime_check: ArrayCountCheck::default(),
-            count_ceiling: CountCeiling::default(),
+            count_ceiling: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: Default::default(),

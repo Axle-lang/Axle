@@ -66,7 +66,7 @@ mod writes;
 pub use access_bytes::{AccessBytes, ProvenAlign};
 pub use aggregate_flow::AggregateFlow;
 pub use allocation::AllocationShape;
-pub use call_effect::{CallEffect, CallReturn, TailPosition};
+pub use call_effect::{CallEffect, CallReturn, LaneCount, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,

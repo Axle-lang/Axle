@@ -114,7 +114,7 @@ fn new_array_ir_with_ceiling(
             count: Box::new(count),
             strategy,
             runtime_check: check,
-            count_ceiling,
+            count_ceiling: Box::new(count_ceiling),
             data_init: DataInit::Unzeroed,
             supersedes: None,
             confinement: Default::default(),

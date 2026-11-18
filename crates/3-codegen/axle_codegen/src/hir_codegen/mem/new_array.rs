@@ -367,9 +367,9 @@ mod tests {
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArrayCountCheck, CopyBounds, CountCeiling, DataInit, HirAllocStrategy, HirBlock, HirExpr,
-        HirExprKind, HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram,
-        HirReallocSource, HirStmt, HirStmtKind, HirType, ParamId,
+        ArrayCountCheck, CopyBounds, DataInit, HirAllocStrategy, HirBlock, HirExpr, HirExprKind,
+        HirFunction, HirNewArray, HirNodeId, HirParameter, HirProgram, HirReallocSource, HirStmt,
+        HirStmtKind, HirType, ParamId,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -433,7 +433,7 @@ mod tests {
                 count: Box::new(count),
                 strategy,
                 runtime_check,
-                count_ceiling: CountCeiling::default(),
+                count_ceiling: Box::default(),
                 data_init,
                 supersedes: supersedes.map(Box::new),
                 confinement: Default::default(),

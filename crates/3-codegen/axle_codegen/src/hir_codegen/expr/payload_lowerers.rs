@@ -41,7 +41,7 @@ pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
         node.strategy,
         ArrayCountProof {
             check: node.runtime_check,
-            ceiling: node.count_ceiling,
+            ceiling: *node.count_ceiling,
         },
         node.data_init,
         node.supersedes.as_deref(),

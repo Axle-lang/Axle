@@ -388,14 +388,14 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6872  (45 fichiers)
+  expr/                                     6913  (45 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
     arena_placement.rs                        27
     arg_mem.rs                               155
     branching.rs                              40
-    call_effect.rs                           314
+    call_effect.rs                           352
     call_target.rs                           294
     closure.rs                               178
     count_proof.rs                            54
@@ -423,9 +423,9 @@ src/
     vector_op.rs                             359
     vector_shape.rs                          312
     writes.rs                                233
-    payloads/                               1283  (11 fichiers)
+    payloads/                               1286  (11 fichiers)
       access.rs                              103
-      alloc.rs                               314
+      alloc.rs                               317
       arena_finalizer.rs                      15
       call.rs                                 23
       concurrency.rs                         353

@@ -112,7 +112,7 @@ impl HirNewArray {
     /// Conclude the largest element count — the one write door of
     /// [`Self::count_ceiling`] (CONV-040).
     pub fn set_count_ceiling(&mut self, count_ceiling: CountCeiling) {
-        self.count_ceiling = count_ceiling;
+        *self.count_ceiling = count_ceiling;
     }
 
     /// Whether the element can be left unwritten without a stale slot doing harm
@@ -168,7 +168,7 @@ mod tests {
             )),
             strategy: HirAllocStrategy::default(),
             runtime_check: ArrayCountCheck::default(),
-            count_ceiling: CountCeiling::default(),
+            count_ceiling: Box::default(),
             data_init: DataInit::default(),
             supersedes: None,
             confinement: FrameConfinement::default(),

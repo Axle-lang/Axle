@@ -31,7 +31,7 @@ impl HirExprKind {
         if let HirExprKind::NewArray(array) = self {
             return Some(ArrayCountProof {
                 check: array.runtime_check,
-                ceiling: array.count_ceiling,
+                ceiling: *array.count_ceiling,
             });
         }
         if let HirExprKind::ArrayRepeat { count_proof, .. } = self {

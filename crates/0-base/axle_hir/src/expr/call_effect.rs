@@ -14,6 +14,8 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
+use std::num::NonZeroU32;
+
 use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
 use super::IntExtremum;
 use super::{AccessBytes, HirLenSource};
@@ -105,6 +107,19 @@ pub struct CallEffect {
     /// the cache (correct, just unoptimised).
     pub preserves_caller_locals: bool,
     /// For a vector builtin that addresses a buffer (`load`, `store`,
+    /// `storeCompressed`), the constant element count of `args[0]` when one is
+    /// known: the verdict an element access to that buffer carries in
+    /// `HirIndexExpr::len_source`, and the one that picks the GEP shape the lanes
+    /// are addressed through. Stamped by `axle_sema::hir_analyses::len_source`
+    /// through [`Self::set_buffer_len`], read through [`Self::buffer_len`]; every
+    /// other call keeps the default, unread.
+    ///
+    /// Compact on purpose: it sits beside the two flags above in their padding,
+    /// so every call in the program does not grow for a fact a few carry.
+    /// Not persisted: it rests on the declaring local of one build.
+    #[serde(skip)]
+    pub buffer_lanes: LaneCount,
+    /// For a vector builtin that addresses a buffer (`load`, `store`,
     /// `storeCompressed`): what its lanes may claim about the bytes of
     /// `args[0]` — the verdict an index into that buffer carries, for the same
     /// reason. Stamped by `axle_sema::hir_analyses::access_bytes` and read by
@@ -113,18 +128,6 @@ pub struct CallEffect {
     /// Defaults to [`AccessBytes::Reinterpreted`], which states nothing.
     #[serde(default)]
     pub buffer_bytes: AccessBytes,
-    /// For the same calls, where the element count of `args[0]` comes from: the
-    /// verdict an element access to that buffer carries in
-    /// `HirIndexExpr::len_source`, and the one that picks the GEP shape the lanes
-    /// are addressed through. Stamped by `axle_sema::hir_analyses::len_source`
-    /// and read by codegen's lane access; every other call keeps the default,
-    /// unread.
-    ///
-    /// Not persisted: it rests on the declaring local of one build, which a
-    /// serialised body is re-lowered away from. Defaults to
-    /// [`HirLenSource::Unknown`], the flat `T [i]` address.
-    #[serde(skip)]
-    pub buffer_len: HirLenSource,
     /// Whether control comes back from this call. Written by
     /// [`Self::set_returns`] from call lowering and read through
     /// [`Self::never_returns`].
@@ -231,7 +234,12 @@ impl CallEffect {
     /// Stamp [`Self::buffer_len`]; `hir_analyses::len_source` alone concludes
     /// it.
     pub fn set_buffer_len(&mut self, buffer_len: HirLenSource) {
-        self.buffer_len = buffer_len;
+        self.buffer_lanes = LaneCount::of(buffer_len);
+    }
+
+    /// Where the element count of a lane access's buffer comes from.
+    pub fn buffer_len(&self) -> HirLenSource {
+        self.buffer_lanes.len_source()
     }
 
     /// Stamp whether control comes back from this call. The one writer of
@@ -309,6 +317,36 @@ impl CallEffect {
     /// a pass stamps this call.
     pub fn site_mut(&mut self) -> &mut CallSiteFacts {
         self.site.get_or_insert_with(Box::default)
+    }
+}
+
+/// A buffer's constant element count, held in four bytes.
+///
+/// A lane access needs only "this many elements" or "unknown". A count of zero or
+/// one that does not fit in 32 bits reads as unknown, the direction that keeps the
+/// flat address and its guard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LaneCount {
+    count: Option<NonZeroU32>,
+}
+
+impl LaneCount {
+    /// The compact form of `source`; anything but a representable constant is
+    /// unknown.
+    fn of(source: HirLenSource) -> Self {
+        let count = match source {
+            HirLenSource::Const(n) => u32::try_from(n).ok().and_then(NonZeroU32::new),
+            HirLenSource::Unknown | HirLenSource::Header => None,
+        };
+        LaneCount { count }
+    }
+
+    /// The count as the length source an element access reads.
+    fn len_source(self) -> HirLenSource {
+        match self.count {
+            Some(n) => HirLenSource::Const(u64::from(n.get())),
+            None => HirLenSource::Unknown,
+        }
     }
 }
 

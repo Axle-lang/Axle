@@ -84,7 +84,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             operands.args,
             vector_builtins::LaneBuffer {
                 bytes: effect.buffer_bytes,
-                len_source: effect.buffer_len,
+                len_source: effect.buffer_len(),
             },
         ),
         HirCallTarget::Method { class, method } => {

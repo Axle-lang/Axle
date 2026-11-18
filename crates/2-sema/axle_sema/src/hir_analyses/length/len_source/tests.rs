@@ -419,7 +419,7 @@ fn lane_buffer_len(
     let mut expr = lane_call(op, buffer);
     pass.visit_expr(&mut expr);
     match &expr.kind {
-        HirExprKind::Call(call) => call.effect.buffer_len,
+        HirExprKind::Call(call) => call.effect.buffer_len(),
         _ => HirLenSource::Unknown,
     }
 }
