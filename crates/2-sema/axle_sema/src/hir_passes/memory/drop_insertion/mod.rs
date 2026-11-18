@@ -88,7 +88,3 @@ mod tests;
 
 /// The pass entry point: insert every scope-exit cleanup this program owes.
 pub use driver::run;
-
-/// The enum fields whose payload their holder alone owns, which the destructor
-/// synthesiser asks before it decides what a destructor releases.
-pub(crate) use fields::enum_field_owners::EnumFieldOwners;

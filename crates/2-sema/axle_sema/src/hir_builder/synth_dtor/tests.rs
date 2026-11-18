@@ -822,11 +822,10 @@ fn test_run_struct_holding_an_owning_struct_by_value_gets_a_destructor() {
     );
 }
 
-/// A class whose only owning field is an enum the plan has not admitted still
-/// gets a destructor plan: its existence is decided by the type, and the
-/// destructor is registered with the rest of the set.
+/// A class holding an owning enum gets the teardown of it as a candidate in its
+/// plan: the field plan solved late, not the synthesiser, decides which stay.
 #[test]
-fn test_plan_for_class_keeps_an_empty_plan_for_an_owning_enum_field() {
+fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
     let enum_id = TypeId::new(0);
     let holder = TypeId::new(1);
     let types = vec![
@@ -853,7 +852,6 @@ fn test_plan_for_class_keeps_an_empty_plan_for_an_owning_enum_field() {
     ];
     let no_types = HashSet::new();
     let no_fields = HashSet::new();
-    let owners = EnumFieldOwners::default();
     let facts = DtorFacts {
         explicit: &no_types,
         all_dtors: &no_types,
@@ -861,14 +859,11 @@ fn test_plan_for_class_keeps_an_empty_plan_for_an_owning_enum_field() {
         owned_strings: &no_fields,
         trait_ids: &no_types,
         shared_slots: &no_fields,
-        enum_owners: &owners,
         types: &types,
         handle_classes: &no_types,
     };
     let plan = plan_for_class(&facts, holder, &types[1].1, 0, None)
         .expect("a candidate enum field keeps the plan");
-    assert!(
-        plan.owned.is_empty(),
-        "the unadmitted field releases nothing yet"
-    );
+    assert_eq!(plan.owned.len(), 1);
+    assert!(plan.owned[0].cleanup.is_enum_payload());
 }

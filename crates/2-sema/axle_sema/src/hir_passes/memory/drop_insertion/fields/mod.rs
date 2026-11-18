@@ -7,7 +7,6 @@
 
 mod accessor_views;
 mod disqualifier;
-pub(super) mod enum_field_owners;
 pub(super) mod field_plan;
 pub(super) mod field_store;
 mod field_writers;

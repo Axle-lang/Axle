@@ -111,7 +111,7 @@ type to a `FieldCleanup`, and `field_cleanup_stmts_with_receiver` builds the sta
 | `HeapOwned<non-class>` | `DropObject(None)` | `Free` | null-safe `free` |
 | `string` the object allocated | `FreeString` | `axle_string_free` | null-safe |
 | a struct value with owning fields | `NestedValue(type)` | the type's destructor over the field's address | no allocation to free |
-| an enum whose payload owns a resource, proven unaliased | `EnumPayload(enum)` | a bound copy of the field, then `DropEnumPayload` over it: the tag selects the variant's release | each payload slot behind a null test |
+| an enum whose payload owns a resource | `EnumPayload(enum)` | a bound copy of the field, then `DropEnumPayload` over it: the tag selects the variant's release | each payload slot behind a null test |
 | `T | null` / `T[] | null` over an owned object | the payload, as above | the same release | skips a null |
 
 The element cleanup of a `T[]` field is the same `ArrayElementCleanup` a local array gets, `ValueDtor` included: a
@@ -148,7 +148,7 @@ A new `FieldCleanup` variant carries its own null-skip.
 | `Weak<T>` | One weak decrement, not a strong one | The weak slot never reaches zero and the refcount block leaks, defeating the cycle break a `Weak` edge exists for |
 | `string` | `owns_string` carries what the program stores into it | The type cannot say literal (a release crashes) or allocation (no release leaks) |
 | Struct value with a teardown | The teardown runs over the field's address | The inner value has no binding, so no scope exit reaches it |
-| Enum with an owning payload | Released only for a field the field plan proves has no second holder; a `T | null` enum field is not released | The enum is an inline value, so a copy read out of the field names the same payload pointers; releasing under that copy is a use after free |
+| Enum with an owning payload | Written as a candidate, kept only for a field the field plan proves has no second holder; a `T | null` enum field is not released | The enum is an inline value, so a copy read out of the field names the same payload pointers; releasing under that copy is a use after free |
 | Everything else | Each owns-nothing variant is named, never a `_` arm | A swept variant answers "no release" indistinguishably from "owns nothing", and a family of fields leaks |
 
 A static-size array lives inline; `Borrow`, `Ptr`, `ArenaRef` and `Vec` name
@@ -170,29 +170,32 @@ named; it is not persisted, and a local that reaches a later build without it co
 leak, never a second release.
 
 Whether the holder is the payload's only holder is the field plan's question, asked
-once before any destructor exists (`EnumFieldOwners`, the plan of
+once, after the transforms (the plan of
 [`reclaim.md`](../../sema/transforms/drop-insertion/reclaim.md#field-reclaim) restricted to
-enum fields). That proof decides the release, not the destructor's existence: a class
-holding an owning enum receives a destructor by the field's type alone (`teardown_set.rs`,
-reason 2), so a destructor whose enum field the proof refuses is empty and the class stays
-one the arena and constructor-inlining gates see as owning. A field the plan refuses keeps its
-payload unreleased, which leaks and never frees under a live copy: a whole-enum copy out
+enum fields). The destructor does not wait for it: it is built with the teardown of every
+enum field whose payload owns a resource, as a candidate, and a class holding such a field
+receives a destructor by the field's type alone (`teardown_set.rs`, reason 2), so the arena
+and constructor-inlining gates see the class as owning before any proof exists.
+
+`drop_insertion` solves the plan over the transformed program and, before it rewrites a
+body, deletes from every destructor the candidates that plan does not prove
+(`synth_dtor::enum_teardown::prune`), then checks the teardowns left against the plan both
+ways (`TeardownClaims::verify`, the kernel's `FieldClaims`). A field the plan refuses keeps
+its payload unreleased, which leaks and never frees under a live copy: a whole-enum copy out
 of the field (`let t = h.s`, `return self.s` whose call is bound), a store that does not
 move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum field.
 A read through a `match` binder is not an alias and keeps the field eligible.
 
-The proof is taken before the transforms and the stores read it after them, so the two
-answers are tied by a second solve. `drop_insertion` solves the field plan over the
-transformed program and, before it rewrites a body, deletes from every destructor the
-candidate teardowns that plan does not prove (`synth_dtor::enum_teardown::prune`), then
-checks the teardowns left against the plan both ways (`TeardownClaims::verify`, the kernel's
-`FieldClaims`). A teardown left where the plan refutes it, or a field the plan proves
-sole-held that no destructor tears down, is an internal error instead of a free under a
-copy or a leak at teardown. A field an author's `drop()` keeps counts as torn down: its
-fate is the author's. A field the plan merely never saw stored is not accused: the
-destructor frees what a constructor stored, and no copy exists to read it. The non-enum
-releases are decided by the type, so the plan cannot refute them; a sole-held one whose
-holder has no destructor is traced under `AXLE_OWNERSHIP_AUDIT`.
+| Finding | Meaning | Severity |
+|---|---|---|
+| a teardown left where the plan refutes it | the pruning missed a candidate: a free under a copy | internal error |
+| a field the plan proves sole-held that no destructor tears down | the payload leaks at teardown | internal error |
+
+A field an author's `drop()` keeps counts as torn down: its fate is the author's. A field
+the plan merely never saw stored is not accused: the destructor frees what a constructor
+stored, and no copy exists to read it. The non-enum releases are decided by the type, so the
+plan cannot refute them; a sole-held one whose holder has no destructor is traced under
+`AXLE_OWNERSHIP_AUDIT`.
 
 ### The `!nonnull` load
 

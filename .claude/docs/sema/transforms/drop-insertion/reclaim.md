@@ -77,10 +77,11 @@ an accessor that returns it. A store qualifies when it moves a fresh enum in
 `match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
 a candidate.
 
-The same plan decides the destructor: `synth_dtor` asks it once, before any destructor
-exists (`fields/enum_field_owners.rs`), and releases the field at teardown only when the
-plan keeps it ([`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
-The plan is the single proof; replacement and teardown cannot disagree on a field.
+The same plan decides the destructor: `synth_dtor` writes every enum teardown as a candidate,
+and the prologue prunes the ones this plan does not keep, then checks the rest against it
+(`synth_dtor/enum_teardown.rs`, [`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
+The plan is solved once and is the single proof; replacement and teardown cannot disagree on
+a field.
 
 ### A field a method returns
 

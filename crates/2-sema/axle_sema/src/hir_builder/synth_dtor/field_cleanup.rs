@@ -133,8 +133,8 @@ pub(crate) fn owned_field_cleanup(
 
         // A field holding an enum whose payload owns a resource: an inline value
         // with no allocation of its own, released by its tag. Whether this object
-        // is the payload's only holder is not the type's to say, so the callers
-        // admit the classification only for a field the program proves unaliased.
+        // is the payload's only holder is not the type's to say: the teardown is
+        // written as a candidate and the field plan prunes the unproven ones.
         HirType::User(tid) if axle_hir::ty::is_owning_enum(types, *tid) => {
             Some(FieldCleanup::EnumPayload(*tid))
         }
@@ -179,9 +179,9 @@ pub(crate) fn owned_field_cleanup(
 /// heap storage if one of its fields does, *or* if one of its fields is a
 /// value of a type that does — and hands the closed set back as `has_dtor`.
 /// An enum field is the same kind of exception: whether its payload owns
-/// anything is the type table's answer, and whether this object is the sole
-/// holder is the program's, so [`super::teardown_set::TeardownSet`] counts it
-/// from the proven set instead.
+/// anything is the type table's answer, so [`super::teardown_set::TeardownSet`]
+/// counts it by [`is_owning_enum_value`] and the field plan decides later which
+/// teardowns stay.
 /// For every other shape the Some/None decision still depends only on the
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.

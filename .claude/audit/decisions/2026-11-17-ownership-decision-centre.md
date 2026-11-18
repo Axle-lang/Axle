@@ -156,7 +156,7 @@ settlement that files the release.
 
 ### 0.D Step 11 — one field plan
 
-Status: 11a landed (destructor existence by type), 11b landed (prune and verify); 11c–11d open.
+Status: 11a landed (destructor existence by type), 11b landed (prune and verify), 11c landed (one solve: the early filter, `EnumFieldOwners` and the synth_dtor claim writer are gone); 11d open.
 
 Author: `arch`, 2026-11-18. Supersedes item 8 of 0.B, row 11 of §4 and the
 "field claim" row of §3.5: the claim is not kept from `synth_dtor`'s solve, the

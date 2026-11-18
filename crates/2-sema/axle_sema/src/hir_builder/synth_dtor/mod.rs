@@ -18,8 +18,9 @@
 //! and `HeapWeak<T>` (`WeakDec`, without which the parent's weak slot never reaches
 //! zero and the cycle-break a `Weak` edge provides never reclaims the block) and
 //! an enum-typed field whose payload owns a resource (`EnumPayload`, released by
-//! tag over a bound copy), admitted only for a field the displaced-value plan
-//! proves has no second holder.
+//! tag over a bound copy). Every such field gets its teardown as a candidate; the
+//! one field plan `drop_insertion` solves once the transforms have run keeps the
+//! candidates it proves have no second holder ([`enum_teardown`]).
 //!
 //! Inheritance follows the derived-before-base chain: a destructor (synthesised
 //! or explicit) releases the class's **own** fields only, then invokes the
@@ -31,10 +32,6 @@
 //! explicit destructor keeps its user body as written (the registry forbids two
 //! dtors per class) and gains a tail after it ([`explicit_tail`]): the release
 //! of every owned field the body leaves alone, then the chain statement.
-//!
-//! The enum fields whose payload a destructor releases are recorded on the
-//! program ([`axle_hir::HirProgram::ownership_proofs.released_enum_fields`]): the claim the field
-//! plan is held to once the transforms have run.
 
 use std::collections::{HashMap, HashSet};
 
@@ -47,7 +44,6 @@ use axle_hir_facts::ownership::reclaim::CleanMoveIns;
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
-use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
 use crate::hir_passes::LocalMinter;
 
 pub(crate) mod enum_teardown;
@@ -94,12 +90,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     let string_facts = OwnedStringFacts::build(program);
     let owned_strings = owned_string_fields::owned_string_fields(program, &string_facts);
     let clean_move_ins = CleanMoveIns::of(program, string_facts.ownership());
-    let enum_owners = EnumFieldOwners::of(
-        program,
-        string_facts.ownership(),
-        &clean_move_ins,
-        &owned_strings,
-    );
     let teardowns = TeardownSet::of(program, &owned_strings);
     let (plans, tails) = {
         let trait_ids = trait_ids(program);
@@ -116,7 +106,6 @@ pub(crate) fn run(program: &mut HirProgram) {
             owned_strings: &owned_strings,
             trait_ids: &trait_ids,
             shared_slots: &shared_slots,
-            enum_owners: &enum_owners,
             types: &program.types,
             handle_classes: &program.stdlib_handle_classes,
         };
@@ -126,10 +115,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     };
     // What the stamp reads to tell a synth-only destructor from a user one.
     let synthesised: HashSet<TypeId> = plans.iter().map(|plan| plan.class_id).collect();
-    let mut released_enum_fields = program.ownership_proofs.released_enum_fields.clone();
-    released_enum_fields.extend(plans.iter().flat_map(DtorPlan::released_enum_fields));
-    released_enum_fields.extend(tails.iter().flat_map(ExplicitTail::released_enum_fields));
-    program.set_released_enum_fields(released_enum_fields);
 
     if !(plans.is_empty() && tails.is_empty()) {
         let mut ids = program.take_node_id_allocator();

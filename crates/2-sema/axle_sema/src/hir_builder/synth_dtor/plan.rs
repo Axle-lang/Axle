@@ -18,10 +18,7 @@ use axle_hir::{
     HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
-use super::field_cleanup::{
-    field_cleanup_stmts, is_owning_enum_value, owned_field_cleanup, OwnedField,
-};
-use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
+use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
 use crate::hir_passes::LocalMinter;
 
 /// A class that needs a synthesised destructor, with everything the
@@ -46,25 +43,6 @@ pub(super) struct DtorPlan {
     pub(super) crate_id: CrateId,
 }
 
-impl DtorPlan {
-    /// The `(holder, field index)` of every enum field this destructor releases
-    /// by payload.
-    pub(super) fn released_enum_fields(&self) -> impl Iterator<Item = (TypeId, u32)> + '_ {
-        released_enum_fields_of(self.class_id, &self.owned)
-    }
-}
-
-/// The enum fields among `owned`, keyed by their `holder`.
-pub(super) fn released_enum_fields_of(
-    holder: TypeId,
-    owned: &[OwnedField],
-) -> impl Iterator<Item = (TypeId, u32)> + '_ {
-    owned
-        .iter()
-        .filter(|field| field.cleanup.is_enum_payload())
-        .map(move |field| (holder, field.index))
-}
-
 /// What the driver knows about every class, snapshotted before any dtor is
 /// pushed: which classes already declare a destructor, which will have one,
 /// and which fields own strings.
@@ -87,9 +65,6 @@ pub(super) struct DtorFacts<'a> {
     /// is not a unique owner: its objects may also sit in another owner's slot,
     /// so the destructor must not release them.
     pub(super) shared_slots: &'a HashSet<(TypeId, u32)>,
-    /// The fields holding an enum whose payload the holder alone owns: the only
-    /// enum fields a destructor releases.
-    pub(super) enum_owners: &'a EnumFieldOwners,
     /// The program's type table and stdlib handle set, so an element cleanup
     /// tells a heap class from an inline struct/enum or a handle.
     pub(super) types: &'a [(TypeId, HirTypeDef)],
@@ -135,9 +110,6 @@ impl DtorFacts<'_> {
                     ElementOwnership { strings, objects },
                     self.owned_strings.contains(&key),
                 )
-                .filter(|cleanup| {
-                    !cleanup.is_enum_payload() || self.enum_owners.contains(tid, i as u32)
-                })
                 .map(|cleanup| OwnedField {
                     index: i as u32,
                     ty: f.ty.clone(),
@@ -211,14 +183,7 @@ pub(super) fn plan_for_class(
         return None;
     }
     let owned = facts.owned_fields(tid, fields, own_from);
-    // `TeardownSet` registers a destructor for a class holding an owning enum
-    // before any pass has proved the holder alone owns its payload, so the plan
-    // must exist even when that proof leaves `owned` empty.
-    let holds_enum_candidate = fields
-        .iter()
-        .skip(own_from)
-        .any(|field| is_owning_enum_value(facts.types, &field.ty));
-    if owned.is_empty() && chain_base.is_none() && !holds_enum_candidate {
+    if owned.is_empty() && chain_base.is_none() {
         return None;
     }
     Some(DtorPlan {
