@@ -6,9 +6,10 @@
 //! escape on its own: it makes the function an accessor, and the field is
 //! disqualified only where a call to it is kept ([`AccessorViews`]).
 //!
-//! A `let` that holds an accessor's view is the one binding that does not
-//! disqualify at once: the walk tracks how the local is read, and the stores the
-//! function can reach ([`FieldWriters`]), and the solve decides.
+//! A `let` that holds an accessor's view, or a whole enum read out of a field of
+//! a named holder, is the one binding that does not disqualify at once: the walk
+//! tracks how the local is read, and the stores and releases the function can
+//! reach ([`FieldWriters`]), and the solve decides.
 //!
 //! Entry: one body at a time, in program order. Exit: the shared sets the solve
 //! in `field_plan` reads once the last body is walked.
@@ -18,8 +19,8 @@ use std::ptr;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ExprWrite, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    LocalId, TypeId,
+    ExprWrite, FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirMatch, HirStmt,
+    HirStmtKind, HirType, LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{
@@ -28,7 +29,7 @@ use axle_hir_facts::ownership::reclaim::{
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
-use super::accessor_views::AccessorViews;
+use super::accessor_views::{AccessorViews, FieldKey};
 use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
 use super::whole_values::WholeValues;
@@ -61,6 +62,9 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) function: FunctionId,
     /// Its body, whose tail is the function's result.
     pub(super) body: &'a HirBlock,
+    /// The enum types of the program: a whole read of a field of one is a view
+    /// the solve may keep, where any other type's is an alias that disqualifies.
+    pub(super) enum_types: &'a HashSet<TypeId>,
     /// The locals of this function a destructor synthesiser minted as the copy
     /// of an enum field's value ([`LocalRole::FieldReleaseCopy`]).
     pub(super) release_copies: HashSet<LocalId>,
@@ -135,11 +139,63 @@ impl FieldDisqualifier<'_> {
         if let Some(ExprWrite::Place(HirLValue::Index { receiver, .. })) = expr.kind.write() {
             self.mark_read_in_place(receiver);
         }
+        if let HirExprKind::Match(matched) = &expr.kind {
+            self.project_scrutinee_into_binders(matched);
+        }
+        if let HirExprKind::Field(field) = &expr.kind {
+            if expr.ty.names_no_storage() {
+                self.mark_read_in_place(&field.receiver);
+            }
+        }
+        if let HirExprKind::Call(call) = &expr.kind {
+            for (i, arg) in call.args.iter().enumerate() {
+                if self.callees.facts.lends_arg(&call.target, i, &expr.ty) {
+                    self.mark_read_in_place(arg);
+                }
+            }
+        }
         if let HirExprKind::Local(local) = &expr.kind {
             if !self.read_in_place.remove(&ptr::from_ref(expr)) {
                 self.views.local_escapes(self.function, *local);
             }
         }
+    }
+
+    /// A `match` over a view-holding local reads its tag in place and hands the
+    /// view to each binder, which is judged by how it is read in turn.
+    fn project_scrutinee_into_binders(&mut self, matched: &HirMatch) {
+        let Some(scrutinee) = matched.scrutinised_local() else {
+            return;
+        };
+        self.mark_read_in_place(&matched.scrutinee);
+        let binders: Vec<LocalId> = matched
+            .arms
+            .iter()
+            .flat_map(|arm| arm.pattern.bound_locals())
+            .collect();
+        self.views
+            .project_into_binders(self.function, scrutinee, &binders);
+    }
+
+    /// The whole-field enum reads `init` can be that are bound to a local, and
+    /// so held as views.
+    ///
+    /// The holder must be a name the function does not own the release of
+    /// (`h.slot`, not `make().slot`, whose temporary is released at the end of
+    /// the statement under the view).
+    fn enum_field_views(&self, init: &HirExpr) -> Vec<FieldKey> {
+        init.value_leaves_through_casts()
+            .into_iter()
+            .filter(|leaf| matches!(&leaf.ty, HirType::User(id) if self.enum_types.contains(id)))
+            .filter(|leaf| match &leaf.kind {
+                HirExprKind::Field(field) => matches!(
+                    field.receiver.peel_casts().kind,
+                    HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
+                ),
+                _ => false,
+            })
+            .filter_map(HirExpr::whole_field_key)
+            .collect()
     }
 
     /// `expr` leaves the function as its result. A leaf that is a bare field
@@ -200,9 +256,18 @@ impl HirVisit for FieldDisqualifier<'_> {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if let Some(init) = decl.init.as_ref() {
                 if !self.is_release_copy(decl.local, init) {
-                    self.disqualified.extend(init.field_leaf_keys());
+                    let viewed = self.enum_field_views(init);
+                    self.disqualified.extend(
+                        init.field_leaf_keys()
+                            .into_iter()
+                            .filter(|key| !viewed.contains(key)),
+                    );
                     self.views
                         .hold_in_local(&self.callees, self.function, decl.local, init);
+                    for key in viewed {
+                        self.views
+                            .hold_field_in_local(self.function, decl.local, key);
+                    }
                 }
             }
         }

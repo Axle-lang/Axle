@@ -1,9 +1,7 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // A whole-enum read of the field into a local, for an object payload and a
-// string payload: the field is not proven sole-held, so the destructor frees
-// nothing under the copy and the object leaks; the program must neither crash
-// nor free twice.
+// string payload: each copy is read in place by a `match`, so it is a view the
+// holder outlives and the destructor still releases both fields, once.
 class Node {
     pub v : i32;
     constructor(v : i32) { self.v = v; }

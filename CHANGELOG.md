@@ -54,6 +54,11 @@ under **Breaking**.
   only read lengths from. The callee now releases the parameter at every exit, unless the value it
   returns, or a name bound to part of it, may name its storage.
 
+- **A payload read out of a field into a local is released with its holder.** `let s = h.slot;`
+  where `slot` holds an enum owning an object or a string left the payload unreleased for the whole
+  run. When `s` is only matched in place and nothing the function runs can release the holder, the
+  holder's destructor now releases the payload; a copy that leaves the function still keeps it.
+
 - **An enum passed to an `own` parameter is released by the callee.** A function taking
   `own s : Slot` and matching on it left the payload unreleased, since the caller had given
   the enum up and the callee never took it over. The callee now releases it at every exit,

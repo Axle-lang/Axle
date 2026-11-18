@@ -19,6 +19,11 @@
 //!   outlive that function, so the field is disqualified only when the function
 //!   can store into it while the view lives ([`FieldWriters::may_rebind`]).
 //!
+//! A whole field read straight into a local (`let s = h.slot`) is the same
+//! view without the call, and is judged the same way, with one more way to lose
+//! it: the holder may be released while the view lives
+//! ([`FieldWriters::may_release_a_holder`]).
+//!
 //! Which way it errs: a kept call whose callee is not named (a trait slot, a
 //! function value, a builtin) may return any viewed field, so it disqualifies
 //! every one; a function whose writes cannot be bounded disqualifies every view
@@ -45,6 +50,8 @@ enum ViewSource {
     Callee(u32),
     /// The result of a call no body can be named for.
     Unnamed,
+    /// A whole field read out of a place that outlives the statement.
+    Field(FieldKey),
 }
 
 impl ViewSource {
@@ -130,6 +137,44 @@ impl AccessorViews {
         if sources.is_empty() {
             return;
         }
+        self.held_by(function, local).sources.extend(sources);
+    }
+
+    /// `local` of `function` is initialised from the whole field `key` of `holder`:
+    /// it holds a view of storage the holder releases with its destructor.
+    pub(super) fn hold_field_in_local(
+        &mut self,
+        function: FunctionId,
+        local: LocalId,
+        key: FieldKey,
+    ) {
+        self.held_by(function, local)
+            .sources
+            .push(ViewSource::Field(key));
+    }
+
+    /// Every local `pattern` binds is a projection of the view `scrutinee` holds
+    /// in `function`: it holds the same views, and escapes with it.
+    pub(super) fn project_into_binders(
+        &mut self,
+        function: FunctionId,
+        scrutinee: LocalId,
+        binders: &[LocalId],
+    ) {
+        let Some(held) = self.held.get(&(function.0, scrutinee.0)) else {
+            return;
+        };
+        let sources = held.sources.clone();
+        let escapes = held.escapes;
+        for binder in binders {
+            let entry = self.held_by(function, *binder);
+            entry.sources.extend(sources.iter().copied());
+            entry.escapes |= escapes;
+        }
+    }
+
+    /// The views `local` of `function` holds, opened on first use.
+    fn held_by(&mut self, function: FunctionId, local: LocalId) -> &mut HeldViews {
         self.held
             .entry((function.0, local.0))
             .or_insert_with(|| HeldViews {
@@ -137,8 +182,6 @@ impl AccessorViews {
                 sources: Vec::new(),
                 escapes: false,
             })
-            .sources
-            .extend(sources);
     }
 
     /// `iterable` is walked by a loop of `function`: every call whose result it
@@ -181,6 +224,7 @@ impl AccessorViews {
                 .copied()
                 .collect(),
             ViewSource::Unnamed => self.viewed(),
+            ViewSource::Field(key) => HashSet::from([key]),
         }
     }
 
@@ -208,6 +252,7 @@ impl AccessorViews {
             .iter()
             .map(|(function, source)| (*function, *source, false));
         let mut rebinders: HashMap<FieldKey, Vec<bool>> = HashMap::new();
+        let releasers = writers.may_release_a_holder(program);
         for (function, source, escapes) in held.chain(iterated) {
             for key in self.keys_of(source) {
                 if keys.contains(&key) {
@@ -218,7 +263,9 @@ impl AccessorViews {
                     .or_insert_with(|| writers.may_rebind(program, key));
                 // A function the mask does not cover is a doubt.
                 let may_rebind = mask.get(function as usize).copied().unwrap_or(true);
-                if escapes || may_rebind {
+                let outlives_holder = matches!(source, ViewSource::Field(_))
+                    && releasers.get(function as usize).copied().unwrap_or(true);
+                if escapes || may_rebind || outlives_holder {
                     keys.insert(key);
                 }
             }

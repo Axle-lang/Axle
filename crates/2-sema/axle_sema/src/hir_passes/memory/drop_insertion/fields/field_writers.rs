@@ -6,6 +6,13 @@
 //! holds it can reach a store of that field — directly, through a callee, or
 //! through code it hands control to.
 //!
+//! The same walk answers a second question for a view of a whole field: may the
+//! holder be released while the view lives. Releasing the holder runs its
+//! destructor, which releases the field under the view, and a function that
+//! overwrites any pointer-carrying place, frees explicitly or hands a value to a
+//! callee that takes it over may do exactly that to the object the view was read
+//! from.
+//!
 //! Which way it errs: a call that names no body, a function value, a lambda, a
 //! launch, a suspension, a monitor, an address taken and a constructor the site
 //! does not resolve each make the function a writer of **every** field. The
@@ -36,6 +43,22 @@ pub(super) struct FieldWriters {
     unbounded: HashSet<u32>,
     /// The functions that call each callee, by callee id.
     callers_of: HashMap<u32, HashSet<u32>>,
+    /// The functions that build an object by running each constructor, by
+    /// constructor id.
+    constructed_by: HashMap<u32, HashSet<u32>>,
+    /// The constructors of the program.
+    constructors: HashSet<u32>,
+    /// The fields a constructor stores into on the object it is building. The
+    /// object is new, so no view of it exists outside the constructor and a
+    /// function that merely builds one rebinds nothing it could be viewing.
+    fresh_stores: HashMap<u32, HashSet<FieldKey>>,
+    /// The constructors that overwrite a pointer-carrying field of the object
+    /// they are building.
+    fresh_releasers: HashSet<u32>,
+    /// The functions that may release an object they did not allocate: one that
+    /// overwrites a pointer-carrying place, runs a release statement or passes a
+    /// pointer to a callee that takes it over.
+    releasers: HashSet<u32>,
     /// The classes some class extends: a method call on one may run a
     /// descendant's override, a body the call does not name.
     overridable_classes: HashSet<TypeId>,
@@ -45,9 +68,10 @@ impl FieldWriters {
     /// A walk that has recorded nothing yet, where a method call on one of
     /// `overridable_classes` may run an override it does not name. The tables
     /// stay private: only the walk fills them.
-    pub(super) fn over(overridable_classes: HashSet<TypeId>) -> Self {
+    pub(super) fn over(overridable_classes: HashSet<TypeId>, constructors: HashSet<u32>) -> Self {
         Self {
             overridable_classes,
+            constructors,
             ..Default::default()
         }
     }
@@ -64,8 +88,19 @@ impl FieldWriters {
         expr: &HirExpr,
         facts: &OwnershipFacts,
     ) {
+        let builds_itself = |target: &HirExpr| {
+            self.constructors.contains(&function.0)
+                && matches!(target.peel_casts().kind, HirExprKind::SelfExpr)
+        };
+        let fresh = expr
+            .field_write()
+            .is_some_and(|write| builds_itself(write.receiver));
         if let Some(write) = expr.field_write() {
-            self.stores
+            let stores = match fresh {
+                true => &mut self.fresh_stores,
+                false => &mut self.stores,
+            };
+            stores
                 .entry(function.0)
                 .or_default()
                 .insert((write.origin, write.index));
@@ -73,8 +108,23 @@ impl FieldWriters {
         if runs_code_the_walk_cannot_follow(&expr.kind) {
             self.unbounded.insert(function.0);
         }
+        if let HirExprKind::Assign(assign) = &expr.kind {
+            if !assign.value.ty.names_no_storage() {
+                let releasers = match fresh {
+                    true => &mut self.fresh_releasers,
+                    false => &mut self.releasers,
+                };
+                releasers.insert(function.0);
+            }
+        }
         if let HirExprKind::Call(call) = &expr.kind {
             self.note_call(function, facts, &call.target);
+            let takes_over = call.args.iter().enumerate().any(|(i, arg)| {
+                !arg.ty.names_no_storage() && !facts.lends_arg(&call.target, i, &expr.ty)
+            });
+            if takes_over {
+                self.releasers.insert(function.0);
+            }
         }
         if let HirExprKind::HeapAlloc(site)
         | HirExprKind::StackAlloc(site)
@@ -98,6 +148,21 @@ impl FieldWriters {
         ) {
             self.unbounded.insert(function.0);
         }
+        if matches!(
+            stmt.kind,
+            HirStmtKind::Free(_)
+                | HirStmtKind::FreeArray { .. }
+                | HirStmtKind::StringFree(_)
+                | HirStmtKind::StackDtor { .. }
+                | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::DropTraitObject { .. }
+                | HirStmtKind::DropEnumPayload { .. }
+                | HirStmtKind::DropArray { .. }
+                | HirStmtKind::DropClosureEnv { .. }
+                | HirStmtKind::ReclaimSlot { .. }
+        ) {
+            self.releasers.insert(function.0);
+        }
     }
 
     /// `function` calls `target`: an edge when it names a body, a writer of
@@ -110,7 +175,10 @@ impl FieldWriters {
             }
         }
         if let Some(callee) = facts.resolve(target) {
-            self.add_edge(function, callee);
+            match target {
+                HirCallTarget::Constructor(_) => self.add_construction(function, callee),
+                _ => self.add_edge(function, callee),
+            }
             return;
         }
         match target {
@@ -133,7 +201,7 @@ impl FieldWriters {
     /// one. A site with none may run an ancestor's, which the walk cannot name.
     fn note_construction(&mut self, function: FunctionId, constructor: Option<FunctionId>) {
         match constructor {
-            Some(callee) => self.add_edge(function, callee.0),
+            Some(callee) => self.add_construction(function, callee.0),
             None => {
                 self.unbounded.insert(function.0);
             }
@@ -145,6 +213,14 @@ impl FieldWriters {
         self.callers_of.entry(callee).or_default().insert(caller.0);
     }
 
+    /// `builder` runs the body of `constructor` on an object it makes.
+    fn add_construction(&mut self, builder: FunctionId, constructor: u32) {
+        self.constructed_by
+            .entry(constructor)
+            .or_default()
+            .insert(builder.0);
+    }
+
     /// The functions that may store into `key` while they run, as a mask over
     /// `program.functions`: a function that stores it, one that may store
     /// anything, and every caller of either.
@@ -152,35 +228,91 @@ impl FieldWriters {
     /// A callee with no body in this build is a writer of everything, unless it
     /// is a native shim, which cannot reach an Axle field.
     pub(super) fn may_rebind(&self, program: &HirProgram, key: FieldKey) -> Vec<bool> {
+        let storing = |stores: &HashMap<u32, HashSet<FieldKey>>| -> Vec<u32> {
+            stores
+                .iter()
+                .filter(|(_, fields)| fields.contains(&key))
+                .map(|(function, _)| *function)
+                .collect()
+        };
+        self.reaching_callers(
+            program,
+            Seeds {
+                anywhere: storing(&self.stores),
+                own_object: storing(&self.fresh_stores),
+            },
+        )
+    }
+
+    /// The functions that may release an object while they run, as a mask over
+    /// `program.functions`: a releaser, a function that may run anything, and
+    /// every caller of either.
+    pub(super) fn may_release_a_holder(&self, program: &HirProgram) -> Vec<bool> {
+        self.reaching_callers(
+            program,
+            Seeds {
+                anywhere: self.releasers.iter().copied().collect(),
+                own_object: self.fresh_releasers.iter().copied().collect(),
+            },
+        )
+    }
+
+    /// The seeds, the functions that may run anything, and every caller of
+    /// either, as a mask over `program.functions`.
+    ///
+    /// A seed of the object a constructor is building reaches its callers but
+    /// not the functions that build an object with it.
+    fn reaching_callers(&self, program: &HirProgram, seeds: Seeds) -> Vec<bool> {
         let runs_unseen_code = |callee: u32| {
             program
                 .functions
                 .get(callee as usize)
                 .is_none_or(|f| !f.holds_a_body() && !f.is_native)
         };
-        let storing = self
-            .stores
-            .iter()
-            .filter(|(_, fields)| fields.contains(&key))
-            .map(|(function, _)| *function);
         let callers_of_unseen = self
             .callers_of
             .iter()
+            .chain(&self.constructed_by)
             .filter(|(callee, _)| runs_unseen_code(**callee))
             .flat_map(|(_, callers)| callers.iter().copied());
-        let seeds: Vec<u32> = storing
+        let anywhere: Vec<u32> = seeds
+            .anywhere
+            .into_iter()
             .chain(self.unbounded.iter().copied())
             .chain(callers_of_unseen)
             .collect();
-        propagate_bounded(program.functions.len(), seeds, |function| {
+        let count = program.functions.len();
+        let mut mask = propagate_bounded(count, anywhere, |function| {
+            self.callers_of
+                .get(&function)
+                .into_iter()
+                .chain(self.constructed_by.get(&function))
+                .flatten()
+                .copied()
+                .collect::<Vec<u32>>()
+        });
+        let through_calls = propagate_bounded(count, seeds.own_object, |function| {
             self.callers_of
                 .get(&function)
                 .into_iter()
                 .flatten()
                 .copied()
                 .collect::<Vec<u32>>()
-        })
+        });
+        for (reached, other) in mask.iter_mut().zip(through_calls) {
+            *reached |= other;
+        }
+        mask
     }
+}
+
+/// The functions a reach query starts from.
+struct Seeds {
+    /// Functions whose effect is felt by whoever runs them.
+    anywhere: Vec<u32>,
+    /// Constructors whose effect lands on the object they build: felt by their
+    /// callers, not by the functions that construct an object with them.
+    own_object: Vec<u32>,
 }
 
 /// `true` when evaluating `kind` hands control to code whose stores the walk of

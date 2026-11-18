@@ -131,7 +131,18 @@ fn program_with_candidate_teardown(copied: bool) -> HirProgram {
             }),
             span(),
         );
-        program.push_function(function("peek", vec![copy]));
+        // The copy is read as a bare value, which lets the view leave the
+        // function: the shape the plan must refuse a teardown under.
+        let escape = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                span(),
+                HirType::User(slot),
+                HirExprKind::Local(LocalId::new(0)),
+            )),
+            span(),
+        );
+        program.push_function(function("peek", vec![copy, escape]));
     }
     program
 }

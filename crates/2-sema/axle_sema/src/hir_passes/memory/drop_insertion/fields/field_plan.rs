@@ -54,8 +54,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, HirProgram, HirType, HirTypeDef, LocalRole,
-    SlotOwnership, TypeId,
+    ArrayElementCleanup, ElementOwnership, HirFunctionKind, HirProgram, HirType, HirTypeDef,
+    LocalRole, SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
@@ -199,11 +199,23 @@ impl FieldPlan {
         // holder carries its fields' handles to that holder.
         let mut holders = StructHolders::new();
         let mut views = AccessorViews::default();
+        let enum_types: HashSet<TypeId> = program
+            .types
+            .iter()
+            .filter(|(_, def)| matches!(def, HirTypeDef::Enum { .. }))
+            .map(|(id, _)| *id)
+            .collect();
         // Moved into the writers, which hand the set back once the walk is done.
-        let mut writers = FieldWriters::over(is_a_base);
+        let constructors: HashSet<u32> = program
+            .iter_user_functions()
+            .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
+            .map(|f| f.id.0)
+            .collect();
+        let mut writers = FieldWriters::over(is_a_base, constructors);
         for f in program.iter_user_functions() {
             let own_params = OwnParamMoves::of(f);
             let mut d = FieldDisqualifier {
+                enum_types: &enum_types,
                 values: WholeValues::new(program, callees, f, &mut holders),
                 callees,
                 clean: clean_move_ins.in_body(f),

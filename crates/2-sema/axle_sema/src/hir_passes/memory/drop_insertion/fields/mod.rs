@@ -7,6 +7,8 @@
 
 mod accessor_views;
 mod disqualifier;
+#[cfg(test)]
+mod enum_view_tests;
 pub(super) mod field_plan;
 pub(super) mod field_store;
 mod field_writers;
