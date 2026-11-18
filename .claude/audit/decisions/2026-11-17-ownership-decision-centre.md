@@ -117,7 +117,8 @@ one; the first exists because destructors are built before the transforms.
 The way forward is the other order: one solve after the last transform that
 reshapes field stores, which needs the enum admission (`EnumFieldOwners`, read
 by `TeardownSet`) to stop depending on a plan solved before the destructors
-exist.
+exist. **Superseded by §0.D**, which corrects the last-but-one sentence: the
+destructor does not free those fields because of the first solve.
 
 Open doubt, no repro (from step 5's reading): `elem_disqualifier` and
 `reclaim_lends` read "lent for the call" with the sync `retains_arg` while an
@@ -154,6 +155,169 @@ conditional move apart, and one flagged departure decides the same `FrameFlagged
 cross-check run held the old rule (`owed_for` plus `departing`) equal to the decided exits on
 the whole corpus, a flagged binding being the one place the decision defers to the flag
 settlement that files the release.
+
+### 0.D Step 11 — one field plan
+
+Author: `arch`, 2026-11-18. Supersedes item 8 of 0.B, row 11 of §4 and the
+"field claim" row of §3.5: the claim is not kept from `synth_dtor`'s solve, the
+solve moves late and the destructor is corrected by it.
+
+#### 0.D.1 Safety verdict: no use-after-free from the early plan
+
+The early solve reaches compiled code through **one door only**: the enum
+filter `DtorFacts::owned_fields` applies (`plan.rs:136-138`, `cleanup.is_enum_payload()
+|| enum_owners.contains(..)`) and the enum seed of `TeardownSet`
+(`teardown_set.rs:78`). Every other field release in a destructor is decided
+without the plan.
+
+| Field shape | What decides the destructor's release | Reads the early plan? |
+|---|---|---|
+| `DropObject` (`HeapOwned<T>`) | the type (`is_owned_heap_field`, `owned_field_cleanup`) | no |
+| `FreeArray` | the type + `shared_slots` (its own early solve) | no |
+| `FreeString` | `owned_strings` (early) | no |
+| `RefcountDec` / `WeakDec` / `NestedValue` | the type | no |
+| `EnumPayload` | `EnumFieldOwners` = early `FieldPlan::enum_payload_fields` | **yes** |
+
+The eighteen divergences are `DropObject` fields (`owned_object_field_freed`
+`14:0` = `Outer.inner`). Their destructor body is the same under either plan,
+so the early plan frees nothing the late plan refutes. The divergence acts
+only on overwrite reclaim, and that reader already uses the late plan
+(`program_facts.rs:164`, read at `field_store.rs` through `FieldPlan::lookup`).
+
+For the one shape the early plan does decide, the late solve already refuses
+the program: `refuse_unproven_enum_releases` (`program_facts.rs:220`) turns a
+claimed enum field the late solve refutes into a `SemanticError`. All 2107
+corpus programs compile, so **no enum claim diverges in the corpus**. The gate
+is the evidence, not a sample reading.
+
+Why the late solve refutes `Outer.inner` is not settled by reading. After
+`ctor_inline` the caller holds `o.inner = new Inner(i)` against an
+`InlinedAtSite` container, then `escape_promote` moves the container and child
+to the stack or arena. The candidates are the holder arity (`StructHolders`)
+and a move-in producer `is_safe_move_in` no longer recognises. Either way the
+refutation runs the safe direction: freeing a displaced stack or arena child at
+an overwrite is exactly what must not happen.
+
+| Claim | Confidence |
+|---|---|
+| the early plan makes no destructor free a field the late plan refutes | high: the code paths above, and the enum gate held over the corpus |
+| no `DropObject` field in those 18 programs has a live alias at teardown | medium: type-owned teardown is the language model and the corpus runs alloc-balanced, but no HIR dump was read |
+| the late plan is the right answer for overwrite reclaim | high: it sees the spliced stores and the promoted tiers |
+
+The sentence in item 8, "the field a copy now names is the one the destructor
+frees under", is wrong for these fields. It holds only for an enum field, where
+the error above already catches it.
+
+#### 0.D.2 Which plan each reader needs
+
+| Reader | Question | Needs | Today |
+|---|---|---|---|
+| destructor existence (`TeardownSet`, registry, `DtorOrigin`) | could a value of this type own storage at teardown? | type-level, **early**: `ctor_inline`, the arena gate and `escape_promote` read it in pre-check | early plan (enum seed) |
+| destructor enum teardown | is this enum field the sole holder of its payload? | store-level, **late**: a transform may add a copy | early plan, checked one way late |
+| overwrite reclaim (`field_store`) | is the displaced value named by nothing else? | store-level, **late** | late plan ✓ |
+| element reclaim, `is_viewed` | same family | late | late plan ✓ |
+
+The split is "does this class need a destructor", a type fact taken early, and
+"which fields does it release by payload", a store fact taken late. Only the
+enum release straddles the two, so it is the only thing that moves.
+
+#### 0.D.3 The design
+
+The destructor is built early with **every candidate** enum teardown. The one
+late solve then **prunes** the candidates it does not prove. Pruning beats
+appending: where a release sits (after the user body, before the base chain
+call, outside the fields an explicit body keeps) is decided once, by
+`synth_dtor`, which already knows it. The late step only deletes statements it
+identifies by a property.
+
+```
+ synth_dtor (BEFORE_PRE_CHECK)
+   existence: owning-enum field by type ─► TeardownSet, registry, DtorOrigin  (frozen)
+   body: every candidate enum teardown   ─► let c = self.f; DropEnumPayload(c)
+          │                                  (c has LocalRole::FieldReleaseCopy)
+          ▼
+ pre-check: ctor_inline ─► escape_analyse ─► escape_promote
+ AFTER_PRE_CHECK: … materialize_temps
+          │
+          ▼
+ drop_insertion prologue
+   ProgramFacts::of ─► FieldPlan::build          (the one solve)
+   enum_teardown::prune(program, &plan)          (deletes unproven candidates)
+   TeardownClaims::of(program).verify(plan)      (FieldClaims, both ways)
+   walk bodies ─► field_store reads the same plan
+```
+
+| Decision | Choice | Why |
+|---|---|---|
+| existence of an enum-holding class's destructor | `TeardownSet` reason 2 adds "a field whose type `is_owning_enum`", with no proof | type-level, so it can be taken before the transforms that read the registry |
+| a class whose only teardown is a candidate | `plan_for_class` keeps the plan when `owned` is empty but a candidate exists | `TeardownSet.all` and the registry must agree, or `DtorThenFree(C)` names a missing destructor |
+| candidate identification at prune | a `VariableDecl` whose local has `LocalRole::FieldReleaseCopy` and initialiser `Field { origin, index }`, plus the `DropEnumPayload { local }` naming it | the role is the property; the spelling (`field_release_temp`) proves nothing |
+| what pruning leaves | the two statements removed; the `HirLocal` stays (ids are append-only), unread | an unread local is harmless; renumbering locals is not |
+| the solve and the candidates | the solve runs with the candidates present; `FieldDisqualifier::is_release_copy` stays | the copy is the release, not a second holder |
+| carried bodies (`f.carried_body`) | not pruned, but read by the claims | their releases were proved by their own compilation, and the drop walk already skips them |
+| who prunes | `hir_builder::synth_dtor::enum_teardown::prune`, called from `drop_insertion::driver::run` | the module that writes the statement shape is the one that recognises it; one module owns the shape |
+
+**Verification, both ways**, with `FieldClaims<TypeId, u32>`:
+
+| Side | Built from |
+|---|---|
+| claims (`self`) | `TeardownClaims::of(program)`, a reader in `synth_dtor`: each surviving `DropEnumPayload` over a release copy in a destructor body, plus each enum field an explicit body keeps (`FieldsKeptByBody`, so the user body owns that field's fate) |
+| proven | `FieldPlan::enum_payload_fields()` restricted to holders that can be values (not a template, not an abstract instance) |
+
+| Finding | Meaning | Severity |
+|---|---|---|
+| `claimed_not_sole` | a teardown left in place that the plan refutes: the pruner missed one | internal error, replaces `enum_payload_released_under_a_copy` |
+| `sole_not_torn_down` | the plan proves a field no destructor tears down: a final-value leak at teardown, or an existence decision that missed the class | internal error |
+
+Non-enum kinds get direction 2 only, as a trace under `AXLE_OWNERSHIP_AUDIT`
+(plan-eligible `DropObject` / `FreeArray` / `FreeString` with no teardown).
+Direction 1 is meaningless for them, since their teardown is decided by type,
+and direction 2 can fire on the `owned_strings` divergence (0.D.6). Leaks are
+memory-safe, so they are audited, not refused.
+
+#### 0.D.4 Fact table
+
+| Fact | Carrier | Single writer | Window | Freeze | Readers |
+|---|---|---|---|---|---|
+| the class has a destructor | destructor registry (`TypeIndices`) + `ClassFacts::dtor: DtorOrigin` (exist) | `synth_dtor::run` (`TeardownSet::of`, `stamp_dtor_origins`) | `BEFORE_PRE_CHECK` | no later pass adds or removes a destructor; pruning edits a body, never the registry | `ctor_inline::compute_eligible`, escape and arena promotion, `drop_insertion` (`destructors`), codegen |
+| candidate enum teardown | statements in the destructor body, local `LocalRole::FieldReleaseCopy` | `synth_dtor` (`field_cleanup::enum_payload_release`, via `plan.rs` and `explicit_tail.rs`) | `BEFORE_PRE_CHECK` | closed to additions after `synth_dtor` | `FieldDisqualifier::is_release_copy`, `enum_teardown::prune` |
+| field solely held, with its release | `FieldPlan`, owned by `ProgramFacts` (drop_insertion-local, keyed `(TypeId, u32)`) | `FieldPlan::build`, called **only** from `ProgramFacts::of` | `drop_insertion` prologue, after the last store-reshaping transform (`materialize_temps`) | immutable once built; lent as `&FieldPlan` | `field_store` (overwrite reclaim), `is_viewed`, the element proofs, `prune`, the verify |
+| enum payload torn down | the destructor body after pruning | `synth_dtor::enum_teardown::prune` (delete only) | right after `ProgramFacts::of`, before the body walk | no pass after `drop_insertion` touches destructor field releases | codegen, `TeardownClaims::of` |
+| claim agreement | `FieldClaimCheck` (`#[must_use]`, consumed in the driver) | `drop_insertion::driver::run` | same | value, not stored | errors / audit |
+
+No row has two writers. `EnumFieldOwners` and `HirProgram::ownership_proofs.released_enum_fields`
+disappear: the body is the claim, and a claim stored beside the body is a
+second carrier of one fact.
+
+#### 0.D.5 Placement
+
+| Fact | Placement | Why |
+|---|---|---|
+| existence | on the type (`ClassFacts`) + registry, as today | type-level; `ctor_inline` reads `DtorOrigin` off the node |
+| teardown | in the body itself | a statement survives `inline_trivial` and instantiation copies by construction; a side set would not |
+| sole-held | a drop_insertion-local value keyed `(TypeId, u32)` | type-keyed, not `HirNodeId`-keyed, so no renumbering reaches it; it lives one pass and is never stamped |
+
+#### 0.D.6 Migration, each step corpus-green alone
+
+| # | Step | Expected corpus effect | Seen red by |
+|---|---|---|---|
+| 11a | `TeardownSet` reason 2 seeds on `is_owning_enum` by type; `plan_for_class` keeps an otherwise-empty plan for such a class. Early filter still in place. | Classes whose enum field is refuted gain an **empty** destructor. `ctor_inline` may now admit their constructors, and their leaf children leave the arena gate. Releases do not change; measure `UNBALANCED_CEILING` and the arena perf samples. | `teardown_set_tests`: a class whose only owning field is a refuted enum is in `all()` |
+| 11b | `synth_dtor::enum_teardown::{prune, TeardownClaims}`; the driver prunes, then verifies with `FieldClaims::verify`; `refuse_unproven_enum_releases` deleted; non-enum direction 2 under the audit. Early filter still in place, so prune removes nothing in the corpus. | none | `program_facts_tests`: a program whose copy appears only after the claim now has its candidate pruned (it errored before); a direct `sole_not_torn_down` fixture |
+| 11c | The early filter goes: `DtorFacts::owned_fields` emits every enum candidate; `EnumFieldOwners`, `holds_an_owning_enum` and synth_dtor's `set_released_enum_fields` are deleted. **One solve.** | Release set equal to 11b: late ⊆ early, and the prune applies the late answer | `axle_sema/tests/ownership_agreement.rs::test_corpus_dtor_enum_teardown_equals_final_plan`, with a floor on the number of enum fields inspected |
+| 11d | Delete `OwnershipProofs::released_enum_fields`, its fact door, its fingerprint line and `SemanticError::enum_payload_released_under_a_copy` once unread; update `memory/runtime/synthesised-destructors.md` (admission is by type, proof by prune) and `sema/analyses/lowering-stamps.md` if it lists the claim; delete `§701` row 11. | none | compile break on every remaining reader (CONV-003) |
+
+11a carries the corpus risk and lands alone. 11b–11d move no release in the
+corpus.
+
+#### 0.D.7 Left open
+
+- `owned_strings` and `shared_slots` are store-level facts the destructor still
+  takes early (`synth_dtor/mod.rs:94`, `:106`), while the plan recomputes them
+  late. If an early "owned" ever becomes a late "shared", the destructor frees
+  elements a copy holds. Same monotonicity as above, not measured. It wants the
+  same dump the enum case had before it becomes a step.
+- Whether `iter_user_functions` (the solve) includes carried bodies decides
+  whether a carried copy counts as a holder. Not read.
 
 ## 0.A Handoff, 2026-11-17
 
@@ -569,7 +733,7 @@ Each step lands alone with the corpus green and names the duplicate it removes.
 | 8 | `release_owner` stamps the **normal** owner; `drop_insertion/walk/decl.rs:337` and `branch_owner.rs:102` read `ReleaseOwner` instead of `HeapAlloc + is_confined`. | q2/q3 spelling reader (Heap-tier only) |
 | 9 | Drop flags and handover become `Departures` fed to `decide`; `flag_candidates` keeps the *proof*, not the decision. | q3 flag decider keyed on `let` |
 | 10 | Verifier `release_owner_total` as a `Verify` row. | q3 silent default |
-| 11 | `FieldClaims`: synth_dtor's solve is the only one; drop_insertion verifies both directions instead of re-solving; `released_enum_fields` → `released_fields`. | q5 second `FieldPlan::build` |
+| 11 | `FieldClaims`: synth_dtor's solve is the only one; drop_insertion verifies both directions instead of re-solving; `released_enum_fields` → `released_fields`. **Replaced by §0.D (11a–11d): the late solve is the only one.** | q5 second `FieldPlan::build` |
 
 Steps 2, 4, 7, 11 each remove a confirmed divergent pair and can be ordered by
 risk. Step 11 is last because the second solve also feeds overwrite reclaim
