@@ -2719,3 +2719,91 @@ Relevé à la relecture de la branche, sans rien changer.
 **Garde** : IR brut identique sur les benchs et `compile_pass` ; les tests existants.
 
 **Taille** : S chacune ; M pour la marche commune des deux preuves d'éléments.
+
+## §714. Le codegen décide encore là où il devrait lire (lot A) 🔴
+
+Audit : `.claude/audit/decisions/2026-11-18-deciders-codegen-readers.md` (18 constats).
+En cours sur la branche `codegenStopsDeciding` (worktree d'agent) au 2026-11-18 ;
+si elle est perdue, repartir de l'audit.
+
+| # | Constat | Décideur unique visé | Risque |
+|---|---|---|---|
+| 1 | `concurrency/thunk.rs:~345` libère un `spawn new C()` dès que le constructeur peut lever, sans lire `HirFunction::unwind_owner` (que `alloc/heap.rs:~319` respecte) | la même porte de lecture pour `new` et `spawn` | S1 (use-after-free si le constructeur garde `self`) |
+| 2 | le contrôle de dépassement `count × sizeof` de `new T[n]` lu dans `nonneg_values` indexé par `HirNodeId` (`new_array.rs:~103`, `read/program.rs:~86`) | un fait posé sur le nœud d'allocation | S1 si un id est réutilisé après inlining |
+| 3 | `[v; n]` décide `ArrayCountCheck` en codegen (`repeat.rs:~176`), avec un autre prédicat que `array_count_check_downgrade` | la passe sema étendue à `ArrayRepeat` | S2 |
+| 4 | `mem/index/gep.rs:~67` re-déduit `len_source` | `HirLenSource` posé seul | S2 |
+| 5 | `mem/index/receiver.rs:~141` `_ =>` sur le chemin d'écriture | match exhaustif | S2 |
+| 6 | `read/function.rs:~39` `takes_failure_slot` décide la convention d'appel depuis ~10 entrées | un fait posé sur `HirFunction` | S2 |
+
+**Garde** : un test vu rouge par point (IR ou échantillon) ; une règle
+`axle_internal_lint` quand la forme est interdisable mécaniquement.
+
+## §715. Une passe sema tranche à sa manière une question partagée (lot C) 🟠
+
+Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-passes.md`. En cours sur la
+branche `passesSingleDeciders` au 2026-11-18.
+
+| # | Constat | Décideur unique visé |
+|---|---|---|
+| 1 | « ce local est-il écrit » a trois sens (`local_collect.rs:~250`, `slot_class/mutation_visitor.rs:~51`, `unzeroed_alloc/local_uses.rs:~158`, ce dernier avec un `_ => {}`) | une classification exhaustive dans `axle_hir/src/expr/writes.rs`, projections nommées |
+| 2 | `refcount_balance.rs:~319` parcourt les agrégats en `else if` ; doute : une struct dans une charge d'enum sans son incrément | match exhaustif + échantillon `--alloc-stats` |
+| 3 | « ce corps peut-il être inliné » : `inline_trivial/mod.rs:~256` contre `is_rewritable_body` (qui ignore `kept_out_of_line`) | une porte sur `HirFunction` |
+| 4 | `licm/mod.rs:~90` recalcule pureté et `may_throw` au milieu du post-check | lire le fait, ou déclarer `destroys`/`requires` |
+| 5 | `async_lowering/frame_release.rs:~223,225` deux `_ => None` | match exhaustif |
+| 6 | passes non ouvertes par l'audit : `array_idioms`, `realloc_idiom`, `vectorize`, `field_reclaim`, `param_passing`, `string_acquire`, `object_sharing`, `nullability`, `materialize_temps`, le vérificateur d'ordre des passes | même balayage |
+
+**Garde** : sonde ancien/nouveau sur tout le corpus avant chaque suppression (zéro
+différence), un test vu rouge par point.
+
+## §716. Les quatre fuites restantes passent par le centre de décision (lot D) 🟡
+
+Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`
+(étapes G1–G4). En cours sur la branche `fourLeaksOneDecider` au 2026-11-18.
+Ordre : G4 (tableau `own` lu comme pointeurs : trois décideurs partiels supprimés,
+`held_with`, `ScalarReadParams`, `exit_may_read_adopted`), G2 (§709 : `AccessorViews`
+seul juge une lecture de champ), G1 (§708 : `UnwindOwner::Allocation { fields }`
+décidé par `decide_unwind`), G3 (§696 : le registre devient le seul modèle d'alias,
+drapeau par valeur). Puis, si propre : la récupération à l'écrasement d'un champ,
+celle des éléments et celle de la réaffectation entrent dans la `DecisionTable` par
+`Escape::Displaced`.
+
+Décideurs encore hors du centre, par risque : écrasement de champ (`field_store`),
+éléments (`element_reclaim`, `elem_disqualifier`), réaffectation (`local_reclaim`),
+transfert côté tâche (`ArgHandover`), jointure et résultat de thread,
+`refcount_balance` / `object_sharing`, `string_reclaim`, destructeur par type.
+
+**Garde** : corpus vert à chaque étape, échantillons `-O 0 --alloc-stats` et `-O 2`,
+marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
+
+## §717. Les vérifications tranchent une question que le reste de sema tranche autrement (lot B) 🟠
+
+Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Non commencé.
+
+| # | Constat | Décideur unique visé | Risque |
+|---|---|---|---|
+| 1 | `new` simple vers `Shared<T>` refusé au `let` et au `return` seulement (`var_decl.rs:~181`, `return_type.rs:~68`) ; l'affectation, les arguments, `super(...)`, les champs de struct et les charges d'enum passent | une seule porte là où une valeur rencontre un type déclaré (à côté de `coerce/into_slot.rs`) | S1 non reproduit |
+| 2 | `ctor_field_init/walk.rs:~362` `_ =>` laisse passer un court-circuit non listé ; le fichier duplique `definite_assignment` | un seul moteur « assigné à coup sûr » (kernel) | S1 selon sa doc |
+| 3 | six parcours modélisent boucles et `try` chacun à leur façon (`do-while` tête ou corps d'abord ; trois états d'entrée de `catch`) | les vérifications parcourent `axle_hir_facts::cfg::descent` | S2 |
+| 4 | « cet appel peut-il lever » : `throws` déclaré (flow check `walk/expr.rs:~360`), `may_throw` (stocké deux fois), `call/resolve.rs:~113` ; `ArenaAlloc` absent de l'un | une réponse dans `cfg::unwind` | S2 |
+| 5 | quatre suiveurs d'alias de place (`receiver_move.rs`, `launch_borrow.rs`, `borrow_escape.rs`, `flow/field_aliases.rs`), trois aveugles au flot | un seul suiveur | S2 (S1 via un E0765 manqué) |
+| 6 | surcharges de `new` classées hors de `resolution.rs` | une porte | S3 |
+
+**Garde** : un échantillon `compile_fail` par porte, un test d'accord sur le corpus.
+
+## §718. Les analyses tranchent une même question à plusieurs endroits (lot E) 🔴
+
+Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md` (21 faits, 11 en
+double). Non commencé. Modèle à généraliser : `Stamped<DivGuard>` (plusieurs
+écrivains, un seul mécanisme, provenance enregistrée).
+
+| # | Constat | Décideur unique visé | Risque |
+|---|---|---|---|
+| 1 | `effects/may_throw.rs:~70` construit les lignes de dispatch par `trait_rows::build_by_trait`, sans les lignes boxées (`trait_rows.rs:~51`) ; terminaison et `loop_bounds_hoist` lisent `TraitRows::of`, qui les a | une seule expansion des cibles d'un trait | S1 (impl primitive qui lève marquée non levante) |
+| 2 | `bounds/relational/dataflow/nonneg.rs:~190` (et `:158`, `:167`) garde `i >= 0` sur `i = i + c` sans regarder la largeur du type ni `c` | le moteur nonneg vérifie largeur et pas | S1 (contrôle `index < 0` supprimé à tort) |
+| 3 | sept `*check = Elided` sans setter ni preuve (`range/place.rs:~86`, `bounds_dom/sig.rs:~150`, `bounds_redundancy/spine.rs:~111`, `relational/graph/cfg/expr.rs:~208`, `fault_lower/write.rs:~388`, `loop_bounds_hoist/groups.rs:~328,352`) | `Stamped<Check>` avec provenance, un setter | S1 latent |
+| 4 | `uses_arena`, `may_throw` d'avant `fault_lower` et `tail_call_sites` calculés avant quatre passes qui déclarent `destroys = NONE` sans contrôle | déclaration vérifiée ou recalcul par le seul moteur | S1 latent |
+| 5 | « local >= 0 » : deux moteurs, trois consommateurs qui les unissent à la main ; « nombre d'éléments d'un tampon » : quatre réponses ; « cet appel touche-t-il la mémoire de l'appelant » : au moins cinq ; boucle comptée hors de `axle_hir_facts::loops::counted` | un moteur par question | S2 |
+| 6 | lacunes CONV-040 : `nonneg_locals` (`index_signedness/run.rs:~18`), `runtime_check`, champs de stratégie / `fill_byte` (`alloc_routing/router.rs:~61-87`) | setters nommés | S3 |
+
+**Garde** : un échantillon qui reproduit chaque S1 avant le correctif, un test d'accord
+sur le corpus avec plancher de non-vacuité.

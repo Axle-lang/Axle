@@ -11,6 +11,23 @@ decider, and two deciders diverge.
 
 ## 0. Where the work stands
 
+**Resume here (2026-11-18).** Steps 1–11 of the migration are done; the ownership
+centre (`decide`, `DecisionTable`, verifier, one field plan, `StorageOrigin`) is in
+place. The open work is in the ledger, one entry per lot, each naming its branch and
+its audit file:
+
+| Entry | Lot | State |
+|---|---|---|
+| `§714` | A — codegen stops deciding | in progress, branch `codegenStopsDeciding` |
+| `§715` | C — hir_passes single deciders | in progress, branch `passesSingleDeciders` |
+| `§716` | D — the four remaining leaks (§0.G) | in progress, branch `fourLeaksOneDecider` |
+| `§717` | B — checks and builder | not started |
+| `§718` | E — analyses | not started |
+
+The five scans of 2026-11-18 are `.claude/audit/decisions/2026-11-18-deciders-*.md`.
+Branches live in agent worktrees under `.claude/worktrees/`; a lost branch restarts
+from its ledger entry and audit file.
+
 ### 0.0 Update 2026-11-18
 
 | Commit | Content |
@@ -397,6 +414,383 @@ holds the implications between the projections over every `compile_pass` sample
 (a shape is a fresh owner, a fresh owner has storage of its own, a new-object fill is
 an allocation) with a floor per kind, and was seen red by refusing `ArrayConcat` in
 `is_fresh_owned_alloc_with`.
+
+### 0.G The four remaining leaks, one decider each
+
+Author: `arch`, 2026-11-18. Read from the code at `137ed1ee9`; nothing here was compiled.
+
+The rule this section applies is the one in this record's header: a question has
+one decider, and a reader asks it rather than answering it again. Each of the four
+leaks below is a question with no decider, or with several partial ones. In each
+case the fix makes one existing mechanism the decider. None of the four needs a new
+kernel engine.
+
+| # | Question | Decider today | Decider after |
+|---|---|---|---|
+| G.1 §708 | who releases a field a raising constructor already wrote | nobody (`heap.rs:308-309` documents the leak) | `decide_unwind`, which also decides the block; the "written before this raise" half is run by the scope ledger |
+| G.2 §709 | is `let s = h.f` an alias that outlives what the destructor frees | `FieldDisqualifier` `VariableDecl` arm (`disqualifier.rs:198-207`): always yes | `AccessorViews`, the solve that already judges `let s = h.getF()` |
+| G.3 §696 | do these names share one value, and which path moved it | three alias models: `OwnerSet` (`flag_candidates`), `borrow_alias` `Reach`, ledger `Backed` | the ledger backing; `OwnerSet` becomes a view of it |
+| G.4 unfiled | can an exit value name storage an adopted `own` parameter owns | `held_with` blanket (`exit_retention.rs:70-80`), patched by `ScalarReadParams` | `ExitRetention` + `borrow_alias`, which already answer it for every local |
+
+#### G.1 §708 — fields a raising constructor wrote
+
+**(a) Inventory.**
+
+| Site | Role | Note |
+|---|---|---|
+| `axle_sema_kernel/.../decide/rules.rs:121` `decide_unwind` | **D** block | `Contained → Allocation`, `Kept/Unread → Leaked` |
+| `hir_passes/memory/retention.rs:44-50` | writer of `HirFunction::unwind_owner` | runs before `ctor_inline` |
+| `axle_codegen/.../read/function.rs:271-283` `allocation_releases_abandoned_block` | R | the only reader |
+| `axle_codegen/.../alloc/heap.rs:310-327` `call_ctor` | transcribes the block free | doc comment `:308-309` states the field leak |
+| `drop_insertion/fields/field_plan.rs:160` `FieldPlan::build` | **D** "is this field the sole holder" | the late solve (§0.D) |
+| `hir_builder/synth_dtor` `field_cleanup` | writes the release shape of a field | the one module that knows the shape |
+| `ctor_inline/mod.rs:56,392` `CtorThrows` | inlines a raising constructor only at a non-escaping site | the spliced path keeps the memset and a whole destructor, so it is out of this item |
+
+No duplicate exists, because no decider exists. The design must not create a
+second one beside `decide_unwind`.
+
+**(b) The decider.** `decide_unwind` answers for the block and for the fields
+together. The fields are a property of the same raising path, and splitting them
+across two deciders would let a parked receiver lose its block release while its
+fields were still released.
+
+```rust
+/// Who releases what a constructor abandons by raising.
+#[must_use]
+pub enum UnwindOwner<F> {
+    /// The allocation releases its block. Before that, each field in `fields`
+    /// is released if the constructor wrote it on every path to the raise.
+    Allocation { fields: Vec<F> },
+    /// Neither the block nor any field is released.
+    Leaked { reason: LeakReason },
+}
+
+pub enum ConstructorRaising<F> {
+    CannotRaise,
+    MayRaise {
+        receiver: Retention,
+        /// The fields the class's destructor would release as sole holder
+        /// (`FieldPlan`), in declaration order.
+        sole_fields: Vec<F>,
+    },
+}
+
+#[must_use]
+pub fn decide_unwind<F: Clone>(c: &ConstructorRaising<F>) -> Option<UnwindOwner<F>>;
+```
+
+| `receiver` | Verdict |
+|---|---|
+| `Contained` | `Allocation { fields: sole_fields }` |
+| `Kept { .. }` | `Leaked { ReceiverParked }`: the object is reachable elsewhere, so neither the block nor its fields can be released |
+| `Unread` | `Leaked { ReceiverUnread }` |
+
+`Decision::unwind` and the heap-site facts keep `CannotRaise` (`decision/mod.rs:25-28`).
+`F` is `u32`, a field index of the constructor's own class.
+
+**"Written on every path" is not a second analysis.** It is the dominance the scope
+ledger already enforces. An entry filed at a statement of block B is replayed on
+every raising edge after that statement inside B, and on none outside B. A
+`forward_dataflow` must-written set would be a second model of the same scopes, so
+the design does not add one.
+
+```
+ ctor body (drop_insertion walk)
+   self.a = new A()          ──► file CleanupEntry::ReleaseWrittenField { field: a }
+   │                              exits: ExitPaths::RaisingExitsOnly
+   mayRaise()                ──► unwind_cleanups.stmts = [release self.a]
+   if (c) { self.b = x; }    ──► entry filed in the `if` scope, popped at its end
+   throw Boom()              ──► releases self.a only (b is not dominated)
+   (normal end)              ──► no entry runs; the object is built
+ caller: call_ctor poll      ──► AbandonedBlock::release (block), unchanged
+```
+
+| Hazard | How the design answers it |
+|---|---|
+| un-zeroed heap block | a field is read only at a raise its store dominates, so an unwritten slot is never read |
+| partially built enum field | the entry is filed after the store statement completes; the value's own raising sub-expressions come before |
+| explicit `drop()` | never runs: the release is `synth_dtor::field_cleanup`'s per-field statement, not the destructor |
+| two stores to one field | the entry reads the field at the raise, so it releases the current value; the first value is the overwrite reclaim's (`field_store`, same plan) |
+| a field moved out after its store | `FieldPlan` refuses a field that is handed on, so the field is not in `sole_fields` |
+| base fields written by `super(..)` | not a store of this body, so no entry is filed: leak. The base constructor's own raise releases its own fields |
+| a `try` inside the constructor | the entry sits under the `try` floor and is withheld per level (`UnwindCleanups` withheld levels), so it runs only if the exception leaves the frame |
+| receiver parked | `Leaked` covers the fields too |
+| spliced raising constructor (`ctor_inline`) | out of scope: a zeroed container with its whole destructor on the caller's unwind edge |
+
+**Window move.** `unwind_owner` is read only by codegen. `escape` and the arena
+promotion read `receiver_retention`, not `unwind_owner`. `sole_fields` is known only
+in the `drop_insertion` prologue (`FieldPlan`, §0.D.4). So the
+`set_unwind_owner` writer moves from `retention.rs:49` to the `drop_insertion`
+prologue. It runs right after `ProgramFacts::of` and before the body walk, which
+reads it to file the entries. `receiver_retention` stays where it is.
+
+**Verifier.** The field half of step 10 is a `FieldClaims<FunctionId, u32>` check,
+closed in the driver:
+
+| Side | Built from |
+|---|---|
+| claims | each `ReleaseWrittenField` entry the walk filed, keyed `(ctor, field)` |
+| proven | `Allocation { fields }` ∩ the fields the constructor stores as a statement of its top-level block |
+
+`claimed_not_sole` is an internal error: a release filed for a field the decision
+did not name. `sole_not_torn_down` goes to `AXLE_OWNERSHIP_AUDIT` as
+`LeakReason::FieldWrittenOffSpine`, a new variant. A store in a branch is a declared
+leak, never a silent one.
+
+**(c) Fact table.**
+
+| Fact | Carrier | Single writer | Window | Freeze | Readers |
+|---|---|---|---|---|---|
+| unwind owner (block + sole fields) | `HirFunction::unwind_owner: Option<UnwindOwner<u32>>` (`#[serde(skip)]`, as today) | `drop_insertion` prologue through `set_unwind_owner`, from `decide_unwind` | after `ProgramFacts::of` | before the body walk; nothing writes it after | the walk (files entries), codegen `read::function` (block free), the verifier |
+| written-field release at a raise | statements in `UnwindCleanups.stmts` on the raising call / throw node | the `drop_insertion` walk (`CleanupEntry::ReleaseWrittenField`) | the walk of a constructor body | the node, as for every unwind cleanup | codegen (transcribes the statements, no new reader) |
+| field-claim agreement | `FieldClaimCheck` value | `drop_insertion::driver` | end of the pass | not stored | errors / audit |
+
+The carrier is on the node: the release is a statement list on the raising node,
+which a clone copies (`call_effect.rs:143-147`). It is not a table keyed by
+`HirNodeId`.
+
+**(d) Steps.**
+
+| # | Step | Removes / corpus effect | Seen red by |
+|---|---|---|---|
+| G1a | Kernel: `UnwindOwner<F>`, `ConstructorRaising<F>`, `decide_unwind` over `sole_fields`; `LeakReason::FieldWrittenOffSpine`. The `retention` pass still writes, with `sole_fields: vec![]` | none | exhaustive test extended over `sole_fields ∈ {∅, one}` |
+| G1b | Move the `set_unwind_owner` writer into the `drop_insertion` prologue, fed by `FieldPlan`; codegen reads `matches!(_, Some(Allocation { .. }))` | none (no entry is filed yet) | `retention.rs` tests move to `drop_insertion` and must pass against the late writer |
+| G1c | `CleanupEntry::ReleaseWrittenField` + `ExitPaths::RaisingExitsOnly`, filed at a field store of `self` in a constructor whose owner is `Allocation` and whose field is in `fields`; the release statement from `synth_dtor::field_cleanup`; field verifier | §708 closed; `owned_enum_field_exception_in_constructor` drops its `ALLOC_UNBALANCED`, ceiling −1; the `heap.rs:308-309` comment is rewritten | the sample, and a new array-field sample, both alloc-balanced; red without G1c |
+| G1d | Docs: `language/exceptions.md`, `memory/runtime/propagated-exception.md` (the sentence "nothing tracks which fields were set"), `sema/analyses/lowering-stamps.md`; delete §708 | — | doccheck |
+
+**(e) Tests.**
+
+| Level | Test | Must be seen red |
+|---|---|---|
+| kernel | `test_decide_unwind_contained_releases_sole_fields`, `..._parked_releases_no_field`, exhaustive product over `Retention × sole_fields` | yes: return `Allocation { fields: vec![] }` |
+| sema | per shape: a store then a throw (released); a store in an `if` then a throw (not released, audited); a store under a `try` caught in the constructor (not released); a parked `self` (nothing released); two stores then a throw (one release, of the second value) | the first, by not filing the entry |
+| corpus | `ownership_agreement.rs::test_corpus_unwind_field_releases_match_the_decision`, with a floor of at least one constructor with a non-empty `fields` | yes |
+| samples | `owned_enum_field_exception_in_constructor.axle` plus `ctor_raises_after_array_field.axle`, `ctor_raises_after_object_field.axle`, `ctor_raises_after_field_in_branch.axle` (balanced except the branch, which carries `ALLOC_UNBALANCED` with a reason) | yes |
+
+**(f) Unprovable.** A store off the constructor's top-level spine, a field written
+by a base constructor, a field the plan refutes, and a parked receiver all leak.
+Each leak is declared (`FieldWrittenOffSpine`, `ReceiverParked`), and none can
+double-free.
+
+#### G.2 §709 — a whole-enum copy out of a field
+
+**(a) Inventory.**
+
+| Site | Role | Note |
+|---|---|---|
+| `fields/disqualifier.rs:198-207` `VariableDecl` arm | **D** "a field read into a binding aliases forever" | disqualifies the field program-wide, so the destructor frees nothing |
+| `fields/disqualifier.rs:114` `disqualify_escaping` + `accessor_views` `hold_in_local` / `local_escapes` | **D** "a view held in a local, judged by how the local is read and what the function can store" | asked of `let s = h.getF()` |
+| `fields/field_writers.rs` | R | the stores a function can reach |
+| `bindings/borrow_alias.rs` `record_borrow_alias` (`decl.rs:389`) | R | keeps `h` alive at an exit that hands out `s` |
+| memory rule `field-read-alias-is-not-a-move` | language | a field read aliases; it never moves |
+
+**Duplicate:** two deciders answer "may a value read out of a field be held past the
+field's release". One handles the direct spelling `let s = h.f`, the other the
+accessor spelling `let s = h.getF()`, and they answer differently. That is the same
+two-spellings defect `borrow_alias.rs:11-18` already describes.
+
+**(b) The decider.** Make `AccessorViews` the only one. The `VariableDecl` arm stops
+disqualifying a bare whole-field read and files it as a view
+(`views.hold_in_local(function, local, key)`), exactly as for an accessor's result.
+The view solve then decides. It keeps the field eligible only if every read of the
+holding local is a read in place, and if no store the function can reach replaces
+or releases the field while the local lives.
+
+Read-in-place set, widened for an enum local:
+
+| Read of `s` | In place? |
+|---|---|
+| `match s { .. }` whose binders are each read only as scalars, as a scrutinee, or as receivers read in place | yes |
+| `s is V` / tag test | yes |
+| a binder or `s` returned, stored, passed to a retaining callee, captured, or bound by `let` | no: the field is disqualified (today's answer) |
+
+Two writes count against the view, beyond what `FieldWriters` lists today: a
+release of the holder (`drop h`, `h` passed `own`, `h` reassigned) and a store into
+`h.f`. Whether `FieldWriters` already counts the first is not settled by reading
+(UNSURE). The step must add a test for it before the arm is lifted.
+
+The verdict needs no new type. A disqualified field leaves `FieldPlan`, and the
+§0.D prune and verify carry it. Departures are not touched, because no allocation
+site changes owner.
+
+**(c) Fact table.**
+
+| Fact | Carrier | Single writer | Window | Freeze | Readers |
+|---|---|---|---|---|---|
+| field solely held | `FieldPlan` (exists) | `FieldPlan::build` (exists) | `drop_insertion` prologue | immutable once built | `prune`, `field_store`, the verify, G.1 |
+| view held in a local | `AccessorViews` (exists, drop_insertion-local, keyed `(FunctionId, LocalId)`) | `FieldDisqualifier` through `hold_in_local` | inside the solve | consumed by the solve | the solve |
+
+**(d) Steps.**
+
+| # | Step | Removes | Seen red by |
+|---|---|---|---|
+| G2a | Test first: `FieldWriters` counts a release of the holder while a view lives (an accessor view, no enum) | — | a sample that drops the holder, then reads the view (must stay disqualified) |
+| G2b | `VariableDecl` arm files a whole-field read as a view; enum match reads in place | the second decider; §709 sample balanced, ceiling −1 | `owned_enum_field_read_into_local_alias.axle`; plus a sample where `s` escapes (must stay unbalanced or balanced by the holder, never a double free) |
+| G2c | Docs: `memory/runtime/synthesised-destructors.md` (field admission), delete §709 | — | doccheck |
+
+**(e) Tests.** The disqualifier unit tests get one case per row of the read-in-place
+table. The corpus guard `test_corpus_dtor_enum_teardown_equals_final_plan` stays.
+Its floor rises by the §709 field, so it goes red if G2b is reverted.
+
+**(f) Unprovable.** A copy that leaves the function, and a copy whose holder is a
+value the function cannot see released (a global, an element), stay disqualified.
+That is a leak, and never a release under a live copy.
+
+#### G.3 §696 — the remaining own-move forms
+
+**(a) Inventory of "do these names share a value, and is it this frame's".**
+
+| Site | Role | Note |
+|---|---|---|
+| `program/callee_returns.rs:136` `hands_over` | **D** the result is caller-owned | `ReturnedStorage { Unproven, SoleOwner, FreshAlloc }` (`returns_fresh.rs:156`) |
+| `launch_result/awaited.rs:103` `hands_over` | D, about a future | a different question with the same name; stays |
+| `bindings/fresh_storage.rs` `FreshStorage::of` | D (§0.F) the initialiser delivers owned storage | one door |
+| `bindings/flag_candidates.rs:218-301` `OwnerSet`, `Scan::serves`, `drops_leave_the_set_alone`, `entangled` | **D** which names share one value, and whether a flag can stand for it | alias model #1, built from `let a = b` chains |
+| `bindings/borrow_alias.rs` + `decl.rs:389` `record_borrow_alias` | **D** which name points into another's storage | alias model #2 (`Reach<LocalId>`) |
+| ledger `Backed` / `join_backing` (`decl.rs:291`), `own_params.rs:292` | **D** which names share one release | alias model #3, the one that enforces at most one release |
+| `bindings/departing.rs`, `hand_release`, `drop_flags`, `flagged_stores` | D the path a value leaves on | feed `Departures` (0.C) |
+| `bindings/own_params.rs:95` | D the parameter's verdict | |
+| `walk/exit_retention.rs` | D what an exit keeps | see G.4 |
+
+**Duplicate:** three alias models for one relation. `OwnerSet` knows only `let a = b`
+and the joined statement store. `Reach` knows projections. `Backed` knows the
+release identity. The withheld forms are the places where `OwnerSet` cannot see
+what `Backed` already knows: a store gives a name a new value, and a `drop` ends
+one value while another name still holds it.
+
+**(b) The decider.** The ledger backing is the model of "one value": it is the one
+that already refuses a second release. The flag is keyed **by value (backing)**, not
+by set. The existing `DepartureReach::Conditional { flag: L }` key changes meaning
+from "the owning binding" to "the binding that acquired this backing" — the
+declaration, or the store that made a new value (`flagged_stores` already mints
+there). `OwnerSet` becomes a projection: the names whose backing is that value at
+each point. `Scan` keeps the proofs (spine, depth, flaggable), never the identity.
+
+Which forms are provable:
+
+| Form | Provable? | What it needs |
+|---|---|---|
+| `b = grow(b)` (`Scan::entangled`) | **yes**, when `grow` hands over (`SoleOwner` covers `return own b`) | the order inside one statement is fixed: arguments, then call, then store. `flag_in_place` clears the old value's flag at the argument, the store files the new backing with its own flag. On the call's unwind edge the old value is the callee's and the new one does not exist |
+| alias set with a store (`Scan::serves`, `has_aliases && stores`) | **yes**, once flags are per backing | the store files a new backing for the target; the displaced value keeps its own flag, which the other members still name |
+| `drop` through a name with an alias or a store (`drops_leave_the_set_alone`) | **yes**, same model | `drop` is a departure of the backing; a later store files a new backing (today `hand_release` re-arms by name) |
+| call result that may alias (`hands_over` false) | **no**, in general | the result may be storage some other name owns. Provable only for a callee that returns one of its parameters (`return p`): a `ReturnedStorage::Param { index }` verdict would put the result in the argument's backing. Filed as a further step, not part of this one |
+| an `async fn` binding | yes, separately | the flag as a coroutine-frame field (0.B item 4); orthogonal to the model |
+
+**Kernel or sema?** The relation is `Backed`, which lives in the kernel ledger
+(`axle_sema_kernel::ownership::ledger`, `backing`). The kernel needs one addition:
+`Backing::value_at(name, point)`, the backing a name denotes after the last store
+the walk has seen. That is an identity query over data the ledger already has, so
+it is not a new engine.
+
+**(c) Fact table.**
+
+| Fact | Carrier | Single writer | Window | Freeze | Readers |
+|---|---|---|---|---|---|
+| value identity | ledger `Backed` (exists) | `join_backing` / store filing in the walk | the walk | per body | `flag_candidates` (projection), `drop_flags`, `flagged_stores`, `hand_release`, `departing` |
+| flag of a value | `DepartureReach::Conditional { flag }`, keyed by the acquiring binding of the backing | `drop_flags` | the walk | `DecisionTable` filing | `decide`, the scope release |
+| caller owns result | `ReturnedStorage` (exists) | `returns_fresh::compute` | prologue | per run | all `hands_over` readers |
+
+**(d) Steps** (each lifts one clause, so each is corpus-green alone):
+
+| # | Step | Removes | Seen red by |
+|---|---|---|---|
+| G3a | `b = grow(b)`: lift `entangled` when the call hands over and the statement is `name = call(.., name, ..)` on the spine | clause `entangled` | `test_own_move_of_name_into_its_own_store_*` + sample `own_move_into_own_store_releases.axle` |
+| G3b | Kernel `value_at`; `OwnerSet` built from backings; flags per backing | alias model #1 as an identity source | the existing `drop_flags.rs` tests unchanged + one alias-store case |
+| G3c | Lift `serves`' "no store in an aliased set" | clause in `serves` | `test_own_move_of_an_alias_set_with_a_store_*` |
+| G3d | Lift `drops_leave_the_set_alone`; `hand_release` re-arms by backing | the by-name re-arm | `drop_in_alias_set_releases_on_the_other_path.axle` |
+| G3e | Trim §696 to the call-result form | — | doccheck |
+
+**(e) Tests.** Each step adds its sema case to `drop_releases.rs` / `drop_flags.rs`,
+red with the clause restored. `release_owner_verifier.rs` stays the corpus guard:
+a backing filed twice is `Held`, so a double release in the model is an internal
+error, not a runtime crash.
+
+**(f) Unprovable.** A call result nothing proves is the caller's stays withheld,
+and leaks. The `Param { index }` verdict is the only route to proving part of it.
+
+#### G.4 An `own` array parameter read as pointers
+
+**(a) Inventory.**
+
+| Site | Role | Note |
+|---|---|---|
+| `walk/exit_retention.rs:70-80` `held_with` | **D** every adopted parameter is held at every exit, unless `ScalarReadParams` excuses it | blanket |
+| `bindings/scalar_read_params.rs:82` `parameters_of` + `:108` `unnamed_by` | **D** (patch) the parameter is read only as numbers | a second, partial answer to the same question |
+| `bindings/own_params.rs:243` `exit_may_read_adopted` | **D** (function-level copy of the blanket) | steers the scalar hoist |
+| `walk/exit_retention.rs:55` `ExitRetention::locals_kept_by` | **D** what an exit value may name, for a `LocalId` | the general answer |
+| `decl.rs:389` `record_borrow_alias` + `borrow_alias` `close` | **D** which local points into which | |
+| `own_params.rs:125-127,219-225` `ParamNaming::Written` → `RetargetedParam` | mechanism: a written parameter is read through its entry binding | already exists |
+
+**Duplicate:** "may this exit value name the parameter's storage" has three
+answers: the blanket, `ScalarReadParams`, and `exit_may_read_adopted`. The general
+one, `ExitRetention` + `borrow_alias`, is skipped only because a `Param` read leaves
+no `LocalId` (`own_params.rs:231-236`).
+
+**(b) The decider.** Remove the reason the general decider is skipped: every
+adopted (claimed, non-scrutinised) parameter is named through its entry binding.
+`ParamNaming::Direct` disappears, and the `Written` retargeting applies to all of
+them. Then `return xs[0]` reads `Local(binding)`, so `locals_kept_by` keeps the
+binding. `let s = xs[0]; return s;` records `s → binding` in `borrow_alias`. A
+scalar read is pruned by the rule that already prunes it for a local.
+
+| Deleted | Replaced by |
+|---|---|
+| `held_with`'s `adopted_params` extension | nothing; `held_with` keeps only `borrow_aliases.close` |
+| `ScalarReadParams` (whole file), `OwnedParam::reads_only_numbers` | `ExitRetention`'s scalar-result prune |
+| `exit_may_read_adopted` | the per-value answer |
+
+The retarget is not a new mechanism: written parameters already go through it, and
+every reclaim already releases that shape (`own_params.rs:19-21`). The rejected
+alternative is for `ExitEscapeCollector` to map `Param(p)` to the binding. That
+would leave `borrow_alias`, `collect_locals` and every other `LocalId`-keyed test
+blind, so the blind spot would be moved rather than closed.
+
+**(c) Fact table.**
+
+| Fact | Carrier | Single writer | Window | Freeze | Readers |
+|---|---|---|---|---|---|
+| the name of an adopted parameter | the entry binding (`RetargetedParam`), the body rewritten to read it | `own_params::file_owned_params` | before the walk | the rewritten body | every `LocalId`-keyed test |
+| what an exit keeps | `ExitRetention::locals_kept_by` + `borrow_alias` (exist) | the walk | per exit | value | return / throw / tail exits |
+
+**(d) Steps.**
+
+| # | Step | Removes | Seen red by |
+|---|---|---|---|
+| G4a | Retarget every claimed parameter (`Direct` → `Written` path) | — (`held_with` still holds them; no release moves) | every existing `own_params` / `drop_releases` test unchanged |
+| G4b | Delete the blanket, `ScalarReadParams` and `exit_may_read_adopted` | three partial deciders | new samples `own_string_array_param_returns_element.axle` (balanced, element survives), `own_node_array_param_returns_scalar.axle` (balanced); `own_node_array_param_returns_element.axle` must still hold the array (no double free under `--alloc-stats`) |
+| G4c | Docs: the `exit_retention` page in `memory/ownership/`, ledger entry for the unfiled leak (filed then deleted in the same commit, or never filed) | — | doccheck |
+
+**(e) Tests.** The `exit_retention.rs` unit tests gain a parameter variant per
+existing local case. Corpus: `alloc_balanced`, with the ceiling lowered by the
+markers the change makes false. A sample that returns an element of an `own Node[]`
+must be seen red (double free) with the `borrow_alias` record removed. That proves
+the guard is load-bearing.
+
+**(f) Unprovable.** An exit value built by a call that may name its operand keeps
+the parameter, exactly as for a local. The result is a leak, never a double free.
+
+#### G.5 Deciders still outside the centre
+
+Each one below decides a release without filing in the `DecisionTable`, so the
+step-10 verifier does not see it. They are ordered by risk, where risk means a
+double free if the decider disagrees with the table.
+
+| # | Decider | Where | Why it is outside | Risk |
+|---|---|---|---|---|
+| 1 | Overwrite reclaim of a field | `fields/field_store.rs` (reads `FieldPlan`) | the displaced value is not an allocation site | high: frees at a store, under any copy the plan missed |
+| 2 | Element reclaim | `elements/element_reclaim.rs`, `elem_disqualifier.rs` | per slot, not per site; reads sync `retains_arg` while an async callee reads until `await` (0.B open doubt) | high |
+| 3 | Reclaim on reassignment of a local | `reclaim/local_reclaim`, `reclaim_reassigned_local`, `reclaim/joined_displaced` | the displaced snapshot is not a site (0.E) | medium-high |
+| 4 | Task-side release | `escape/handover/*` → `ArgHandover` | filed as `Launch` departure on the frame side only; the task side's release is its own decision | medium |
+| 5 | Join / thread-result release | `hir_analyses/memory/join_release.rs`, `thread_result_release.rs`, `launch_result/*` | the result of a join is not an allocation site of this body | medium |
+| 6 | Counted release | `refcount_balance.rs`, `object_sharing` (`SharingLedger`) | a separate ledger; `Counted` is filed but the balance is not | medium: a miscount double-decrements |
+| 7 | String reclaim | `reclaim/string_reclaim.rs` | strings are not sites (`allocation_shape` counts concat, the verifier does not) | low-medium |
+| 8 | Destructor field teardown by type | `synth_dtor` (`DropObject`, `FreeArray`, `FreeString`), `owned_strings` / `shared_slots` taken early (0.D.7) | by type, not by plan | low today (late ⊆ early held for enums only) |
+
+The consolidation follows the 0.C pattern. Each displaced value becomes a site keyed
+by its store node (`HirNodeId` of the `Assign`). Its facts become a `SiteFacts`
+whose escape is "displaced" and whose departures are the reclaim proof. It is filed
+in the same table. Items 1–3 share one shape and would land as one kernel addition
+(`Escape::Displaced`) and three producers.
 
 ## 0.A Handoff, 2026-11-17
 
