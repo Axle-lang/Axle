@@ -105,9 +105,7 @@ impl<'e> FreshStorage<'e> {
             StorageOrigin::FrameObject => Self::not_fresh(NotFreshReason::FrameResident),
             StorageOrigin::SharedObject
             | StorageOrigin::ShareOfOwned
-            | StorageOrigin::Environment => {
-                Self::not_fresh(NotFreshReason::OtherReleasePlan)
-            }
+            | StorageOrigin::Environment => Self::not_fresh(NotFreshReason::OtherReleasePlan),
             StorageOrigin::Awaited | StorageOrigin::Launch => {
                 Self::not_fresh(NotFreshReason::ResultOfLaunch)
             }
