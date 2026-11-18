@@ -20,9 +20,9 @@ its audit file:
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
 | `§715` | C — hir_passes single deciders | merged; two small items remain |
-| `§716` | D — the four remaining leaks (§0.G) | G4 and G2 merged; G1, G3, G.5 open |
-| `§717` | B — checks and builder | not started |
-| `§718` | E — analyses | not started |
+| `§716` | D — the four remaining leaks (§0.G) | G4 and G2 merged; G1, G3, G.5 in progress, branch `ownershipCentreRemainder` |
+| `§717` | B — checks and builder | in progress, branch `checksSingleDeciders` |
+| `§718` | E — analyses | in progress, branch `analysesSingleDeciders` |
 
 The five scans of 2026-11-18 are `.claude/audit/decisions/2026-11-18-deciders-*.md`.
 Branches live in agent worktrees under `.claude/worktrees/`; a lost branch restarts
