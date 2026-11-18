@@ -36,6 +36,9 @@
 //! - **Co-inductive loop invariants** ([`loop_invariant`]) — the same
 //!   guess-and-verify shape applied *around a loop*: assume a candidate at the
 //!   header, run the body, keep it only if the back edge re-establishes it.
+//! - **Must-assigned sets** ([`must_assigned`]) — which keys every path to a point
+//!   has assigned, and the meet at a join: the lattice a definite-assignment check
+//!   over locals and one over constructor fields share.
 //! - **Pending obligations** ([`pending`]) — which things a point has opened
 //!   and not settled, and whether every normal exit finds them settled: the
 //!   proof behind a release placed after a join.
@@ -55,6 +58,7 @@ pub mod forward;
 pub mod gfp;
 pub mod lattice;
 pub mod loop_invariant;
+pub mod must_assigned;
 pub mod ordered;
 pub mod pending;
 pub mod transitive;

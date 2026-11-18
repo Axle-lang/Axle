@@ -76,10 +76,14 @@ Without this rule such a program parses and lowers cleanly, then trips an
 ICE rather than a user diagnostic. The rule makes the illegal program a
 clean compile-fail and keeps the codegen "must have an initialiser"
 message a genuinely-unreachable invariant (`sema decides, codegen
-reads`). The walk is split across `definite_assignment/mod.rs` (the
-forward dataflow), `definite_assignment/collect.rs` (declaration /
-assignment collection) and `definite_assignment/assign_target.rs` (what an
-assignment target defines, and the reads it makes on the way).
+reads`). The control-flow walk is not this rule's own: it is
+`crates/2-sema/axle_sema/src/hir_checks/flow/assignment_flow.rs`, the one reading of how branches, loops, `try`,
+short-circuit operands and `match` arms combine assignments, shared with
+`ctor_field_init` (E0740 / E0777) through the `AssignmentFacts` trait and
+the kernel's `dataflow::must_assigned::MustAssigned` lattice. This directory
+holds what is specific to the rule: `definite_assignment/mod.rs` (which keys
+a site defines, what a read reports) and `definite_assignment/collect.rs`
+(declaration / assignment collection).
 
 The analysis is a conservative forward definite-assignment dataflow:
 it fires only on a read uninitialised on every path, never on one *some*

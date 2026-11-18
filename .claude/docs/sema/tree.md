@@ -1083,7 +1083,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              12618  (86 fichiers)
+  hir_checks/                              12497  (86 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1108,12 +1108,12 @@ src/
         tests.rs                            1147  [test]
       double_await/                            0  (1 fichiers)
         tests.rs                             938  [test]
-    ctor_field_init/                         634  (5 fichiers)
+    ctor_field_init/                         411  (5 fichiers)
       fields.rs                               81
       mod.rs                                  48
       no_constructor.rs                       53
-      rules.rs                                87
-      walk.rs                                365
+      rules.rs                                88
+      walk.rs                                141
     exceptions/                              589  (4 fichiers)
       exception_check.rs                     375
       mod.rs                                  11
@@ -1124,16 +1124,16 @@ src/
       catalogued_import.rs                   149
       extern_layout.rs                       219
       mod.rs                                   9
-    flow/                                    903  (8 fichiers)
+    flow/                                   1005  (8 fichiers)
+      assignment_flow.rs                     423
       bare_return.rs                          32
       bool_condition.rs                       95
       break_continue.rs                      129
-      mod.rs                                  44
+      mod.rs                                  45
       reachable_return.rs                     35
-      definite_assignment/                   568  (3 fichiers)
-        assign_target.rs                      37
+      definite_assignment/                   246  (2 fichiers)
         collect.rs                           144
-        mod.rs                               387
+        mod.rs                               102
     ownership/                              6061  (30 fichiers)
       borrow_escape.rs                       296
       closeable_check.rs                     262

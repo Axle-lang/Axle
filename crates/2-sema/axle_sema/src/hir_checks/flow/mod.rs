@@ -1,6 +1,7 @@
 //! Control-flow validity checks (reachability, definite assignment, loop
 //! exits, branch conditions) — one file per rule, each naming its own `E0xxx`.
 
+pub(super) mod assignment_flow;
 pub mod bare_return;
 pub mod bool_condition;
 pub mod break_continue;

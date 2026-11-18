@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0740
+// The right operand of `&&` is skipped when the left is false, so the store it
+// carries is not certain. The constructor can complete with `child` still zero,
+// and its teardown then dereferences the null refcount header. Every expression
+// that evaluates an operand conditionally is held to the same rule as the
+// statement `if`.
+class Node {
+    v : i32;
+    constructor(x : i32) { self.v = x; }
+}
+fn holds(n : Shared<Node>) : bool { return true; }
+class Holder {
+    child : Shared<Node>;
+    constructor(a : bool) {
+        let ok = a && holds(self.child = share new Node(1));
+    }
+}
+fn main() : i32 {
+    let h : Holder = new Holder(true);
+    return 0;
+}
