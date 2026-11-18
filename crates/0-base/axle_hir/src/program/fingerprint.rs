@@ -152,10 +152,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         thread_local_shared_classes,
         ownership_proofs,
     } = program;
-    let OwnershipProofs {
-        sharing_witnesses,
-        released_enum_fields,
-    } = ownership_proofs;
+    let OwnershipProofs { sharing_witnesses } = ownership_proofs;
 
     // Declarations. The type table carries the layout a class was written
     // with, and an instantiation appended by lowering is a change to it.
@@ -188,7 +185,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
 
     // Destruction and ownership.
     unordered(owned_string_array_fields, h);
-    unordered(released_enum_fields, h);
     unordered(thread_local_shared_classes, h);
     ordered(sharing_witnesses, h);
 

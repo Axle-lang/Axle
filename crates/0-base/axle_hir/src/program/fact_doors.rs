@@ -183,12 +183,6 @@ impl HirProgram {
         self.thread_local_shared_classes = classes;
     }
 
-    /// Publish [`OwnershipProofs::released_enum_fields`]; `hir_builder::synth_dtor` alone
-    /// concludes it, from the destructor bodies it emits.
-    pub fn set_released_enum_fields(&mut self, fields: HashSet<(TypeId, u32)>) {
-        self.ownership_proofs.released_enum_fields = fields;
-    }
-
     /// Stamp [`Self::program_weak_free`]; `hir_analyses::shared_weak_usage` alone
     /// concludes it.
     pub fn set_program_weak_free(&mut self, program_weak_free: bool) {

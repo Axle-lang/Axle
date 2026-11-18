@@ -429,8 +429,8 @@ pub struct HirProgram {
     /// keeps every class atomic: correct, merely unoptimised. Populated by
     /// `hir_analyses::thread_locality`.
     pub thread_local_shared_classes: HashSet<TypeId>,
-    /// What the program proves about who owns the object a construction builds
-    /// and what a destructor releases; see [`OwnershipProofs`].
+    /// What the program proves about who owns the object a construction builds;
+    /// see [`OwnershipProofs`].
     pub ownership_proofs: OwnershipProofs,
 }
 
@@ -458,7 +458,6 @@ mod tests {
     fn test_default_program_holds_no_stamped_fact_in_its_conservative_tables() {
         let p = HirProgram::default();
         assert!(p.thread_local_shared_classes.is_empty());
-        assert!(p.ownership_proofs.released_enum_fields.is_empty());
         assert!(p.address_taken.is_empty());
         assert!(p.nonneg_values.is_empty());
         assert!(p.discharged_faults.is_empty());

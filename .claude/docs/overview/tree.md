@@ -436,21 +436,21 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7129  (51 fichiers)
+  program/                                  7106  (51 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
-    fact_doors.rs                            224
-    fingerprint.rs                           427
+    fact_doors.rs                            218
+    fingerprint.rs                           423
     hir_program.rs                           436
     invariants.rs                            240
     mod.rs                                    68
-    facts/                                   297  (6 fichiers)
+    facts/                                   284  (6 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
       loop_guard.rs                           56
       mod.rs                                  12
-      ownership_proofs.rs                     31
+      ownership_proofs.rs                     18
       return_bound.rs                         22
     mint/                                    189  (3 fichiers)
       mod.rs                                   9

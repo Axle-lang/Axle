@@ -2737,7 +2737,6 @@ un verdict `ReleaseOwner` posé sur chaque allocation.
 
 | # | Étape | Doublon supprimé |
 |---|---|---|
-| 11 | un seul calcul du plan de champs, vérifié dans les deux sens. Bloqué : le plan avant transformations diffère du plan après sur les programmes dont `ctor_inline` greffe un constructeur (l'éligible rétrécit, jamais ne grandit), donc garder le premier change les libérations ; le seul calcul doit venir après la dernière transformation qui remodèle les stockages de champ, ce qui demande de sortir l'admission des enums (`EnumFieldOwners`) du plan résolu avant les destructeurs (`.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`, point 8) | deux `FieldPlan::build` |
 
 **Autres copies de la question « ce stockage est-il frais » à converger sur
 `FreshStorage`** (`drop_insertion::bindings::fresh_storage`, déjà lue par
