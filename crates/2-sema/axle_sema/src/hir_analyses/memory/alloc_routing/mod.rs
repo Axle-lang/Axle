@@ -21,7 +21,7 @@ mod strategy;
 mod tests;
 
 pub(crate) use release_plan::{
-    array_repeat_freed_when_uninit, classify_array_buffer_init, classify_constant_libc_buffer,
-    reclaimed_with_frame, ArrayBufferDrop,
+    array_buffer_strategy, array_repeat_freed_when_uninit, classify_array_buffer_init,
+    classify_constant_libc_buffer, reclaimed_with_frame, ArrayBufferDrop,
 };
 pub(crate) use router::run;

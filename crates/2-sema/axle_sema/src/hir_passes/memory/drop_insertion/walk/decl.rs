@@ -57,6 +57,7 @@ impl Walker<'_> {
         // that later inherits an abandoned backing is the one that owed
         // nothing here — see `Walker::decl_scope`.
         self.decl_scope.insert(decl.local, self.current_scope());
+        self.file_bound_heap_site(&decl, flag);
 
         // Snapshot the owned-local cleanups active while `init` runs —
         // before this binding is registered — so a throwing call in the
@@ -175,7 +176,7 @@ impl Walker<'_> {
             return;
         }
         if self.owned_object_drop(&decl.ty).is_some() {
-            self.register_owned_object_cleanup(decl, span, flag, out);
+            self.register_owned_object_cleanup(decl, span, out);
             return;
         }
 
@@ -282,7 +283,6 @@ impl Walker<'_> {
         &mut self,
         decl: axle_hir::HirVariableDecl,
         span: axle_diagnostics::Span,
-        flag: FlagIntent,
         out: &mut Vec<HirStmt>,
     ) {
         // `Shared.try_unwrap` recovers a fresh libc allocation this scope still
@@ -344,8 +344,6 @@ impl Walker<'_> {
                     init.span,
                 ));
             }
-            let site = self.heap_site(init.id, alloc.escape, decl.local, flag);
-            self.file_site_decision(init.id, &site.facts(), init.span);
             if let Some(paths) = self.exits_owed_at(init.id) {
                 self.file_release_on(decl.local, decl.init.as_ref(), ReleasePlan::ByType, paths);
             }

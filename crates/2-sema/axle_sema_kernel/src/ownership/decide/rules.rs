@@ -28,6 +28,9 @@ pub fn decide<L: Clone + PartialEq, T: Clone + PartialEq>(
 fn normal_owner<L: Clone + PartialEq, T: Clone + PartialEq>(
     facts: &SiteFacts<L, T>,
 ) -> ReleaseOwner<L, T> {
+    if let Escape::HeldByTier { tier } = facts.escape {
+        return ReleaseOwner::TierReclaims { tier };
+    }
     match &facts.departures {
         Departures::None => staying_owner(facts.escape),
         Departures::One(only) => departure_owner(only),
@@ -53,6 +56,7 @@ fn staying_owner<L, T>(escape: Escape) -> ReleaseOwner<L, T> {
         Escape::Escapes => ReleaseOwner::Unproven {
             reason: Refusal::NoRuleClaimed,
         },
+        Escape::HeldByTier { tier } => ReleaseOwner::TierReclaims { tier },
     }
 }
 

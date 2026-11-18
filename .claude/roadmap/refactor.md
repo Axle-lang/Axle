@@ -2731,14 +2731,12 @@ dans l'arène, la libération d'un argument de `spawn` dérivée par le codegen,
 forme que personne ne réclame et qui fuit en silence.
 
 **Cible** : un seul décideur, `axle_sema_kernel::ownership::decide` (étape 1 faite),
-un verdict `ReleaseOwner` posé sur chaque allocation, et un vérificateur qui refuse
-la compilation d'une allocation sans verdict ou avec deux.
+un verdict `ReleaseOwner` posé sur chaque allocation.
 
 **Reste, dans l'ordre (chaque étape seule, corpus vert)** :
 
 | # | Étape | Doublon supprimé |
 |---|---|---|
-| 10 | vérificateur `release_owner_total` (Verify) : `Unproven`, double verdict, champ libéré non prouvé = erreur interne ; il a besoin que les paliers arène et `T[N]` énoncent aussi leurs faits, et d'un porteur de la `DecisionTable` sur le programme | défaut silencieux « personne ne libère » |
 | 11 | un seul calcul du plan de champs, vérifié dans les deux sens. Bloqué : le plan avant transformations diffère du plan après sur les programmes dont `ctor_inline` greffe un constructeur (l'éligible rétrécit, jamais ne grandit), donc garder le premier change les libérations ; le seul calcul doit venir après la dernière transformation qui remodèle les stockages de champ, ce qui demande de sortir l'admission des enums (`EnumFieldOwners`) du plan résolu avant les destructeurs (`.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`, point 8) | deux `FieldPlan::build` |
 
 **Autres copies de la question « ce stockage est-il frais » à converger sur

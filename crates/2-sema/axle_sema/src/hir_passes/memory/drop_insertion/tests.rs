@@ -801,7 +801,7 @@ fn seed_handle(id: u32) -> HirStmt {
     handle_decl(
         id,
         HirExpr::new(
-            HirNodeId::new(0),
+            HirNodeId::new(id),
             sp(),
             handle_ty(),
             HirExprKind::HeapAlloc(axle_hir::HirAllocation {

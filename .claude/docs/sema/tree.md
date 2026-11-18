@@ -352,12 +352,12 @@ src/
   assignability/                             640  (2 fichiers)
     mod.rs                                   294
     rules.rs                                 346
-  error/                                    4565  (26 fichiers)
+  error/                                    4578  (26 fichiers)
     code.rs                                  421
     code_wire.rs                              60
     diag.rs                                  168
     mod.rs                                    25
-    msg/                                    3891  (22 fichiers)
+    msg/                                    3904  (22 fichiers)
       access.rs                              241
       annotation.rs                          229
       arith.rs                               130
@@ -367,7 +367,7 @@ src/
       exception.rs                           128
       flow.rs                                410
       globals.rs                              37
-      internal.rs                            223
+      internal.rs                            236
       layout.rs                              159
       memory.rs                               85
       mod.rs                                  27
@@ -678,7 +678,7 @@ src/
         fill_tier.rs                          26
         frontend_tests.rs                    249  [test]
         mod.rs                                27
-        release_plan.rs                      176  [test]
+        release_plan.rs                      195  [test]
         router.rs                            157
         strategy.rs                          295
         tests.rs                             500  [test]
@@ -1181,7 +1181,7 @@ src/
       range_check.rs                          85
       return_type.rs                         108
       shared_value_type.rs                    58
-  hir_passes/                              49817  (293 fichiers)
+  hir_passes/                              50148  (294 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1277,7 +1277,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                29477  (181 fichiers)
+    memory/                                29808  (182 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1289,9 +1289,9 @@ src/
       ptr_offset.rs                          255
       refcount_balance.rs                    441
       retention.rs                            82
-      drop_insertion/                      19415  (114 fichiers)
+      drop_insertion/                      19746  (115 fichiers)
         awaited_tests.rs                     190  [test]
-        driver.rs                            127
+        driver.rs                            129
         exit_paths_tests.rs                  864  [test]
         exit_scene.rs                        293  [test]
         mod.rs                                94
@@ -1320,11 +1320,12 @@ src/
           reclaimable_ty.rs                  103
           sole_use_temps.rs                  146
           transferred.rs                      90
-        decision/                            256  (4 fichiers)
-          facts.rs                            31
+        decision/                            520  (5 fichiers)
+          facts.rs                            55
           heap_site.rs                       111
-          mod.rs                              43
-          table.rs                            71
+          mod.rs                              46
+          sites.rs                           196
+          table.rs                           112
         elements/                           2247  (11 fichiers)
           binding_life.rs                    172
           deferred_buffer.rs                  89
@@ -1395,10 +1396,10 @@ src/
           unwind_reach.rs                    185
           unwind_stamp.rs                     46
           unwind_withheld.rs                  95
-        walk/                               4093  (19 fichiers)
+        walk/                               4158  (19 fichiers)
           block_tail.rs                      364
           branch_owner.rs                    122
-          decl.rs                            435
+          decl.rs                            433
           element_store.rs                   207
           emit_dec.rs                        299
           exit_retention.rs                  292
@@ -1409,7 +1410,7 @@ src/
           mod.rs                              24
           return_exit.rs                      82
           rewrite.rs                         178
-          site_decision.rs                   105
+          site_decision.rs                   172
           stmt.rs                            312
           terminates.rs                       32
           throw_exit.rs                       73

@@ -28,6 +28,12 @@ pub enum ReleaseOwner<L, T> {
     HandedOn,
     /// The last drop of a counted object.
     Counted,
+    /// The tier the storage lives in: nothing releases the allocation itself,
+    /// the tier hands the bytes back as a whole.
+    TierReclaims {
+        /// Which tier.
+        tier: ReclaimingTier,
+    },
     /// Declared to be left unreleased, never silently.
     Leaked {
         /// Why the storage is not released.
@@ -45,6 +51,15 @@ impl<L, T> ReleaseOwner<L, T> {
     pub fn is_unproven(&self) -> bool {
         matches!(self, ReleaseOwner::Unproven { .. })
     }
+}
+
+/// A tier that reclaims everything placed in it without a release per value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReclaimingTier {
+    /// The slot of the allocating frame, popped with the frame.
+    FrameSlot,
+    /// The arena, rewound when its scope ends.
+    ArenaRewind,
 }
 
 /// Who releases the block a constructor abandons by raising.
@@ -96,6 +111,19 @@ pub enum Refusal {
     /// one, a count, a join or a declared leak on another. No single owner
     /// covers both paths.
     MixedArms,
+}
+
+impl Refusal {
+    /// What the refusal says, for the diagnostic that reports it.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Refusal::NoRuleClaimed => {
+                "the value outlives its frame and no departure accounts for it"
+            }
+            Refusal::TwoRulesClaimed => "two departures on one path each claim the release",
+            Refusal::MixedArms => "exclusive branches answer with different kinds of owner",
+        }
+    }
 }
 
 /// The verdict for one site: the owner on the normal path and, when the

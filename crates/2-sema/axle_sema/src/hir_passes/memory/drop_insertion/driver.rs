@@ -26,6 +26,7 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::HirStmtRewrite;
 use axle_hir::{HirFunction, HirNodeId, HirProgram, NodeIdAllocator, UnwindCleanups};
 
+use super::decision::sites::AllocationSites;
 use super::ledger::release_audit;
 use super::program::join_ownership;
 use super::program::program_facts::ProgramFacts;
@@ -99,6 +100,7 @@ impl FunctionRewriter<'_> {
         // Every fact is asked of a declaration's initialiser, and a `let a : T[];`
         // has none until the first store is folded into it.
         first_store::fold_into_declarations(&mut f.body);
+        let sites = AllocationSites::of(&f.body);
         let sinks = WalkSinks {
             ids: &mut self.ids,
             errors: self.errors,
@@ -119,7 +121,7 @@ impl FunctionRewriter<'_> {
         let closed = walker.close_releases();
         walker.errors.extend(release_audit::unreleased(f, &closed));
         release_audit::report(f, closed);
-        release_audit::report_decisions(f, &walker.decisions);
+        walker.close_site_decisions(f, &sites);
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);

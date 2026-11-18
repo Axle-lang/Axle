@@ -43,7 +43,7 @@ pub use claims::{FieldClaim, FieldClaimCheck, FieldClaims};
 pub use facts::{
     ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
 };
-pub use release::{Decision, LeakReason, Refusal, ReleaseOwner, UnwindOwner};
+pub use release::{Decision, LeakReason, ReclaimingTier, Refusal, ReleaseOwner, UnwindOwner};
 pub use retention::{CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged};
 pub use rules::{decide, decide_unwind};
 pub use table::{DecisionTable, Filed};

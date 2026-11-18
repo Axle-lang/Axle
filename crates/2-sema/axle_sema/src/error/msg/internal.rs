@@ -141,6 +141,19 @@ impl SemanticError {
     );
 
     def_error!(
+        allocation_without_release_verdict() = E0001,
+        "internal: `drop_insertion` left this allocation with no release \
+         verdict, so nothing says who releases it. A producer that handles \
+         its shape files none. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        allocation_release_refused(reason: &str) = E0001,
+        "internal: `drop_insertion` could not decide who releases this \
+         allocation ({reason}). This is a compiler bug — please report it"
+    );
+
+    def_error!(
         handle_store_not_cleared(handle: &str) = E0001,
         "internal: a store of launch handle `{handle}` was not followed by the \
          statement clearing it, so the exit cancel would abandon a task its new \

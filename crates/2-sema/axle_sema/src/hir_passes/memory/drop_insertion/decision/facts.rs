@@ -2,6 +2,7 @@
 
 use axle_sema_kernel::ownership::decide::{
     ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape,
+    ReclaimingTier,
 };
 
 use super::SiteFacts;
@@ -25,6 +26,29 @@ pub(in super::super) fn counted_site() -> SiteFacts {
         constructor: ConstructorRaising::CannotRaise,
         departures: Departures::One(Departure {
             kind: DepartureKind::Counted,
+            reach: DepartureReach::Always,
+        }),
+    }
+}
+
+/// An allocation in a tier that reclaims it whole: no release is filed for the
+/// value, whoever holds it.
+pub(in super::super) fn tier_site(tier: ReclaimingTier) -> SiteFacts {
+    SiteFacts {
+        escape: Escape::HeldByTier { tier },
+        constructor: ConstructorRaising::CannotRaise,
+        departures: Departures::None,
+    }
+}
+
+/// A buffer read in place that leaves its frame: whatever receives it owns its
+/// release, and nothing here names which.
+pub(in super::super) fn handed_on_site() -> SiteFacts {
+    SiteFacts {
+        escape: Escape::Escapes,
+        constructor: ConstructorRaising::CannotRaise,
+        departures: Departures::One(Departure {
+            kind: DepartureKind::HandedOn,
             reach: DepartureReach::Always,
         }),
     }

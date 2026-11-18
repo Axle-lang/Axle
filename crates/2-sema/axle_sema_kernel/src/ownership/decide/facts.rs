@@ -3,7 +3,10 @@
 //! Every field is a property of the storage — does it outlive its frame, where
 //! does it leave — never the spelling of the node that allocated it.
 
-use super::{release::LeakReason, retention::Retention};
+use super::{
+    release::{LeakReason, ReclaimingTier},
+    retention::Retention,
+};
 
 /// How far the allocation reaches beyond the code that makes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -14,6 +17,12 @@ pub enum Escape {
     OutlivesItsSlot,
     /// Leaves the frame.
     Escapes,
+    /// Lives in a tier that reclaims it whole, wherever the value goes: the
+    /// departures of such a value change who holds it, never who releases it.
+    HeldByTier {
+        /// The tier that reclaims it.
+        tier: ReclaimingTier,
+    },
 }
 
 /// Whether the constructor that fills the allocation can raise.

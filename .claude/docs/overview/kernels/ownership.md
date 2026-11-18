@@ -450,15 +450,26 @@ constructor can raise and what it does with the receiver, every way the value
 departs the frame — and `decide` answers one owner for the normal path and, when
 the constructor may raise, one for the raising path.
 
+`DepartureKind::HandedOn` is a departure proved without naming the holder: a returned
+value, a thrown one, a place the frame does not reclaim. `DepartureReach::FromStatement`
+is a departure at a statement of the frame's own block, the frame owning the value until
+it. `LeakReason::EscapeUnproven` is the declared leak of a site no escape verdict reached.
+
+`ReleaseOwner::TierReclaims { tier: ReclaimingTier }` is the owner of storage whose tier
+hands the bytes back whole: `FrameSlot` (popped with the frame) and `ArenaRewind`. It is
+its own variant because `Frame` means a release statement runs at the scope exit, and a
+slot or an arena object has none.
+
 The departures come shaped by the paths they lie on (`Departures`), because two
 departures on exclusive branches are one rule per path, and the same two in
 sequence are two rules for one value.
 
 | Input shape | Normal owner |
 |---|---|
+| held by a tier (`Escape::HeldByTier`), whatever departs | `TierReclaims { tier }` |
 | `None`, confined or outlives its slot | `Frame` |
 | `None`, escapes | `Unproven { NoRuleClaimed }` |
-| `One` | by kind: `Task`, `Callee`, `Container`, `Field`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged` |
+| `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it |
 | `Exclusive { flag, arms }` | each arm decided as a conditional departure; the shared owner when every arm agrees (transfers all leave `FrameFlagged`), else `Unproven { MixedArms }` |
 | `Stacked`, two or more on one path | `Unproven { TwoRulesClaimed }` |
 
@@ -476,7 +487,8 @@ join, and `decide_unwind` answers it from the constructor alone, for a caller
 that knows nothing yet of the normal path (`hir_passes::memory::retention`).
 
 No variant means "nobody": `Unproven` is a refusal, listed by
-`DecisionTable::close` for a verifier to reject. The rule table has no default arm, so a new fact must be handled in
+`DecisionTable::close` for a verifier to reject, which also lists the sites of the
+caller's own set that have no decision filed (`Closed::acquired`). The rule table has no default arm, so a new fact must be handled in
 `decide` before the crate compiles; an exhaustive test enumerates every fact
 combination.
 

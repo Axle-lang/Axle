@@ -6,8 +6,12 @@
 //! Exit: the site has one filed decision; a second filing of the same site is an
 //! internal error carrying the allocation's span.
 
+use std::mem;
+
 use axle_diagnostics::Span;
-use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirNodeId, LocalId};
+use axle_hir::{
+    AllocEscape, HirExpr, HirExprKind, HirFunction, HirNodeId, HirVariableDecl, LocalId,
+};
 use axle_sema_kernel::ownership::decide::{decide, DepartureKind, Filed};
 
 use super::walker::Walker;
@@ -15,7 +19,9 @@ use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{counted_site, frame_site};
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::{Handover, HeapSite};
+use crate::hir_passes::memory::drop_insertion::decision::sites::{AllocationSites, SiteTier};
 use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
+use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
 /// The pass a broken-invariant diagnostic names.
@@ -40,6 +46,31 @@ impl Walker<'_> {
                 .sole(binding)
                 .unwrap_or(DepartureKind::HandedOn),
         }
+    }
+
+    /// File the decision of the heap allocation a binding is initialised with,
+    /// whichever way the declaration then releases it: an object from the
+    /// escape verdict stamped on it, an array buffer from whether the body
+    /// moves its binding out (a buffer carries no escape stamp). The tiers that
+    /// reclaim their own storage are decided at the end of the walk.
+    pub(in super::super) fn file_bound_heap_site(
+        &mut self,
+        decl: &HirVariableDecl,
+        flag: FlagIntent,
+    ) {
+        let Some(init) = decl.init.as_ref().map(HirExpr::peel_casts) else {
+            return;
+        };
+        let escape = match SiteTier::of(init) {
+            Some(SiteTier::HeapObject { escape }) => escape,
+            Some(SiteTier::HeapBuffer) => match self.moved_out.contains(&decl.local) {
+                true => AllocEscape::Escapes,
+                false => AllocEscape::Confined,
+            },
+            Some(SiteTier::Frame | SiteTier::Arena | SiteTier::Counted) | None => return,
+        };
+        let site = self.heap_site(init.id, escape, decl.local, flag);
+        self.file_site_decision(init.id, &site.facts(), init.span);
     }
 
     /// File the decision `facts` earn for `site`.
@@ -79,6 +110,42 @@ impl Walker<'_> {
         let init = init.peel_casts();
         if matches!(init.kind, HirExprKind::SharedAlloc(_)) {
             self.file_site_decision(init.id, &counted_site(), span);
+        }
+    }
+
+    /// End of the walk: file what the tier or the position of each site fixes,
+    /// report the table when the audit is on, then close it against every
+    /// allocation of the body. A site with no verdict and a refused verdict are
+    /// internal errors at the allocation.
+    pub(in super::super) fn close_site_decisions(
+        &mut self,
+        f: &HirFunction,
+        sites: &AllocationSites,
+    ) {
+        for site in sites.iter() {
+            if self.decisions.get(site.id).is_some() {
+                continue;
+            }
+            if let Some(facts) = site.residual() {
+                self.file_site_decision(site.id, &facts, site.span);
+            }
+        }
+        release_audit::report_decisions(f, &self.decisions);
+        let closed = mem::take(&mut self.decisions).close(sites.ids());
+        let spans = sites.spans();
+        for id in closed.missing {
+            if let Some(span) = spans.get(&id) {
+                self.errors
+                    .push(SemanticError::allocation_without_release_verdict(*span));
+            }
+        }
+        for (id, reason) in closed.refused {
+            if let Some(span) = spans.get(&id) {
+                self.errors.push(SemanticError::allocation_release_refused(
+                    reason.describe(),
+                    *span,
+                ));
+            }
         }
     }
 

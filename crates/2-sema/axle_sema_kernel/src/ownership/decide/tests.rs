@@ -516,6 +516,21 @@ fn test_decide_every_site_facts_combination_yields_one_owner() {
     assert!(unproven > 0 && unproven < inspected);
 }
 
+#[test]
+fn test_decide_held_by_tier_answers_the_tier_whatever_departs() {
+    for tier in [ReclaimingTier::FrameSlot, ReclaimingTier::ArenaRewind] {
+        let escape = Escape::HeldByTier { tier };
+        for departures in [
+            vec![],
+            vec![always(DepartureKind::Container)],
+            vec![always(DepartureKind::Field), always(DepartureKind::Launch)],
+        ] {
+            let d = decide(&site(escape, departures));
+            assert_eq!(d.normal, Owner::TierReclaims { tier });
+        }
+    }
+}
+
 // ---- decision table --------------------------------------------------------
 
 #[test]

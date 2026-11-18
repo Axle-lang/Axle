@@ -9,8 +9,10 @@
 //! Each states what it proved as [`SiteFacts`] — [`heap_site`] for an allocation
 //! on the heap, [`facts`] for the tiers whose releaser the tier fixes — the kernel's
 //! `decide` answers, and [`SiteDecisions`](table::SiteDecisions) files the
-//! answer under the site, so a second answer for one site is refused and the
-//! table is the one input a verifier closes.
+//! answer under the site, so a second answer for one site is refused. At the end
+//! of the walk the table is closed against [`sites`], every owned allocation of
+//! the body: a site with no verdict, and a verdict that is a refusal, are
+//! internal errors with the allocation's span.
 //!
 //! # Entry / exit invariants
 //!
@@ -27,6 +29,7 @@
 
 pub(super) mod facts;
 pub(super) mod heap_site;
+pub(super) mod sites;
 pub(super) mod table;
 
 use axle_hir::{HirNodeId, LocalId};

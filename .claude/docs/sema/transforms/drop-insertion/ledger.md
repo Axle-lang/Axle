@@ -291,7 +291,10 @@ the table which exits release the binding (`SiteDecisions::exits_owed`).
 | `bindings/departing` | the same kind, `FromStatement` | `Frame` until the statement |
 | escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
 | a `share new` initialiser | `Counted` | `Counted` |
-| a stack object, a branch of confined objects | none | `Frame` |
+| a stack object with a destructor, a branch of confined objects | none | `Frame` |
+| a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |
+| a heap array buffer a `let` binds | confined, or `Escapes` when the body moves the binding out | as an object |
+| a heap object or buffer read in place (an argument, a returned value, a branch arm) | the escape verdict; a buffer: `HandedOn` | `Frame` for a confined object, else `HandedOn` or `Leaked` |
 
 The flag key is the owning binding, not the flag local: the flag is a local the walk mints
 after the declaration, so a decision taken at the declaration cannot name it, and
@@ -300,6 +303,36 @@ different ways states a hand-over it does not name (`HandedOn`), because the pre
 not tell the paths apart.
 
 A site is decided once; a second filing is an internal error with the allocation's span.
+
+### The floor: every owned allocation has a verdict
+
+`decision/sites.rs` reads the owned allocation sites of a body before the walk rewrites it:
+an object on the heap, in the frame, in an arena or under a count, and an array buffer of
+any tier (`NewArray`, `HeapArrayInit`, `ArrayRepeat`, tiered by the router's own classifier
+because `alloc_routing` stamps after this pass). A headerless literal (`[a, b]`) is a value in
+its frame slot, a concatenation is released by the string and array discipline, and the
+snapshot a reassignment displaces (`reclaim/joined_displaced`) is a value that already
+existed, so none of the three is a site.
+
+At the end of the walk `Walker::close_site_decisions` files what a tier or a position fixes
+(`AllocationSite::residual`), reports the table, and closes it against the sites
+(`DecisionTable::close`). A heap site a `let` binds is the declaration's to decide
+(`file_bound_heap_site`, at the top of the declaration): the residual leaves it open, so a
+declaration shape that files nothing for its allocation is reported.
+
+| Finding | Result |
+|---|---|
+| a site with no verdict | internal error `E0001` at the allocation |
+| a verdict that is a refusal (`Unproven`) | internal error `E0001` naming the refusal |
+| a second filing | internal error `E0001`, at filing time |
+| `Leaked { reason }` | accepted, listed by `AXLE_OWNERSHIP_AUDIT` |
+
+The table is closed inside the pass, and it is not carried on the program: the verdict has
+no reader after `drop_insertion` (the exits it owes are already registered, and codegen reads
+the releases), so a separate `Verify` row would only need the table copied out to refuse what
+the pass can refuse with the real span. The corpus guard is
+`axle_sema/tests/release_owner_verifier.rs`.
+
 `AXLE_OWNERSHIP_AUDIT` lists, per body, the sites decided `Unproven` or `Leaked`. The table's
 raising half is not read: the owner of the block a raising constructor abandons is one fact
 per constructor, `HirFunction::unwind_owner`.

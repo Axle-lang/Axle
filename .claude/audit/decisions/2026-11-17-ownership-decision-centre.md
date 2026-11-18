@@ -1,6 +1,6 @@
 # Ownership decision centre — architecture sketch
 
-Status: accepted; migration in progress (steps 1, 1b, 2, 3, 4, 6, 7, 8, 9 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18.
+Status: accepted; migration in progress (steps 1, 1b, 2, 3, 4, 6, 7, 8, 9, 10 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18.
 Resume from §0 below; the open work is ledger entry `§701` (`.claude/roadmap/refactor.md`).
 
 The rule this sketch enforces: **every ownership question has one decider,
@@ -35,7 +35,9 @@ Deviations from §3, decided on reading the code:
 
 | `fileReleaseDecisions` | steps 8 + 9: heap sites decided from `SiteFacts` and filed per site (0.C); the scope release reads the filed decision |
 
-Next, in order: 10 (the verifier) and 11 (one field plan).
+| `releaseOwnerVerifier` | step 10: the table closed against every owned allocation site (0.C) |
+
+Next: 11 (one field plan).
 
 ### 0.B What remains, in order
 
@@ -80,16 +82,12 @@ or a loop, a store from another name, a body with a `try`, a raise between the l
 await.
 
 **6. Steps 8 + 9. Done** for the heap tier, the branch of confined objects, the stack object
-and the counted object (see 0.C). Left for step 10: the arena tier and `T[N]` buffers, whose
-releaser is the tier and which no `ReleaseOwner` variant names yet, and the displaced value of
-a reassignment (`reclaim/joined_displaced`), which is not an allocation site.
+and the counted object (see 0.C). Step 10 gave the arena tier and the array buffers their
+owner; the displaced value of a reassignment (`reclaim/joined_displaced`) is not an allocation
+site.
 
-**7. Step 10, the verifier.** A `Verify` row after `drop_insertion`
-(`hir_builder/pipeline/checks_schedule.rs`) closing the `DecisionTable` against
-every allocation site: `Unproven` and a second filing are internal errors with
-the site's span; `Leaked { reason }` is listed under `AXLE_OWNERSHIP_AUDIT`.
-Needs item 6 first, or every site reads as missing. Guard: a corpus test with a
-non-vacuity floor (`axle_sema/tests/`, beside `receiver_retention.rs`).
+**7. Step 10, the verifier. Done** (0.C): the table is closed inside `drop_insertion` against
+every owned allocation site, and `axle_sema/tests/release_owner_verifier.rs` holds the corpus.
 
 **8. Step 11, one field plan.** `fields_with_shared_slots` is now one answer
 read by both `synth_dtor` and `drop_insertion::fields::field_plan` (b4cdd5e5f),
@@ -133,7 +131,7 @@ not identified.
 | Site key | the allocation node (`HirNodeId`), not the owning `LocalId`: a branch arm has no binding, and the verifier closes against allocation nodes |
 | Flag key (`L`) | the owning `LocalId`: the flag is a local `drop_insertion` mints after the declaration, so a verdict stated at the declaration names the binding and `bindings::drop_flags` still files and declares the flag |
 | Join key (`T`) | the allocation whose launches the frame awaits (`AllocEscape::EscapesToJoinedTasks`) |
-| Where the table lives | `Walker::decisions`, one `DecisionTable` per function walk (`drop_insertion/decision/`); `AXLE_OWNERSHIP_AUDIT` lists its `Unproven` and `Leaked` sites per body. It is not yet on the `HirProgram`: step 10 chooses the carrier the `Verify` row reads |
+| Where the table lives | `Walker::decisions`, one `DecisionTable` per function walk (`drop_insertion/decision/`); `AXLE_OWNERSHIP_AUDIT` lists its `Unproven` and `Leaked` sites per body. Closed inside the pass (below) |
 | Who reads it | `register_owned_object_cleanup` and `branch_owner::arm_storage` ask the decision (`exits_owed_by`), not `HeapAlloc` plus `is_confined` |
 
 Kernel additions the producers needed: `DepartureKind::HandedOn` (an escape proved without
@@ -318,6 +316,28 @@ corpus.
   same dump the enum case had before it becomes a step.
 - Whether `iter_user_functions` (the solve) includes carried bodies decides
   whether a carried copy counts as a holder. Not read.
+### 0.E Step 10 as built
+
+| Question | Answer |
+|---|---|
+| Carrier | closed inside `drop_insertion`, not carried on `HirProgram`. The verdict has no reader once the walk ends, and a `Verify` row (`&HirProgram`, no rewrite) would need the table copied onto the program to refuse what the pass refuses with the real span. The refusal is `E0001` (`allocation_without_release_verdict`, `allocation_release_refused`), at the allocation |
+| The sites | `decision/sites.rs`: `HeapAlloc`, `StackAlloc`, `ArenaAlloc`, `SharedAlloc`, and `NewArray` / `HeapArrayInit` / `ArrayRepeat` tiered by the router's classifier (`array_buffer_strategy`, since the stamp is written after this pass). A headerless `ArrayInit`, a concatenation and the displaced snapshot of a reassignment are not sites |
+| New kernel vocabulary | `ReleaseOwner::TierReclaims { tier: ReclaimingTier }` (`FrameSlot`, `ArenaRewind`), fed by `Escape::HeldByTier`. Not `Frame`: `Frame` means a release statement runs at the exit |
+| Missing / double / `Unproven` | internal error; `Leaked` accepted and listed by `AXLE_OWNERSHIP_AUDIT` |
+
+| Tier | Owner | Filed by |
+|---|---|---|
+| heap object a `let` binds | the escape verdict and the departures (0.C) | `file_bound_heap_site`, top of the declaration |
+| heap array buffer a `let` binds | `Frame`, or the departure when the body moves the binding out | the same door; a buffer has no escape stamp, so the moved-out set stands in |
+| heap object or buffer read in place | as an object: the escape verdict; a buffer: `HandedOn` | `AllocationSite::residual` at the end of the walk |
+| stack object with a destructor | `Frame` | `file_frame_site` |
+| stack object without one, stack-routed buffer | `TierReclaims { FrameSlot }` | `residual` |
+| arena object, arena-routed buffer | `TierReclaims { ArenaRewind }` | `residual` |
+| `share new`, shared buffer | `Counted` | `file_counted_site`, else `residual` |
+
+What stays outside: a heap site a `let` binds is the declaration's to file and is reported
+when it does not; a heap site read in place carries no departure kind (an argument is not told
+from a return), so it reads `HandedOn` rather than `Callee` or `Container`.
 
 ## 0.A Handoff, 2026-11-17
 
