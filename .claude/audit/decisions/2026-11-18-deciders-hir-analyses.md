@@ -2,7 +2,18 @@
 
 Date: 2026-11-18. Read-only scan, by reading; nothing was built or run. Every
 "S1" below is a **reading claim**: each one names the sample that would
-confirm or clear it, and none of them has been reproduced.
+confirm or clear it.
+
+Follow-up, same day: F1 (the box rows) and F2a (the narrow counter) were
+**reproduced** and fixed — `compile_pass/oop/trait_dispatch_boxed_value_impl_throws`
+exited 3 before the fix, `compile_pass/arrays/index_i8_counter_wraps_negative_traps`
+ran past the array at `-O2`. F2a needed a second condition the audit did not
+name: restricting the induction rule to 64-bit counters alone cost every `i32`
+`while (i < n)` its lower-bound elision, so a counted loop's own header
+(`guarded_steps`) is the other way a step is admitted. F5's seven writers go
+through `BoundsCheckPolicy::elide`; the proof tag is not stored. F12 holds
+over the corpus (`arena_stamp_agreement`: no disagreement, floor above zero). The
+CONV-040 gaps of F2/F4/F14 are closed. F10, F7, F11 and the provenance of F5 remain.
 
 The question asked of each fact: how many places answer it, at which point in
 the pipeline, through which carrier, and who reads it.

@@ -46,6 +46,18 @@ under **Breaking**.
 - **A plain `new` into a `Shared<T>` slot gets the `share new` hint everywhere.** `E0034` was raised
   at a `let` and a `return` only; a store, an argument, a struct field, an enum payload and a
   `super(...)` argument now give the same diagnostic instead of a generic type mismatch.
+- **An exception thrown by a struct, enum or primitive behind a trait is no longer lost.** When a
+  trait had a class implementer that never throws and a value-type implementer that does, the call
+  through the trait was taken as unable to raise, so the caller's `catch` never saw the exception.
+  The compiler now follows every body a trait call can reach, the ones reached through a value's
+  coercion box included.
+
+- **A narrow loop counter no longer loses its bounds check.** An `i8`, `i16` or `i32` index stepped
+  by `i += 1` outside a loop header that compares it in its own type was assumed to stay
+  non-negative. At `-O2` it wrapped to a negative value and read the bytes before the array with no
+  trap. The lower-bound check now stays unless the counter's type is wide enough never to wrap in a
+  run, or its own `while` / `for` header guards the step.
+
 - **`spawn new C()` no longer frees an object its constructor parked.** A constructor that stored
   `self` in a registry or a collection and then raised had its object freed by the spawn, leaving a
   dangling reference. The spawn now follows the same rule as a plain `new`: the block is released

@@ -2793,18 +2793,18 @@ Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 
 
 ## §718. Les analyses tranchent une même question à plusieurs endroits (lot E) 🔴
 
-Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md` (21 faits, 11 en
-double). Non commencé. Modèle à généraliser : `Stamped<DivGuard>` (plusieurs
-écrivains, un seul mécanisme, provenance enregistrée).
+Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`. Reste du lot : les
+S1 sont corrigés, il reste les moteurs uniques des questions S2 et la provenance des
+verdicts de bornes. Modèle à généraliser : `Stamped<DivGuard>` (plusieurs écrivains, un
+seul mécanisme, provenance enregistrée).
 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
-| 1 | `effects/may_throw.rs:~70` construit les lignes de dispatch par `trait_rows::build_by_trait`, sans les lignes boxées (`trait_rows.rs:~51`) ; terminaison et `loop_bounds_hoist` lisent `TraitRows::of`, qui les a | une seule expansion des cibles d'un trait | S1 (impl primitive qui lève marquée non levante) |
-| 2 | `bounds/relational/dataflow/nonneg.rs:~190` (et `:158`, `:167`) garde `i >= 0` sur `i = i + c` sans regarder la largeur du type ni `c` | le moteur nonneg vérifie largeur et pas | S1 (contrôle `index < 0` supprimé à tort) |
-| 3 | sept `*check = Elided` sans setter ni preuve (`range/place.rs:~86`, `bounds_dom/sig.rs:~150`, `bounds_redundancy/spine.rs:~111`, `relational/graph/cfg/expr.rs:~208`, `fault_lower/write.rs:~388`, `loop_bounds_hoist/groups.rs:~328,352`) | `Stamped<Check>` avec provenance, un setter | S1 latent |
-| 4 | `uses_arena`, `may_throw` d'avant `fault_lower` et `tail_call_sites` calculés avant quatre passes qui déclarent `destroys = NONE` sans contrôle | déclaration vérifiée ou recalcul par le seul moteur | S1 latent |
-| 5 | « local >= 0 » : deux moteurs, trois consommateurs qui les unissent à la main ; « nombre d'éléments d'un tampon » : quatre réponses ; « cet appel touche-t-il la mémoire de l'appelant » : au moins cinq ; boucle comptée hors de `axle_hir_facts::loops::counted` | un moteur par question | S2 |
-| 6 | lacunes CONV-040 : `nonneg_locals` (`index_signedness/run.rs:~18`), `runtime_check`, champs de stratégie / `fill_byte` (`alloc_routing/router.rs:~61-87`) | setters nommés | S3 |
+| 3 | les sept analyses d'élision écrivent par `BoundsCheckPolicy::elide`, mais le verdict ne dit pas quel système l'a prouvé, et `fact-write-outside-setter` ne voit pas une écriture faite par un binding de motif (`i.check = …` sur un `HirExprKind::Index(i)`) | `Stamped<BoundsCheckPolicy>` avec provenance (bump de schéma, `check` lu à ~240 endroits) ; le lint suit les bindings de motif | S3 |
+| 5a | « local >= 0 » : l'union des deux moteurs est dite une fois (`proven_nonneg_locals`), mais `loop_bounds_hoist/run.rs` et `hir_passes/numeric/strength_reduce.rs` recalculent le seul moteur littéral sur leur propre corps | un moteur, une lecture | S3 |
+| 5b | « nombre d'éléments d'un tampon » : quatre réponses (`var_decl.rs`, `buf_count.rs`, `place/counts.rs`, `len_source.rs`) ; `static_buf_count` ment jusqu'à `buf_count` | une seule porte de lecture | S2 |
+| 5c | « cet appel touche-t-il la mémoire de l'appelant » : au moins cinq (`call_effects.rs:~426`, `purity.rs`, `nofree.rs`, `field_barrier.rs`, `loop_bounds_hoist/callee_stores.rs`, `fault_lower/write.rs:~315`) | un résumé `CalleeWrites` par fonction, sur un moteur du noyau | S1/S3 |
+| 5d | boucle comptée : `termination/counted_for.rs` a sa propre reconnaissance (sens `Down`, borne invariante) hors de `axle_hir_facts::loops::counted` | `CountedShape` plus la rigueur de la terminaison par-dessus | S3 |
+| 7 | `may_throw` d'avant `fault_lower` (lu par `ctor_init`, `zero_init`, `cold_fn`, `nofree`) et `tail_call_sites` sont calculés avant des réécritures ; les deux erreurs vont dans le sens prudent, seul `uses_arena` est tenu par un test | un test d'accord par fait, ou un recalcul | S3 |
 
-**Garde** : un échantillon qui reproduit chaque S1 avant le correctif, un test d'accord
-sur le corpus avec plancher de non-vacuité.
+**Garde** : un test d'accord sur le corpus avec plancher de non-vacuité par fait.
