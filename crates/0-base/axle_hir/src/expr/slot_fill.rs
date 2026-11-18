@@ -106,10 +106,10 @@ mod tests {
     #[test]
     fn test_slot_fill_array_literal_carries_its_elements() {
         let literal = expr(HirExprKind::ArrayInit(vec![expr(HirExprKind::NullLiteral)]));
-        match literal.slot_fill() {
-            SlotFill::ArrayLiteral(elements) => assert_eq!(elements.len(), 1),
-            other => panic!("expected an array literal, got {other:?}"),
-        }
+        let SlotFill::ArrayLiteral(elements) = literal.slot_fill() else {
+            panic!("an array literal must read as one");
+        };
+        assert_eq!(elements.len(), 1);
     }
 
     #[test]
@@ -121,8 +121,10 @@ mod tests {
     #[test]
     fn test_slot_fill_reads_through_a_value_block() {
         use crate::HirBlock;
-        let mut block = HirBlock::default();
-        block.result = Some(Box::new(expr(HirExprKind::NullLiteral)));
+        let block = HirBlock {
+            result: Some(Box::new(expr(HirExprKind::NullLiteral))),
+            ..Default::default()
+        };
         let wrapped = expr(HirExprKind::Block(Box::new(block)));
         assert!(matches!(wrapped.slot_fill(), SlotFill::Null));
     }

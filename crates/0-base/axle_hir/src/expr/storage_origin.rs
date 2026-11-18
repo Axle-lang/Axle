@@ -186,10 +186,10 @@ mod tests {
         let literal = expr(HirExprKind::ArrayInit(vec![expr(HirExprKind::IntLiteral(
             1,
         ))]));
-        match literal.storage_origin() {
-            StorageOrigin::ArrayLiteral(elements) => assert_eq!(elements.len(), 1),
-            other => panic!("expected an array literal, got {other:?}"),
-        }
+        let StorageOrigin::ArrayLiteral(elements) = literal.storage_origin() else {
+            panic!("an array literal must read as one");
+        };
+        assert_eq!(elements.len(), 1);
         assert_eq!(
             literal.allocation_shape(),
             Some(AllocationShape::ArrayBuffer)
