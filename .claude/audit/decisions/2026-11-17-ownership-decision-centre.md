@@ -56,6 +56,23 @@ Deviations from §3, decided on reading the code:
 
 Next: 11 (one field plan).
 
+| `efcfdf10f` | the four-leak plan, G.4: an adopted `own` parameter, receiver included, is read through its entry binding; `ScalarReadParams`, `exit_may_read_adopted` and the blanket in `held_with` are deleted |
+| `4d5e836d6` | the four-leak plan, G.2: a whole-enum field read bound to a local is an `AccessorViews` view (`ViewSource::Field`) judged by how it is read, what the function can store (`FieldWriters::may_rebind`) and what it can release (`FieldWriters::may_release_a_holder`); a constructor's store into the object it builds reaches its callers but not its builders |
+
+The plan's G.1 (raising constructor fields) and G.3 (own-move flags per backing), and the three
+deciders of G.5 that share one shape, are not built. What they need beyond the plan, from the
+code as read while building G.4 and G.2:
+
+- G.1 has no normal-exit filter: `batch` is the one door every normal exit emits through, and it
+  today drops nothing, while `raise_of` is the one door an unwind edge reads. An entry run only on
+  raising edges needs `batch` to refuse it and `raise_of` to keep it, plus a way to build the
+  per-field release statement outside `synth_dtor`, whose enum case binds a minted copy local.
+- G.2's holder-release question was open in the plan and is answered by `may_release_a_holder`; the
+  same mask is what an `Escape::Displaced` site (G.5 items 1 to 3) would read for the displaced
+  value's own holder.
+- G.4's receiver: `self` reads are `SelfExpr`, not `Param`, so retargeting the receiver is part of
+  the step (an `own self` method returning `self.buf[0]` segfaulted without it).
+
 ### 0.B What remains, in order
 
 Every probe below is built with `axle build <file> -O 0 --alloc-stats` and run;

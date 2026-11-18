@@ -29,6 +29,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§708` | Un champ que le constructeur a écrit avant de lever n'est pas libéré (enum, tableau, objet sur le tas) | 🟡 | sema · exceptions / synth_dtor |
+| `§713` | Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` | 🟡 | codegen · locaux inlinés |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -762,6 +763,38 @@ sous `-O 0 --alloc-stats` : 3 allocations, 2 libérations. Même fuite avec un c
 **Garde** : cet échantillon, marqué `ALLOC_UNBALANCED` ; le marqueur se retire avec le correctif.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+### §713 — Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` 🟡
+
+`let words : string[] = ["ab", "cd"]; pick(words)` avec `fn pick(own words : string[]) : string
+{ return words[0]; }` : `-O 0` compile et s'exécute ; `-O 2` s'arrête sur
+`error[CODEGEN]: Internal codegen error: lvalue: Local(3) not bound`. Le même appel sur un tableau
+construit par `new string[2]` ou sur un `i64[]` compile. Reproduit à l'identique avant et après
+le retrait de `ScalarReadParams` : le défaut n'en vient pas.
+
+**Ce qu'on sait** : l'erreur est une lecture de local non lié par le codegen, donc un local que
+la fonction inlinée déclare et que l'appelant n'a pas (le tableau littéral passé directement à un
+paramètre `own`, ou le drapeau de libération de l'appel inliné). L'étage fautif n'est pas isolé.
+
+**Repro** :
+
+```axle
+fn pick(own words : string[]) : string {
+    return words[0];
+}
+
+fn main() : i32 {
+    let words : string[] = ["ab", "cd"];
+    let first : string = pick(words);
+    return first.length - 2;
+}
+```
+
+`axle build repro.axle -O 2`.
+
+**Garde** : un échantillon `compile_pass/memory/` avec ce programme et `// EXPECTED_EXIT: 0`.
+
+**Sévérité** : 🟡 (refus de compiler, jamais un binaire faux).
 
 ### §345 — Les supertraits génériques n'ont pas d'arguments de type 🟢
 
