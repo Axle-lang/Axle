@@ -16,7 +16,9 @@
 //! - `container` — the arguments of a consuming container mutator;
 //! - `exception` — the stores into an exception's `message`, and the views of
 //!   one that leave the handler (`views` decides which values are views, a
-//!   `string | null` binding and a `?.` read included).
+//!   `string | null` binding and a `?.` read included);
+//! - `owned_arrays` — a `string` element returned out of an array the frame
+//!   owns, which leaves as a copy so the array can be released.
 //!
 //! # Which way it errs
 //!
@@ -33,6 +35,7 @@
 mod container;
 mod driver;
 mod exception;
+mod owned_arrays;
 mod rewriter;
 #[cfg(test)]
 mod tests;

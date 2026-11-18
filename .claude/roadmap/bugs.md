@@ -28,7 +28,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§735` | Un tableau `own` dont le corps renvoie un élément n'est libéré par personne | 🟡 | sema · drop_insertion (rétention de sortie) × string_acquire |
+| `§735` | Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne | 🟡 | sema · drop_insertion (rétention de sortie) |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -739,30 +739,38 @@ si la classe n'a pas de destructeur qui lit ce champ.
 
 **Dépendances** : aucune.
 
-### §735 — Un tableau `own` dont le corps renvoie un élément n'est libéré par personne 🟡
+### §735 — Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne 🟡
 
 ```axle
-fn pick(own words : string[]) : string {
-    return words[0];
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
 }
-
+fn pick(own items : Item[]) : Item {
+    return items[0];
+}
 fn main() : i32 {
-    let words : string[] = ["ab", "cd"];
-    let first : string = pick(words);
-    return first.length - 2;
+    let mut items : Item[] = new Item[2];
+    items[0] = new Item(3);
+    items[1] = new Item(4);
+    let a : Item = pick(items);
+    return a.v - 3;
 }
 ```
 
 **Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
-`allocs=1 frees=0`, à tous les niveaux.
+`allocs=3 frees=0`.
 
-**Cause** : `pick` possède `words` et rend un de ses éléments. Libérer le tableau libérerait la
-chaîne rendue, si bien que la rétention de sortie (`walk/exit_retention`) retient tout le
-tableau ; personne ne libère le tampon ni les autres éléments. Un `own` tableau lu seulement
-comme nombres est libéré (`7752f9bb4`) ; un élément qui nomme du stockage ne l'est pas.
+**Cause** : `pick` possède `items` et rend un de ses éléments. Libérer le tableau libérerait
+l'objet rendu, si bien que la rétention de sortie (`walk/exit_retention`) retient tout le
+tableau ; personne ne libère le tampon ni les autres éléments. Le même retour d'un élément
+`string` part en copie (`string_acquire/owned_arrays`) et le tableau est libéré ; un objet ne
+se copie pas.
 
-**Piste** : rendre une copie de l'élément (`string_acquire` sait copier une vue qui quitte son
-conteneur) puis libérer le tableau entier, ou libérer le tableau sauf l'emplacement rendu.
+**Piste** : prendre l'élément avant de libérer : lire l'emplacement dans un temporaire, le
+remettre à zéro (le démontage par emplacement saute un emplacement nul), puis libérer le
+tableau entier et rendre le temporaire.
 
 **Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
 `alloc_balanced`.

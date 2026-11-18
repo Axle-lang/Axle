@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// A `string` returned out of an array the function owns leaves as a copy, and
+// the array is released.
+//
+// `pick` owns `words` through its `own` parameter and `first` builds its own;
+// each returns one slot. Handed out as it is, the slot would still belong to
+// the array, so the array could not be released without freeing it.
+fn pick(own words : string[]) : string {
+    return words[0];
+}
+
+fn first() : string {
+    let words : string[] = ["xy", "zw"];
+    return words[1];
+}
+
+fn main() : i32 {
+    let words : string[] = ["ab", "cd"];
+    let a : string = pick(words);
+    let b : string = first();
+    return a.length + b.length - 4;
+}

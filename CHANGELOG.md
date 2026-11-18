@@ -44,6 +44,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `string` returned out of an array the function owns no longer keeps the array alive.**
+  `fn pick(own words : string[]) : string { return words[0]; }`, and the same `return` out of a
+  local array literal, left the whole array unreleased. The returned string is now a copy and
+  the array is released.
+
 - **A string-array literal handed to an `own` parameter compiles at `-O 2`.**
   `let words : string[] = ["ab", "cd"]; take(words);` stopped at `-O 2` with an internal codegen
   error (`lvalue: Local(…) not bound`); it now compiles at every level.

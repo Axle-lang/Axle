@@ -299,6 +299,14 @@ exception's `message`.
 The details are in
 [`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md#who-owns-the-message).
 
+A third leaving value is a `string` slot returned out of an array the frame owns: an
+`own string[]` parameter, or a local built at its declaration (`new string[n]`, a literal, a
+repeat, a concatenation) and never stored into. Handed out as it is, the slot would still be
+the array's, so the exit would keep the whole array and nobody would release it; returned as
+a `__string_clone`, it detaches, and the array is released with its frame
+(`string_acquire/owned_arrays`). A slot of a borrowed array is the caller's storage and is
+returned as it is.
+
 `stdlib_class::instantiate` also decides the instance's **layout**, not only its
 types. A container template with exactly two fields of type `T[]` over a type
 parameter — the property, not a field name — has that pair replaced by a single
