@@ -9,7 +9,8 @@
 
 use std::env;
 
-use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir_facts::cfg::loop_parts::{LoopParts, TestOrder};
 
 use axle_sema_kernel::dataflow;
 
@@ -22,21 +23,6 @@ use crate::hir_checks::ownership::flow::tracker::Tracker;
 /// fixpoint cap without converging (some E05xx diagnostics may then be
 /// missed). Off by default — a diagnostics aid, not part of the contract.
 const DEBUG_FIXPOINT_ENV: &str = "AXLE_DEBUG_OWNERSHIP_FIXPOINT";
-
-/// One turn around a loop, named so a call site says which arm of the cycle it
-/// fills instead of threading three positional optional references.
-pub(super) struct LoopCycle<'a> {
-    /// The expression the header re-evaluates on every entry to the body: a
-    /// `while` / `do` condition, a `for` test, a `for-of` iterable. `None` for
-    /// a `for (;;)` — the header is still a node the back edge closes on, it
-    /// just evaluates nothing.
-    pub(super) test: Option<&'a HirExpr>,
-    /// The statements that repeat.
-    pub(super) body: &'a HirBlock,
-    /// The expression the latch runs after the body and before control returns
-    /// to the test — a `for`'s update.
-    pub(super) update: Option<&'a HirExpr>,
-}
 
 /// Walk one loop as the cycle it is: the test and the body are **re-evaluated
 /// together** until the binding lattice stabilises.
@@ -92,7 +78,7 @@ pub(super) struct LoopCycle<'a> {
 /// because the deferred walk runs **before** it (inside `walk_block` itself).
 /// Hoisting `leave_scope` into `walk_block`'s tail must keep that ordering, or
 /// the deferred walk would observe a forgotten state.
-pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopCycle<'_>, state: &mut State) {
+pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, state: &mut State) {
     const MAX_LOOP_ITERS: u32 = 8;
     let errors_before = t.errors.len();
     // Body-introduced `let` bindings are scope-local to one iteration: a
@@ -106,10 +92,11 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopCycle<'_>, stat
     // left, the latch, then the join back into the header. Diagnostics are a
     // side effect, deduped below.
     let mut exits: Vec<State> = Vec::new();
+    let mut tested_exit: Option<State> = None;
     let outcome = dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |header| {
         let mut next = header.clone();
         t.open_loop_scope();
-        if let Some(test) = cycle.test {
+        if let (Some(test), TestOrder::BeforeBody) = (cycle.test, cycle.order) {
             walk_expr(t, test, &mut next);
         }
         walk_block(t, cycle.body, &mut next);
@@ -126,6 +113,16 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopCycle<'_>, stat
         if let Some(update) = cycle.update {
             walk_expr(t, update, &mut latch);
         }
+
+        // A `do … while` tests at the latch, so the state it leaves by is the
+        // one the test saw, not the header's.
+        if let (Some(test), TestOrder::AfterBody) = (cycle.test, cycle.order) {
+            walk_expr(t, test, &mut latch);
+            tested_exit = Some(match tested_exit.take() {
+                Some(earlier) => earlier.meet(&latch),
+                None => latch.clone(),
+            });
+        }
         latch.meet(header)
     });
     // Hitting the cap is sound: the lattice widens to the last computed state,
@@ -133,10 +130,17 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopCycle<'_>, stat
     // keeps that widening. `widened` names it as such, so the read is never a
     // `state` taken behind an unconverged flag.
     let (converged, iterations) = (outcome.converged, outcome.iterations);
-    let mut exit = outcome.widened();
-    if let Some(test) = cycle.test {
-        walk_expr(t, test, &mut exit);
-    }
+    let header_exit = outcome.widened();
+    let mut exit = match cycle.order {
+        TestOrder::BeforeBody => {
+            let mut exit = header_exit;
+            if let Some(test) = cycle.test {
+                walk_expr(t, test, &mut exit);
+            }
+            exit
+        }
+        TestOrder::AfterBody => tested_exit.unwrap_or(header_exit),
+    };
     for broken in &mut exits {
         t.leave_scope(broken, &body_locals);
         exit = exit.meet(broken);

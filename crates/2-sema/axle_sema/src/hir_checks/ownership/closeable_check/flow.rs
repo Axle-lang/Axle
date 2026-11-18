@@ -31,8 +31,9 @@ use std::mem;
 
 use axle_hir::visitor::walk_hir_stmt;
 use axle_hir::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
+use axle_hir_facts::cfg::loop_parts::LoopParts;
 
-use self::loops::{Jump, LoopExit, LoopFrame, LoopOrder, LoopShape};
+use self::loops::{Jump, LoopFrame};
 use super::release::{FlatReleases, ReleaseRules};
 use super::resource::{Path, Resolver, Resource, Tracked};
 
@@ -184,41 +185,17 @@ impl<'a> Walk<'a> {
                 self.leave_function();
             }
             HirStmtKind::If(branch) => self.branch(branch),
-            HirStmtKind::While(w) => self.looping(LoopShape {
-                test: Some(&w.condition),
-                body: &w.body,
-                update: None,
-                order: LoopOrder::TestFirst,
-                exit: LoopExit::of(Some(&w.condition)),
-            }),
-            HirStmtKind::DoWhile(w) => self.looping(LoopShape {
-                test: Some(&w.condition),
-                body: &w.body,
-                update: None,
-                order: LoopOrder::BodyFirst,
-                exit: LoopExit::of(Some(&w.condition)),
-            }),
+            HirStmtKind::While(w) => self.looping(LoopParts::of_while(w)),
+            HirStmtKind::DoWhile(w) => self.looping(LoopParts::of_do_while(w)),
             HirStmtKind::ForLoop(w) => {
                 self.frames.push(Vec::new());
                 if let Some(init) = &w.init {
                     self.stmt(init);
                 }
-                self.looping(LoopShape {
-                    test: w.condition.as_ref(),
-                    body: &w.body,
-                    update: w.update.as_ref(),
-                    order: LoopOrder::TestFirst,
-                    exit: LoopExit::of(w.condition.as_ref()),
-                });
+                self.looping(LoopParts::of_for(w));
                 self.leave_frame();
             }
-            HirStmtKind::ForOf(w) => self.looping(LoopShape {
-                test: Some(&w.iterable),
-                body: &w.body,
-                update: None,
-                order: LoopOrder::TestFirst,
-                exit: LoopExit::Conditional,
-            }),
+            HirStmtKind::ForOf(w) => self.looping(LoopParts::of_for_of(w)),
             HirStmtKind::Break => self.leave_loop(Jump::Break),
             HirStmtKind::Continue => self.leave_loop(Jump::Continue),
             HirStmtKind::Throw(thrown) => {

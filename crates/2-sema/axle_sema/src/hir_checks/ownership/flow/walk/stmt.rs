@@ -5,7 +5,9 @@ use axle_diagnostics::Span;
 use axle_hir::query::control_flow::TailExpression;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
-use super::branches::{walk_loop_fixpoint, LoopCycle};
+use axle_hir_facts::cfg::loop_parts::LoopParts;
+
+use super::branches::walk_loop_fixpoint;
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_protected_block, walk_scoped_block};
 use crate::error::SemanticError;
@@ -88,29 +90,10 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
 
         // A loop is its cycle: the test is a node of it, re-walked each turn on
         // the state the body left, so a consume the body performed is read
-        // again by the next turn's test.
-        HirStmtKind::While(w) => walk_loop_fixpoint(
-            t,
-            LoopCycle {
-                test: Some(&w.condition),
-                body: &w.body,
-                update: None,
-            },
-            state,
-        ),
-
-        // Modelled header-first, the same loosening `axle_hir_facts::cfg::descent`
-        // takes for its dominance queries: the entry path joins the header, so
-        // the body is walked from a state the first turn really begins with.
-        HirStmtKind::DoWhile(dw) => walk_loop_fixpoint(
-            t,
-            LoopCycle {
-                test: Some(&dw.condition),
-                body: &dw.body,
-                update: None,
-            },
-            state,
-        ),
+        // again by the next turn's test. `LoopParts` says which end of the
+        // cycle the test sits on.
+        HirStmtKind::While(w) => walk_loop_fixpoint(t, LoopParts::of_while(w), state),
+        HirStmtKind::DoWhile(dw) => walk_loop_fixpoint(t, LoopParts::of_do_while(dw), state),
         HirStmtKind::ForLoop(fl) => {
             if let Some(init) = &fl.init {
                 walk_stmt(t, init, state);
@@ -119,29 +102,13 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             // `init` runs once, before the header; the update runs at the
             // latch, after the body — so it is part of the cycle, not a
             // prologue.
-            walk_loop_fixpoint(
-                t,
-                LoopCycle {
-                    test: fl.condition.as_ref(),
-                    body: &fl.body,
-                    update: fl.update.as_ref(),
-                },
-                state,
-            );
+            walk_loop_fixpoint(t, LoopParts::of_for(fl), state);
         }
 
         // The iterable is the header: it is re-evaluated on every turn, and a
         // transport that hands its elements on is a consume the next turn's
         // evaluation sees.
-        HirStmtKind::ForOf(fo) => walk_loop_fixpoint(
-            t,
-            LoopCycle {
-                test: Some(&fo.iterable),
-                body: &fo.body,
-                update: None,
-            },
-            state,
-        ),
+        HirStmtKind::ForOf(fo) => walk_loop_fixpoint(t, LoopParts::of_for_of(fo), state),
         HirStmtKind::Block(b) => walk_block(t, b, state),
 
         // Idiom-rewritten loops walk their constituent expressions

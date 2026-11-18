@@ -111,14 +111,16 @@ again by the next turn's header, and the `for` update runs at the latch, after
 the body, where the language puts it. The exit state is the header state with
 the test applied — control leaves a loop on the test's false arm.
 
-Whichever side of the body the test sits on, it drives the same cycle;
-`do … while` is modelled header-first, the same loosening the HIR → CFG descent
-takes for its dominance queries
-(`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`), so the cycle admits zero
-iterations the language does not — and the loop's entry state is a state the
-body really begins a first turn with. Every state the fixpoint holds is one such
-turn produced, so the modelling can cost a later-turn diagnostic but cannot
-invent one.
+Which end of the cycle the test sits on is the language's, decided once by
+`axle_hir_facts::cfg::loop_parts::LoopParts` and read by this walker and by the
+Closeable check alike. A `do … while` runs its body before its first test: the
+test is walked at the latch on the state the body left, the loop's exit state is
+that tested state, and a `continue` reaches the test. A binding consumed before
+the loop and re-initialised by the body is therefore readable by the test.
+
+(The HIR → CFG descent models `do … while` header-first for its dominance
+queries, a loosening that is safe for a *must* question; a flow walker that did
+the same would read the test on a state the first turn never has.)
 
 ## A jump goes where it leads
 

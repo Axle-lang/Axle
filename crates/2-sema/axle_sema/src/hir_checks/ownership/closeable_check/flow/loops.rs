@@ -9,7 +9,7 @@
 
 use std::mem;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_hir_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
 
 use axle_sema_kernel::dataflow;
 
@@ -25,48 +25,6 @@ use super::{Path, Walk};
 /// A run cut short anyway keeps an ascent of states some execution really
 /// reaches at the header, so it can miss a refusal and never invents one.
 const LOOP_TURN_MARGIN: u32 = 2;
-
-/// Which end of a loop's cycle runs its test.
-#[derive(Clone, Copy)]
-pub(super) enum LoopOrder {
-    /// `while`, `for`, `for … of`: the test runs before the body, so the body
-    /// may run zero times.
-    TestFirst,
-    /// `do … while`: the body runs once before the test.
-    BodyFirst,
-}
-
-/// Whether the test of a loop can end it.
-#[derive(Clone, Copy)]
-pub(super) enum LoopExit {
-    /// The test can fail, so control can leave by it.
-    Conditional,
-    /// The test is absent or a literal `true`: only a `break` leaves.
-    Never,
-}
-
-impl LoopExit {
-    /// The exit of a loop tested by `test`; no test never fails.
-    pub(super) fn of(test: Option<&HirExpr>) -> LoopExit {
-        match test {
-            Some(HirExpr {
-                kind: HirExprKind::BoolLiteral(true),
-                ..
-            })
-            | None => LoopExit::Never,
-            Some(_) => LoopExit::Conditional,
-        }
-    }
-}
-
-/// The parts of one loop the walk re-runs together.
-pub(super) struct LoopShape<'a> {
-    pub(super) test: Option<&'a HirExpr>,
-    pub(super) body: &'a HirBlock,
-    pub(super) update: Option<&'a HirExpr>,
-    pub(super) order: LoopOrder,
-    pub(super) exit: LoopExit,
-}
 
 /// How control leaves a loop body early.
 #[derive(Clone, Copy)]
@@ -91,7 +49,7 @@ pub(super) struct LoopFrame {
 impl Walk<'_> {
     /// Walks `shape` as a cycle. The loop frame is opened here and closed here:
     /// the exits recorded inside it are what the state after the loop joins.
-    pub(super) fn looping(&mut self, shape: LoopShape<'_>) {
+    pub(super) fn looping(&mut self, shape: LoopParts<'_>) {
         self.loops.push(LoopFrame {
             frame_floor: self.frames.len(),
             handler_floor: self.finally_releases.len(),
@@ -108,16 +66,16 @@ impl Walk<'_> {
         .widened();
         self.path = header;
         match shape.order {
-            LoopOrder::TestFirst => {
+            TestOrder::BeforeBody => {
                 if let Some(test) = shape.test {
                     self.expr(test);
                 }
             }
-            LoopOrder::BodyFirst => self.turn(&shape),
+            TestOrder::AfterBody => self.turn(&shape),
         }
         let normal_exit = match shape.exit {
-            LoopExit::Conditional => mem::replace(&mut self.path, Path::unreached()),
-            LoopExit::Never => Path::unreached(),
+            LoopExit::ByTest => mem::replace(&mut self.path, Path::unreached()),
+            LoopExit::OnlyByBreak => Path::unreached(),
         };
         self.path = match self.loops.pop() {
             Some(finished) => normal_exit.join(&finished.breaks),
@@ -134,8 +92,8 @@ impl Walk<'_> {
     }
 
     /// One trip around the cycle, ending at the state the back edge carries.
-    fn turn(&mut self, shape: &LoopShape<'_>) {
-        if let (Some(test), LoopOrder::TestFirst) = (shape.test, shape.order) {
+    fn turn(&mut self, shape: &LoopParts<'_>) {
+        if let (Some(test), TestOrder::BeforeBody) = (shape.test, shape.order) {
             self.expr(test);
         }
         self.block(shape.body);
@@ -143,7 +101,7 @@ impl Walk<'_> {
         if let Some(update) = shape.update {
             self.expr(update);
         }
-        if let (Some(test), LoopOrder::BodyFirst) = (shape.test, shape.order) {
+        if let (Some(test), TestOrder::AfterBody) = (shape.test, shape.order) {
             self.expr(test);
         }
     }

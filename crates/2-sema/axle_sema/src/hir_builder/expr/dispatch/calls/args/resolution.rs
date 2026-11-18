@@ -158,7 +158,11 @@ fn method_match_score(
 /// The one door that decides whether an argument fits an overload's parameter:
 /// method overloads rank by it, and `new` constructors accept by it
 /// (`mem::ctor_check`), so the nullability layer is read the same way by both.
-pub(in crate::hir_builder) fn arg_compatibility(ctx: &LowerCtx, param: &HirType, arg: &HirType) -> Option<ArgMatch> {
+pub(in crate::hir_builder) fn arg_compatibility(
+    ctx: &LowerCtx,
+    param: &HirType,
+    arg: &HirType,
+) -> Option<ArgMatch> {
     if types_compatible(ctx, param, arg) {
         return Some(ArgMatch::Exact);
     }
