@@ -28,10 +28,10 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§702` | Un enum rempli depuis un local nommé ne libère pas son contenu | 🟡 | sema · synth_dtor / drop_insertion |
-| `§703` | Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne | 🟡 | sema · drop_insertion |
-| `§704` | Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit | 🟡 | sema · exceptions / synth_dtor |
-| `§705` | Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite | 🟢 | sema · field plan |
+| `§706` | Un enum rempli depuis un local nommé ne libère pas son contenu | 🟡 | sema · synth_dtor / drop_insertion |
+| `§707` | Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne | 🟡 | sema · drop_insertion |
+| `§708` | Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit | 🟡 | sema · exceptions / synth_dtor |
+| `§709` | Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite | 🟢 | sema · field plan |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -750,7 +750,7 @@ si la classe n'a pas de destructeur qui lit ce champ.
 
 **Dépendances** : aucune.
 
-### §702 — Un enum rempli depuis un local nommé ne libère pas son contenu 🟡
+### §706 — Un enum rempli depuis un local nommé ne libère pas son contenu 🟡
 
 `self.slot = Slot::Full(node)` où `let node : Node = new Node(n);` précède, et de même
 `let xs : i32[] = [..]; self.data = Data::Ints(xs);`, laisse le champ sans propriétaire
@@ -768,7 +768,7 @@ sous `-O 0 --alloc-stats` : 2 allocations, 0 libération.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
-### §703 — Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne 🟡
+### §707 — Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne 🟡
 
 `fn consume(own s : Slot) : i32 { return match s { Slot::Full(n) => n.v, Slot::Empty => 0 }; }`
 appelée avec un local `Slot::Full(new Node(4))` : ni l'appelant (le local est passé) ni
@@ -781,7 +781,7 @@ sous `-O 0 --alloc-stats` : 1 allocation, 0 libération.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
-### §704 — Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit 🟡
+### §708 — Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit 🟡
 
 Un constructeur `! Boom` qui écrit `self.slot = Slot::Full(new Node(1))` puis lève : l'objet à
 moitié construit n'a pas son contenu libéré au déroulement, alors que le contenu écrit en
@@ -795,7 +795,7 @@ sous `-O 0 --alloc-stats` : 3 allocations, 2 libérations.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
-### §705 — Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite 🟢
+### §709 — Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite 🟢
 
 `let s : Slot = h.slot;` rend le champ non prouvé unique : le plan le refuse et le destructeur
 ne libère rien (choix documenté : jamais de libération sous une copie vivante). Le contenu

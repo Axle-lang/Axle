@@ -323,7 +323,7 @@ corpus.
   class, several fields in one class, an explicit `drop()`, reassignment, a payload-free
   round trip, a generic `Box<T>`, a loop holder, a returned holder, an array of holders, a
   holder inside a holder, a straight-line constructor, and an exception after the store.
-  Four shapes leak and are ledger entries (`§702`–`§705`): a payload bound through a named
+  Four shapes leak and are ledger entries (`§706`–`§709`): a payload bound through a named
   local, an `own` enum matched in its callee, a constructor that throws after the store, and
   a whole-enum copy out of the field. None crashed or tripped `enum_teardown_not_sole` /
   `enum_teardown_missing`. Still unread: a generic enum (the language has none) and
