@@ -94,10 +94,10 @@ pub(super) fn is_bounded_counted_for(fl: &HirForLoopStmt, addr_taken: &AddressTa
 /// header that reuses an enclosing binding (`for (i = 0; …)`) is refused — its
 /// induction is not provably confined to the loop.
 fn is_loop_owned(fl: &HirForLoopStmt, induction: LocalId) -> bool {
-    match fl.init.as_deref().map(|init| &init.kind) {
-        Some(HirStmtKind::VariableDecl(vd)) => vd.local == induction,
-        _ => false,
-    }
+    matches!(
+        fl.init.as_deref().map(|init| &init.kind),
+        Some(HirStmtKind::VariableDecl(vd)) if vd.local == induction
+    )
 }
 
 /// `true` when the limit cannot move while the loop runs: a literal, or a
