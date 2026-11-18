@@ -116,7 +116,7 @@ function target (`HirCallTarget::Function`) whose callee `f` passes all of these
 | The allocation is returned as `HeapOwned<T>`, never a borrow | The caller must become the owner. A borrow would invent an ownership edge. |
 | No parameter is `own` | An `own` parameter's move would land in the caller's scope. See above. |
 | The allocation's arguments are pure (`HirExpr::is_pure_arith_leaf`) | A parameter read twice duplicates only something safe to duplicate. The same predicate gates `ctor_inline` and `inline_trivial`. |
-| The function is rewritable (`HirFunction::is_rewritable_body`) | It is not `native`, not `async`, not a `carried_body` stdlib generic, and not unreached from the entry point. |
+| The function may be spliced (`HirFunction::may_be_spliced_into_call_site`) | It is rewritable (`is_rewritable_body`: not `native`, not `async`, not a `carried_body` stdlib generic, not unreached) and not kept out of line (`@inline(never)`, `@heat(cold)`, a `branch_outline` split). |
 
 Two more conditions apply to the call site. Its arguments must be pure, for the
 same duplication reason (and so a parameter the allocation never reads can be

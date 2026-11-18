@@ -130,7 +130,7 @@ fn factory_table(program: &HirProgram) -> HashMap<FunctionId, FactoryBody> {
 /// function: that is what they would have to change, and `axle_why fn:<name>`
 /// matches on either anchor.
 fn returned_allocation(f: &HirFunction) -> Option<&HirExpr> {
-    if !f.is_rewritable_body() {
+    if !f.may_be_spliced_into_call_site() {
         return None;
     }
 
@@ -345,6 +345,23 @@ fn main() : i32 {{ let n : Node = make(3); return n.v; }}"
                 HirExprKind::HeapAlloc(_) | HirExprKind::StackAlloc(_) | HirExprKind::ArenaAlloc(_)
             ),
             "the binding allocates where the call stood"
+        );
+    }
+
+    /// `@inline(never)` is the author's veto on opening the body at a call
+    /// site, so a factory carrying it keeps its call.
+    #[test]
+    fn test_pipeline_factory_declared_inline_never_is_not_spliced() {
+        let source = format!(
+            "{NODE_CLASS}
+@inline(never)
+fn make(i : i32) : Node {{ return new Node(i); }}
+fn main() : i32 {{ let n : Node = make(3); return n.v; }}"
+        );
+        let program = crate::tests::analyze_code(&source).expect("the fixture compiles");
+        assert!(
+            matches!(first_let_init(&program, "main").kind, HirExprKind::Call(_)),
+            "a factory refused inlining keeps its call"
         );
     }
 

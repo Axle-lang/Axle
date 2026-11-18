@@ -149,7 +149,7 @@ fn compute_eligible(program: &HirProgram) -> HashMap<FunctionId, EligibleCtor> {
         {
             continue;
         }
-        if !ctor.is_rewritable_body() {
+        if !ctor.may_be_spliced_into_call_site() {
             continue;
         }
         if !ctor_is_inlinable(ctor, class, fields, self_param, &has_dtor) {

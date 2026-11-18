@@ -16,6 +16,7 @@ pub mod destructors;
 pub mod dispatch_tables;
 pub mod function;
 pub mod function_hints;
+mod function_inline_gate;
 pub mod function_kind;
 mod function_methods;
 pub mod lambda;

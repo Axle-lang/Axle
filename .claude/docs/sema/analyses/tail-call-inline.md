@@ -123,8 +123,8 @@ bypassed.
 
 ### The overrides that answer `Never`
 
-`Never` sits ahead of the size tiers and is not a size verdict. `kept_out_of_line`
-is the one predicate for it (`inline_trivial` reads the same answer, so the
+`Never` sits ahead of the size tiers and is not a size verdict. `HirFunction::is_kept_out_of_line`
+is the one predicate for it (`inline_trivial`, `factory_inline` and `ctor_inline` read the same answer, so the
 sema-side substitution and the LLVM hint cannot disagree). It is the answer for:
 
 - a body `branch_outline` moved out of a small caller (`HirFunction::split_from`),

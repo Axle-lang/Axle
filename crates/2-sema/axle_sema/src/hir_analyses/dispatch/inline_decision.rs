@@ -93,16 +93,6 @@ pub(in crate::hir_analyses) fn decide(
     hint
 }
 
-/// `true` for a function that must keep its own body: a cold path split out of
-/// its caller, or one the source declares `@heat(cold)` or `@inline(never)`.
-/// Opening any of them at a call site puts back in the hot path the code the
-/// split or the annotation took out of it, or overrides the author's veto.
-/// `inline_trivial` reads the same answer, so the sema-side substitution and the
-/// LLVM hint cannot disagree.
-pub(crate) fn kept_out_of_line(f: &HirFunction) -> bool {
-    f.split_from.is_some() || f.heat == Heat::Cold || f.inline_request == InlineRequest::Never
-}
-
 /// A tier, and — where the body is folded — the rule that folded it.
 ///
 /// The two are computed together so the recorded rule cannot drift from the
@@ -123,7 +113,7 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
             applied: None,
         };
     }
-    if kept_out_of_line(f) {
+    if f.is_kept_out_of_line() {
         return Verdict {
             hint: InlineHint::Never,
             applied: None,
@@ -215,7 +205,7 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
 /// `alwaysinline` on a member of a direct-call cycle is an LLVM hard error, and
 /// an arena body folded into its caller merges the two arena scopes; a native or
 /// async body has no Axle-side body to fold at all, and a body
-/// [`kept_out_of_line`] would undo the split or the annotation. The gates bind
+/// [`HirFunction::is_kept_out_of_line`] would undo the split or the annotation. The gates bind
 /// `@inline(always)` too; [`verdict`] then gives it `Hint`. `unfoldable` carries
 /// the cycle members and the bodies over the growth budget — never an
 /// `@inline(always)` one for the budget's reason, since the annotation is the
@@ -227,7 +217,7 @@ pub(in crate::hir_analyses) fn folds_into_caller(
     if f.is_native
         || f.is_async
         || f.uses_arena
-        || kept_out_of_line(f)
+        || f.is_kept_out_of_line()
         || unfoldable.contains(&f.id)
     {
         return false;
