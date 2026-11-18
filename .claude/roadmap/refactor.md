@@ -2721,26 +2721,14 @@ Relevé à la relecture de la branche, sans rien changer.
 **Taille** : S chacune ; M pour la marche commune des deux preuves d'éléments.
 
 
-## §701. « Qui libère cette allocation » est tranché à plusieurs endroits qui divergent 🔴
+## §701. La question « ce stockage est-il frais » a encore six réponses 🟡
 
-Six paires de décideurs répondent séparément à une même question de propriété
-(inventaire avec `fichier:ligne` dans
-`.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`). Chaque
-divergence est un bug : le constructeur qui garde `self` promu sur la pile puis
-dans l'arène, la libération d'un argument de `spawn` dérivée par le codegen, une
-forme que personne ne réclame et qui fuit en silence.
-
-**Cible** : un seul décideur, `axle_sema_kernel::ownership::decide` (étape 1 faite),
-un verdict `ReleaseOwner` posé sur chaque allocation.
-
-**Reste, dans l'ordre (chaque étape seule, corpus vert)** :
-
-| # | Étape | Doublon supprimé |
-|---|---|---|
-
-**Autres copies de la question « ce stockage est-il frais » à converger sur
-`FreshStorage`** (`drop_insertion::bindings::fresh_storage`, déjà lue par
-`flag_candidates`, `departing` et `hand_release`) :
+Le centre de décision est en place : chaque allocation reçoit un verdict de
+`axle_sema_kernel::ownership::decide`, et `drop_insertion` refuse (erreur interne)
+une allocation sans verdict, avec deux, ou `Unproven`. Il reste une question que
+plusieurs passes tranchent encore chacune à sa manière. `FreshStorage::of`
+(`drop_insertion::bindings::fresh_storage`, lue par `flag_candidates`, `departing`
+et `hand_release`) est la réponse unique ; ces copies doivent y converger :
 
 | Copie | Lue par |
 |---|---|
@@ -2751,12 +2739,11 @@ un verdict `ReleaseOwner` posé sur chaque allocation.
 | `idioms/array_idioms/alias.rs::is_fresh_array_alloc` | les idiomes de tableaux |
 | `axle_hir::HirExpr::allocation_shape` | les lecteurs de forme d'allocation |
 
-Chacune répond à sa manière sur les tableaux, les appels et les enveloppes de cast ; un
-élargissement de `FreshStorage::of` n'atteint pas ces copies.
+Chacune répond à sa manière sur les tableaux, les appels et les enveloppes de cast ;
+un élargissement de `FreshStorage::of` n'atteint pas ces copies.
 
-**Garde** : les tests de la fiche §5 (kernel exhaustif, un test sema par motif
-d'écriture, accord sur tout le corpus avec plancher de non-vacuité) et le balayage
-`alloc_balanced`.
+**Garde** : un test d'accord sur tout le corpus entre `FreshStorage::of` et chaque
+copie retirée (plancher de non-vacuité), puis le balayage `alloc_balanced`.
 
-**Sévérité** : 🔴 (tant qu'il n'est pas fait, chaque nouvelle forme peut fuir ou
-pendre sans qu'aucun gate ne le voie).
+**Sévérité** : 🟡 (une divergence fait fuir ou refuser une forme ; le vérificateur
+de verdicts empêche qu'elle passe en silence).
