@@ -14,7 +14,7 @@
 //! `LocalTermination::callees_return`, so the failure mode of a missed edge is
 //! a lost `will_return`, never a silent miscompile.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -25,10 +25,10 @@ use axle_hir::{
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
 use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_hir_facts::place::addr_taken::AddressTaken;
 
 use super::call_edges::owning_object_class;
 use super::compute::LocalTermination;
-use super::counted_for::Root;
 use super::loop_class::{loop_class, LoopClass};
 
 pub(super) struct TerminationWalker<'a> {
@@ -47,7 +47,7 @@ pub(super) struct TerminationWalker<'a> {
     /// The bodies a call through a trait-typed receiver can run, so a trait
     /// call is an edge per implementer rather than an unknown callee.
     pub(super) trait_rows: &'a TraitRows,
-    pub(super) addr_taken: &'a HashSet<Root>,
+    pub(super) addr_taken: &'a AddressTaken,
     pub(super) local: LocalTermination,
     /// Nesting depth of the loops currently being descended (0 outside any
     /// loop). A call reached at depth > 0 sits inside a loop body.

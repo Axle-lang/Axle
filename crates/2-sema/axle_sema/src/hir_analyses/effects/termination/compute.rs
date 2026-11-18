@@ -9,10 +9,10 @@ use axle_hir::{FunctionId, HirFunction, HirProgram, TypeId};
 
 use axle_hir_facts::call::resolve::CtorIndex;
 use axle_hir_facts::call::trait_rows::TraitRows;
+use axle_hir_facts::place::addr_taken;
 use axle_sema_kernel::dataflow;
 
 use super::call_edges::build_dtor_lookup;
-use super::counted_for::collect_addr_taken;
 use super::walker::TerminationWalker;
 
 pub(crate) fn compute(program: &mut HirProgram) {
@@ -129,7 +129,7 @@ fn classify_local(
     trait_rows: &TraitRows,
     f: &HirFunction,
 ) -> LocalTermination {
-    let addr_taken = collect_addr_taken(&f.body);
+    let addr_taken = addr_taken::collect(&f.body);
     let mut walker = TerminationWalker {
         program,
         ctors,

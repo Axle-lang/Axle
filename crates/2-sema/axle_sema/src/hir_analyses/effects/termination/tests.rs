@@ -808,3 +808,42 @@ fn test_classify_trait_method_call_is_opaque() {
     assert!(!info.will_return);
     assert!(!info.must_progress);
 }
+
+/// A limit above `i8::MAX`, the type of the induction in the wrap fixture.
+const NARROW_LIMIT_OVERFLOW: i128 = 1000;
+
+/// `for (let i: i8 = 0; (i as i64) < 1000; i++)`: the header compares in `i64`,
+/// so the limit is one the `i8` induction never reaches — it wraps at 127 and
+/// the loop spins. The comparison must be in the induction's own type.
+#[test]
+fn test_classify_counted_for_compared_wider_than_its_induction_is_not_progressing() {
+    let narrow_induction = HirExpr::new(
+        HirNodeId::new(0),
+        sp(),
+        HirType::I8,
+        HirExprKind::Local(LocalId::new(0)),
+    );
+    let mut fl = counted_for(int_lit(NARROW_LIMIT_OVERFLOW), incdec(0), vec![]);
+    fl.condition = Some(node(HirExprKind::CmpBinary(HirCmpBinary {
+        op: CmpOp::Less,
+        lhs: Box::new(narrow_induction),
+        rhs: Box::new(int_lit(NARROW_LIMIT_OVERFLOW)),
+        unified_ty: HirType::I64,
+        signedness: ScalarSignedness::Signed,
+    })));
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(
+        !info.must_progress,
+        "a limit compared wider than the induction may never be reached"
+    );
+}
+
+/// `for (let i = 0; 10 > i; i++)` is the rising count with its test written the
+/// other way round: the shared recogniser reads both spellings.
+#[test]
+fn test_classify_counted_for_limit_written_first_progresses() {
+    let mut fl = counted_for(int_lit(10), incdec(0), vec![]);
+    fl.condition = Some(cmp(CmpOp::Greater, int_lit(10), local(0)));
+    let info = info_of(vec![func(vec![stmt(HirStmtKind::ForLoop(fl))])], 0);
+    assert!(info.must_progress, "`10 > i` is the same test as `i < 10`");
+}

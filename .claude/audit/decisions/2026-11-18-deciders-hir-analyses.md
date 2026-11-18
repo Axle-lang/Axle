@@ -21,6 +21,13 @@ engines over the body handed in. Over the sema corpus the door agreed with the o
 stamp-plus-relational union at every one of its 13 584 calls (723 with a non-empty
 stamp), so recomputing the literal half moved no answer.
 
+Follow-up (lot 5): F11's second recogniser is gone. `termination/counted_for.rs`
+asks `axle_hir_facts::loops::counted::of_for_either_way` (the shape, either
+direction) and keeps only its rigour on top: a loop-owned induction, a unit step,
+a header compared in the induction's own type (a check the old recogniser did not
+make), an invariant limit. Over the sema corpus the two agreed on all 190 C-style
+`for` loops, 10 proven by both.
+
 The question asked of each fact: how many places answer it, at which point in
 the pipeline, through which carrier, and who reads it.
 

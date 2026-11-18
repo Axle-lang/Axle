@@ -380,7 +380,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43536  (304 fichiers)
+  hir_analyses/                            43474  (304 fichiers)
     mod.rs                                   143
     schedule.rs                              398
     schedule_bounds.rs                       108
@@ -571,7 +571,7 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2935  (20 fichiers)
+    effects/                                2873  (20 fichiers)
       arena_usage.rs                          47
       call_effects.rs                        446
       cold_fn.rs                             226
@@ -585,13 +585,13 @@ src/
       purity.rs                              362
       tail_call.rs                           125
       tail_expr.rs                            72
-      termination/                           815  (7 fichiers)
+      termination/                           753  (7 fichiers)
         call_edges.rs                         61
         compute.rs                           144
-        counted_for.rs                       201
+        counted_for.rs                       139
         loop_class.rs                         81
         mod.rs                                53
-        tests.rs                             810  [test]
+        tests.rs                             849  [test]
         walker.rs                            275
     layout/                                 1874  (12 fichiers)
       access_align.rs                        280
@@ -1671,12 +1671,12 @@ src/
     mod.rs                                    38
     transfers.rs                             106
     ty_range.rs                               35
-  loops/                                     859  (5 fichiers)
+  loops/                                     924  (5 fichiers)
     canon.rs                                 262
-    counted.rs                               309
+    counted.rs                               372
     cursor.rs                                259
-    mod.rs                                    29
-    tests.rs                                 289  [test]
+    mod.rs                                    31
+    tests.rs                                 313  [test]
   ownership/                                4370  (24 fichiers)
     clean_move_ins.rs                        316
     clean_move_ins_tests.rs                  118
