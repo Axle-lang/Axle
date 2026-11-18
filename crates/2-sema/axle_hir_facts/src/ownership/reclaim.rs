@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 use axle_hir::{
-    AllocationShape, EnumPayloadDrop, HirCallTarget, HirExpr, HirExprKind, HirType, LocalId,
+    EnumPayloadDrop, HirCallTarget, HirExpr, HirExprKind, HirType, LocalId, StorageOrigin,
 };
 
 pub use crate::ownership::clean_move_ins::{clean_move_in_locals, CleanMoveIns};
@@ -139,13 +139,14 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
     // A cast over a producer is the same storage under another type: the
     // widening to `T | null` that a nullable slot's initialiser carries.
     let expr = expr.peel_casts();
-    if expr.allocation_shape().is_some() {
-        return true;
-    }
-    if expr.is_branching_value() {
-        return branch_yields_fresh_objects(expr, temps);
-    }
-    match &expr.kind {
+    match expr.storage_origin() {
+        StorageOrigin::Object(_)
+        | StorageOrigin::ZeroedBuffer
+        | StorageOrigin::ArrayLiteral(_)
+        | StorageOrigin::ArrayRepeat
+        | StorageOrigin::ArrayConcat
+        | StorageOrigin::StringConcat => true,
+        StorageOrigin::Branch => branch_yields_fresh_objects(expr, temps),
         // A struct literal is fresh only when the storage its fields hold was
         // allocated here too: the value itself has no header and no counter, so
         // "fresh" can only mean every pointer inside it was obtained at this
@@ -155,7 +156,7 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // **borrowed** buffer is not fresh for any of them, and answering by the
         // shape alone made it fresh for all three: the caller then released a
         // buffer its real owner released again.
-        HirExprKind::StructInit(literal) => literal
+        StorageOrigin::StructLiteral(literal) => literal
             .fields
             .iter()
             .filter(|f| f.value.ty.can_carry_storage() && !temps.owns_nothing(&f.value.ty))
@@ -167,7 +168,7 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // enum's release, and every other owning operand must be storage this
         // expression obtained. One borrowed operand refuses the whole value,
         // because releasing the enum would free what its real owner frees.
-        HirExprKind::EnumCtor { payload, .. } => payload
+        StorageOrigin::EnumLiteral(payload) => payload
             .iter()
             .filter(|operand| operand.ty.enum_payload_owns_resource())
             .all(|operand| enum_payload_operand_is_fresh(operand, temps)),
@@ -176,8 +177,22 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // `false`, so this arm is inert for every caller that holds only an
         // expression — and it is the whole reason a struct literal built the
         // ordinary way could not state an origin.
-        HirExprKind::Local(LocalId(id)) => temps.is_sole_use_fresh(*id),
-        _ => false,
+        StorageOrigin::LocalRead(LocalId(id)) => temps.is_sole_use_fresh(id),
+        StorageOrigin::FrameObject
+        | StorageOrigin::SharedObject
+        | StorageOrigin::ShareOfOwned
+        | StorageOrigin::Environment
+        | StorageOrigin::Call(_)
+        | StorageOrigin::Awaited
+        | StorageOrigin::Launch
+        | StorageOrigin::TupleLiteral
+        | StorageOrigin::Block(_)
+        | StorageOrigin::Cast
+        | StorageOrigin::Null
+        | StorageOrigin::StringLiteral
+        | StorageOrigin::ParamRead(_)
+        | StorageOrigin::OtherRead
+        | StorageOrigin::NoStorage => false,
     }
 }
 
@@ -210,7 +225,7 @@ fn branch_is_fresh(branch: &HirExpr, arm_is_fresh: impl Fn(&HirExpr) -> bool) ->
     };
     arms.into_iter().all(|arm| {
         let arm = arm.peel_casts();
-        matches!(arm.kind, HirExprKind::NullLiteral) || arm_is_fresh(arm)
+        matches!(arm.storage_origin(), StorageOrigin::Null) || arm_is_fresh(arm)
     })
 }
 
@@ -224,25 +239,42 @@ fn branch_is_fresh(branch: &HirExpr, arm_is_fresh: impl Fn(&HirExpr) -> bool) ->
 fn branch_yields_fresh_objects(branch: &HirExpr, temps: &dyn FreshTemps) -> bool {
     let yields_object = branch.value_children().is_some_and(|arms| {
         arms.into_iter()
-            .any(|arm| !matches!(arm.peel_casts().kind, HirExprKind::NullLiteral))
+            .any(|arm| !matches!(arm.peel_casts().storage_origin(), StorageOrigin::Null))
     });
     yields_object
-        && branch_is_fresh(branch, |arm| match arm.allocation_shape() {
-            Some(AllocationShape::Object) => true,
-            Some(
-                AllocationShape::ArrayBuffer
-                | AllocationShape::ArrayConcat
-                | AllocationShape::StringConcat,
-            ) => false,
-            None => match &arm.kind {
-                HirExprKind::Block(block) => block.result.as_deref().is_some_and(|tail| {
-                    let tail = tail.peel_casts();
-                    (tail.allocation_shape() == Some(AllocationShape::Object)
-                        || tail.is_branching_value())
-                        && is_fresh_owned_alloc_with(tail, temps)
-                }),
-                _ => arm.is_branching_value() && is_fresh_owned_alloc_with(arm, temps),
-            },
+        && branch_is_fresh(branch, |arm| match arm.storage_origin() {
+            StorageOrigin::Object(_) => true,
+            StorageOrigin::Block(block) => block.result.as_deref().is_some_and(|tail| {
+                let tail = tail.peel_casts();
+                let yields_an_object = matches!(
+                    tail.storage_origin(),
+                    StorageOrigin::Object(_) | StorageOrigin::Branch
+                );
+                yields_an_object && is_fresh_owned_alloc_with(tail, temps)
+            }),
+            StorageOrigin::Branch => is_fresh_owned_alloc_with(arm, temps),
+            StorageOrigin::ZeroedBuffer
+            | StorageOrigin::ArrayLiteral(_)
+            | StorageOrigin::ArrayRepeat
+            | StorageOrigin::ArrayConcat
+            | StorageOrigin::StringConcat
+            | StorageOrigin::FrameObject
+            | StorageOrigin::SharedObject
+            | StorageOrigin::ShareOfOwned
+            | StorageOrigin::Environment
+            | StorageOrigin::Call(_)
+            | StorageOrigin::Awaited
+            | StorageOrigin::Launch
+            | StorageOrigin::StructLiteral(_)
+            | StorageOrigin::EnumLiteral(_)
+            | StorageOrigin::TupleLiteral
+            | StorageOrigin::Cast
+            | StorageOrigin::Null
+            | StorageOrigin::StringLiteral
+            | StorageOrigin::LocalRead(_)
+            | StorageOrigin::ParamRead(_)
+            | StorageOrigin::OtherRead
+            | StorageOrigin::NoStorage => false,
         })
 }
 
@@ -255,17 +287,36 @@ fn branch_yields_fresh_objects(branch: &HirExpr, temps: &dyn FreshTemps) -> bool
 /// leaves such a field alone, since a `string` field is released only when
 /// every store into it writes an owned producer.
 fn field_value_is_fresh(value: &HirExpr, temps: &dyn FreshTemps) -> bool {
-    match &value.peel_casts().kind {
-        HirExprKind::Call(call) => temps.call_hands_over(&call.target),
-        HirExprKind::StringLiteral(_) => true,
+    let peeled = value.peel_casts();
+    match peeled.storage_origin() {
+        StorageOrigin::Call(call) => temps.call_hands_over(&call.target),
+        StorageOrigin::StringLiteral => true,
         // A value chosen between nothing and storage obtained here, which is
         // how a nullable field is duplicated: every arm leaves the literal the
         // only holder of what it yields.
-        _ if value.peel_casts().is_branching_value() => {
-            branch_is_fresh(value.peel_casts(), |arm| field_value_is_fresh(arm, temps))
-        }
-        HirExprKind::Block(_) => fills_a_buffer_it_allocated(value.peel_casts()),
-        _ => is_fresh_owned_alloc_with(value, temps),
+        StorageOrigin::Branch => branch_is_fresh(peeled, |arm| field_value_is_fresh(arm, temps)),
+        StorageOrigin::Block(_) => fills_a_buffer_it_allocated(peeled),
+        StorageOrigin::Object(_)
+        | StorageOrigin::FrameObject
+        | StorageOrigin::SharedObject
+        | StorageOrigin::ShareOfOwned
+        | StorageOrigin::Environment
+        | StorageOrigin::ZeroedBuffer
+        | StorageOrigin::ArrayLiteral(_)
+        | StorageOrigin::ArrayRepeat
+        | StorageOrigin::ArrayConcat
+        | StorageOrigin::StringConcat
+        | StorageOrigin::Awaited
+        | StorageOrigin::Launch
+        | StorageOrigin::StructLiteral(_)
+        | StorageOrigin::EnumLiteral(_)
+        | StorageOrigin::TupleLiteral
+        | StorageOrigin::Cast
+        | StorageOrigin::Null
+        | StorageOrigin::LocalRead(_)
+        | StorageOrigin::ParamRead(_)
+        | StorageOrigin::OtherRead
+        | StorageOrigin::NoStorage => is_fresh_owned_alloc_with(value, temps),
     }
 }
 
