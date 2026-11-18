@@ -9,6 +9,7 @@
 
 use std::mem;
 
+use axle_hir::HirExpr;
 use axle_hir_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
 
 use axle_sema_kernel::dataflow;
@@ -68,7 +69,7 @@ impl Walk<'_> {
         match shape.order {
             TestOrder::BeforeBody => {
                 if let Some(test) = shape.test {
-                    self.expr(test);
+                    self.outside_the_loop(test);
                 }
             }
             TestOrder::AfterBody => self.turn(&shape),
@@ -94,15 +95,26 @@ impl Walk<'_> {
     /// One trip around the cycle, ending at the state the back edge carries.
     fn turn(&mut self, shape: &LoopParts<'_>) {
         if let (Some(test), TestOrder::BeforeBody) = (shape.test, shape.order) {
-            self.expr(test);
+            self.outside_the_loop(test);
         }
         self.block(shape.body);
         self.merge_continues();
         if let Some(update) = shape.update {
-            self.expr(update);
+            self.outside_the_loop(update);
         }
         if let (Some(test), TestOrder::AfterBody) = (shape.test, shape.order) {
-            self.expr(test);
+            self.outside_the_loop(test);
+        }
+    }
+
+    /// Walk a part of the loop its own jumps are not written in: a `break` or
+    /// `continue` in the test or the update leaves the enclosing loop
+    /// ([`LoopParts`]), and must release what that loop's body holds.
+    fn outside_the_loop(&mut self, part: &HirExpr) {
+        let this_loop = self.loops.pop();
+        self.expr(part);
+        if let Some(frame) = this_loop {
+            self.loops.push(frame);
         }
     }
 

@@ -133,6 +133,10 @@ one side left.
 |---|---|
 | `break` | the loop's exit, joined with the header state the test's false arm leaves |
 | `continue` | the loop's latch, joined with the body's fall-through before the `for` update runs |
+
+The loop is the innermost one whose body holds the jump: the jump collector is
+open around the body alone, so a jump written in a test or an update reaches the
+enclosing loop, as `LoopParts` decides.
 | `return` | out of the function: nothing joins it |
 
 The states are collected per loop turn on `Tracker::loop_jumps`, innermost last,

@@ -44,6 +44,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `break` in a `for` update owes the outer loop's `close()`.** A `break` written in a `for`
+  update leaves the loop around that `for`, and so skips what the outer body does after it; a
+  `Closeable` the outer body opened and closes there was accepted. It is now refused with `E0511`.
+
 - **A `string` returned out of an array the function owns no longer keeps the array alive.**
   `fn pick(own words : string[]) : string { return words[0]; }`, and the same `return` out of a
   local array literal, left the whole array unreleased. The returned string is now a copy and

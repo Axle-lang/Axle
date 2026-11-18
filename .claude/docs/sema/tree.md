@@ -1084,7 +1084,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              12745  (87 fichiers)
+  hir_checks/                              12748  (87 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1094,17 +1094,17 @@ src/
     mod.rs                                    55
     unsupported_features.rs                  150
     zero_init_owner.rs                        90
-    concurrency/                            1782  (12 fichiers)
+    concurrency/                            1786  (12 fichiers)
       async_check.rs                          95
       closure_capture.rs                     205
       double_await.rs                         27
       handle_origins.rs                      373
       mod.rs                                  15
       type_reach.rs                          135
-      async_check/                           932  (5 fichiers)
+      async_check/                           936  (5 fichiers)
         async_callee_name.rs                  53
         async_cleanup.rs                      95
-        async_rules.rs                       421
+        async_rules.rs                       425
         lent_launch.rs                       363
         tests.rs                            1147  [test]
       double_await/                            0  (1 fichiers)
@@ -1125,17 +1125,17 @@ src/
       catalogued_import.rs                   149
       extern_layout.rs                       219
       mod.rs                                   9
-    flow/                                   1019  (8 fichiers)
+    flow/                                   1004  (8 fichiers)
       assignment_flow.rs                     437
       bare_return.rs                          32
       bool_condition.rs                       95
-      break_continue.rs                      129
+      break_continue.rs                      114
       mod.rs                                  45
       reachable_return.rs                     35
       definite_assignment/                   246  (2 fichiers)
         collect.rs                           144
         mod.rs                               102
-    ownership/                              6298  (31 fichiers)
+    ownership/                              6312  (31 fichiers)
       borrow_escape.rs                       301
       closeable_check.rs                     262
       launch_borrow.rs                       161
@@ -1146,14 +1146,14 @@ src/
       projection.rs                           40
       receiver_move.rs                       242
       receiver_mut.rs                        226
-      closeable_check/                       988  (5 fichiers)
+      closeable_check/                      1000  (5 fichiers)
         flow.rs                              303
         release.rs                           217
         resource.rs                          183
-        flow/                                285  (2 fichiers)
+        flow/                                297  (2 fichiers)
           expressions.rs                     147
-          loops.rs                           138
-      flow/                                 3423  (16 fichiers)
+          loops.rs                           150
+      flow/                                 3425  (16 fichiers)
         binders.rs                           215
         binding_state.rs                     238
         dependents.rs                        182
@@ -1166,8 +1166,8 @@ src/
         state.rs                             256
         tracker.rs                           283
         transfers.rs                         382
-        walk/                               1049  (4 fichiers)
-          branches.rs                        201
+        walk/                               1051  (4 fichiers)
+          branches.rs                        203
           expr.rs                            353
           mod.rs                             127
           stmt.rs                            368
@@ -1664,9 +1664,9 @@ src/
       derive.rs                              102
       mod.rs                                 262
       seed.rs                                 63
-  cfg/                                       916  (4 fichiers)
+  cfg/                                       926  (4 fichiers)
     descent.rs                               385
-    loop_parts.rs                            100
+    loop_parts.rs                            110
     mod.rs                                    18
     unwind.rs                                413
   int/                                       305  (4 fichiers)

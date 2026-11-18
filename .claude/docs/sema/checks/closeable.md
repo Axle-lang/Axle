@@ -39,6 +39,10 @@ same points at which the compiler would release the storage.
 | `break` / `continue` | the blocks opened inside the loop it leaves |
 | end of a block | the resource's declaring block |
 
+The loop a jump leaves is the innermost one whose **body** holds it
+(`LoopParts`): a `break` written in a loop's test or update leaves the loop
+around that one, so it owes the release of what the outer body opened.
+
 A merge keeps a resource open when any path into it leaves it open, so a
 `close()` on one arm of an `if` does not satisfy the other. A loop is walked as
 the cycle it is, and the path that skips its body counts: a `close()` written

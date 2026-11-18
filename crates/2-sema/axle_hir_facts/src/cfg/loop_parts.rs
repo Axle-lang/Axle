@@ -8,6 +8,15 @@
 //!
 //! A walker that put a `do … while` test first would read a binding the body
 //! has not yet re-initialised, and refuse a program the language accepts.
+//!
+//! # Where a jump of the loop is written
+//!
+//! The loop's `break` and `continue` targets enclose its **body** alone. A jump
+//! written in the test or the update — or in a `for`'s init, which runs once
+//! before the cycle — leaves the *enclosing* loop, as the lowered program does:
+//! codegen opens the loop's two targets around the body and evaluates the
+//! other parts outside them. A walker that counted such a jump as this loop's
+//! would send its state to an exit the program never takes.
 
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForOfStmt, HirWhileStmt,
@@ -38,7 +47,8 @@ pub struct LoopParts<'a> {
     /// The expression re-evaluated every turn: a condition, or a `for … of`
     /// iterable. `None` for a `for (;;)`.
     pub test: Option<&'a HirExpr>,
-    /// The statements that repeat.
+    /// The statements that repeat — the one part this loop's own `break` and
+    /// `continue` are written in.
     pub body: &'a HirBlock,
     /// The expression run at the latch, after the body: a `for`'s update.
     pub update: Option<&'a HirExpr>,

@@ -109,6 +109,10 @@ impl HirVisit for AsyncRules<'_> {
             }
         }
         match &stmt.kind {
+            // E0721's loop is the whole statement, not the cycle `LoopParts`
+            // describes: the segmenter keeps a loop statement in one arm, so an
+            // await anywhere in it — the `for` init that runs once included —
+            // has no state to resume into. The exhaustive walk covers every part.
             HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForLoop(_)

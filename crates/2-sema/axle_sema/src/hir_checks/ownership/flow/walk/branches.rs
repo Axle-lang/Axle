@@ -95,10 +95,12 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
     let mut tested_exit: Option<State> = None;
     let outcome = dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |header| {
         let mut next = header.clone();
-        t.open_loop_scope();
+        // The scope encloses the body alone: a jump written in the test or the
+        // update leaves the enclosing loop (`LoopParts`).
         if let (Some(test), TestOrder::BeforeBody) = (cycle.test, cycle.order) {
             walk_expr(t, test, &mut next);
         }
+        t.open_loop_scope();
         walk_block(t, cycle.body, &mut next);
         let jumps = t.close_loop_scope();
         exits.extend(jumps.breaks);
