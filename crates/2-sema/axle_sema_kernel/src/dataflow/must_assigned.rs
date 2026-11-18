@@ -18,6 +18,8 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
+use super::handler_entry::{HandlerEntry, HandlerLattice};
+
 /// The keys assigned on every path reaching one program point.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MustAssigned<K: Copy + Eq + Hash> {
@@ -69,9 +71,32 @@ impl<K: Copy + Eq + Hash> MustAssigned<K> {
     }
 }
 
+/// A *must* question: a raise can precede every assignment the protected block
+/// makes, so a handler starts from the state before it. Errs toward refusing: a
+/// key the block assigned before its first raising site is not counted.
+impl<K: Copy + Eq + Hash> HandlerLattice for MustAssigned<K> {
+    const HANDLER_ENTRY: HandlerEntry = HandlerEntry::StartOfTheBlock;
+
+    fn merge(states: Vec<Self>) -> Option<Self> {
+        Self::meet(states)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dataflow::handler_entry::ProtectedBlock;
+
+    #[test]
+    fn test_handler_entry_of_must_assigned_is_the_state_before_the_block() {
+        let before = MustAssigned::of([1u32]);
+        let observed = ProtectedBlock {
+            before: before.clone(),
+            raising_sites: Some(vec![MustAssigned::of([1u32, 2])]),
+            after_every_release: None,
+        };
+        assert_eq!(observed.handler_entry(), Ok(before));
+    }
 
     #[test]
     fn test_meet_keeps_only_keys_every_survivor_assigned() {

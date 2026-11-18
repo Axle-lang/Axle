@@ -11,6 +11,8 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::HirParameter;
 
+use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
+
 use super::dependents::Dependents;
 use super::field_chain::FieldChain;
 
@@ -198,6 +200,20 @@ impl State {
         out.dependents = self.dependents.union(&other.dependents);
         out.reach = self.reach;
         out
+    }
+}
+
+/// A *may* question: a binding consumed before the raise is spent in the
+/// handler, so a handler starts from the join of the states at its block's
+/// raising sites. Errs as the raise-site predicate errs, toward the edge, so
+/// toward refusing.
+impl HandlerLattice for State {
+    const HANDLER_ENTRY: HandlerEntry = HandlerEntry::JoinOfRaisingSites;
+
+    fn merge(states: Vec<Self>) -> Option<Self> {
+        states
+            .into_iter()
+            .reduce(|joined, state| joined.meet(&state))
     }
 }
 

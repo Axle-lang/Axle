@@ -39,6 +39,9 @@
 //! - **Must-assigned sets** ([`must_assigned`]) — which keys every path to a point
 //!   has assigned, and the meet at a join: the lattice a definite-assignment check
 //!   over locals and one over constructor fields share.
+//! - **Handler entry** ([`handler_entry`]) — which state a `catch` starts from,
+//!   stated once per lattice as the policy its question calls for, and built
+//!   from what the walk of the protected block observed.
 //! - **Pending obligations** ([`pending`]) — which things a point has opened
 //!   and not settled, and whether every normal exit finds them settled: the
 //!   proof behind a release placed after a join.
@@ -56,6 +59,7 @@
 pub mod conjunctive;
 pub mod forward;
 pub mod gfp;
+pub mod handler_entry;
 pub mod lattice;
 pub mod loop_invariant;
 pub mod must_assigned;

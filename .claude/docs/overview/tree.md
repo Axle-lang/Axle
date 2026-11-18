@@ -637,14 +637,15 @@ src/
     window.rs                                 75
     facts/                                     0  (1 fichiers)
       tests.rs                               673  [test]
-  dataflow/                                 2825  (18 fichiers)
+  dataflow/                                 2951  (19 fichiers)
     conjunctive.rs                            84
     forward.rs                               418
     gfp.rs                                    93
+    handler_entry.rs                         109
     lattice.rs                               387
     loop_invariant.rs                        155
-    mod.rs                                   325
-    must_assigned.rs                          71
+    mod.rs                                   329
+    must_assigned.rs                          84
     ordered.rs                               160
     tests.rs                                 685  [test]
     transitive.rs                            123

@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, LocalId, ParamId};
 
+use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::{Lattice, MapLattice};
 
@@ -143,6 +144,18 @@ impl Path {
         if let Lifted::Facts(obligations) = &mut self.reach {
             obligations.set(resource, obligation);
         }
+    }
+}
+
+/// A handler starts as though the protected block had made every release it
+/// makes: a `close()` written after a call that may throw is not a leak on the
+/// handler's path. Errs toward accepting; `try (…)` is the form that closes on
+/// the throw path too.
+impl HandlerLattice for Path {
+    const HANDLER_ENTRY: HandlerEntry = HandlerEntry::AfterEveryRelease;
+
+    fn merge(states: Vec<Self>) -> Option<Self> {
+        states.into_iter().reduce(|joined, path| joined.join(&path))
     }
 }
 

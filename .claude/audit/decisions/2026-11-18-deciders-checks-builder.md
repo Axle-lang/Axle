@@ -147,3 +147,14 @@ Top 5 risks:
   local to; that reading also stopped a `let` from an alias already rebound
   inheriting the field, which refused a valid `drop` with E0506. One tracker
   remains, two readings, each with its direction stated.
+- **F9 (catch entry).** The three models stay three, because they answer three
+  lattice questions, but each is now a policy the lattice states once:
+  `HandlerLattice::HANDLER_ENTRY` in `axle_sema_kernel::dataflow::handler_entry`,
+  `JoinOfRaisingSites` on the ownership `State`, `StartOfTheBlock` on
+  `MustAssigned` (so E0010 and E0740 / E0777 read one), `AfterEveryRelease` on
+  the Closeable `Path`. Each walker hands its observation of the protected block
+  to `ProtectedBlock::handler_entry`, which reads only what the policy needs and
+  refuses, as a value, a policy whose observation was not made.
+  `HandlerEntry::leaning` names the direction: the first two toward refusing,
+  the Closeable one toward accepting. No diagnostic moved. The loop half of the
+  row (`break_continue`, `async_rules`, the assignment flow) stays open.

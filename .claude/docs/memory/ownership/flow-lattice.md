@@ -149,7 +149,11 @@ jump, is E0505 at the next turn.
 ## A handler starts where its `try` can raise
 
 A `catch` is entered from any point its protected block can raise, so its entry
-state is the join of the states at those points — a `throw` statement, and every
+state is the join of the states at those points. That is the lattice's handler
+policy, `HandlerEntry::JoinOfRaisingSites`, stated once on `State` and read
+through the kernel's `handler_entry` door
+([`dataflow.md`](../../overview/kernels/dataflow.md#handler_entry--where-a-handler-starts)).
+The raising sites are a `throw` statement, and every
 expression `axle_hir_facts::cfg::unwind` names as a raising site (a call, an
 allocation whose constructor runs, an `await`, a `spawn`), plus the base
 constructor a `super(...)` runs. A binding the block consumed before the raise

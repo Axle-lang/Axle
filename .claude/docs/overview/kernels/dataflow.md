@@ -14,6 +14,7 @@ what is the answer shaped as?
    ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
    ├─ the same, each verdict an "all of" ─▶ conjunctive::Requirements
    ├─ a state folded round by round ─────▶ iterate_to_fixpoint
+   ├─ the state a `catch` starts from ───▶ handler_entry::ProtectedBlock::handler_entry
    └─ which nodes lie on a cycle ────────▶ nodes_on_cycle
 ```
 
@@ -32,6 +33,7 @@ what is the answer shaped as?
 | `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
 | `conjunctive::Requirements` | largest self-consistent subset when a candidate holds iff everything it needs holds | one propagation from the refuted nodes, `O(nodes + edges)`; a need outside the universe refutes its node | every need of a node is posted: an omitted edge lets a node hold unchecked | `hir_passes::nullability` (`body_reading`, `param_nullability`) |
 | `assume_verify_loop_invariants` | greatest fixpoint: assume at header, verify at back edge | at most `n + 1` solves; the active set strictly shrinks | `solve` returns `n` verdicts and is monotone in the assumed set | `bounds::relational::interproc::whole_program::fixpoint` |
+| `handler_entry` | the state a `catch` starts from, under the lattice's one policy | answers from the observation the policy reads, or refuses with `Unobserved`; never substitutes another policy | the lattice states `HANDLER_ENTRY` once and the walker hands over what it observed | `hir_checks::ownership::flow` (`JoinOfRaisingSites`), `hir_checks::ownership::closeable_check` (`AfterEveryRelease`), `hir_checks::flow::assignment_flow` (`StartOfTheBlock`, through `MustAssigned`) |
 | `nodes_on_cycle` | nodes lying on a directed cycle | one iterative DFS per node, `O(V · (V + E))` | the caller keeps indices in range (an out-of-range index is followed nowhere) | `hir_analyses::shared::call_graph::recursive_functions` |
 
 ## `grow_fixpoint` — least fixpoint of membership
@@ -179,6 +181,26 @@ bindings a loop turn leaves, capped at `MAX_ALIAS_TURNS`: past it the last turn'
 bindings stand, which can miss an alias a longer chain of copies carries and so
 miss an E0765, E0509 or E0513, never invent one.
 
+## `handler_entry` — where a handler starts
+
+A `catch` is entered from somewhere inside the block it protects, and a forward
+walk picks one state to start it from. The right state depends on the question
+the lattice asks, so it is a property of the lattice, stated once as
+`HandlerLattice::HANDLER_ENTRY`, and every check walking that lattice builds the
+entry through `ProtectedBlock::handler_entry` instead of deciding at its `try`.
+
+| Policy | Lattice | The handler starts from | Leans toward |
+|---|---|---|---|
+| `JoinOfRaisingSites` | ownership `State` (*may* a binding be spent?) | the merge of the states at the block's raising sites; the state before the block when none can raise | refusing, as far as the raise-site predicate does |
+| `StartOfTheBlock` | `MustAssigned` (E0010, E0740 / E0777) | the state before the block: a raise can precede any assignment | refusing |
+| `AfterEveryRelease` | Closeable `Path` | the state before the block with every release it writes applied | accepting: a `close()` after a call that may throw is not a leak on the handler's path; `try (…)` covers that case |
+
+The walker hands over what it observes (`raising_sites`, `after_every_release`)
+and the door reads only what the policy needs. A policy whose observation is
+missing is refused as `Unobserved`, a value: a lattice moved to another policy
+without its walker recording the new input fails loudly rather than starting the
+handler from the wrong state.
+
 ## Forward dataflow family
 
 ### `forward_dataflow` — base solve
@@ -269,6 +291,7 @@ result. The kernel states this contract explicitly in every interface.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` / `grow_worklist` (`sets.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs` — the `forward_dataflow` family.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/gfp.rs` and `dataflow/loop_invariant.rs` — the downward drivers.
+- `crates/2-sema/axle_sema_kernel/src/dataflow/handler_entry.rs` — `HandlerEntry`, `HandlerLattice`, `ProtectedBlock`.
 
 ## See also
 

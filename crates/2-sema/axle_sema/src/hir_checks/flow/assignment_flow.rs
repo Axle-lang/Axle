@@ -24,7 +24,8 @@
 //! A loop body may run zero times, so what it assigns never survives it; a
 //! `do`/`while` body runs once, unless it can `break` or `continue` before its
 //! tail. A `catch` starts from the state before the `try`, because a raise can
-//! precede any assignment inside it. Each errs
+//! precede any assignment inside it: the lattice's handler policy,
+//! `HandlerEntry::StartOfTheBlock`, stated beside [`MustAssigned`]. Each errs
 //! towards *fewer* keys assigned, so a check refuses some valid programs and
 //! never accepts a read or a completion some path reaches unassigned.
 
@@ -34,6 +35,7 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
 /// A place in the body that may assign a key.
@@ -167,15 +169,27 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
         self.join(survivors);
     }
 
+    /// Each handler starts where [`MustAssigned`]'s handler policy says, the
+    /// state before the `try`.
     fn visit_try(&mut self, attempt: &axle_hir::HirTryCatchStmt) {
+        let observed = ProtectedBlock {
+            before: self.assigned.clone(),
+            raising_sites: None,
+            after_every_release: None,
+        };
+        let handler_entry = observed
+            .handler_entry()
+            .expect("the assignment flow needs no observation of a protected block");
         let try_state = self.run_branch(|s| s.visit_scope(&attempt.try_block));
         let mut survivors = Vec::new();
         if !attempt.try_block.leaves_join() {
             survivors.push(try_state);
         }
-        // `run_branch` restored the pre-try state, which is what a raise leaves.
         for clause in &attempt.catches {
-            let catch_state = self.run_branch(|s| s.visit_scope(&clause.body));
+            let catch_state = self.run_branch(|s| {
+                s.assigned = handler_entry.clone();
+                s.visit_scope(&clause.body)
+            });
             if !clause.body.leaves_join() {
                 survivors.push(catch_state);
             }

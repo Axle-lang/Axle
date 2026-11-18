@@ -7,6 +7,8 @@ use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
 use axle_hir_facts::cfg::loop_parts::LoopParts;
 
+use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
+
 use super::branches::walk_loop_fixpoint;
 use super::expr::walk_expr;
 use super::{meet_all, walk_block, walk_protected_block, walk_scoped_block};
@@ -37,8 +39,8 @@ use crate::hir_checks::ownership::flow::transfers::charge_scrutinee_owned_binder
 /// lattice), and the constructs that bind their own locals — try-resources,
 /// synchronized, the `catch` temp — forget them so a consume inside cannot
 /// smear past the construct across loop iterations. A `catch` is not
-/// best-effort: it starts from the join of the states at its `try`'s raising
-/// sites, because that is the set of points it can be entered from.
+/// best-effort: it starts where [`State`]'s handler policy says, the join of
+/// the states at its `try`'s raising sites.
 pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
     match &stmt.kind {
         HirStmtKind::VariableDecl(v) => {
@@ -155,11 +157,14 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 // whatever handler encloses it.
                 t.note_raise_sites(&raises);
             } else {
-                // A handler is entered from any point the protected block can
-                // raise, so its entry is the join of the states at those
-                // points. A consume the block performed before the raise is
-                // therefore visible in the handler instead of reading as live.
-                let handler_entry = meet_all(raises.iter().cloned()).unwrap_or(entry);
+                let observed = ProtectedBlock {
+                    before: entry,
+                    raising_sites: Some(raises),
+                    after_every_release: None,
+                };
+                let handler_entry = observed
+                    .handler_entry()
+                    .expect("the ownership walk records every raising site of a protected block");
                 for c in &tc.catches {
                     let mut catch_state = handler_entry.clone();
                     walk_scoped_block(t, &c.body, &mut catch_state);

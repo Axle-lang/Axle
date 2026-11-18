@@ -1209,6 +1209,36 @@ fn use_pipe(c : bool) : i32 ! IOException {
         assert!(accepts(&source), "{:?}", refusals(&source));
     }
 
+    /// A handler starts as though its `try` had made every release it makes, so
+    /// a `close()` after a call that may throw is not a leak on the path that
+    /// leaves through the handler: the policy errs toward accepting.
+    #[test]
+    fn test_closeable_check_close_after_a_raising_call_is_accepted_on_the_handler_path() {
+        let source = with_pipe(
+            r#"
+exception Boom : RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+fn risky(c : bool) : void ! Boom {
+    if (c) { throw Boom("no"); }
+}
+fn use_pipe(c : bool) : i32 ! IOException {
+    let p : Pipe = new Pipe(3);
+    try {
+        risky(c);
+        p.close();
+    } catch e : Boom {
+        return 1;
+    }
+    return 0;
+}
+"#,
+        );
+        assert!(accepts(&source), "{:?}", refusals(&source));
+    }
+
     /// Storing the resource into a field hands the duty to the object, which
     /// closes it in its own `close()`.
     #[test]

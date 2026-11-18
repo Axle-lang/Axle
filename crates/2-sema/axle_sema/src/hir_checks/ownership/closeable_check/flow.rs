@@ -16,9 +16,11 @@
 //! control flow an expression hides.
 //!
 //! Exceptions are not paths here. A `throw` ends its path without a verdict,
-//! and a handler is entered from the state its `try` would have if the block
-//! had released everything it releases: a `close()` written after a call that
-//! may throw is not refused. `try (…)` is the form that covers that case.
+//! and a handler is entered where [`Path`]'s handler policy
+//! (`HandlerEntry::AfterEveryRelease`) says: the state its `try` would have if
+//! the block had released everything it releases, so a `close()` written after
+//! a call that may throw is not refused. `try (…)` is the form that covers that
+//! case.
 //!
 //! A `finally` runs at exits the HIR does not splice it into, so its releases
 //! count, unconditionally, at every exit of the `try` it belongs to.
@@ -32,6 +34,8 @@ use std::mem;
 use axle_hir::visitor::walk_hir_stmt;
 use axle_hir::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
 use axle_hir_facts::cfg::loop_parts::LoopParts;
+
+use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
 
 use self::loops::{Jump, LoopFrame};
 use super::release::{FlatReleases, ReleaseRules};
@@ -252,16 +256,27 @@ impl<'a> Walk<'a> {
     }
 
     /// `try` / `catch` / `finally`. The protected block is walked on the path
-    /// its normal completion takes; each handler starts from the entry state
-    /// with every release the block makes applied, so a release after a call
-    /// that may throw is not a leak on the handler's path.
+    /// its normal completion takes; each handler starts where [`Path`]'s
+    /// handler policy says, the entry state with every release the block
+    /// makes applied.
     fn try_catch(&mut self, protected: &HirTryCatchStmt) {
         let released_in_try = self.flat_releases_in(&protected.try_block);
         let released_in_finally = protected
             .finally_block
             .as_ref()
             .map(|finally_block| self.flat_releases_in(finally_block));
-        let entry = self.path.clone();
+        let mut after_every_release = self.path.clone();
+        for resource in &released_in_try {
+            after_every_release.release(*resource);
+        }
+        let observed = ProtectedBlock {
+            before: self.path.clone(),
+            raising_sites: None,
+            after_every_release: Some(after_every_release),
+        };
+        let handler_entry = observed
+            .handler_entry()
+            .expect("the Closeable walk applies every release of a protected block");
         let guarded_by_finally = released_in_finally.is_some();
         if let Some(releases) = released_in_finally {
             self.finally_releases.push(releases);
@@ -269,10 +284,7 @@ impl<'a> Walk<'a> {
         self.block(&protected.try_block);
         let mut joined = self.path.clone();
         for clause in &protected.catches {
-            self.path = entry.clone();
-            for resource in &released_in_try {
-                self.path.release(*resource);
-            }
+            self.path = handler_entry.clone();
             self.block(&clause.body);
             joined = joined.join(&self.path);
         }

@@ -20,6 +20,8 @@ mod stmt;
 
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
 
+use axle_sema_kernel::dataflow::handler_entry::HandlerLattice;
+
 use super::state::State;
 use super::tracker::Tracker;
 
@@ -104,7 +106,7 @@ pub(crate) fn walk_protected_block(
 /// (`match`, `match-type`, `try`/`catch`) collapses through the same
 /// `meet` reduction rather than re-spelling the accumulator by hand.
 pub(crate) fn meet_all(branches: impl IntoIterator<Item = State>) -> Option<State> {
-    branches.into_iter().reduce(|acc, s| acc.meet(&s))
+    State::merge(branches.into_iter().collect())
 }
 
 /// Walk a popped deferred frame LIFO. Each deferred body gets its
