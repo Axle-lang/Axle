@@ -190,6 +190,24 @@ impl Walker<'_> {
         self.file_release_with(local, None, plan, filing);
     }
 
+    /// [`Self::file_release_acquired`] for a value the walker itself took out of
+    /// a binding — the snapshot of what a reassignment displaces — registered in
+    /// the declaring block `scope` and run only at the exits `paths` names.
+    pub(in super::super) fn file_release_acquired_in(
+        &mut self,
+        local: LocalId,
+        plan: ReleasePlan,
+        scope: ScopeSerial,
+        paths: ExitPaths,
+    ) {
+        let filing = Filing {
+            scope,
+            origin: ReleaseOrigin::Acquired,
+            paths,
+        };
+        self.file_release_with(local, None, plan, filing);
+    }
+
     /// [`Self::file_release`] registered in the block `scope` names, for a
     /// filing decided where the innermost block is not the one that owes the
     /// cleanup — the store that gives a conditionally assigned local its value.

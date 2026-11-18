@@ -23,8 +23,6 @@
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
 
-use axle_sema_kernel::ownership::Origin;
-
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -70,12 +68,9 @@ impl Walker<'_> {
         };
         let held = self.build_expr(span, ty, HirExprKind::Local(local));
         let snapshot = self.snapshot_into_temp(held, span, out);
-        let name = Backed::Local(snapshot);
-        self.releases.originate(name, Origin::Acquired);
-        if !self.releases.claim(name, plan).is_granted() {
-            return AfterTasks::Refused;
-        }
-        self.register_release_in(snapshot, serial, ExitPaths::NormalExitsOnly);
+        // A fresh temp backs nothing yet, so the acquired filing is always
+        // granted: the snapshot owes the one release the displaced value had.
+        self.file_release_acquired_in(snapshot, plan, serial, ExitPaths::NormalExitsOnly);
         AfterTasks::Filed
     }
 }
