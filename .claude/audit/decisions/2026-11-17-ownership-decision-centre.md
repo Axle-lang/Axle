@@ -11,10 +11,52 @@ decider, and two deciders diverge.
 
 ## 0. Where the work stands
 
-**Resume here (2026-11-18).** Steps 1–11 of the migration are done; the ownership
-centre (`decide`, `DecisionTable`, verifier, one field plan, `StorageOrigin`) is in
-place. The open work is in the ledger, one entry per lot, each naming its branch and
-its audit file:
+**Resume here (handoff 2026-11-18, end of session).** Branch `fix/ledger-sweep`,
+local tip `8537b9e6e`. Read this section, then the ledger entries it names; each
+entry lists its items with `file:line`, the single decider wanted and the guard.
+
+What is in flight when the session ends:
+
+1. **Agent on §717 items 3–6** — worktree `.claude/worktrees/agent-a594b105916b90b4f`,
+   branch `checksOnSharedCfg` (based on `64f667ee4`). If the worktree holds commits,
+   cherry-pick them onto `fix/ledger-sweep` (resolve `tree.md` by regenerating with
+   `cargo run -p axle_doccheck -- --write`, ledger files by a three-way line merge);
+   if it holds nothing, restart §717 rows 3–6 from the ledger. Then
+   `git worktree remove --force` it and delete the branch.
+2. **The full definition-of-done pass on `cd4d21084`** (merge of §716 + exhaustive
+   match + the claim rename) was running through `guard`. Re-run it once from the main
+   checkout before anything else: fmt, the four staticlibs + `axle_cli` build, clippy
+   `-D warnings`, `cargo test --workspace --no-fail-fast`, every
+   `tools/watchdogs/check_*.sh` + `test_watchdogs.sh`, and
+   `cargo test -p axle_cli --test integration --no-fail-fast -- --include-ignored`.
+
+What remains, in the order to take it (all in `.claude/roadmap/`):
+
+| Order | Entry | What | Where |
+|---|---|---|---|
+| 1 | `§713` | internal error at `-O2`: a string array literal passed to an `own` parameter whose body returns an element (`lvalue: Local(3) not bound`) — a miscompile-class bug | `bugs.md` (repro + guard sample named) |
+| 2 | `§717` rows 3–6 | six check walkers onto the shared CFG; one "can this call raise" answer (`may_throw` is stored twice); one place-alias tracker (E0765 can be missed); `new` overload ranking in `resolution.rs` | `refactor.md` |
+| 3 | `§718` rows 3, 5a–5d, 7 | bounds verdict provenance (`Stamped<BoundsCheckPolicy>`, schema bump) and the lint gap on pattern-bound `i.check =` writes; one engine each for "local >= 0" (two consumers still recompute), "buffer count" (four answers), "callee touches caller memory" (≥5), counted loop | `refactor.md` |
+| 4 | `§716` | G3b: one alias model (drop flag per value, `OwnerSet` a projection of the ledger backing) — an alias set that receives a store and a `drop` through an aliased name still leak; the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
+| 5 | `§714` | the codegen-readers audit rows not yet done (S2/S3), first the abandoned-block release still combined in `alloc/heap.rs` | `refactor.md`, audit `2026-11-18-deciders-codegen-readers.md` |
+| 6 | `§715` | one binder classifier ("which locals a subtree declares", two partial answers in `licm` / `gather_prefetch`); a `ctor_inline` test for the inline veto | `refactor.md` |
+| 7 | `§696`, `§482`, `§709`-family leaks | the own-move forms still withheld (call result that may alias, by design) and the `defer`/`finally` drop | `bugs.md` |
+
+Working rules learnt this session (the ones that cost time when broken):
+
+- Writer agents verify narrowly (module tests, `cargo build -p axle_cli`, their own
+  samples, `AXLE_SAMPLE_FILTER=<area>/`); the main session runs the ONE full pass after
+  merging. At most three worktrees at once: each `target/` is about 18 GB.
+- A new HIR field must not grow `HirExpr` / `HirStmt`:
+  `stdlib_metadata_shape_is_pinned_to_schema_version` pins their sizes; box or compact
+  a rare fact. Re-pin only per-function structs, only for `#[serde(skip)]` fields.
+- Merge an agent branch by cherry-pick; regenerate `tree.md`, merge `.claude/roadmap/*`,
+  `CHANGELOG.md` and this record line by line (three-way: keep what either side added,
+  drop what either side removed).
+- No `Co-Authored-By` trailer; commit with `rtk proxy git commit -F <file>`.
+- New ledger ids: the highest in the README table is `§718`; ranges §719–§734 were handed to agents and may appear on their branches. Check the table before writing an id.
+
+Ledger state per lot:
 
 | Entry | Lot | State |
 |---|---|---|
