@@ -2797,7 +2797,7 @@ Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 
 
 **Garde** : un échantillon `compile_fail` par porte, un test d'accord sur le corpus.
 
-## §718. Les analyses tranchent une même question à plusieurs endroits (lot E) 🔴
+## §718. Les analyses ont encore des questions S2 tranchées à plusieurs endroits (reste du lot E) 🟠
 
 Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`. Reste du lot : les
 S1 sont corrigés, il reste les moteurs uniques des questions S2 et la provenance des

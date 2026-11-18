@@ -67,8 +67,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§714` | Le codegen décide encore là où il devrait lire (reste du lot A) | [`refactor.md`](refactor.md) |
 | `§715` | Deux réponses partielles à « quels locaux ce sous-arbre déclare » (reste du lot C) | [`refactor.md`](refactor.md) |
 | `§716` | Un modèle d'alias et un plancher de stockages restent à construire (reste du lot D) | [`refactor.md`](refactor.md) |
-| `§717` | Les vérifications tranchent une question que le reste de sema tranche autrement (lot B) | [`refactor.md`](refactor.md) |
-| `§718` | Les analyses tranchent une même question à plusieurs endroits (lot E) | [`refactor.md`](refactor.md) |
+| `§717` | Parcours de flot, « peut lever », suiveurs d'alias et surcharges de `new` : quatre décideurs à unifier (reste du lot B) | [`refactor.md`](refactor.md) |
+| `§718` | Les analyses ont encore des questions S2 tranchées à plusieurs endroits (reste du lot E) | [`refactor.md`](refactor.md) |
 | `§713` | Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` | [`bugs.md`](bugs.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
