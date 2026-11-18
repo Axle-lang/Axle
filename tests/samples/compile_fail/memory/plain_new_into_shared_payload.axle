@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0034
+// E0034: a plain `new Report(2)` has no reference-count header; it is carried as an enum payload declared `Shared<Report>`.
+// Every boundary where a value meets a declared type refuses it with the
+// `share new` hint, not only `let` and `return`.
+class Report {
+    data : i64,
+    constructor(d : i64) { self.data = d; }
+}
+
+enum Box { Full(Shared<Report>), Empty }
+fn main() : i32 {
+    let b = Box::Full(new Report(2));
+    return 0;
+}

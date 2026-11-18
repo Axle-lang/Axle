@@ -43,6 +43,9 @@ under **Breaking**.
 
 ### Fixed
 
+- **A plain `new` into a `Shared<T>` slot gets the `share new` hint everywhere.** `E0034` was raised
+  at a `let` and a `return` only; a store, an argument, a struct field, an enum payload and a
+  `super(...)` argument now give the same diagnostic instead of a generic type mismatch.
 - **`spawn new C()` no longer frees an object its constructor parked.** A constructor that stored
   `self` in a registry or a collection and then raised had its object freed by the spawn, leaving a
   dangling reference. The spawn now follows the same rule as a plain `new`: the block is released

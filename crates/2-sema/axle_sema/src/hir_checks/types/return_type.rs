@@ -9,10 +9,10 @@
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType};
 
-use crate::assignability::{is_assignable_in_program, plain_new_into_shared, AssignContext};
+use crate::assignability::{is_assignable_in_program, AssignContext};
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
-use crate::pretty::{pretty_type, pretty_type_id};
+use crate::pretty::pretty_type;
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
@@ -60,18 +60,6 @@ impl<'a> ReturnTypeChecker<'a> {
 impl<'a> HirVisit for ReturnTypeChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            // A plain `return new T(...)` into a `Shared<T>` slot is an unsound
-            // tier promotion — the owned allocation carries no refcount header.
-            // The pointer-peeling assignability rules would accept it (the return
-            // type keeps a redundant `Shared<T*>` layer), so reject it here with
-            // the `share new` hint before the generic check waves it through.
-            if let Some(class_id) = plain_new_into_shared(e, self.expected) {
-                let name = pretty_type_id(&self.program.types, class_id);
-                self.errors
-                    .push(SemanticError::plain_new_into_shared(&name, e.span));
-                walk_hir_stmt(self, stmt);
-                return;
-            }
             // `return f();` with a `void` `f` is a value of type `void`, which
             // the assignability rule would wave through (`void` to `void`) while
             // a `void` function has no value to hand back.
@@ -185,39 +173,6 @@ mod tests {
         let errs = run(&HirType::I32, &body, &[]);
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0001);
-    }
-
-    /// `return new Report(...)` (a plain `HeapAlloc`) into a
-    /// `Shared<Report>` return slot is the unsound tier promotion — a
-    /// non-shared allocation has no refcount header. It is rejected with
-    /// the dedicated E0034 (carrying the `share new` hint), even though
-    /// the signature's `HeapShared<HeapOwned<..>>` shape would let the
-    /// pointer-peeling assignability rule wave it through.
-    #[test]
-    fn test_return_plain_new_into_shared_reports_e0034() {
-        let report_id = TypeId::new(3);
-        let alloc = axle_hir::HirAllocation {
-            escape: Default::default(),
-            ctor: Default::default(),
-            ctor_fid: None,
-            ty: report_id,
-            args: Vec::new(),
-            strategy: HirAllocStrategy::default(),
-            unwind: Default::default(),
-        };
-        let body = return_stmt(HirExpr::new(
-            HirNodeId::new(1),
-            sp(),
-            HirType::HeapOwned(Box::new(HirType::User(report_id))),
-            HirExprKind::HeapAlloc(alloc),
-        ));
-        let expected = HirType::HeapShared(Box::new(HirType::HeapOwned(Box::new(HirType::User(
-            report_id,
-        )))));
-        let errs = run(&expected, &body, &[]);
-        assert_eq!(errs.len(), 1, "exactly one diagnostic");
-        assert_eq!(errs[0].code, ErrorCode::E0034);
-        assert!(errs[0].hint.is_some(), "E0034 carries the `share new` hint");
     }
 
     /// The valid contrast: `return share new Report(...)` lowers to a

@@ -736,7 +736,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             52616  (307 fichiers)
+  hir_builder/                             52633  (307 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -771,7 +771,7 @@ src/
       snapshot.rs                            166
       synthesis_guards.rs                    119
       type_declarations.rs                   142
-    expr/                                  20000  (124 fichiers)
+    expr/                                  20022  (124 fichiers)
       layout_query.rs                        157
       mod.rs                                 390
       tests.rs                               324  [test]
@@ -799,13 +799,13 @@ src/
         mod.rs                                73
         range.rs                              81
         shift_count.rs                        92
-      coerce/                               1980  (11 fichiers)
+      coerce/                               1998  (11 fichiers)
         cast_classify.rs                     211
         const_int.rs                          86
         fn_ptr_cast.rs                        63
         into_slot.rs                         368
         mod.rs                                23
-        slot_fit.rs                           68
+        slot_fit.rs                           86
         string_concat.rs                     226
         struct_value.rs                       51
         type_ops.rs                          276
@@ -823,10 +823,10 @@ src/
           pattern_lower.rs                   380
           pattern_variant.rs                 149
           tests.rs                           825  [test]
-      dispatch/                             6744  (54 fichiers)
+      dispatch/                             6748  (54 fichiers)
         concurrency.rs                       156
         mod.rs                                 6
-        calls/                              6582  (52 fichiers)
+        calls/                              6586  (52 fichiers)
           called_method.rs                    19
           method.rs                          374
           mod.rs                              50
@@ -870,8 +870,8 @@ src/
             shared_receiver.rs                85
             static_call.rs                   210
             struct_receiver.rs                35
-          path/                              713  (4 fichiers)
-            enum_ctor.rs                     142
+          path/                              717  (4 fichiers)
+            enum_ctor.rs                     146
             free_function.rs                 337
             mod.rs                            12
             scoped_call.rs                   222
@@ -1014,7 +1014,7 @@ src/
           mod.rs                             255
           rewrite.rs                         395
           verify.rs                          176
-    stmt/                                   2769  (18 fichiers)
+    stmt/                                   2764  (18 fichiers)
       block.rs                               156
       defer.rs                                16
       destructure.rs                         166
@@ -1026,9 +1026,9 @@ src/
       nested.rs                               67
       release_slot.rs                        136
       return_stmt.rs                          40
-      super_call.rs                          173
+      super_call.rs                          177
       synchronized.rs                         94
-      var_decl.rs                            296
+      var_decl.rs                            287
       loops/                                 717  (4 fichiers)
         for_of_array.rs                      202
         for_of_iteration.rs                  278
@@ -1083,7 +1083,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              12630  (86 fichiers)
+  hir_checks/                              12618  (86 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1177,14 +1177,14 @@ src/
       trait_field_gate.rs                     93
       trait_handle_dispatch.rs               128
       value_trait_use.rs                      80
-    types/                                   688  (8 fichiers)
+    types/                                   676  (8 fichiers)
       aggregate_equality.rs                  155
       enum_payload.rs                         47
       mod.rs                                  18
       nullable_repr.rs                       153
       print_args.rs                           64
       range_check.rs                          85
-      return_type.rs                         108
+      return_type.rs                          96
       shared_value_type.rs                    58
   hir_passes/                              50032  (297 fichiers)
     mod.rs                                    58

@@ -93,7 +93,7 @@ The catalogue is organised by concern, not by phase:
 | `E0026`, `E0029`–`E0030` | Trait conformance: a class that claims a trait but lacks one of its methods (`E0026`), a method whose signature differs from the trait's (`E0029`), a method called through a trait-typed receiver that the trait does not declare (`E0030`) |
 | `E0028` | A crate item named through a dependency that exists but is not `pub` |
 | `E0033`         | More than one base class in a `:` supertype list — Axle has single inheritance only |
-| `E0034`         | A plain `new T(...)` (owned, no refcount header) assigned or returned into a `Shared<T>` slot |
+| `E0034`         | A plain `new T(...)` (owned, no refcount header) put into a `Shared<T>` slot (binding, store, return, argument, field or payload) |
 | `E0036`–`E0038` | A cross-crate item that does not exist in the named dependency (`E0036`), signed and unsigned integers mixed in one operation (`E0037`), unary `-` on an unsigned integer (`E0038`) |
 | `E0039`         | `share` / `unshare` on a payload with no class beneath its pointer wrappers — a primitive has no fields to copy behind a refcount header — or an ownership verb given an operand of the wrong tier (`unshare` of an owned object, `share` of a `Shared<T>`) |
 | `E0040`–`E0041` | `super(...)` in a class that declares no base class (`E0040`), or where no class up the base chain declares a constructor (`E0041`) — only a constructor written on a class is reachable |

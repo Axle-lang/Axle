@@ -17,6 +17,8 @@
 
 use axle_hir::{HirExpr, HirType};
 
+use crate::assignability;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::thin_fn::{self, Adoption};
@@ -28,6 +30,10 @@ pub(crate) enum SlotFit {
     Boxed,
     /// A named function took the thin `extern "C"` shape the slot declares.
     ThinAdopted,
+    /// A plain `new` was offered to a `Shared<T>` slot and refused. The reason
+    /// has been reported and the value retyped `Error`, so no later check of the
+    /// boundary adds a second diagnostic.
+    PlainNewRefused,
     /// The slot is a thin `extern "C"` function type and the value cannot take
     /// it. The reason has been reported, so the generic mismatch must not be.
     ThinRefused,
@@ -44,19 +50,31 @@ impl SlotFit {
     #[must_use]
     pub(crate) fn settles_assignability(self) -> bool {
         match self {
-            Self::Boxed | Self::ThinAdopted | Self::ThinRefused => true,
+            Self::Boxed | Self::ThinAdopted | Self::ThinRefused | Self::PlainNewRefused => true,
             Self::Open => false,
         }
     }
 }
 
 /// Coerce `value` toward the declared `slot`: box a header-less value into a
-/// trait slot, or give a named function the thin shape a thin slot declares.
+/// trait slot, give a named function the thin shape a thin slot declares, or
+/// refuse a plain `new` aimed at a `Shared<T>` slot.
+///
+/// The refusal lives here because the pointer-peeling assignability rules accept
+/// that pair whenever the slot keeps a redundant owning layer, so no boundary
+/// could rely on the rule set to catch it; the allocation has no refcount header
+/// and the first share would read one off unrelated memory.
 pub(crate) fn fit_to_declared_slot(
     ctx: &mut LowerCtx,
     value: &mut HirExpr,
     slot: &HirType,
 ) -> SlotFit {
+    if let Some(class_id) = assignability::plain_new_into_shared(value, slot) {
+        let name = ctx.pretty_type(&HirType::User(class_id));
+        ctx.err(SemanticError::plain_new_into_shared(&name, value.span));
+        value.ty = HirType::Error;
+        return SlotFit::PlainNewRefused;
+    }
     if calls::try_box_coercion(ctx, value, slot) {
         return SlotFit::Boxed;
     }

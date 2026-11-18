@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0034
+// E0034: a plain `new Report(2)` has no reference-count header; it is handed to `super(...)`, whose base constructor takes a `Shared<Report>`.
+// Every boundary where a value meets a declared type refuses it with the
+// `share new` hint, not only `let` and `return`.
+class Report {
+    data : i64,
+    constructor(d : i64) { self.data = d; }
+}
+
+class Base {
+    constructor(r : Shared<Report>) { }
+}
+class Derived : Base {
+    constructor() { super(new Report(2)); }
+}
+fn main() : i32 {
+    let d = new Derived();
+    return 0;
+}

@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0034
+// E0034: a plain `new Report(2)` has no reference-count header; it is stored into an existing `Shared<Report>` local.
+// Every boundary where a value meets a declared type refuses it with the
+// `share new` hint, not only `let` and `return`.
+class Report {
+    data : i64,
+    constructor(d : i64) { self.data = d; }
+}
+
+fn main() : i32 {
+    let mut s : Shared<Report> = share new Report(1);
+    s = new Report(2);
+    return 0;
+}

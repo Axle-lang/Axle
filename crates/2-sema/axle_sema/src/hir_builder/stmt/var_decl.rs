@@ -9,7 +9,7 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
-use crate::assignability::{self, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::{infer, IntRange, PlaceKey};
@@ -172,15 +172,6 @@ fn check_assignability(
     // A poisoned initializer — an unknown callee, a name that resolved nowhere —
     // carries a placeholder type and was reported where it failed.
     if matches!(init.kind, HirExprKind::Error) {
-        return;
-    }
-    // A plain `let s : Shared<T> = new T(...)` promotes a non-shared allocation
-    // (no refcount header) into a refcounted slot — the unsound tier jump the
-    // return path rejects. Give it the dedicated `share new` hint, not the
-    // generic type-mismatch, and skip the generic path so one diagnostic fires.
-    if let Some(class_id) = assignability::plain_new_into_shared(init, slot_ty) {
-        let name = ctx.pretty_type(&HirType::User(class_id));
-        ctx.err(SemanticError::plain_new_into_shared(&name, init.span));
         return;
     }
     if ctx.is_assignable_in(&init.ty, slot_ty, AssignContext::VariableInit) {
