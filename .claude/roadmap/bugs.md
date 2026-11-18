@@ -28,7 +28,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§713` | Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` | 🟡 | codegen · locaux inlinés |
+| `§735` | Un tableau `own` dont le corps renvoie un élément n'est libéré par personne | 🟡 | sema · drop_insertion (rétention de sortie) × string_acquire |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -739,19 +739,7 @@ si la classe n'a pas de destructeur qui lit ce champ.
 
 **Dépendances** : aucune.
 
-### §713 — Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` 🟡
-
-`let words : string[] = ["ab", "cd"]; pick(words)` avec `fn pick(own words : string[]) : string
-{ return words[0]; }` : `-O 0` compile et s'exécute ; `-O 2` s'arrête sur
-`error[CODEGEN]: Internal codegen error: lvalue: Local(3) not bound`. Le même appel sur un tableau
-construit par `new string[2]` ou sur un `i64[]` compile. Reproduit à l'identique avant et après
-le retrait de `ScalarReadParams` : le défaut n'en vient pas.
-
-**Ce qu'on sait** : l'erreur est une lecture de local non lié par le codegen, donc un local que
-la fonction inlinée déclare et que l'appelant n'a pas (le tableau littéral passé directement à un
-paramètre `own`, ou le drapeau de libération de l'appel inliné). L'étage fautif n'est pas isolé.
-
-**Repro** :
+### §735 — Un tableau `own` dont le corps renvoie un élément n'est libéré par personne 🟡
 
 ```axle
 fn pick(own words : string[]) : string {
@@ -765,11 +753,21 @@ fn main() : i32 {
 }
 ```
 
-`axle build repro.axle -O 2`.
+**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
+`allocs=1 frees=0`, à tous les niveaux.
 
-**Garde** : un échantillon `compile_pass/memory/` avec ce programme et `// EXPECTED_EXIT: 0`.
+**Cause** : `pick` possède `words` et rend un de ses éléments. Libérer le tableau libérerait la
+chaîne rendue, si bien que la rétention de sortie (`walk/exit_retention`) retient tout le
+tableau ; personne ne libère le tampon ni les autres éléments. Un `own` tableau lu seulement
+comme nombres est libéré (`7752f9bb4`) ; un élément qui nomme du stockage ne l'est pas.
 
-**Sévérité** : 🟡 (refus de compiler, jamais un binaire faux).
+**Piste** : rendre une copie de l'élément (`string_acquire` sait copier une vue qui quitte son
+conteneur) puis libérer le tableau entier, ou libérer le tableau sauf l'emplacement rendu.
+
+**Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
+`alloc_balanced`.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §345 — Les supertraits génériques n'ont pas d'arguments de type 🟢
 

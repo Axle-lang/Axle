@@ -264,8 +264,16 @@ impl Scan<'_> {
             return false;
         };
         let entangled_by_copies = self.entangled_by_copies(joins);
+        // The flag is declared beside the owner, so a member declared outside the
+        // owner's block cannot read it: `let words = { let t = …; t };` copies a
+        // temp whose block ends before `words` is used.
+        let sees_the_flag = |member: &LocalId| {
+            self.declared_at
+                .get(member)
+                .is_some_and(|depth| depth >= owner_depth)
+        };
         let every_member_is_sound = set.members().all(|member| {
-            self.declared_at.contains_key(&member)
+            sees_the_flag(&member)
                 && !self.entangled.contains(&member)
                 && !entangled_by_copies.contains(&member)
                 && self.stores.get(&member) == self.statement_stores.get(&member)
@@ -674,6 +682,22 @@ fn caller(n : i64) : i64 {{
             candidate_names(&source),
             vec!["a".to_string(), "b".to_string()]
         );
+    }
+
+    /// A string-array literal is a block whose buffer temp the binding copies
+    /// through the block's tail. The temp's block ends before the binding is
+    /// used, so a set owned by the temp cannot carry the binding's flag, and a
+    /// move at the binding's own depth is not conditional.
+    #[test]
+    fn test_flag_candidates_a_literal_moved_at_its_binding_depth_is_not_flagged() {
+        let source = "fn take(own words : string[]) : i64 { return words.length; }
+fn caller() : i64 {
+    let words : string[] = [\"ab\", \"cd\"];
+    let n : i64 = take(words);
+    return n;
+}
+";
+        assert!(candidate_names(source).is_empty());
     }
 
     /// A store into a member of a set displaces a value another member still

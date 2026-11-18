@@ -44,6 +44,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **A string-array literal handed to an `own` parameter compiles at `-O 2`.**
+  `let words : string[] = ["ab", "cd"]; take(words);` stopped at `-O 2` with an internal codegen
+  error (`lvalue: Local(…) not bound`); it now compiles at every level.
+
 - **A borrowed place rebound on one path only is still tracked.** A local bound to a field of
   `self` or to a borrowed parameter and then rebound inside an `if`, a loop or a `match` kept no
   alias on the other path, so handing it to an `own` parameter (`E0765`), launching it (`E0509`) or

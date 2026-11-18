@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// A string-array literal handed to an `own` parameter compiles at every
+// optimisation level and is released by the callee.
+//
+// The literal is a block whose buffer temp the binding takes over. The move
+// into `count` always runs, so it needs no drop flag; a flag owned by the
+// temp would be declared inside the literal's block, out of reach of the
+// binding that reads it.
+fn count(own words : string[]) : i64 {
+    return words.length;
+}
+
+fn main() : i32 {
+    let words : string[] = ["ab", "cd"];
+    let n : i64 = count(words);
+    return (n - 2) as i32;
+}

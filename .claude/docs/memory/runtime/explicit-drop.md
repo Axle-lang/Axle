@@ -257,6 +257,12 @@ declaration (`FlagIntent::Join`). The set is a candidate only when every departu
 member is a statement-spine call and no member is stored into: a store would displace a value
 another member still names. A chain `let c = b;` is the same set.
 
+The flag is declared beside the owner, so every member must be declared in the owner's block or
+inside it. A value block hides the other direction: `let words = ["ab", "cd"];` lowers to
+`{ let buf = new string[2]; …; buf }`, and the block's tail makes `words` read as a copy of
+`buf`, a temp whose block ends before `words` is used. Such a set is refused, the binding owns
+the storage the block hands it, and a move at the binding's own depth is not conditional.
+
 A statement `b = a;` between two names of one block joins the same way **from the store on**
 (`OwnerSet::joined`, `bindings::flagged_stores`). `b` owns a value of its own until the store
 releases it, behind `b`'s own flag; from then on `b` is withheld, and a move of `b` sets the flag of

@@ -1188,7 +1188,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              50531  (301 fichiers)
+  hir_passes/                              50539  (301 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1284,7 +1284,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                30165  (189 fichiers)
+    memory/                                30173  (189 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1296,7 +1296,7 @@ src/
       ptr_offset.rs                          255
       refcount_balance.rs                    444
       retention.rs                            75
-      drop_insertion/                      20162  (122 fichiers)
+      drop_insertion/                      20170  (122 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            131
         exit_paths_tests.rs                  871  [test]
@@ -1304,7 +1304,7 @@ src/
         mod.rs                                90
         test_support.rs                      185  [test]
         tests.rs                            2032  [test]
-        bindings/                           4386  (23 fichiers)
+        bindings/                           4394  (23 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      243
           caller_owned_params.rs             148
@@ -1313,7 +1313,7 @@ src/
           departure_kinds.rs                  64
           drop_flags.rs                      379
           explicit_free.rs                   227
-          flag_candidates.rs                 450
+          flag_candidates.rs                 458
           flag_in_place.rs                   109
           flagged_stores.rs                  111
           fresh_storage.rs                   144
