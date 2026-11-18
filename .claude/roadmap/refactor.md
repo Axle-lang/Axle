@@ -2756,22 +2756,24 @@ Reste :
 
 **Garde** : un test d'accord sur le corpus pour le classifieur de liants.
 
-## §716. Les quatre fuites restantes passent par le centre de décision (lot D) 🟡
+## §716. Deux fuites et trois récupérations restent hors du centre de décision (reste du lot D) 🟡
 
-Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`
-(étapes G1–G4). En cours sur la branche `fourLeaksOneDecider` au 2026-11-18.
-Ordre : G4 (tableau `own` lu comme pointeurs : trois décideurs partiels supprimés,
-`held_with`, `ScalarReadParams`, `exit_may_read_adopted`), G2 (§709 : `AccessorViews`
-seul juge une lecture de champ), G1 (§708 : `UnwindOwner::Allocation { fields }`
-décidé par `decide_unwind`), G3 (§696 : le registre devient le seul modèle d'alias,
-drapeau par valeur). Puis, si propre : la récupération à l'écrasement d'un champ,
-celle des éléments et celle de la réaffectation entrent dans la `DecisionTable` par
-`Escape::Displaced`.
+Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`.
+Fait : G4 (un paramètre `own` adopté est nommé par son local d'entrée ; `held_with`,
+`ScalarReadParams` et `exit_may_read_adopted` supprimés) et G2 (§709 : une lecture de
+champ enum liée à un local est une vue que `AccessorViews` juge).
 
-Décideurs encore hors du centre, par risque : écrasement de champ (`field_store`),
-éléments (`element_reclaim`, `elem_disqualifier`), réaffectation (`local_reclaim`),
-transfert côté tâche (`ArgHandover`), jointure et résultat de thread,
-`refcount_balance` / `object_sharing`, `string_reclaim`, destructeur par type.
+Reste, dans l'ordre :
+
+| Étape | Objet | Ce qu'il faut construire |
+|---|---|---|
+| G1 | §708, un champ écrit par un constructeur qui lève ensuite | une entrée de libération qui ne court que sur les arêtes de levée (`batch` est la seule porte des sorties normales, `raise_of` celle du déroulement) ; le constructeur de libération de champ de `synth_dtor` atteignable depuis le parcours ; `UnwindOwner::Allocation { fields }` générique sur le type de champ, décidé par `decide_unwind` |
+| G3 | §696, résultat d'appel qui peut être un alias, groupe d'alias avec stockage, `drop` d'un nom aliasé, `b = grow(b)` | le registre devient le seul modèle d'alias (drapeau par valeur), `OwnerSet` en devient une projection |
+| G.5 | récupération à l'écrasement d'un champ, des éléments, de la réaffectation | `Escape::Displaced` dans le kernel, sites indexés par le nœud de stockage, enregistrés dans la même `DecisionTable` |
+
+Décideurs encore hors du centre après G.5 : transfert côté tâche (`ArgHandover`),
+jointure et résultat de thread, `refcount_balance` / `object_sharing`,
+`string_reclaim`, destructeur par type.
 
 **Garde** : corpus vert à chaque étape, échantillons `-O 0 --alloc-stats` et `-O 2`,
 marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.

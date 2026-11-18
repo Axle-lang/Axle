@@ -67,7 +67,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§708` | Un champ que le constructeur a écrit avant de lever n'est pas libéré (enum, tableau, objet sur le tas) | [`bugs.md`](bugs.md) |
 | `§714` | Le codegen décide encore là où il devrait lire (reste du lot A) | [`refactor.md`](refactor.md) |
 | `§715` | Deux réponses partielles à « quels locaux ce sous-arbre déclare » (reste du lot C) | [`refactor.md`](refactor.md) |
-| `§716` | Les quatre fuites restantes passent par le centre de décision (lot D) | [`refactor.md`](refactor.md) |
+| `§716` | Deux fuites et trois récupérations restent hors du centre de décision (reste du lot D) | [`refactor.md`](refactor.md) |
 | `§717` | Les vérifications tranchent une question que le reste de sema tranche autrement (lot B) | [`refactor.md`](refactor.md) |
 | `§718` | Les analyses tranchent une même question à plusieurs endroits (lot E) | [`refactor.md`](refactor.md) |
 | `§713` | Un tableau littéral passé à un paramètre `own` dont le corps renvoie un élément ne compile pas sous `-O 2` | [`bugs.md`](bugs.md) |
