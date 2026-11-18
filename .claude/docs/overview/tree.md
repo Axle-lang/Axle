@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6913  (45 fichiers)
+  expr/                                     6945  (45 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
@@ -414,7 +414,7 @@ src/
     pure_leaf.rs                              64
     realloc.rs                                73
     roundtrip.rs                              68
-    signedness.rs                            229
+    signedness.rs                            261
     slot_fill.rs                              77
     storage_origin.rs                        145
     trivial_leaf.rs                          201
@@ -441,7 +441,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7232  (52 fichiers)
+  program/                                  7287  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -461,9 +461,9 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3543  (24 fichiers)
+    model/                                  3598  (24 fichiers)
       alloc_strategy.rs                      154
-      analysis_doors.rs                      228
+      analysis_doors.rs                      283
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             405
