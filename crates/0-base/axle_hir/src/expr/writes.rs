@@ -29,7 +29,9 @@
 //! whose argument contains an assignment answers [`None`] here, because the
 //! assignment is its own node and the walk reaches it.
 
-use crate::expr::{HirExpr, HirExprKind, HirLValue};
+use crate::expr::{
+    root_binding_of_expr, root_binding_of_lvalue, HirExpr, HirExprKind, HirLValue, RootBinding,
+};
 
 /// What an expression writes.
 ///
@@ -46,6 +48,82 @@ pub enum ExprWrite<'a> {
     /// is written through it, so a caller that tracks writes must treat the
     /// operand's root binding as written from this point on.
     AddrOf(&'a HirExpr),
+}
+
+/// How far a write is followed from its destination to the binding it reaches.
+///
+/// The three readers of "which bindings does this body write" ask three real
+/// questions, so the reach is the parameter — not three private matches over
+/// the same classification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteReach {
+    /// Only a write that changes the binding's own value (`x = v`, `x op= v`,
+    /// `x++`) or hands out the address of the bare name (`&x`). A store *through*
+    /// the binding leaves its value intact and does not count.
+    Rebinding,
+    /// The binding whose slot **bytes** the write touches: a `Rebinding` write,
+    /// plus a field or element store when the receiver is stored inline in the
+    /// slot. A store through a pointer-like receiver reaches the pointee, not
+    /// the slot; `&x.f` / `&x[i]` count, since the pointer may store anywhere in
+    /// the slot.
+    SlotBytes,
+    /// The root binding behind any projection chain, indirections included
+    /// (`a.b[i] = v`, `*p = v`, `&a.b`): every binding the write may change or
+    /// give a pointer into.
+    Rooted,
+}
+
+impl ExprWrite<'_> {
+    /// The binding this write reaches at `reach`, or [`None`] when the write
+    /// reaches no binding at that depth.
+    ///
+    /// # Which way it errs
+    /// A deeper reach reports a superset of a shallower one, so the choice of
+    /// reach is a choice of how much a caller declines: `Rooted` over-reports,
+    /// `Rebinding` is the tightest claim and is right only for a caller that
+    /// separately closes the through-pointer hole.
+    pub fn binding(&self, reach: WriteReach) -> Option<RootBinding> {
+        match self {
+            ExprWrite::Place(target) => place_binding(target, reach),
+            ExprWrite::AddrOf(operand) => match reach {
+                WriteReach::Rebinding => bare_binding(operand),
+                WriteReach::SlotBytes | WriteReach::Rooted => root_binding_of_expr(operand),
+            },
+        }
+    }
+}
+
+fn bare_binding(expr: &HirExpr) -> Option<RootBinding> {
+    if let Some(local) = expr.reads_local() {
+        return Some(RootBinding::Local(local.0));
+    }
+    expr.reads_param().map(|param| RootBinding::Param(param.0))
+}
+
+fn place_binding(target: &HirLValue, reach: WriteReach) -> Option<RootBinding> {
+    match reach {
+        WriteReach::Rooted => root_binding_of_lvalue(target),
+        WriteReach::Rebinding => match target {
+            HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
+            HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        },
+        WriteReach::SlotBytes => match target {
+            HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
+            HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
+            HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
+                match receiver.ty.is_pointer_like() {
+                    true => None,
+                    false => root_binding_of_expr(receiver),
+                }
+            }
+            // `*p = v` writes through the pointer; `p` itself is unchanged.
+            HirLValue::Deref(_) | HirLValue::Error => None,
+        },
+    }
 }
 
 impl HirExprKind {
@@ -200,5 +278,94 @@ mod tests {
         assert!(deref.kind.write().is_none());
         let call = expr(HirExprKind::Error);
         assert!(call.kind.write().is_none());
+    }
+
+    const INLINE_RECORD: u32 = 5;
+    const POINTER_RECEIVER: u32 = 6;
+    const ADDRESSED: u32 = 7;
+
+    fn local_of_type(id: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn field_store(receiver: HirExpr) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(receiver),
+            index: 0,
+            origin: crate::TypeId::new(1),
+            bytes: crate::AccessBytes::default(),
+        }
+    }
+
+    fn pointer_type() -> HirType {
+        HirType::HeapOwned(Box::new(HirType::User(crate::TypeId::new(2))))
+    }
+
+    #[test]
+    fn test_binding_rebinding_ignores_a_store_through_a_field() {
+        let target = field_store(local_of_type(
+            INLINE_RECORD,
+            HirType::User(crate::TypeId::new(3)),
+        ));
+        let write = ExprWrite::Place(&target);
+        assert_eq!(write.binding(WriteReach::Rebinding), None);
+    }
+
+    #[test]
+    fn test_binding_slot_bytes_follows_an_inline_receiver_only() {
+        let inline = field_store(local_of_type(
+            INLINE_RECORD,
+            HirType::User(crate::TypeId::new(3)),
+        ));
+        let pointed = field_store(local_of_type(POINTER_RECEIVER, pointer_type()));
+        assert_eq!(
+            ExprWrite::Place(&inline).binding(WriteReach::SlotBytes),
+            Some(RootBinding::Local(INLINE_RECORD))
+        );
+        assert_eq!(
+            ExprWrite::Place(&pointed).binding(WriteReach::SlotBytes),
+            None
+        );
+    }
+
+    #[test]
+    fn test_binding_rooted_follows_a_pointer_receiver_and_a_deref() {
+        let pointed = field_store(local_of_type(POINTER_RECEIVER, pointer_type()));
+        let deref = HirLValue::Deref(Box::new(local_of_type(ADDRESSED, pointer_type())));
+        assert_eq!(
+            ExprWrite::Place(&pointed).binding(WriteReach::Rooted),
+            Some(RootBinding::Local(POINTER_RECEIVER))
+        );
+        assert_eq!(
+            ExprWrite::Place(&deref).binding(WriteReach::Rooted),
+            Some(RootBinding::Local(ADDRESSED))
+        );
+        assert_eq!(
+            ExprWrite::Place(&deref).binding(WriteReach::SlotBytes),
+            None
+        );
+    }
+
+    #[test]
+    fn test_binding_address_of_a_field_is_bare_only_at_rebinding_reach() {
+        let record = local_of_type(INLINE_RECORD, HirType::User(crate::TypeId::new(3)));
+        let field = expr(HirExprKind::Field(crate::HirFieldExpr {
+            receiver: Box::new(record),
+            index: 0,
+            origin: crate::TypeId::new(1),
+            load_attrs: crate::LoadAbiAttrs::default(),
+            bytes: crate::AccessBytes::default(),
+        }));
+        let write = ExprWrite::AddrOf(&field);
+        assert_eq!(write.binding(WriteReach::Rebinding), None);
+        assert_eq!(
+            write.binding(WriteReach::SlotBytes),
+            Some(RootBinding::Local(INLINE_RECORD))
+        );
     }
 }

@@ -10,7 +10,8 @@ use std::collections::HashSet;
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{
-    CaptureSource, ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId,
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId, RootBinding,
+    WriteReach,
 };
 
 /// Tracks whether a specific local binding escapes the block being walked.
@@ -237,11 +238,10 @@ pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
 /// binding's own value intact and is ignored; an address-taken local or
 /// parameter IS a write, since the pointer may store through it.
 ///
-/// *Which* expressions write is [`HirExprKind::write`]'s answer, never a list
-/// restated here: that match is exhaustive, so an expression kind that starts
-/// carrying a place breaks its build until it is classified. Spelled as a
-/// second hand-rolled `match` it would have an invisible "writes nothing" and a
-/// missed variant would read exactly like a binding nothing reassigns.
+/// *Which* expressions write is [`HirExprKind::write`]'s answer and *which
+/// binding* one reaches is [`crate::ExprWrite::binding`] at [`WriteReach::Rebinding`];
+/// both matches are exhaustive, so an expression kind that starts carrying a
+/// place breaks their build until it is classified.
 ///
 /// This is the "binding-write" set — DISTINCT from [`collect_local_writes`],
 /// which tracks only bare `Local` targets (no params, no `AddrOf`). Keep
@@ -252,30 +252,15 @@ pub fn record_binding_write(
     locals: &mut HashSet<LocalId>,
     params: &mut HashSet<ParamId>,
 ) {
-    match expr.kind.write() {
-        Some(ExprWrite::Place(target)) => match target {
-            HirLValue::Local(l) => {
-                locals.insert(*l);
-            }
-            HirLValue::Param(p) => {
-                params.insert(*p);
-            }
-            // A store *through* a place changes the pointee, never the binding
-            // that names it; `Error` never reaches a consumer.
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => {}
-        },
-        // `&x` hands the address out; anything may store through it, so the
-        // operand's root binding is written from here on. `&x.field` names the
-        // pointee, not the binding, so only a bare leaf counts.
-        Some(ExprWrite::AddrOf(inner)) => {
-            if let HirExprKind::Local(l) = &inner.kind {
-                locals.insert(*l);
-            } else if let HirExprKind::Param(p) = &inner.kind {
-                params.insert(*p);
-            }
+    let Some(write) = expr.kind.write() else {
+        return;
+    };
+    match write.binding(WriteReach::Rebinding) {
+        Some(RootBinding::Local(id)) => {
+            locals.insert(LocalId::new(id));
+        }
+        Some(RootBinding::Param(id)) => {
+            params.insert(ParamId::new(id));
         }
         None => {}
     }

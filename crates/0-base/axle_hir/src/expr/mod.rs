@@ -44,6 +44,7 @@ mod hand_off;
 mod int_extremum;
 mod new_array;
 mod payloads;
+mod place_root;
 mod predicates;
 mod project;
 mod projection_root;
@@ -79,6 +80,7 @@ pub use payloads::{
     HirMatchTypePattern, HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit,
     HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult, SpawnRuntime,
 };
+pub use place_root::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
 pub use roundtrip::FoldedRoundTrip;
@@ -91,7 +93,7 @@ pub use storage_origin::StorageOrigin;
 pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
 pub use vector_op::VectorOp;
 pub use vector_shape::{VectorElem, VectorShape};
-pub use writes::ExprWrite;
+pub use writes::{ExprWrite, WriteReach};
 
 use axle_diagnostics::Span;
 

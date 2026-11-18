@@ -3,7 +3,10 @@
 //! re-implementing walker logic here.
 
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, ParamId};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, ParamId, RootBinding,
+    WriteReach,
+};
 
 /// A scalar a fill loop's bound or induction is read from: a local, or a
 /// parameter of the enclosing function.
@@ -28,13 +31,20 @@ impl Binding {
         }
     }
 
+    /// The root binding the write classification names for this binding.
+    fn root(self) -> RootBinding {
+        match self {
+            Binding::Local(id) => RootBinding::Local(id.0),
+            Binding::Param(id) => RootBinding::Param(id.0),
+        }
+    }
+
     /// The binding `expr` reads bare, or `None` for any other expression.
     pub(super) fn read_by(expr: &HirExpr) -> Option<Self> {
-        match &expr.kind {
-            HirExprKind::Local(id) => Some(Self::Local(*id)),
-            HirExprKind::Param(id) => Some(Self::Param(*id)),
-            _ => None,
+        if let Some(local) = expr.reads_local() {
+            return Some(Self::Local(local));
         }
+        expr.reads_param().map(Self::Param)
     }
 }
 
@@ -150,48 +160,18 @@ struct BindingMutationFinder {
     found: bool,
 }
 
-impl BindingMutationFinder {
-    /// `true` when `lvalue` writes through `target` at its root —
-    /// `target = …`, `target[..] = …`, `target.f = …` all root on
-    /// the same binding, so any of them mutating the induction variable or the
-    /// count invalidates the exhaustive-cover proof.
-    fn lvalue_roots_on_target(&self, lvalue: &HirLValue) -> bool {
-        match lvalue {
-            HirLValue::Local(id) => self.target == Binding::Local(*id),
-            HirLValue::Param(id) => self.target == Binding::Param(*id),
-            HirLValue::Index { receiver, .. } | HirLValue::Field { receiver, .. } => {
-                Binding::read_by(receiver) == Some(self.target)
-            }
-            HirLValue::Deref(_) | HirLValue::Error => false,
-        }
-    }
-}
-
 impl HirVisit for BindingMutationFinder {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.found {
             return;
         }
-        match &expr.kind {
-            HirExprKind::Assign(a) if self.lvalue_roots_on_target(&a.target) => {
-                self.found = true;
-                return;
-            }
-            HirExprKind::Compound(c) if self.lvalue_roots_on_target(&c.target) => {
-                self.found = true;
-                return;
-            }
-            HirExprKind::IncDec(d) if self.lvalue_roots_on_target(&d.target) => {
-                self.found = true;
-                return;
-            }
-            HirExprKind::AddrOf(inner) => {
-                if Binding::read_by(inner) == Some(self.target) {
-                    self.found = true;
-                    return;
-                }
-            }
-            _ => {}
+        let written = expr
+            .kind
+            .write()
+            .and_then(|write| write.binding(WriteReach::Rooted));
+        if written == Some(self.target.root()) {
+            self.found = true;
+            return;
         }
         visitor::walk_hir_expr(self, expr);
     }
