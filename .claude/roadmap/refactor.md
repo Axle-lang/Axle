@@ -2739,7 +2739,7 @@ la compilation d'une allocation sans verdict ou avec deux.
 | # | Étape | Doublon supprimé |
 |---|---|---|
 | 10 | vérificateur `release_owner_total` (Verify) : `Unproven`, double verdict, champ libéré non prouvé = erreur interne ; il a besoin que les paliers arène et `T[N]` énoncent aussi leurs faits, et d'un porteur de la `DecisionTable` sur le programme | défaut silencieux « personne ne libère » |
-| 11 | un seul calcul du plan de champs, vérifié dans les deux sens | deux `FieldPlan::build` |
+| 11 | un seul calcul du plan de champs, vérifié dans les deux sens. Bloqué : le plan avant transformations diffère du plan après sur les programmes dont `ctor_inline` greffe un constructeur (l'éligible rétrécit, jamais ne grandit), donc garder le premier change les libérations ; le seul calcul doit venir après la dernière transformation qui remodèle les stockages de champ, ce qui demande de sortir l'admission des enums (`EnumFieldOwners`) du plan résolu avant les destructeurs (`.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`, point 8) | deux `FieldPlan::build` |
 
 **Autres copies de la question « ce stockage est-il frais » à converger sur
 `FreshStorage`** (`drop_insertion::bindings::fresh_storage`, déjà lue par

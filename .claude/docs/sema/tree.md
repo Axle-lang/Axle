@@ -1181,7 +1181,7 @@ src/
       range_check.rs                          85
       return_type.rs                         108
       shared_value_type.rs                    58
-  hir_passes/                              49804  (293 fichiers)
+  hir_passes/                              49817  (293 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1277,7 +1277,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                29464  (181 fichiers)
+    memory/                                29477  (181 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1289,7 +1289,7 @@ src/
       ptr_offset.rs                          255
       refcount_balance.rs                    441
       retention.rs                            82
-      drop_insertion/                      19402  (114 fichiers)
+      drop_insertion/                      19415  (114 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            127
         exit_paths_tests.rs                  864  [test]
@@ -1353,10 +1353,10 @@ src/
           abandoned.rs                       345
           mod.rs                               9
           stores.rs                          206
-        ledger/                             1337  (9 fichiers)
+        ledger/                             1355  (9 fichiers)
           acquisition.rs                     221
           mod.rs                              14
-          release.rs                         447
+          release.rs                         465
           release_audit.rs                   130
           release_order.rs                   192
           scope.rs                            85
@@ -1376,10 +1376,10 @@ src/
           program_facts_tests.rs             226
           program_tables.rs                   84
           returns_fresh.rs                   402
-        reclaim/                            2477  (13 fichiers)
+        reclaim/                            2472  (13 fichiers)
           aliasing.rs                        126
           flow_escapes.rs                    127
-          joined_displaced.rs                 81
+          joined_displaced.rs                 76
           local_cfg.rs                       371
           local_flow.rs                      248
           local_reclaim.rs                   448

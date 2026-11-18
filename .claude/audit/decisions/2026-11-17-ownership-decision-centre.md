@@ -100,6 +100,25 @@ solve, widen `released_enum_fields` to `released_fields`, and have
 instead of solving again. The second solve also feeds overwrite reclaim for
 non-enum fields, so the claim must be widened before the solve is removed.
 
+**The second solve cannot go as written.** Solving the plan before and after
+the transforms and comparing the eligible sets over the compile-pass corpus
+(a temporary dump, since removed) gave the same answer for most programs and a
+different one for the programs whose constructors `ctor_inline` splices into
+a caller (`owned_object_field_freed`, `owned_graph_*`,
+`arena_spliced_container_*`, `generic_class_names_generic_class_*`,
+`getter_object_argument_is_borrowed`, `dereferenceable_field_load`, and the
+`inlined_raising_constructor_*` pair). There the first solve admits a
+`DropObject` field the second refutes, always in that direction: the
+eligible set only shrinks, the refuted set only grows. Keeping the first
+solve would release a displaced value at a store the second solve leaves
+alone, so the corpus releases would change, and the field a copy now names is
+the one the destructor frees under. The second solve is the transform-aware
+one; the first exists because destructors are built before the transforms.
+The way forward is the other order: one solve after the last transform that
+reshapes field stores, which needs the enum admission (`EnumFieldOwners`, read
+by `TeardownSet`) to stop depending on a plan solved before the destructors
+exist.
+
 Open doubt, no repro (from step 5's reading): `elem_disqualifier` and
 `reclaim_lends` read "lent for the call" with the sync `retains_arg` while an
 `async` callee reads until its `await`. An element passed to an `async fn` and
