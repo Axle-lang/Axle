@@ -35,12 +35,17 @@ use axle_hir::{
     HirStmt, HirStmtKind, LocalId, TypeId,
 };
 
+use super::decline::Decline;
 use super::snapshot::FieldPlace;
 use crate::hir_builder::synth_dtor::field_cleanup::OwnedField;
+use crate::hir_passes::memory::drop_insertion::decision::facts::{
+    displaced_handed_on_site, displaced_leaked_site, displaced_released_site,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::program::collectors::lvalue_field_key;
+use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// Which rule says whether a field holds a value before a store.
@@ -159,32 +164,6 @@ fn spliced_container(receiver: &HirExpr) -> Option<LocalId> {
     }
 }
 
-/// Why the value a store displaces is left alone. Every arm leaks it on
-/// purpose, and says which purpose.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in super::super) enum Decline {
-    /// Whole-program eligibility refused the field: aliased out somewhere, a
-    /// store that does not move a unique owner in, a base/derived view, or a
-    /// refcounted slot.
-    NotEligible,
-    /// Re-reading the receiver is not free of effect, so the release cannot
-    /// address the object the store does without evaluating it twice.
-    ImpureReceiver,
-    /// The store is the value of a block, so nothing can be placed after it:
-    /// the release that follows a store has no position to run at.
-    BlockValue,
-    /// Nothing is displaced: the slot holds what `zero_init` left.
-    FirstStore,
-    /// A constructor store inside a branch or a nested block, where whether an
-    /// earlier store ran is not known.
-    NotStraightLine,
-    /// A constructor store whose receiver is not `self`. The `stored` set names
-    /// what **this** object's `zero_init` left unwritten, so a store into
-    /// another object's field neither initialises this one nor may be treated
-    /// as a move of a value this constructor placed.
-    NotSelfReceiver,
-}
-
 /// What becomes of a displaced value: released by this statement, or left
 /// alone for a reason. A named verdict rather than an `Option`, so a clause
 /// that reaches no conclusion does not compile.
@@ -280,9 +259,16 @@ impl Walker<'_> {
             // nothing a filing could collide with.
             return match verdict {
                 Verdict::Release(owned) => {
+                    self.file_displaced_store(
+                        DisplacedStore::of(store),
+                        &displaced_released_site(),
+                    );
                     Some(self.snapshot_displaced_field(place, span, &owned, out))
                 }
-                Verdict::Leave(_) => None,
+                Verdict::Leave(why) => {
+                    self.file_displaced_field_leak(store, why);
+                    None
+                }
             };
         };
         let field = Backed::Field(key.0, key.1);
@@ -291,22 +277,40 @@ impl Walker<'_> {
         let mut release = None;
         if readers.locals.is_empty() {
             match verdict {
-                Verdict::Release(owned) => {
-                    if self.file_displaced_field_value(field) {
+                Verdict::Release(owned) => match self.file_displaced_field_value(field) {
+                    true => {
+                        self.file_displaced_store(
+                            DisplacedStore::of(store),
+                            &displaced_released_site(),
+                        );
                         release = Some(self.snapshot_displaced_field(place, span, &owned, out));
                     }
-                }
+                    false => self.file_displaced_store(
+                        DisplacedStore::of(store),
+                        &displaced_handed_on_site(),
+                    ),
+                },
                 Verdict::Leave(why) => {
+                    self.file_displaced_field_leak(store, why);
                     let displaced = self
                         .releases
                         .withhold(field, Withheld::DisplacedFieldValue(why));
                     self.honour(displaced);
                 }
             }
+        } else {
+            self.file_displaced_store(DisplacedStore::of(store), &displaced_handed_on_site());
         }
         self.releases.rebind(field);
         self.offer_to_readers(readers.locals);
         release
+    }
+
+    /// File the verdict of a store that leaves the value it displaces alone.
+    fn file_displaced_field_leak(&mut self, store: &HirExpr, why: Decline) {
+        if let Some(reason) = why.leak_reason() {
+            self.file_displaced_store(DisplacedStore::of(store), &displaced_leaked_site(reason));
+        }
     }
 
     /// Offer the value a store abandoned to the locals that still read it.
@@ -442,6 +446,7 @@ mod tests {
         AccessBytes, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
         HirNodeId, HirType, ParamId,
     };
+    use axle_sema_kernel::ownership::decide::{LeakReason, ReleaseOwner};
     use axle_sema_kernel::ownership::Origin;
 
     use super::*;
@@ -545,6 +550,41 @@ mod tests {
         with_field_plan(FieldPlan::default(), |w| {
             open_scope(w);
             assert_eq!(released_after(w, &store(self_recv(), other_value())), 0);
+        });
+    }
+
+    /// The verdict of the store, filed under the store's own node.
+    fn verdict_of(w: &Walker<'_>, store: &HirExpr) -> Option<ReleaseOwner<LocalId, HirNodeId>> {
+        w.decisions
+            .get(store.id)
+            .map(|decision| decision.normal.clone())
+    }
+
+    /// A store whose displaced value is released files that the store reclaims
+    /// it, so the verifier sees a reclaim as it sees an allocation.
+    #[test]
+    fn test_field_store_files_a_released_value_as_reclaimed_by_the_store() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            let store = store(self_recv(), other_value());
+            assert_eq!(released_after(w, &store), 1);
+            assert_eq!(verdict_of(w, &store), Some(ReleaseOwner::StoreReclaims));
+        });
+    }
+
+    /// A store whose displaced value is left alone files why, never silence.
+    #[test]
+    fn test_field_store_files_an_ineligible_field_as_a_declared_leak() {
+        with_field_plan(FieldPlan::default(), |w| {
+            open_scope(w);
+            let store = store(self_recv(), other_value());
+            assert_eq!(released_after(w, &store), 0);
+            assert_eq!(
+                verdict_of(w, &store),
+                Some(ReleaseOwner::Leaked {
+                    reason: LeakReason::DisplacedValueShared
+                })
+            );
         });
     }
 

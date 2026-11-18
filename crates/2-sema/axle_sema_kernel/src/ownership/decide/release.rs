@@ -28,6 +28,9 @@ pub enum ReleaseOwner<L, T> {
     HandedOn,
     /// The last drop of a counted object.
     Counted,
+    /// The store that displaces the value: it releases what it ended, once the
+    /// value it places has been evaluated.
+    StoreReclaims,
     /// The tier the storage lives in: nothing releases the allocation itself,
     /// the tier hands the bytes back as a whole.
     TierReclaims {
@@ -105,6 +108,13 @@ pub enum LeakReason {
     NativeOwned,
     /// A handle was dropped without its closing call.
     HandleAbandoned,
+    /// A second holder may name the value a store displaces, so releasing it
+    /// at the store would free storage that holder still reads.
+    DisplacedValueShared,
+    /// The store has no place for the release of the value it displaces: the
+    /// place cannot be read twice without effect, the store is a block's value,
+    /// or it sits where whether an earlier store ran is not known.
+    DisplacedStoreUnplaced,
     /// A raising constructor wrote the field somewhere other than the
     /// statement list of its own body, so whether the store ran before a given
     /// raise is not known.

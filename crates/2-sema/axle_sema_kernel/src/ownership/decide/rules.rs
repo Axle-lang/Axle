@@ -53,6 +53,7 @@ fn normal_owner<L: Clone + PartialEq, T: Clone + PartialEq, F>(
 fn staying_owner<L, T>(escape: Escape) -> ReleaseOwner<L, T> {
     match escape {
         Escape::Confined | Escape::OutlivesItsSlot => ReleaseOwner::Frame,
+        Escape::Displaced => ReleaseOwner::StoreReclaims,
         Escape::Escapes => ReleaseOwner::Unproven {
             reason: Refusal::NoRuleClaimed,
         },

@@ -8,7 +8,7 @@
 
 use axle_hir::{LocalId, ParamId};
 
-use super::super::super::fields::field_store::Decline;
+use super::super::super::fields::decline::Decline;
 use super::super::super::program::collectors::PlaceRoot;
 use super::super::scope::ScopeSerial;
 

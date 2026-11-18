@@ -32,8 +32,12 @@ use axle_sema_kernel::ownership::Repointed;
 
 use super::joined_displaced::AfterTasks;
 use super::value_reads::value_reads_local;
+use crate::hir_passes::memory::drop_insertion::decision::facts::{
+    displaced_handed_on_site, displaced_released_site,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
+use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// What became of the buffer a store displaced, once the ledger moved the name.
@@ -136,6 +140,7 @@ impl Walker<'_> {
         if !released_here {
             let filed = self.release_displaced_after_tasks(*local, &assign.value, span, out);
             if filed == AfterTasks::Filed {
+                self.file_displaced_store(DisplacedStore::of(e), &displaced_handed_on_site());
                 return;
             }
         }
@@ -157,8 +162,12 @@ impl Walker<'_> {
             None => DisplacedBacking::Abandoned,
         };
         let (DisplacedBacking::Abandoned, Some(release)) = (handoff, release) else {
+            if handoff == DisplacedBacking::HandedOn {
+                self.file_displaced_store(DisplacedStore::of(e), &displaced_handed_on_site());
+            }
             return;
         };
+        self.file_displaced_store(DisplacedStore::of(e), &displaced_released_site());
         match source {
             Some(_) => out.push(release),
             None => self.store_epilogue.push(release),

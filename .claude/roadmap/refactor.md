@@ -2756,23 +2756,28 @@ Reste :
 
 **Garde** : un test d'accord sur le corpus pour le classifieur de liants.
 
-## §716. Deux fuites et trois récupérations restent hors du centre de décision (reste du lot D) 🟡
+## §716. Un modèle d'alias et un plancher de stockages restent à construire (reste du lot D) 🟡
 
 Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`.
-Fait : G4 (un paramètre `own` adopté est nommé par son local d'entrée ; `held_with`,
-`ScalarReadParams` et `exit_may_read_adopted` supprimés), G2 (§709 : une lecture de
-champ enum liée à un local est une vue que `AccessorViews` juge) et G1 (§708 : un champ
-qu'un constructeur a écrit avant de lever est libéré sur l'arc de levée ; `UnwindOwner`
-générique sur le champ, `ExitPaths::RaisingExitsOnly`, `fields/written_fields`).
+Fait : G4 (un paramètre `own` adopté est nommé par son local d'entrée), G2 (§709 : une lecture
+de champ enum liée à un local est une vue que `AccessorViews` juge), G1 (§708 : un champ qu'un
+constructeur a écrit avant de lever est libéré sur l'arc de levée ; `UnwindOwner<F>`,
+`ExitPaths::RaisingExitsOnly`, `fields/written_fields`), G3a (`b = grow(b)` servi par le drapeau
+quand la valeur stockée est un stockage que le corps possède seul) et G.5 (le kernel porte
+`Escape::Displaced` / `ReleaseOwner::StoreReclaims` ; les récupérations d'un champ, d'un élément
+et d'un local déposent leur verdict dans la `DecisionTable`, au nœud du stockage).
 
 Reste, dans l'ordre :
 
 | Étape | Objet | Ce qu'il faut construire |
 |---|---|---|
-| G3 | §696, résultat d'appel qui peut être un alias, groupe d'alias avec stockage, `drop` d'un nom aliasé, `b = grow(b)` | le registre devient le seul modèle d'alias (drapeau par valeur), `OwnerSet` en devient une projection |
-| G.5 | récupération à l'écrasement d'un champ, des éléments, de la réaffectation | `Escape::Displaced` dans le kernel, sites indexés par le nœud de stockage, enregistrés dans la même `DecisionTable` |
+| G3b | §696, groupe d'alias dont un membre reçoit un stockage ; `drop` par un nom aliasé | un drapeau par valeur : au stockage sur l'épine du bloc déclarant, la valeur déplacée est copiée dans un temporaire dont la libération est déposée à la sortie du bloc sous l'ancien drapeau, et le nom cible est inscrit (`DropFlags::enrol`) sous un drapeau neuf déclaré au stockage ; les sorties émises après lisent le nouveau drapeau, celles d'avant l'ancien. `OwnerSet` devient une projection des supports du registre (`Backing::value_at`). Reste retenu : un stockage hors de l'épine, une cible stockée deux fois, un membre stocké comme source d'une copie |
+| G.5b | le plancher des stockages | un `StoreSites::of(body)` (comme `AllocationSites`) des affectations dont la cible est de type possédant, fermé contre la table : un stockage sans verdict est une erreur interne. Les trois récupérations ne déposent aujourd'hui que ce qu'elles ont examiné ; un stockage de local qu'aucune récupération ne libère ne dépose rien. Les récupérations concluent puis déposent : elles ne lisent pas encore la décision déposée |
 
-Décideurs encore hors du centre après G.5 : transfert côté tâche (`ArgHandover`),
+Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
+verdict `ReturnedStorage::Param { index }` en prouverait une partie.
+
+Décideurs encore hors du centre après G.5b : transfert côté tâche (`ArgHandover`),
 jointure et résultat de thread, `refcount_balance` / `object_sharing`,
 `string_reclaim`, destructeur par type.
 

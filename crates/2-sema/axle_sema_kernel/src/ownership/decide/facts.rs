@@ -23,6 +23,11 @@ pub enum Escape {
         /// The tier that reclaims it.
         tier: ReclaimingTier,
     },
+    /// Is the value a store takes out of the place it was written to. The site
+    /// is the store, not an allocation: the value ends there, and the store's
+    /// own reclaim is its releaser unless a departure or a declared leak says
+    /// otherwise.
+    Displaced,
 }
 
 /// Whether the constructor that fills the allocation can raise. `F` names a

@@ -24,6 +24,25 @@ use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
+/// The store a displaced value is the verdict of.
+#[derive(Clone, Copy)]
+pub(in super::super) struct DisplacedStore {
+    /// The assignment node.
+    pub(in super::super) node: HirNodeId,
+    /// Where it is written, for a diagnostic.
+    pub(in super::super) span: Span,
+}
+
+impl DisplacedStore {
+    /// The store `assign` is.
+    pub(in super::super) fn of(assign: &HirExpr) -> Self {
+        DisplacedStore {
+            node: assign.id,
+            span: assign.span,
+        }
+    }
+}
+
 /// The pass a broken-invariant diagnostic names.
 const PASS_NAME: &str = "drop_insertion";
 
@@ -89,6 +108,16 @@ impl Walker<'_> {
                 span,
             )),
         }
+    }
+
+    /// File what the store `store` does with the value it displaces: the one
+    /// verdict of that store, whichever reclaim concluded it.
+    pub(in super::super) fn file_displaced_store(
+        &mut self,
+        store: DisplacedStore,
+        facts: &SiteFacts,
+    ) {
+        self.file_site_decision(store.node, facts, store.span);
     }
 
     /// File the decision of a value the frame owns: a stack object, or what a

@@ -559,6 +559,56 @@ fn test_decide_every_site_facts_combination_yields_one_owner() {
 }
 
 #[test]
+fn test_decide_displaced_store_is_reclaimed_by_the_store() {
+    let d = decide(&site(Escape::Displaced, vec![]));
+    assert_eq!(d.normal, Owner::StoreReclaims);
+    assert_eq!(d.unwind, None);
+}
+
+#[test]
+fn test_decide_displaced_store_answers_its_departure_or_its_declared_leak() {
+    let handed = decide(&site(
+        Escape::Displaced,
+        vec![always(DepartureKind::HandedOn)],
+    ));
+    assert_eq!(handed.normal, Owner::HandedOn);
+    let leaked = decide(&site(
+        Escape::Displaced,
+        vec![always(DepartureKind::Leaks {
+            reason: LeakReason::DisplacedValueShared,
+        })],
+    ));
+    assert_eq!(
+        leaked.normal,
+        Owner::Leaked {
+            reason: LeakReason::DisplacedValueShared
+        }
+    );
+}
+
+/// A displaced value is the store's to release exactly when nothing departs
+/// with it, and the same two departures that refuse an allocation refuse it.
+#[test]
+fn test_decide_every_displaced_shape_yields_one_owner() {
+    let shapes = departure_shapes();
+    for shape in &shapes {
+        let facts: Facts = SiteFacts {
+            escape: Escape::Displaced,
+            constructor: ConstructorRaising::CannotRaise,
+            departures: shape.departures.clone(),
+        };
+        let d = decide(&facts);
+        assert_eq!(d.normal.is_unproven(), shape.departs && shape.two_rules);
+        assert_eq!(
+            d.normal == Owner::StoreReclaims,
+            !shape.departs,
+            "{facts:?}"
+        );
+    }
+    assert!(shapes.len() > 20, "the product must not be vacuous");
+}
+
+#[test]
 fn test_decide_held_by_tier_answers_the_tier_whatever_departs() {
     for tier in [ReclaimingTier::FrameSlot, ReclaimingTier::ArenaRewind] {
         let escape = Escape::HeldByTier { tier };

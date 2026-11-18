@@ -28,7 +28,9 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
 
 use super::drop_flags::FlagState;
+use crate::hir_passes::memory::drop_insertion::decision::facts::displaced_released_site;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
@@ -47,7 +49,7 @@ impl Walker<'_> {
             return;
         };
         if let Some(source) = self.drop_flags.join_source(*local) {
-            if self.flagged_join_store(*local, source, span, out) {
+            if self.flagged_join_store(*local, source, store, span, out) {
                 return;
             }
         }
@@ -65,6 +67,7 @@ impl Walker<'_> {
             self.store_epilogue.push(foreign);
             return;
         }
+        self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
         let release = self.release_over_snapshot(*local, span, out);
         let release = self.guarded_by_drop_flag(*local, release, span);
         let clear = self.flag_assignment(flag, FlagState::Clear, span);
@@ -80,6 +83,7 @@ impl Walker<'_> {
         &mut self,
         target: LocalId,
         source: LocalId,
+        store: &HirExpr,
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> bool {
@@ -88,6 +92,7 @@ impl Walker<'_> {
             return false;
         };
         if self.holds_flagged_release(target) {
+            self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
             let release = self.release_over_snapshot(target, span, out);
             let release = self.guarded_by_drop_flag(target, release, span);
             self.store_epilogue.push(release);

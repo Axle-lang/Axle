@@ -6,6 +6,7 @@
 //! that says why the old value is left alone.
 
 mod accessor_views;
+pub(super) mod decline;
 mod disqualifier;
 #[cfg(test)]
 mod enum_view_tests;

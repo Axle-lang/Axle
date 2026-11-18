@@ -47,8 +47,13 @@ use axle_hir::{
     refresh_subtree_ids, AccessBytes, ArrayElementCleanup, ElementOwnership, HirExpr, HirExprKind,
     HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder, TypeId,
 };
+use axle_sema_kernel::ownership::decide::LeakReason;
 
+use super::site_decision::DisplacedStore;
 use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::decision::facts::{
+    displaced_leaked_site, displaced_released_site,
+};
 
 /// The name a hoisted element value carries. Only an id-derived tag: locals are
 /// addressed by id, the name exists for a diagnostic or a dump.
@@ -63,6 +68,7 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
+        let store_site = DisplacedStore::of(store);
         let HirExprKind::Assign(assign) = &mut store.kind else {
             return;
         };
@@ -78,12 +84,6 @@ impl Walker<'_> {
             return;
         };
 
-        // A computed index is read twice like a named one, as long as reading
-        // it is arithmetic over names and literals and nothing else.
-        let index_reads_twice = re_evaluable(idx) || idx.is_pure_arith_leaf();
-        if !self.element_place_owned(receiver) || !re_evaluable(receiver) || !index_reads_twice {
-            return;
-        }
         let value_ty = assign.value.ty.clone();
 
         // The cleanup follows the **slot's declared element type** where the
@@ -118,6 +118,25 @@ impl Walker<'_> {
         ) {
             return;
         }
+
+        // A computed index is read twice like a named one, as long as reading
+        // it is arithmetic over names and literals and nothing else.
+        let index_reads_twice = re_evaluable(idx) || idx.is_pure_arith_leaf();
+        if !self.element_place_owned(receiver) {
+            self.file_displaced_store(
+                store_site,
+                &displaced_leaked_site(LeakReason::DisplacedValueShared),
+            );
+            return;
+        }
+        if !re_evaluable(receiver) || !index_reads_twice {
+            self.file_displaced_store(
+                store_site,
+                &displaced_leaked_site(LeakReason::DisplacedStoreUnplaced),
+            );
+            return;
+        }
+        self.file_displaced_store(store_site, &displaced_released_site());
 
         // The value first — see the module docs.
         let local = self

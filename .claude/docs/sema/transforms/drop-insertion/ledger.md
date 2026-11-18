@@ -304,6 +304,24 @@ not tell the paths apart.
 
 A site is decided once; a second filing is an internal error with the allocation's span.
 
+The same table holds the store of a value that displaces another, keyed by the store's
+assignment node, with the kernel's `Escape::Displaced`. The field overwrite reclaim
+(`fields/field_store.rs`), the element reclaim (`walk/element_store.rs`) and the
+local reassignment reclaim (`reclaim/store_generation.rs`, `bindings/flagged_stores.rs`)
+each file the verdict they conclude through `Walker::file_displaced_store`:
+
+| Reclaim concluded | States | Owner |
+|---|---|---|
+| the store releases the displaced value | none | `StoreReclaims` |
+| a name that still reads it, or a release behind the awaits of a launch, holds it | `HandedOn` | `HandedOn` |
+| the field is not proven sole-held, or the element place is not proven owned | `Leaks { DisplacedValueShared }` | `Leaked` |
+| the place cannot be read twice, the store is a block's value, or whether an earlier store ran is unknown | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
+
+A store that displaces nothing (a constructor's first store, a slot whose elements own
+nothing) files nothing. Only the stores a reclaim examined are in the table: there is no
+floor of "every store of an owning type has a verdict" yet, and a local reassignment
+that no reclaim releases files nothing either.
+
 ### The floor: every owned allocation has a verdict
 
 `decision/sites.rs` reads the owned allocation sites of a body before the walk rewrites it:

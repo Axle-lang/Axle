@@ -1,7 +1,7 @@
 //! The facts of the allocation tiers whose releaser is fixed by the tier.
 
 use axle_sema_kernel::ownership::decide::{
-    ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape,
+    ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, LeakReason,
     ReclaimingTier,
 };
 
@@ -49,6 +49,40 @@ pub(in super::super) fn handed_on_site() -> SiteFacts {
         constructor: ConstructorRaising::CannotRaise,
         departures: Departures::One(Departure {
             kind: DepartureKind::HandedOn,
+            reach: DepartureReach::Always,
+        }),
+    }
+}
+
+/// A store whose own reclaim releases the value it displaces.
+pub(in super::super) fn displaced_released_site() -> SiteFacts {
+    SiteFacts {
+        escape: Escape::Displaced,
+        constructor: ConstructorRaising::CannotRaise,
+        departures: Departures::None,
+    }
+}
+
+/// A store that hands the value it displaces to a holder the proof names
+/// elsewhere (a local that still reads it), whose release it then is.
+pub(in super::super) fn displaced_handed_on_site() -> SiteFacts {
+    SiteFacts {
+        escape: Escape::Displaced,
+        constructor: ConstructorRaising::CannotRaise,
+        departures: Departures::One(Departure {
+            kind: DepartureKind::HandedOn,
+            reach: DepartureReach::Always,
+        }),
+    }
+}
+
+/// A store that leaves the value it displaces unreleased, for `reason`.
+pub(in super::super) fn displaced_leaked_site(reason: LeakReason) -> SiteFacts {
+    SiteFacts {
+        escape: Escape::Displaced,
+        constructor: ConstructorRaising::CannotRaise,
+        departures: Departures::One(Departure {
+            kind: DepartureKind::Leaks { reason },
             reach: DepartureReach::Always,
         }),
     }

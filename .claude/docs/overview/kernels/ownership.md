@@ -467,6 +467,7 @@ sequence are two rules for one value.
 | Input shape | Normal owner |
 |---|---|
 | held by a tier (`Escape::HeldByTier`), whatever departs | `TierReclaims { tier }` |
+| a value a store displaces (`Escape::Displaced`), `None` | `StoreReclaims`; a departure or a declared leak answers as for an allocation |
 | `None`, confined or outlives its slot | `Frame` |
 | `None`, escapes | `Unproven { NoRuleClaimed }` |
 | `One` | by kind: `Task`, `Callee`, `Container`, `Field`, `HandedOn`; `Counted`, `FrameAfterJoin` and `Leaked` whatever the paths; a conditional one leaves `FrameFlagged`, one `FromStatement` leaves the frame the owner until it |
@@ -476,15 +477,23 @@ sequence are two rules for one value.
 A shape holding fewer departures than its name promises answers as the shape it
 is: an empty list departs nowhere, a list of one departs once.
 
-| Constructor receiver | Raising-path owner (`UnwindOwner`) |
+| Constructor receiver | Raising-path owner (`UnwindOwner<F>`) |
 |---|---|
-| contained | `Allocation` |
-| kept | `Leaked { ReceiverParked }` |
-| unread | `Leaked { ReceiverUnread }` |
+| contained | `Allocation { fields }`: the block, after the constructor released each of the `sole_fields` it had written |
+| kept | `Leaked { ReceiverParked }`: neither the block nor a field |
+| unread | `Leaked { ReceiverUnread }`: neither the block nor a field |
 
 The raising side is its own type: it never refuses and never names a flag or a
 join, and `decide_unwind` answers it from the constructor alone, for a caller
-that knows nothing yet of the normal path (`hir_passes::memory::retention`).
+that knows nothing yet of the normal path. `F` is the key of a field of the object
+the constructor builds (a flattened layout index in the compiler); the fields are
+those the class's teardown would release as sole holder, so the verdict is stamped
+once the field plan exists (`drop_insertion::program::unwind_owners`).
+
+A value a store takes out of the place it was written to is a site of its own,
+keyed by the store, not an allocation: `Escape::Displaced` earns `StoreReclaims`
+when nothing departs with it, and `LeakReason::DisplacedValueShared` /
+`DisplacedStoreUnplaced` name the two reasons a reclaim declines.
 
 No variant means "nobody": `Unproven` is a refusal, listed by
 `DecisionTable::close` for a verifier to reject, which also lists the sites of the

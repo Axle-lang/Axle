@@ -102,6 +102,7 @@ pub(in super::super) fn exits_owed_by(owner: &SiteOwner) -> Option<ExitPaths> {
         | ReleaseOwner::Callee
         | ReleaseOwner::Container
         | ReleaseOwner::Field
+        | ReleaseOwner::StoreReclaims
         | ReleaseOwner::HandedOn
         | ReleaseOwner::Counted
         | ReleaseOwner::TierReclaims { .. }
