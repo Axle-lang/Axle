@@ -142,3 +142,77 @@ impl HirExpr {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::StorageOrigin;
+    use crate::expr::{AllocationShape, HirExpr, HirExprKind};
+    use crate::{HirAllocStrategy, HirAllocation, HirNodeId, HirType, LocalId, TypeId};
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
+    }
+
+    fn allocation() -> HirAllocation {
+        HirAllocation {
+            escape: Default::default(),
+            ctor: Default::default(),
+            ctor_fid: None,
+            ty: TypeId::new(1),
+            args: Vec::new(),
+            strategy: HirAllocStrategy::default(),
+            unwind: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_storage_origin_heap_alloc_is_an_object_shaped_allocation() {
+        let node = expr(HirExprKind::HeapAlloc(allocation()));
+        assert!(matches!(node.storage_origin(), StorageOrigin::Object(_)));
+        assert_eq!(node.allocation_shape(), Some(AllocationShape::Object));
+    }
+
+    #[test]
+    fn test_storage_origin_stack_object_is_frame_owned_not_a_shape() {
+        let stack = expr(HirExprKind::StackAlloc(allocation()));
+        assert!(matches!(stack.storage_origin(), StorageOrigin::FrameObject));
+        assert_eq!(stack.allocation_shape(), None);
+    }
+
+    #[test]
+    fn test_storage_origin_array_literal_carries_its_elements() {
+        let literal = expr(HirExprKind::ArrayInit(vec![expr(HirExprKind::IntLiteral(
+            1,
+        ))]));
+        match literal.storage_origin() {
+            StorageOrigin::ArrayLiteral(elements) => assert_eq!(elements.len(), 1),
+            other => panic!("expected an array literal, got {other:?}"),
+        }
+        assert_eq!(
+            literal.allocation_shape(),
+            Some(AllocationShape::ArrayBuffer)
+        );
+    }
+
+    #[test]
+    fn test_storage_origin_reads_and_scalars_allocate_nothing() {
+        let read = expr(HirExprKind::Local(LocalId::new(3)));
+        assert!(matches!(
+            read.storage_origin(),
+            StorageOrigin::LocalRead(local) if local == LocalId::new(3)
+        ));
+        assert_eq!(read.allocation_shape(), None);
+        let scalar = expr(HirExprKind::IntLiteral(1));
+        assert!(matches!(scalar.storage_origin(), StorageOrigin::NoStorage));
+        assert_eq!(scalar.allocation_shape(), None);
+    }
+
+    #[test]
+    fn test_storage_origin_null_is_not_an_allocation() {
+        let null = expr(HirExprKind::NullLiteral);
+        assert!(matches!(null.storage_origin(), StorageOrigin::Null));
+        assert_eq!(null.allocation_shape(), None);
+    }
+}

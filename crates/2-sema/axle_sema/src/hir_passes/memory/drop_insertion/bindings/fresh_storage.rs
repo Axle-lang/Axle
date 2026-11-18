@@ -17,7 +17,7 @@
 //! verdicts. Exit: a [`FreshStorage`]; no wrapper is looked through, because the
 //! readers file their release for the shape the declaration has.
 
-use axle_hir::{HirAllocation, HirExpr, HirExprKind};
+use axle_hir::{HirAllocation, HirExpr, StorageOrigin};
 
 use crate::hir_analyses::alloc_routing::reclaimed_with_frame;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -82,11 +82,11 @@ pub(in super::super) enum NotFreshReason {
 impl<'e> FreshStorage<'e> {
     /// What `expr` delivers, given what callees hand over.
     pub(in super::super) fn of(expr: &'e HirExpr, results: CalleeReturns<'_>) -> Self {
-        match &expr.kind {
-            HirExprKind::HeapAlloc(alloc) => Self::Allocation {
+        match expr.storage_origin() {
+            StorageOrigin::Object(alloc) => Self::Allocation {
                 kind: AllocationKind::Object { alloc },
             },
-            HirExprKind::NewArray(_) => match reclaimed_with_frame(expr) {
+            StorageOrigin::ZeroedBuffer => match reclaimed_with_frame(expr) {
                 true => Self::Allocation {
                     kind: AllocationKind::FrameReclaimedArray,
                 },
@@ -94,78 +94,33 @@ impl<'e> FreshStorage<'e> {
                     kind: AllocationKind::HeapArray,
                 },
             },
-            HirExprKind::Call(call) => match results.hands_over(&call.target) {
+            StorageOrigin::Call(call) => match results.hands_over(&call.target) {
                 true => Self::HandedOverCall,
                 false => Self::not_fresh(NotFreshReason::CalleeMayAlias),
             },
-            HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::StringConcat { .. } => Self::not_fresh(NotFreshReason::TierDecidedLater),
-            HirExprKind::StackAlloc(_) | HirExprKind::ArenaAlloc(_) => {
-                Self::not_fresh(NotFreshReason::FrameResident)
+            StorageOrigin::ArrayLiteral(_)
+            | StorageOrigin::ArrayRepeat
+            | StorageOrigin::ArrayConcat
+            | StorageOrigin::StringConcat => Self::not_fresh(NotFreshReason::TierDecidedLater),
+            StorageOrigin::FrameObject => Self::not_fresh(NotFreshReason::FrameResident),
+            StorageOrigin::CountedObject | StorageOrigin::Environment => {
+                Self::not_fresh(NotFreshReason::OtherReleasePlan)
             }
-            HirExprKind::SharedAlloc(_)
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::Closure(_) => Self::not_fresh(NotFreshReason::OtherReleasePlan),
-            HirExprKind::Await(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_) => Self::not_fresh(NotFreshReason::ResultOfLaunch),
-            HirExprKind::StructInit(_)
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::TupleInit(_) => Self::not_fresh(NotFreshReason::ValueAggregate),
-            HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Cast(_) => Self::not_fresh(NotFreshReason::Wrapper),
-            HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::EnvCapture(_) => Self::not_fresh(NotFreshReason::ExistingStorage),
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::Unary(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::Prefetch(_)
-            | HirExprKind::Error => Self::not_fresh(NotFreshReason::NoStorage),
+            StorageOrigin::Awaited | StorageOrigin::Launch => {
+                Self::not_fresh(NotFreshReason::ResultOfLaunch)
+            }
+            StorageOrigin::StructLiteral
+            | StorageOrigin::EnumLiteral
+            | StorageOrigin::TupleLiteral => Self::not_fresh(NotFreshReason::ValueAggregate),
+            StorageOrigin::Block(_) | StorageOrigin::Branch | StorageOrigin::Cast => {
+                Self::not_fresh(NotFreshReason::Wrapper)
+            }
+            StorageOrigin::LocalRead(_)
+            | StorageOrigin::ParamRead(_)
+            | StorageOrigin::OtherRead => Self::not_fresh(NotFreshReason::ExistingStorage),
+            StorageOrigin::Null | StorageOrigin::StringLiteral | StorageOrigin::NoStorage => {
+                Self::not_fresh(NotFreshReason::NoStorage)
+            }
         }
     }
 
