@@ -229,6 +229,13 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::TupleInit(_)
             | K::Assign(_) => self.descend_as(CaptureChannel::StoredAway, expr),
             K::Spawn(spawn) => self.visit_launch(spawn),
+            K::Match(m)
+                if self.policy.match_scrutinee_is_read && self.is_bare_param(&m.scrutinee) =>
+            {
+                for arm in &m.arms {
+                    self.visit_match_arm(arm);
+                }
+            }
             K::StringConcat { .. }
             | K::Block(_)
             | K::AsyncBlock(_)

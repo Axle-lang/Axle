@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
 // An owning enum local handed to an `own` parameter whose body matches it and
-// binds the payload: neither the caller nor the callee releases the payload.
+// binds the payload: the caller gave the enum up, so the callee releases the
+// payload.
 class Node {
     pub v : i32;
     constructor(v : i32) { self.v = v; }

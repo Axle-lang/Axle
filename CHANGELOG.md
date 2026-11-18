@@ -43,6 +43,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **An enum passed to an `own` parameter is released by the callee.** A function taking
+  `own s : Slot` and matching on it left the payload unreleased, since the caller had given
+  the enum up and the callee never took it over. The callee now releases it at every exit,
+  unless it returns, parks or passes the enum on.
+
 - **A payload built into a named local and stored into an enum field is released with its holder.**
   `let n = new Node(1); self.slot = Slot::Full(n);` left the object (or array) unreleased for
   the life of the program; it is now released when the holder is, as `Slot::Full(new Node(1))`

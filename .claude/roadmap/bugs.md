@@ -28,7 +28,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
-| `§707` | Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne | 🟡 | sema · drop_insertion |
 | `§708` | Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit | 🟡 | sema · exceptions / synth_dtor |
 | `§709` | Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite | 🟢 | sema · field plan |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
@@ -768,19 +767,6 @@ si la classe n'a pas de destructeur qui lit ce champ.
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
 **Dépendances** : aucune.
-
-### §707 — Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne 🟡
-
-`fn consume(own s : Slot) : i32 { return match s { Slot::Full(n) => n.v, Slot::Empty => 0 }; }`
-appelée avec un local `Slot::Full(new Node(4))` : ni l'appelant (le local est passé) ni
-l'appelée (le paramètre est lié par le `match`) ne libère le contenu.
-
-**Repro** : `tests/samples/compile_pass/memory/owned_enum_field_local_consumed_by_own_parameter.axle`
-sous `-O 0 --alloc-stats` : 1 allocation, 0 libération.
-
-**Garde** : cet échantillon, marqué `ALLOC_UNBALANCED`.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
 ### §708 — Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit 🟡
 

@@ -74,6 +74,12 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 /// only producer that could file for it — which is why `let c = b; return c.v;`
 /// on an `own` object leaked while the same shape on an `own i64[]` did not.
 ///
+/// An enum whose payload owns a resource is one of these types too: it is an
+/// inline value, so the payload pointer the caller handed in is this scope's to
+/// release through the entry binding's tag-keyed teardown. A `match` binder that
+/// handed the payload on would be a second releaser, and the ownership check
+/// refuses it for a parameter, so a payload binder here only ever reads.
+///
 /// A struct value whose fields hold storage is one of these types. The value
 /// has no header to say who releases its buffers, so the declared `own` is the
 /// only statement that this body does, and the entry binding's teardown the
@@ -89,9 +95,11 @@ fn owned_param_verdicts(
     f: &HirFunction,
     trait_ids: &HashSet<TypeId>,
     value_destructors: &HashSet<TypeId>,
+    owning_enums: &HashSet<TypeId>,
     facts: &OwnershipFacts,
 ) -> Vec<OwnedParam> {
     let captured = captured_by_body(f, facts);
+    let captured_past_matches = captured_by_body_reading_matches(f, facts);
     let written = collect_binding_writes(&f.body).params;
     let surrendered = SurrenderedScrutinees::of(f);
     let transferred = f
@@ -102,12 +110,16 @@ fn owned_param_verdicts(
             p.ty.is_dynamic_array()
                 || is_drop_owned_object(&p.ty, |id| trait_ids.contains(&id))
                 || matches!(&p.ty, HirType::User(id) if value_destructors.contains(id))
+                || matches!(&p.ty, HirType::User(id) if owning_enums.contains(id))
         })
         .map(|p| OwnedParam {
             id: p.id,
             ty: p.ty.clone(),
             name: p.name.clone(),
-            handed_on: captured.contains(&p.id.0),
+            handed_on: match matches!(&p.ty, HirType::User(id) if owning_enums.contains(id)) {
+                true => captured_past_matches.contains(&p.id.0),
+                false => captured.contains(&p.id.0),
+            },
             naming: match written.contains(&p.id) {
                 true => ParamNaming::Written,
                 false => ParamNaming::Direct,
@@ -140,6 +152,24 @@ pub(super) fn captured_by_body(f: &HirFunction, facts: &OwnershipFacts) -> HashS
         CapturePolicy {
             arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
             decl_rebind_is_alias: true,
+            ..CapturePolicy::default()
+        },
+    )
+}
+
+/// [`captured_by_body`], with a `match` over a bare parameter counted as a read.
+///
+/// Asked of an owning-enum parameter only: the arms' payload binders copy slots
+/// out of the inline value, and a binder that handed one on is refused by the
+/// ownership check, so what the `match` itself does is read the tag.
+fn captured_by_body_reading_matches(f: &HirFunction, facts: &OwnershipFacts) -> HashSet<u32> {
+    capture::captured_params_policy(
+        &f.body,
+        f.receiver_param().map(|p| p.0),
+        CapturePolicy {
+            arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
+            decl_rebind_is_alias: true,
+            match_scrutinee_is_read: true,
             ..CapturePolicy::default()
         },
     )
@@ -353,6 +383,7 @@ impl Walker<'_> {
             f,
             self.trait_ids,
             self.value_destructors,
+            self.owning_enums,
             self.exit_retention.facts,
         );
         let mut entry = self.file_owned_params(&owned_params);
@@ -465,6 +496,7 @@ mod tests {
                     | HirStmtKind::DropOwnedObject { .. }
                     | HirStmtKind::StackDtor { .. }
                     | HirStmtKind::DropTraitObject { .. }
+                    | HirStmtKind::DropEnumPayload { .. }
             ) {
                 self.count += 1;
             }
@@ -605,5 +637,68 @@ fn readObject(own r : Res) : i64 {
 ",
         );
         assert_eq!(releases_in(&program, "readObject"), 1);
+    }
+
+    /// An enum whose payload owns an object, the one the parameter cases share.
+    const OWNING_ENUM: &str = "class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+enum Slot { Empty, Full(Node) }
+";
+
+    /// An `own` enum parameter the body only matches is released by the callee:
+    /// the `match` reads the tag and a binder copies a slot out.
+    #[test]
+    fn test_own_enum_param_matched_in_place_is_released_once_by_the_callee() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{OWNING_ENUM}fn matched(own s : Slot) : i32 {{
+    return match s {{ Slot::Full(n) => n.v, Slot::Empty => 0 }};
+}}
+"
+        ));
+        assert_eq!(releases_in(&program, "matched"), 1);
+    }
+
+    /// An `own` enum parameter the body never reads still arrives owned.
+    #[test]
+    fn test_own_enum_param_never_read_is_released_once_by_the_callee() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{OWNING_ENUM}fn ignored(own s : Slot) : i32 {{
+    return 7;
+}}
+"
+        ));
+        assert_eq!(releases_in(&program, "ignored"), 1);
+    }
+
+    /// An `own` enum parameter the body returns is handed on, so the callee
+    /// releases nothing.
+    #[test]
+    fn test_own_enum_param_returned_is_withheld_from_the_callee() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{OWNING_ENUM}fn handedBack(own s : Slot) : Slot {{
+    return s;
+}}
+"
+        ));
+        assert_eq!(releases_in(&program, "handedBack"), 0);
+    }
+
+    /// An `own` enum parameter passed to another `own` parameter is released by
+    /// the callee it reached, and not by the relay.
+    #[test]
+    fn test_own_enum_param_handed_to_an_own_callee_is_released_only_by_the_callee() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{OWNING_ENUM}fn sink(own s : Slot) : i32 {{
+    return match s {{ Slot::Full(n) => n.v, Slot::Empty => 0 }};
+}}
+fn relay(own s : Slot) : i32 {{
+    return sink(s);
+}}
+"
+        ));
+        assert_eq!(releases_in(&program, "relay"), 0);
+        assert_eq!(releases_in(&program, "sink"), 1);
     }
 }

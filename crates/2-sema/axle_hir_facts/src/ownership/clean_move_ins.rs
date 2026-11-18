@@ -32,8 +32,8 @@ use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt,
-    HirStmtKind, LocalId,
+    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
+    HirStmt, HirStmtKind, LocalId,
 };
 
 use crate::ownership::reclaim::{arg_is_moved, ctor_alloc_args, is_fresh_owned_alloc};

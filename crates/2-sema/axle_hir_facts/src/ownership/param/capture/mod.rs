@@ -116,6 +116,15 @@ pub struct CapturePolicy<'a> {
     /// the node names — a resolved `base_ctor` whose own receiver is proven
     /// uncaptured, never a node with no resolved target.
     pub super_call_is_read_through: SuperCallIsReadThrough<'a>,
+    /// Whether a `match` over the bare parameter reads it: the tag is tested and
+    /// a payload binder copies a slot out, which leaves the parameter's pointer
+    /// where it was. Defaults to "no", the over-approximation `nocapture` rests on.
+    ///
+    /// A consumer that answers "yes" owns the proof about the binders: one that
+    /// hands its payload on would be a second holder, so the consumer must hold a
+    /// check that refuses it (E0502 does, for a parameter the pass does not take
+    /// over).
+    pub match_scrutinee_is_read: bool,
 }
 
 /// The verdict a [`CapturePolicy`] holds on a `super(…)` statement's implicit
@@ -128,6 +137,7 @@ impl Default for CapturePolicy<'_> {
             arg_is_read_through: &|_, _| false,
             decl_rebind_is_alias: false,
             super_call_is_read_through: &|_| false,
+            match_scrutinee_is_read: false,
         }
     }
 }
