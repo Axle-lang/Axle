@@ -18,7 +18,9 @@ use axle_hir::{
     HirType, HirTypeDef, NodeIdAllocator, ParamId, SlotOwnership, TypeId,
 };
 
-use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
+use super::field_cleanup::{
+    field_cleanup_stmts, is_owning_enum_value, owned_field_cleanup, OwnedField,
+};
 use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
 use crate::hir_passes::LocalMinter;
 
@@ -209,7 +211,14 @@ pub(super) fn plan_for_class(
         return None;
     }
     let owned = facts.owned_fields(tid, fields, own_from);
-    if owned.is_empty() && chain_base.is_none() {
+    // `TeardownSet` registers a destructor for a class holding an owning enum
+    // before any pass has proved the holder alone owns its payload, so the plan
+    // must exist even when that proof leaves `owned` empty.
+    let holds_enum_candidate = fields
+        .iter()
+        .skip(own_from)
+        .any(|field| is_owning_enum_value(facts.types, &field.ty));
+    if owned.is_empty() && chain_base.is_none() && !holds_enum_candidate {
         return None;
     }
     Some(DtorPlan {

@@ -198,6 +198,16 @@ pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
     .is_some()
 }
 
+/// `true` when `ty` is a value of an enum whose payload owns a resource: the
+/// type-level half of an enum teardown, which a destructor must exist for before
+/// any pass has proved the holder the payload's only one.
+pub(crate) fn is_owning_enum_value(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> bool {
+    match ty {
+        HirType::User(held) => axle_hir::ty::is_owning_enum(types, *held),
+        _ => false,
+    }
+}
+
 /// The cleanup statement shape for one owned field.
 #[derive(Clone, Debug)]
 pub(crate) enum FieldCleanup {

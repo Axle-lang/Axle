@@ -99,7 +99,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         &clean_move_ins,
         &owned_strings,
     );
-    let teardowns = TeardownSet::of(program, &owned_strings, &enum_owners);
+    let teardowns = TeardownSet::of(program, &owned_strings);
     let (plans, tails) = {
         let trait_ids = trait_ids(program);
         let program_callees = ProgramCallees::of(program, string_facts.ownership());

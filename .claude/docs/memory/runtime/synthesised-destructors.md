@@ -42,7 +42,7 @@ pushed. Each reason closes over the one before it:
 | # | Reason | How it is found |
 |---|---|---|
 | 1 | the type declares one | the explicit set |
-| 2 | one of its own fields owns heap storage | the field's type, or an owned `string` field |
+| 2 | one of its own fields owns heap storage | the field's type (an enum field whose payload owns a resource included), or an owned `string` field |
 | 3 | one of its fields holds a **value** whose type owns storage | a fixpoint over the field graph |
 | 4 | an ancestor is in the set | closed over the subclass edges: a chain-only destructor |
 
@@ -172,8 +172,10 @@ leak, never a second release.
 Whether the holder is the payload's only holder is the field plan's question, asked
 once before any destructor exists (`EnumFieldOwners`, the plan of
 [`reclaim.md`](../../sema/transforms/drop-insertion/reclaim.md#field-reclaim) restricted to
-enum fields). It is also what lets a class whose only owning field is an enum receive a
-destructor at all (`teardown_set.rs`, reason 2). A field the plan refuses keeps its
+enum fields). That proof decides the release, not the destructor's existence: a class
+holding an owning enum receives a destructor by the field's type alone (`teardown_set.rs`,
+reason 2), so a destructor whose enum field the proof refuses is empty and the class stays
+one the arena and constructor-inlining gates see as owning. A field the plan refuses keeps its
 payload unreleased, which leaks and never frees under a live copy: a whole-enum copy out
 of the field (`let t = h.s`, `return self.s` whose call is bound), a store that does not
 move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum field.

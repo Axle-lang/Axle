@@ -5,12 +5,11 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirField, HirFunction, HirFunctionKind, HirProgram, HirType, HirTypeDef, ParamId,
-    TypeId, Visibility,
+    ArraySize, HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirProgram, HirType,
+    HirTypeDef, ParamId, TypeId, Visibility,
 };
 
 use super::TeardownSet;
-use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
 
 fn span() -> Span {
     Span::new(0, 1)
@@ -91,7 +90,7 @@ fn push_destructor(program: &mut HirProgram, of: TypeId) {
 }
 
 fn teardowns(program: &HirProgram) -> TeardownSet {
-    TeardownSet::of(program, &HashSet::new(), &EnumFieldOwners::default())
+    TeardownSet::of(program, &HashSet::new())
 }
 
 // ── Reason 1: the type declares a destructor ─────────────────────────
@@ -144,17 +143,31 @@ fn test_teardown_set_string_field_counts_only_when_proven_owned() {
     );
     assert!(!teardowns(&program).all().contains(&class));
     let owned = HashSet::from([(class, 1)]);
-    let set = TeardownSet::of(&program, &owned, &EnumFieldOwners::default());
+    let set = TeardownSet::of(&program, &owned);
     assert!(set.all().contains(&class));
 }
 
-/// An enum id no fixture type shares: the field's type is named, never read.
-const ENUM_TYPE_ID: u32 = 99;
+/// An enum with one variant whose payload is `payload`.
+fn push_enum(program: &mut HirProgram, payload: HirType) -> TypeId {
+    program.push_type(HirTypeDef::Enum {
+        name: "Slot".to_string(),
+        backing: HirType::I32,
+        variants: vec![HirEnumVariant {
+            name: "Full".to_string(),
+            fields: vec![payload],
+            discriminant: 0,
+            span: span(),
+        }],
+        implements: Vec::new(),
+        methods: Vec::new(),
+        span: span(),
+    })
+}
 
 #[test]
-fn test_teardown_set_enum_field_counts_only_when_its_payload_is_proven_sole_owned() {
+fn test_teardown_set_owning_enum_field_counts_by_type_alone() {
     let mut program = HirProgram::new();
-    let slot = TypeId::new(ENUM_TYPE_ID);
+    let slot = push_enum(&mut program, HirType::String);
     let class = push_class(
         &mut program,
         "Holder",
@@ -162,12 +175,22 @@ fn test_teardown_set_enum_field_counts_only_when_its_payload_is_proven_sole_owne
         vec![scalar(), field("slot", HirType::User(slot))],
     );
     assert!(
-        !teardowns(&program).all().contains(&class),
-        "an enum field nothing proves unaliased leaves its holder without a teardown"
+        teardowns(&program).all().contains(&class),
+        "a field of an owning enum type gives its holder a destructor before any proof"
     );
-    let proven = EnumFieldOwners::proving([(class, 1)]);
-    let set = TeardownSet::of(&program, &HashSet::new(), &proven);
-    assert!(set.all().contains(&class));
+}
+
+#[test]
+fn test_teardown_set_payload_free_enum_field_leaves_its_holder_out() {
+    let mut program = HirProgram::new();
+    let slot = push_enum(&mut program, HirType::I32);
+    let class = push_class(
+        &mut program,
+        "Holder",
+        None,
+        vec![scalar(), field("slot", HirType::User(slot))],
+    );
+    assert!(!teardowns(&program).all().contains(&class));
 }
 
 #[test]
@@ -176,7 +199,7 @@ fn test_teardown_set_owned_string_of_another_field_index_does_not_count() {
     let class = push_class(&mut program, "Named", None, vec![scalar()]);
     let other = push_class(&mut program, "Other", None, vec![scalar()]);
     let owned = HashSet::from([(other, 0)]);
-    let set = TeardownSet::of(&program, &owned, &EnumFieldOwners::default());
+    let set = TeardownSet::of(&program, &owned);
     assert!(!set.all().contains(&class));
     assert!(set.all().contains(&other));
 }

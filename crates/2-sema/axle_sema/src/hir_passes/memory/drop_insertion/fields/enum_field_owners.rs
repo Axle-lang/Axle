@@ -78,15 +78,6 @@ impl EnumFieldOwners {
     pub(crate) fn contains(&self, holder: TypeId, index: u32) -> bool {
         self.fields.contains(&(holder, index))
     }
-
-    /// The owners a test names directly, for a fixture that does not run the
-    /// whole-program proof.
-    #[cfg(test)]
-    pub(crate) fn proving(fields: impl IntoIterator<Item = (TypeId, u32)>) -> Self {
-        EnumFieldOwners {
-            fields: fields.into_iter().collect(),
-        }
-    }
 }
 
 /// `true` when some type declares a field whose type is an enum with an owning
