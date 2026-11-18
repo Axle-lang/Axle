@@ -223,16 +223,19 @@ prevents, see [`../../../codegen/optimization/metadata.md`](../../../codegen/opt
 Stamps two per-call-site facts on `HirCallExpr.effect`.
 
 **`tail_position`.** A projection of `program.tail_call_sites` (computed by
-`tail_call`) onto the owning call node: `TailPosition::No` becomes
-`TailPosition::Tail`. Codegen reads the field and applies the LLVM `tail`
-qualifier, instead of consulting a `HirNodeId`-keyed set at every call.
+`tail_call`, and again by `tail_call_post_fault`) onto the owning call node:
+`TailPosition::Tail` for a site, `TailPosition::No` for every other call, so
+the rerun clears a `Tail` the fresh set dropped. Codegen reads the field and
+applies the LLVM `tail` qualifier, instead of consulting a `HirNodeId`-keyed
+set at every call.
 
 **`preserves_caller_locals`.** Whether this specific call provably cannot
 disturb the caller-visible state codegen caches: locals in `local_load_cache`,
 heap pointers in `heap_ptr_cache`. It is `true` for:
 
-- a non-throwing `Function` target whose arguments are all by-value scalars
-  (no pointer could alias a caller local);
+- a `Function` target whose error mask lets nothing out and whose arguments
+  are all by-value scalars (no pointer could alias a caller local); an id the
+  program holds no mask for refuses;
 - a side-effect-free `Builtin`;
 - a pure `VectorBuiltin`.
 
@@ -243,7 +246,8 @@ pointer argument. Codegen clears the caches exactly when it is `false`
 This is a per-call fact, because it depends on *this* call's arguments. So it
 lives on the node, not on the callee. Sema stamps it so codegen reads the
 field instead of re-deriving the alias safety (CONV-001). The pass must run
-after `tail_call` and `may_throw`.
+after `tail_call` and `may_throw`, and writes both stamps through their doors,
+`CallEffect::set_tail_position` and `CallEffect::set_preserves_caller_locals`.
 
 ## See also
 
@@ -257,4 +261,3 @@ after `tail_call` and `may_throw`.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `LoadAbiAttrs` has no `noundef` field | not modelled: the struct carries `nonnull` and `dereferenceable` only | a `noundef` field on `axle_hir::LoadAbiAttrs`, stamped by `hir_analyses::abi::load_abi_attrs` |
-| `CallEffect::preserves_caller_locals` writer | written directly by `call_effects`, with no `set_` setter (CONV-040 gap, not a wrong claim) | a `set_preserves_caller_locals` in `axle_hir` |
