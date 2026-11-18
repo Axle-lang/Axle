@@ -120,9 +120,8 @@ impl OwedPrecheck {
 /// `counts` is the map [`axle_hir_facts::place::counts::trusted_buf_counts`]
 /// builds for this function: the constant counts of the bindings the body never
 /// re-binds. The raw field cannot stand in for it — `HirLocal::static_buf_count`
-/// names the **declaring** buffer, and the analysis that clears it on a local
-/// the body re-binds (`hir_analyses::buf_count`) runs after every transform, so
-/// a local now holding a smaller buffer still advertises the first one's count.
+/// names the **declaring** buffer, so a local now holding a smaller buffer still
+/// advertises the first one's count.
 /// Read raw, it makes a literal span look covered, drops the precheck the scalar
 /// access still owes, and the lanes write past the buffer where the scalar loop
 /// would have trapped.

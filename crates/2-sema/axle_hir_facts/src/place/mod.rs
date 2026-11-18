@@ -19,9 +19,10 @@
 //!   second name `let d = c;` gives an object, a field object read out of a
 //!   parameter, a loop cursor, a `for` variable, a `match` binder. A rule about
 //!   `c` is a rule about every such name.
-//! - [`counts`] — the projection of `HirLocal::static_buf_count` over the
-//!   bindings a body does not re-bind: the element counts a pass running
-//!   *before* the analysis that clears the field may still prove a range with.
+//! - [`counts`] — the one read door onto `HirLocal::static_buf_count`: a
+//!   declared element count is trusted only for a binding the body does not
+//!   re-bind, and a re-bound one answers that it was re-bound, never its first
+//!   buffer's count.
 //! - [`receiver`] — the shallow root of a receiver and the `(root, field)` key a
 //!   field read and a later store to it share.
 //! - [`addr_taken`] — the bindings whose address is taken anywhere in a function,

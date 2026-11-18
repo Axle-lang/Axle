@@ -20,20 +20,21 @@
 receiver type ──► len_source_of  (lowering: Const / Header / Unknown)
                        │
                        ▼
-local's static_buf_count?  ──yes──► Const(count)   wins over Header
-                       │ no
-                       ▼
-          re-bound local (buf_count)?  ──yes──► Header   never Unknown
+declared count (BufferCounts)?
+        │
+        ├── Trusted(n) ──► Const(n)   wins over Header
+        ├── Rebound    ──► Header     never Unknown
+        └── none       ──► the lowering stamp stands
 ```
 
-- A local declared with a compile-time buffer size carries `static_buf_count`,
-  which **wins** over `Header`. The two describe the same buffer, and a
+- A local declared with a compile-time buffer size carries `static_buf_count`.
+  Read through `axle_hir_facts::place::counts::BufferCounts`, a count the body
+  never re-binds **wins** over `Header`. The two describe the same buffer, and a
   compile-time length lets LLVM's SCEV drop a guard that a loaded length cannot.
-- A re-bound local drops its static count (`buf_count`). A re-binding may
-  shrink the buffer, and the stale count would then be **larger** than the real
-  length, the one direction that removes a guard an overrun needs. Such an
-  access is downgraded to `Header`, not to `Unknown`, because the buffer still
-  has a header.
+- A re-bound local's count is refused by the door. A re-binding may shrink the
+  buffer, and the stale count would then be **larger** than the real length, the
+  one direction that removes a guard an overrun needs. Such an access is
+  downgraded to `Header`, not to `Unknown`, because the buffer still has a header.
 
 ## The three readers
 
@@ -101,7 +102,7 @@ element between `i8` and `i1`.
 |---|---|
 | Which class does this access carry? | `hir_builder/bounds/mod.rs`, `len_source_of` |
 | Which class after the local is known? | `hir_analyses/length/len_source.rs` |
-| Is the count still stable? | `hir_analyses/length/buf_count.rs` |
+| Is the count still stable? | `axle_hir_facts/src/place/counts.rs`, `BufferCounts` |
 | What does the guard compare against? | `mem/index/gep.rs`, `discharge_bounds` |
 | What does the header load claim? | `mem/index/length.rs`, `load_dynamic_array_len` |
 | The realloc guard | `mem/realloc_guard.rs` |
@@ -124,4 +125,3 @@ element between `i8` and `i1`.
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
 | "The completion writes the index surface only"; `.length` loads the header unless already `Const` | `FixedLengths` also stamps `Const` on `.length` of a frame-resident `new T[k]` or an array literal, and checked bulk copies are completed too | wrong | `crates/2-sema/axle_sema/src/hir_analyses/length/len_source.rs`, `FixedLengths` |
-| A re-bound local drops its count in `buf_count`, then the access is downgraded to `Header`; table row "Is the count still stable?" is `buf_count.rs` | `len_source` decides re-binding itself (`collect_binding_writes`) and runs before `buf_count`, which clears the raw count it reads | miswired | `crates/2-sema/axle_sema/src/hir_analyses/length/buf_count.rs`, `run` |

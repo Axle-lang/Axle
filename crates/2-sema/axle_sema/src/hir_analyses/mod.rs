@@ -73,7 +73,7 @@ pub(crate) use effects::{
     nofree, purity, tail_call, tail_expr, termination,
 };
 pub(crate) use layout::{access_bytes, field_inline, field_layout, rtti_layout};
-pub(crate) use length::{buf_count, field_len, len_source};
+pub(crate) use length::{field_len, len_source};
 pub(crate) use loops::{
     loop_bounds_hoist, loop_shape, loop_unroll, short_trip, trip_count, unpredictable_branch,
 };

@@ -236,12 +236,16 @@ pub struct HirLocal {
     /// `drop_insertion::walk::for_function`.
     #[serde(default)]
     pub frame_reclaims_owned_graph: bool,
-    /// `Some(N)` when the local was initialised by a `T[N]` /
+    /// `Some(N)` when the local was **declared** by a `T[N]` /
     /// `T[N](v)` / `new T[N]` expression with a constant `N`.
-    /// Codegen uses this to emit typed `[N x T]` GEPs that preserve
-    /// the static size info for LLVM's SCEV / IndVarSimplify.
     /// Populated by `axle_sema::hir_builder::stmt::var_decl` at
-    /// lowering time. `None` for dynamic / non-array initialisers.
+    /// lowering time and never rewritten. `None` for dynamic / non-array
+    /// initialisers.
+    ///
+    /// The count names the first buffer the local held, so it is not the
+    /// local's length once the body re-binds it. It is read through
+    /// `axle_hir_facts::place::counts::BufferCounts`, which refuses it for a
+    /// re-bound local.
     pub static_buf_count: Option<u64>,
     /// `true` when a load of this local materialises a statically
     /// non-null pointer (`HeapOwned` / `HeapShared` / `Borrow` /

@@ -218,7 +218,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init                                               │
 │    loop_shape · alloc_routing · loop_arena_scope            │
-│    trip_count · loop_unroll · len_source · buf_count      │
+│    trip_count · loop_unroll · len_source                  │
 │    field_len · index_signedness                           │
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │

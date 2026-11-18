@@ -16,16 +16,16 @@ consumers listed below.
 |---|---|---|---|
 | `len_source` | where an indexed access reads its element count | `len_source` on `HirIndexExpr` and `HirLValue::Index` | `hir_analyses::length::len_source` (completing the lowering stamp) |
 | `field_len` | the same, for a receiver rooted at a **field** | the same field, on accesses `len_source` left at `Header` | `hir_analyses::length::field_len` |
-| `buf_count` | which `HirLocal::static_buf_count` is still true | `HirLocal::static_buf_count` | `hir_analyses::length::buf_count` (repairs it) |
 | `trip_count` | how many times a loop runs | `trip_count` on the loop payloads' `HirLoopMeta` | `hir_analyses::loops::trip_count` |
 
-The three length stamps form one chain, and the order is load-bearing:
+The two length stamps form one chain, and the order is load-bearing:
 
 ```text
-lowering          len_source           buf_count            field_len          consumers
-Array type ─▶ HirLenSource ─▶ (completed from the  ─▶ (drops a stale  ─▶ (Const(n) for a  ─▶ codegen GEP and guard,
-(Const/Header/     stamp)        declaring local's       count on a          field every write  range, bounds_dom,
- Unknown)                        static_buf_count)       re-bound local)     fills alike)      precheck
+lowering          len_source                    field_len          consumers
+Array type ─▶ HirLenSource ─▶ (completed from the ─▶ (Const(n) for a  ─▶ codegen GEP and guard,
+(Const/Header/     stamp)        declaring local's      field every write  range, bounds_dom,
+ Unknown)                        count, through the     fills alike)      precheck
+                                 BufferCounts door)
 ```
 
 ## `len_source` — where an indexed access reads its element count
@@ -360,88 +360,45 @@ One module per premise, under `crates/2-sema/axle_sema/src/hir_analyses/length/f
   control is sized by a genuinely runtime constructor argument, so the runtime
   control keeps its header loads.
 
-## `buf_count` — the same repair, for the readers that have no `Header` to fall back on
+## The declared count — one read door
 
-`len_source` answers the re-binding question for itself, in the one place it can
-express the answer: it downgrades the node to `Header`. Three other readers consult
-`HirLocal::static_buf_count` **directly**, and none has that escape hatch.
-`buf_count` therefore repairs the field itself.
-
-| Repairs | Field | Effect |
-|---|---|---|
-| `HirLocal` | `static_buf_count: Option<u64>` | cleared on every local its function writes |
-
-The consumers and what a stale count does to each:
-
-| Consumer | Reads the count as | Stale-count failure |
-|---|---|---|
-| `len_source` | the node's `HirLenSource` | guards the access against the first buffer's size |
-| `range` (the interval analysis) | the receiver's length, to prove `0 ≤ i < N` | proves an index in range that is not |
-| `bounds_dom` | the length a dominating guard covers | treats a guard as covering indices it does not |
-| a vector `load` / `store`'s `CallEffect::buffer_len`, stamped by `len_source` and read by codegen `vector_builtins/memory.rs` | the `N` of the typed `[N x elem]` GEP | an `inbounds` GEP past the end, which is UB rather than a trap |
-
-All four fail the same way, in the same direction. `static_buf_count` is stamped by
-`hir_builder::stmt::var_decl` from the **declaring initialiser** (`T[N]`, `T[N](v)`
-or `new T[N]` with a constant `N`). Nothing else writes it, and nothing
-invalidates it:
+`HirLocal::static_buf_count` is stamped by `hir_builder::stmt::var_decl` from the
+**declaring initialiser** (`T[N]`, `T[N](v)` or `new T[N]` with a constant `N`),
+and nothing rewrites it. It names the first buffer the local held:
 
 ```text
 let a : i32[] = new i32[64];   // static_buf_count = Some(64)
 a = new i32[4];                // still Some(64): the count is now too large
 ```
 
-A count that is too large un-guards every one of the four consumers past the end.
+A count that is too large un-guards whatever trusts it past the end. So the field
+is never read raw. Every reader goes through
+`axle_hir_facts::place::counts::BufferCounts`, which reads the declared counts
+against the body's writes and answers per local:
 
-### Why the field and not each gate
+| `BufferCount` | When | What a reader does with it |
+|---|---|---|
+| `Trusted(n)` | the body never re-binds the local | uses `n` as the buffer's length |
+| `Rebound` | the body re-binds it | treats the length as unknown at compile time |
+| no answer | no declaration gave the local a count | keeps what it had |
 
-A fifth reader would inherit the hazard by default, which is how this one reached
-four. Repairing the field once makes the invariant part of the data: **a surviving
-`static_buf_count` names a single-assignment binding.**
+The readers:
 
-### The readers that run before the repair
+| Reader | Reads | Does with `Rebound` |
+|---|---|---|
+| `len_source` | `BufferCounts::with_declarations`, the field plus the frame-resident and array-literal counts it reads off the declarations | downgrades the access to `Header`, never `Unknown`, because the buffer still has a header |
+| `hir_passes::loops::auto_vectorize` | `trusted_buf_counts`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
+| `hir_passes::idioms::array_idioms` | `trusted_buf_counts` | settles no fill, copy or same-array move on the count |
 
-`hir_passes::loops::auto_vectorize` and `hir_passes::idioms::array_idioms` are
-transforms. Every transform runs before every analysis, so neither can wait for
-this pass. They take the same scan themselves through
-`axle_hir_facts::place::counts::trusted_buf_counts`, which projects the field over
-the locals that `collect_binding_writes` does not report. They consult it wherever
-a range is checked against a constant count.
+The door answers the same at every point of the pipeline. A transform running
+before every analysis and an analysis running after it read one answer, and no
+pass has to repair the field first.
 
-The absence of these two from the consumer table is deliberate. The repair covers
-the readers scheduled after it, and a reader scheduled before must take the scan.
-Without the scan, a re-bound local's stale count reads a literal span as covered:
-
-- in `auto_vectorize` the bounds precheck the vector lanes owe is dropped, and the
-  lanes write past the smaller buffer where the scalar loop still trapped;
-- in `array_idioms` the count is the proof that settles a fill, a copy or a
-  same-array move. Each collapses the whole loop into one `@llvm.memset`, `memcpy`
-  or `memmove` with no per-iteration guard left in it. A count read as covering a
-  span it does not cover is a memory-safety fault, not a missed optimisation. Every
-  one of those rewrites also requires a pointer-like receiver, the only shape whose
-  count the idiom consults.
-
-### Direction of conservatism
-
-Dropping a count that was in fact stable costs a compile-time length: the access
-falls back to the header load it would have used anyway, and the GEP falls back to
-the flat `T [i]` shape. Keeping a stale one un-guards a real overrun. So every write
-form counts, through the same `axle_hir::collect_binding_writes` scan that
-`len_source` and `const_fold` use. Its `write` classification is exhaustive, so a
-new place kind breaks the build rather than reading as "not a write".
-
-### Ordering
-
-`buf_count` is scheduled directly after `len_source`. It needs the raw counts in
-order to repair them, and `len_source` has to read them before the repair clears a
-stale one. It runs before `field_len`, and before the readers `range`, `bounds_dom`
-and codegen. The analyses table in `hir_analyses/schedule.rs` gives it no `requires`
-edge, so the position is held by the pinned `EXPECTED_ORDER` list in that file's
-tests. A schedule edit that drops or reorders this row is a correctness change.
-
-This pass carries no `analyses_run` bit. It is the one stamp on this page whose
-absence is not merely a lost optimisation: skipping it restores the stale count and
-every consumer with it. What holds it is the pinned order and the pass's own unit
-tests.
+The scan is `axle_hir::collect_binding_writes`, the one `len_source` and
+`const_fold` use. Its `write` classification is exhaustive, so a new place kind
+breaks the build rather than reading as "not a write". Refusing a count that was
+in fact stable costs a compile-time length; trusting a stale one un-guards a real
+overrun.
 
 ## `trip_count`
 

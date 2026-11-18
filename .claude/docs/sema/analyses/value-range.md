@@ -55,7 +55,7 @@ The bounds-elision tiers run in sequence, each pass only upgrading
 The part that matters here, with `…` for rows that do not touch these guards:
 
 ```text
-len_source ─► buf_count ─► field_len ─► index_signedness ─► scalar_signedness
+len_source ─► field_len ─► index_signedness ─► scalar_signedness
            ─► div_guard ─► range ─► bounds_dom ─► bounds_redundancy
            ─► template_body ─► realloc_idiom ─► relational ─► … ─► positive_range
            ─► … ─► loop_bounds_hoist
@@ -63,7 +63,7 @@ len_source ─► buf_count ─► field_len ─► index_signedness ─► scal
 
 | Row | Requires | Why the order |
 |---|---|---|
-| `field_len` (optional) | — | runs right after `len_source` and `buf_count`; turns a class field's header-read length into the constant its allocator gave it (see [lowering-stamps/bounds-and-length.md](lowering-stamps/bounds-and-length.md)), which lets `bounds_dom` key a guard on the constant rather than on the base |
+| `field_len` (optional) | — | runs right after `len_source`; turns a class field's header-read length into the constant its allocator gave it (see [lowering-stamps/bounds-and-length.md](lowering-stamps/bounds-and-length.md)), which lets `bounds_dom` key a guard on the constant rather than on the base |
 | `range` | `len_source` | reads the length source stamped on each access |
 | `bounds_dom` | `range`, `len_source` | reads `range`'s stamps and the stamped length source |
 | `bounds_redundancy` | `range`, `index_signedness` | reads `range`'s stamps and `index_signedness`'s `nonneg_locals` |

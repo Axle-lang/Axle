@@ -95,8 +95,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
         // The matchers prove a range in range with these, so they are the
         // counts of the bindings this body never re-binds — never the raw
-        // field, which still holds the declaring buffer's count until
-        // `hir_analyses::buf_count` clears it, long after this transform.
+        // field, which keeps the declaring buffer's count after a re-binding.
         let buf_counts = trusted_buf_counts(&f.body, &f.locals);
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&f.body),

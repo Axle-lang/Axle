@@ -441,7 +441,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7289  (52 fichiers)
+  program/                                  7287  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -461,12 +461,12 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3600  (24 fichiers)
+    model/                                  3598  (24 fichiers)
       alloc_strategy.rs                      154
-      analysis_doors.rs                      283
+      analysis_doors.rs                      277
       annotation_value.rs                     92
       async_drop.rs                          207
-      binding.rs                             405
+      binding.rs                             409
       binding_doors.rs                       114
       body_keep.rs                            31
       destructors.rs                          47
@@ -518,9 +518,9 @@ src/
     control_flow/                            230  (2 fichiers)
       jumps.rs                               230
       tests.rs                               730  [test]
-  stamp/                                     362  (3 fichiers)
+  stamp/                                     363  (3 fichiers)
     mod.rs                                   107
-    pass.rs                                   69
+    pass.rs                                   70
     reason.rs                                186
   stdlib_metadata/                          1546  (9 fichiers)
     defaults.rs                               92

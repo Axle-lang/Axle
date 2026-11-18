@@ -25,7 +25,8 @@ pub enum PassId {
     Relational,
     /// `hir_analyses::len_source` — the length-source completion.
     LenSource,
-    /// `hir_analyses::buf_count` — the stale-count repair.
+    /// Reserved: no pass stamps it. It holds the serialised discriminants of
+    /// the variants after it in place, which a removal would shift.
     BufCount,
     /// `hir_analyses::index_signedness` — index non-negativity and signedness.
     IndexSignedness,

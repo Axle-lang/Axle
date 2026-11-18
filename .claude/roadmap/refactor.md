@@ -2789,7 +2789,6 @@ seul mécanisme, provenance enregistrée).
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
 | 3 | les sept analyses d'élision écrivent par `BoundsCheckPolicy::elide`, mais le verdict ne dit pas quel système l'a prouvé, et `fact-write-outside-setter` ne voit pas une écriture faite par un binding de motif (`i.check = …` sur un `HirExprKind::Index(i)`) | `Stamped<BoundsCheckPolicy>` avec provenance (bump de schéma, `check` lu à ~240 endroits) ; le lint suit les bindings de motif | S3 |
-| 5b | « nombre d'éléments d'un tampon » : quatre réponses (`var_decl.rs`, `buf_count.rs`, `place/counts.rs`, `len_source.rs`) ; `static_buf_count` ment jusqu'à `buf_count` | une seule porte de lecture | S2 |
 | 5c | « cet appel touche-t-il la mémoire de l'appelant » : au moins cinq (`call_effects.rs:~426`, `purity.rs`, `nofree.rs`, `field_barrier.rs`, `loop_bounds_hoist/callee_stores.rs`, `fault_lower/write.rs:~315`) | un résumé `CalleeWrites` par fonction, sur un moteur du noyau | S1/S3 |
 | 7 | `may_throw` d'avant `fault_lower` (lu par `ctor_init`, `zero_init`, `cold_fn`, `nofree`) et `tail_call_sites` sont calculés avant des réécritures ; les deux erreurs vont dans le sens prudent, seul `uses_arena` est tenu par un test | un test d'accord par fait, ou un recalcul | S3 |
 

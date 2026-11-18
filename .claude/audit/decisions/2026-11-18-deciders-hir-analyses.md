@@ -28,6 +28,13 @@ a header compared in the induction's own type (a check the old recogniser did no
 make), an invariant limit. Over the sema corpus the two agreed on all 190 C-style
 `for` loops, 10 proven by both.
 
+Follow-up (lot 5): F7 has one read door. `axle_hir_facts::place::counts::BufferCounts`
+reads the declared count against the body's writes and answers `Trusted(n)` or
+`Rebound`; `len_source`, `auto_vectorize` and `array_idioms` all read it, and the
+`buf_count` repair is deleted, since nothing read the field after `len_source`. The
+field now holds the declaring count for the whole pipeline, and no reader sees it
+raw.
+
 The question asked of each fact: how many places answer it, at which point in
 the pipeline, through which carrier, and who reads it.
 

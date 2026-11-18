@@ -153,13 +153,15 @@ fact is read straight off the sema-stamped HIR:
   `HirIndexExpr` / `HirLValue::Index` (stamped by
   `hir_analyses::arithmetic::index_signedness`); read off the index node, never
   mirrored onto the local or into `EmitState`.
-- static buffer count → `HirLocal::static_buf_count`
-  (stamped at lowering by sema's `hir_builder::stmt::var_decl`). Read for the *GEP shape*
-  decision — the typed `[N x T] [0, i]` instead of the flat `T [i]`.
+- static buffer count → never read by codegen. `HirLocal::static_buf_count`
+  is the declaring initialiser's count and stays so after a re-binding; it
+  reaches codegen only as the `Const(n)` of the length source below, which sema
+  completes through the one door that refuses a re-bound count
+  (`axle_hir_facts::place::counts::BufferCounts`).
 - bounds-guard length source → the per-node `len_source` on
   `HirIndexExpr` / `HirLValue::Index` / `HirArrayLen` / `HirBoundsPrecheck`
   (written at lowering, completed by `hir_analyses::length::len_source` from the
-  declaring local's `static_buf_count`). Codegen matches the enum for the
+  declaring local's count). Codegen matches the enum for the
   guard's bound and never re-inspects `receiver.ty` to pick a length; the
   receiver type is still read, separately, to choose the GEP's addressing
   shape — a different question.

@@ -7,8 +7,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, BoundsCheckPolicy, CallEffect, HirCallExpr, HirIndexExpr, HirNodeId, HirType,
-    IndexSignedness, VectorElem, VectorOp, VectorShape,
+    AccessBytes, BoundsCheckPolicy, CallEffect, HirAssignExpr, HirCallExpr, HirIndexExpr,
+    HirNodeId, HirType, IndexSignedness, VectorElem, VectorOp, VectorShape,
 };
 
 use super::*;
@@ -44,6 +44,36 @@ fn index_expr(id: u32, len: HirLenSource) -> HirExpr {
     )
 }
 
+/// The door's answer over the `declared` counts, read against a body that
+/// assigns each `rebound` local once — the re-binding the door is there to see.
+fn door(declared: &[(u32, u64)], rebound: &[u32]) -> BufferCounts {
+    let rebinds = rebound
+        .iter()
+        .map(|&local| {
+            let assign = HirExpr::new(
+                HirNodeId::new(5),
+                Span::dummy(),
+                HirType::Unit,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(local)),
+                    value: Box::new(local_expr(
+                        local,
+                        HirType::HeapOwned(Box::new(HirType::I32)),
+                    )),
+                }),
+            );
+            HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())
+        })
+        .collect();
+    BufferCounts::with_declarations(
+        &HirBlock::new(rebinds, Span::dummy()),
+        &[],
+        declared
+            .iter()
+            .map(|&(local, count)| (LocalId::new(local), count)),
+    )
+}
+
 fn completed(id: u32, len: HirLenSource, counts: &[(u32, u64)]) -> HirLenSource {
     completed_rebound(id, len, counts, &[])
 }
@@ -57,8 +87,7 @@ fn completed_rebound(
     rebound: &[u32],
 ) -> HirLenSource {
     let mut pass = Complete {
-        buf_counts: counts.iter().map(|&(l, n)| (LocalId::new(l), n)).collect(),
-        rebound: rebound.iter().map(|&l| LocalId::new(l)).collect(),
+        counts: door(counts, rebound),
     };
     let mut expr = index_expr(id, len);
     pass.visit_expr(&mut expr);
@@ -108,8 +137,7 @@ fn test_len_source_untouched_for_a_non_local_receiver() {
     // A field / call / index receiver has no declaring local to consult; the
     // count table must not be applied to it by position or by accident.
     let pass = Complete {
-        buf_counts: [(LocalId::new(3), 16u64)].into_iter().collect(),
-        rebound: Default::default(),
+        counts: door(&[(3, 16)], &[]),
     };
     let receiver = HirExpr::new(
         HirNodeId::new(9),
@@ -126,8 +154,7 @@ fn test_len_source_completion_reaches_a_write_target() {
     // completed too — an lvalue left at `Unknown` would emit no guard at all
     // once codegen reads only the stamp.
     let mut pass = Complete {
-        buf_counts: [(LocalId::new(3), 8u64)].into_iter().collect(),
-        rebound: Default::default(),
+        counts: door(&[(3, 8)], &[]),
     };
     let mut lv = HirLValue::Index {
         receiver: Box::new(local_expr(3, HirType::HeapOwned(Box::new(HirType::I32)))),
@@ -175,8 +202,8 @@ fn test_len_source_rebound_buffer_falls_back_to_the_header() {
 /// writes it. A neighbour's buffer keeps the header reading it was lowered with.
 #[test]
 fn test_len_source_frame_buffer_length_is_its_constant_count() {
-    let counts: HashMap<LocalId, u64> = [(LocalId::new(3), 16u64)].into_iter().collect();
-    let rebound = HashSet::new();
+    let fixed: HashMap<LocalId, u64> = [(LocalId::new(3), 16u64)].into_iter().collect();
+    let counts = door(&[(3, 16)], &[]);
     let length_of = |id: u32| {
         let mut expr = HirExpr::new(
             HirNodeId::new(3),
@@ -188,8 +215,8 @@ fn test_len_source_frame_buffer_length_is_its_constant_count() {
             }),
         );
         FixedLengths {
+            fixed: &fixed,
             counts: &counts,
-            rebound: &rebound,
         }
         .visit_expr(&mut expr);
         match &expr.kind {
@@ -206,8 +233,8 @@ fn test_len_source_frame_buffer_length_is_its_constant_count() {
 /// the same downgrade `Complete::buffer_len` performs for an element access.
 #[test]
 fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
-    let counts: HashMap<LocalId, u64> = [(LocalId::new(3), 16u64)].into_iter().collect();
-    let rebound: HashSet<LocalId> = [LocalId::new(3)].into_iter().collect();
+    let fixed: HashMap<LocalId, u64> = [(LocalId::new(3), 16u64)].into_iter().collect();
+    let counts = door(&[(3, 16)], &[3]);
     let mut expr = HirExpr::new(
         HirNodeId::new(3),
         Span::dummy(),
@@ -218,8 +245,8 @@ fn test_len_source_rebound_frame_buffer_length_keeps_the_header() {
         }),
     );
     FixedLengths {
+        fixed: &fixed,
         counts: &counts,
-        rebound: &rebound,
     }
     .visit_expr(&mut expr);
     assert_eq!(
@@ -413,8 +440,7 @@ fn lane_buffer_len(
     rebound: &[u32],
 ) -> HirLenSource {
     let mut pass = Complete {
-        buf_counts: counts.iter().map(|&(l, n)| (LocalId::new(l), n)).collect(),
-        rebound: rebound.iter().map(|&l| LocalId::new(l)).collect(),
+        counts: door(counts, rebound),
     };
     let mut expr = lane_call(op, buffer);
     pass.visit_expr(&mut expr);

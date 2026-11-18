@@ -90,12 +90,6 @@ impl HirFunction {
 }
 
 impl HirLocal {
-    /// Forget [`Self::static_buf_count`]: the local is rebound, so the count
-    /// describes its first buffer only. `hir_analyses::buf_count` alone clears it.
-    pub fn clear_static_buf_count(&mut self) {
-        self.static_buf_count = None;
-    }
-
     /// Stamp [`Self::owns_ffi_string`]; `hir_analyses::ffi_string_ownership`
     /// alone concludes it.
     pub fn set_owns_ffi_string(&mut self, owns_ffi_string: bool) {

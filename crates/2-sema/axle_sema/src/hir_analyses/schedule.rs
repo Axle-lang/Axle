@@ -116,9 +116,6 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // unstamped, codegen emits no bounds guard at all —
         // `tests/samples/compile_pass/optimize/frontier/bounds_empty_array_index_zero_traps.axle`.
         analysis!("len_source", len_source::run),
-        // Drops a rebound local's `static_buf_count`, which would un-guard an
-        // overrun. After `len_source`, before every reader of the field.
-        analysis!("buf_count", buf_count::run),
         // `Const(n)` length for a field every write fills alike; else `Header`.
         optional(analysis!("field_len", field_len::run)),
         // Signedness of index / range expressions.
@@ -421,7 +418,6 @@ mod tests {
         "trip_count",
         "loop_unroll",
         "len_source",
-        "buf_count",
         "field_len",
         "index_signedness",
         "scalar_signedness",
