@@ -26,7 +26,7 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt,
-    HirStmtKind, LocalId,
+    HirStmtKind, LocalId, SlotFill,
 };
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -169,17 +169,18 @@ impl Disqualifier<'_> {
     /// definition, an allocation, read nowhere but here says it. `let t =
     /// obj.field` is refused.
     fn stores_fresh_object(&self, value: &HirExpr) -> bool {
-        let v = value.peel_transparent();
-        if (self.fresh_by_shape)(v) {
-            return true;
+        match value.slot_fill() {
+            SlotFill::LocalRead(local) => self.clean_temps.contains(&local.0),
+            SlotFill::Call(call) => self.callees.hands_over(&call.target),
+            SlotFill::NewObject
+            | SlotFill::Null
+            | SlotFill::StructLiteral(_)
+            | SlotFill::ParamRead(_)
+            | SlotFill::ZeroedBuffer
+            | SlotFill::ArrayLiteral(_)
+            | SlotFill::Awaited
+            | SlotFill::Other => (self.fresh_by_shape)(value),
         }
-        if let HirExprKind::Local(id) = v.kind {
-            return self.clean_temps.contains(&id.0);
-        }
-        let HirExprKind::Call(call) = &v.kind else {
-            return false;
-        };
-        self.callees.hands_over(&call.target)
     }
 
     /// `true` when `arg` hands a candidate's whole buffer to a parameter proven
