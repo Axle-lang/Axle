@@ -117,6 +117,14 @@ that calls one, can be vouched for, which is what an `async fn` body refuses
 (`frame_reach`, answering `FrameReach::UnnameableTarget` or `UnnameableFrame`
 beside `Clean` / `Suspends`; `frame_reaches_unnameable` asks it of one body).
 
+`writes` is the second fact over the graph: `summarise` labels each function
+with what a call to it may write in its caller's memory (`CalleeWrites`:
+nothing, scalar stores into named field slots, or anything), seeds every node
+explicitly — a body's own stores by their `StoreShape`, `Anything` for a body
+that is not a source body, uses the arena or holds an unresolved site — and
+joins the labels up the caller edges. A function `purity` proves to write and
+free nothing is pinned, so the summary never answers below that proof.
+
 ### `cfg/` — control flow inside one body
 
 `descent::descend` is the single HIR body → control-flow-graph descent, generic

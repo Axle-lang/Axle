@@ -367,7 +367,7 @@ src/
 
 ```
 src/
-  analysis.rs                                110
+  analysis.rs                                120
   ids.rs                                     441
   lib.rs                                     191
   naming.rs                                   58

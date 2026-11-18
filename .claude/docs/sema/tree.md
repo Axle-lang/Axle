@@ -1657,14 +1657,16 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      62
   test_support.rs                             40  [test]
-  call/                                     1729  (10 fichiers)
+  call/                                     2463  (12 fichiers)
     edge.rs                                  107
     from_hir.rs                              426
-    mod.rs                                    26
+    mod.rs                                    27
     param_index.rs                           170
     resolve.rs                               318
     sites.rs                                 119
     trait_rows.rs                            136
+    writes.rs                                255
+    writes_tests.rs                          478
     suspending/                              427  (3 fichiers)
       derive.rs                              102
       mod.rs                                 262

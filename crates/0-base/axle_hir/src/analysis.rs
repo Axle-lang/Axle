@@ -87,6 +87,16 @@ pub struct PurityInfo {
     pub no_sync: bool,
 }
 
+impl PurityInfo {
+    /// Whether a call writes no memory and frees none — the proof a write
+    /// summary is floored by. `no_free` is the other half because the memory
+    /// effect composes a callee's *reads*, while the free-ness of a nested
+    /// callee travels only as `no_free`.
+    pub fn writes_nothing_and_frees_nothing(&self) -> bool {
+        self.memory_effect.writes_nothing() && self.no_free
+    }
+}
+
 /// Per-function termination result — drives `mustprogress`.
 ///
 /// `will_return` is not LLVM's `willreturn`. Every path it proves ends, but a

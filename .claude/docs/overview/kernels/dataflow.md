@@ -24,7 +24,7 @@ what is the answer shaped as?
 |---|---|---|---|---|
 | `grow_fixpoint` | least fixpoint of a membership predicate | at most `candidates.len()` productive rounds, whatever the predicate | `admits` monotone, so the result does not depend on order | `memory::returns_owned_string`, `relational::dataflow::nonneg` |
 | `propagate` / `propagate_bounded` | reachability over an edge relation | each node enqueued once, `O(nodes + edges)`; no budget to exhaust | the successor relation names ids of the universe (`propagate` does not filter them; `propagate_bounded` drops them) | `propagate`: `idioms::upsert_idiom::slot_preserving`, `layout::field_inline::gate`, `relational::graph::extract`, `relational::graph::cfg`; `propagate_bounded`: `memory::escape::seal`, `hir_passes::reach::reached` |
-| `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves; height bound | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_hir_facts::ownership::param::store_away` |
+| `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves; height bound | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_hir_facts::ownership::param::store_away`, `axle_hir_facts::call::writes` |
 | `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes · (height + 1) + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
 | `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over a 128-bit mask; a refusal is a value (`TooManyObligations`, `NotConverged`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; an `ObligationId` is dense and below `MAX_OBLIGATIONS`; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
@@ -68,7 +68,9 @@ the engine behind `may_throw`, which labels each node with the set of exception
 classes that can escape it (`ErrorMask`, joined by union), and behind
 `axle_hir_facts::ownership::param::store_away`, whose nodes are `(function,
 parameter)` pairs, whose edges are argument forwardings, and whose labels are
-the retention a parameter inherits. `propagate` returns only the set, so a
+the retention a parameter inherits, and behind `axle_hir_facts::call::writes`,
+which labels each function with what a call to it may write in its caller's
+memory (`CalleeWrites`, a three-height lattice joined by `CalleeWrites::join`). `propagate` returns only the set, so a
 label-carrying consumer cannot ride it.
 
 The result is a **set**, and that is the eligibility test a consumer must pass
