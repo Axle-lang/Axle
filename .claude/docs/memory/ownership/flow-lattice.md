@@ -155,12 +155,15 @@ allocation whose constructor runs, an `await`, a `spawn`), plus the base
 constructor a `super(...)` runs. A binding the block consumed before the raise
 is therefore spent in the handler, and its read there is reported.
 
-A call or an allocation counts only when it can actually raise
-(`raises_into_a_handler`): a callee the walker resolves is asked for its declared
+A call or an allocation — on every storage tier, the arena included — counts only
+when it can actually raise (`cfg::unwind::raises_into_a_handler`, the one answer
+asked before `hir_analyses::may_throw` has run): a callee the walker resolves is asked for its declared
 `!` set, and an empty set means it cannot throw. These keep the edge:
 
 - an unresolved target (vtable slot, function value);
-- a native shim, an `async` frame, a carried body;
+- a native shim, an `async` frame, a carried body (`cfg::unwind::callee_may_raise`:
+  the declared set is not the whole truth there, and the stdlib's lenient `!` sets
+  live in those functions, so the answer errs toward the edge);
 - an `await`, a `spawn` and a timed wait.
 
 So a value consumed by a non-throwing call and read by the `catch` is not a
