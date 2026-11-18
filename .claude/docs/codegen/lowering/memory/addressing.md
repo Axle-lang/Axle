@@ -124,8 +124,12 @@ decision rather than an omission.
 
 ## Receiver storage — `mem/index/receiver.rs`
 
-`receiver_base_ptr` resolves the pointer the GEP is built on. The question is
-whether the binding's storage slot **is** the buffer, or merely **holds its
+`receiver_base_ptr` resolves the pointer the GEP is built on. How a receiver is
+addressed (a binding, a field of an addressable parent, an index place, a
+dereference, or a computed value) is the `ReceiverForm` that `receiver_form`
+reads once from the node, with one `match` naming every `HirExprKind` and no
+wildcard, so a new variant breaks this file until it is classified. The
+question is whether the binding's storage slot **is** the buffer, or merely **holds its
 address**. `HirType::slot_holds_buffer_pointer` is the one answer both this site
 and the load-cache seeding in `stmt/var_decl.rs` read.
 

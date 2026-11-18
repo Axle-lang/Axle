@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48426  (328 fichiers)
+  hir_codegen/                             48538  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1594  (16 fichiers)
       enum_ctor.rs                           100
@@ -520,7 +520,7 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4514  (25 fichiers)
+    mem/                                    4626  (25 fichiers)
       array_alloc_guards.rs                  180
       array_alloc_guards_tests.rs            365
       array_size.rs                          237
@@ -535,7 +535,7 @@ src/
       reclaim_slot.rs                        117
       struct_init.rs                          36
       tests.rs                              1985  [test]
-      index/                                1731  (9 fichiers)
+      index/                                1843  (9 fichiers)
         field_gep.rs                          59
         gep.rs                               371
         length.rs                            177
@@ -543,7 +543,7 @@ src/
         mod.rs                                27
         plan.rs                               64
         read.rs                               40
-        receiver.rs                          203
+        receiver.rs                          315
         receiver_tests.rs                    432
       new_array/                             183  (2 fichiers)
         arena.rs                              71

@@ -79,8 +79,7 @@ arm naming a `HirExprKind` / `HirStmtKind` variant outside the whitelist, asked
 of the matched variants rather than of the scrutinee's spelling. Whitelist:
 `expr/dispatcher.rs`,
 `stmt/dispatcher.rs`, `assignment/mod.rs`, `concurrency/spawn.rs`,
-`mem/index/gep.rs`, `mem/index/receiver.rs`, `loops/range/compare.rs`,
-`expr/args.rs`, `read/place.rs`.
+`mem/index/receiver.rs`, `loops/range/compare.rs`, `expr/args.rs`, `read/place.rs`.
 
 ### CONV-003 — Dispatchers are exhaustive (no premature `_` arm)
 

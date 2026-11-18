@@ -7,7 +7,7 @@
 //! types whose binding slot holds the buffer's *address* rather than the buffer,
 //! the only question the GEP base depends on.
 
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirType, LocalId, ParamId};
 
 use axle_codegen_kernel::ir::{Pointer, Value};
 
@@ -16,6 +16,102 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::labels;
+
+/// How the storage a receiver names is addressed.
+#[derive(Clone, Copy)]
+enum ReceiverForm<'e> {
+    /// A local binding: its slot is the address, or holds it.
+    Local(LocalId),
+    /// A parameter binding.
+    Param(ParamId),
+    /// `parent.field`: addressed inside the parent's own storage.
+    Field(&'e HirFieldExpr),
+    /// `parent[i]`: addressed through the shared index GEP, as a place.
+    Index(&'e HirIndexExpr),
+    /// `*p`: the pointer itself is the address.
+    Deref(&'e HirExpr),
+    /// Any other expression: evaluated, then used as the pointer it yields or
+    /// spilled to a slot when it yields an aggregate.
+    Computed,
+}
+
+/// The form of `receiver`, read bare. The one `match` over every `HirExprKind`
+/// in this file, with no wildcard, so a variant added to the HIR breaks here
+/// until it is classified; both address resolutions below match the result.
+fn receiver_form(receiver: &HirExpr) -> ReceiverForm<'_> {
+    match &receiver.kind {
+        HirExprKind::Local(id) => ReceiverForm::Local(*id),
+        HirExprKind::Param(id) => ReceiverForm::Param(*id),
+        HirExprKind::Field(field) => ReceiverForm::Field(field),
+        HirExprKind::Index(index) => ReceiverForm::Index(index),
+        HirExprKind::Deref(inner) => ReceiverForm::Deref(inner),
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Global(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::ArithBinary(_)
+        | HirExprKind::CmpBinary(_)
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::BitBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Unary(_)
+        | HirExprKind::Call(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::NewArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => ReceiverForm::Computed,
+    }
+}
 
 /// The pointer addressing `receiver`'s backing storage. A `Local` / `Param`
 /// reads its own slot from `cg.state.bindings`, so an `arr[i] = ...` lands on
@@ -29,11 +125,11 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
     receiver: &HirExpr,
     tmp_label: &str,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    match &receiver.kind {
+    match receiver_form(receiver) {
         // A heap-pointer type stores the pointer in its alloca, so load it before
         // GEPing; a `Direct` slot already IS the buffer pointer.
-        HirExprKind::Local(id) => {
-            let s = cg.resolve_local(*id, ctx_hint::INDEX_RECEIVER)?;
+        ReceiverForm::Local(id) => {
+            let s = cg.resolve_local(id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::LocalSlot::Alloca(a) => {
                     cached_heap_pointer_payload(cg, &receiver.ty, a.ptr(), HeapPtrSlot::Local(id.0))
@@ -41,8 +137,8 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
                 slot::LocalSlot::Direct(v) => direct_slot_ptr(v, receiver),
             }
         }
-        HirExprKind::Param(id) => {
-            let s = cg.resolve_param(*id, ctx_hint::INDEX_RECEIVER)?;
+        ReceiverForm::Param(id) => {
+            let s = cg.resolve_param(id, ctx_hint::INDEX_RECEIVER)?;
             let alloca = match s {
                 slot::ParamSlot::Direct(v) => return direct_slot_ptr(v, receiver),
                 slot::ParamSlot::Alloca(a) => a.ptr(),
@@ -57,21 +153,32 @@ pub(in crate::hir_codegen) fn receiver_base_ptr<'ctx, 'hir>(
                 cached_heap_pointer_payload(cg, &receiver.ty, alloca, key)
             }
         }
-        _ => {
-            let recv_val = cg.lower_expr(receiver)?;
-            if let Some(p) = recv_val.as_pointer() {
-                return Ok(p);
-            }
-            if recv_val.as_array().is_some() {
-                return Ok(cg
-                    .entry_alloca_init(recv_val.repr(), recv_val, tmp_label)?
-                    .ptr());
-            }
-            Err(internal_err(msg::index_receiver_not_indexable(
-                &receiver.ty,
-            )))
-        }
+        ReceiverForm::Field(_)
+        | ReceiverForm::Index(_)
+        | ReceiverForm::Deref(_)
+        | ReceiverForm::Computed => computed_base_ptr(cg, receiver, tmp_label),
     }
+}
+
+/// A receiver that is not a binding: lowered, then used as the pointer it
+/// yields or spilled to a slot when it yields an aggregate.
+fn computed_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let recv_val = cg.lower_expr(receiver)?;
+    if let Some(p) = recv_val.as_pointer() {
+        return Ok(p);
+    }
+    if recv_val.as_array().is_some() {
+        return Ok(cg
+            .entry_alloca_init(recv_val.repr(), recv_val, tmp_label)?
+            .ptr());
+    }
+    Err(internal_err(msg::index_receiver_not_indexable(
+        &receiver.ty,
+    )))
 }
 
 /// The pointer addressing `receiver`'s backing storage for a **write** (a field
@@ -102,7 +209,8 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
 ) -> Result<Pointer<'ctx>, CodegenError> {
     // `receiver_base_ptr` loads the pointer *and* caches it per block, which the
     // generic lowering below would forgo.
-    if matches!(receiver.kind, HirExprKind::Local(_) | HirExprKind::Param(_)) {
+    let form = receiver_form(receiver);
+    if matches!(form, ReceiverForm::Local(_) | ReceiverForm::Param(_)) {
         return receiver_base_ptr(cg, receiver, tmp_label);
     }
 
@@ -114,9 +222,13 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
         let recv_val = cg.lower_expr(receiver)?;
         return cg.as_ptr_or_spill(recv_val, tmp_label);
     }
-    match &receiver.kind {
+    match form {
+        // Settled above, before the slot test.
+        ReceiverForm::Local(_) | ReceiverForm::Param(_) => {
+            receiver_base_ptr(cg, receiver, tmp_label)
+        }
         // An inline aggregate field is addressed inside its parent.
-        HirExprKind::Field(f) => {
+        ReceiverForm::Field(f) => {
             let st = cg.resolve_struct_type(f.origin)?;
             let base = place_base_ptr(cg, &f.receiver, tmp_label, index_gep_label)?;
             let idx = cg.phys_field_index(f.origin, f.index);
@@ -126,7 +238,7 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
         // `outer[i].f = …`: the inner index is a place too, or the write lands in
         // a copy of `outer[i]`. The address's element type is dropped; the final
         // access re-establishes it.
-        HirExprKind::Index(i) => {
+        ReceiverForm::Index(i) => {
             let access = super::IndexAccess {
                 receiver: &i.receiver,
                 idx: &i.idx,
@@ -137,8 +249,8 @@ pub(in crate::hir_codegen) fn place_base_ptr<'ctx, 'hir>(
             let plan = GepPlan::place(tmp_label, index_gep_label);
             Ok(compute_index_gep(cg, access, plan)?.ptr())
         }
-        HirExprKind::Deref(inner) => Ok(cg.lower_ptr(inner)?),
-        _ => {
+        ReceiverForm::Deref(inner) => Ok(cg.lower_ptr(inner)?),
+        ReceiverForm::Computed => {
             let recv_val = cg.lower_expr(receiver)?;
             cg.as_ptr_or_spill(recv_val, tmp_label)
         }

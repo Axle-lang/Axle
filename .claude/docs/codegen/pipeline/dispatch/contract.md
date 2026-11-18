@@ -30,7 +30,7 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 Matching on `HirExprKind` / `HirStmtKind` outside a declared dispatcher is a
 shape decision that belongs in sema. The `kind-match-outside-dispatcher` rule of
 `axle_internal_lint` (`passes/kind_match_outside_dispatcher.rs`, its `WHITELIST`)
-permits the match only in these **9 files**:
+permits the match only in these **8 files**:
 
 | File | Purpose | Pattern |
 |---|---|---|
@@ -38,8 +38,7 @@ permits the match only in these **9 files**:
 | `stmt/dispatcher.rs` | primary stmt router | dispatch all variants |
 | `assignment/mod.rs` | lvalue routing | resolve write targets |
 | `concurrency/spawn.rs` | spawn-arg shape | unpacking spawn arguments |
-| `mem/index/gep.rs` | index addressing | resolve GEP shape |
-| `mem/index/receiver.rs` | index addressing | resolve receiver storage |
+| `mem/index/receiver.rs` | index addressing | `receiver_form`: how a receiver's storage is addressed |
 | `loops/range/compare.rs` | range-iterable | `unpack_range_pattern` |
 | `expr/args.rs` | addressing unpacker | resolve static-array argument backing storage |
 | `read/place.rs` | addressing unpacker | recover `(class, field)` pair from stamped layout |
