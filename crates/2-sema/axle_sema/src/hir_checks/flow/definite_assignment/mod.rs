@@ -452,14 +452,11 @@ fn attempt() : i32 {\n\
         );
     }
 
-    /// `match n { v if v > 0 => (x = 1), _ => (x = 2) }` — every arm
-    /// assigns `x`, but sema keeps the pre-match state as an extra
-    /// non-assigning survivor (a `match` need not be proven exhaustive at
-    /// this stage), so the post-match read is still flagged. Locks the
-    /// documented over-approximation rather than letting it silently
-    /// tighten into a false negative.
+    /// `match n { v if v > 0 => (x = 1), _ => (x = 2) }` — every arm assigns
+    /// `x` and the match is exhaustive (lowering refuses one that is not), so
+    /// no path skips the arms and the post-match read is definitely assigned.
     #[test]
-    fn test_definite_assignment_match_every_arm_assigns_still_reports_e0010() {
+    fn test_definite_assignment_exhaustive_match_every_arm_assigns_is_silent() {
         let src = "\
 fn choose(n : i32) : i32 {\n\
     let mut x : i32;\n\
@@ -470,8 +467,49 @@ fn choose(n : i32) : i32 {\n\
     return x;\n\
 }\n\
 ";
+        let hir = analyze_code(src);
+        assert!(
+            hir.is_ok(),
+            "an exhaustive match whose every arm assigns must pass, got {:?}",
+            hir.err()
+        );
+    }
+
+    /// The same shape with one arm that leaves `x` unassigned still reports.
+    #[test]
+    fn test_definite_assignment_exhaustive_match_one_arm_skips_reports_e0010() {
+        let src = "\
+fn choose(n : i32) : i32 {\n\
+    let mut x : i32;\n\
+    let dummy : i32 = match n {\n\
+        v if v > 0 => (x = 1),\n\
+        _ => 0,\n\
+    };\n\
+    return x;\n\
+}\n\
+";
         let errs = analyze_code(src).expect_err("must reject the uninit read");
         assert_eq!(codes_of(&errs), vec![ErrorCode::E0010], "{errs:?}");
+    }
+
+    /// A match that does not cover its scrutinee never reaches the flow walk:
+    /// lowering refuses it first, whatever the listed arms assign.
+    #[test]
+    fn test_definite_assignment_non_exhaustive_match_is_refused_before_flow() {
+        let src = "\
+fn choose(n : i32) : i32 {\n\
+    let mut x : i32;\n\
+    let dummy : i32 = match n {\n\
+        1 => (x = 1),\n\
+    };\n\
+    return x;\n\
+}\n\
+";
+        let errs = analyze_code(src).expect_err("must reject the match");
+        assert!(
+            !codes_of(&errs).contains(&ErrorCode::E0010),
+            "the refusal comes from exhaustiveness, got {errs:?}"
+        );
     }
 
     /// `defer sink = x;` reads `x` before the scope's own `x = 5;`

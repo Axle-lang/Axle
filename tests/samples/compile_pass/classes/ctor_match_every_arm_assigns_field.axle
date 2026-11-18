@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// An exhaustive `match` in a constructor whose every arm assigns a
+// non-nullable heap field counts as initialising it.
+class Node {
+    pub v : i32;
+    constructor(x : i32) { self.v = x; }
+}
+class Holder {
+    pub child : Shared<Node>;
+    constructor(a : i32) {
+        match a {
+            1 => { self.child = share new Node(1); }
+            _ => { self.child = share new Node(2); }
+        }
+    }
+}
+fn main() : i32 {
+    let h : Holder = new Holder(1);
+    let g : Holder = new Holder(7);
+    if (h.child.v != 1) { return 1; }
+    if (g.child.v != 2) { return 2; }
+    return 0;
+}

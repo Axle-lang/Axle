@@ -24,7 +24,7 @@
 //! A loop body may run zero times, so what it assigns never survives it; a
 //! `do`/`while` body runs once, unless it can `break` or `continue` before its
 //! tail. A `catch` starts from the state before the `try`, because a raise can
-//! precede any assignment inside it. A `match` may fall through every arm. Each errs
+//! precede any assignment inside it. Each errs
 //! towards *fewer* keys assigned, so a check refuses some valid programs and
 //! never accepts a read or a completion some path reaches unassigned.
 
@@ -323,25 +323,25 @@ impl<F: AssignmentFacts> HirVisit for AssignmentFlow<F> {
                 self.visit_expr(&n.lhs);
                 let _ = self.run_branch(|s| s.visit_expr(&n.rhs));
             }
-            // A key survives only if every arm assigns it, and the state before the
-            // `match` stays a survivor: it is not proven exhaustive here, and a
-            // guarded arm that fails falls to the next.
+            // A key survives only if every arm assigns it. Lowering refuses a
+            // `match` that does not cover its scrutinee, so a `Match` that
+            // reaches this walk is exhaustive and no path skips the arms; a
+            // guarded arm that fails falls to a later arm, never past them.
             HirExprKind::Match(m) => {
                 self.visit_expr(&m.scrutinee);
-                let mut survivors = vec![self.assigned.clone()];
-                let arms: Vec<_> = m
-                    .arms
-                    .iter()
-                    .map(|arm| {
-                        self.run_branch(|s| {
-                            if let Some(guard) = &arm.guard {
-                                s.visit_expr(guard);
-                            }
-                            s.visit_expr(&arm.body);
-                        })
-                    })
-                    .collect();
-                survivors.extend(arms);
+                let mut survivors = Vec::new();
+                for arm in &m.arms {
+                    let arm_state = self.run_branch(|s| {
+                        if let Some(guard) = &arm.guard {
+                            s.visit_expr(guard);
+                        }
+                        s.visit_expr(&arm.body);
+                    });
+                    // An arm that exits leaves the join, as an `if` arm does.
+                    if !arm.body.diverges() {
+                        survivors.push(arm_state);
+                    }
+                }
                 self.join(survivors);
             }
             HirExprKind::MatchType(m) => {

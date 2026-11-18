@@ -205,7 +205,8 @@ fn pick(flag : bool) : i32 {
 
 **Fix:** assign on every path — give `x` an initialiser at the
 `let`, or add an `else` (or a default) so each branch sets it
-before the read.
+before the read. An exhaustive `match` whose every arm assigns the
+local counts as assigning it.
 
 ### E0003 — a name already used
 

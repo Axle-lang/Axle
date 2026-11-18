@@ -29,6 +29,7 @@ under **Breaking**.
 
 ### Changed
 
+- **An exhaustive `match` whose every arm assigns counts as assigned.** `let mut x : i32; match e { A => x = 1, B => x = 2 }` followed by a read of `x` was refused with `E0010`, and a constructor assigning a field in every arm of a `match` with `E0740`; both now compile. An arm that does not assign, or a `match` that does not cover its scrutinee, is still refused.
 - **`min` / `max` bound an index.** `let a = (x + k).min(w - 1).max(0);` on `i32` or `i64`
   proves `0 <= a < w`, so `px[a]` loses its bounds check when a guard such as
   `if (w <= px.length)` dominates the loop. The clamped read of a stencil no longer pays a

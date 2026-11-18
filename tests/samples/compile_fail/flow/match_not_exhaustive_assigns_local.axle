@@ -1,0 +1,19 @@
+// EXPECT_ERROR: E0001
+// Every listed arm assigns the local, but the `match` does not cover its
+// scrutinee, so it is refused before the assignment is ever relied on.
+enum Shade {
+    Light,
+    Dark,
+}
+
+fn weight(s : Shade) : i32 {
+    let mut x : i32;
+    match s {
+        Shade::Light => { x = 1; }
+    }
+    return x;
+}
+
+fn main() : i32 {
+    return weight(Shade::Light);
+}

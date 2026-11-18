@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0010
+// One arm of an exhaustive `match` does not assign the local, so the read
+// after the `match` is reachable with it unassigned.
+enum Shade {
+    Light,
+    Dark,
+}
+
+fn weight(s : Shade) : i32 {
+    let mut x : i32;
+    match s {
+        Shade::Light => { x = 1; }
+        Shade::Dark => { }
+    }
+    return x;
+}
+
+fn main() : i32 {
+    return weight(Shade::Light);
+}

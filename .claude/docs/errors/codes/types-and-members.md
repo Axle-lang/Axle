@@ -51,7 +51,7 @@ fn main() : i32 {
 | E0006 | Call site with the wrong number of arguments | `Wrong number of arguments: expected {expected}, found {found}` | `error::msg::access` (`wrong_argument_count`) | `constructor_wrong_arity.axle` |
 | E0008 | `break` with no enclosing loop | `break outside loop` | `hir_checks/flow/break_continue.rs` | `break_outside_loop.axle` |
 | E0009 | Bare `return;` in a function with a non-unit return type | `Missing return value` | `hir_checks/flow/bare_return.rs` | `functions/bare_return_in_typed_fn.axle` |
-| E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle` |
+| E0010 | A local declared without an initialiser is read on a path where it was never assigned | `` `{name}` is read before it is assigned a value on every path `` | `hir_checks/flow/definite_assignment/` | `s08_use_before_init.axle`, `flow/match_arm_leaves_local_unassigned.axle` |
 | E0011 | An `@name` outside the closed annotation vocabulary, or an axis annotation with a missing or unknown word | `` `@{name}` is not a recognised annotation `` (hint names the closest known one) | `hir_builder/passes/annotation_check.rs`, `error::msg::annotation` | `annotations/inline_unknown_word.axle` |
 | E0012 | A recognised annotation on a site it does not concern | `` `@{annotation}` does not apply to {site} `` | `error::msg::annotation` (`misplaced_annotation`) | `annotations/inline_on_a_struct.axle` |
 | E0013 | `continue` with no enclosing loop | `continue outside loop` | `hir_checks/flow/break_continue.rs` | `continue_outside_loop.axle` |
@@ -390,7 +390,9 @@ and the message is per field. A class that declares **no** constructor gets the
 second E0740 message at the field's declaration, because the line the author must
 change is the field, not a constructor that does not exist. A `struct` is exempt
 (its brace literal is checked by E0743), and so is a class synthesised from stdlib
-metadata, whose constructor lives in the stdlib build.
+metadata, whose constructor lives in the stdlib build. An exhaustive `match` whose
+every arm writes the field counts as writing it; one arm that does not still raises
+E0740.
 
 **E0743 and E0744.** A brace literal stores the slots it names and no others, so an
 omitted field keeps its zero bytes: `0` for a number, null for a `string`, an array
