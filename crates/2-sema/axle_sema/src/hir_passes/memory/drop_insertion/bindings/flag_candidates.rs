@@ -240,11 +240,7 @@ impl Scan<'_> {
 
     /// A statement, or a block's tail: the shapes the walk reads in place.
     fn note_statement(&mut self, expr: &HirExpr) {
-        let moved = self.calls.spine_moves(expr);
-        for local in &moved {
-            self.moved_at.entry(*local).or_default().insert(self.depth);
-            *self.spine_moves.entry(*local).or_default() += 1;
-        }
+        let moved = self.note_spine_moves(expr);
         let HirExprKind::Assign(assign) = &expr.kind else {
             return;
         };
@@ -255,6 +251,20 @@ impl Scan<'_> {
         if moved.contains(target) {
             self.entangled.insert(*target);
         }
+    }
+
+    /// Count the moves on the spine of `expr`, which runs whenever the
+    /// statement holding it runs: an expression statement, a block's tail, a
+    /// `let` initialiser or a `return` value. A move there is unconditional at
+    /// its depth; counting it off the spine would flag a value that always
+    /// leaves, and file a caller release the callee already owns.
+    fn note_spine_moves(&mut self, expr: &HirExpr) -> Vec<LocalId> {
+        let moved = self.calls.spine_moves(expr);
+        for local in &moved {
+            self.moved_at.entry(*local).or_default().insert(self.depth);
+            *self.spine_moves.entry(*local).or_default() += 1;
+        }
+        moved
     }
 }
 
@@ -268,6 +278,15 @@ impl HirVisit for Scan<'_> {
         }
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             self.note_statement(expr);
+        }
+        if let HirStmtKind::VariableDecl(HirVariableDecl {
+            init: Some(init), ..
+        }) = &stmt.kind
+        {
+            self.note_spine_moves(init);
+        }
+        if let HirStmtKind::Return(Some(value)) = &stmt.kind {
+            self.note_spine_moves(value);
         }
         walk_hir_stmt(self, stmt);
     }
@@ -400,6 +419,71 @@ mod tests {
 "
         );
         assert!(candidate_names(&source).is_empty());
+    }
+
+    /// A `let` initialiser runs whenever its statement does: a move there, in
+    /// the declaring block, needs no flag.
+    #[test]
+    fn test_flag_candidates_refuses_a_move_in_a_let_initialiser_of_the_declaring_block() {
+        let source = format!(
+            "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
+fn caller() : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let r : i64 = keep(a);
+    return r;
+}}
+"
+        );
+        assert!(candidate_names(&source).is_empty());
+    }
+
+    /// A `return` value runs whenever its statement does: a move there, in the
+    /// declaring block, needs no flag.
+    #[test]
+    fn test_flag_candidates_refuses_a_move_in_a_return_of_the_declaring_block() {
+        let source = format!(
+            "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
+fn caller() : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    return keep(a);
+}}
+"
+        );
+        assert!(candidate_names(&source).is_empty());
+    }
+
+    /// Both operands of `+` run whenever the `+` does: a move under one, in
+    /// the declaring block, needs no flag.
+    #[test]
+    fn test_flag_candidates_refuses_a_move_under_an_arithmetic_operand() {
+        let source = format!(
+            "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
+fn caller() : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    return keep(a) + 1;
+}}
+"
+        );
+        assert!(candidate_names(&source).is_empty());
+    }
+
+    /// Behind `&&` the call runs on some paths only: a flag marks it.
+    #[test]
+    fn test_flag_candidates_accepts_a_move_behind_a_short_circuit() {
+        let source = format!(
+            "{SINK}fn keep(own xs : i64[]) : bool {{ return xs[0] > 0; }}
+fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0 && keep(a)) {{ return 1; }}
+    return 0;
+}}
+"
+        );
+        assert_eq!(candidate_names(&source), vec!["a".to_string()]);
     }
 
     /// A call whose callee returns a fresh array is storage the body solely

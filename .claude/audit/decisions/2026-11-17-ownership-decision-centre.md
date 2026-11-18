@@ -30,9 +30,9 @@ Deviations from §3, decided on reading the code:
 - Step 8 alone would only rename `AllocEscape` (each tier already has its one releaser: stack dtor, heap scope release, arena rewind, refcount). It is worth doing only with step 9's departures, so 8 and 9 land together. The drop flag is a local `drop_insertion` mints itself, so a verdict stamped before it cannot name the flag: the flag key is the owning binding.
 
 | `802b8cb50` | §700 fixed: `bindings/departing`, the frame owns a fresh binding until it leaves its block |
-| (last commit) | §696, move off a statement's spine: `bindings/flag_in_place` marks the flag at the argument. **Committed before its corpus run**: run `cargo test -p axle_sema --lib`, the integration corpus and `-- --ignored alloc_balanced` first; on green, remove that form from the §696 table and add the CHANGELOG line |
+| `a347591a1` | §696, move off a statement's spine: `bindings/flag_in_place` marks the flag at the argument. Its corpus run found a double release: a move in a `let` initialiser, a `return` value or under a strict operator (`take(c) + 1`) at the declaring depth counted as off the spine, so an `own` hand-over that always happens was flagged and the caller kept a release; fixed by counting those spines in `flag_candidates` and walking operator operands in the one spine walk `CallMoves` shares. Form removed from §696, CHANGELOG line added |
 
-Next, in order: verify the last commit; §696 `b = a` and `for`-header forms (both leak, probes in `target/hook-samples/p696/`); §695; then 10 (the verifier) and 11 (one field plan).
+Next, in order: §696 `b = a` and `for`-header forms (both leak, probes in `target/hook-samples/p696/`); §695; then 10 (the verifier) and 11 (one field plan).
 
 ### 0.B What remains, in order
 
@@ -48,14 +48,7 @@ class Node {
 fn eat(own n : Node) : i32 { return n.n; }
 ```
 
-**1. Verify `a347591a1` (§696, move off a statement's spine).** Committed before
-its corpus run. Run, through `guard`: `cargo test -p axle_sema --lib`,
-`cargo build -p axle_cli`, `cargo test -p axle_cli --test integration`, then
-`-- --ignored alloc_balanced`. Green: remove the "déplacement hors d'une
-instruction" row from §696, add a CHANGELOG `Fixed` line. Red, the likely
-suspects: the `{ flag = true; a }` block read by a check that runs after
-`drop_insertion` (flow, `async_check`, `closeable_check`), or a flag-candidate
-test in `bindings/flag_candidates.rs` that pinned a condition move as refused.
+**1. Done.** `a347591a1` verified and its regression fixed (see 0.0).
 
 **2. §696, `b = a` then a move on one path.** Leaks 4 allocations of 4 → 1 free:
 

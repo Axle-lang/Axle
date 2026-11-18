@@ -43,6 +43,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object handed to an `own` parameter on some paths only is released on the others.**
+  A name passed to an `own` parameter behind `&&`, in a condition, or in a `let` or a `return`
+  inside a branch leaked on every path that never made the call. The caller now releases it
+  exactly on those paths, and never where the callee took it.
+
 - **An object a function means to hand on is released when the function leaves without it.**
   `let t = new Leaf(x); check(x); return t;` leaked `t` when `check` raised, and so did the
   same shape ending in `h.a = t` or in a call that takes `t` by `own`, or an early `return`

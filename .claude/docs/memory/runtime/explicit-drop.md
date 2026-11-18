@@ -172,8 +172,8 @@ raise in the call never releases a value the callee took.
 ## Drop flags
 
 A move under a branch leaves the scope exit unable to tell which path ran. A local that owns
-fresh storage (an allocation, or a call's handed-over result) and leaves **only** as an `own` argument of a statement-spine call, from a block other than
-the one that declared it, carries a **drop flag**: a boolean local the walk mints beside the
+fresh storage (an allocation, or a call's handed-over result) and leaves **only** as an `own` argument of a call the walk reads in place, on some paths only,
+carries a **drop flag**: a boolean local the walk mints beside the
 binding (`drop_insertion::bindings::drop_flags`, named `__moved$<id>` through
 `naming::moved_flag_temp`). The decision is sema's and the result is ordinary HIR, so codegen
 transcribes it.
@@ -188,6 +188,7 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 |---|---|
 | declaration | declared clear right after the `let`; the release is filed under the name's own backing, which the pre-walk's withholding no longer takes |
 | a spine call that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
+| a call off the spine (a condition, `&&`, a ternary) | the argument `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the call is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
 | a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own |
 | a store of any other value | the flag is set after the store, so the exit does not release a value another owner frees |
@@ -197,11 +198,17 @@ binding is that it **solely owns** the storage its initialiser delivers, not how
 initialiser is spelled: a bare `new T(..)` / `new T[n]`, or a call whose callee provably hands
 its result over (`CalleeReturns::hands_over`, the proof `let m = make();` is released under).
 A call that may return an alias of an argument or of a field delivers storage someone else
-owns, so its binding is no candidate. A local qualifies when it is such a `let`, is moved from
-a different block than it was declared in, never leaves except through such a call, and has
+owns, so its binding is no candidate. A local qualifies when it is such a `let`, its move is conditional, never leaves except through such a call, and has
 every store as a statement of its own or a block's tail. The walk asks the same ownership
 question again at the declaration (`Walker::flag_intent`), so a pre-walk answer that was too
 generous costs a withholding, never a release.
+
+A move is conditional when it sits in another block than the declaration, or off the spine of
+its statement. The spine is what runs whenever the statement runs: an expression statement or
+a block's tail, a `let` initialiser, a `return` value, through a store's value, a call's
+arguments and both operands of an arithmetic, comparison, bitwise or unary operator
+(`CallMoves::spine_moves`). `let r = eat(a);` or `return eat(a);` in the declaring block always moves `a`: no
+flag, and the declaration withholds the release, so the caller files none.
 
 A `let alias = owner;` names the storage a second time without a second release, so the two
 are one `OwnerSet`: **one flag for the set**, set by the move of any member, read by the one

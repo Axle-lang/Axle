@@ -61,8 +61,7 @@ que de libérations. Le drapeau de libération (`bindings/drop_flags`) sert le `
 nue (`new T(..)`, `new T[n]`) et celui d'un appel dont le callee rend son résultat en propriété
 unique (`CalleeReturns::hands_over`). Restent retenus par nom : un local initialisé par un appel
 qui peut rendre un alias, ou par un autre nom, un nom assigné depuis un autre (`b = a`), un nom
-nommé par un `drop`, déclaré dans l'en-tête d'un `for` ou dans une `async fn`, un déplacement hors d'une
-instruction (condition, `&&`, ternaire) et la stdlib HTTP quand un `throw` précède le `grow` dans
+nommé par un `drop`, déclaré dans l'en-tête d'un `for` ou dans une `async fn`, et la stdlib HTTP quand un `throw` précède le `grow` dans
 le même corps de boucle (`httpline.axle` ~92, à reprouver).
 
 **Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
@@ -81,7 +80,6 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 | nom nommé par `drop` | `DroppedLocals` | le `drop` est un déplacement vers un destructeur synthétique : le traiter comme un appel qui pose le drapeau |
 | binding d'un en-tête `for` | `loop_inits` | le drapeau se déclare avant la boucle, pas derrière la déclaration |
 | binding d'une `async fn` | `DropFlags::planned` rend l'ensemble vide | le drapeau doit être un champ du cadre de coroutine que les arêtes de rejeu retrouvent |
-| déplacement hors d'une instruction | `rebindable` exige `call_departures == spine_departures` | un site de pose du drapeau estampillé sur le HIR à l'argument lui-même, pas devant l'instruction |
 | `httpline.axle` ~92 | un `throw` avant le `grow` dans le corps de boucle | à reprouver une fois les formes ci-dessus servies |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,

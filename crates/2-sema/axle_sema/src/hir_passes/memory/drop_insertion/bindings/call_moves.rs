@@ -63,31 +63,25 @@ impl CallMoves<'_> {
     /// The call nodes on the spine of `expr` ([`Self::spine_moves`]).
     pub(in super::super) fn spine_calls(&self, expr: &HirExpr) -> HashSet<HirNodeId> {
         let mut calls = HashSet::new();
-        collect_spine_calls(expr, &mut calls);
+        for_each_spine_call(expr, &mut |call| {
+            calls.insert(call.id);
+        });
         calls
     }
 
     /// The locals handed over by a call that `expr` evaluates unconditionally:
-    /// `expr` itself, a call nested in its arguments, or the call it stores.
+    /// `expr` itself, a call nested in its arguments or in an operand of an
+    /// arithmetic, comparison, bitwise or unary operator, or the call it stores.
     ///
     /// A call reached through a branch, a short-circuit, a loop condition or a
     /// cast is not on this spine — whether it runs at all depends on a path the
     /// statement does not fix.
     pub(in super::super) fn spine_moves(&self, expr: &HirExpr) -> Vec<LocalId> {
         let mut moved = Vec::new();
-        self.collect_spine(expr, &mut moved);
+        for_each_spine_call(expr, &mut |call| {
+            moved.extend(self.moved_arguments(call));
+        });
         moved
-    }
-
-    fn collect_spine(&self, expr: &HirExpr, moved: &mut Vec<LocalId>) {
-        if let HirExprKind::Assign(assign) = &expr.kind {
-            self.collect_spine(&assign.value, moved);
-        } else if let HirExprKind::Call(call) = &expr.kind {
-            for arg in &call.args {
-                self.collect_spine(arg, moved);
-            }
-            moved.extend(self.moved_arguments(expr));
-        }
     }
 
     /// `true` when `ty` names a stdlib handle class — an `i64` registry index,
@@ -147,16 +141,103 @@ impl CallMoves<'_> {
     }
 }
 
-/// Gather the call nodes on the spine of `expr`: the shape
-/// [`CallMoves::spine_moves`] follows, through a store's value and a call's
-/// arguments.
-fn collect_spine_calls(expr: &HirExpr, calls: &mut HashSet<HirNodeId>) {
-    if let HirExprKind::Assign(assign) = &expr.kind {
-        collect_spine_calls(&assign.value, calls);
-    } else if let HirExprKind::Call(call) = &expr.kind {
-        calls.insert(expr.id);
-        for arg in &call.args {
-            collect_spine_calls(arg, calls);
+/// Visit each call on the spine of `expr`, arguments before the call that
+/// takes them: the one shape [`CallMoves::spine_moves`] and
+/// [`CallMoves::spine_calls`] both follow, so the walk's mark ahead of a
+/// statement and the mark at an argument never claim the same call.
+///
+/// An operator that is not a short-circuit evaluates both operands whenever it
+/// runs, so `take(c) + 1` moves `c` as surely as `take(c)` does.
+///
+/// Every other kind ends the spine: a short-circuit, a branch, a loop body or a
+/// deferred body runs on some paths only, and a leaf holds no call. The match
+/// names every kind, so a new one must choose a side before it compiles — a kind
+/// wrongly left off the spine leaks, one wrongly put on it double-frees.
+fn for_each_spine_call(expr: &HirExpr, visit: &mut impl FnMut(&HirExpr)) {
+    match &expr.kind {
+        HirExprKind::Assign(assign) => for_each_spine_call(&assign.value, visit),
+        HirExprKind::Call(call) => {
+            for arg in &call.args {
+                for_each_spine_call(arg, visit);
+            }
+            visit(expr);
         }
+        HirExprKind::ArithBinary(binary) => {
+            for_each_spine_call(&binary.lhs, visit);
+            for_each_spine_call(&binary.rhs, visit);
+        }
+        HirExprKind::CmpBinary(binary) => {
+            for_each_spine_call(&binary.lhs, visit);
+            for_each_spine_call(&binary.rhs, visit);
+        }
+        HirExprKind::BitBinary(binary) => {
+            for_each_spine_call(&binary.lhs, visit);
+            for_each_spine_call(&binary.rhs, visit);
+        }
+        HirExprKind::Unary(unary) => for_each_spine_call(&unary.operand, visit),
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::Field(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::Index(_)
+        | HirExprKind::ArrayLen(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::EnumCtor { .. }
+        | HirExprKind::SelfExpr
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::NewArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::HeapArrayInit { .. }
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::ArrayConcat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::TupleAccess { .. }
+        | HirExprKind::Block(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::MatchType(_)
+        | HirExprKind::NullCoalesce(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::Deref(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc { .. }
+        | HirExprKind::RefcountDec { .. }
+        | HirExprKind::ShareOwned(_)
+        | HirExprKind::TryUnwrapShared(_)
+        | HirExprKind::Downgrade(_)
+        | HirExprKind::UpgradeWeak(_)
+        | HirExprKind::WeakDec(_)
+        | HirExprKind::LayoutQuery(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::HandleIsDone(_)
+        | HirExprKind::HandleIsAlive(_)
+        | HirExprKind::AwaitTimeout(_)
+        | HirExprKind::CoroCreate(_)
+        | HirExprKind::JoinCreate(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::FnValue(_)
+        | HirExprKind::Closure(_)
+        | HirExprKind::EnvCapture(_)
+        | HirExprKind::Prefetch(_)
+        | HirExprKind::Error => {}
     }
 }
