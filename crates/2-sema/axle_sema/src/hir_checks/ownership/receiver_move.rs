@@ -24,7 +24,8 @@
 //! move freely — and carries the field here: handing `s` on, under a cast or
 //! not, is refused as handing `self.store` on. A rebinding to anything else
 //! clears it only when it runs on every path (`place_aliases`): a rebinding in
-//! one branch leaves the alias standing for the path that skipped it.
+//! one branch leaves the alias standing for the path that skipped it, and a
+//! binding at the end of a loop body is seen by a transfer at its start.
 //!
 //! Conservative in the refusing direction: a field moved out and refilled
 //! before anything reads it (`take(self.store); self.store = new Store();`,
@@ -46,7 +47,7 @@
 //!
 //! [`OwnershipFacts`]: axle_hir_facts::ownership::retention::OwnershipFacts
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId,
     ParamId, PlaceRef,
@@ -55,7 +56,7 @@ use axle_hir_facts::ownership::escape;
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use super::place_aliases::PlaceAliases;
+use super::place_aliases::{AliasWalk, PlaceAliases};
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -114,8 +115,8 @@ struct ReceiverMove<'a> {
     /// a field returned out of it would skip that `drop()`.
     consumed_with_user_drop: bool,
     /// Locals currently bound to a field of the receiver, with the field's
-    /// path. Grown and cleared in source order, as `borrow_escape` tracks its
-    /// aliases.
+    /// path. Grown and cleared in source order, a loop body turn by turn, as
+    /// `borrow_escape` tracks its aliases.
     aliases: PlaceAliases<String>,
     errors: &'a mut Vec<SemanticError>,
 }
@@ -188,14 +189,24 @@ impl ReceiverMove<'_> {
     }
 }
 
+impl AliasWalk for ReceiverMove<'_> {
+    type Place = String;
+
+    fn aliases(&mut self) -> &mut PlaceAliases<String> {
+        &mut self.aliases
+    }
+
+    fn diagnostics(&mut self) -> Option<&mut Vec<SemanticError>> {
+        Some(&mut *self.errors)
+    }
+}
+
 impl HirVisit for ReceiverMove<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.refuse_if_returned(value);
         }
-        let region = self.aliases.enter_stmt(stmt);
-        walk_hir_stmt(self, stmt);
-        self.aliases.leave(region);
+        self.walk_tracked_stmt(stmt);
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             self.rebind(d.local, d.init.as_ref());
         }
@@ -219,9 +230,7 @@ impl HirVisit for ReceiverMove<'_> {
                 self.refuse_if_receiver_field(&a.value);
             }
         }
-        let region = self.aliases.enter_expr(expr);
-        walk_hir_expr(self, expr);
-        self.aliases.leave(region);
+        self.walk_tracked_expr(expr);
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Local(id) = &a.target {
                 self.rebind(*id, Some(&a.value));
@@ -303,6 +312,52 @@ fn main() : i32 {
     return 0;
 }
 "#;
+
+    /// `s` names `self.store` on the first turn and `self.spare` on the next, so
+    /// the loop is walked twice and the transfer refused on both turns: one site,
+    /// reported once.
+    const FIELD_ALIAS_HANDED_ON_ON_TWO_TURNS: &str = r#"
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = new i32[16];
+    }
+}
+fn keep(own s : Store) : i32 {
+    return s.buf[0];
+}
+class Owner {
+    store : Store,
+    spare : Store,
+    constructor() {
+        self.store = new Store();
+        self.spare = new Store();
+    }
+    pub fn spend(self) : i32 {
+        let mut s : Store = self.store;
+        let mut total : i32 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 2) {
+            total = total + keep(s);
+            s = self.spare;
+            turn = turn + 1;
+        }
+        return total;
+    }
+}
+fn main() : i32 {
+    let o : Owner = new Owner();
+    return o.spend();
+}
+"#;
+
+    #[test]
+    fn test_receiver_move_field_alias_handed_on_on_two_turns_is_one_e0765() {
+        assert_eq!(
+            refusals(FIELD_ALIAS_HANDED_ON_ON_TWO_TURNS),
+            vec![ErrorCode::E0765]
+        );
+    }
 
     #[test]
     fn test_receiver_move_own_self_returning_a_field_of_a_class_with_drop_is_e0788() {

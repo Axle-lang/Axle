@@ -172,6 +172,13 @@ short of an optimisation, never short of a correct result":
 | `relational::fault::fault_lower`'s `inline_locals` (`bounds/relational/fault/fault_lower/write.rs`) | substitution rounds run | one per binding, plus one | The expression keeps its unsubstituted `Local`s, which the discharge reads exactly as it reads a binding never recorded — a term it cannot resolve, so the retarget declines. |
 | `inline_trivial::inline_to_fixpoint` (`hir_passes/dispatch/inline_trivial/mod.rs`) | rounds that substituted something | `max_rounds` | Each substitution is a semantics-preserving rewrite on its own, so a call site stays un-open-coded: a folded shape is lost, never a wrong program. |
 
+A consumer whose state is a lattice value answers the same question in its own
+terms. The place-alias tracker the escape checks share
+(`hir_checks/ownership/place_aliases.rs`, `AliasWalk::walk_turns`) folds the
+bindings a loop turn leaves, capped at `MAX_ALIAS_TURNS`: past it the last turn's
+bindings stand, which can miss an alias a longer chain of copies carries and so
+miss an E0765, E0509 or E0513, never invent one.
+
 ## Forward dataflow family
 
 ### `forward_dataflow` — base solve

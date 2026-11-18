@@ -263,15 +263,28 @@ follow is E0501, at the read. A transfer out of a field of `self` stays outside
 this lattice (no binding under `self`) and is refused by `receiver_move` as
 E0765.
 
-`receiver_move` (E0765), `launch_borrow` (E0509) and `borrow_escape` (E0513)
-each follow the locals that name a place somebody else owns through one tracker,
-`ownership/place_aliases.rs`. A rebinding to anything else clears the alias only
-when it runs on every path: inside a branch, a loop body, a handler, a
-short-circuit operand or a match arm the alias stays, because the other path
-still holds it. That errs toward refusing — a local rebound on every arm keeps
-its alias past the join — and never toward the double free a missed alias is. An
-alias first bound later in a loop body than the escape that reads it on the next
-turn is not followed.
+`receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` (E0513) and
+the lattice's `flow/field_aliases.rs` follow the locals that name a place
+somebody else owns through one tracker, `ownership/place_aliases.rs`, read two
+ways:
+
+| Reading | Readers | Asks | Errs toward |
+|---|---|---|---|
+| may (`PlaceAliases::get`) | the three escape checks | which place the local may name here | refusing |
+| sole (`PlaceAliases::sole_place`) | `field_aliases` | which place every write so far bound it to | accepting |
+
+A rebinding to anything else clears the may-reading only when it runs on every
+path: inside a branch, a loop body, a handler, a short-circuit operand or a match
+arm the alias stays, because the other path still holds it. That errs toward
+refusing — a local rebound on every arm keeps its alias past the join — and never
+toward the double free a missed alias is.
+
+A loop body is walked turn by turn (`AliasWalk::walk_turns`, on the kernel's
+`iterate_to_fixpoint`) until the bindings a turn leaves are the ones it started
+from. An alias bound at the end of the body is therefore seen by an escape at its
+start, which the next turn runs. A refusal found on two turns is reported once.
+Past the cap of eight turns the last turn's bindings stand, which can miss a
+chain of locals longer than the cap, never invent an alias.
 
 A `match` payload binder is such a field: it projects a slot of the scrutinee's
 inline union, and the scrutinee's tag-keyed `DropEnumPayload` still releases it.

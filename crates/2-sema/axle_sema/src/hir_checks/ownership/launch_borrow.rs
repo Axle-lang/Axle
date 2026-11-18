@@ -27,13 +27,13 @@
 
 use std::collections::HashMap;
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
     HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirSpawn, HirStmt, HirStmtKind,
     LocalId, ParamId, PlaceRef,
 };
 
-use super::place_aliases::PlaceAliases;
+use super::place_aliases::{AliasWalk, PlaceAliases};
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -126,11 +126,21 @@ impl LaunchBorrow<'_> {
     }
 }
 
+impl AliasWalk for LaunchBorrow<'_> {
+    type Place = String;
+
+    fn aliases(&mut self) -> &mut PlaceAliases<String> {
+        &mut self.aliases
+    }
+
+    fn diagnostics(&mut self) -> Option<&mut Vec<SemanticError>> {
+        Some(&mut *self.errors)
+    }
+}
+
 impl HirVisit for LaunchBorrow<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        let region = self.aliases.enter_stmt(stmt);
-        walk_hir_stmt(self, stmt);
-        self.aliases.leave(region);
+        self.walk_tracked_stmt(stmt);
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             self.rebind(decl.local, decl.init.as_ref());
         }
@@ -140,9 +150,7 @@ impl HirVisit for LaunchBorrow<'_> {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
             self.refuse_borrowed_arguments(spawn);
         }
-        let region = self.aliases.enter_expr(expr);
-        walk_hir_expr(self, expr);
-        self.aliases.leave(region);
+        self.walk_tracked_expr(expr);
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(id) = &assign.target {
                 self.rebind(*id, Some(&assign.value));

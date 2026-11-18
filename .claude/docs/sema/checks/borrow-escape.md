@@ -49,10 +49,13 @@ skips a `carried_body` generic (checked at the stdlib build). It rides `HirVisit
 `classify_escape`, which the check reads rather than re-deriving; a `Local` /
 `Param` target is an in-frame rebind and is safe.
 
-The flat alias tracking assumes per-function-unique `LocalId`s: `borrow_locals`
-grows in source order and is not cleared at a branch exit, so an alias
-established inside one branch stays marked for the rest of the body (only a
-reassignment `r = <non-borrow>` clears it). This is sound *only* because a
+The alias tracking is `ownership/place_aliases.rs`, shared with E0765 and E0509
+(see [`ownership.md`](ownership.md#the-places-a-transfer-is-charged-to)):
+`borrow_locals` grows in source order and is not cleared at a branch exit, so an
+alias established inside one branch stays marked for the rest of the body (only a
+reassignment `r = <non-borrow>` on a path that cannot be skipped clears it), and
+a loop body is walked again until its bindings settle, so an alias bound at the
+end of the body reaches a `return` at its start. This is sound *only* because a
 `LocalId` is minted once per `let` and never reused across scopes within a
 function, so two distinct source bindings never collide on the same id. A
 `debug_assert!` in `check_function` pins it against a slot-reuse pass.

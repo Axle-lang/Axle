@@ -6,22 +6,28 @@
 //! without this table a `drop a` leaves `h.buf` readable and a `drop h.buf`
 //! leaves `a` readable, each a read of released storage.
 //!
-//! Entry: a function body. Exit: for every local bound once, to a field or to
-//! another such alias, the field place it names.
+//! Entry: a function body. Exit: for every local whose every write binds it to
+//! one field place — a `let` from the field, or from another such alias — that
+//! place.
 //!
-//! A local written anywhere else names no single place and is left out, and so
-//! is an alias of a field the body stores into: `let old = h.buf; h.buf =
-//! fresh; drop old;` releases the storage the field *used* to hold, and marking
-//! the field dead would refuse the program. A missed diagnostic is the side
-//! that errs.
+//! The binding is kept by `ownership::place_aliases`, the tracker the escape
+//! checks walk with, and read through its *sole-place* reading: a local written
+//! anything else, on any path, names no single place and is left out. So is a
+//! `let` from an alias some earlier write, or a later turn of the loop, already
+//! made ambiguous. And so is an alias of a field the body stores into: `let old
+//! = h.buf; h.buf = fresh; drop old;` releases the storage the field *used* to
+//! hold, and marking the field dead would refuse the program. A missed
+//! diagnostic is the side that errs.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExprKind, HirLValue, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_lvalue, HirVisit};
+use axle_hir::{HirBlock, HirExpr, HirLValue, HirStmt, HirStmtKind, PlaceRef};
 
 use super::diagnostics::field_path_of;
 use super::state::BindingKey;
+use crate::error::SemanticError;
+use crate::hir_checks::ownership::place_aliases::{AliasWalk, PlaceAliases};
 
 /// Local id → the field place it is a second name for.
 #[derive(Default)]
@@ -30,16 +36,18 @@ pub(super) struct FieldAliases {
 }
 
 impl FieldAliases {
-    /// Read the aliases off `body`, declaration order.
+    /// Read the aliases off `body`.
     pub(super) fn collect(body: &HirBlock) -> Self {
-        let mut scan = Scan::default();
+        let mut scan = Scan {
+            aliases: PlaceAliases::new(),
+            stored_places: HashSet::new(),
+        };
         scan.visit_block(body);
         let places = scan
-            .places
-            .into_iter()
-            .filter(|(local, place)| {
-                !scan.rewritten.contains(local) && !scan.stored_places.contains(place)
-            })
+            .aliases
+            .sole_places()
+            .filter(|(_, place)| !scan.stored_places.contains(*place))
+            .map(|(local, place)| (local.0, *place))
             .collect();
         Self { places }
     }
@@ -58,42 +66,62 @@ impl FieldAliases {
     }
 }
 
-#[derive(Default)]
 struct Scan {
-    places: HashMap<u32, BindingKey>,
-    rewritten: HashSet<u32>,
+    aliases: PlaceAliases<BindingKey>,
     stored_places: HashSet<BindingKey>,
+}
+
+impl Scan {
+    /// The field place a `let` initialiser binds its local to: a field read,
+    /// or a local whose every write so far named one.
+    fn place_named_by(&self, init: &HirExpr) -> Option<BindingKey> {
+        match init.peel_transparent().as_place()? {
+            PlaceRef::Field(field) => {
+                field_path_of(&field.receiver, field.origin, field.index).map(|path| path.place)
+            }
+            PlaceRef::Local(source) => self.aliases.sole_place(*source).copied(),
+            PlaceRef::SafeField(_)
+            | PlaceRef::Param(_)
+            | PlaceRef::Global(_)
+            | PlaceRef::ScopedPath { .. }
+            | PlaceRef::SelfExpr
+            | PlaceRef::Index(_)
+            | PlaceRef::TupleAccess { .. } => None,
+        }
+    }
+}
+
+impl AliasWalk for Scan {
+    type Place = BindingKey;
+
+    fn aliases(&mut self) -> &mut PlaceAliases<BindingKey> {
+        &mut self.aliases
+    }
+
+    fn diagnostics(&mut self) -> Option<&mut Vec<SemanticError>> {
+        None
+    }
 }
 
 impl HirVisit for Scan {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            if let Some(init) = &decl.init {
-                match &init.peel_transparent().kind {
-                    HirExprKind::Field(field) => {
-                        if let Some(path) =
-                            field_path_of(&field.receiver, field.origin, field.index)
-                        {
-                            self.places.insert(decl.local.0, path.place);
-                        }
-                    }
-                    HirExprKind::Local(source) => {
-                        if let Some(place) = self.places.get(&source.0).copied() {
-                            self.places.insert(decl.local.0, place);
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            let place = decl
+                .init
+                .as_ref()
+                .and_then(|init| self.place_named_by(init));
+            self.aliases.rebind(decl.local, place);
         }
-        walk_hir_stmt(self, stmt);
+        self.walk_tracked_stmt(stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        self.walk_tracked_expr(expr);
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         match lvalue {
-            HirLValue::Local(id) => {
-                self.rewritten.insert(id.0);
-            }
+            HirLValue::Local(id) => self.aliases.rebind(*id, None),
             HirLValue::Field {
                 receiver,
                 origin,
@@ -254,6 +282,37 @@ fn main() : i32 {
     return h.buf[0];
 }
 "#;
+
+    /// `a` names the field until it is rebound to a fresh buffer, so `b`, bound
+    /// from `a` after that, names the fresh buffer: dropping it leaves the field
+    /// readable.
+    const ALIAS_FROM_A_REBOUND_ALIAS_IS_DROPPED: &str = r#"
+class Cell {
+    pub buf : i32[];
+
+    constructor() {
+        self.buf = new i32[2];
+    }
+}
+
+fn main() : i32 {
+    let mut h : Cell = new Cell();
+    let mut a : i32[] = h.buf;
+    a = new i32[2];
+    let b : i32[] = a;
+    drop b;
+    return h.buf[0];
+}
+"#;
+
+    #[test]
+    fn test_field_alias_bound_from_a_rebound_alias_is_dropped_is_accepted() {
+        assert!(
+            accepts(ALIAS_FROM_A_REBOUND_ALIAS_IS_DROPPED),
+            "{:?}",
+            refusals(ALIAS_FROM_A_REBOUND_ALIAS_IS_DROPPED)
+        );
+    }
 
     #[test]
     fn test_field_alias_chain_released_from_a_borrowed_parameter_is_e0514() {

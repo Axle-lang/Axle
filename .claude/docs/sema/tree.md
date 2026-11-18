@@ -1080,7 +1080,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              12493  (87 fichiers)
+  hir_checks/                              12683  (87 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1131,16 +1131,16 @@ src/
       definite_assignment/                   246  (2 fichiers)
         collect.rs                           144
         mod.rs                               102
-    ownership/                              6060  (31 fichiers)
-      borrow_escape.rs                       293
+    ownership/                              6250  (31 fichiers)
+      borrow_escape.rs                       301
       closeable_check.rs                     262
-      launch_borrow.rs                       153
+      launch_borrow.rs                       161
       mod.rs                                  48
       mut_struct.rs                          167
       mutate.rs                              166
-      place_aliases.rs                       137
+      place_aliases.rs                       274
       projection.rs                           40
-      receiver_move.rs                       233
+      receiver_move.rs                       242
       receiver_mut.rs                        226
       closeable_check/                       963  (5 fichiers)
         flow.rs                              291
@@ -1149,14 +1149,14 @@ src/
         flow/                                285  (2 fichiers)
           expressions.rs                     147
           loops.rs                           138
-      flow/                                 3372  (16 fichiers)
+      flow/                                 3400  (16 fichiers)
         binders.rs                           215
         binding_state.rs                     238
         dependents.rs                        182
         diagnostics.rs                       239
         element_views.rs                     124
         explicit_drops.rs                     56
-        field_aliases.rs                     117
+        field_aliases.rs                     145
         field_chain.rs                        96
         mod.rs                               158
         state.rs                             240

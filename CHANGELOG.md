@@ -58,6 +58,13 @@ under **Breaking**.
   alias on the other path, so handing it to an `own` parameter (`E0765`), launching it (`E0509`) or
   returning it (`E0513`) went unreported. The alias now stands until a rebinding that runs on
   every path.
+- **A borrowed place bound at the end of a loop body is tracked on the next turn.** A local
+  bound to a field of `self` or to a borrowed parameter after the statement that hands it on, in
+  the same loop body, was not seen as that place when the next turn reached the statement, so
+  `E0765`, `E0509` and `E0513` went unreported and the program freed the object twice.
+- **A `drop` of a local copied from a rebound alias no longer refuses the field.** `let a = h.buf;
+  a = new i32[2]; let b = a; drop b;` released the fresh buffer, but a later read of `h.buf` was
+  refused with `E0506` as though `b` still named it.
 - **A binding the body re-initialises is readable by a `do … while` test.** The ownership check
   read the test before the body, so `do { a = new Node(); } while (a.v < 3);` after `a` had been
   handed away was refused with `E0501`.

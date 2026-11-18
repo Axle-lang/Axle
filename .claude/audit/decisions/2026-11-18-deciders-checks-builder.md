@@ -132,3 +132,18 @@ Top 5 risks:
   design; the fit of one argument to one parameter, null layer included, is now
   `resolution::arg_compatibility`, shared with method overloads. No diagnostic
   moved; two samples pin the null-layer reading.
+
+---
+
+## 6. Verdicts after the alias and handler-entry lots
+
+- **F6 (alias trackers, the rest).** Reproduced: an alias bound at the end of a
+  loop body, read by an escape at its start, was not followed, so E0765, E0509
+  and E0513 went unreported (three samples, each accepted before the fix; the
+  E0765 one exits 127 at run time, the double free). `PlaceAliases` now walks a
+  loop body until the bindings a turn leaves are the ones it started from, and
+  reports a refusal found on two turns once. The lattice's `field_aliases` rides
+  the same tracker through a second reading, the place *every* write bound the
+  local to; that reading also stopped a `let` from an alias already rebound
+  inheriting the field, which refused a valid `drop` with E0506. One tracker
+  remains, two readings, each with its direction stated.

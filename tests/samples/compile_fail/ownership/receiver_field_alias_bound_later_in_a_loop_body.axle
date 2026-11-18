@@ -1,0 +1,38 @@
+// EXPECT_ERROR: E0765
+// `s` is bound to `self.store` at the end of the loop body, after the call that
+// hands it to an `own` parameter. On the second turn that call gives the object
+// `self` owns a second owner, and both destructors release it.
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = new i32[16];
+    }
+}
+
+fn keep(own s : Store) : i32 {
+    return s.buf[0];
+}
+
+class Owner {
+    store : Store,
+    constructor() {
+        self.store = new Store();
+    }
+
+    pub fn spend(self) : i32 {
+        let mut s : Store = new Store();
+        let mut total : i32 = 0;
+        let mut turn : i32 = 0;
+        while (turn < 2) {
+            total = total + keep(s);
+            s = self.store;
+            turn = turn + 1;
+        }
+        return total;
+    }
+}
+
+fn main() : i32 {
+    let o : Owner = new Owner();
+    return o.spend();
+}

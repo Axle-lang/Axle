@@ -2769,13 +2769,12 @@ marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
 
 ## §717. Les vérifications tranchent une question que le reste de sema tranche autrement (lot B) 🟠
 
-Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 1, 2 et 6 faites ; l'ordre d'un `do-while` est décidé une fois (`cfg::loop_parts`), « peut lever » a un prédicat unique pour les vérifications (`cfg::unwind::raises_into_a_handler`), trois suiveurs d'alias sur quatre partagent `PlaceAliases`. Restent :
+Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 1, 2, 5 et 6 faites ; l'ordre d'un `do-while` est décidé une fois (`cfg::loop_parts`), « peut lever » a un prédicat unique pour les vérifications (`cfg::unwind::raises_into_a_handler`), les quatre suiveurs d'alias partagent `PlaceAliases`, qui parcourt un corps de boucle jusqu'à ce que ses liaisons se stabilisent. Restent :
 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
 | 3 | l'état d'entrée d'un `catch` a trois modèles (ownership : jointure des états aux points de levée ; closeable : entrée plus toutes les libérations du `try`, optimiste par choix ; flux d'assignation : état d'avant le `try`) ; `break_continue`, `async_rules` et les deux flux d'assignation lisent encore chacun les boucles à leur façon | les vérifications parcourent `axle_hir_facts::cfg::descent` ou un moteur noyau, avec `LoopParts` pour l'ordre | S2 |
 | 4 | `HirProgram::may_throw` et `HirFunction::may_throw` portent le même fait, écrits par une boucle (voir `cleanup.md` HIR-10 : le retrait du `bool` décale le format sérialisé) | un porteur | S3 |
-| 5 | le suiveur d'alias du treillis (`flow/field_aliases.rs`) reste à part ; `PlaceAliases` ne suit pas un alias lié plus loin dans le corps d'une boucle que sa lecture au tour suivant | un suiveur, un deuxième tour de corps de boucle | S2 |
 
 **Garde** : un échantillon `compile_fail` par porte, un test d'accord sur le corpus.
 

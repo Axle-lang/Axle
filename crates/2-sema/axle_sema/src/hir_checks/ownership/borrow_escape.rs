@@ -40,7 +40,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::HirVisit;
 use axle_hir::{
     visitor, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
     HirType, PlaceRef,
@@ -48,7 +48,7 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::escape;
 
-use super::place_aliases::PlaceAliases;
+use super::place_aliases::{AliasWalk, PlaceAliases};
 use super::projection::field_path;
 use crate::error::SemanticError;
 
@@ -106,14 +106,14 @@ pub(crate) fn check_function(
 }
 
 /// A borrow some expression carries, named for the diagnostic.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Carried {
     name: String,
     shape: BorrowShape,
 }
 
 /// What a carried borrow is — which decides the positions it may not reach.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum BorrowShape {
     /// The borrowed binding, or a local aliasing it.
     Binding,
@@ -240,6 +240,18 @@ impl BorrowEscapeVisitor<'_> {
     }
 }
 
+impl AliasWalk for BorrowEscapeVisitor<'_> {
+    type Place = Carried;
+
+    fn aliases(&mut self) -> &mut PlaceAliases<Carried> {
+        &mut self.borrow_locals
+    }
+
+    fn diagnostics(&mut self) -> Option<&mut Vec<SemanticError>> {
+        Some(&mut *self.errors)
+    }
+}
+
 impl HirVisit for BorrowEscapeVisitor<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
@@ -252,9 +264,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
             HirStmtKind::Return(Some(e)) => self.flag_returned_value(e),
             _ => {}
         }
-        let region = self.borrow_locals.enter_stmt(stmt);
-        walk_hir_stmt(self, stmt);
-        self.borrow_locals.leave(region);
+        self.walk_tracked_stmt(stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -285,9 +295,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 self.flag_if_borrow(&c.value, via, Position::Store);
             }
         }
-        let region = self.borrow_locals.enter_expr(expr);
-        walk_hir_expr(self, expr);
-        self.borrow_locals.leave(region);
+        self.walk_tracked_expr(expr);
     }
 }
 
