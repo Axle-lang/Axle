@@ -46,6 +46,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | 🟡 | sema · drop_insertion (drapeaux de libération) |
+| `§710` | Un tampon réassigné par l'appel qui le consomme fuit une allocation par tour dans un corps de boucle | 🟡 | sema · drop_insertion (`hand_release`) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 
 ## Fuites et libérations de mémoire
@@ -61,13 +62,13 @@ if (log.n == 7) { eat(b); }      // déplacé sur un chemin seulement
 
 **Repro** : `-O 0 --alloc-stats` sur le chemin où `eat` n'est pas appelé → une allocation de plus
 que de libérations. Le drapeau de libération (`bindings/drop_flags`) sert le `let` d'une allocation
-nue (`new T(..)`, `new T[n]`) et celui d'un appel dont le callee rend son résultat en propriété
-unique (`CalleeReturns::hands_over`). Restent retenus par nom : un local initialisé par un appel
-qui peut rendre un alias, ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé
-(un store sur la colonne vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée
-avant, une source jamais stockée), un nom nommé par un `drop` qui a un alias ou reçoit un store, et la
-stdlib HTTP quand un `throw` précède le `grow` dans le même corps de boucle (`httpline.axle` ~92,
-à reprouver).
+nue (`new T(..)`, `new T[n]`) ou d'un appel dont le callee rend son résultat en propriété unique
+(`CalleeReturns::hands_over`), dans une `async fn` comme ailleurs, et un `drop` dans une branche
+qui sort. Restent retenus par nom : un local initialisé par un appel qui peut rendre un alias, ou
+par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
+vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
+jamais stockée), un nom nommé par un `drop` qui a un alias ou reçoit un store, et un nom déplacé
+par l'instruction même qui lui assigne (`b = grow(b)`).
 
 **Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
 aucun drapeau ne le sert ; rien ne dit alors à la sortie quel chemin a déplacé la valeur.
@@ -79,15 +80,45 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 
 | Forme retenue | Clause qui la retient | Ce que lever demande |
 |---|---|---|
-| résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | rien de sûr : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom ; reste retenu tant que l'ensemble d'alias n'est pas suivi |
+| résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | par conception : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom, et aucune preuve d'unicité n'existe sans suivre l'ensemble d'alias ; reste retenu |
 | ensemble d'alias dont un membre reçoit un store | `Scan::serves` (aucun store dans un ensemble qui a des alias) | un store déplace une valeur qu'un autre membre nomme encore : il faut un drapeau par valeur, pas par ensemble |
 | nom nommé par `drop` avec un alias ou un store | `Scan::drops_leave_the_set_alone` | un `drop` par un nom d'un ensemble libère une valeur qu'un autre membre nomme ; un store après un `drop` est réarmé par `hand_release`, et un drapeau répondrait deux fois de la même valeur |
-| `httpline.axle` ~92 | un `throw` avant le `grow` dans le corps de boucle | à reprouver une fois les formes ci-dessus servies |
+| `b = grow(b)` | `Scan::entangled` | l'instruction déplace et assigne : l'ordre drapeau / valeur déplacée dans une même instruction reste à prouver |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
-`.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle` et les cas
+`.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
+`.../drop_in_a_branch_releases_on_the_other_path.axle`,
+`.../async_binding_moved_on_one_path_releases_on_the_other.axle` et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
-`drop_releases.rs` tiennent les formes servies ; un cas par forme retenue s'ajoute à l'extension.
+`drop_releases.rs` et `test_drop_flag_*` de `drop_flags.rs` tiennent les formes servies ; un cas
+par forme retenue s'ajoute à l'extension.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+### §710 — Un tampon réassigné par l'appel qui le consomme fuit une allocation par tour dans un corps de boucle 🟡
+
+```axle
+fn grow(own b : i8[], n : i64) : i8[] { let mut m : i8[] = new i8[n]; m[0] = 1 as i8; return m; }
+fn main() : i32 {
+    let mut k : i64 = 0;
+    while (k < 10) {
+        let mut buf : i8[] = new i8[100 + k];
+        buf[0] = 1 as i8;
+        buf = grow(buf, 200 + k);
+        k = k + 1;
+    }
+    return 0;
+}
+```
+
+**Repro** : `axle build repro.axle -O 0 --alloc-stats -o p && ./p` → `allocs=20 frees=10` ; au
+`-O 2` le même programme équilibre (10 / 10). Mesuré en reprenant `httpline.axle` ~92 (un `throw`
+avant le `grow` dans le corps de boucle) : un `throw` n'y est pour rien, la fuite reste sans lui, et
+la forme se réduit à ce `let` de corps de boucle réassigné par un appel qui le consomme. La
+variante qui lie le résultat à un nouveau nom équilibre. La cause n'est pas isolée : savoir si la
+fuite est la valeur déplacée ou celle que le store arme reste à établir.
+
+**Garde** : un `compile_pass` équilibré sur le programme ci-dessus.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
