@@ -470,10 +470,18 @@ genuinely bounded keeps its `+` too, because the fit check has then proven the
 wrap away.
 
 One rule stays consumer policy, because no interval reasoning reaches it: the
-**self-induction step** `slf + c`, with `c` a non-negative literal. A loop counter
-of that shape wraps only after about 2^63 increments. The argument rests on
-bounded execution, not on the value's range, and the single site that relies on it
-says so.
+**counter step** `slf + c`, `c` a non-negative literal. Two arguments admit it,
+and both rest on how the program runs, not on the value's range:
+
+| Step | Admitted when | Why it cannot wrap |
+|---|---|---|
+| `i += c`, `i = i + c`, `i++` | the counter is a 64-bit type and `c` is small enough that its repetitions to the window's top exceed any run | no run makes that many steps |
+| the step of a counted `while` / `for` (`axle_hir_facts::loops::counted`), `c == 1`, header compared in the counter's own type | the loop header found `i < limit` just before, and nothing else in the loop writes `i` | `i` was at most the maximum minus one |
+
+A narrow counter (`i8`, `i16`, `i32`) stepping outside such a loop wraps within a
+run and answers ⊤, as does a step of two or more, a second write in the loop, or a
+header read in a wider type than the counter. `hir_analyses::bounds::relational::dataflow::guarded_steps`
+holds the second row and `nonneg::step_cannot_wrap` the first.
 
 The least fixpoint over definitions is the kernel's `dataflow::grow_fixpoint`. The
 pass keeps only the definition and exclusion scan and the monotonicity of the

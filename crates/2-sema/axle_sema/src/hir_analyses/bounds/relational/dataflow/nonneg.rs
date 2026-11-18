@@ -35,11 +35,13 @@
 //!
 //! # The one rule the domain cannot state
 //!
-//! The **self-induction** `slf + c` (`c` a non-negative literal) — a loop counter,
-//! wrapping only after ~2^63 increments. No interval reasoning reaches it:
-//! `[0, +∞) + [1, 1]` fits no window, and the argument is about *bounded
-//! execution*, not the value's range. It is consumer policy, named as such below,
-//! and the only place this module answers a sign question without the kernel.
+//! The **self-induction** `slf + c` (`c` a non-negative literal) — a loop counter
+//! of a type wide enough that no run reaches the wrap. No interval reasoning
+//! reaches it: `[0, +∞) + [1, 1]` fits no window, and the argument is about
+//! *bounded execution*, not the value's range. It is consumer policy, named as
+//! such below, and the only place this module answers a sign question without
+//! the kernel. [`step_cannot_wrap`] holds the whole condition: a narrow type or
+//! a large step wraps within a run, and the local answers ⊤.
 //!
 //! Everything else — a call, a parameter (unknown sign), a cast (may truncate) — is
 //! ⊤, and the local is excluded: an unproven index keeps its bounds check.
@@ -57,6 +59,7 @@ use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::dataflow::grow_fixpoint;
 use axle_sema_kernel::interval::{Interval, POS_INF};
 
+use super::guarded_steps::GuardedSteps;
 use crate::hir_analyses::nonneg_facts::{
     interval_proves_nonneg, literal_proves_nonneg, SRC_RELATIONAL,
 };
@@ -80,12 +83,33 @@ fn nonneg_window(ty: &axle_hir::HirType) -> Interval {
     }
 }
 
+/// Increments of one step a run is assumed unable to make: a counter that would
+/// need more of them than this to leave its type's window is taken never to wrap.
+///
+/// A bound on execution, not on a value — which is why the kernel's interval
+/// transfers cannot state it. An `i8`, `i16` or `i32` counter wraps within a
+/// run and is refused; an `i64` stepping by a small constant is admitted.
+const INDUCTION_STEPS_NEVER_REACHED: i128 = 1 << 40;
+
+/// Whether repeating `+ step` on a value of `ty` is taken never to wrap
+/// negative, from a non-negative start.
+fn step_cannot_wrap(ty: &axle_hir::HirType, step: i128) -> bool {
+    let Some(Interval::Range { hi, .. }) = int_type_range(ty) else {
+        return false;
+    };
+    // A zero step is the identity: it cannot wrap, and a division by it is not asked.
+    let step = step.max(1);
+    hi / step >= INDUCTION_STEPS_NEVER_REACHED
+}
+
 /// The locals proven `≥ 0` (see the module doc). Sound to union with
 /// `compute_nonneg_locals` for a lower-bound check.
 pub(crate) fn nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
     let mut defs = DefScan {
         defs: HashMap::new(),
         excluded: HashSet::new(),
+        types: HashMap::new(),
+        guarded: GuardedSteps::of(body),
     };
     for stmt in &body.stmts {
         defs.visit_stmt(stmt);
@@ -128,11 +152,28 @@ pub(crate) fn nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
 struct DefScan {
     defs: HashMap<LocalId, Vec<HirExpr>>,
     excluded: HashSet<LocalId>,
+    /// The declared type of each local the scan met a declaration for: the width
+    /// that decides whether an increment can wrap. A local without one (a
+    /// parameter written in the body) has no width to judge by.
+    types: HashMap<LocalId, axle_hir::HirType>,
+    /// The increments a loop header keeps from wrapping: they define nothing and
+    /// exclude nothing, whatever the counter's width.
+    guarded: GuardedSteps,
+}
+
+impl DefScan {
+    /// Whether `local += step` keeps `local ≥ 0` for a type of the declared width.
+    fn step_keeps_nonneg(&self, local: LocalId, step: i128) -> bool {
+        self.types
+            .get(&local)
+            .is_some_and(|ty| step_cannot_wrap(ty, step))
+    }
 }
 
 impl HirVisit for DefScan {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+            self.types.insert(d.local, d.ty.clone());
             match d.init.as_ref() {
                 Some(init) => self.defs.entry(d.local).or_default().push(init.clone()),
                 // An uninitialised local has an unknown first value.
@@ -145,6 +186,10 @@ impl HirVisit for DefScan {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        if self.guarded.guards(expr) {
+            walk_hir_expr(self, expr);
+            return;
+        }
         match &expr.kind {
             HirExprKind::Assign(a) => {
                 if let HirLValue::Local(l) = &a.target {
@@ -153,10 +198,12 @@ impl HirVisit for DefScan {
             }
             HirExprKind::Compound(c) => {
                 if let HirLValue::Local(l) = &c.target {
-                    // `l += k` (k a non-negative literal) preserves `l ≥ 0`;
-                    // every other compound may cross zero.
+                    // `l += k` (k a non-negative literal) preserves `l ≥ 0` while
+                    // the type's width keeps it from wrapping; every other
+                    // compound may cross zero.
                     let preserving = matches!(c.op, CompoundOp::Arith(ArithOp::Add))
-                        && literal_proves_nonneg(&c.value).is_some();
+                        && literal_proves_nonneg(&c.value)
+                            .is_some_and(|step| self.step_keeps_nonneg(*l, step));
                     if !preserving {
                         self.excluded.insert(*l);
                     }
@@ -165,7 +212,7 @@ impl HirVisit for DefScan {
             HirExprKind::IncDec(d) => {
                 if let HirLValue::Local(l) = &d.target {
                     let is_inc = matches!(d.op, IncDecOp::PreInc | IncDecOp::PostInc);
-                    if !is_inc {
+                    if !is_inc || !self.step_keeps_nonneg(*l, 1) {
                         self.excluded.insert(*l);
                     }
                 }
@@ -182,14 +229,14 @@ impl HirVisit for DefScan {
 }
 
 /// `true` when `base op step` is the self-induction step `slf + c` (`base ==
-/// slf`, `step` a non-negative literal) — a loop counter / accumulator
-/// increment. The one sign fact this module asserts without the interval
-/// domain: it rests on bounded execution (~2^63 increments to wrap), which is a
-/// statement about how long the program runs and not about the value's range,
-/// so no transfer function can produce it.
+/// slf`, `step` a non-negative literal) of a type that cannot wrap within a
+/// run — a loop counter / accumulator increment. The one sign fact this module
+/// asserts without the interval domain: it rests on bounded execution
+/// ([`step_cannot_wrap`]), which is a statement about how long the program runs
+/// and not about the value's range, so no transfer function can produce it.
 fn is_induction_step(base: &HirExpr, step: &HirExpr, slf: LocalId) -> bool {
     matches!(&base.kind, HirExprKind::Local(id) if *id == slf)
-        && literal_proves_nonneg(step).is_some()
+        && literal_proves_nonneg(step).is_some_and(|c| step_cannot_wrap(&base.ty, c))
 }
 
 /// `true` when `e` is provably `≥ 0` given the proven-non-negative `set` (local
@@ -678,6 +725,85 @@ mod tests {
 
     fn is_proven_nonneg(body: &HirBlock, id: u32) -> bool {
         nonneg_locals(body).contains(&LocalId::new(id))
+    }
+
+    const COUNTER: u32 = 0;
+    const LARGE_STEP: i128 = 1 << 30;
+
+    fn counter_decl(ty: HirType) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(COUNTER),
+                name: "counter".into(),
+                ty,
+                init: Some(lit(0)),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn counter_compound(step: i128) -> HirStmt {
+        effect_stmt(node(HirExprKind::Compound(HirCompoundExpr {
+            op: CompoundOp::Arith(ArithOp::Add),
+            target: HirLValue::Local(LocalId::new(COUNTER)),
+            value: Box::new(lit(step)),
+        })))
+    }
+
+    fn counter_increment() -> HirStmt {
+        effect_stmt(node(HirExprKind::IncDec(HirIncDecExpr {
+            target: HirLValue::Local(LocalId::new(COUNTER)),
+            op: IncDecOp::PostInc,
+        })))
+    }
+
+    fn counter_assign(ty: HirType, step: i128) -> HirStmt {
+        let mut sum = arith(ArithOp::Add, local(COUNTER), lit(step));
+        sum.ty = ty.clone();
+        if let HirExprKind::ArithBinary(b) = &mut sum.kind {
+            b.lhs.ty = ty;
+        }
+        effect_stmt(assign_local(COUNTER, sum))
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_a_narrow_counter_that_wraps_within_a_run() {
+        for ty in [HirType::I8, HirType::I16, HirType::I32] {
+            let by_compound = body_of(vec![counter_decl(ty.clone()), counter_compound(1)]);
+            let by_increment = body_of(vec![counter_decl(ty.clone()), counter_increment()]);
+            let by_assign = body_of(vec![counter_decl(ty.clone()), counter_assign(ty, 1)]);
+            assert!(!is_proven_nonneg(&by_compound, COUNTER), "`+= 1`");
+            assert!(!is_proven_nonneg(&by_increment, COUNTER), "`++`");
+            assert!(!is_proven_nonneg(&by_assign, COUNTER), "`= self + 1`");
+        }
+    }
+
+    #[test]
+    fn test_nonneg_locals_keeps_a_wide_counter_stepping_by_a_small_constant() {
+        let by_compound = body_of(vec![counter_decl(HirType::I64), counter_compound(1)]);
+        let by_increment = body_of(vec![counter_decl(HirType::I64), counter_increment()]);
+        let by_assign = body_of(vec![
+            counter_decl(HirType::I64),
+            counter_assign(HirType::I64, 1),
+        ]);
+        assert!(is_proven_nonneg(&by_compound, COUNTER), "`+= 1`");
+        assert!(is_proven_nonneg(&by_increment, COUNTER), "`++`");
+        assert!(is_proven_nonneg(&by_assign, COUNTER), "`= self + 1`");
+    }
+
+    #[test]
+    fn test_nonneg_locals_refuses_a_step_large_enough_to_wrap_a_wide_counter() {
+        let huge = i128::from(i64::MAX) / 2;
+        for step in [LARGE_STEP * LARGE_STEP, huge] {
+            let by_compound = body_of(vec![counter_decl(HirType::I64), counter_compound(step)]);
+            let by_assign = body_of(vec![
+                counter_decl(HirType::I64),
+                counter_assign(HirType::I64, step),
+            ]);
+            assert!(!is_proven_nonneg(&by_compound, COUNTER), "`+= {step}`");
+            assert!(!is_proven_nonneg(&by_assign, COUNTER), "`= self + {step}`");
+        }
     }
 
     #[test]

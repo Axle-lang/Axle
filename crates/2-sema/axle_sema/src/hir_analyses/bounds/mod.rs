@@ -116,6 +116,82 @@ fn probeCovered(a : i32[], n : i64) : i64 {
     }
 
     #[test]
+    fn test_relational_narrow_counter_under_its_own_header_elides_the_access() {
+        // The twin of the wrapping probe below: an `i32` counter compared against
+        // an `i32` bound in its own width cannot step past its maximum, whatever
+        // the width, so the lower half of the guard is provable.
+        let p = lowered(
+            r#"
+fn probeNarrowGuarded(a : i32[], n : i32) : i64 {
+    let mut s : i64 = 0;
+    if (n as i64 <= a.length) {
+        let mut i : i32 = 0;
+        while (i < n) {
+            s = s + (a[i] as i64);
+            i = i + 1;
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(
+            checks_in(&p, "probeNarrowGuarded"),
+            vec![BoundsCheckPolicy::Elided]
+        );
+    }
+
+    #[test]
+    fn test_relational_narrow_counter_compared_in_a_wider_type_keeps_the_check() {
+        // `i < n` is read in `i64`, so it says nothing about the `i8`'s own
+        // maximum: the counter wraps to -128 and the guard still holds.
+        let p = lowered(
+            r#"
+fn probeNarrowWraps(a : i32[], n : i64) : i64 {
+    let mut s : i64 = 0;
+    if (n <= a.length) {
+        let mut i : i8 = 0;
+        while (i < n) {
+            s = s + (a[i] as i64);
+            i += 1;
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(
+            checks_in(&p, "probeNarrowWraps"),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
+    fn test_relational_narrow_counter_stepped_twice_keeps_the_check() {
+        // The second step runs on a value the header never saw.
+        let p = lowered(
+            r#"
+fn probeSteppedTwice(a : i32[], n : i32) : i64 {
+    let mut s : i64 = 0;
+    if (n as i64 <= a.length) {
+        let mut i : i32 = 0;
+        while (i < n) {
+            s = s + (a[i] as i64);
+            i += 1;
+            i += 1;
+        }
+    }
+    return s;
+}
+"#,
+        );
+        assert_eq!(
+            checks_in(&p, "probeSteppedTwice"),
+            vec![BoundsCheckPolicy::Checked]
+        );
+    }
+
+    #[test]
     fn test_relational_inclusive_bound_past_the_length_keeps_the_check() {
         // `i <= n` lets `i` reach `n == a.length`, one past the last element.
         let p = lowered(
