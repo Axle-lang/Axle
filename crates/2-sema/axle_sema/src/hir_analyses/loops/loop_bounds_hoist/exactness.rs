@@ -21,7 +21,7 @@
 //!
 //! An operand is known `≥ 0` when it is a non-negative literal, an array
 //! length, a local the body's non-negativity facts hold
-//! (`index_signedness::compute_nonneg_locals`), or a value widened from an
+//! (`relational::proven_nonneg_locals`), or a value widened from an
 //! unsigned type. Anything else is unknown, which claims less, never more.
 
 use std::collections::HashSet;

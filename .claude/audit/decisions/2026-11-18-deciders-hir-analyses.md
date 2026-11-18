@@ -15,6 +15,12 @@ through `BoundsCheckPolicy::elide`; the proof tag is not stored. F12 holds
 over the corpus (`arena_stamp_agreement`: no disagreement, floor above zero). The
 CONV-040 gaps of F2/F4/F14 are closed. F10, F7, F11 and the provenance of F5 remain.
 
+Follow-up (lot 5): F2's last two recomputing consumers (`loop_bounds_hoist`,
+`strength_reduce`) read the one door, `proven_nonneg_locals(body)`, which unions both
+engines over the body handed in. Over the sema corpus the door agreed with the old
+stamp-plus-relational union at every one of its 13 584 calls (723 with a non-empty
+stamp), so recomputing the literal half moved no answer.
+
 The question asked of each fact: how many places answer it, at which point in
 the pipeline, through which carrier, and who reads it.
 

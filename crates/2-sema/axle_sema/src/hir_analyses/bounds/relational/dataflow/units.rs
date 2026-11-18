@@ -101,7 +101,7 @@ impl<'a> UnitSources<'a> {
         if scan.bailed() || has_nothing_to_prove {
             return None;
         }
-        let nonneg = nonneg::proven_nonneg_locals(f);
+        let nonneg = nonneg::proven_nonneg_locals(&f.body);
         Some(whole_program::Unit {
             fid: f.id,
             name: f.name.clone(),

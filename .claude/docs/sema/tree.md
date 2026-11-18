@@ -380,7 +380,7 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43534  (304 fichiers)
+  hir_analyses/                            43536  (304 fichiers)
     mod.rs                                   143
     schedule.rs                              398
     schedule_bounds.rs                       108
@@ -392,7 +392,7 @@ src/
       param_abi_attrs.rs                     389
       param_ref_attrs.rs                     108
       param_ref_walk.rs                      392
-    arithmetic/                             2099  (20 fichiers)
+    arithmetic/                             2098  (20 fichiers)
       div_guard.rs                           131
       loop_invariant_divisor.rs              246
       mod.rs                                  16
@@ -405,8 +405,8 @@ src/
         tested.rs                            199
         tests.rs                             441  [test]
         verdict.rs                           347
-      index_signedness/                      260  (4 fichiers)
-        mod.rs                                39
+      index_signedness/                      259  (4 fichiers)
+        mod.rs                                38
         nonneg.rs                            104
         run.rs                                32
         stamp.rs                              85
@@ -416,7 +416,7 @@ src/
         plan.rs                              152
         tests.rs                             268  [test]
         tours.rs                             137
-    bounds/                                18889  (123 fichiers)
+    bounds/                                18892  (123 fichiers)
       bounds_dom.rs                          400
       mod.rs                                  22
       narrowing_roundtrip.rs                  61
@@ -460,11 +460,11 @@ src/
           tests.rs                           790  [test]
           unbound.rs                          23
           uses.rs                            355
-      relational/                          13456  (86 fichiers)
+      relational/                          13459  (86 fichiers)
         methods.rs                            69
-        mod.rs                               104
+        mod.rs                               105
         run.rs                               258
-        test_support.rs                      310  [test]
+        test_support.rs                      308  [test]
         trace.rs                             303  [test]
         container/                          1539  (8 fichiers)
           bare_term.rs                        26
@@ -475,12 +475,12 @@ src/
           positivity.rs                      264
           positivity_discharge.rs            256
           positivity_local.rs                195
-        dataflow/                           1590  (8 fichiers)
+        dataflow/                           1592  (8 fichiers)
           flow.rs                            448
           guarded_steps.rs                    78
           merge.rs                            65
           mod.rs                              18
-          nonneg.rs                          301
+          nonneg.rs                          303
           read_solved.rs                     327
           units.rs                           229
           width_stamp.rs                     124
@@ -1188,7 +1188,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              50625  (302 fichiers)
+  hir_passes/                              50626  (302 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1509,13 +1509,13 @@ src/
       safe_field_narrow.rs                    71
       test_support.rs                         83  [test]
       value_needs.rs                         316  [test]
-    numeric/                                2597  (15 fichiers)
+    numeric/                                2598  (15 fichiers)
       abs_idiom.rs                           300
       const_fold.rs                          394
       mod.rs                                  11
       peephole.rs                            395
       return_widening.rs                     136
-      strength_reduce.rs                     382
+      strength_reduce.rs                     383
       mersenne_modulo/                       379  (5 fichiers)
         dividend.rs                           60
         divisor.rs                            98

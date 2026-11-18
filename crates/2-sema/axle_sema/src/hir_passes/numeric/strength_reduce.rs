@@ -4,9 +4,10 @@
 //! `Mul(x, 2^n)` → `Shl(x, n)` (and the negative forms → `Neg(Shl(..))`), exact
 //! because Axle's `*` wraps in two's complement; `Div`/`Mod(x, 2^n)` →
 //! `x >>> n` / `x & (2^n − 1)` **only** on a dividend proven ≥ 0 (the per-body
-//! non-negativity set shared with `hir_analyses::index_signedness`), where the
-//! round-toward-zero rule and the logical shift agree; and an identity-typed
-//! `Cast{Reinterpret}` collapses to its operand.
+//! non-negativity set every lower-bound consumer reads,
+//! [`proven_nonneg_locals`]), where the round-toward-zero rule and the logical
+//! shift agree; and an identity-typed `Cast{Reinterpret}` collapses to its
+//! operand.
 //!
 //! # What is deliberately left alone
 //!
@@ -38,7 +39,7 @@ use axle_hir::{
     HirProgram, HirUnaryExpr, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness, UnaryOp,
 };
 
-use crate::hir_analyses::index_signedness::compute_nonneg_locals;
+use crate::hir_analyses::relational::proven_nonneg_locals;
 
 /// Public entry: apply strength reduction across every function in
 /// `program`.
@@ -76,12 +77,12 @@ impl HirVisitMut for StrengthReducer<'_> {
         // Recompute the non-negativity proof for this body before walking
         // it: local ids are body-scoped, so a stale set from a sibling body
         // could wrongly prove a same-numbered local ≥ 0.
-        self.nonneg = compute_nonneg_locals(&function.body);
+        self.nonneg = proven_nonneg_locals(&function.body);
         walk_hir_function_mut(self, function);
     }
 
     fn visit_lambda(&mut self, lambda: &mut HirLambda) {
-        self.nonneg = compute_nonneg_locals(&lambda.body);
+        self.nonneg = proven_nonneg_locals(&lambda.body);
         walk_hir_lambda_mut(self, lambda);
     }
 
@@ -988,6 +989,71 @@ mod tests {
             &returned.kind,
             HirExprKind::ArithBinary(ab) if ab.op == ArithOp::Div
         ));
+    }
+
+    /// A counter stepped by one is non-negative by the relational self-induction,
+    /// which the literal seed scan alone demotes on the write. The reducer reads
+    /// the union door, so its `counter / 8` becomes a logical shift.
+    #[test]
+    fn test_strength_reduce_stepped_counter_dividend_divides_to_logical_shift() {
+        use axle_common::Mutability;
+        use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl};
+
+        let counter = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "counter".into(),
+                ty: HirType::I64,
+                init: Some(lit_of(0, HirType::I64)),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let step = HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(LocalId::new(0)),
+                    value: Box::new(arith(
+                        ArithOp::Add,
+                        var_of(HirType::I64),
+                        lit_of(1, HirType::I64),
+                        HirType::I64,
+                    )),
+                }),
+            )),
+            Span::dummy(),
+        );
+        let ret = HirStmt::new(
+            HirStmtKind::Return(Some(arith(
+                ArithOp::Div,
+                var_of(HirType::I64),
+                lit_of(POWER_OF_TWO, HirType::I64),
+                HirType::I64,
+            ))),
+            Span::dummy(),
+        );
+        let mut function = HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(vec![counter, step, ret], Span::dummy()),
+            ..Default::default()
+        };
+        let mut ids = NodeIdAllocator::new(1);
+        StrengthReducer {
+            ids: &mut ids,
+            nonneg: HashSet::new(),
+        }
+        .visit_function(&mut function);
+        let HirStmtKind::Return(Some(returned)) = &function.body.stmts[2].kind else {
+            panic!("the body still returns the quotient");
+        };
+        assert!(
+            matches!(&returned.kind, HirExprKind::BitBinary(bb) if bb.op == BitOp::Ushr),
+            "a counter the self-induction proves non-negative divides by a logical shift, got {:?}",
+            returned.kind
+        );
     }
 
     /// `x - x*(-1)` is `2x`: the linear combination folds `1 - c` to `2`, which

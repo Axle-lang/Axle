@@ -19,7 +19,7 @@ use super::scan::{scan_region, RegionFacts};
 use super::sites::SiteEnv;
 use super::stable_callees::StableCallees;
 use super::verdict::loop_declined;
-use crate::hir_analyses::index_signedness::compute_nonneg_locals;
+use crate::hir_analyses::relational::proven_nonneg_locals;
 
 /// Stamp loop bounds prechecks across every source body
 /// ([`axle_hir::HirFunction::is_source_body`]).
@@ -56,7 +56,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .collect();
         // Read off the whole body: a loop's induction is bound by its header,
         // outside the loop body a covered index sits in.
-        let nonneg = compute_nonneg_locals(&function.body);
+        let nonneg = proven_nonneg_locals(&function.body);
         let mut hoister = Hoister {
             ids: &mut ids,
             program: &facts,

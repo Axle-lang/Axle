@@ -60,6 +60,7 @@ use axle_sema_kernel::dataflow::grow_fixpoint;
 use axle_sema_kernel::interval::{Interval, POS_INF};
 
 use super::guarded_steps::GuardedSteps;
+use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 use crate::hir_analyses::nonneg_facts::{
     interval_proves_nonneg, literal_proves_nonneg, SRC_RELATIONAL,
 };
@@ -83,16 +84,17 @@ fn nonneg_window(ty: &axle_hir::HirType) -> Interval {
     }
 }
 
-/// The lower-bound witness every consumer of `f` reads: the seed set
-/// `index_signedness` stamped, with the relational proof over the body as it
-/// stands now unioned on top.
+/// The lower-bound witness every consumer of a body reads: the literal seed set
+/// ([`compute_nonneg_locals`]) with the relational proof unioned on top, both
+/// over `body` as it stands now.
 ///
-/// The one place the two engines meet. The relational proof is recomputed rather
-/// than stamped because the consumers run after rewrites of the body, and it is
-/// a pure function of the body they hand it.
-pub(crate) fn proven_nonneg_locals(f: &axle_hir::HirFunction) -> HashSet<LocalId> {
-    let mut proven = f.nonneg_locals.clone();
-    proven.extend(nonneg_locals(&f.body));
+/// The one place the two engines meet. Both are recomputed rather than read off
+/// [`axle_hir::HirFunction::nonneg_locals`] because a consumer may run before
+/// `index_signedness` stamps it (`strength_reduce`, a lambda body) or after a
+/// rewrite of the body, and both engines are pure functions of the body handed in.
+pub(crate) fn proven_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
+    let mut proven = compute_nonneg_locals(body);
+    proven.extend(nonneg_locals(body));
     proven
 }
 

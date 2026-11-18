@@ -41,7 +41,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
     for function in program.iter_rewritable_functions_mut() {
         // The lower-bound witness `fault_lower` discharges its own reads on.
-        let nonneg = proven_nonneg_locals(function);
+        let nonneg = proven_nonneg_locals(&function.body);
         let mut walk = Rewrite {
             reads: &reads,
             table: &table,

@@ -483,6 +483,22 @@ run and answers ⊤, as does a step of two or more, a second write in the loop, 
 header read in a wider type than the counter. `hir_analyses::bounds::relational::dataflow::guarded_steps`
 holds the second row and `nonneg::step_cannot_wrap` the first.
 
+**One door.** The literal seeds of `index_signedness` and this proof meet in one
+place, `proven_nonneg_locals(body)`, and every consumer of "is this local `≥ 0`"
+reads it:
+
+| Consumer | What the set licenses |
+|---|---|
+| `relational` (the solve) | the `≥ 0` floor edge of a local |
+| `fault_lower`, `accessor_coalesce` | dropping the `index < 0` half of a guard |
+| `loop_bounds_hoist` | the `nsw` / `nuw` marks on a covered index |
+| `strength_reduce` | a `Div` / `Mod` by `2^k` lowered to a shift and a mask |
+
+The door recomputes both engines over the body it is handed. `strength_reduce` runs
+before `index_signedness` stamps `HirFunction::nonneg_locals`, and the others run
+after rewrites, so a stamp read there would be either absent or stale. Only
+`bounds_redundancy` reads the stamp, which holds the literal seeds alone.
+
 The least fixpoint over definitions is the kernel's `dataflow::grow_fixpoint`. The
 pass keeps only the definition and exclusion scan and the monotonicity of the
 predicate. That scan must reach the **block tail expression** (`body.result`), not
