@@ -16,6 +16,7 @@ pub(super) mod for_function;
 pub(super) mod inline_elements;
 pub(super) mod return_exit;
 pub(super) mod rewrite;
+pub(super) mod site_decision;
 pub(super) mod stmt;
 pub(super) mod terminates;
 pub(super) mod throw_exit;

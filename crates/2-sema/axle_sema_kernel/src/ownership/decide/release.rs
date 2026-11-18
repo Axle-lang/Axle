@@ -24,6 +24,8 @@ pub enum ReleaseOwner<L, T> {
     Container,
     /// The owning class's destructor, the value being stored in its field.
     Field,
+    /// A holder the departure proves without naming.
+    HandedOn,
     /// The last drop of a counted object.
     Counted,
     /// Declared to be left unreleased, never silently.
@@ -74,6 +76,9 @@ pub enum LeakReason {
     ReceiverUnread,
     /// The value sits in a trait-typed slot whose implementers are open.
     OpenTraitSlot,
+    /// No escape verdict reached the site, so nothing proves who owns it: the
+    /// walk takes the leak rather than guess.
+    EscapeUnproven,
     /// A native routine owns the storage.
     NativeOwned,
     /// A handle was dropped without its closing call.

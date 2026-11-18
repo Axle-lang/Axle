@@ -51,6 +51,11 @@ impl<S: Ord + Clone, L, T> DecisionTable<S, L, T> {
         self.decisions.get(site)
     }
 
+    /// Every filed site with its decision, in site order.
+    pub fn iter(&self) -> impl Iterator<Item = (&S, &Decision<L, T>)> {
+        self.decisions.iter()
+    }
+
     /// Close against the sites the program holds: `unproven()` lists those whose
     /// decision is a refusal, `acquired()` those with none filed.
     pub fn close(self, sites: impl IntoIterator<Item = S>) -> Closed<S> {

@@ -17,7 +17,7 @@
 //! closing, so this order and the release ledger say the same thing about who
 //! releases what.
 
-use axle_hir::{AllocEscape, HirStmt, LocalId};
+use axle_hir::{HirStmt, LocalId};
 
 /// Which block a cleanup frame is.
 ///
@@ -82,16 +82,4 @@ pub(in super::super) enum ExitPaths {
     /// the entry, which leaks what it releases on those paths and frees it on
     /// none.
     NormalExitsOnly,
-}
-
-impl ExitPaths {
-    /// The exits that run the release of an allocation carrying `escape`, or
-    /// `None` when the frame owes it nothing: its new owner releases it.
-    pub(in super::super) fn owed_for(escape: AllocEscape) -> Option<Self> {
-        match escape {
-            AllocEscape::Confined | AllocEscape::OutlivesItsSlot => Some(ExitPaths::EveryExit),
-            AllocEscape::EscapesToJoinedTasks => Some(ExitPaths::NormalExitsOnly),
-            AllocEscape::Unproven | AllocEscape::Escapes => None,
-        }
-    }
 }

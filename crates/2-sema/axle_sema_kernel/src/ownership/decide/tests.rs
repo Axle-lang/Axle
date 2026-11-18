@@ -25,9 +25,10 @@ const ALL_KEPT_AT: [KeptAt; 11] = [
     KeptAt::Unmodelled,
 ];
 
-const ALL_LEAKS: [LeakReason; 5] = [
+const ALL_LEAKS: [LeakReason; 6] = [
     LeakReason::ReceiverParked,
     LeakReason::ReceiverUnread,
+    LeakReason::EscapeUnproven,
     LeakReason::OpenTraitSlot,
     LeakReason::NativeOwned,
     LeakReason::HandleAbandoned,
@@ -149,6 +150,13 @@ fn conditional(kind: DepartureKind<&'static str>) -> Dep {
     Departure {
         kind,
         reach: DepartureReach::Conditional { flag: FLAG },
+    }
+}
+
+fn from_statement(kind: DepartureKind<&'static str>) -> Dep {
+    Departure {
+        kind,
+        reach: DepartureReach::FromStatement,
     }
 }
 
@@ -293,6 +301,29 @@ fn test_decide_outlives_its_slot_frame_not_stack() {
 }
 
 #[test]
+fn test_decide_departure_from_a_statement_frame_until_it() {
+    let d = decide(&site(
+        Escape::Escapes,
+        vec![from_statement(DepartureKind::HandedOn)],
+    ));
+    assert_eq!(d.normal, Owner::Frame);
+}
+
+#[test]
+fn test_decide_handed_on_names_its_reach() {
+    let always_handed = decide(&site(
+        Escape::Escapes,
+        vec![always(DepartureKind::HandedOn)],
+    ));
+    assert_eq!(always_handed.normal, Owner::HandedOn);
+    let conditionally = decide(&site(
+        Escape::Escapes,
+        vec![conditional(DepartureKind::HandedOn)],
+    ));
+    assert_eq!(conditionally.normal, Owner::FrameFlagged { flag: FLAG });
+}
+
+#[test]
 fn test_decide_join_counted_and_declared_leak_answer_by_kind() {
     let join = decide(&site(
         Escape::Escapes,
@@ -324,6 +355,7 @@ fn departure_kinds() -> Vec<DepartureKind<&'static str>> {
         DepartureKind::OwnParam,
         DepartureKind::Container,
         DepartureKind::Field,
+        DepartureKind::HandedOn,
         DepartureKind::Counted,
         DepartureKind::Join { join: JOIN },
     ];
@@ -334,7 +366,13 @@ fn departure_kinds() -> Vec<DepartureKind<&'static str>> {
 fn departure_alphabet() -> Vec<Dep> {
     departure_kinds()
         .into_iter()
-        .flat_map(|kind| [always(kind.clone()), conditional(kind)])
+        .flat_map(|kind| {
+            [
+                always(kind.clone()),
+                conditional(kind.clone()),
+                from_statement(kind),
+            ]
+        })
         .collect()
 }
 
@@ -346,7 +384,8 @@ fn arm_key(kind: &DepartureKind<&'static str>) -> String {
         DepartureKind::Launch
         | DepartureKind::OwnParam
         | DepartureKind::Container
-        | DepartureKind::Field => "flagged".to_string(),
+        | DepartureKind::Field
+        | DepartureKind::HandedOn => "flagged".to_string(),
         other => format!("{other:?}"),
     }
 }
@@ -357,6 +396,19 @@ struct Shape {
     departures: Departures<&'static str, &'static str>,
     two_rules: bool,
     departs: bool,
+    /// The frame owns the value until the one departure, which starts at a
+    /// statement.
+    frame_until_departure: bool,
+}
+
+/// A transfer that starts at a statement leaves the frame the owner until it;
+/// a count, a join and a declared leak answer by what they are.
+fn frame_until_departure(departure: &Dep) -> bool {
+    let transfers = !matches!(
+        departure.kind,
+        DepartureKind::Counted | DepartureKind::Join { .. } | DepartureKind::Leaks { .. }
+    );
+    transfers && departure.reach == DepartureReach::FromStatement
 }
 
 fn departure_shapes() -> Vec<Shape> {
@@ -365,18 +417,21 @@ fn departure_shapes() -> Vec<Shape> {
         departures: Departures::None,
         two_rules: false,
         departs: false,
+        frame_until_departure: false,
     }];
     for first in &alphabet {
         shapes.push(Shape {
             departures: Departures::One(first.clone()),
             two_rules: false,
             departs: true,
+            frame_until_departure: frame_until_departure(first),
         });
         for second in &alphabet {
             shapes.push(Shape {
                 departures: Departures::Stacked(vec![first.clone(), second.clone()]),
                 two_rules: true,
                 departs: true,
+                frame_until_departure: false,
             });
         }
     }
@@ -390,6 +445,7 @@ fn departure_shapes() -> Vec<Shape> {
                 },
                 two_rules: arm_key(first) != arm_key(second),
                 departs: true,
+                frame_until_departure: false,
             });
         }
     }
@@ -435,7 +491,11 @@ fn test_decide_every_site_facts_combination_yields_one_owner() {
                     (true, _) => shape.two_rules,
                 };
                 assert_eq!(d.normal.is_unproven(), refused, "{facts:?}");
-                assert_eq!(d.normal == Owner::Frame, !shape.departs && !refused);
+                assert_eq!(
+                    d.normal == Owner::Frame,
+                    (!shape.departs && !refused) || shape.frame_until_departure,
+                    "{facts:?}"
+                );
 
                 match constructor {
                     ConstructorRaising::CannotRaise => assert_eq!(d.unwind, None),

@@ -2738,9 +2738,7 @@ la compilation d'une allocation sans verdict ou avec deux.
 
 | # | Étape | Doublon supprimé |
 |---|---|---|
-| 8 | propriétaire normal posé par sema ; drop_insertion ne s'appuie plus sur `HeapAlloc` | tier tas seul couvert |
-| 9 | drapeaux de libération et transferts aux tâches deviennent des départs donnés à `decide` | ferme §695, le reste de §696 |
-| 10 | vérificateur `release_owner_total` (Verify) : `Unproven`, double verdict, champ libéré non prouvé = erreur interne | défaut silencieux « personne ne libère » |
+| 10 | vérificateur `release_owner_total` (Verify) : `Unproven`, double verdict, champ libéré non prouvé = erreur interne ; il a besoin que les paliers arène et `T[N]` énoncent aussi leurs faits, et d'un porteur de la `DecisionTable` sur le programme | défaut silencieux « personne ne libère » |
 | 11 | un seul calcul du plan de champs, vérifié dans les deux sens | deux `FieldPlan::build` |
 
 **Autres copies de la question « ce stockage est-il frais » à converger sur

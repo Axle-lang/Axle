@@ -156,7 +156,7 @@ impl Walker<'_> {
         match stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
                 let flag = self.flag_intent(&decl);
-                self.handle_variable_decl(decl, span, out);
+                self.handle_variable_decl(decl, span, flag, out);
                 self.settle_drop_flag(flag, span, out);
             }
             HirStmtKind::Return(expr) => self.handle_return(expr, span, out),

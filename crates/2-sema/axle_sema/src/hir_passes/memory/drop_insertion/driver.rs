@@ -119,6 +119,7 @@ impl FunctionRewriter<'_> {
         let closed = walker.close_releases();
         walker.errors.extend(release_audit::unreleased(f, &closed));
         release_audit::report(f, closed);
+        release_audit::report_decisions(f, &walker.decisions);
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);

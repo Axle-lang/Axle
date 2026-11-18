@@ -273,6 +273,37 @@ left at its declaration), a name a drop flag serves, one dropped by hand, one st
 into again, a binding no later statement of its block may hand on (the escape verdict
 stands), and every binding of an `async` body.
 
+### Who owes a site: the decision
+
+The scope release of an allocation is not read off the escape verdict. Each producer
+states what it proved as the kernel's `SiteFacts` (`drop_insertion/decision/`), the
+kernel's `decide` answers with a `ReleaseOwner`, and the answer is filed per allocation
+node in a `DecisionTable` the walker holds for the function. The declaration then asks
+the table which exits release the binding (`SiteDecisions::exits_owed`).
+
+| Producer | States | Owner it earns |
+|---|---|---|
+| escape verdict `Confined`, `OutlivesItsSlot` | no departure: the frame keeps it | `Frame`, every exit |
+| escape verdict `EscapesToJoinedTasks` | `Join` | `FrameAfterJoin`, normal exits only |
+| escape verdict `Escapes`, nothing finer | `HandedOn`, every path | `HandedOn`: nothing here releases |
+| `bindings/moved_out` (`DepartureKinds`) | `OwnParam`, `Launch`, `Field`, `Container` | `Callee`, `Task`, `Field`, `Container` |
+| `bindings/drop_flags` | the same kind, `Conditional { flag }` | `FrameFlagged`: the flag settles it |
+| `bindings/departing` | the same kind, `FromStatement` | `Frame` until the statement |
+| escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
+| a `share new` initialiser | `Counted` | `Counted` |
+| a stack object, a branch of confined objects | none | `Frame` |
+
+The flag key is the owning binding, not the flag local: the flag is a local the walk mints
+after the declaration, so a decision taken at the declaration cannot name it, and
+`bindings::drop_flags` still files and declares the flag. A binding that leaves by two
+different ways states a hand-over it does not name (`HandedOn`), because the pre-walk does
+not tell the paths apart.
+
+A site is decided once; a second filing is an internal error with the allocation's span.
+`AXLE_OWNERSHIP_AUDIT` lists, per body, the sites decided `Unproven` or `Leaked`. The table's
+raising half is not read: the owner of the block a raising constructor abandons is one fact
+per constructor, `HirFunction::unwind_owner`.
+
 A producer whose discipline is exactly-*balanced* rather than exactly-*once* is kept
 off the ledger. `HeapShared<T>` is the example: its aliases are balanced one-for-one
 by `refcount_balance`. Its dec stays through a move and is dropped only by a genuine

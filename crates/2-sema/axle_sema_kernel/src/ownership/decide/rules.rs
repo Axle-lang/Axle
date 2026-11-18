@@ -80,7 +80,8 @@ fn exclusive_owner<L: Clone + PartialEq, T: Clone + PartialEq>(
 }
 
 /// A conditional departure leaves the frame owing the release on the other
-/// paths, which is a flag-guarded exit; a counted or joined or declared-leaked
+/// paths, which is a flag-guarded exit, and one that starts at a statement
+/// leaves the frame owning the value until it; a counted or joined or declared-leaked
 /// value is answered by what it is, whichever paths reach it.
 fn departure_owner<L: Clone, T: Clone>(departure: &Departure<L, T>) -> ReleaseOwner<L, T> {
     match &departure.kind {
@@ -91,6 +92,7 @@ fn departure_owner<L: Clone, T: Clone>(departure: &Departure<L, T>) -> ReleaseOw
         DepartureKind::OwnParam => on_reach(&departure.reach, ReleaseOwner::Callee),
         DepartureKind::Container => on_reach(&departure.reach, ReleaseOwner::Container),
         DepartureKind::Field => on_reach(&departure.reach, ReleaseOwner::Field),
+        DepartureKind::HandedOn => on_reach(&departure.reach, ReleaseOwner::HandedOn),
     }
 }
 
@@ -101,6 +103,7 @@ fn on_reach<L: Clone, T>(
     match reach {
         DepartureReach::Always => always,
         DepartureReach::Conditional { flag } => ReleaseOwner::FrameFlagged { flag: flag.clone() },
+        DepartureReach::FromStatement => ReleaseOwner::Frame,
     }
 }
 

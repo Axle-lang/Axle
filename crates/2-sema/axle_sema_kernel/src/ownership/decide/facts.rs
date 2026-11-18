@@ -38,6 +38,9 @@ pub enum DepartureReach<L> {
         /// The runtime flag the frame's exit can test.
         flag: L,
     },
+    /// From one statement of the frame's own block on: until it, the frame
+    /// still owns the value, and every exit before it releases.
+    FromStatement,
 }
 
 /// The way a value leaves the frame that allocated it.
@@ -51,6 +54,10 @@ pub enum DepartureKind<T> {
     Container,
     /// Stored into an owned field.
     Field,
+    /// Handed to a holder the producer proves without naming: the caller that
+    /// receives a returned value, a handler that receives a thrown one, a place
+    /// the frame does not reclaim.
+    HandedOn,
     /// Shared under a count: the last drop releases.
     Counted,
     /// Returned by a join, the frame releasing after it.

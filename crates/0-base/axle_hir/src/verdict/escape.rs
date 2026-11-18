@@ -70,17 +70,6 @@ pub enum AllocEscape {
 }
 
 impl AllocEscape {
-    /// `true` when the scope that allocated this value is the one that must
-    /// release it.
-    pub fn is_confined(self) -> bool {
-        match self {
-            AllocEscape::Confined
-            | AllocEscape::OutlivesItsSlot
-            | AllocEscape::EscapesToJoinedTasks => true,
-            AllocEscape::Unproven | AllocEscape::Escapes => false,
-        }
-    }
-
     /// `true` when whoever the value escaped to releases it, so the frame files
     /// no release of its own.
     pub fn is_released_by_its_new_owner(self) -> bool {

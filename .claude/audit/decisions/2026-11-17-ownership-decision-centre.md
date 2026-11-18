@@ -1,6 +1,6 @@
 # Ownership decision centre — architecture sketch
 
-Status: accepted; migration in progress (steps 1, 1b, 2, 3, 4, 6, 7 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18.
+Status: accepted; migration in progress (steps 1, 1b, 2, 3, 4, 6, 7, 8, 9 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18.
 Resume from §0 below; the open work is ledger entry `§701` (`.claude/roadmap/refactor.md`).
 
 The rule this sketch enforces: **every ownership question has one decider,
@@ -32,6 +32,8 @@ Deviations from §3, decided on reading the code:
 | `802b8cb50` | §700 fixed: `bindings/departing`, the frame owns a fresh binding until it leaves its block |
 | `a347591a1` | §696, move off a statement's spine: `bindings/flag_in_place` marks the flag at the argument. Its corpus run found a double release: a move in a `let` initialiser, a `return` value or under a strict operator (`take(c) + 1`) at the declaring depth counted as off the spine, so an `own` hand-over that always happens was flagged and the caller kept a release; fixed by counting those spines in `flag_candidates` and walking operator operands in the one spine walk `CallMoves` shares. Form removed from §696, CHANGELOG line added |
 | `fresh_storage` | `bindings/fresh_storage`: one definition of "fresh storage" (`FreshStorage::of`) for `flag_candidates`, `departing` and `hand_release`, which kept three partial matches that disagreed on arrays |
+
+| `fileReleaseDecisions` | steps 8 + 9: heap sites decided from `SiteFacts` and filed per site (0.C); the scope release reads the filed decision |
 
 Next, in order: 10 (the verifier) and 11 (one field plan).
 
@@ -77,12 +79,10 @@ beside a lent buffer no longer makes the buffer the task's). Still a leak: a sto
 or a loop, a store from another name, a body with a `try`, a raise between the launch and the
 await.
 
-**6. Steps 8 + 9.** Do not start with step 8: alone it renames `AllocEscape`.
-What remains of 9 after items 1–5 is to make `bindings/departing`,
-`bindings/drop_flags` and the handover state their verdict as `Departures`
-given to the kernel's `decide`, and file the `Decision` per site in a
-`DecisionTable` — the input step 10 needs. Each producer keeps its proof; only
-the verdict moves.
+**6. Steps 8 + 9. Done** for the heap tier, the branch of confined objects, the stack object
+and the counted object (see 0.C). Left for step 10: the arena tier and `T[N]` buffers, whose
+releaser is the tier and which no `ReleaseOwner` variant names yet, and the displaced value of
+a reassignment (`reclaim/joined_displaced`), which is not an allocation site.
 
 **7. Step 10, the verifier.** A `Verify` row after `drop_insertion`
 (`hir_builder/pipeline/checks_schedule.rs`) closing the `DecisionTable` against
@@ -105,6 +105,36 @@ Open doubt, no repro (from step 5's reading): `elem_disqualifier` and
 `async` callee reads until its `await`. An element passed to an `async fn` and
 overwritten before the `await` ran correct and balanced; what protects it is
 not identified.
+
+### 0.C Steps 8 + 9 as built
+
+| Question | Answer |
+|---|---|
+| Site key | the allocation node (`HirNodeId`), not the owning `LocalId`: a branch arm has no binding, and the verifier closes against allocation nodes |
+| Flag key (`L`) | the owning `LocalId`: the flag is a local `drop_insertion` mints after the declaration, so a verdict stated at the declaration names the binding and `bindings::drop_flags` still files and declares the flag |
+| Join key (`T`) | the allocation whose launches the frame awaits (`AllocEscape::EscapesToJoinedTasks`) |
+| Where the table lives | `Walker::decisions`, one `DecisionTable` per function walk (`drop_insertion/decision/`); `AXLE_OWNERSHIP_AUDIT` lists its `Unproven` and `Leaked` sites per body. It is not yet on the `HirProgram`: step 10 chooses the carrier the `Verify` row reads |
+| Who reads it | `register_owned_object_cleanup` and `branch_owner::arm_storage` ask the decision (`exits_owed_by`), not `HeapAlloc` plus `is_confined` |
+
+Kernel additions the producers needed: `DepartureKind::HandedOn` (an escape proved without
+naming the holder: a return, a throw, a place the frame does not reclaim) with
+`ReleaseOwner::HandedOn`, `DepartureReach::FromStatement` (the frame owns the value until a
+statement of its block) and `LeakReason::EscapeUnproven`. `DecisionTable::iter` serves the
+audit.
+
+| Producer | Departures it states |
+|---|---|
+| escape verdict | `Confined` / `OutlivesItsSlot`: `None`; `EscapesToJoinedTasks`: `Join`; `Escapes`: the way below, or `HandedOn`; `Unproven`: `Leaks { EscapeUnproven }` |
+| `bindings/moved_out` (`DepartureKinds`) | `OwnParam` for a call argument, `Launch` for a launched argument and for a `RootTransferred` root, `Field` for a constructor argument, an enum payload and a store through a field or pointer, `Container` for a store into a slot, `Leaks { HandleAbandoned }` for an abandoned handle; a local with two ways states `HandedOn` |
+| `bindings/drop_flags` | the same kind with `Conditional { flag: binding }` |
+| `bindings/departing` | the same kind with `FromStatement` |
+| refcount | `Counted` on a `share new` initialiser |
+
+`Departures::Exclusive` is not stated: the flag planner does not tell the branches of a
+conditional move apart, and one flagged departure decides the same `FrameFlagged`. The
+cross-check run held the old rule (`owed_for` plus `departing`) equal to the decided exits on
+the whole corpus, a flagged binding being the one place the decision defers to the flag
+settlement that files the release.
 
 ## 0.A Handoff, 2026-11-17
 

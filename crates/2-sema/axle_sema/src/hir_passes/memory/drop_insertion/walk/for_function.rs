@@ -43,6 +43,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
+use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
@@ -104,6 +105,7 @@ impl<'a> Walker<'a> {
             all: moved_out,
             rebindable: rebindable_moves,
             flaggable: flaggable_moves,
+            kinds: departure_kinds,
         } = collect_moved_out(
             &f.body,
             call_moves,
@@ -230,6 +232,8 @@ impl<'a> Walker<'a> {
             call_moves,
             rebindable_moves,
             drop_flags,
+            departure_kinds,
+            decisions: SiteDecisions::default(),
             departing,
             departure_watch: DepartureWatch::default(),
             handed_on: HashSet::new(),

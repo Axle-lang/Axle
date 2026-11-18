@@ -35,8 +35,8 @@ use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
 use crate::hir_analyses::alloc_routing::{
     classify_constant_libc_buffer, reclaimed_with_frame, ArrayBufferDrop,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
 /// The pass a broken-invariant diagnostic names.
 const PASS_NAME: &str = "drop_insertion";
@@ -49,6 +49,7 @@ impl Walker<'_> {
         &mut self,
         mut decl: axle_hir::HirVariableDecl,
         span: axle_diagnostics::Span,
+        flag: FlagIntent,
         out: &mut Vec<HirStmt>,
     ) {
         // The innermost open block is this binding's own. Recorded for every
@@ -96,6 +97,7 @@ impl Walker<'_> {
         // The emit-site looks the type back up to pick the right cleanup
         // shape (`RefcountDec` / `FreeArray` / `LibcFree`).
         if let Some(class) = self.stack_alloc_class_with_dtor(&decl) {
+            self.file_frame_site(decl.init.as_ref(), span);
             // The escape passes promoted this container's whole owned graph
             // off the heap (its children are now `StackAlloc`): its synth dtor
             // would `libc::free` each stack child, corrupting the frame, so it
@@ -167,12 +169,13 @@ impl Walker<'_> {
         // arm ran. An initialiser no single release serves falls through to the
         // shapes below, which file nothing for it.
         if let Some(plan) = self.branch_release_plan(&decl) {
+            self.file_frame_site(decl.init.as_ref(), span);
             self.file_release(decl.local, decl.init.as_ref(), plan);
             out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
             return;
         }
         if self.owned_object_drop(&decl.ty).is_some() {
-            self.register_owned_object_cleanup(decl, span, out);
+            self.register_owned_object_cleanup(decl, span, flag, out);
             return;
         }
 
@@ -224,6 +227,7 @@ impl Walker<'_> {
                 .map_or(ReleasePlan::ByType, ReleasePlan::Buffer);
             self.file_release(decl.local, decl.init.as_ref(), plan);
         } else if is_strong_shared {
+            self.file_counted_site(decl.init.as_ref(), span);
             // Each strong binding keeps its own scope-exit dec, balanced by the
             // inc `refcount_balance` prepends at every alias site — no inc, no
             // dec. A call argument is a borrow, so a moved-out skip would still
@@ -273,11 +277,12 @@ impl Walker<'_> {
     /// rewritten a non-escaping `new T()` to `StackAlloc`), so it is left for
     /// its new owner to free — except one whose every escape is a launch the
     /// frame awaits, which the frame releases at its normal exits only
-    /// ([`ExitPaths::owed_for`]).
+    /// (`ExitPaths::NormalExitsOnly`).
     fn register_owned_object_cleanup(
         &mut self,
         decl: axle_hir::HirVariableDecl,
         span: axle_diagnostics::Span,
+        flag: FlagIntent,
         out: &mut Vec<HirStmt>,
     ) {
         // `Shared.try_unwrap` recovers a fresh libc allocation this scope still
@@ -325,26 +330,23 @@ impl Walker<'_> {
             // returned alias (`return this`) is excluded here and skipped at the
             // `Return` site.
             self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
-        } else if let Some(alloc) = heap_alloc_of(decl.init.as_ref()) {
+        } else if let Some((init, alloc)) = heap_alloc_of(decl.init.as_ref()) {
             // A bare `new T()` still on the heap: whether this scope owes its
-            // release is the escape stamp, never the shape — a confined
-            // allocation is a `HeapAlloc` too, so reading the shape leaks
-            // confined ones and double-frees escaping ones.
+            // release is the decision its facts earn, never the shape — a
+            // confined allocation is a `HeapAlloc` too, so reading the shape
+            // leaks confined ones and double-frees escaping ones. An escaping
+            // allocation is still the frame's until it leaves its block
+            // (`bindings::departing`), which takes the release off there.
             if alloc.escape.is_unproven() {
                 self.errors.push(SemanticError::lowering_invariant_broken(
                     PASS_NAME,
                     "this allocation carries no escape verdict",
-                    decl.init.as_ref().map_or(self.fn_span, |i| i.span),
+                    init.span,
                 ));
             }
-            // An escaping allocation is still the frame's until it leaves its
-            // block (`bindings::departing`), which takes the release off there.
-            let paths = ExitPaths::owed_for(alloc.escape).or_else(|| {
-                self.departing
-                    .contains(decl.local)
-                    .then_some(ExitPaths::EveryExit)
-            });
-            if let Some(paths) = paths {
+            let site = self.heap_site(init.id, alloc.escape, decl.local, flag);
+            self.file_site_decision(init.id, &site.facts(), init.span);
+            if let Some(paths) = self.exits_owed_at(init.id) {
                 self.file_release_on(decl.local, decl.init.as_ref(), ReleasePlan::ByType, paths);
             }
         }
@@ -422,9 +424,12 @@ impl Walker<'_> {
 /// Peels nothing: only a bare `new T()` in initialiser position carries the
 /// verdict this scope reads. A value reached through a call, a field or a cast
 /// was allocated elsewhere and its release is decided elsewhere.
-fn heap_alloc_of(init: Option<&axle_hir::HirExpr>) -> Option<&axle_hir::HirAllocation> {
-    match &init?.kind {
-        HirExprKind::HeapAlloc(alloc) => Some(alloc),
+fn heap_alloc_of(
+    init: Option<&axle_hir::HirExpr>,
+) -> Option<(&axle_hir::HirExpr, &axle_hir::HirAllocation)> {
+    let init = init?;
+    match &init.kind {
+        HirExprKind::HeapAlloc(alloc) => Some((init, alloc)),
         _ => None,
     }
 }

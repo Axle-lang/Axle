@@ -21,8 +21,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId};
+use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::call_moves::CallMoves;
+use super::departure_kinds::{handed_over_kind, stored_into_kind, DepartureKinds};
 
 /// The locals a body gives away, split by how they leave.
 #[derive(Debug, Default)]
@@ -41,6 +43,12 @@ pub(in super::super) struct MovedLocals {
     /// a deferred body. A drop flag can mark every such departure where it
     /// happens (`bindings::flag_in_place`).
     pub(in super::super) flaggable: HashSet<LocalId>,
+    /// Where each local goes, as the kernel's departure kinds, in the order the
+    /// body reaches them. Beside [`Self::all`] rather than inside it: a launch
+    /// that hands over the object a field chain reads leaves that object's
+    /// release to the task without taking it out of the set the ledger
+    /// withholds.
+    pub(in super::super) kinds: DepartureKinds,
 }
 
 /// Collect every local that is *moved out* of its scope — passed to an
@@ -68,6 +76,7 @@ pub(in super::super) fn collect_moved_out(
         seen_call_departures: HashMap::new(),
         spine_departures: HashMap::new(),
         unseen_depth: 0,
+        kinds: DepartureKinds::default(),
         calls,
         teardown,
         declaring: None,
@@ -104,6 +113,7 @@ struct MovedOutCollector<'a> {
     /// not read in place (a deferred one, scheduled onto the exits instead): a
     /// departure there is counted but never on a spine.
     unseen_depth: usize,
+    kinds: DepartureKinds,
     calls: CallMoves<'a>,
     teardown: TeardownFacts<'a>,
     /// The local this allocation is being bound to, when the site is a
@@ -128,13 +138,15 @@ impl MovedOutCollector<'_> {
             all: self.moved,
             rebindable,
             flaggable,
+            kinds: self.kinds,
         }
     }
 
     /// Record a departure that is not a call argument.
-    fn move_beyond_calls(&mut self, local: LocalId) {
+    fn move_beyond_calls(&mut self, local: LocalId, kind: DepartureKind<axle_hir::HirNodeId>) {
         self.moved.insert(local);
         self.moved_beyond_calls.insert(local);
+        self.kinds.note(local, kind);
     }
 
     /// Count the departures on the spine of `expr`, a statement or a block
@@ -193,7 +205,7 @@ impl MovedOutCollector<'_> {
                 continue;
             }
             if arg.retains() {
-                self.move_beyond_calls(id);
+                self.move_beyond_calls(id, DepartureKind::Field);
             }
         }
     }
@@ -256,6 +268,7 @@ impl HirVisit for MovedOutCollector<'_> {
             HirExprKind::Call(_) => {
                 for id in self.calls.moved_arguments(expr) {
                     self.moved.insert(id);
+                    self.kinds.note(id, DepartureKind::OwnParam);
                     *self.call_departures.entry(id).or_default() += 1;
                     if self.unseen_depth == 0 {
                         *self.seen_call_departures.entry(id).or_default() += 1;
@@ -276,14 +289,18 @@ impl HirVisit for MovedOutCollector<'_> {
             // worker's to release; codegen reads the same stamp.
             HirExprKind::Spawn(spawn) => {
                 if let HirExprKind::Local(id) = spawn.call.kind {
-                    self.move_beyond_calls(id);
+                    self.move_beyond_calls(id, DepartureKind::Launch);
                 }
                 for (index, arg) in spawn.launch_args().iter().enumerate() {
+                    let handover = spawn.arg_handover(index);
                     if let HirExprKind::Local(id) = arg.kind {
-                        if spawn.arg_handover(index).frame_gives_up() {
-                            self.move_beyond_calls(id);
+                        if handover.frame_gives_up() {
+                            self.move_beyond_calls(id, handed_over_kind(handover));
                         }
                     }
+                }
+                for (root, _) in spawn.handed_roots() {
+                    self.kinds.note(root, DepartureKind::Launch);
                 }
             }
 
@@ -300,7 +317,7 @@ impl HirVisit for MovedOutCollector<'_> {
                 for arg in payload {
                     if let HirExprKind::Local(id) = arg.kind {
                         if !arg.ty.is_strong_refcounted() {
-                            self.move_beyond_calls(id);
+                            self.move_beyond_calls(id, DepartureKind::Field);
                         }
                     }
                 }
@@ -321,7 +338,7 @@ impl HirVisit for MovedOutCollector<'_> {
                 // reading only a bare local left the scope releasing storage the
                 // field's owner releases too.
                 if let Some(id) = a.value.peel_to_local() {
-                    self.move_beyond_calls(id);
+                    self.move_beyond_calls(id, stored_into_kind(&a.target));
                 }
             }
 
@@ -621,7 +638,9 @@ fn main() : i32 {
 
 #[cfg(test)]
 mod call_site_tests {
+    use axle_hir::HirNodeId;
     use axle_hir_facts::ownership::retention::OwnershipFacts;
+    use axle_sema_kernel::ownership::decide::DepartureKind;
 
     use super::support::{moved_locals_of, moved_out_of};
     use crate::tests;
@@ -862,5 +881,87 @@ fn readPeeker() : i64 {
             "readPeeker",
         );
         assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// How the move collector says the local `name` of `function` in `source`
+    /// leaves the frame, when it leaves one way.
+    fn departure_of(source: &str, function: &str, name: &str) -> Option<DepartureKind<HirNodeId>> {
+        let program = tests::analyze_code_uninlined(source);
+        let facts = OwnershipFacts::build(&program);
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture declares the function");
+        let local = f
+            .locals
+            .iter()
+            .find(|local| local.name == name)
+            .expect("the fixture declares the local");
+        moved_locals_of(&program, f, &facts).kinds.sole(local.id)
+    }
+
+    #[test]
+    fn test_departure_kinds_a_local_passed_to_an_own_parameter_is_an_own_param() {
+        let source = format!(
+            "{OWN_SINK}fn caller() : i64 {{
+    let mut a : i64[] = new i64[4];
+    sink(a);
+    return 0;
+}}
+"
+        );
+        assert_eq!(
+            departure_of(&source, "caller", "a"),
+            Some(DepartureKind::OwnParam)
+        );
+    }
+
+    #[test]
+    fn test_departure_kinds_a_local_stored_into_a_field_is_a_field() {
+        let source = "class Keeper {
+    pub(file) data : i64[] | null;
+
+    constructor() {}
+}
+fn park(mut s : Keeper) : i64 {
+    let mut a : i64[] = new i64[4];
+    s.data = a;
+    return 0;
+}
+";
+        assert_eq!(
+            departure_of(source, "park", "a"),
+            Some(DepartureKind::Field)
+        );
+    }
+
+    #[test]
+    fn test_departure_kinds_a_local_launched_with_is_a_launch() {
+        let source = "fn sum(a : i32[]) : i32 {
+    return a[0];
+}
+fn start(n : i32) : Future<i32> {
+    let mut a : i32[] = new i32[n];
+    return spawn sum(a);
+}
+";
+        assert_eq!(
+            departure_of(source, "start", "a"),
+            Some(DepartureKind::Launch)
+        );
+    }
+
+    #[test]
+    fn test_departure_kinds_a_local_that_stays_has_no_departure() {
+        let source = "fn peek(xs : i64[]) : i64 {
+    return xs[0];
+}
+fn caller() : i64 {
+    let mut a : i64[] = new i64[4];
+    return peek(a);
+}
+";
+        assert_eq!(departure_of(source, "caller", "a"), None);
     }
 }

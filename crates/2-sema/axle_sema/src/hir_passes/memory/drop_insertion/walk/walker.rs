@@ -20,7 +20,6 @@
 //! release this body owes has been filed against a backing exactly once.
 
 use std::collections::{HashMap, HashSet};
-use std::mem;
 
 use axle_diagnostics::Span;
 use axle_hir::{
@@ -28,7 +27,7 @@ use axle_hir::{
     NodeBuilder, NodeIdAllocator, ParamId, PointerNullability, TypeId, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
-use axle_sema_kernel::ownership::{Closed, ExitFrames, Reach, ReleaseLedger};
+use axle_sema_kernel::ownership::{ExitFrames, Reach, ReleaseLedger};
 
 use super::exit_retention::ExitRetention;
 use crate::error::SemanticError;
@@ -37,11 +36,13 @@ use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departing::{
     DepartingLocals, DepartureWatch,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::departure_kinds::DepartureKinds;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::DropFlags;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
+use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     FieldElementOwners, LocalElementOwners,
 };
@@ -214,6 +215,12 @@ pub(in super::super) struct Walker<'a> {
     /// carries once its declaration is walked (`bindings::drop_flags`). A local
     /// with a flag is answered there, never by `rebindable_moves`.
     pub(in super::super) drop_flags: DropFlags,
+    /// How each local leaves the frame, as the pre-walk proved it
+    /// (`bindings::moved_out`), read when a site states where its value goes.
+    pub(in super::super) departure_kinds: DepartureKinds,
+    /// The decision of each allocation site the walk has reached, filed where
+    /// the site's binding is declared.
+    pub(in super::super) decisions: SiteDecisions,
     /// The fresh bindings the frame owns until they leave their block
     /// (`bindings::departing`), read at their declaration.
     pub(in super::super) departing: DepartingLocals,
@@ -427,18 +434,6 @@ pub(in super::super) struct Walker<'a> {
     /// result awaited from a launch nothing proves may be an alias its real
     /// owner releases, and stays unreleased here.
     pub(in super::super) awaited: AwaitedValues<'a>,
-}
-
-impl<'a> Walker<'a> {
-    /// The ledger's closing answer, in the names this pass files — see
-    /// [`ReleaseLedger::close`].
-    ///
-    /// The ledger is taken rather than borrowed: the answer is the walk's last
-    /// word, so the report and the ledger it came from cannot come to disagree
-    /// afterwards.
-    pub(in super::super) fn close_releases(&mut self) -> Closed<Backed> {
-        mem::replace(&mut self.releases, ReleaseLedger::new()).close()
-    }
 }
 
 impl NodeBuilder for Walker<'_> {
