@@ -6,6 +6,7 @@
 //! pointer's address escaped, whether a class's objects ever cross a thread,
 //! whether a local's buffer was re-bound.
 
+pub(crate) mod abandoned_release;
 pub(crate) mod address_taken;
 pub(crate) mod alloc_routing;
 pub(crate) mod ctor_init;

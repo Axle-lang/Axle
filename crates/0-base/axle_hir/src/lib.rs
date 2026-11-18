@@ -158,10 +158,10 @@ pub use ty::{
     PrintRendering, RecordPacking, TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, ClassSharing, CtorDisposition,
-    DivFacts, DivGuard, DtorOrigin, Finalization, FrameConfinement, LastDrop, MonitorExclusion,
-    PointerNullability, ProvenRange, Rethrow, RttiLayout, SelfAbiKind, SharingSite, SharingWitness,
-    SharingWitnessKind,
+    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, ClassSharing,
+    CtorDisposition, DivFacts, DivGuard, DtorOrigin, Finalization, FrameConfinement, LastDrop,
+    MonitorExclusion, PointerNullability, ProvenRange, Rethrow, RttiLayout, SelfAbiKind,
+    SharingSite, SharingWitness, SharingWitnessKind,
 };
 
 pub use axle_common::VectorizeHint;

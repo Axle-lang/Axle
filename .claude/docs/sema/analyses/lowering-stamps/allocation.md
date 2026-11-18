@@ -41,7 +41,8 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 | `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
-| `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `read::function::allocation_releases_abandoned_block`, in `alloc/heap.rs::call_ctor`; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
+| `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
+| the block release of an allocation's `UnwindEdge`, read as `UnwindReplay::abandoned` | `AbandonedBlockRelease` | `abandoned_release` (analyses), through `UnwindEdge::set_abandoned_block_release`; never serialised | `alloc/heap.rs::lower_alloc` (through `BlockOwner::of`) and the `spawn new` thunk (`ConstructorLaunch::abandoned`) | what the raised constructor edge releases of the block: `HeapFree`, `SharedRelease`, or `Withheld` (the default, a leak) |
 
 The sema-side modules are `hir_analyses::memory::alloc_routing`,
 `hir_analyses::memory::array_count_check_downgrade`, `hir_passes::idioms::realloc_idiom`
@@ -270,6 +271,30 @@ dead.
 The pass runs after `ctor_init`, since it reads `ctor_inits_all`. The dependency
 is declared to the scheduler.
 
+## `abandoned_release`
+
+Stamps, on the unwind edge of every allocation whose constructor this site calls,
+what the edge releases of the block when the constructor raises
+(`AbandonedBlockRelease`). The block exists before the constructor runs and no local
+names it, so no cleanup can reach it: the allocation owes it back, or nobody does.
+
+| Tier (the node's variant) | Constructor's `unwind_owner` | Stamped |
+|---|---|---|
+| `HeapAlloc` | `Allocation { .. }` | `HeapFree` |
+| `SharedAlloc` | `Allocation { .. }` | `SharedRelease` |
+| `StackAlloc`, `ArenaAlloc` | any | `Withheld`: the frame or the arena reclaims it |
+| any | `Leaked { .. }`, `None` | `Withheld` |
+| a site whose constructor was spliced in (`CtorDisposition::InlinedAtSite`) | any | `Withheld`: no call, no raised edge |
+
+The tier half is `Tier::abandoned_block_release`. Whether the edge exists at all is
+the constructor's `may_throw`, the poll every call reads. The plain `new` lowering and
+the `spawn new` thunk read this one stamp, so the two doors cannot disagree on whether
+a block is freed.
+
+**When.** An analyses row: `unwind_owner` is concluded inside `drop_insertion`, and
+every transform that clones or rebuilds an allocation node runs before the analyses.
+Overwritten on every site, so a clone carries no stale verdict.
+
 ## `retention`
 
 Stamps `HirFunction::receiver_retention` on every constructor it can read: what the
@@ -306,7 +331,7 @@ walk over every `compile_pass` sample's final program and holds that direction.
 
 | Reader | Behaviour |
 |---|---|
-| `read::function::allocation_releases_abandoned_block` | only `unwind_owner == Some(Allocation { .. })` frees, whatever fields it names: a declared leak or an unstamped constructor leaves the block on the throwing path |
+| `hir_analyses::abandoned_release` | only `unwind_owner == Some(Allocation { .. })` lets the tier's release onto the edge, whatever fields it names: a declared leak or an unstamped constructor leaves the block on the throwing path |
 | `OwnershipFacts::allocation_may_park_receiver` (escape `collector::mark_retained_ctor_args`, arena `frame_escape`) | a `Kept` constructor escapes its own allocation: never `stack`, never arena, released by the holder; an `Unread` one is left where it was, a native constructor building a handle the runtime owns |
 
 ## See also

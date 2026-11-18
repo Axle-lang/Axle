@@ -2731,10 +2731,8 @@ de voie vectorielle est posée par sema (`CallEffect::buffer_len`) ; la résolut
 d'adresse de receveur nomme toutes les variantes ; l'éligibilité au transport d'échec
 est un fait (`HirFunction::failure_record`).
 
-Reste : les constats S2/S3 de l'audit non traités (7 à 18 de sa liste), dont
-`read/function.rs` qui combine encore palier, `unwind_owner` et `may_throw` pour la
-libération d'un bloc abandonné (`alloc/heap.rs:~138` et `~319`), et les autres valeurs
-par défaut silencieuses de la table « defaults ».
+Reste : les constats S2/S3 de l'audit non traités (7 à 18 de sa liste, état dans sa
+section *Status*), et les autres valeurs par défaut silencieuses de la table « defaults ».
 
 **Garde** : un test IR vu rouge par point ; une règle `axle_internal_lint` quand la
 forme est interdisable mécaniquement.

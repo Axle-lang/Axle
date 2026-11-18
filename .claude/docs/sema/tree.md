@@ -13,8 +13,8 @@ any single file:
   Three source directories (`hir_checks`, `hir_passes`, `hir_analyses`) supply
   the rows of the pass tables plus the hand-placed steps, and no directory maps
   onto one table.
-- **A table row is not a unit of work.** Rows range from one short file
-  to 12 525 lines and 77 files (`relational`), and a row's
+- **A table row is not a unit of work.** Rows range from 64 lines
+  (`buf_count`) to 12 525 lines and 77 files (`relational`), and a row's
   internal order is described by no table.
 
 ## What this crate does not hold
@@ -140,14 +140,14 @@ module); the two shared-dispatch transforms gate on `!is_stdlib_module`.
 
 ### Stage 15 — analyses (61 rows)
 
-The table holds **62 rows**; the count in the heading above is kept only so the
-heading's anchor stays put.
+The table holds **63 rows**; the count in the heading above predates the last
+two additions and is kept only so the heading's anchor stays put.
 
 ```
 error_numbering · may_throw · tail_call · call_effects · purity · termination
 cold_fn · arena_usage · nofree · ctor_init · zero_init
 loop_shape · alloc_routing · loop_arena_scope · trip_count · loop_unroll · len_source
-field_len · index_signedness · scalar_signedness · div_guard
+buf_count · field_len · index_signedness · scalar_signedness · div_guard
 range · bounds_dom · bounds_redundancy · template_body · realloc_idiom
 relational · accessor_shape · fault_lower · accessor_coalesce
 narrowing_roundtrip · may_throw_post_fault · call_effects_post_fault · positive_range
@@ -156,7 +156,7 @@ param_ref_attrs · load_abi_attrs · inline_decision · subclass_closure
 trait_dispatch_rows · thread_locality · trait_box_synth · trait_impl_closure
 rtti_layout · field_inline · field_layout · shared_weak_usage
 loop_bounds_hoist · intrinsic_lowering · atomic_lowering · join_release
-thread_result_release · address_taken · nonneg_params · short_trip
+thread_result_release · abandoned_release · address_taken · nonneg_params · short_trip
 array_count_check_downgrade · assume_utility · access_bytes · monitor_exclusion
 hash_key_usage
 ```
@@ -165,12 +165,12 @@ Four rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whos
 body lives in `hir_passes`), `fault_lower`, `accessor_coalesce`, and
 `trait_box_synth` — and are built from `RewritePass` so they declare what they
 destroy; all four answer `FactSet::NONE`, each for a reason written at its row.
-The other fifty-eight are a `StampPass`, whose set is empty by construction and
+The other fifty-nine are a `StampPass`, whose set is empty by construction and
 has nothing to declare.
 
 Twenty-one rows carry `optional(…)` and are skipped at `-O0`. Flipping an
-`AnalysesRun` bit is *not* what decides that: six bitless rows are mandatory
-(`len_source`, `scalar_signedness`, `trait_box_synth`,
+`AnalysesRun` bit is *not* what decides that: seven bitless rows are mandatory
+(`len_source`, `buf_count`, `scalar_signedness`, `trait_box_synth`,
 `join_release`, `thread_result_release`, `access_bytes`), each for the reason
 its row comment states.
 
@@ -240,7 +240,7 @@ one sequence — `hir_builder::pipeline::whole_order` concatenates the four tabl
 mean anything.
 
 The tier is claimed only by the twenty-one transforms (`Transform::tier`), where two
-differential guards hold it to its word. Of the 62 analyses rows, the 41 mandatory
+differential guards hold it to its word. Of the 63 analyses rows, the 42 mandatory
 ones declare `Lower`; the 21 wrapped in `optional(…)` declare `Optimise` and are
 held to that claim by the same two guards.
 
@@ -298,15 +298,16 @@ rewrites, not only of LLVM.
 level: it names *individual* passes to drop. Its callers are the `axle_mcp`
 `axle_matrix` tool and the diagnostics differential.
 
-The analyses honour the floor too: 21 of the 62 rows carry `optional(…)` and are
+The analyses honour the floor too: 21 of the 61 rows carry `optional(…)` and are
 skipped at `-O0`, each because its own comment states the conservative default
 its absent stamp leaves behind. The rows it skips are the heavy ones, so the
 floor's run is shorter — which matters less for speed than for
 what the instrument can answer: a floor that still ran the bounds-elision
 analyses could not bisect a bug one of them caused.
 
-The 41 that stay mandatory include the six whose "no `AnalysesRun` bit" reads
-like optionality and is not — among them `trait_box_synth`, which materialises the
+The 42 that stay mandatory include the seven whose "no `AnalysesRun` bit" reads
+like optionality and is not — among them `buf_count`, which prunes a stale count
+whose survival *un-guards* an overrun, `trait_box_synth`, which materialises the
 dispatch rows a primitive coerced to a trait needs, `thread_result_release`,
 whose absence leaks every owned `Thread` result, and `len_source` (above).
 
@@ -328,7 +329,7 @@ Both Rust module layouts are in use, deliberately mixed and worth knowing when
 searching: `foo/mod.rs` (the majority) and `foo.rs` + `foo/` sibling
 (`bounds_dom.rs` + `bounds_dom/sig.rs`, `peephole.rs` + `peephole/narrow.rs`,
 `relational/graph/cfg.rs` + `relational/graph/cfg/`, `len_source.rs` + `len_source/tests.rs`,
-`relational/interproc/whole_program.rs` + dir).
+`buf_count.rs` + `buf_count/tests.rs`, `relational/interproc/whole_program.rs` + dir).
 A search for `mod.rs` under a pass directory therefore does not always find its
 entry point.
 
@@ -379,9 +380,9 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43404  (302 fichiers)
+  hir_analyses/                            43499  (303 fichiers)
     mod.rs                                   143
-    schedule.rs                              395
+    schedule.rs                              399
     schedule_bounds.rs                       108
     schedule_row.rs                           94
     abi/                                    1147  (6 fichiers)
@@ -660,14 +661,15 @@ src/
           tests.rs                           320  [test]
       short_trip/                              0  (1 fichiers)
         tests.rs                             421  [test]
-    memory/                                 6331  (46 fichiers)
+    memory/                                 6422  (47 fichiers)
+      abandoned_release.rs                    90
       address_taken.rs                       205
       array_count_check_downgrade.rs         142
       array_count_check_downgrade_tests.rs   182  [test]
       ctor_init.rs                           201
       join_release.rs                         55
       launch_result.rs                        44
-      mod.rs                                  27
+      mod.rs                                  28
       monitor_exclusion.rs                   130
       returns_owned_string.rs                266
       shared_weak_usage.rs                    92

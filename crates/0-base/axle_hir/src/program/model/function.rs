@@ -122,12 +122,12 @@ pub struct HirFunction {
     /// raises, and which of its fields the constructor releases first: the
     /// allocation itself, or nobody, declared. A field is named by its
     /// flattened layout index. Decided by the
-    /// ownership kernel from [`Self::receiver_retention`] and read by the
-    /// allocation lowering, which only picks the release that matches the tier
-    /// (a heap `free`, a refcounted release; nothing for a stack slot or the
-    /// arena).
+    /// ownership kernel from [`Self::receiver_retention`] and the field plan,
+    /// and folded with each site's tier into the release its unwind edge
+    /// carries (`hir_analyses::abandoned_release`, read by the allocation
+    /// lowering as [`crate::AbandonedBlockRelease`]).
     ///
-    /// Stamped by `hir_passes::memory::retention` on every constructor, through
+    /// Stamped by `drop_insertion`'s prologue on every constructor, through
     /// [`Self::set_unwind_owner`]. `None` on any other function, and before the
     /// pass: no release, which leaks and never frees storage a copy still names.
     #[serde(skip)]

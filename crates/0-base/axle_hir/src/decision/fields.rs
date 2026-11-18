@@ -192,6 +192,10 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
             f(Field::bare("ctor", format!("{:?}", a.ctor)));
             f(Field::bare("escape", format!("{:?}", a.escape)));
             f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
+            f(Field::bare(
+                "abandoned",
+                format!("{:?}", a.unwind.replay().abandoned),
+            ));
         }
         HirExprKind::ArenaAlloc(a) => {
             f(Field::bare("alloc", format!("{:?}", a.strategy)));

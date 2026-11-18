@@ -100,10 +100,11 @@ When the constructor may throw, `call_ctor` runs
 (`hir_codegen/exceptions/post_call_check.rs`) with the allocation expression's
 own unwind edge. The owned locals live at `new C(…)` are then released if the
 constructor throws, and a heap or shared site also releases the block it obtained
-before the call (`emit_polled_unwind_check_abandoning`; `lower_alloc` hands down an
-`AbandonedBlock` only for those two tiers, whose owner picks the release, and
-`call_ctor` releases only for a constructor whose `HirFunction::unwind_owner` is
-`Allocation { .. }`, so a constructor that parked `self` leaks instead of dangling). Fields the constructor wrote before raising are released by the constructor's own raising paths, not by this edge. A
+before the call (`emit_polled_unwind_check_abandoning`). `lower_alloc` reads which
+release from the edge, `UnwindReplay::abandoned`, which `hir_analyses::abandoned_release`
+stamps from the tier and the constructor's `HirFunction::unwind_owner`, and hands
+down an `AbandonedBlock` only when it names one (`BlockOwner::of`); a constructor
+that parked `self` gets `Withheld` and leaks instead of dangling. Fields the constructor wrote before raising are released by the constructor's own raising paths, not by this edge. A
 constructor cannot carry the failure in its return value, so the check reads the
 runtime slot instead. See
 [`../exceptions.md`](../exceptions.md), section "Unwind-edge cleanups".

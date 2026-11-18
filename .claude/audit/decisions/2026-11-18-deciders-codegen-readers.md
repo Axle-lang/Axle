@@ -75,3 +75,15 @@ hold no HIR decision by construction. Every finding below is in `axle_codegen`.
 | `hir-fact-call-in-codegen` / `hir-read-outside-reading-surface` | a fact helper declared/called outside `read/` | a **multi-stamp combination inside `read/`** (#6), and a combination at the call site of two individually-legal reads (#1, #2, #3, #8, #14) |
 | `emit-state-mirror` | maps mirroring `HirLocal` fields | the load caches (#13) — not a mirror, but a codegen-held alias decision |
 | none | — | HirNodeId-keyed side-table reads that discharge a guard (#3, #4) |
+
+## Status
+
+| # | verdict |
+|---|---|
+| 1 | done — the spawn thunk reads the verdict the `new` path reads |
+| 2 | done — `hir_analyses::abandoned_release` stamps `AbandonedBlockRelease` on the allocation's `UnwindEdge` from the tier and `unwind_owner`; `heap::lower_alloc` and the spawn thunk read it, `read::function::allocation_releases_abandoned_block` and `AllocKind::abandoned_block_owner` are gone. Guard: `abandoned_release` unit tests, the `heap` / `concurrency` IR tests over a stamped edge (red with the stamp ignored), the `exceptions/` and `concurrency/` corpus under `alloc_balanced` |
+| 3, 4 | done — `ArrayCountProof`, `CountCeiling`, lint `node-keyed-proof-table-in-codegen` |
+| 5 | done — `CallEffect::buffer_len` |
+| 6 | done — `HirFunction::failure_record` |
+| 12 | done — the receiver resolution names every variant |
+| 7–11, 13–18 | open — see the ledger entry |

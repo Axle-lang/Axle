@@ -14,9 +14,9 @@ use axle_common::IntBits;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirJoinCreate, HirNodeId, HirParameter, HirProgram, HirSpawn, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, LeakReason, ParamId, UnwindOwner,
+    AbandonedBlockRelease, ArenaId, ArraySize, HirAllocStrategy, HirAllocation, HirBlock, HirExpr,
+    HirExprKind, HirFunction, HirJoinCreate, HirNodeId, HirParameter, HirProgram, HirSpawn,
+    HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, UnwindEdge,
 };
 
 use axle_codegen_kernel::calls::FnParams;
@@ -395,14 +395,14 @@ fn test_abi64_encoding_of_refuses_what_the_slot_cannot_carry() {
     }
 }
 
-/// What sema stamped on the constructor a spawned `new` runs.
+/// What sema stamped on a spawned `new` and the constructor it runs.
 #[derive(Clone, Copy)]
 enum SpawnedConstructor {
     /// `may_throw` is false.
     CannotRaise,
-    /// Raises, and `unwind_owner` says the allocation releases the block.
+    /// Raises, and the site's edge releases the block (`HeapFree`).
     RaisesAllocationOwned,
-    /// Raises after parking `self`: `unwind_owner` leaves the block to leak.
+    /// Raises after parking `self`: the site's edge withholds the release.
     RaisesLeavingTheBlock,
 }
 
@@ -425,19 +425,17 @@ fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
         span: Span::dummy(),
         ..Default::default()
     });
-    let owner = match stamp {
-        SpawnedConstructor::CannotRaise => None,
-        SpawnedConstructor::RaisesAllocationOwned => {
-            Some(UnwindOwner::Allocation { fields: Vec::new() })
+    let release = match stamp {
+        SpawnedConstructor::CannotRaise | SpawnedConstructor::RaisesLeavingTheBlock => {
+            AbandonedBlockRelease::Withheld
         }
-        SpawnedConstructor::RaisesLeavingTheBlock => Some(UnwindOwner::Leaked {
-            reason: LeakReason::ReceiverParked,
-        }),
+        SpawnedConstructor::RaisesAllocationOwned => AbandonedBlockRelease::HeapFree,
     };
-    if owner.is_some() {
+    if !matches!(stamp, SpawnedConstructor::CannotRaise) {
         hir.set_may_throw_table(HashSet::from([constructor]));
-        hir.functions[constructor.0 as usize].set_unwind_owner(owner);
     }
+    let mut unwind = UnwindEdge::default();
+    unwind.set_abandoned_block_release(release);
     let object = HirType::HeapOwned(Box::new(HirType::User(cell)));
     let allocation = HirExpr::new(
         HirNodeId::new(0),
@@ -449,7 +447,7 @@ fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
             ty: cell,
             args: Vec::new(),
             strategy: HirAllocStrategy::default(),
-            unwind: Default::default(),
+            unwind,
             escape: Default::default(),
         }),
     );

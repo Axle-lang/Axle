@@ -23,7 +23,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AsyncDropKind, HirType};
+use axle_hir::{AbandonedBlockRelease, AsyncDropKind, HirType};
 
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
@@ -44,7 +44,7 @@ use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn::{ConstructorLaunch, SpawnKind};
 use crate::hir_codegen::exceptions::post_call_check;
 use crate::hir_codegen::runtime::returned;
-use crate::hir_codegen::{read, ProgramCodegen};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// What the worker does with its target's value — the codegen reading of the
@@ -321,8 +321,8 @@ impl<'ctx> ConstructorLaunch<'ctx> {
     /// A constructor that raises leaves its object reachable from nothing: the
     /// pointer encodes as a plain word, so the consumer's exception poll drops
     /// the handle unread. The object is freed on the raised edge, where the
-    /// handle is dead, and nowhere else — and only when sema decided the spawn
-    /// owns that release ([`read::function::allocation_releases_abandoned_block`],
+    /// handle is dead, and nowhere else — and only when the site's unwind edge
+    /// carries [`AbandonedBlockRelease::HeapFree`] (`hir_analyses::abandoned_release`,
     /// the verdict the plain `new` path reads): a constructor that parked `self`
     /// leaves the block to leak rather than dangle. A `Discarded` result
     /// already selects null on that edge ([`discard::release_discarded`]), so
@@ -345,10 +345,14 @@ impl<'ctx> ConstructorLaunch<'ctx> {
         call_args.push(self_ptr);
         call_args.extend(unpacked_args.iter().copied());
         cg.ir().call(self.ctor, &call_args, labels::LL_CTOR_CALL)?;
-        if cg.callee_may_throw(self.ctor_fid)
-            && read::function::allocation_releases_abandoned_block(cg, self.ctor_fid)
-        {
-            free_if_raised(cg, self_ptr)?;
+        if cg.callee_may_throw(self.ctor_fid) {
+            match self.abandoned {
+                AbandonedBlockRelease::HeapFree => free_if_raised(cg, self_ptr)?,
+                AbandonedBlockRelease::Withheld => {}
+                AbandonedBlockRelease::SharedRelease => {
+                    return Err(internal_err(msg::SPAWN_CTOR_SHARED_BLOCK_RELEASE));
+                }
+            }
         }
         Ok(self_ptr)
     }
@@ -593,6 +597,7 @@ mod tests {
             ctor_fid: FunctionId::new(0),
             struct_ty: class,
             class_id: TypeId::new(9),
+            abandoned: AbandonedBlockRelease::Withheld,
         };
 
         let err = launch.emit(&mut cg, &[]).err();

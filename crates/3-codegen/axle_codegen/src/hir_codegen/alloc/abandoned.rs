@@ -7,15 +7,18 @@
 //! so the unwind arm of a raising constructor transcribes a verdict instead of
 //! choosing a release.
 //!
-//! The owner is the allocation's tier, which sema stamped as the node's variant;
-//! whether the block is released at all is the constructor's
-//! `HirFunction::unwind_owner`, which sema decided.
+//! Whether the block is released, and through which door, is the
+//! [`AbandonedBlockRelease`] sema stamped on the allocation's unwind edge
+//! (`hir_analyses::abandoned_release`, from the tier and the constructor's
+//! `HirFunction::unwind_owner`); [`BlockOwner::of`] transcribes it.
 //! The constructor's *arguments* are not a window: an allocation evaluates them
 //! before it obtains the block (see `heap::lower_alloc`), so an argument that
 //! raises abandons nothing.
 //!
 //! Entry: the block pointer and its owner. Exit: the storage released, with no
 //! destructor run and no count touched.
+
+use axle_hir::AbandonedBlockRelease;
 
 use axle_codegen_kernel::ir::Pointer;
 
@@ -32,6 +35,18 @@ pub(in crate::hir_codegen) enum BlockOwner {
     /// A refcounted block: its payload carries a header the plain `free` would
     /// not match.
     Shared,
+}
+
+impl BlockOwner {
+    /// The owner the stamped release names, or `None` when the edge releases
+    /// nothing.
+    pub(in crate::hir_codegen) fn of(release: AbandonedBlockRelease) -> Option<Self> {
+        match release {
+            AbandonedBlockRelease::HeapFree => Some(BlockOwner::Heap),
+            AbandonedBlockRelease::SharedRelease => Some(BlockOwner::Shared),
+            AbandonedBlockRelease::Withheld => None,
+        }
+    }
 }
 
 /// An allocation's block, owed back if its constructor raises.

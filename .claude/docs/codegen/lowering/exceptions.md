@@ -368,9 +368,12 @@ Two more sites take the same path:
   `emit_polled_unwind_check` with the allocation node's own unwind edge when
   `callee_may_throw`. A constructor cannot carry the failure in its return, so
   the runtime-slot probe is the question; the locals live at `new C(…)` are
-  released when the ctor throws. A **heap** or **shared** allocation also owes
-  the block it obtained before the call, when the constructor's
-  `HirFunction::unwind_owner` is `Allocation` (sema's verdict): `emit_polled_unwind_check_abandoning` releases it through
+  released when the ctor throws. The edge also carries what the allocation owes
+  of the block it obtained before the call, `UnwindReplay::abandoned`, stamped by
+  `hir_analyses::abandoned_release` from the tier and the constructor's
+  `HirFunction::unwind_owner`: `HeapFree` on a heap site and `SharedRelease` on a
+  shared one whose constructor is `Allocation`, `Withheld` everywhere else. When it
+  names a release, `emit_polled_unwind_check_abandoning` runs it through
   `AbandonedBlock::release` (`crates/3-codegen/axle_codegen/src/hir_codegen/alloc/abandoned.rs`: `free` for a heap block, the
   refcounted release for a shared one) on the arm ahead of those locals (the
   object is not built, so no destructor runs) and keeps the arm out of the

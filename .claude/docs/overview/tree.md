@@ -382,13 +382,13 @@ src/
     type_id_rewrite.rs                       347
     type_id_rewrite/                           0  (1 fichiers)
       tests.rs                              1163  [test]
-  decision/                                 1146  (5 fichiers)
+  decision/                                 1150  (5 fichiers)
     blocker.rs                               341
-    fields.rs                                311
+    fields.rs                                315
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6945  (45 fichiers)
+  expr/                                     7014  (45 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
@@ -418,7 +418,7 @@ src/
     slot_fill.rs                              77
     storage_origin.rs                        145
     trivial_leaf.rs                          201
-    unwind_edge.rs                           232
+    unwind_edge.rs                           301
     value_children.rs                        211
     vector_op.rs                             359
     vector_shape.rs                          312
@@ -562,7 +562,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               367
-  ty/                                       3937  (23 fichiers)
+  ty/                                       3982  (23 fichiers)
     alias.rs                                 196
     dimension.rs                             268
     element_class.rs                         104
@@ -576,7 +576,7 @@ src/
     peel.rs                                  448
     reach.rs                                  85
     render.rs                                 81
-    tier.rs                                  328
+    tier.rs                                  373
     tuple.rs                                 189
     user_id.rs                                90
     classify/                               1357  (7 fichiers)
@@ -587,7 +587,8 @@ src/
       scalar.rs                              355
       storage.rs                             277
       tests.rs                               378  [test]
-  verdict/                                  1310  (13 fichiers)
+  verdict/                                  1347  (14 fichiers)
+    abandoned.rs                              35
     abi.rs                                   360
     arith.rs                                  33
     class.rs                                 228
@@ -596,7 +597,7 @@ src/
     div.rs                                   119
     escape.rs                                114
     last_drop.rs                              31
-    mod.rs                                    73
+    mod.rs                                    75
     monitor.rs                                33
     range.rs                                 100
     rethrow.rs                                28

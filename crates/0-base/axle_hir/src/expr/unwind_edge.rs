@@ -35,8 +35,11 @@
 //! independently-spelled `Vec` fields that can drift on whether "empty" and
 //! "unstamped" are the same answer.
 
+use std::mem;
+
 use crate::ids::CleanupSetId;
 use crate::stmt::HirStmt;
+use crate::verdict::AbandonedBlockRelease;
 
 /// What a raising site owes when its exception leaves one enclosing `try`
 /// unhandled: the owned locals declared before that `try` and after the one
@@ -82,15 +85,23 @@ impl UnwindCleanups {
         self.stmts.is_empty() && self.withheld.is_empty()
     }
 
-    /// This list and its identity as one value — the one construction of
-    /// [`UnwindReplay`], so the two carriers of the fact (a call's
-    /// [`CallEffect`](super::CallEffect) and a raising node's [`UnwindEdge`])
-    /// answer the same, and a field added here reaches both doors.
+    /// This list and its identity as one value — what a call's
+    /// [`CallEffect`](super::CallEffect) answers, which releases no abandoned
+    /// block.
     pub fn replay(&self) -> UnwindReplay<'_> {
+        self.replay_releasing(AbandonedBlockRelease::Withheld)
+    }
+
+    /// The one construction of [`UnwindReplay`], so the two carriers of the
+    /// fact (a call's [`CallEffect`](super::CallEffect) and a raising node's
+    /// [`UnwindEdge`]) answer the same, and a field added here reaches both
+    /// doors.
+    fn replay_releasing(&self, abandoned: AbandonedBlockRelease) -> UnwindReplay<'_> {
         UnwindReplay {
             stmts: &self.stmts,
             set: self.id,
             withheld: &self.withheld,
+            abandoned,
         }
     }
 }
@@ -107,6 +118,11 @@ pub struct UnwindReplay<'a> {
     /// The cleanups owed each time the exception leaves an enclosing `try`
     /// unhandled — see [`UnwindCleanups::withheld`].
     pub withheld: &'a [WithheldLevel],
+    /// What the edge releases of the block its allocation obtained before the
+    /// constructor raised — see [`AbandonedBlockRelease`]. Not a replay: an
+    /// edge that only releases its block replays no cleanup.
+    /// [`AbandonedBlockRelease::Withheld`] on every node but an allocation.
+    pub abandoned: AbandonedBlockRelease,
 }
 
 /// A replay that runs nothing — what a carrier that was never stamped answers,
@@ -115,6 +131,7 @@ pub(super) const NOTHING_TO_REPLAY: UnwindReplay<'static> = UnwindReplay {
     stmts: &[],
     set: CleanupSetId::UNSHAREABLE,
     withheld: &[],
+    abandoned: AbandonedBlockRelease::Withheld,
 };
 
 /// What a raising node knows about its own unwind edge.
@@ -138,9 +155,28 @@ pub(super) const NOTHING_TO_REPLAY: UnwindReplay<'static> = UnwindReplay {
 /// [`Self::set`] with an empty list stores nothing.
 #[derive(Debug, Clone, Default)]
 pub struct UnwindEdge {
-    /// `None` until a pass stamps a non-empty list — see the type doc for why
-    /// absence and emptiness are deliberately the same state.
-    inner: Option<Box<UnwindCleanups>>,
+    /// `None` until a pass stamps a non-empty list or a release — see the type
+    /// doc for why absence and emptiness are deliberately the same state.
+    inner: Option<Box<EdgeFacts>>,
+}
+
+/// What a stamped edge carries: the cleanups it replays, and what it releases
+/// of the block its allocation abandons — two facts about one edge, behind the
+/// one pointer.
+#[derive(Debug, Clone, Default)]
+struct EdgeFacts {
+    cleanups: UnwindCleanups,
+    /// Written through [`UnwindEdge::set_abandoned_block_release`] by
+    /// `hir_analyses::abandoned_release` alone.
+    abandoned: AbandonedBlockRelease,
+}
+
+impl EdgeFacts {
+    /// Nothing at all is carried, so the edge can go back to the unstamped
+    /// state.
+    fn holds_nothing(&self) -> bool {
+        self.cleanups.is_empty() && self.abandoned == AbandonedBlockRelease::Withheld
+    }
 }
 
 impl UnwindEdge {
@@ -149,53 +185,62 @@ impl UnwindEdge {
     /// Consumers read through this rather than reaching for the option, so an
     /// unstamped node and a node stamped with an empty list answer identically.
     pub fn cleanups(&self) -> &[HirStmt] {
-        self.inner.as_ref().map_or(&[], |c| &c.stmts)
+        self.inner
+            .as_ref()
+            .map_or(&[], |facts| &facts.cleanups.stmts)
     }
 
     /// Whether this edge replays nothing — true for every unstamped node.
     ///
     /// Reads the withheld list too, so it cannot answer "nothing" for an edge
-    /// whose [`Self::replay`] would hand an emitter a non-empty list.
+    /// whose [`Self::replay`] would hand an emitter a non-empty list. The
+    /// abandoned-block release is not a replay, so it is not read.
     pub fn is_empty(&self) -> bool {
-        self.inner.as_deref().is_none_or(UnwindCleanups::is_empty)
+        self.inner
+            .as_deref()
+            .is_none_or(|facts| facts.cleanups.is_empty())
     }
 
-    /// The statements this edge replays and the set they belong to, as one
-    /// value — what a consumer that emits the replay is handed. The withheld
-    /// list means the same thing here as on a call (see [`UnwindCleanups`]), so
-    /// it is read off the edge rather than fixed empty.
+    /// The statements this edge replays, the set they belong to and the block
+    /// release, as one value — what a consumer that emits the replay is handed.
+    /// The withheld list means the same thing here as on a call (see
+    /// [`UnwindCleanups`]), so it is read off the edge rather than fixed empty.
     pub fn replay(&self) -> UnwindReplay<'_> {
         match self.inner.as_deref() {
-            Some(cleanups) => cleanups.replay(),
+            Some(facts) => facts.cleanups.replay_releasing(facts.abandoned),
             None => NOTHING_TO_REPLAY,
         }
     }
 
     /// Replace the stamped statement list and the set it belongs to. An empty
     /// list leaves no statement replay, so the set identity goes with it — and
-    /// an edge holding nothing else (no withheld list) is back to the unstamped
-    /// state. A withheld list stamped on the same node survives: it is a
-    /// separate fact about the same edge.
+    /// an edge holding nothing else (no withheld list, no block release) is
+    /// back to the unstamped state. A withheld list or a block release stamped
+    /// on the same node survives: each is a separate fact about the same edge.
     pub fn set(&mut self, stmts: Vec<HirStmt>, id: CleanupSetId) {
         if self.inner.is_none() {
             if stmts.is_empty() {
                 return;
             }
-            self.inner = Some(Box::new(UnwindCleanups {
-                stmts,
-                id,
+            self.inner = Some(Box::new(EdgeFacts {
+                cleanups: UnwindCleanups {
+                    stmts,
+                    id,
+                    ..Default::default()
+                },
                 ..Default::default()
             }));
             return;
         }
-        let clears = if let Some(cleanups) = self.inner.as_deref_mut() {
+        let clears = if let Some(facts) = self.inner.as_deref_mut() {
+            let cleanups = &mut facts.cleanups;
             cleanups.stmts = stmts;
             cleanups.id = if cleanups.stmts.is_empty() {
                 CleanupSetId::UNSHAREABLE
             } else {
                 id
             };
-            cleanups.is_empty()
+            facts.holds_nothing()
         } else {
             return;
         };
@@ -208,7 +253,7 @@ impl UnwindEdge {
     /// set identity is dropped: a list edited apart from its twins is no longer
     /// a list they replay, so the site gets an arm of its own.
     pub fn cleanups_mut(&mut self) -> &mut Vec<HirStmt> {
-        let cleanups = self.inner.get_or_insert_with(Box::default);
+        let cleanups = &mut self.inner.get_or_insert_with(Box::default).cleanups;
         cleanups.id = CleanupSetId::UNSHAREABLE;
         &mut cleanups.stmts
     }
@@ -219,14 +264,38 @@ impl UnwindEdge {
     /// an edit that reached one site of a set and not its twins would have the
     /// shared arm replay the other site's list.
     pub fn cleanups_mut_keeping_set(&mut self) -> &mut Vec<HirStmt> {
-        &mut self.inner.get_or_insert_with(Box::default).stmts
+        &mut self.inner.get_or_insert_with(Box::default).cleanups.stmts
     }
 
-    /// Take the stamped list, leaving the edge unstamped. Used by a
+    /// Take the stamped list, leaving the edge with no cleanup. Used by a
     /// transformation that moves a raising node into a different frame and must
     /// carry its cleanups with it rather than duplicate them.
+    ///
+    /// The block release stays: it is a fact about this node's own allocation,
+    /// not about the frame the cleanups belong to.
     pub fn take(&mut self) -> Vec<HirStmt> {
-        self.inner.take().map(|c| c.stmts).unwrap_or_default()
+        let Some(facts) = self.inner.as_deref_mut() else {
+            return Vec::new();
+        };
+        let stmts = mem::take(&mut facts.cleanups).stmts;
+        if facts.holds_nothing() {
+            self.inner = None;
+        }
+        stmts
+    }
+
+    /// Stamp what this edge releases of the block its allocation abandons — the
+    /// fact's one write door, called by `hir_analyses::abandoned_release`.
+    /// Stamping the default on an unstamped edge allocates nothing.
+    pub fn set_abandoned_block_release(&mut self, release: AbandonedBlockRelease) {
+        if self.inner.is_none() && release == AbandonedBlockRelease::Withheld {
+            return;
+        }
+        let facts = self.inner.get_or_insert_with(Box::default);
+        facts.abandoned = release;
+        if facts.holds_nothing() {
+            self.inner = None;
+        }
     }
 }
 
@@ -238,8 +307,9 @@ mod tests {
     use crate::stmt::HirStmtKind;
 
     fn stamp_withheld(edge: &mut UnwindEdge, withheld: Vec<WithheldLevel>) {
-        edge.inner.get_or_insert_with(Box::default).withheld = withheld;
-        if edge.is_empty() {
+        let facts = edge.inner.get_or_insert_with(Box::default);
+        facts.cleanups.withheld = withheld;
+        if facts.holds_nothing() {
             edge.inner = None;
         }
     }
@@ -351,5 +421,46 @@ mod tests {
         assert!(e.inner.is_none());
         e.cleanups_mut().push(a_cleanup());
         assert_eq!(e.cleanups().len(), 1);
+    }
+
+    /// Stamping the default verdict on an unstamped edge keeps the one-word,
+    /// allocation-free form every quiet site has.
+    #[test]
+    fn test_unwind_edge_withheld_release_on_an_unstamped_edge_allocates_nothing() {
+        let mut e = UnwindEdge::default();
+        e.set_abandoned_block_release(AbandonedBlockRelease::Withheld);
+        assert!(e.inner.is_none());
+        assert_eq!(e.replay().abandoned, AbandonedBlockRelease::Withheld);
+    }
+
+    /// The release is carried by the replay, and is not itself a replay: an
+    /// edge that only frees its block still answers "no cleanup to replay".
+    #[test]
+    fn test_unwind_edge_abandoned_release_reaches_the_replay_without_a_cleanup() {
+        let mut e = UnwindEdge::default();
+        e.set_abandoned_block_release(AbandonedBlockRelease::HeapFree);
+        assert!(e.is_empty());
+        assert!(e.replay().stmts.is_empty());
+        assert_eq!(e.replay().abandoned, AbandonedBlockRelease::HeapFree);
+    }
+
+    /// Clearing the cleanups, by a restamp or a take, must not take the
+    /// release with them: a dropped verdict reads as a leak nobody decided.
+    #[test]
+    fn test_unwind_edge_abandoned_release_survives_a_cleared_list_and_a_take() {
+        let mut e = UnwindEdge::default();
+        e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
+        e.set_abandoned_block_release(AbandonedBlockRelease::SharedRelease);
+        e.set(Vec::new(), CleanupSetId::UNSHAREABLE);
+        assert_eq!(e.replay().abandoned, AbandonedBlockRelease::SharedRelease);
+
+        e.set(vec![a_cleanup()], CleanupSetId::shared(1));
+        assert_eq!(e.take().len(), 1);
+        assert!(e.is_empty());
+        assert!(!e.replay().set.is_shared());
+        assert_eq!(e.replay().abandoned, AbandonedBlockRelease::SharedRelease);
+
+        e.set_abandoned_block_release(AbandonedBlockRelease::Withheld);
+        assert!(e.inner.is_none());
     }
 }

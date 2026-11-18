@@ -46,6 +46,7 @@
 //! optimisation, never a correctness property. Each `Default` names, in its own
 //! doc, the failure it protects against.
 
+mod abandoned;
 mod abi;
 mod arith;
 mod class;
@@ -59,6 +60,7 @@ mod range;
 mod rethrow;
 mod sharing;
 
+pub use abandoned::AbandonedBlockRelease;
 pub use abi::{PointerNullability, SelfAbiKind};
 pub use arith::ArithExactness;
 pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};

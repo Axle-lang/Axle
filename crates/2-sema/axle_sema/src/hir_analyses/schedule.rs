@@ -296,6 +296,10 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // A `Thread` entry's value release — `Lower`: the worker thunk reads it,
         // and unstamped leaks every owned result.
         analysis!("thread_result_release", thread_result_release::run),
+        // What a raising constructor's allocation releases of its block —
+        // `Lower`: the `new` lowering and the `spawn new` thunk read it, and
+        // unstamped leaks the block on every raised edge.
+        analysis!("abandoned_release", abandoned_release::run),
         // Indirectly referenced functions — read by codegen's `fastcc` choice.
         analysis!(
             "address_taken",
@@ -456,6 +460,7 @@ mod tests {
         "atomic_lowering",
         "join_release",
         "thread_result_release",
+        "abandoned_release",
         "address_taken",
         "failure_record",
         "nonneg_params",

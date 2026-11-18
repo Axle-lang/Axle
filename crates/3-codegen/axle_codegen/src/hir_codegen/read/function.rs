@@ -9,7 +9,6 @@ use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout,
     FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType,
     InlineHint, InlineRequest, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
-    UnwindOwner,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -250,23 +249,6 @@ pub(in crate::hir_codegen) fn uses_arena_finalizers(f: &HirFunction) -> bool {
 /// throw drops the poll and lets a stashed exception escape its `try`.
 pub(in crate::hir_codegen) fn may_throw(cg: &ProgramCodegen<'_, '_>, id: FunctionId) -> bool {
     cg.hir.may_throw_for(id)
-}
-
-/// Whether the allocation releases the block constructor `id` abandons by
-/// raising — `HirFunction::unwind_owner`, which sema decided.
-///
-/// Only [`UnwindOwner::Allocation`] answers yes, whatever fields it names (the
-/// constructor's own raising paths release those): a declared leak and an
-/// unstamped constructor leave the block to leak instead of freeing storage
-/// something may still name.
-pub(in crate::hir_codegen) fn allocation_releases_abandoned_block(
-    cg: &ProgramCodegen<'_, '_>,
-    id: FunctionId,
-) -> bool {
-    cg.hir
-        .functions
-        .get(id.0 as usize)
-        .is_some_and(|f| matches!(f.unwind_owner, Some(UnwindOwner::Allocation { .. })))
 }
 
 /// Whether the function's body exits via `throw` on every path, so LLVM should

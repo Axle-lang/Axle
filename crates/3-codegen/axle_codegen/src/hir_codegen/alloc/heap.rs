@@ -96,24 +96,6 @@ enum AllocKind {
     Shared,
 }
 
-impl AllocKind {
-    /// Who owns the block this tier obtains, when the allocation itself owes it
-    /// back if its constructor raises; `None` where something else reclaims the
-    /// storage.
-    ///
-    /// A heap block is the allocation's own to free, and a shared block is
-    /// returned through its refcounted release because its payload carries a
-    /// header the plain `free` would not match. The frame reclaims a stack slot
-    /// and the arena rewinds, so neither has a release to owe.
-    fn abandoned_block_owner(self) -> Option<BlockOwner> {
-        match self {
-            AllocKind::Heap => Some(BlockOwner::Heap),
-            AllocKind::Shared => Some(BlockOwner::Shared),
-            AllocKind::Stack | AllocKind::Arena => None,
-        }
-    }
-}
-
 /// The allocation pipeline for a class instance: [`evaluate_ctor_args`], then
 /// [`allocate_storage`], then [`construct_into`] (zero-init, constructor, RTTI
 /// tag), the same body a write to an inlined field runs.
@@ -135,9 +117,8 @@ fn lower_alloc<'ctx, 'hir>(
     // refused allocation and `axle_shared_alloc` aborts in the runtime. A
     // throwing *ctor* is polled in `construct_into`.
     let finalizer = site.finalizer;
-    let abandoned = kind
-        .abandoned_block_owner()
-        .map(|owner| AbandonedBlock { block: ptr, owner });
+    let abandoned =
+        BlockOwner::of(site.unwind.abandoned).map(|owner| AbandonedBlock { block: ptr, owner });
     construct_into(cg, ptr, st, site, pending, abandoned)?;
     // After the constructor, so a throw never leaves a half-built object listed
     // (see `arena_finalizer::emit_push`).
@@ -300,10 +281,10 @@ fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, site: AllocSite<'_>) -> Option<Func
 ///
 /// The allocation's unwind edge carries sema's owned-local cleanup list, as a
 /// throwing call's does. The block the allocation obtained is on no such list
-/// (no local names it yet), so a raising constructor's edge releases it first —
-/// but only when sema decided the allocation owns that release
-/// ([`read::function::allocation_releases_abandoned_block`]); a constructor that
-/// parked `self` in a field, a collection or a callee leaves the block to leak
+/// (no local names it yet), so a raising constructor's edge releases it first
+/// when `abandoned` is present: the release sema stamped on the edge
+/// (`hir_analyses::abandoned_release`), withheld for a constructor that parked
+/// `self` in a field, a collection or a callee, which leaves the block to leak
 /// rather than dangle.
 /// The fields the constructor already wrote are released by the constructor's
 /// own raising paths (sema files them on the raising exits), not by this block
@@ -318,8 +299,6 @@ fn call_ctor<'ctx, 'hir>(
     let ctor = cg.resolve_function(ctor_fid)?;
     cg.ir().call(ctor, lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
-        let abandoned =
-            abandoned.filter(|_| read::function::allocation_releases_abandoned_block(cg, ctor_fid));
         match abandoned {
             Some(block) => exceptions::emit_polled_unwind_check_abandoning(cg, unwind, block)?,
             None => exceptions::emit_polled_unwind_check(cg, unwind)?,
@@ -376,9 +355,9 @@ mod tests {
     use axle_common::{abi::symbol, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        naming, ArenaId, CtorDisposition, HirAllocStrategy, HirAllocation, HirArenaAllocation,
-        HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId, HirParameter, HirProgram,
-        HirStmt, HirStmtKind, HirType, HirTypeDef, LeakReason, ParamId, UnwindOwner, Visibility,
+        naming, AbandonedBlockRelease, ArenaId, CtorDisposition, HirAllocStrategy, HirAllocation,
+        HirArenaAllocation, HirBlock, HirExpr, HirExprKind, HirField, HirFunction, HirNodeId,
+        HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId, Visibility,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -528,9 +507,12 @@ mod tests {
         );
     }
 
-    /// [`box_program`] whose constructor raises and keeps no copy of its
-    /// receiver, as sema proves of a constructor that only writes its fields.
-    fn raising_box_program(kind: fn(HirAllocation) -> HirExprKind) -> HirProgram {
+    /// [`box_program`] whose constructor raises, with `release` stamped on the
+    /// allocation's unwind edge as `hir_analyses::abandoned_release` would.
+    fn raising_box_program(
+        kind: fn(HirAllocation) -> HirExprKind,
+        release: AbandonedBlockRelease,
+    ) -> HirProgram {
         let mut hir = box_program(kind, CtorDisposition::Invoked, false);
         let constructor = hir
             .functions
@@ -539,32 +521,27 @@ mod tests {
             .map(|f| f.id)
             .expect("box_program registers the constructor");
         hir.set_may_throw_table(HashSet::from([constructor]));
-        set_box_ctor_unwind_owner(&mut hir, UnwindOwner::Allocation { fields: Vec::new() });
+        let make = hir
+            .functions
+            .iter_mut()
+            .find(|f| f.name == "make")
+            .expect("box_program registers `make`");
+        let HirStmtKind::Expression(alloc) = &mut make.body.stmts[0].kind else {
+            panic!("box_program's `make` holds the allocation as its statement");
+        };
+        alloc
+            .allocation_unwind_mut()
+            .expect("the statement is an allocation")
+            .set_abandoned_block_release(release);
         hir
     }
 
-    /// Stamp who releases the block [`box_program`]'s constructor abandons by
-    /// raising, as the sema retention pass would.
-    fn set_box_ctor_unwind_owner(hir: &mut HirProgram, owner: UnwindOwner<u32>) {
-        hir.functions
-            .iter_mut()
-            .find(|f| f.name == BOX_CTOR)
-            .expect("box_program registers the constructor")
-            .set_unwind_owner(Some(owner));
-    }
-
-    /// The raising-path owner of a constructor that parks its receiver.
-    const RECEIVER_PARKED: UnwindOwner<u32> = UnwindOwner::Leaked {
-        reason: LeakReason::ReceiverParked,
-    };
-
-    /// A raising constructor sema could not prove contained leaves its block
+    /// A raising constructor whose edge withholds the release leaves its block
     /// alone: freeing storage a field or a collection may still name is a
     /// use-after-free, where not freeing it is a leak.
     #[test]
-    fn test_heap_alloc_raising_constructor_that_keeps_self_does_not_free() {
-        let mut hir = raising_box_program(HirExprKind::HeapAlloc);
-        set_box_ctor_unwind_owner(&mut hir, RECEIVER_PARKED);
+    fn test_heap_alloc_raising_constructor_with_a_withheld_release_does_not_free() {
+        let hir = raising_box_program(HirExprKind::HeapAlloc, AbandonedBlockRelease::Withheld);
         let body = make_body(&hir);
         assert!(
             body.contains(BOX_CTOR),
@@ -572,7 +549,7 @@ mod tests {
         );
         assert!(
             !body.contains(&format!("@{}(", symbol::FREE)),
-            "an unproven constructor leaves the block — body:\n{body}"
+            "a withheld release leaves the block — body:\n{body}"
         );
     }
 
@@ -580,7 +557,10 @@ mod tests {
     /// only after the constructor call.
     #[test]
     fn test_heap_alloc_raising_constructor_frees_the_block_on_its_unwind_arm() {
-        let body = make_body(&raising_box_program(HirExprKind::HeapAlloc));
+        let body = make_body(&raising_box_program(
+            HirExprKind::HeapAlloc,
+            AbandonedBlockRelease::HeapFree,
+        ));
         let free = format!("@{}(", symbol::FREE);
         let constructed_at = body
             .find(BOX_CTOR)
@@ -613,22 +593,14 @@ mod tests {
         );
     }
 
-    /// A stack slot belongs to the frame: freeing it would hand `free` an
-    /// address that never came from the allocator.
-    #[test]
-    fn test_stack_alloc_raising_constructor_does_not_free() {
-        let body = make_body(&raising_box_program(HirExprKind::StackAlloc));
-        assert!(
-            !body.contains(&format!("@{}(", symbol::FREE)),
-            "a frame slot is never freed — body:\n{body}"
-        );
-    }
-
     /// A refcounted block abandoned by a raising constructor goes back through the
     /// refcounted release, once, on the unwind arm and after the constructor call.
     #[test]
     fn test_shared_alloc_raising_constructor_releases_the_shared_block_on_its_unwind_arm() {
-        let body = make_body(&raising_box_program(HirExprKind::SharedAlloc));
+        let body = make_body(&raising_box_program(
+            HirExprKind::SharedAlloc,
+            AbandonedBlockRelease::SharedRelease,
+        ));
         let release = format!("@{}(", symbol::SHARED_FREE);
         let constructed_at = body
             .find(BOX_CTOR)
@@ -651,12 +623,11 @@ mod tests {
         );
     }
 
-    /// A shared block whose constructor was not proven to keep no copy of `self`
-    /// is left alone, the direction that leaks instead of dangling.
+    /// A shared block whose edge withholds the release is left alone, the
+    /// direction that leaks instead of dangling.
     #[test]
-    fn test_shared_alloc_raising_constructor_that_keeps_self_does_not_release() {
-        let mut hir = raising_box_program(HirExprKind::SharedAlloc);
-        set_box_ctor_unwind_owner(&mut hir, RECEIVER_PARKED);
+    fn test_shared_alloc_raising_constructor_with_a_withheld_release_does_not_release() {
+        let hir = raising_box_program(HirExprKind::SharedAlloc, AbandonedBlockRelease::Withheld);
         let body = make_body(&hir);
         assert!(
             !body.contains(&format!("@{}(", symbol::SHARED_FREE)),

@@ -614,13 +614,14 @@ object, so `ConstructorLaunch::emit` frees it in the thunk. In order:
 1. Allocate the class struct, zero it and stamp the RTTI tag, so `self is T`
    inside the constructor reads the real class.
 2. Call the constructor with `self` and the unpacked arguments.
-3. Only when the constructor `may_throw` **and** sema decided the allocation
-   owns the abandoned block (`HirFunction::unwind_owner ==
-   Some(UnwindOwner::Allocation)`, read through
-   `read::function::allocation_releases_abandoned_block`, the same door the
-   plain `new` path uses), `poll_raised` the exception flag and open a
+3. Only when the constructor `may_throw` **and** the site's unwind edge carries
+   `AbandonedBlockRelease::HeapFree` (stamped by `hir_analyses::abandoned_release`
+   from the constructor's `HirFunction::unwind_owner`, the verdict the plain `new`
+   path reads), `poll_raised` the exception flag and open a
    `CondGuard` whose work block is `thunk.ctor.failed`. A constructor that
-   parked `self` somewhere leaves the block to leak rather than dangle.
+   parked `self` somewhere leaves the block to leak rather than dangle. A
+   `SharedRelease` stamp is refused as an internal error: the thunk's block is
+   a plain heap one, so the stamp and the node drifted.
 4. On that raised edge alone, run `emit_dtor_then_free(None, self, Detached)`:
    no destructor, since the constructor did not finish, then the free. The
    handle is dead there.

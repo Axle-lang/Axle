@@ -11,8 +11,8 @@
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
 use axle_hir::{
-    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, HirType, SpawnResult,
-    TypeId,
+    AbandonedBlockRelease, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
+    HirType, SpawnResult, TypeId,
 };
 
 use axle_codegen_kernel::ir::{Function, Value};
@@ -62,6 +62,9 @@ pub(super) struct ConstructorLaunch<'ctx> {
     pub(super) struct_ty: StructRepr<'ctx>,
     /// Stamped as the RTTI tag without re-resolving it from the constructor.
     pub(super) class_id: TypeId,
+    /// What the raised edge releases of the object, from the site's own unwind
+    /// edge (`hir_analyses::abandoned_release`).
+    pub(super) abandoned: AbandonedBlockRelease,
 }
 
 /// Lower one spawn node: evaluate its arguments in the caller, raise what the
@@ -198,6 +201,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     ctor_fid,
                     struct_ty: cg.resolve_struct_type(alloc.ty)?,
                     class_id: alloc.ty,
+                    abandoned: alloc.unwind.replay().abandoned,
                 }),
                 target_ty: &inner.ty,
                 args: SpawnArgsPlan::of(cg, spawn, &alloc.args)?,
