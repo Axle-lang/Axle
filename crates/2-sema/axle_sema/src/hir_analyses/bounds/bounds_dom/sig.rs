@@ -147,7 +147,7 @@ pub(crate) fn note_index(
     };
     if seen.contains(&sig) {
         if matches!(*check, BoundsCheckPolicy::Checked) {
-            *check = BoundsCheckPolicy::Elided;
+            check.elide();
             note(
                 node,
                 Outcome::Applied(Reason::DominatingGuard),

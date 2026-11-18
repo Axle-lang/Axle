@@ -385,7 +385,7 @@ impl Lower<'_> {
         substitute(&mut store, recv, &c.args);
         if let HirExprKind::Assign(a) = &mut store.kind {
             if let HirLValue::Index { check, .. } = &mut a.target {
-                *check = BoundsCheckPolicy::Elided;
+                check.elide();
             }
         }
         refresh_subtree_ids(&mut store, self.ids);

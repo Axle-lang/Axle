@@ -83,7 +83,7 @@ pub(crate) fn maybe_elide(
         return;
     };
     if interval_fits_index(idx, i128::from(n), SRC_RANGE) {
-        *check = BoundsCheckPolicy::Elided;
+        check.elide();
         note(
             receiver.id,
             Outcome::Applied(Reason::StaticRangeBelowLength),

@@ -33,6 +33,11 @@ The three policy values name different reasons for the same absence of a guard:
 `Waived` and `Elided` both emit no guard, but the elision passes treat them
 apart: the compiler never claims a bound it did not prove.
 
+Every elision system writes through one door: `BoundsCheckPolicy::elide` (or
+`HirIndexExpr::set_check` / `HirLValue::set_index_check` for a node held whole).
+It turns `Checked` into `Elided` and changes nothing else, so no system can
+reclassify a `Waived` access as proven or put a removed guard back.
+
 The policy is stamped **at lowering**, because that is the only point the
 `BoundsScope` ranges are live.
 

@@ -52,6 +52,38 @@ pub enum BoundsCheckPolicy {
     Waived,
 }
 
+impl BoundsCheckPolicy {
+    /// Conclude that a proof covers the access: the one door every elision
+    /// system writes through.
+    ///
+    /// A proof removes a guard the compiler placed ([`Self::Checked`] becomes
+    /// [`Self::Elided`]) and does nothing else. It does not reclassify the
+    /// author's [`Self::Waived`] as a compiler proof, which would seed a
+    /// dominator set from a bound nobody proved, and nothing here puts a
+    /// removed guard back.
+    pub fn elide(&mut self) {
+        *self = self.after(Self::Elided);
+    }
+
+    /// The policy that follows from `proven` being concluded about an access
+    /// holding `self`. The node doors (`set_check`, `set_index_check`) and
+    /// [`Self::elide`] are its only callers.
+    #[must_use]
+    pub fn after(self, proven: Self) -> Self {
+        match (self, proven) {
+            (Self::Checked, Self::Elided) => Self::Elided,
+            (Self::Checked, Self::Checked)
+            | (Self::Checked, Self::Waived)
+            | (Self::Elided, Self::Checked)
+            | (Self::Elided, Self::Elided)
+            | (Self::Elided, Self::Waived)
+            | (Self::Waived, Self::Checked)
+            | (Self::Waived, Self::Elided)
+            | (Self::Waived, Self::Waived) => self,
+        }
+    }
+}
+
 /// Where an indexed receiver's element count comes from.
 ///
 /// Stamped by `bounds::check_index_access` at lowering — the last point the
@@ -327,5 +359,28 @@ mod tests {
     fn test_refcount_atomicity_plain_is_plain() {
         assert!(RefcountAtomicity::Plain.is_plain());
         assert_ne!(RefcountAtomicity::Atomic, RefcountAtomicity::Plain);
+    }
+
+    #[test]
+    fn test_bounds_check_elide_removes_only_a_guard_the_compiler_placed() {
+        let mut checked = BoundsCheckPolicy::Checked;
+        checked.elide();
+        assert_eq!(checked, BoundsCheckPolicy::Elided);
+    }
+
+    #[test]
+    fn test_bounds_check_elide_leaves_an_authors_waiver_a_waiver() {
+        let mut waived = BoundsCheckPolicy::Waived;
+        waived.elide();
+        assert_eq!(waived, BoundsCheckPolicy::Waived);
+    }
+
+    #[test]
+    fn test_bounds_check_never_puts_a_removed_guard_back() {
+        let elided = BoundsCheckPolicy::Elided;
+        assert_eq!(
+            elided.after(BoundsCheckPolicy::Checked),
+            BoundsCheckPolicy::Elided
+        );
     }
 }

@@ -325,7 +325,7 @@ impl HirVisitMut for GuardFlipper<'_> {
         match &mut expr.kind {
             HirExprKind::Index(i) => {
                 if self.covered.contains(&access_id(&i.idx)) {
-                    i.check = BoundsCheckPolicy::Elided;
+                    i.set_check(BoundsCheckPolicy::Elided);
                     mark_exact(&mut i.idx, self.nonneg);
                 }
             }
@@ -349,7 +349,7 @@ impl HirVisitMut for GuardFlipper<'_> {
     fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
         if let HirLValue::Index { idx, check, .. } = lvalue {
             if self.covered.contains(&access_id(idx)) {
-                *check = BoundsCheckPolicy::Elided;
+                check.elide();
                 mark_exact(idx, self.nonneg);
             }
         }

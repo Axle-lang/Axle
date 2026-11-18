@@ -205,7 +205,7 @@ impl Cfg<'_> {
                 // (see `begin_stamp`), and the real node is what the walk below
                 // reaches — a clone would take the write with it.
                 if self.elide_nodes.contains(&receiver.id) {
-                    *check = BoundsCheckPolicy::Elided;
+                    check.elide();
                 }
             }
         }

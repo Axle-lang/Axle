@@ -12,7 +12,7 @@ use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 use crate::program::AnalysesRun;
 use crate::stmt::LoopUnrollDirective;
 use crate::{
-    BulkBounds, FailureRecord, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen,
+    BoundsCheckPolicy, BulkBounds, FailureRecord, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen,
     HirForOfStmt, HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta,
     HirNewArray, HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint,
     IntrinsicLowering,
@@ -135,6 +135,13 @@ impl HirForOfStmt {
 }
 
 impl HirIndexExpr {
+    /// Record a bounds verdict on the access; see [`BoundsCheckPolicy::after`]
+    /// for what a verdict can change. Every elision system concludes through
+    /// here.
+    pub fn set_check(&mut self, check: BoundsCheckPolicy) {
+        self.check = self.check.after(check);
+    }
+
     /// Stamp [`Self::len_source`]; `hir_analyses::len_source` completes it.
     pub fn set_len_source(&mut self, len_source: HirLenSource) {
         self.len_source = len_source;
@@ -190,6 +197,14 @@ impl HirProgram {
 }
 
 impl HirLValue {
+    /// Record a bounds verdict on an index target; a no-op for any other target,
+    /// which carries none. The lvalue twin of [`HirIndexExpr::set_check`].
+    pub fn set_index_check(&mut self, found: BoundsCheckPolicy) {
+        if let Self::Index { check, .. } = self {
+            *check = check.after(found);
+        }
+    }
+
     /// Stamp the `len_source` of an index target; a no-op for any other target,
     /// which carries none. `hir_analyses::len_source` completes it.
     pub fn set_index_len_source(&mut self, found: HirLenSource) {

@@ -108,7 +108,7 @@ impl Scan<'_> {
             }
             Mode::Stamp => {
                 if self.elide.contains(&self.access_ix) {
-                    *check = BoundsCheckPolicy::Elided;
+                    check.elide();
                 }
             }
         }

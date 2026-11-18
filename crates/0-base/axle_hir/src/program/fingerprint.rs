@@ -524,7 +524,7 @@ mod tests {
         moves("an index's bounds policy", |p| {
             if let HirStmtKind::Expression(e) = &mut p.functions[0].body.stmts[0].kind {
                 if let HirExprKind::Index(i) = &mut e.kind {
-                    i.check = BoundsCheckPolicy::Elided;
+                    i.set_check(BoundsCheckPolicy::Elided);
                 }
             }
         });
