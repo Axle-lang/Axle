@@ -235,14 +235,6 @@ fn test_local_flags_of_an_unbound_local_are_all_off() {
 }
 
 #[test]
-fn test_static_buffer_count_of_an_unbound_local_is_none() {
-    let context = Context::new();
-    let hir = HirProgram::new();
-    let cg = fresh_codegen(&context, &hir);
-    assert_eq!(local::static_buffer_count(&cg, LocalId::new(5)), None);
-}
-
-#[test]
 fn test_enum_variants_answers_for_an_enum_and_none_for_a_class() {
     let context = Context::new();
     let (hir, enum_id, class_id) = enum_and_class_hir();

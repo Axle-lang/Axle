@@ -36,6 +36,7 @@ at lowering.
 | Stamps onto | Field | Variants |
 |---|---|---|
 | `HirIndexExpr`, `HirLValue::Index` | `len_source: HirLenSource` | `Const(n)` / `Header` / `Unknown` |
+| a vector `load` / `store` / `storeCompressed` call (`CallEffect`) | `buffer_len: HirLenSource`, not persisted | `Const(n)` / `Unknown` — the lanes are unchecked, so a header answer guards nothing |
 
 ### Stage 1 — lowering
 
@@ -377,7 +378,7 @@ The consumers and what a stale count does to each:
 | `len_source` | the node's `HirLenSource` | guards the access against the first buffer's size |
 | `range` (the interval analysis) | the receiver's length, to prove `0 ≤ i < N` | proves an index in range that is not |
 | `bounds_dom` | the length a dominating guard covers | treats a guard as covering indices it does not |
-| codegen `mem/index/gep.rs` (via `read::local::static_buffer_count`) | the `N` of the typed `[N x elem]` GEP | an `inbounds` GEP past the end, which is UB rather than a trap |
+| a vector `load` / `store`'s `CallEffect::buffer_len`, stamped by `len_source` and read by codegen `vector_builtins/memory.rs` | the `N` of the typed `[N x elem]` GEP | an `inbounds` GEP past the end, which is UB rather than a trap |
 
 All four fail the same way, in the same direction. `static_buf_count` is stamped by
 `hir_builder::stmt::var_decl` from the **declaring initialiser** (`T[N]`, `T[N](v)`

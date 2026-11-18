@@ -169,7 +169,7 @@ fn emit_hint<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     // The same stamped length the size test weighed, so the address shape and
     // the extent cannot be picked from two different answers about one buffer.
-    let access = mem::IndexAccess::hinted(&ix.receiver, &ix.idx, ix.len_source);
+    let access = mem::IndexAccess::unguarded(&ix.receiver, &ix.idx, ix.len_source);
     let plan = mem::GepPlan::hint(labels::LL_PREFETCH_TMP, labels::LL_PREFETCH_IDX);
     // The bare pointer: a prefetch names a line, it does not read a value,
     // so the type the address holds has no consumer here.

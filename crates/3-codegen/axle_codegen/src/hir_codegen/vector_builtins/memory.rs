@@ -25,7 +25,7 @@
 //!
 //! ## Unchecked-access contract
 //!
-//! The ops address the buffer through `IndexAccess::unchecked`, whose policy is
+//! The ops address the buffer through `IndexAccess::unguarded`, whose policy is
 //! `BoundsCheckPolicy::Elided`: a single-element check against `i` would not
 //! cover lanes `i+1..i+L` anyway. The missing guard is not a codegen shape
 //! decision. A user-written `load` / `store` / `storeCompressed` is unchecked at
@@ -41,7 +41,7 @@ use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::ir::{Instruction, Value};
 use axle_codegen_kernel::{downcast, module};
 
-use super::{vec_llvm_ty, ProgramCodegen};
+use super::{vec_llvm_ty, LaneBuffer, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_alignment;
 use crate::hir_codegen::mem::{compute_index_gep, GepPlan, IndexAccess};
@@ -81,7 +81,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-    bytes: AccessBytes,
+    buffer: LaneBuffer,
 ) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
@@ -90,7 +90,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
     let idx = &args[1];
     // `load(buf, i)` reads L lanes from `i`: a single-element guard would be
     // wrong and the intrinsic is unchecked.
-    let access = IndexAccess::unchecked(cg, buf, idx);
+    let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
     let plan = GepPlan::read(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     // The bare pointer, and the type is restated on purpose: a lane load reads
     // `N` elements through an address that describes one. That reinterpretation
@@ -102,7 +102,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
     let inst = loaded
         .instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
-    settle_lane_access(cg, shape, inst, bytes)?;
+    settle_lane_access(cg, shape, inst, buffer.bytes)?;
     Ok(loaded.into())
 }
 
@@ -112,7 +112,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-    bytes: AccessBytes,
+    buffer: LaneBuffer,
 ) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
@@ -121,7 +121,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let idx = &args[1];
     let val_expr = &args[2];
     // Unchecked: `store(buf, i, v)` writes L lanes from `i` (see load).
-    let access = IndexAccess::unchecked(cg, buf, idx);
+    let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
     // A store: the lanes must land in the buffer, not in a copy of it.
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     // The bare pointer, for the reason the lane load takes one: `N` lanes are
@@ -129,7 +129,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
-    settle_lane_access(cg, shape, inst, bytes)?;
+    settle_lane_access(cg, shape, inst, buffer.bytes)?;
     // Store returns `Unit`, so value-flow stays uniform with scalar statements.
     Ok(cg.unit_placeholder())
 }
@@ -142,11 +142,12 @@ pub(super) fn lower_store_compressed<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
+    buffer: LaneBuffer,
 ) -> Result<Value<'ctx>, CodegenError> {
     let [buf, idx, mask, val] = args else {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     };
-    let access = IndexAccess::unchecked(cg, buf, idx);
+    let access = IndexAccess::unguarded(buf, idx, buffer.len_source);
     let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let mask = downcast::expect_vector(cg.lower_expr(mask)?, msg::COMPRESS_MASK_IS_A_VECTOR)?;

@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              82
-  hir_codegen/                             48442  (327 fichiers)
+  hir_codegen/                             48426  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1594  (16 fichiers)
       enum_ctor.rs                           100
@@ -462,10 +462,10 @@ src/
       mod.rs                                  16
       termination.rs                          38
       tests.rs                               145  [test]
-    expr/                                   4099  (28 fichiers)
+    expr/                                   4106  (28 fichiers)
       args.rs                                233
       args_tests.rs                          349
-      calls.rs                               324
+      calls.rs                               331
       casts.rs                               313
       control.rs                             202
       dispatcher.rs                          218
@@ -520,7 +520,7 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4540  (25 fichiers)
+    mem/                                    4514  (25 fichiers)
       array_alloc_guards.rs                  180
       array_alloc_guards_tests.rs            365
       array_size.rs                          237
@@ -535,9 +535,9 @@ src/
       reclaim_slot.rs                        117
       struct_init.rs                          36
       tests.rs                              1985  [test]
-      index/                                1757  (9 fichiers)
+      index/                                1731  (9 fichiers)
         field_gep.rs                          59
-        gep.rs                               397
+        gep.rs                               371
         length.rs                            177
         length_tests.rs                      358
         mod.rs                                27
@@ -610,17 +610,17 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2408  (18 fichiers)
+    read/                                   2397  (18 fichiers)
       function.rs                            345
       layout.rs                               40
-      local.rs                                58
+      local.rs                                47
       memory.rs                               29
       mod.rs                                  36
       parameter.rs                            23
       place.rs                                93
       program.rs                              98
       program_tests.rs                       217
-      tests.rs                               280  [test]
+      tests.rs                               272  [test]
       class/                                1469  (8 fichiers)
         hierarchy.rs                         156
         hierarchy_tests.rs                   587
@@ -662,7 +662,7 @@ src/
       rtti_tag_tests.rs                      500
       table.rs                               354
       union_storage.rs                        68
-    vector_builtins/                        1620  (13 fichiers)
+    vector_builtins/                        1634  (14 fichiers)
       blend.rs                               129
       cmp.rs                                 105
       convert.rs                             132
@@ -671,8 +671,9 @@ src/
       insert.rs                               30
       lanewise.rs                            255
       mask.rs                                117
-      memory.rs                              170
-      mod.rs                                 140
+      memory.rs                              171
+      memory_tests.rs                        131  [test]
+      mod.rs                                 153
       reduce.rs                              241
       runtime_kernel.rs                       50
       splat.rs                                73

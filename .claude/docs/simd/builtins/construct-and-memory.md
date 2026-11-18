@@ -65,8 +65,9 @@ claimed is the element's, not the vector's.
 - **Sema**: `vector_builtins/memory.rs::build_load`.
 - **Codegen**: `vector_builtins/memory.rs::lower_load`:
   1. `compute_index_gep`, the helper scalar `buf[i]` uses, so static and
-     dynamic arrays take one path. The access is `IndexAccess::unchecked`
-     (see Limits);
+     dynamic arrays take one path. The access is `IndexAccess::unguarded`,
+     its length the `CallEffect::buffer_len` that `len_source` stamped on the
+     call (see Limits);
   2. `load <L x elem>, ptr %gep`;
   3. `settle_lane_access`: the element alignment, then the alias tag.
 

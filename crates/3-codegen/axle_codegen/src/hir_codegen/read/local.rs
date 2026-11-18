@@ -45,14 +45,3 @@ pub(in crate::hir_codegen) fn binder_owns_payload(
 ) -> bool {
     cg.current_local(id).is_some_and(|l| l.binder_owns_payload)
 }
-
-/// The constant element count the binding's initialiser fixed (`T[N]`,
-/// `T[N](v)`, `new T[N]`), or `None` for a dynamic buffer. A surviving count
-/// names a single-assignment buffer: `hir_analyses::buf_count` clears it on every
-/// re-bound local.
-pub(in crate::hir_codegen) fn static_buffer_count(
-    cg: &ProgramCodegen<'_, '_>,
-    id: LocalId,
-) -> Option<u64> {
-    cg.current_local(id).and_then(|l| l.static_buf_count)
-}

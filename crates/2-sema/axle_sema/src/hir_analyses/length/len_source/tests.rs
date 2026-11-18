@@ -6,7 +6,10 @@
 //! (or worse, the reverse) in every guard codegen emits.
 
 use axle_diagnostics::Span;
-use axle_hir::{AccessBytes, BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirType, IndexSignedness};
+use axle_hir::{
+    AccessBytes, BoundsCheckPolicy, CallEffect, FunctionId, HirCallExpr, HirIndexExpr, HirNodeId,
+    HirType, IndexSignedness, VectorElem, VectorOp, VectorShape,
+};
 
 use super::*;
 
@@ -373,5 +376,87 @@ fn test_len_source_rebinding_another_local_does_not_downgrade_this_one() {
     assert_eq!(
         completed_rebound(3, HirLenSource::Unknown, &[(3, 64)], &[9]),
         HirLenSource::Const(64)
+    );
+}
+
+/// `i32x8.<op>(local, 0)`, unstamped.
+fn lane_call(op: VectorOp, buffer: u32) -> HirExpr {
+    HirExpr::new(
+        HirNodeId::new(3),
+        Span::dummy(),
+        HirType::Unit,
+        HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::VectorBuiltin {
+                shape: VectorShape::new(VectorElem::I32, 8),
+                op,
+            },
+            args: vec![
+                local_expr(buffer, HirType::HeapOwned(Box::new(HirType::I32))),
+                HirExpr::new(
+                    HirNodeId::new(4),
+                    Span::dummy(),
+                    HirType::I64,
+                    HirExprKind::IntLiteral(0),
+                ),
+            ],
+            callee_span: Span::dummy(),
+            effect: CallEffect::default(),
+        }),
+    )
+}
+
+/// The buffer length the pass leaves on a lane call over local `buffer`.
+fn lane_buffer_len(
+    op: VectorOp,
+    buffer: u32,
+    counts: &[(u32, u64)],
+    rebound: &[u32],
+) -> HirLenSource {
+    let mut pass = Complete {
+        buf_counts: counts.iter().map(|&(l, n)| (LocalId::new(l), n)).collect(),
+        rebound: rebound.iter().map(|&l| LocalId::new(l)).collect(),
+    };
+    let mut expr = lane_call(op, buffer);
+    pass.visit_expr(&mut expr);
+    match &expr.kind {
+        HirExprKind::Call(call) => call.effect.buffer_len,
+        _ => HirLenSource::Unknown,
+    }
+}
+
+#[test]
+fn test_len_source_lane_load_over_a_counted_local_carries_the_constant() {
+    for op in [VectorOp::Load, VectorOp::Store, VectorOp::StoreCompressed] {
+        assert_eq!(
+            lane_buffer_len(op, 3, &[(3, 16)], &[]),
+            HirLenSource::Const(16)
+        );
+    }
+}
+
+/// The count belongs to the first buffer of a re-bound local, and the lanes are
+/// unchecked, so neither the stale constant nor a header answer is stamped.
+#[test]
+fn test_len_source_lane_load_over_a_rebound_local_carries_no_length() {
+    assert_eq!(
+        lane_buffer_len(VectorOp::Load, 3, &[(3, 16)], &[3]),
+        HirLenSource::Unknown
+    );
+}
+
+#[test]
+fn test_len_source_lane_load_over_an_uncounted_local_carries_no_length() {
+    assert_eq!(
+        lane_buffer_len(VectorOp::Load, 3, &[(9, 16)], &[]),
+        HirLenSource::Unknown
+    );
+}
+
+/// A vector call that addresses no buffer keeps the default, unread.
+#[test]
+fn test_len_source_lane_call_that_addresses_no_buffer_is_left_alone() {
+    assert_eq!(
+        lane_buffer_len(VectorOp::Fma, 3, &[(3, 16)], &[]),
+        HirLenSource::Unknown
     );
 }

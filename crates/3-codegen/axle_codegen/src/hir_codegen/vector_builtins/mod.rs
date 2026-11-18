@@ -51,7 +51,7 @@ mod reduce;
 mod runtime_kernel;
 mod splat;
 
-use axle_hir::{AccessBytes, HirExpr, VectorOp, VectorShape};
+use axle_hir::{AccessBytes, HirExpr, HirLenSource, VectorOp, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::{CallSite, Value};
@@ -62,14 +62,24 @@ use self::lanewise::LaneIntrinsic;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
-/// Dispatch entry consumed by `super::expr::calls::lower_call`. `buffer_bytes`
-/// is the call's stamped verdict on the buffer a `load` / `store` addresses.
+/// What sema stamped on the call about the buffer a `load` / `store` /
+/// `storeCompressed` addresses through `args[0]`.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::hir_codegen) struct LaneBuffer {
+    /// What the lanes may claim about the buffer's bytes.
+    pub bytes: AccessBytes,
+    /// Where the buffer's element count comes from.
+    pub len_source: HirLenSource,
+}
+
+/// Dispatch entry consumed by `super::expr::calls::lower_call`. `buffer` is the
+/// call's stamped verdict on the buffer a `load` / `store` addresses.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     op: VectorOp,
     args: &[HirExpr],
-    buffer_bytes: AccessBytes,
+    buffer: LaneBuffer,
 ) -> Result<Value<'ctx>, CodegenError> {
     match op {
         VectorOp::Splat => splat::lower_splat(cg, shape, args),
@@ -78,8 +88,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::Sum => reduce::lower_sum(cg, shape, args),
         VectorOp::Max => reduce::lower_reduce_minmax(cg, shape, args, reduce::Extremum::Max),
         VectorOp::Min => reduce::lower_reduce_minmax(cg, shape, args, reduce::Extremum::Min),
-        VectorOp::Load => memory::lower_load(cg, shape, args, buffer_bytes),
-        VectorOp::Store => memory::lower_store(cg, shape, args, buffer_bytes),
+        VectorOp::Load => memory::lower_load(cg, shape, args, buffer),
+        VectorOp::Store => memory::lower_store(cg, shape, args, buffer),
         VectorOp::Select => blend::lower_select(cg, shape, args),
         VectorOp::Shuffle => blend::lower_shuffle(cg, shape, args),
         VectorOp::Eq => cmp::lower_compare(cg, shape, args, cmp::LaneRelation::Equal),
@@ -110,7 +120,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         }
         VectorOp::MulHigh => lanewise::lower_mul_high(cg, shape, args),
         VectorOp::DotPairs => lanewise::lower_dot_pairs(cg, shape, args),
-        VectorOp::StoreCompressed => memory::lower_store_compressed(cg, shape, args),
+        VectorOp::StoreCompressed => memory::lower_store_compressed(cg, shape, args, buffer),
     }
 }
 
@@ -138,3 +148,6 @@ pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     downcast::expect_vector_type(mapped, msg::VEC_BUILTIN_SHAPE_MAPS_TO_AN_LLVM_VECTOR_TYPE)
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))
 }
+
+#[cfg(test)]
+mod memory_tests;

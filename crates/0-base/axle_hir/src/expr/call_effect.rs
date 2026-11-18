@@ -15,8 +15,8 @@
 //! genuinely belong on the node, not the callee.
 
 use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
-use super::AccessBytes;
 use super::IntExtremum;
+use super::{AccessBytes, HirLenSource};
 use crate::stmt::HirStmt;
 use crate::tables::vector_math::VectorMath;
 use crate::verdict::ProvenRange;
@@ -113,6 +113,18 @@ pub struct CallEffect {
     /// Defaults to [`AccessBytes::Reinterpreted`], which states nothing.
     #[serde(default)]
     pub buffer_bytes: AccessBytes,
+    /// For the same calls, where the element count of `args[0]` comes from: the
+    /// verdict an element access to that buffer carries in
+    /// `HirIndexExpr::len_source`, and the one that picks the GEP shape the lanes
+    /// are addressed through. Stamped by `axle_sema::hir_analyses::len_source`
+    /// and read by codegen's lane access; every other call keeps the default,
+    /// unread.
+    ///
+    /// Not persisted: it rests on the declaring local of one build, which a
+    /// serialised body is re-lowered away from. Defaults to
+    /// [`HirLenSource::Unknown`], the flat `T [i]` address.
+    #[serde(skip)]
+    pub buffer_len: HirLenSource,
     /// Whether control comes back from this call. Written by
     /// [`Self::set_returns`] from call lowering and read through
     /// [`Self::never_returns`].
@@ -214,6 +226,12 @@ impl CallEffect {
     /// concludes it.
     pub fn set_buffer_bytes(&mut self, buffer_bytes: AccessBytes) {
         self.buffer_bytes = buffer_bytes;
+    }
+
+    /// Stamp [`Self::buffer_len`]; `hir_analyses::len_source` alone concludes
+    /// it.
+    pub fn set_buffer_len(&mut self, buffer_len: HirLenSource) {
+        self.buffer_len = buffer_len;
     }
 
     /// Stamp whether control comes back from this call. The one writer of

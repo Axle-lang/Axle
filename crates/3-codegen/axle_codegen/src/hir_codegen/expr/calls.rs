@@ -77,9 +77,16 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             }
         }
         HirCallTarget::Builtin(id) => builtins::lower_builtin_call(cg, *id, operands.args),
-        HirCallTarget::VectorBuiltin { shape, op } => {
-            vector_builtins::lower(cg, *shape, *op, operands.args, effect.buffer_bytes)
-        }
+        HirCallTarget::VectorBuiltin { shape, op } => vector_builtins::lower(
+            cg,
+            *shape,
+            *op,
+            operands.args,
+            vector_builtins::LaneBuffer {
+                bytes: effect.buffer_bytes,
+                len_source: effect.buffer_len,
+            },
+        ),
         HirCallTarget::Method { class, method } => {
             // The class's positional dispatch table names the body, and the
             // returned `FunctionId` gates the poll as for a free function.

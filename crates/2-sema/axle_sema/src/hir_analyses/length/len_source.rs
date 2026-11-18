@@ -30,6 +30,11 @@
 //! [`HirLenSource::Header`] when it does; every other node keeps its lowering
 //! stamp.
 //!
+//! A vector `load` / `store` / `storeCompressed` addresses its buffer without an
+//! index node, so its call carries the same answer in
+//! `CallEffect::buffer_len` — a constant count or `Unknown`, since its lanes
+//! are unchecked and a header read would guard nothing.
+//!
 //! [`Complete`] visits every `HirExprKind::Index` and every `HirLValue::Index`,
 //! and completes the two lengths of a checked [`BulkBounds`] on an `ArrayCopy`
 //! — a bulk copy stands for the guards of the loop it replaced. A receiver that
@@ -74,8 +79,8 @@ use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut,
 };
 use axle_hir::{
-    collect_binding_writes, BulkBounds, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource,
-    HirProgram, HirStmt, HirStmtKind, LocalId, Reason,
+    collect_binding_writes, BulkBounds, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    HirLenSource, HirProgram, HirStmt, HirStmtKind, LocalId, Reason,
 };
 
 /// Entry point — complete the length-source stamp across every user function.
@@ -277,11 +282,38 @@ impl Complete {
     }
 }
 
+impl Complete {
+    /// The length of the buffer a vector `load` / `store` / `storeCompressed`
+    /// addresses through `args[0]`.
+    ///
+    /// Only a constant is stamped: the lanes are unchecked, so a header answer
+    /// would guard nothing and would address the buffer through the same flat
+    /// pointer [`HirLenSource::Unknown`] does. A re-bound local's count belongs
+    /// to its first buffer, so it reads `Unknown`, as does a receiver with no
+    /// declaring count.
+    fn lane_buffer_len(&self, buffer: &HirExpr) -> HirLenSource {
+        match self.buffer_len(buffer) {
+            Some(HirLenSource::Const(count)) => HirLenSource::Const(count),
+            Some(HirLenSource::Header | HirLenSource::Unknown) | None => HirLenSource::Unknown,
+        }
+    }
+}
+
 impl HirVisitMut for Complete {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Index(i) = &mut expr.kind {
             if let Some(found) = self.complete(&i.receiver) {
                 i.set_len_source(found);
+            }
+        }
+        if let HirExprKind::Call(call) = &mut expr.kind {
+            if let HirCallTarget::VectorBuiltin { op, .. } = &call.target {
+                if op.addresses_buffer() {
+                    let stamped = call.args.first().map(|buffer| self.lane_buffer_len(buffer));
+                    if let Some(len) = stamped {
+                        call.effect.set_buffer_len(len);
+                    }
+                }
             }
         }
         walk_hir_expr_mut(self, expr);
