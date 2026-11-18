@@ -2780,14 +2780,12 @@ marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
 
 ## §717. Les vérifications tranchent une question que le reste de sema tranche autrement (lot B) 🟠
 
-Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Non commencé.
+Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 1 et 2 faites ; restent les parcours de flot (3), « peut lever » (4), les suiveurs d'alias (5), les surcharges de `new` (6).
 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
-| 1 | `new` simple vers `Shared<T>` refusé au `let` et au `return` seulement (`var_decl.rs:~181`, `return_type.rs:~68`) ; l'affectation, les arguments, `super(...)`, les champs de struct et les charges d'enum passent | une seule porte là où une valeur rencontre un type déclaré (à côté de `coerce/into_slot.rs`) | S1 non reproduit |
-| 2 | `ctor_field_init/walk.rs:~362` `_ =>` laisse passer un court-circuit non listé ; le fichier duplique `definite_assignment` | un seul moteur « assigné à coup sûr » (kernel) | S1 selon sa doc |
 | 3 | six parcours modélisent boucles et `try` chacun à leur façon (`do-while` tête ou corps d'abord ; trois états d'entrée de `catch`) | les vérifications parcourent `axle_hir_facts::cfg::descent` | S2 |
-| 4 | « cet appel peut-il lever » : `throws` déclaré (flow check `walk/expr.rs:~360`), `may_throw` (stocké deux fois), `call/resolve.rs:~113` ; `ArenaAlloc` absent de l'un | une réponse dans `cfg::unwind` | S2 |
+| 4 | « cet appel peut-il lever » : `throws` déclaré (flow check `walk/expr.rs:~360`), `may_throw` (stocké deux fois), `call/resolve.rs:~113` ; `ArenaAlloc` garde l'arête par défaut, plus conservateur que les trois autres allocations | une réponse dans `cfg::unwind` | S2 |
 | 5 | quatre suiveurs d'alias de place (`receiver_move.rs`, `launch_borrow.rs`, `borrow_escape.rs`, `flow/field_aliases.rs`), trois aveugles au flot | un seul suiveur | S2 (S1 via un E0765 manqué) |
 | 6 | surcharges de `new` classées hors de `resolution.rs` | une porte | S3 |
 

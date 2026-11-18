@@ -72,3 +72,24 @@ Top 5 risks:
 3. F10/F9 — six CFG readings; do-while header-first (`ownership/flow/walk/stmt.rs:105`) vs body-first (`closeable_check/flow.rs:194`); three catch-entry models (S2).
 4. F7/F8 — flow raise edge from declared `throws` (`ownership/flow/walk/expr.rs:360`), lenient in stdlib; `ArenaAlloc` missing at `:379` (S2).
 5. F6 — four field-alias trackers, three flow-insensitive (`receiver_move.rs:120`, `launch_borrow.rs:76`) (S2→S1).
+
+---
+
+## 4. Verdicts after the first two consolidations
+
+- **F2** — probed at the store, argument, field, enum payload and `super(...)`
+  boundaries with a `Shared<T>` slot: every one already refused the plain `new`,
+  with the generic E0001, because the rule set only accepts the pair when the slot
+  keeps the redundant owning layer a *return type* carries. No source spelling
+  reached the layer elsewhere, so the S1 was not reproducible. The decider is
+  now one: `slot_fit::fit_to_declared_slot` (E0034 with the `share new` hint at
+  all seven boundaries).
+- **F11** — the `_ =>` at `ctor_field_init/walk.rs:362` shadowed no live variant
+  (every conditional expression was listed), so it was a latent hole, not a live
+  S1. Both checks now ride `flow/assignment_flow.rs` with an exhaustive match.
+  The two checks disagreed on one policy, `match` fall-through; the shared walk
+  keeps the pre-`match` state as a survivor.
+- **F8** — `ArenaAlloc` is not "missing" at `ownership/flow/walk/expr.rs:379`: it
+  reaches `unwind::carries_unwind_edge`, which keeps the raise edge, so the flow
+  walker is more conservative for an arena allocation than for the other three,
+  not blind to it. Still open as an imprecision with F7.
