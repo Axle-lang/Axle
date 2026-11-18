@@ -1190,7 +1190,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              50688  (304 fichiers)
+  hir_passes/                              50694  (305 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1286,7 +1286,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                30381  (192 fichiers)
+    memory/                                30387  (193 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1298,7 +1298,7 @@ src/
       ptr_offset.rs                          255
       refcount_balance.rs                    444
       retention.rs                            75
-      drop_insertion/                      20235  (124 fichiers)
+      drop_insertion/                      20241  (125 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            131
         exit_paths_tests.rs                  871  [test]
@@ -1306,7 +1306,7 @@ src/
         mod.rs                                90
         test_support.rs                      185  [test]
         tests.rs                            2032  [test]
-        bindings/                           4459  (25 fichiers)
+        bindings/                           4465  (26 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      243
           caller_owned_params.rs             148
@@ -1329,10 +1329,11 @@ src/
           sole_use_temps.rs                  146
           surrendered_scrutinees.rs           66
           transferred.rs                      90
-          flag_candidates/                   477  (3 fichiers)
-            joins.rs                         102
-            mod.rs                           375
-            tests.rs                         278  [test]
+          flag_candidates/                   483  (4 fichiers)
+            joins.rs                         101
+            mod.rs                            51
+            scan.rs                          331
+            tests.rs                         284  [test]
         decision/                            555  (5 fichiers)
           facts.rs                            89
           heap_site.rs                       111

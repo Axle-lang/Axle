@@ -1,17 +1,23 @@
-//! The flag-candidate scan, read off programs the real front end produced.
+//! The candidate scan over real front-end bodies: which locals a flag serves.
 
+use std::collections::HashSet;
+
+use axle_hir::{LocalId, TypeIndices};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
-use super::*;
+use super::{flag_candidates, Departures};
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
     collect_moved_out, TeardownFacts,
 };
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
+use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
+    CalleeReturns, TraitDispatch,
+};
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 use crate::tests;
-use axle_hir::TypeIndices;
-use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 /// The callee every case hands its argument to.
 const SINK: &str = "fn sink(own xs : i64[]) : void {}
@@ -77,10 +83,10 @@ fn candidate_names(source: &str) -> Vec<String> {
 fn test_flag_candidates_accepts_a_move_in_one_branch() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-if (n > 0) {{ sink(a); }}
-return 0;
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) {{ sink(a); }}
+    return 0;
 }}
 "
     );
@@ -92,10 +98,10 @@ return 0;
 fn test_flag_candidates_refuses_a_move_in_the_declaring_block() {
     let source = format!(
         "{SINK}fn caller() : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-sink(a);
-return 0;
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    sink(a);
+    return 0;
 }}
 "
     );
@@ -109,10 +115,10 @@ fn test_flag_candidates_refuses_a_move_in_a_let_initialiser_of_the_declaring_blo
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
 fn caller() : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-let r : i64 = keep(a);
-return r;
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let r : i64 = keep(a);
+    return r;
 }}
 "
     );
@@ -126,9 +132,9 @@ fn test_flag_candidates_refuses_a_move_in_a_return_of_the_declaring_block() {
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
 fn caller() : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-return keep(a);
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    return keep(a);
 }}
 "
     );
@@ -142,9 +148,9 @@ fn test_flag_candidates_refuses_a_move_under_an_arithmetic_operand() {
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : i64 {{ return xs[0]; }}
 fn caller() : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-return keep(a) + 1;
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    return keep(a) + 1;
 }}
 "
     );
@@ -157,10 +163,10 @@ fn test_flag_candidates_accepts_a_move_behind_a_short_circuit() {
     let source = format!(
         "{SINK}fn keep(own xs : i64[]) : bool {{ return xs[0] > 0; }}
 fn caller(n : i64) : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-if (n > 0 && keep(a)) {{ return 1; }}
-return 0;
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0 && keep(a)) {{ return 1; }}
+    return 0;
 }}
 "
     );
@@ -173,14 +179,14 @@ return 0;
 fn test_flag_candidates_accepts_a_fresh_call_result_moved_in_one_branch() {
     let source = format!(
         "{SINK}fn make() : i64[] {{
-let mut xs : i64[] = new i64[4];
-xs[0] = 1;
-return xs;
+    let mut xs : i64[] = new i64[4];
+    xs[0] = 1;
+    return xs;
 }}
 fn caller(n : i64) : i64 {{
-let a : i64[] = make();
-if (n > 0) {{ sink(a); }}
-return 0;
+    let a : i64[] = make();
+    if (n > 0) {{ sink(a); }}
+    return 0;
 }}
 "
     );
@@ -195,11 +201,11 @@ fn test_flag_candidates_refuses_a_call_result_that_aliases_an_argument() {
     let source = format!(
         "{SINK}fn same(xs : i64[]) : i64[] {{ return xs; }}
 fn caller(n : i64) : i64 {{
-let mut base : i64[] = new i64[4];
-base[0] = 1;
-let a : i64[] = same(base);
-if (n > 0) {{ sink(a); }}
-return 0;
+    let mut base : i64[] = new i64[4];
+    base[0] = 1;
+    let a : i64[] = same(base);
+    if (n > 0) {{ sink(a); }}
+    return 0;
 }}
 "
     );
@@ -212,11 +218,11 @@ return 0;
 fn test_flag_candidates_accepts_an_alias_moved_in_one_branch() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-let b : i64[] = a;
-if (n > 0) {{ sink(b); }}
-return 0;
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 0) {{ sink(b); }}
+    return 0;
 }}
 "
     );
@@ -234,9 +240,9 @@ return 0;
 fn test_flag_candidates_a_literal_moved_at_its_binding_depth_is_not_flagged() {
     let source = "fn take(own words : string[]) : i64 { return words.length; }
 fn caller() : i64 {
-let words : string[] = [\"ab\", \"cd\"];
-let n : i64 = take(words);
-return n;
+    let words : string[] = [\"ab\", \"cd\"];
+    let n : i64 = take(words);
+    return n;
 }
 ";
     assert!(candidate_names(source).is_empty());
@@ -248,12 +254,12 @@ return n;
 fn test_flag_candidates_refuses_a_set_whose_member_is_stored_into() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-let mut a : i64[] = new i64[4];
-a[0] = 1;
-let b : i64[] = a;
-if (n > 0) {{ sink(b); }}
-a = new i64[2];
-return 0;
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 0) {{ sink(b); }}
+    a = new i64[2];
+    return 0;
 }}
 "
     );
@@ -266,11 +272,11 @@ return 0;
 fn test_flag_candidates_accepts_a_for_header_binding_moved_in_one_branch() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
-let mut t : i64 = 0;
-for (let a : i64[] = new i64[4]; t < 1; t = t + 1) {{
-    if (n > 0) {{ sink(a); return 1; }}
-}}
-return 0;
+    let mut t : i64 = 0;
+    for (let a : i64[] = new i64[4]; t < 1; t = t + 1) {{
+        if (n > 0) {{ sink(a); return 1; }}
+    }}
+    return 0;
 }}
 "
     );

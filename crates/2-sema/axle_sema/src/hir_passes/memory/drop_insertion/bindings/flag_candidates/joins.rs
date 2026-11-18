@@ -1,15 +1,14 @@
-//! The statement stores that join two owners: `b = a;` between two names of one
-//! block makes them one value from the store on (`OwnerSet::keep_joined_pairs`).
+//! The statement `target = source;` between two owners of one block: which
+//! copy stores may join two owner sets, and which names the others entangle.
 //!
-//! A module of its own because which copies may join is its own question: the
-//! scan gathers every `target = source;` statement, this half decides which of
-//! them stand for a join, and the rest entangle the names they touch.
+//! Entry: the stores the scan noted. Exit: the joins whose two ends own their
+//! storage, and the names no join covers.
 
 use std::collections::HashSet;
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue, LocalId};
 
-use super::Scan;
+use super::scan::Scan;
 
 /// A store `target = source;` of one name into another.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,7 +37,7 @@ impl Scan<'_> {
             .collect()
     }
 
-    fn copy_joins_two_owners(&self, copy: &StatementCopy) -> bool {
+    pub(super) fn copy_joins_two_owners(&self, copy: &StatementCopy) -> bool {
         let CopyStore { target, source } = copy.store;
         let owns_its_storage = |local: LocalId| {
             self.acquired.contains(&local)
