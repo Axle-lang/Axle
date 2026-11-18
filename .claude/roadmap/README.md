@@ -263,7 +263,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | [`bugs.md`](bugs.md) |
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | [`bugs.md`](bugs.md) |
-| `§695` | Une valeur réaffectée pendant qu'une tâche la lit n'est libérée par personne | [`bugs.md`](bugs.md) |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | [`bugs.md`](bugs.md) |
 | `§542` | Deux codes sans échantillon `compile_fail`, et deux diagnostics qui disent autre chose que la règle | [`tooling.md`](tooling.md) |
 | `§543` | Un éditeur lancé au plancher `-O0` retrouverait les transformations que `for_lsp` écarte | [`tooling.md`](tooling.md) |

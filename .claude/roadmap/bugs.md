@@ -41,7 +41,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§538` | Une tâche, un lancement ou sa valeur de résultat n'est pas libéré | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
-| `§695` | Une valeur réaffectée pendant qu'une tâche la lit n'est libérée par personne | 🟡 | sema · escape × handover × drop_insertion |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | 🟡 | sema · drop_insertion (drapeaux de libération) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 
@@ -86,33 +85,6 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle` et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
 `drop_releases.rs` tiennent les formes servies ; un cas par forme retenue s'ajoute à l'extension.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
-
-### §695 — Une valeur réaffectée pendant qu'une tâche la lit n'est libérée par personne 🟡
-
-```axle
-let mut s : i32[] = [7, 7, 7, 7];
-let t : Future<i32> = spawn reader(s, gate);
-s = [99, 99, 99, 99];       // l'ancien tampon : la tâche le lit encore
-await t;                    // ni le cadre ni la tâche ne le libèrent
-```
-
-**Repro** : `concurrency/l1b_spawn_then_reassign_no_uaf.axle`, `-O 0 --alloc-stats` →
-`allocs=5 frees=4`.
-
-**Cause** : réaffecter un local lancé ne libère pas la valeur supplantée, qui est de ce fait
-l'argument d'une tâche encore en vol (`reclaim` refuse, à raison, de la libérer au remplacement).
-Le local réaffecté n'est pas non plus candidat à `EscapesToJoinedTasks` : il n'est pas lié à une
-allocation nue d'objet, et la libération de sortie du cadre ne porte que sur la valeur courante.
-
-**Voie** : libérer la valeur supplantée après l'`await` de chaque tâche lancée sur elle (une
-libération « après la jointure », nommée, rangée à la réaffectation), avec la même preuve que
-`escape/handover/joined_tasks` : chaque tâche attendue sur tout chemin avant la sortie.
-
-**Garde** : `concurrency/l1b_spawn_then_reassign_no_uaf.axle`, dont la marque tombe avec la
-correction. Un chemin qui lève entre le lancement et l'attente laisse l'objet sans libération par
-construction (`concurrency/spawn_raising_between_launch_and_join_is_memory_safe.axle`, famille §536).
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 

@@ -33,7 +33,7 @@ Deviations from §3, decided on reading the code:
 | `a347591a1` | §696, move off a statement's spine: `bindings/flag_in_place` marks the flag at the argument. Its corpus run found a double release: a move in a `let` initialiser, a `return` value or under a strict operator (`take(c) + 1`) at the declaring depth counted as off the spine, so an `own` hand-over that always happens was flagged and the caller kept a release; fixed by counting those spines in `flag_candidates` and walking operator operands in the one spine walk `CallMoves` shares. Form removed from §696, CHANGELOG line added |
 | `fresh_storage` | `bindings/fresh_storage`: one definition of "fresh storage" (`FreshStorage::of`) for `flag_candidates`, `departing` and `hand_release`, which kept three partial matches that disagreed on arrays |
 
-Next, in order: §695; then 10 (the verifier) and 11 (one field plan).
+Next, in order: 10 (the verifier) and 11 (one field plan).
 
 ### 0.B What remains, in order
 
@@ -66,17 +66,16 @@ stays withheld by design. `drop` in a branch is §482 (its own entry). A binding
 of an `async fn` needs the flag as a coroutine-frame field. `httpline.axle` ~92
 to re-measure.
 
-**5. §695, a value replaced while a task reads it.** Repro:
-`tests/samples/compile_pass/concurrency/l1b_spawn_then_reassign_no_uaf.axle`
-(5 allocations, 4 releases). The superseded buffer must be released after the
-`await` of every task launched on it. The proof exists for a binding never
-reassigned (`escape/handover/joined_tasks`: `EscapesToJoinedTasks`, released at
-normal exits only through `CleanupEntry::ReleaseAfterTasks`); it has to be
-extended to the value a reassignment displaces: at `s = …`, bind the displaced
-value to a fresh temp and file a `ReleaseAfterTasks` for it, under the same
-"awaited on every path to a normal exit" verdict (`dataflow::pending`). The
-array literal initialiser is not a bare `HeapAlloc`, so the survey in
-`joined_tasks/launches.rs` has to accept it too.
+**5. Done.** §695: `escape/handover/joined_tasks` stamps `HirLocal::launch_joins` on a reassigned
+local whose every launch is awaited at every normal exit (`dataflow::pending`); the reclaim scan
+counts that local's launch reads as holds instead of escapes
+(`reclaim/local_reclaim::eligible_after_tasks`), and `reclaim/joined_displaced` binds the displaced
+value to a temp at the store and files `CleanupEntry::ReleaseAfterTasks` for it in the declaring
+block. Served: a store that is a statement of the declaring block, of a value a fresh allocation or
+a handing-over call produces. The launch survey now answers per named local (a raised reference
+beside a lent buffer no longer makes the buffer the task's). Still a leak: a store in a nested block
+or a loop, a store from another name, a body with a `try`, a raise between the launch and the
+await.
 
 **6. Steps 8 + 9.** Do not start with step 8: alone it renames `AllocEscape`.
 What remains of 9 after items 1–5 is to make `bindings/departing`,
@@ -209,7 +208,6 @@ with the trait dispatch passed in. Write first a repro where the two disagree
 | Entry | File | Closed by |
 |---|---|---|
 | `§701` the migration itself | `refactor.md` | steps 1b–11 |
-| `§695` a value reassigned before the join (`l1b_spawn_then_reassign_no_uaf.axle`) | `bugs.md` | 9 (needs a release deferred to the join) |
 | `§696` own-move forms still withheld: `b = a`, store into an alias-set member, `drop`, `for` header, `async fn`, move inside a condition / `&&` / ternary, call result that may alias, `httpline.axle` ~92 | `bugs.md` | 9 |
 | `§700` a local moved later in its body is not released on an earlier raising call's unwind edge | `bugs.md` | 8–9 (owner up to the departure point, not for the whole body) |
 

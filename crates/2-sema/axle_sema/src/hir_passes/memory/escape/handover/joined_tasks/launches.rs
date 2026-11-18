@@ -14,17 +14,20 @@ use axle_hir::{
     SpawnRuntime,
 };
 
+use axle_sema_kernel::dataflow::pending::ObligationId;
+
 use super::super::last_use::FunctionFacts;
 
-/// What the task does with the arguments it is given.
+/// What the task does with one value a launch names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TaskHold {
-    /// Every argument is a borrow for the task's run: the frame still owns and
-    /// releases each one, so releasing after the task ends is the only
+    /// The argument that carries it is a borrow for the task's run: the frame
+    /// still owns and releases it, so releasing after the task ends is the only
     /// release.
     Borrows,
-    /// An argument is raised, handed over, left open or kept by the callee, or
-    /// the result may name one: someone else releases it, or may still hold it.
+    /// The argument that carries it is raised, handed over, left open or kept by
+    /// the callee, or the result may name it: someone else releases it, or may
+    /// still hold it.
     Takes,
 }
 
@@ -38,10 +41,19 @@ pub(super) struct Launch {
     pub(super) runtime: SpawnRuntime,
     /// Every local read anywhere in the launch arguments.
     pub(super) named: HashSet<LocalId>,
-    pub(super) hold: TaskHold,
+    /// The `named` locals the task may keep or release itself.
+    kept: HashSet<LocalId>,
 }
 
 impl Launch {
+    /// What the task does with the value of `local`, which the launch names.
+    pub(super) fn hold_on(&self, local: LocalId) -> TaskHold {
+        match self.kept.contains(&local) {
+            true => TaskHold::Takes,
+            false => TaskHold::Borrows,
+        }
+    }
+
     /// The future an `await` joins this launch by: a pooled task whose future a
     /// `let` holds. `None` for any other launch, which nothing can name to wait
     /// for.
@@ -62,6 +74,33 @@ pub(super) struct Survey {
 }
 
 impl Survey {
+    /// The obligations of every launch that reads `local`, when there is one and
+    /// each is a pooled task a `let` holds that only borrows its arguments.
+    ///
+    /// `None` when no launch reads it, or any does not qualify: a task the frame
+    /// cannot name to wait for, or one that keeps what it is given, means the
+    /// frame is not the last to read the value.
+    pub(super) fn joinable_obligations_on(&self, local: LocalId) -> Option<Vec<ObligationId>> {
+        let touching: Vec<(usize, &Launch)> = self
+            .launches
+            .iter()
+            .enumerate()
+            .filter(|(_, launch)| launch.named.contains(&local))
+            .collect();
+        let every_launch_is_joinable = touching.iter().all(|(_, launch)| {
+            launch.joinable_future().is_some() && launch.hold_on(local) == TaskHold::Borrows
+        });
+        if touching.is_empty() || !every_launch_is_joinable {
+            return None;
+        }
+        Some(
+            touching
+                .iter()
+                .map(|(index, _)| ObligationId(*index as u32))
+                .collect(),
+        )
+    }
+
     /// Describe every launch in `body` and pair the locals of
     /// [`FunctionFacts::escaped_allocs`] with their allocations.
     pub(super) fn of(body: &HirBlock, cx: &FunctionFacts<'_>) -> Self {
@@ -88,32 +127,33 @@ struct SurveyWalk<'a, 'b> {
 
 impl SurveyWalk<'_, '_> {
     fn describe(&self, expr: &HirExpr, spawn: &HirSpawn) -> Launch {
-        let mut named = NamedLocals::default();
-        for arg in spawn.launch_args() {
-            named.visit_expr(arg);
+        let mut named = HashSet::new();
+        let mut kept = HashSet::new();
+        let result_may_name_an_argument = self.cx.tables.result_may_borrow_arguments(&spawn.call);
+        for (index, arg) in spawn.launch_args().iter().enumerate() {
+            let mut read = NamedLocals::default();
+            read.visit_expr(arg);
+            if result_may_name_an_argument || !self.is_lent_to_the_task(spawn, index) {
+                kept.extend(read.locals.iter().copied());
+            }
+            named.extend(read.locals);
         }
         Launch {
             node: expr.id,
             future: self.futures.get(&expr.id).copied(),
             runtime: spawn.runtime,
-            named: named.locals,
-            hold: self.hold_of(spawn),
+            named,
+            kept,
         }
     }
 
-    /// The task borrows only when every argument is lent, no callee keeps one,
-    /// and the result cannot name one — the three ways a value outlives the
-    /// frame's hold on it through a launch.
-    fn hold_of(&self, spawn: &HirSpawn) -> TaskHold {
-        let tables = self.cx.tables;
-        let arguments = spawn.launch_args();
-        let every_argument_is_lent = (0..arguments.len()).all(|index| {
-            spawn.arg_handover(index).is_lent() && !tables.callee_keeps(&spawn.call, index)
-        });
-        match every_argument_is_lent && !tables.result_may_borrow_arguments(&spawn.call) {
-            true => TaskHold::Borrows,
-            false => TaskHold::Takes,
-        }
+    /// The task borrows argument `index` when the frame keeps its release and
+    /// no callee keeps it: the two ways a value outlives the frame's hold on it
+    /// through a launch. What the task does with one argument does not depend on
+    /// another, so a raised reference beside a lent buffer leaves the buffer
+    /// the frame's.
+    fn is_lent_to_the_task(&self, spawn: &HirSpawn, index: usize) -> bool {
+        spawn.arg_handover(index).is_lent() && !self.cx.tables.callee_keeps(&spawn.call, index)
     }
 }
 

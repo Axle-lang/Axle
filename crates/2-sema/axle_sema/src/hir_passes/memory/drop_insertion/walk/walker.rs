@@ -388,6 +388,11 @@ pub(in super::super) struct Walker<'a> {
     /// (`reclaim::local_reclaim::flow_extra_sites`, solved with the kernel
     /// `forward_dataflow`). Reclaimed like a floor local, keyed per store.
     pub(in super::super) reclaim_flow_sites: HashSet<HirNodeId>,
+    /// Reassigned owned locals whose launches the frame awaits on every normal
+    /// exit and whose every store displaces a value only they hold
+    /// (`reclaim::local_reclaim::eligible_after_tasks`). Such a store files the
+    /// displaced value's release for the exits, behind the awaits.
+    pub(in super::super) reclaim_after_tasks: HashSet<LocalId>,
     /// The `match` payload binders a stamped partial move gave the payload to
     /// ([`HirLocal::binder_owns_payload`](axle_hir::HirLocal::binder_owns_payload)):
     /// their union slot was cleared when the arm body started, so the binder is

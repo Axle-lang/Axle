@@ -6,7 +6,7 @@
 //! concludes it.
 
 use super::binding::{
-    HirLocal, HirParameter, LocalRole, ParamAbiAttrs, ParamRcConvention, SlotClass,
+    HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs, ParamRcConvention, SlotClass,
 };
 use super::body_keep::BodyKeep;
 use super::param_passing::ParamPassing;
@@ -60,6 +60,13 @@ impl HirLocal {
     /// field release) is the writer.
     pub fn set_role(&mut self, role: LocalRole) {
         self.role = role;
+    }
+
+    /// Stamp [`Self::launch_joins`] — the fact's one write door.
+    /// `hir_passes::escape::handover::joined_tasks` is the single pass that
+    /// concludes it.
+    pub fn set_launch_joins(&mut self, launch_joins: LaunchJoins) {
+        self.launch_joins = launch_joins;
     }
 }
 

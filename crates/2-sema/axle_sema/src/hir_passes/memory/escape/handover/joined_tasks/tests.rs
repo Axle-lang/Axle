@@ -3,7 +3,7 @@
 //! and the verdict that allocation carries once the escape row has run.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{AllocEscape, HirExpr, HirExprKind};
+use axle_hir::{AllocEscape, HirExpr, HirExprKind, LaunchJoins};
 
 use crate::tests;
 
@@ -250,4 +250,72 @@ fn test_joined_launch_an_object_no_launch_names_is_left_confined() {
 }",
     );
     assert_eq!(verdict, AllocEscape::Confined);
+}
+
+/// The `launch_joins` stamp of the local named `name` in `probe`, of the source
+/// `body` placed after [`PRELUDE`].
+fn launch_joins_of(body: &str, name: &str) -> LaunchJoins {
+    let source = format!("{PRELUDE}{body}");
+    let hir = tests::analyze_code(&source).expect("the fixture compiles");
+    let probe = tests::user_fn(&hir, "probe");
+    probe
+        .locals
+        .iter()
+        .find(|local| local.name == name)
+        .map(|local| local.launch_joins)
+        .expect("probe declares the local")
+}
+
+/// A reassigned array a task reads, awaited before the body returns, is a local
+/// whose displaced value the frame may release behind the await.
+#[test]
+fn test_joined_launch_a_reassigned_local_awaited_at_every_exit_is_stamped() {
+    let stamp = launch_joins_of(
+        "fn sum(xs : i32[]) : i32 { return xs[0]; }
+fn probe() : i32 {
+    let mut s : i32[] = [7, 7];
+    let f : Future<i32> = spawn sum(s);
+    s = [9, 9];
+    return await f;
+}",
+        "s",
+    );
+    assert_eq!(stamp, LaunchJoins::AwaitedAtEveryNormalExit);
+}
+
+/// A body with a `try` is not read, so no displaced value is released behind an
+/// await the proof cannot see.
+#[test]
+fn test_joined_launch_a_reassigned_local_in_a_body_with_a_try_is_not_stamped() {
+    let stamp = launch_joins_of(
+        "fn sum(xs : i32[]) : i32 { return xs[0]; }
+fn probe() : i32 {
+    let mut s : i32[] = [7, 7];
+    let f : Future<i32> = spawn sum(s);
+    s = [9, 9];
+    let mut r : i32 = 0;
+    try {
+        r = risky(1);
+    } catch e : IllegalStateException {
+        r = 1;
+    }
+    return r + (await f);
+}",
+        "s",
+    );
+    assert_eq!(stamp, LaunchJoins::Unproven);
+}
+
+/// A local no launch reads has no task to wait for and keeps the default.
+#[test]
+fn test_joined_launch_a_reassigned_local_no_launch_reads_is_not_stamped() {
+    let stamp = launch_joins_of(
+        "fn probe() : i32 {
+    let mut s : i32[] = [7, 7];
+    s = [9, 9];
+    return s[0];
+}",
+        "s",
+    );
+    assert_eq!(stamp, LaunchJoins::Unproven);
 }

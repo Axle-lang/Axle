@@ -43,6 +43,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A buffer replaced while a task still reads it is released once the task is awaited.**
+  `s = [..]` after `spawn f(s)` leaked the old buffer. When the function awaits every task
+  launched on `s` before it returns, the old buffer is now released after those awaits.
+  A body with a `try`, or an assignment inside a nested block or a loop, still leaks it.
+
 - **An object handed to an `own` parameter on some paths only is released on the others.**
   A name passed to an `own` parameter behind `&&`, in a condition, or in a `let` or a `return`
   inside a branch leaked on every path that never made the call. The caller now releases it

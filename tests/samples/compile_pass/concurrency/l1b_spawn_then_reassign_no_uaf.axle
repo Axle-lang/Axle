@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A local buffer handed to `spawn` is owned by the task for the task's
 // whole life, whatever the callee's parameter convention says. Reassigning
 // that local must therefore NOT reclaim (free) the superseded buffer: the

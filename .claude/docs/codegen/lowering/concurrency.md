@@ -675,12 +675,36 @@ open.
 |---|---|
 | a body with `try`/`catch` | the handler's state is not in the graph |
 | a launch that is not a `let`'s whole initialiser, or an OS thread | nothing to await by name |
-| a launch whose task keeps an argument, or whose result may name one | someone else releases it |
+| a launch whose task keeps the argument that carries the value, or whose result may name one | someone else releases it |
 | a launch through an alias of the object | its task is not among the obligations |
 
 The release is filed as `CleanupEntry::ReleaseAfterTasks`, which a normal exit
 runs and an unwind edge or a `throw` does not (`Walker::raise_of` is the one
 place every raise reads its entries from). A throw between the launch and the
 join therefore leaks the object and frees it under no running task — memory-safe,
-unbalanced. A reassignment of the local never reaches the verdict: a reassigned
-local is not a candidate.
+unbalanced.
+
+### A value a reassignment displaces
+
+A reassigned local is not an allocation candidate, so the same proof is asked of
+the local: when every launch that reads it is joined at every normal exit,
+`joined_tasks` stamps `HirLocal::launch_joins` as `AwaitedAtEveryNormalExit`.
+Which stores displace a value the local alone holds is the reclaim proof's
+question (`reclaim::local_reclaim::eligible_after_tasks`): it is the floor with
+the launch reads counted as holds rather than escapes, and a read still keeps the
+local from being taken over by another name.
+
+At such a store `reclaim::joined_displaced` binds the displaced value to a temp
+ahead of the store and files `ReleaseAfterTasks` for the temp, under the plan the
+local holds, in the block that declares the local. The release therefore runs
+behind the awaits, at normal exits only.
+
+| Served | Why |
+|---|---|
+| a statement of the declaring block, storing a fresh allocation or a handing-over call | no path reaches the exit around the snapshot |
+
+| Left as a leak | Why |
+|---|---|
+| a store in a nested block or a loop | an exit may be reached around the snapshot |
+| `s = c` from another name | the value is shared, not the local's alone |
+| a body with `try`/`catch`, a raise before the await | no proof, or an unwind edge that skips the entry |

@@ -124,6 +124,7 @@ impl<'a> Walker<'a> {
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
+        let reclaim_after_tasks = reclaim.eligible_after_tasks(f);
         let dropped_by_hand = DroppedLocals::in_body(&f.body);
         let withheld_by_text =
             withheld_by_name(f, &moved_out, retention.facts, tables.raw_index_fns);
@@ -261,6 +262,7 @@ impl<'a> Walker<'a> {
             opaque_returns: tables.opaque_returns,
             unwind_stamps,
             reclaim_locals,
+            reclaim_after_tasks,
             string_accumulators: StringAccumulators::of(
                 f,
                 CalleeFacts {

@@ -43,7 +43,8 @@ pub use model::alloc_strategy::{ArrayCountCheck, HirAllocStrategy};
 pub use model::annotation_value::AnnotationValue;
 pub use model::async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use model::binding::{
-    ContainerMove, HirLocal, HirParameter, LocalRole, ParamAbiAttrs, ParamRcConvention, SlotClass,
+    ContainerMove, HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs,
+    ParamRcConvention, SlotClass,
 };
 pub use model::body_keep::BodyKeep;
 pub use model::dispatch_tables::{

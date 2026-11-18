@@ -325,6 +325,30 @@ pub struct HirLocal {
     /// release.
     #[serde(skip)]
     pub role: LocalRole,
+    /// Whether every task launched on a value this local holds is awaited
+    /// before the body returns; see [`LaunchJoins`]. Stamped by
+    /// `hir_passes::escape::handover::joined_tasks` through
+    /// [`Self::set_launch_joins`], read by `drop_insertion`, which releases the
+    /// value a reassignment displaces only when it reads the proof.
+    ///
+    /// Not persisted: the proof is over one body, and the default withholds the
+    /// release, so a local that reaches a later build without it costs a leak,
+    /// never a release under a live task.
+    #[serde(skip)]
+    pub launch_joins: LaunchJoins,
+}
+
+/// Whether the tasks launched on a local are joined by the frame that launched them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchJoins {
+    /// Nothing proves it: a task may still read a value the local held when the
+    /// frame moves on, so no scope releases that value.
+    #[default]
+    Unproven,
+    /// Every launch that reads the local is a pooled task that only borrows its
+    /// arguments, and a plain `await` of its future runs on every path to a
+    /// normal exit. A path that raises is not covered.
+    AwaitedAtEveryNormalExit,
 }
 
 /// The part a compiler-minted local plays, when it is not an author's binding.
@@ -374,6 +398,7 @@ impl Default for HirLocal {
             binder_owns_payload: false,
             payload_moved_out: false,
             role: LocalRole::default(),
+            launch_joins: LaunchJoins::default(),
         }
     }
 }

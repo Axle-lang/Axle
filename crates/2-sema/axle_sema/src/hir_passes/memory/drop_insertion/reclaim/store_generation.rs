@@ -30,7 +30,8 @@ use axle_hir::{
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_sema_kernel::ownership::Repointed;
 
-use super::local_reclaim::value_reads_local;
+use super::joined_displaced::AfterTasks;
+use super::value_reads::value_reads_local;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -132,6 +133,12 @@ impl Walker<'_> {
         }
         let released_here = self.displaced_value_is_released_here(*local, e.id)
             && self.new_value_survives_the_release(&assign.value, *local);
+        if !released_here {
+            let filed = self.release_displaced_after_tasks(*local, &assign.value, span, out);
+            if filed == AfterTasks::Filed {
+                return;
+            }
+        }
         let source = assign.value.peel_to_local();
         let release = match (released_here, source) {
             (false, _) => None,
@@ -164,13 +171,19 @@ impl Walker<'_> {
     fn displaced_value_is_released_here(&self, local: LocalId, store: HirNodeId) -> bool {
         let proven =
             self.reclaim_locals.contains(&local) || self.reclaim_flow_sites.contains(&store);
+        proven && self.holds_its_value_alone(local)
+    }
+
+    /// `true` when no other release reaches the value `local` holds: it is not
+    /// a string accumulator, nothing frees it by hand, and the ledger files it
+    /// under `local` or under no name yet.
+    pub(super) fn holds_its_value_alone(&self, local: LocalId) -> bool {
         let name = Backed::Local(local);
         let holds_or_is_unfiled = self
             .releases
             .holder(&name)
             .is_none_or(|holder| *holder == name);
-        proven
-            && !self.string_accumulators.contains(local)
+        !self.string_accumulators.contains(local)
             && !self.released_elsewhere(local)
             && holds_or_is_unfiled
     }
