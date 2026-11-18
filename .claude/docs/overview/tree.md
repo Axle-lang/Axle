@@ -441,7 +441,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7287  (52 fichiers)
+  program/                                  7289  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -461,7 +461,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3598  (24 fichiers)
+    model/                                  3600  (24 fichiers)
       alloc_strategy.rs                      154
       analysis_doors.rs                      283
       annotation_value.rs                     92
@@ -471,7 +471,7 @@ src/
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            415
+      function.rs                            417
       function_hints.rs                      107
       function_inline_gate.rs                 51
       function_kind.rs                        90
@@ -687,22 +687,22 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                1071  [test]
     transfers.rs                             324
-  ownership/                                2706  (24 fichiers)
+  ownership/                                2744  (24 fichiers)
     backing.rs                               319
     close.rs                                  96
     mod.rs                                    53
     reach.rs                                 118
     resource.rs                              247
     sharing.rs                               244
-    decide/                                  769  (8 fichiers)
+    decide/                                  807  (8 fichiers)
       claims.rs                               79
-      facts.rs                               126
+      facts.rs                               136
       mod.rs                                  49
-      release.rs                             146
+      release.rs                             167
       retention.rs                           161
-      rules.rs                               134
+      rules.rs                               141
       table.rs                                74
-      tests.rs                               607  [test]
+      tests.rs                               699  [test]
     exits/                                   508  (5 fichiers)
       fault.rs                                96
       frames.rs                              214

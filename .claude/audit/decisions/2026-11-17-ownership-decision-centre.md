@@ -20,7 +20,7 @@ its audit file:
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
 | `§715` | C — hir_passes single deciders | merged; two small items remain |
-| `§716` | D — the four remaining leaks (§0.G) | G4 and G2 merged; G1, G3, G.5 in progress, branch `ownershipCentreRemainder` |
+| `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G.5 merged; G3b and the store floor open |
 | `§717` | B — checks and builder | in progress, branch `checksSingleDeciders` |
 | `§718` | E — analyses | in progress, branch `analysesSingleDeciders` |
 
