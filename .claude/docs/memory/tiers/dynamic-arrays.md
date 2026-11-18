@@ -712,6 +712,20 @@ Which parameters are written — a store to the slot, or its address handed out 
 is `axle_hir::collect_binding_writes`' answer, the same scan `returns_fresh`
 reads.
 
+
+### An `own` parameter read only as numbers
+
+An exit that hands out a pointer spares every adopted `own` parameter: a read through a
+`Param` leaves no local for the exit's alias sets to find, so any of them might be what the
+pointer names. A parameter whose every occurrence is an element read that yields a number, or
+a length, can put no pointer into any value, so the only value that can depend on it is one
+that names it. `bindings::scalar_read_params` finds those parameters, and the exit spares one
+only when the value it hands out names the parameter. A grow helper that copies `b[i]` into a
+fresh buffer and returns that buffer therefore releases `b`; one that returns `b`, or builds
+its result from `b[0]`, still withholds it. Guards:
+`tests/samples/compile_pass/memory/own_array_param_read_as_numbers_released_by_callee.axle` and
+the `test_own_array_param_read_as_numbers_*` cases of `own_params`.
+
 ### A written borrowed parameter
 
 A borrowed parameter names storage the caller owns and releases, and writing to

@@ -67,8 +67,14 @@ impl Walker<'_> {
     /// `own` parameter, since a value may carry a pointer read through one and
     /// no `LocalId` test sees that read, and the owner each name points into
     /// (`bindings::borrow_alias`).
-    fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
-        seed.extend(self.adopted_params.iter().copied());
+    fn held_with(&self, mut seed: HashSet<LocalId>, value: &HirExpr) -> HashSet<LocalId> {
+        let released = self.scalar_read_params.unnamed_by(value);
+        seed.extend(
+            self.adopted_params
+                .iter()
+                .filter(|binding| !released.contains(binding))
+                .copied(),
+        );
         self.borrow_aliases.close(&mut seed);
         seed
     }
@@ -76,7 +82,7 @@ impl Walker<'_> {
     /// The bindings an exit handing out `value` must not release: the ones the
     /// value may name storage of.
     pub(in super::super) fn kept_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
-        self.held_with(self.exit_retention.locals_kept_by(value))
+        self.held_with(self.exit_retention.locals_kept_by(value), value)
     }
 
     /// The bindings a `return` handing out `value` must not release.
@@ -97,7 +103,7 @@ impl Walker<'_> {
     pub(in super::super) fn kept_at_return(&self, value: &HirExpr) -> HashSet<LocalId> {
         let value = value.peel_transparent();
         if value.is_counted_projection() || branch_owns_its_count(value, &self.local_tys) {
-            return self.held_with(HashSet::new());
+            return self.held_with(HashSet::new(), value);
         }
         self.kept_at_exit(value)
     }
@@ -105,7 +111,7 @@ impl Walker<'_> {
     /// The bindings an exit must not release while `value` is still to be
     /// evaluated: every one it reads.
     pub(in super::super) fn read_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
-        self.held_with(collect_locals(value))
+        self.held_with(collect_locals(value), value)
     }
 }
 

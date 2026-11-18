@@ -29,7 +29,7 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::ReleaseLedger;
 
 use super::release::{Backed, ReleasePlan, Withheld};
-use crate::hir_passes::memory::drop_insertion::bindings::own_params::SurrenderedScrutinees;
+use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
 
 /// The locals whose release this body performs somewhere other than a scope
 /// exit — or does not perform at all — each with the reason: a `free` written

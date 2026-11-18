@@ -41,6 +41,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::DropFlags;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::scalar_read_params::ScalarReadParams;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
@@ -98,6 +99,9 @@ pub(in super::super) struct Walker<'a> {
     /// one of these carries a provenance the initialiser's *shape* cannot show,
     /// a bare parameter being neither an allocation nor a call.
     pub(in super::super) adopted_params: HashSet<LocalId>,
+    /// The entry bindings among them whose parameter the body reads only as
+    /// numbers: an exit that does not name the parameter releases it.
+    pub(in super::super) scalar_read_params: ScalarReadParams,
     /// The entry bindings minted for the borrowed parameters the body
     /// overwrites (`bindings::caller_owned_params`). Each starts on the
     /// caller's backing; a store this body owns moves it onto one of its own.

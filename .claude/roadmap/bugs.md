@@ -44,7 +44,6 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§539` | Une chaîne ou un élément partagé avec un conteneur n'est pas libéré | 🟡 | sema · drop_insertion × collections |
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | 🟡 | sema · drop_insertion (drapeaux de libération) |
-| `§710` | Un tampon réassigné par l'appel qui le consomme fuit une allocation par tour dans un corps de boucle | 🟡 | sema · drop_insertion (`hand_release`) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 
 ## Fuites et libérations de mémoire
@@ -90,33 +89,6 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
 `drop_releases.rs` et `test_drop_flag_*` de `drop_flags.rs` tiennent les formes servies ; un cas
 par forme retenue s'ajoute à l'extension.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
-
-### §710 — Un tampon réassigné par l'appel qui le consomme fuit une allocation par tour dans un corps de boucle 🟡
-
-```axle
-fn grow(own b : i8[], n : i64) : i8[] { let mut m : i8[] = new i8[n]; m[0] = 1 as i8; return m; }
-fn main() : i32 {
-    let mut k : i64 = 0;
-    while (k < 10) {
-        let mut buf : i8[] = new i8[100 + k];
-        buf[0] = 1 as i8;
-        buf = grow(buf, 200 + k);
-        k = k + 1;
-    }
-    return 0;
-}
-```
-
-**Repro** : `axle build repro.axle -O 0 --alloc-stats -o p && ./p` → `allocs=20 frees=10` ; au
-`-O 2` le même programme équilibre (10 / 10). Mesuré en reprenant `httpline.axle` ~92 (un `throw`
-avant le `grow` dans le corps de boucle) : un `throw` n'y est pour rien, la fuite reste sans lui, et
-la forme se réduit à ce `let` de corps de boucle réassigné par un appel qui le consomme. La
-variante qui lie le résultat à un nouveau nom équilibre. La cause n'est pas isolée : savoir si la
-fuite est la valeur déplacée ou celle que le store arme reste à établir.
-
-**Garde** : un `compile_pass` équilibré sur le programme ci-dessus.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 

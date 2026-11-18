@@ -42,6 +42,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
 };
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
+use crate::hir_passes::memory::drop_insertion::bindings::scalar_read_params::ScalarReadParams;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
@@ -204,6 +205,7 @@ impl<'a> Walker<'a> {
             block_position: BlockPosition::of_body(f),
             self_param: f.receiver_param(),
             adopted_params: HashSet::new(),
+            scalar_read_params: ScalarReadParams::default(),
             caller_owned_entries: HashSet::new(),
             local_tys,
             local_nullability,

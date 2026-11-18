@@ -34,8 +34,9 @@ use axle_hir::{
 };
 
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::{
-    captured_by_body, EntryBindings, RetargetedParam, SurrenderedScrutinees,
+    captured_by_body, EntryBindings, RetargetedParam,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 

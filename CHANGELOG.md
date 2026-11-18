@@ -43,6 +43,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **A buffer handed to an `own` parameter the callee only reads as numbers is released.**
+  `buf = grow(buf, n)` where `grow` copies elements or the length out of its `own` buffer and
+  returns a fresh one leaked the old buffer once per call. The callee now releases it, unless the
+  value it returns names the parameter.
+
 - **An enum passed to an `own` parameter is released by the callee.** A function taking
   `own s : Slot` and matching on it left the payload unreleased, since the caller had given
   the enum up and the callee never took it over. The callee now releases it at every exit,
