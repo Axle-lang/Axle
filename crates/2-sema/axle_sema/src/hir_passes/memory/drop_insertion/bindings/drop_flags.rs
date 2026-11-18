@@ -616,21 +616,33 @@ fn caller(n : i64) : i64 {
         assert!(flags_of(function(&program, "caller")).is_empty());
     }
 
-    /// A dropped name another name copies is one value under two names: the
-    /// `drop` would release what the copy still reads, so no flag serves it.
+    /// A dropped name another name copies is one value under two names, and
+    /// the flag is the value's: the `drop` through either name sets it ahead of
+    /// the release, and the exit the other path takes reads it.
     #[test]
-    fn test_drop_flag_is_not_minted_for_a_dropped_name_with_an_alias() {
-        let program = tests::analyze_code_uninlined(
-            "fn caller(n : i64) : i64 {
+    fn test_drop_flag_is_minted_for_a_value_dropped_through_an_alias() {
+        for dropped in ["a", "b"] {
+            let program = tests::analyze_code_uninlined(&format!(
+                "fn caller(n : i64) : i64 {{
     let mut a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
-    if (n > 0) { drop a; return 0; }
+    if (n > 0) {{ drop {dropped}; return 0; }}
     return b[0];
-}
-",
-        );
-        assert!(flags_of(function(&program, "caller")).is_empty());
+}}
+"
+            ));
+            let f = function(&program, "caller");
+            let flags = flags_of(f);
+            assert_eq!(flags.len(), 1, "one value, one flag, dropping `{dropped}`");
+            let mut shape = Shape::default();
+            shape.visit_block(&f.body);
+            assert_eq!(shape.flag_stores, vec![(flags[0], true)]);
+            assert!(
+                shape.guarded_releases >= 1,
+                "the scope-exit release reads the flag, dropping `{dropped}`"
+            );
+        }
     }
 
     /// A store after a `drop` is answered by the re-armed release, not by a flag.

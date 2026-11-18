@@ -2741,7 +2741,7 @@ sont jugés : chaque défaut va dans le sens sûr.
 **Garde** : un test IR vu rouge par point ; une règle `axle_internal_lint` quand la
 forme est interdisable mécaniquement.
 
-## §716. Un modèle d'alias et un plancher de stockages restent à construire (reste du lot D) 🟡
+## §716. Le plancher des stockages reste à construire (reste du lot D) 🟡
 
 Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`.
 Fait : G4 (un paramètre `own` adopté est nommé par son local d'entrée), G2 (§709 : une lecture
@@ -2753,8 +2753,9 @@ la valeur : `DropFlags` le range par `BackingId`, un nom le lit par le support q
 `ReleaseLedger::resolve` sert une clé posée avant une fusion), G3c (un store unique, instruction
 du bloc du propriétaire, dans un membre d'un ensemble d'alias coupe la valeur : un instantané placé
 sur le même support reçoit la libération sous l'ancien drapeau, le nom stocké passe sur un support
-neuf doté d'un drapeau déclaré au store, `bindings::split_store`, `ReleaseLedger::names_reaching`)
-et G.5 (le kernel porte
+neuf doté d'un drapeau déclaré au store, `bindings::split_store`, `ReleaseLedger::names_reaching`),
+G3d (un `drop` par n'importe quel nom d'un ensemble d'alias qu'aucun store ne touche lève le
+drapeau de la valeur) et G.5 (le kernel porte
 `Escape::Displaced` / `ReleaseOwner::StoreReclaims` ; les récupérations d'un champ, d'un élément
 et d'un local déposent leur verdict dans la `DecisionTable`, au nœud du stockage).
 
@@ -2762,8 +2763,10 @@ Reste, dans l'ordre :
 
 | Étape | Objet | Ce qu'il faut construire |
 |---|---|---|
-| G3d | §696, `drop` par un nom aliasé | le drapeau étant celui de la valeur, un `drop` par n'importe quel nom qui atteint le support le lève avant la libération : lever la clause `drops_leave_the_set_alone` pour un ensemble d'alias qu'aucun store ne touche. Reste retenu : un ensemble lâché à la main qui reçoit un store (réarmé par nom par `hand_release`) |
 | G.5b | le plancher des stockages | un `StoreSites::of(body)` (comme `AllocationSites`) des affectations dont la cible est de type possédant, fermé contre la table : un stockage sans verdict est une erreur interne. Les trois récupérations ne déposent aujourd'hui que ce qu'elles ont examiné ; un stockage de local qu'aucune récupération ne libère ne dépose rien. Les récupérations concluent puis déposent : elles ne lisent pas encore la décision déposée |
+
+Restent retenus par §696 : un store dans un ensemble d'alias sous une branche ou deux fois, et un
+ensemble lâché à la main qui reçoit un store (`hand_release` réarme par nom, pas par support).
 
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.

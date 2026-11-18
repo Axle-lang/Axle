@@ -65,7 +65,7 @@ qui sort. Restent retenus par nom : un local initialisé par un appel qui peut r
 par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
 vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
 jamais stockée), un membre d'un ensemble d'alias stocké hors d'une instruction du bloc du
-propriétaire ou plus d'une fois, et un nom nommé par un `drop` qui a un alias ou reçoit un store.
+propriétaire ou plus d'une fois, et un ensemble nommé par un `drop` qui reçoit un store.
 Un store unique, instruction du bloc du propriétaire, dans un membre d'un ensemble d'alias coupe
 la valeur (`bindings::split_store`) : chaque moitié garde son drapeau. Un nom déplacé
 par l'instruction même qui lui assigne (`b = grow(b)`) est servi quand la valeur stockée est un
@@ -83,13 +83,14 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 |---|---|---|
 | résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | par conception : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom, et aucune preuve d'unicité n'existe sans suivre l'ensemble d'alias ; reste retenu |
 | ensemble d'alias dont un membre reçoit un store sous une branche, ou deux | `Scan::store_splits_the_value` | la coupe de la valeur n'a lieu que sur les chemins qui passent par le store : il faut un ordre de libération qui suive le chemin, pas celui de la marche |
-| nom nommé par `drop` avec un alias ou un store | `Scan::drops_leave_the_set_alone` | un `drop` par un nom d'un ensemble libère une valeur qu'un autre membre nomme ; un store après un `drop` est réarmé par `hand_release`, et un drapeau répondrait deux fois de la même valeur |
+| ensemble nommé par un `drop` qui reçoit un store | `Scan::drops_leave_the_set_alone` | un store après un `drop` est réarmé par nom par `hand_release`, et un drapeau répondrait deux fois de la même valeur : il faut que le réarmement suive le support, comme le drapeau |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
 `.../drop_in_a_branch_releases_on_the_other_path.axle`,
 `.../async_binding_moved_on_one_path_releases_on_the_other.axle`,
-`.../alias_set_with_a_store_releases_both_values.axle` et les cas
+`.../alias_set_with_a_store_releases_both_values.axle`,
+`.../drop_in_alias_set_releases_on_the_other_path.axle` et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
 `drop_releases.rs` et `test_drop_flag_*` de `drop_flags.rs` tiennent les formes servies ; un cas
 par forme retenue s'ajoute à l'extension.

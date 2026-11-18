@@ -62,6 +62,11 @@ under **Breaking**.
   update leaves the loop around that `for`, and so skips what the outer body does after it; a
   `Closeable` the outer body opened and closes there was accepted. It is now refused with `E0511`.
 
+- **A `drop` through a copy of a name, on one path only, no longer leaks on the other.**
+  `let a = new Node(c); let b = a; if (c > 5) { drop b; return 1; } return 0;` left the object
+  unreleased on the path that skipped the `drop`. The scope exit now releases it there, and
+  releases nothing more on the path that dropped it, whichever of the two names the `drop` used.
+
 - **A value with two names is released when one of them is given a new value.**
   `let mut a = new Node(c); let b = a; if (c > 5) { return eat(b); } a = new Node(2);` left the
   first object unreleased on the path that did not move it. The store now leaves that object with

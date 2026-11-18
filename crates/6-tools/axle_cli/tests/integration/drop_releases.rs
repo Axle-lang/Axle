@@ -1643,3 +1643,33 @@ fn scenario(log : Shared<Log>) : void {
 "#,
     );
 }
+
+#[test]
+fn test_explicit_drop_through_an_alias_in_a_taken_branch() {
+    assert_drop_count(
+        "explicit_drop_through_an_alias_in_a_taken_branch",
+        1,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = a;
+    if (log.n == 0) { drop b; return; }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_explicit_drop_through_an_alias_in_a_skipped_branch() {
+    assert_drop_count(
+        "explicit_drop_through_an_alias_in_a_skipped_branch",
+        1,
+        r#"
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(1, log);
+    let b : Node = a;
+    if (log.n == 7) { drop b; return; }
+}
+"#,
+    );
+}

@@ -109,9 +109,9 @@ A `drop` takes the binding's scope-exit release off the stack where it stands, s
 `drop` does not precede — a `return` written above it — still releases the buffer, and the
 exits after it release nothing more. The retraction is per walk position, not per path: a
 `drop` inside a branch removes the release for everything that follows the branch too, so
-the path that skipped the branch would leak. A lone owner of fresh storage that no store
-touches is the exception: it carries a drop flag (below), so the path that skipped the `drop`
-still releases. Any other name keeps the leak unless a store re-arms it (next section). A `drop`
+the path that skipped the branch would leak. An owner of fresh storage that no store
+touches is the exception, whether the `drop` names it or a copy of it (`let b = a;`): its value
+carries a drop flag (below), so the path that skipped the `drop` still releases. Any other name keeps the leak unless a store re-arms it (next section). A `drop`
 inside a `defer` or a `finally` is withheld from the scope exit outright, since that body runs at
 several exits and no walk position says where it takes effect. Both leak; neither releases twice.
 
@@ -314,9 +314,11 @@ A `for` header's `let` is a candidate like any other: the flag declaration the w
 the binding is hoisted ahead of the loop statement, since the header has no block to hold it.
 
 A `drop` of a local is a departure like a move: it counts toward the conditional reach and sets the
-flag. It qualifies only a name that is a set of its own (no alias, no join) and that no store touches,
-since a store after a `drop` is answered by the re-armed release (above) and a flag would answer for
-the same value twice. A `drop` inside a `defer` or a `finally` still withholds the name.
+flag. The flag is the value's, so `drop b` after `let b = a;` sets the flag the release of `a`'s
+value reads, exactly as `drop a` does. It qualifies a set no store touches (no store into a member,
+no join): a store after a `drop` is answered by the re-armed release (above), which `hand_release`
+still keeps by name, and a flag would answer for the same value twice. A `drop` inside a `defer` or
+a `finally` still withholds the name.
 
 A statement that moves the name into a callee and stores a result back into it
 (`b = grow(b)`) does not disqualify it when the stored value is storage this body solely owns

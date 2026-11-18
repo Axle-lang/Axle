@@ -222,15 +222,19 @@ impl Scan<'_> {
         }
     }
 
-    /// `true` when `set` is not dropped by hand, or is a lone owner never stored
-    /// into: a drop through one name of a larger set releases a value another
-    /// member names, and a store after a drop belongs to the re-armed release.
+    /// `true` when `set` is not dropped by hand, or no member of it is stored
+    /// into. The flag belongs to the value, so a `drop` through any name that
+    /// reaches it sets the one flag the scope release reads. A store after a
+    /// drop belongs to the re-armed release (`bindings::hand_release`), and a
+    /// join is a store.
     fn drops_leave_the_set_alone(&self, set: &OwnerSet) -> bool {
         let dropped = set
             .members()
             .any(|member| self.dropped_at.contains_key(&member));
-        let alone = set.members().count() == 1 && set.joined.is_empty() && set.adopted_by.is_none();
-        !dropped || (alone && !self.stores.contains_key(&set.owner))
+        let stored = set
+            .members()
+            .any(|member| self.stores.contains_key(&member));
+        !dropped || !stored
     }
 
     fn note_declaration(&mut self, decl: &HirVariableDecl) {

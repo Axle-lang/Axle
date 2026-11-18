@@ -35,7 +35,7 @@ What remains, in the order to take it (all in `.claude/roadmap/`):
 | 1 | `§713` | internal error at `-O2`: a string array literal passed to an `own` parameter whose body returns an element (`lvalue: Local(3) not bound`) — a miscompile-class bug | `bugs.md` (repro + guard sample named) |
 | 2 | `§717` | what items 3–6 left: the duplicate `may_throw` storage (schema bump), the catch-entry policy per lattice, an alias bound later in a loop body | `refactor.md` |
 | 3 | `§718` rows 3, 5a–5d, 7 | bounds verdict provenance (`Stamped<BoundsCheckPolicy>`, schema bump) and the lint gap on pattern-bound `i.check =` writes; one engine each for "local >= 0" (two consumers still recompute), "buffer count" (four answers), "callee touches caller memory" (≥5), counted loop | `refactor.md` |
-| 4 | `§716` | G3d on the one alias model G3b built (the drop flag belongs to the ledger backing): a `drop` through an aliased name still leaks; the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
+| 4 | `§716` | on the one alias model G3b built (the drop flag belongs to the ledger backing), the forms §696 still withholds (a store under a branch or twice, a dropped set that receives a store); the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
 | 5 | `§714` | the codegen-readers audit rows not yet done (S2/S3), first the abandoned-block release still combined in `alloc/heap.rs` | `refactor.md`, audit `2026-11-18-deciders-codegen-readers.md` |
 | 7 | `§696`, `§482`, `§709`-family leaks | the own-move forms still withheld (call result that may alias, by design) and the `defer`/`finally` drop | `bugs.md` |
 
@@ -59,7 +59,7 @@ Ledger state per lot:
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
 | `§715` | C — hir_passes single deciders | closed: `HirBlock::bound_locals` is the one binder classifier (licm, gather_prefetch), the `ctor_inline` veto has its test |
-| `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G3b, G3c, G.5 merged; G3d and the store floor open |
+| `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G3b, G3c, G3d (without the re-arm by backing), G.5 merged; the store floor open |
 | `§717` | B — checks and builder | items 1–6 merged in part; remainder in the entry |
 | `§718` | E — analyses | S1 items merged; S2 engines and bounds provenance open |
 
@@ -763,6 +763,7 @@ it is not a new engine.
 | G3a | merged |
 | G3b | merged. No `value_at` door: `ReleaseLedger::backing_of` already answers "the backing a name denotes at this walk position", and a door that renames it refuses nothing. The kernel gained `ReleaseLedger::resolve`, so a side table keyed by `BackingId` survives a merge. `DropFlags` keys each flag by the backing it was minted for and `Walker::flag_of` reads it through the name's current backing; an alias reads the owner's flag because its declaration joined the backing, and a planned join `b = a` repoints `b` onto `a`'s backing instead of enrolling it by name. `OwnerSet` stays the pre-walk proof and carries no identity. Seen red: `test_flagged_store_join_moves_the_target_onto_the_source_value` with the repoint aimed back at the target |
 | G3c | merged. `Scan::serves` admits an aliased set whose member is stored into once, by a statement of the owner's block (`store_splits_the_value`). The walk splits the value there (`bindings::split_store`): the holder hands its release to a snapshot filed on the same backing in the owner's block, so it reads the old flag; the stored name `rebind`s to a fresh backing, filed and flagged when the value is storage the body owns. Who still shares the value is `ReleaseLedger::names_reaching`. Still withheld: a store under a branch, a second store, a tail store. Seen red with the clause restored: `test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_in_the_declaring_block`, and the sample `alias_set_with_a_store_releases_both_values.axle` at 16 allocations for 7 releases |
+| G3d | merged in part. `drops_leave_the_set_alone` admits a dropped set with aliases when no member is stored into: the flag is the value's, so `drop b` after `let b = a;` sets the flag `a`'s release reads. Not done: the re-arm by backing. `hand_release` still keys a `drop` followed by a store by name, so a dropped set that receives a store stays withheld. Seen red with the lone-owner clause restored: `test_drop_flag_is_minted_for_a_value_dropped_through_an_alias`, and the sample `drop_in_alias_set_releases_on_the_other_path.axle` at 9 allocations for 5 releases |
 
 **(e) Tests.** Each step adds its sema case to `drop_releases.rs` / `drop_flags.rs`,
 red with the clause restored. `release_owner_verifier.rs` stays the corpus guard:
