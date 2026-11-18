@@ -841,7 +841,8 @@ fn pick(own xs : i64[], c : bool) : i64 {
 }
 
 /// A hand `drop` inside a branch releases once, and the `return` that follows
-/// it in the same arm releases nothing more.
+/// it in the same arm releases behind the flag the `drop` set, so it frees
+/// nothing more at run time.
 #[test]
 fn test_explicit_drop_in_a_branch_releases_once_before_the_return() {
     let program = analyze_code_uninlined(
@@ -858,7 +859,13 @@ fn dropThen(n : i64, c : bool) : i64 {
     let a = local_named(f, "a");
     assert_eq!(
         releases_in(&first_if(f).then_block),
-        vec![a],
-        "the drop releases the array; the return after it finds nothing left to free"
+        vec![a, a],
+        "the drop releases the array; the return after it releases behind the flag"
+    );
+    assert!(
+        f.locals
+            .iter()
+            .any(|local| local.name.starts_with("__moved$")),
+        "the path that skips the branch is told apart by a flag"
     );
 }

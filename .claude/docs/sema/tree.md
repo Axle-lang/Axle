@@ -1294,7 +1294,7 @@ src/
       drop_insertion/                      19751  (116 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            129
-        exit_paths_tests.rs                  864  [test]
+        exit_paths_tests.rs                  871  [test]
         exit_scene.rs                        293  [test]
         mod.rs                                90
         test_support.rs                      185  [test]
