@@ -280,8 +280,14 @@ flag. It qualifies only a name that is a set of its own (no alias, no join) and 
 since a store after a `drop` is answered by the re-armed release (above) and a flag would answer for
 the same value twice. A `drop` inside a `defer` or a `finally` still withholds the name.
 
-A name assigned from another outside that shape, or
-moved by the same statement that stores into it (`b = grow(b)`) is not a candidate, and the
+A statement that moves the name into a callee and stores a result back into it
+(`b = grow(b)`) does not disqualify it when the stored value is storage this body solely owns
+(`FreshStorage`: a fresh allocation, or a call whose callee hands its result over): the statement
+orders the argument, the call and the store, so the flag is set ahead of the call (the callee owns
+the old value, and the store's snapshot release, guarded by the flag, runs nothing), and the store
+clears it over the new value. A result that may alias another name's storage keeps the name out.
+
+A name assigned from another outside that shape is not a candidate, and the
 declaration withholds it as before. A candidate
 whose release cannot be filed under its own name when the declaration is reached is withheld
 again.

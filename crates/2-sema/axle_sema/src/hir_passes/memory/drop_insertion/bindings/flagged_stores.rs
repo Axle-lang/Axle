@@ -178,6 +178,41 @@ fn caller(n : i64) : i64 {
         );
     }
 
+    /// A statement that moves the name into a callee and stores the callee's
+    /// handed-over result back into it is ordered by the statement: the flag is
+    /// set ahead of the call, so the displaced value is not released twice, and
+    /// cleared by the store, so the exit releases the value the name now holds.
+    #[test]
+    fn test_flagged_store_of_a_name_the_same_statement_moves_sets_then_clears_the_flag() {
+        let program = tests::analyze_code_uninlined(
+            "fn sink(own xs : i64[]) : void {}
+fn grow(own xs : i64[]) : i64[] {
+    let mut ys : i64[] = new i64[8];
+    ys[0] = xs[0];
+    return ys;
+}
+fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { sink(a); } else { a = grow(a); }
+    return 0;
+}
+",
+        );
+        let f = function(&program, "caller");
+        let mut writes = FlagWrites::default();
+        writes.visit_block(&f.body);
+        assert_eq!(
+            writes.values,
+            vec![true, true, false],
+            "set ahead of each move, cleared by the store"
+        );
+        assert!(
+            writes.guarded_releases >= 2,
+            "the displaced value and the final value each release behind the flag"
+        );
+    }
+
     /// A body that never moves its array stores without a flag: the displaced
     /// value is released by the ordinary reclaim.
     #[test]

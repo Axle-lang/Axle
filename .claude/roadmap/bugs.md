@@ -63,8 +63,9 @@ nue (`new T(..)`, `new T[n]`) ou d'un appel dont le callee rend son résultat en
 qui sort. Restent retenus par nom : un local initialisé par un appel qui peut rendre un alias, ou
 par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
 vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
-jamais stockée), un nom nommé par un `drop` qui a un alias ou reçoit un store, et un nom déplacé
-par l'instruction même qui lui assigne (`b = grow(b)`).
+jamais stockée) et un nom nommé par un `drop` qui a un alias ou reçoit un store. Un nom déplacé
+par l'instruction même qui lui assigne (`b = grow(b)`) est servi quand la valeur stockée est un
+stockage que ce corps possède seul.
 
 **Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
 aucun drapeau ne le sert ; rien ne dit alors à la sortie quel chemin a déplacé la valeur.
@@ -79,7 +80,6 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 | résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | par conception : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom, et aucune preuve d'unicité n'existe sans suivre l'ensemble d'alias ; reste retenu |
 | ensemble d'alias dont un membre reçoit un store | `Scan::serves` (aucun store dans un ensemble qui a des alias) | un store déplace une valeur qu'un autre membre nomme encore : il faut un drapeau par valeur, pas par ensemble |
 | nom nommé par `drop` avec un alias ou un store | `Scan::drops_leave_the_set_alone` | un `drop` par un nom d'un ensemble libère une valeur qu'un autre membre nomme ; un store après un `drop` est réarmé par `hand_release`, et un drapeau répondrait deux fois de la même valeur |
-| `b = grow(b)` | `Scan::entangled` | l'instruction déplace et assigne : l'ordre drapeau / valeur déplacée dans une même instruction reste à prouver |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,

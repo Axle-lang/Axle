@@ -1531,3 +1531,64 @@ fn scenario(log : Shared<Log>) : void {
 "#,
     );
 }
+#[test]
+fn test_own_move_into_own_store_in_one_arm_taken() {
+    assert_drop_count(
+        "own_move_into_own_store_in_one_arm_taken",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
+fn scenario(log : Shared<Log>) : void {
+    let mut b : Node = new Node(1, log);
+    if (log.n == 0) { eat(b); } else { b = grow(b, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_into_own_store_in_one_arm_skipped() {
+    assert_drop_count(
+        "own_move_into_own_store_in_one_arm_skipped",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
+fn scenario(log : Shared<Log>) : void {
+    let mut b : Node = new Node(1, log);
+    if (log.n == 7) { eat(b); } else { b = grow(b, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_into_own_store_under_a_condition_taken() {
+    assert_drop_count(
+        "own_move_into_own_store_under_a_condition_taken",
+        2,
+        r#"
+fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
+fn scenario(log : Shared<Log>) : void {
+    let mut b : Node = new Node(1, log);
+    if (log.n == 0) { b = grow(b, log); }
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_into_own_store_in_a_loop() {
+    assert_drop_count(
+        "own_move_into_own_store_in_a_loop",
+        4,
+        r#"
+fn grow(own old : Node, log : Shared<Log>) : Node { return new Node(old.v + 1, log); }
+fn scenario(log : Shared<Log>) : void {
+    let mut b : Node = new Node(1, log);
+    for (i of 0..3) { b = grow(b, log); }
+}
+"#,
+    );
+}

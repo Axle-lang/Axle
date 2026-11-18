@@ -57,6 +57,11 @@ under **Breaking**.
   non-negative. At `-O2` it wrapped to a negative value and read the bytes before the array with no
   trap. The lower-bound check now stays unless the counter's type is wide enough never to wrap in a
   run, or its own `while` / `for` header guards the step.
+- **A name given away on one path and grown in place on the other is released once.**
+  `if (c) { eat(b); } else { b = grow(b); }`, with `grow(own b)` returning a new object, released
+  `b` at the end of the scope on the path that had given it away, a double free. The name now
+  carries a flag that says which path moved it, and the statement `b = grow(b)` is ordered
+  against it: the callee owns the old value, and the name owns the new one.
 - **A constructor that raises releases the fields it already wrote.** `self.data = new i32[8]`
   or `self.slot = Slot::Full(new Node(1))` followed by a `throw`, or by a call that raises, left
   what the field held allocated: the half-built object's block was freed, its fields were not.

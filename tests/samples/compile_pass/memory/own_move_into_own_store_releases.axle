@@ -1,0 +1,124 @@
+// EXPECTED_EXIT: 0
+// A name moved to an `own` parameter by the statement that stores the call's
+// result back into it (`b = grow(b);`). The callee owns the old value, the
+// store hands the name the new one, and the scope exit releases whatever the
+// name holds on the path taken: once on the path that grew it, once on the
+// path that gave it away, and not at all twice.
+exception Boom {
+    pub(file) message : string;
+    constructor(m : string) { self.message = m; }
+}
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+
+    drop() {
+        self.n = 0;
+    }
+}
+
+@inline(never)
+fn grow(own old : Node) : Node {
+    return new Node(old.n + 1);
+}
+
+@inline(never)
+fn grow_or_raise(own old : Node, limit : i32) : Node ! Boom {
+    if (old.n >= limit) {
+        throw Boom("limit");
+    }
+    return new Node(old.n + 1);
+}
+
+@inline(never)
+fn same(own old : Node) : Node {
+    return old;
+}
+
+@inline(never)
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn grown_or_eaten(eat_it : bool) : i32 {
+    let mut b : Node = new Node(1);
+    if (eat_it) {
+        return eat(b);
+    }
+    b = grow(b);
+    return b.n;
+}
+
+fn eaten_or_grown(eat_it : bool) : i32 {
+    let mut b : Node = new Node(1);
+    if (eat_it) {
+        eat(b);
+    } else {
+        b = grow(b);
+    }
+    return 0;
+}
+
+fn grown_under_a_condition(grow_it : bool) : i32 {
+    let mut b : Node = new Node(1);
+    if (grow_it) {
+        b = grow(b);
+    }
+    return b.n;
+}
+
+fn grown_in_a_loop(turns : i32) : i32 {
+    let mut b : Node = new Node(1);
+    let mut i : i32 = 0;
+    while (i < turns) {
+        b = grow(b);
+        i += 1;
+    }
+    return b.n;
+}
+
+fn handed_back_unchanged(keep : bool) : i32 {
+    let mut b : Node = new Node(4);
+    if (keep) {
+        eat(new Node(0));
+    }
+    b = same(b);
+    return b.n;
+}
+
+fn grown_until_it_raises(limit : i32) : i32 {
+    let mut b : Node = new Node(1);
+    try {
+        b = grow_or_raise(b, limit);
+        b = grow_or_raise(b, limit);
+    } catch e : Boom {
+        return -1;
+    }
+    return b.n;
+}
+
+fn main() : i32 {
+    if (grown_or_eaten(true) != 1) {
+        return 1;
+    }
+    if (grown_or_eaten(false) != 2) {
+        return 2;
+    }
+    if (eaten_or_grown(true) + eaten_or_grown(false) != 0) {
+        return 3;
+    }
+    if (grown_under_a_condition(true) + grown_under_a_condition(false) != 3) {
+        return 4;
+    }
+    if (grown_in_a_loop(3) != 4) {
+        return 5;
+    }
+    if (handed_back_unchanged(true) + handed_back_unchanged(false) != 8) {
+        return 6;
+    }
+    if (grown_until_it_raises(5) != 3 || grown_until_it_raises(2) != -1) {
+        return 7;
+    }
+    return 0;
+}

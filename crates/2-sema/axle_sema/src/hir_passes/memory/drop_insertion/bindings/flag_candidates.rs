@@ -19,7 +19,7 @@
 //! * every store into the name is a statement of its own or a block's tail,
 //!   where the walk can order the release of the displaced value around it, and
 //!   no store copies the value of another name into it or out of it;
-//! * no statement both moves the name and stores into it;
+//! * a statement that moves and stores the name (`b = grow(b);`) stores owned storage;
 //! * a `drop` of the name is a departure like a move, served only for a lone
 //!   owner no store touches (`bindings::hand_release` re-arms a store after it).
 //!
@@ -341,7 +341,7 @@ impl Scan<'_> {
             return;
         };
         *self.statement_stores.entry(*target).or_default() += 1;
-        if moved.contains(target) {
+        if moved.contains(target) && !self.delivers_owned_storage(&assign.value) {
             self.entangled.insert(*target);
         }
     }
