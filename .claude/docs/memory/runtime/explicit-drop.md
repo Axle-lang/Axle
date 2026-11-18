@@ -169,6 +169,29 @@ raise in the call never releases a value the callee took.
 | `if (c) { eat(a); } a = new T();` | a drop flag answers it: the displaced value is released on the path that skipped the move, the new value at the exit (below) |
 | a name that also leaves by a field store, spawn or any unseen call | not re-armed: the stored value leaks |
 
+## What counts as fresh storage
+
+Three readers ask whether an initialiser or a stored value delivers storage the binding
+solely owns: the drop-flag candidates, the bindings the frame owns until they leave, and
+the store that re-arms a release. They share one definition,
+`drop_insertion::bindings::fresh_storage::FreshStorage::of`, a single match over every
+expression kind:
+
+| Expression | Answer |
+|---|---|
+| `new T(..)` | `Allocation(Object)`; the escape verdict and the parked receiver stay the reader's own conditions |
+| `new T[n]` outside the frame's reclaim | `Allocation(HeapArray)` |
+| `new T[n]` the frame reclaims (stack, arena) | `Allocation(FrameReclaimedArray)`: owned, never released by the name |
+| a call whose callee hands its result over | `HandedOverCall` |
+| array literal, repeat, concatenation, string concatenation | `NotFresh(TierDecidedLater)`: the tier is routed after this pass |
+| stack or arena object, `Shared`, closure | `NotFresh(FrameResident)` / `NotFresh(OtherReleasePlan)` |
+| struct, enum or tuple literal | `NotFresh(ValueAggregate)` |
+| cast, block, branch | `NotFresh(Wrapper)`: the node is read bare, as the declaration files it |
+| a read, a launch, a scalar, any other call | `NotFresh`, with the reason named |
+
+A `NotFresh` answer leaks and never frees twice. Widening a row is one edit here and
+reaches all three readers.
+
 ## Drop flags
 
 A move under a branch leaves the scope exit unable to tell which path ran. A local that owns

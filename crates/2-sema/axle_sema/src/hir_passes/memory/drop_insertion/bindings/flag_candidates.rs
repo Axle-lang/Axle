@@ -41,6 +41,7 @@ use axle_hir::{
 };
 
 use super::call_moves::CallMoves;
+use super::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// One owned value and the names that alias it: a `let alias = owner;` names the
@@ -215,18 +216,13 @@ impl Scan<'_> {
         }
     }
 
-    /// `true` when `init` hands the binding storage nothing else names: a bare
-    /// allocation, or a call whose callee provably returns a fresh value.
+    /// `true` when `init` hands the binding storage nothing else names.
     ///
     /// The walk asks the same question again at the declaration
     /// (`Walker::flag_intent`) with the tables it holds, so this answer only
     /// has to keep out the bindings that can never pass it.
     fn delivers_owned_storage(&self, init: &HirExpr) -> bool {
-        match &init.kind {
-            HirExprKind::HeapAlloc(_) | HirExprKind::NewArray(_) => true,
-            HirExprKind::Call(call) => self.results.hands_over(&call.target),
-            _ => false,
-        }
+        FreshStorage::of(init, self.results).is_released_by_the_binding()
     }
 
     fn note_loop_header(&mut self, header: &HirForLoopStmt) {

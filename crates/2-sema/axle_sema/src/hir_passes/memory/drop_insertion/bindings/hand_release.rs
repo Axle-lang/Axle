@@ -32,7 +32,7 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
-use crate::hir_analyses::alloc_routing::reclaimed_with_frame;
+use super::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -263,19 +263,13 @@ impl Walker<'_> {
             && self.container_slot_of(local).is_none()
     }
 
-    /// `true` when `value` is storage this body owns the moment it is stored: an
-    /// array allocated outside the frame's reclaim, an object allocated on the
-    /// heap, or a call that hands its result over.
+    /// `true` when `value` is storage this body owns the moment it is stored,
+    /// and a scope-exit release of the name can free ([`FreshStorage`]).
     ///
     /// A frame-resident array is excluded: the frame reclaims it, and a release
     /// would hand a stack address to the allocator.
     pub(in super::super) fn stored_value_is_owned(&self, value: &HirExpr) -> bool {
-        let allocated = match &value.kind {
-            HirExprKind::NewArray(_) => !reclaimed_with_frame(value),
-            HirExprKind::HeapAlloc(_) => true,
-            _ => false,
-        };
-        allocated || self.call_returns_fresh_owned(Some(value))
+        FreshStorage::of(value, self.callee_returns()).is_released_by_the_binding()
     }
 }
 

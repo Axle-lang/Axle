@@ -31,6 +31,7 @@ Deviations from §3, decided on reading the code:
 
 | `802b8cb50` | §700 fixed: `bindings/departing`, the frame owns a fresh binding until it leaves its block |
 | `a347591a1` | §696, move off a statement's spine: `bindings/flag_in_place` marks the flag at the argument. Its corpus run found a double release: a move in a `let` initialiser, a `return` value or under a strict operator (`take(c) + 1`) at the declaring depth counted as off the spine, so an `own` hand-over that always happens was flagged and the caller kept a release; fixed by counting those spines in `flag_candidates` and walking operator operands in the one spine walk `CallMoves` shares. Form removed from §696, CHANGELOG line added |
+| `fresh_storage` | `bindings/fresh_storage`: one definition of "fresh storage" (`FreshStorage::of`) for `flag_candidates`, `departing` and `hand_release`, which kept three partial matches that disagreed on arrays |
 
 Next, in order: §696 `b = a` and `for`-header forms (both leak, probes in `target/hook-samples/p696/`); §695; then 10 (the verifier) and 11 (one field plan).
 

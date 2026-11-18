@@ -51,6 +51,7 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::drop_flags::DropFlags;
+use super::fresh_storage::{AllocationKind, FreshStorage};
 use super::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Withheld;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -133,20 +134,26 @@ impl CandidateScan<'_> {
         };
         let local = decl.local;
         let inputs = self.inputs;
-        // The bare node, the shape the declaration files its release for.
-        let leaves = match &init.kind {
-            HirExprKind::HeapAlloc(_) if inputs.facts.allocation_may_park_receiver(init) => false,
-            HirExprKind::HeapAlloc(alloc) => match alloc.escape {
-                AllocEscape::Escapes => true,
-                AllocEscape::Confined | AllocEscape::OutlivesItsSlot => {
-                    inputs.moved_out.contains(&local)
-                }
-                AllocEscape::Unproven | AllocEscape::EscapesToJoinedTasks => false,
+        let leaves = match FreshStorage::of(init, inputs.results) {
+            FreshStorage::Allocation {
+                kind: AllocationKind::Object { alloc },
+            } => match inputs.facts.allocation_may_park_receiver(init) {
+                true => false,
+                false => match alloc.escape {
+                    AllocEscape::Escapes => true,
+                    AllocEscape::Confined | AllocEscape::OutlivesItsSlot => {
+                        inputs.moved_out.contains(&local)
+                    }
+                    AllocEscape::Unproven | AllocEscape::EscapesToJoinedTasks => false,
+                },
             },
-            HirExprKind::Call(call) => {
-                inputs.results.hands_over(&call.target) && inputs.moved_out.contains(&local)
+            FreshStorage::HandedOverCall => inputs.moved_out.contains(&local),
+            // An array carries no escape verdict to tell a departure from a
+            // frame-resident buffer, so it keeps the body-wide answer.
+            FreshStorage::Allocation {
+                kind: AllocationKind::HeapArray | AllocationKind::FrameReclaimedArray,
             }
-            _ => false,
+            | FreshStorage::NotFresh { .. } => false,
         };
         let kept_by_name = inputs.flags.is_candidate(local)
             || inputs.dropped.contains(local)

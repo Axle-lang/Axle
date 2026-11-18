@@ -1181,7 +1181,7 @@ src/
       range_check.rs                          85
       return_type.rs                         108
       shared_value_type.rs                    58
-  hir_passes/                              48616  (283 fichiers)
+  hir_passes/                              48808  (284 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1277,7 +1277,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                28276  (171 fichiers)
+    memory/                                28468  (172 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1289,7 +1289,7 @@ src/
       ptr_offset.rs                          255
       refcount_balance.rs                    441
       retention.rs                            82
-      drop_insertion/                      18309  (104 fichiers)
+      drop_insertion/                      18501  (105 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            126
         exit_paths_tests.rs                  864  [test]
@@ -1297,19 +1297,20 @@ src/
         mod.rs                                90
         test_support.rs                      185  [test]
         tests.rs                            2032  [test]
-        bindings/                           3856  (19 fichiers)
+        bindings/                           4043  (20 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      243
           caller_owned_params.rs             147
           classify.rs                        154
-          departing.rs                       357
+          departing.rs                       364
           drop_flags.rs                      368
           explicit_free.rs                   221
-          flag_candidates.rs                 319
+          flag_candidates.rs                 315
           flag_in_place.rs                   109
           flagged_stores.rs                   63
-          hand_release.rs                    281
-          mod.rs                              25
+          fresh_storage.rs                   189
+          hand_release.rs                    275
+          mod.rs                              26
           moved_out.rs                       403
           net_zero_alias.rs                   69
           own_params.rs                      429
@@ -1385,7 +1386,7 @@ src/
           unwind_reach.rs                    185
           unwind_stamp.rs                     46
           unwind_withheld.rs                  95
-        walk/                               3955  (18 fichiers)
+        walk/                               3960  (18 fichiers)
           block_tail.rs                      364
           branch_owner.rs                    111
           decl.rs                            430
@@ -1403,7 +1404,7 @@ src/
           terminates.rs                       32
           throw_exit.rs                       73
           walker.rs                          443
-          walker_ops.rs                      428
+          walker_ops.rs                      433
       escape/                               4819  (36 fichiers)
         conditional_tests.rs                 239  [test]
         escaping_allocations.rs               34  [test]

@@ -350,12 +350,17 @@ impl Walker<'_> {
         let HirExprKind::Call(call) = &init.kind else {
             return false;
         };
+        self.callee_returns().hands_over(&call.target)
+    }
+
+    /// What the callees of the program hand their callers, over the tables this
+    /// walk holds.
+    pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'_> {
         CalleeReturns {
             facts: self.exit_retention.facts,
             proven: self.returns_owned_fresh,
             dispatch: self.trait_dispatch,
         }
-        .hands_over(&call.target)
     }
 
     /// `true` when `init` is a `Call` to a function that provably returns a
