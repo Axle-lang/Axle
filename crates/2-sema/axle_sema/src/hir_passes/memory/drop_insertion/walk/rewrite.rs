@@ -63,6 +63,7 @@ impl HirStmtRewrite for Walker<'_> {
         if self.exits.open().is_err() {
             self.report_drift();
         }
+        self.departure_watch.enter_block();
         // An arm body's binders are filed in the frame of the block that is
         // the arm: the release runs at the arm's end, where the binder is live,
         // and a nested block below never inherits it.
@@ -73,12 +74,21 @@ impl HirStmtRewrite for Walker<'_> {
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
         let stmts = mem::take(&mut block.stmts);
         for mut stmt in stmts {
+            self.release_leaving_bindings_before(&stmt);
+            let declared = match &stmt.kind {
+                HirStmtKind::VariableDecl(decl) => Some(decl.local),
+                _ => None,
+            };
             // Reach the value-position blocks (a `match` arm body, a block
             // expression) that `walk_stmt_rewrite` skips, so their owning
             // bindings get scope-exit cleanup. Each is rewritten through its own
             // pushed scope frame, so the enclosing stack is undisturbed.
             self.reach_blocks_of(&mut stmt);
             self.rewrite_stmt(stmt, &mut rewritten);
+            self.watch_departing_binding(declared);
+        }
+        if let Some(result) = block.result.as_ref() {
+            self.release_leaving_bindings_before_tail(result);
         }
         // The tail result may itself host a value-position block
         // (`fn f() { … match k { … } }`); clean those arm bodies too. The
@@ -127,6 +137,7 @@ impl HirStmtRewrite for Walker<'_> {
 
         self.finalize_block_tail(block, &mut rewritten);
         block.stmts = rewritten;
+        self.departure_watch.leave_block();
         self.block_position = position;
     }
 

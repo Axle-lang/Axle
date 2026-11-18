@@ -43,6 +43,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object a function means to hand on is released when the function leaves without it.**
+  `let t = new Leaf(x); check(x); return t;` leaked `t` when `check` raised, and so did the
+  same shape ending in `h.a = t` or in a call that takes `t` by `own`, or an early `return`
+  above the line that hands `t` on. On those paths the object is now released; on the path
+  that hands it on it goes to its new holder as before.
+
 - **An object a function returns, stored into an array field, is released with its holder.**
   `self.items[i] = make(v)`, where `make` returns a fresh object, left every such element behind
   when the holder was destroyed, while `self.items[i] = new Item(v)` released them. Both now

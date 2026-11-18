@@ -224,7 +224,9 @@ walk. Each one carries its reason (`Withheld`, in `ledger/release/vocab.rs`):
    a `drop` (see [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md)). A local
    owning fresh storage (an allocation, or a call's handed-over result) and moved only
    under a branch is not withheld: it carries a drop flag
-   (`bindings/drop_flags`, same page) and its release is filed and guarded by the flag;
+   (`bindings/drop_flags`, same page) and its release is filed and guarded by the flag.
+   A local owning fresh storage that leaves later in its own block is not withheld for
+   the whole body either: see [the frame owns it until it leaves](#the-frame-owns-it-until-it-leaves);
 2. **released by hand**: a `drop local` the author wrote. A second release of the
    same handle would be a double free. The release itself is lowered by
    `bindings/explicit_free` through the scope exit's own chooser, and empties the
@@ -245,6 +247,31 @@ walk. Each one carries its reason (`Withheld`, in `ledger/release/vocab.rs`):
    [`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md));
 6. **displaced field value**: a value that a field store displaces and that
    `field_store` declines to release. The decline reason is recorded with it.
+
+### The frame owns it until it leaves
+
+`let t = new Leaf(x); risky(); return t;` (or `h.a = t`, or `keep(t)` into an `own`
+parameter) hands `t` on, and read for the whole body that departure leaves the frame
+owing no release. That is right after the departure and wrong before it: a raise in
+`risky()`, or an early `return` above it, abandons a value nobody else has seen.
+
+`bindings/departing` names such a binding: a `let` that is a statement of a block,
+whose initialiser delivers storage the body solely owns, that has no release today
+(moved out, or an allocation that escapes), and that a later statement of its block
+may hand on. Its release is filed at the declaration on every exit, and the walk
+withholds it again (`moved out`) just before the first statement of the block that may
+hand it on.
+
+| A statement keeps the binding here when every appearance is | Anything else is a departure |
+|---|---|
+| a field or element read whose value names no storage | a bare read, an alias, a store of it |
+| a store into one of its fields or elements | a field read that yields a pointer (`return t.child`) |
+| an argument the callee only lends (`OwnershipFacts::lends_arg`) | any `spawn`, `async` block, coroutine, closure or lambda in the statement |
+
+Left with the body-wide answer: an allocation whose constructor parks its receiver (it
+left at its declaration), a name a drop flag serves, one dropped by hand, one stored
+into again, a binding no later statement of its block may hand on (the escape verdict
+stands), and every binding of an `async` body.
 
 A producer whose discipline is exactly-*balanced* rather than exactly-*once* is kept
 off the ledger. `HeapShared<T>` is the example: its aliases are balanced one-for-one

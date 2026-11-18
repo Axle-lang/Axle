@@ -1,0 +1,82 @@
+// EXPECTED_EXIT: 15
+// A fresh object is the frame's until it leaves, so a raise before it leaves
+// releases it.
+//
+// Each builder makes a `Leaf`, then calls `check`, which raises, before the
+// leaf goes anywhere: returned, stored into a holder, or handed to an `own`
+// parameter. On the raising path nobody else has seen the leaf, so the
+// builder's unwind edge releases it; on the normal path it leaves as written.
+exception Boom {
+    constructor(message : string) { super(message); }
+}
+
+class Leaf {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+class Holder {
+    pub a : Leaf | null = null;
+}
+
+@inline(never)
+fn check(y : i32) : i32 ! Boom {
+    if (y > 5) { throw Boom("too big"); }
+    return y;
+}
+
+fn keep(own l : Leaf) : i32 {
+    return l.v;
+}
+
+fn returned(x : i32) : Leaf ! Boom {
+    let mut t = new Leaf(x);
+    t.v = t.v + check(x);
+    return t;
+}
+
+fn stored(mut h : Holder, x : i32) : i32 ! Boom {
+    let t = new Leaf(x);
+    let y = check(x);
+    h.a = t;
+    return y;
+}
+
+fn handed(x : i32) : i32 ! Boom {
+    let t = new Leaf(x);
+    let y = check(x);
+    return keep(t) + y;
+}
+
+fn try_returned(x : i32) : i32 {
+    try {
+        let l = returned(x);
+        return l.v;
+    } catch e : Boom {
+        return 0;
+    }
+}
+
+fn try_stored(x : i32) : i32 {
+    let mut h = new Holder();
+    try {
+        return stored(h, x);
+    } catch e : Boom {
+        return 0;
+    }
+}
+
+fn try_handed(x : i32) : i32 {
+    try {
+        return handed(x);
+    } catch e : Boom {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let normal = try_returned(3) + try_stored(3) + try_handed(3);
+    let raised = try_returned(9) + try_stored(9) + try_handed(9);
+    return normal + raised;
+}

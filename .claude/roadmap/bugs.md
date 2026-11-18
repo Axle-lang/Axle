@@ -43,34 +43,9 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§540` | Cinq échantillons déséquilibrés dont la cause n'est pas classée | 🟡 | à déterminer |
 | `§695` | Une valeur réaffectée pendant qu'une tâche la lit n'est libérée par personne | 🟡 | sema · escape × handover × drop_insertion |
 | `§696` | Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin | 🟡 | sema · drop_insertion (drapeaux de libération) |
-| `§700` | Un local déplacé quelque part dans son corps n'est pas libéré sur l'arête d'un appel qui lève avant le déplacement | 🟡 | sema · drop_insertion (déroulement) |
 | `§666` | Un objet prêté à une `async fn` n'est jamais libéré | 🟡 | sema · escape × async |
 
 ## Fuites et libérations de mémoire
-
-### §700 — Un local déplacé quelque part dans son corps n'est pas libéré sur l'arête d'un appel qui lève avant le déplacement 🟡
-
-```axle
-@inline(never) fn mk(y : i32) : i32 ! Boom { throw Boom("x"); }
-fn build(x : i32) : Leaf ! Boom {
-    let t0 = new Leaf(x);
-    let z = mk(x);        // lève : t0 n'est libéré par personne
-    return t0;            // le déplacement plus loin retient t0 sur tout le corps
-}
-```
-
-**Repro** : `-O 0 --alloc-stats`, appel de `build` dans un `try` → une allocation de plus que de
-libérations. Même forme avec `h.a = t0` après l'appel qui lève.
-
-**Cause** : `bindings/moved_out.rs` retient la libération d'un local déplacé n'importe où dans le
-corps, sans regarder le chemin ; l'arête de déroulement de `mk` ne rejoue donc pas `t0`.
-
-**Piste** : la libération d'un local vaut jusqu'au point où il part, pas pour tout le corps : un
-verdict de propriétaire par allocation, normal et déroulement séparés (même famille que §696).
-
-**Garde** : un échantillon `compile_pass/exceptions/` de cette forme, tenu par le balayage.
-
-**Sévérité** : 🟡 (fuite sur un chemin d'exception).
 
 ### §696 — Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin 🟡
 

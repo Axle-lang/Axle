@@ -34,6 +34,9 @@ use super::exit_retention::ExitRetention;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
+use crate::hir_passes::memory::drop_insertion::bindings::departing::{
+    DepartingLocals, DepartureWatch,
+};
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::DropFlags;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
@@ -211,6 +214,11 @@ pub(in super::super) struct Walker<'a> {
     /// carries once its declaration is walked (`bindings::drop_flags`). A local
     /// with a flag is answered there, never by `rebindable_moves`.
     pub(in super::super) drop_flags: DropFlags,
+    /// The fresh bindings the frame owns until they leave their block
+    /// (`bindings::departing`), read at their declaration.
+    pub(in super::super) departing: DepartingLocals,
+    /// The candidates of each open block still in the frame's hands.
+    pub(in super::super) departure_watch: DepartureWatch,
     /// Which local names storage another local owns — the relation a `let` or
     /// a pattern carries and a returned expression cannot show
     /// (`bindings::borrow_alias`). Read at every exit, so

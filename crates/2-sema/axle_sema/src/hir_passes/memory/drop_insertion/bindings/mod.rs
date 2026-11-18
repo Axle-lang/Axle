@@ -9,6 +9,7 @@ pub(super) mod borrow_alias;
 pub(super) mod call_moves;
 pub(super) mod caller_owned_params;
 pub(super) mod classify;
+pub(super) mod departing;
 pub(super) mod drop_flags;
 pub(super) mod explicit_free;
 pub(super) mod flag_candidates;

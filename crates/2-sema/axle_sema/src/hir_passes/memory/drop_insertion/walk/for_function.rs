@@ -31,6 +31,9 @@ use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
+use crate::hir_passes::memory::drop_insertion::bindings::departing::{
+    DepartingInputs, DepartingLocals, DepartureWatch,
+};
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::{DropFlags, FlagInputs};
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Departures;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
@@ -140,7 +143,23 @@ impl<'a> Walker<'a> {
                 withheld: &withheld_by_text,
             },
         );
-        let released_by_name = drop_flags.without_flagged_moves(withheld_by_text);
+        let departing = DepartingLocals::of(
+            f,
+            DepartingInputs {
+                moved_out: &moved_out,
+                rebound: &rebound_locals,
+                flags: &drop_flags,
+                dropped: &dropped_by_hand,
+                results: CalleeReturns {
+                    facts: retention.facts,
+                    proven: tables.returns_owned_fresh,
+                    dispatch: tables.trait_dispatch,
+                },
+                facts: retention.facts,
+            },
+        );
+        let released_by_name =
+            departing.without_departing_moves(drop_flags.without_flagged_moves(withheld_by_text));
         let awaited = AwaitedValues::of(f, tables.results);
         let clean_temps = clean_move_in_locals(f, retention.facts);
         let element_facts = ElementFacts {
@@ -209,6 +228,8 @@ impl<'a> Walker<'a> {
             call_moves,
             rebindable_moves,
             drop_flags,
+            departing,
+            departure_watch: DepartureWatch::default(),
             handed_on: HashSet::new(),
             store_epilogue: Vec::new(),
             borrow_aliases,

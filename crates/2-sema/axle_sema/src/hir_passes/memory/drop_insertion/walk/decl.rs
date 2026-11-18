@@ -337,7 +337,14 @@ impl Walker<'_> {
                     decl.init.as_ref().map_or(self.fn_span, |i| i.span),
                 ));
             }
-            if let Some(paths) = ExitPaths::owed_for(alloc.escape) {
+            // An escaping allocation is still the frame's until it leaves its
+            // block (`bindings::departing`), which takes the release off there.
+            let paths = ExitPaths::owed_for(alloc.escape).or_else(|| {
+                self.departing
+                    .contains(decl.local)
+                    .then_some(ExitPaths::EveryExit)
+            });
+            if let Some(paths) = paths {
                 self.file_release_on(decl.local, decl.init.as_ref(), ReleasePlan::ByType, paths);
             }
         }

@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 4
+// A fresh object a function returns at its end is released by an earlier
+// `return` that leaves without it.
+//
+// `pick` builds a `Leaf` it means to hand back, but gives up first when the
+// argument is negative and returns another one. On that path the first leaf
+// never left the frame, so the early `return` releases it; on the other it is
+// the caller's.
+class Leaf {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+fn pick(x : i32) : Leaf {
+    let t = new Leaf(x);
+    if (x < 0) {
+        return new Leaf(0);
+    }
+    return t;
+}
+
+fn main() : i32 {
+    let a = pick(-1);
+    let b = pick(4);
+    return a.v + b.v;
+}
