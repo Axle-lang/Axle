@@ -14,19 +14,19 @@ use super::{
 
 /// Decide who releases the allocation `facts` describes.
 #[must_use = "a decision nobody files is a release nobody emits"]
-pub fn decide<L: Clone + PartialEq, T: Clone + PartialEq>(
-    facts: &SiteFacts<L, T>,
-) -> Decision<L, T> {
+pub fn decide<L: Clone + PartialEq, T: Clone + PartialEq, F: Clone>(
+    facts: &SiteFacts<L, T, F>,
+) -> Decision<L, T, F> {
     Decision {
         normal: normal_owner(facts),
-        unwind: decide_unwind(facts.constructor),
+        unwind: decide_unwind(&facts.constructor),
     }
 }
 
 /// A shape that carries fewer departures than its name promises answers as the
 /// shape it is: an empty list departs nowhere, a list of one departs once.
-fn normal_owner<L: Clone + PartialEq, T: Clone + PartialEq>(
-    facts: &SiteFacts<L, T>,
+fn normal_owner<L: Clone + PartialEq, T: Clone + PartialEq, F>(
+    facts: &SiteFacts<L, T, F>,
 ) -> ReleaseOwner<L, T> {
     if let Escape::HeldByTier { tier } = facts.escape {
         return ReleaseOwner::TierReclaims { tier };
@@ -116,13 +116,19 @@ fn on_reach<L: Clone, T>(
 /// yet of the normal path asks it without stating facts it does not hold.
 ///
 /// A constructor that parks or may park its receiver leaves a block something
-/// else holds, so freeing it on the raising path would free live storage.
+/// else holds, so freeing it on the raising path would free live storage, and
+/// the fields it names are reachable from that holder the same way.
 #[must_use = "a raising-path owner nobody stamps is a block nobody releases"]
-pub fn decide_unwind(constructor: ConstructorRaising) -> Option<UnwindOwner> {
+pub fn decide_unwind<F: Clone>(constructor: &ConstructorRaising<F>) -> Option<UnwindOwner<F>> {
     match constructor {
         ConstructorRaising::CannotRaise => None,
-        ConstructorRaising::MayRaise { receiver } => Some(match receiver {
-            Retention::Contained => UnwindOwner::Allocation,
+        ConstructorRaising::MayRaise {
+            receiver,
+            sole_fields,
+        } => Some(match receiver {
+            Retention::Contained => UnwindOwner::Allocation {
+                fields: sole_fields.clone(),
+            },
             Retention::Kept { .. } => UnwindOwner::Leaked {
                 reason: LeakReason::ReceiverParked,
             },

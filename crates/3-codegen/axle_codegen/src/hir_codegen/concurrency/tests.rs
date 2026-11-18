@@ -427,7 +427,9 @@ fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
     });
     let owner = match stamp {
         SpawnedConstructor::CannotRaise => None,
-        SpawnedConstructor::RaisesAllocationOwned => Some(UnwindOwner::Allocation),
+        SpawnedConstructor::RaisesAllocationOwned => {
+            Some(UnwindOwner::Allocation { fields: Vec::new() })
+        }
         SpawnedConstructor::RaisesLeavingTheBlock => Some(UnwindOwner::Leaked {
             reason: LeakReason::ReceiverParked,
         }),

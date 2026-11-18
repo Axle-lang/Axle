@@ -20,7 +20,7 @@ pub(in super::super) struct ClosedDecisions {
 /// The decision of each allocation site of a function, filed once.
 #[derive(Debug, Default)]
 pub(in super::super) struct SiteDecisions {
-    table: DecisionTable<HirNodeId, LocalId, HirNodeId>,
+    table: DecisionTable<HirNodeId, LocalId, HirNodeId, u32>,
 }
 
 impl SiteDecisions {

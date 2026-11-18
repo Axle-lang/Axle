@@ -538,13 +538,13 @@ mod tests {
             .map(|f| f.id)
             .expect("box_program registers the constructor");
         hir.set_may_throw_table(HashSet::from([constructor]));
-        set_box_ctor_unwind_owner(&mut hir, UnwindOwner::Allocation);
+        set_box_ctor_unwind_owner(&mut hir, UnwindOwner::Allocation { fields: Vec::new() });
         hir
     }
 
     /// Stamp who releases the block [`box_program`]'s constructor abandons by
     /// raising, as the sema retention pass would.
-    fn set_box_ctor_unwind_owner(hir: &mut HirProgram, owner: UnwindOwner) {
+    fn set_box_ctor_unwind_owner(hir: &mut HirProgram, owner: UnwindOwner<u32>) {
         hir.functions
             .iter_mut()
             .find(|f| f.name == BOX_CTOR)
@@ -553,7 +553,7 @@ mod tests {
     }
 
     /// The raising-path owner of a constructor that parks its receiver.
-    const RECEIVER_PARKED: UnwindOwner = UnwindOwner::Leaked {
+    const RECEIVER_PARKED: UnwindOwner<u32> = UnwindOwner::Leaked {
         reason: LeakReason::ReceiverParked,
     };
 

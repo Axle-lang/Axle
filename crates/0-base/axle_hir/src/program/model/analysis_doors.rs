@@ -47,7 +47,7 @@ impl HirFunction {
 
     /// Stamp [`Self::unwind_owner`]; `hir_passes::memory::retention` alone
     /// concludes it.
-    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner>) {
+    pub fn set_unwind_owner(&mut self, unwind_owner: Option<UnwindOwner<u32>>) {
         self.unwind_owner = unwind_owner;
     }
 

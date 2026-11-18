@@ -17,11 +17,11 @@ pub enum Filed {
 
 /// The decisions of one program, keyed by allocation site.
 #[derive(Debug, Clone)]
-pub struct DecisionTable<S: Ord, L, T> {
-    decisions: BTreeMap<S, Decision<L, T>>,
+pub struct DecisionTable<S: Ord, L, T, F> {
+    decisions: BTreeMap<S, Decision<L, T, F>>,
 }
 
-impl<S: Ord, L, T> Default for DecisionTable<S, L, T> {
+impl<S: Ord, L, T, F> Default for DecisionTable<S, L, T, F> {
     fn default() -> Self {
         DecisionTable {
             decisions: BTreeMap::new(),
@@ -29,14 +29,14 @@ impl<S: Ord, L, T> Default for DecisionTable<S, L, T> {
     }
 }
 
-impl<S: Ord + Clone, L, T> DecisionTable<S, L, T> {
+impl<S: Ord + Clone, L, T, F> DecisionTable<S, L, T, F> {
     /// An empty table.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// File `decision` for `site`. A second filing leaves the first untouched.
-    pub fn file(&mut self, site: S, decision: Decision<L, T>) -> Filed {
+    pub fn file(&mut self, site: S, decision: Decision<L, T, F>) -> Filed {
         match self.decisions.contains_key(&site) {
             true => Filed::Held,
             false => {
@@ -47,12 +47,12 @@ impl<S: Ord + Clone, L, T> DecisionTable<S, L, T> {
     }
 
     /// The decision filed for `site`, if any.
-    pub fn get(&self, site: &S) -> Option<&Decision<L, T>> {
+    pub fn get(&self, site: &S) -> Option<&Decision<L, T, F>> {
         self.decisions.get(site)
     }
 
     /// Every filed site with its decision, in site order.
-    pub fn iter(&self) -> impl Iterator<Item = (&S, &Decision<L, T>)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&S, &Decision<L, T, F>)> {
         self.decisions.iter()
     }
 

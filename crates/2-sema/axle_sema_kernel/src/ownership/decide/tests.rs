@@ -4,7 +4,7 @@
 use super::*;
 use crate::ownership::Closed;
 
-type Facts = SiteFacts<&'static str, &'static str>;
+type Facts = SiteFacts<&'static str, &'static str, u32>;
 type Owner = ReleaseOwner<&'static str, &'static str>;
 type Dep = Departure<&'static str, &'static str>;
 
@@ -161,9 +161,16 @@ fn from_statement(kind: DepartureKind<&'static str>) -> Dep {
 }
 
 fn raising(receiver: Retention) -> Facts {
+    raising_with_fields(receiver, vec![])
+}
+
+fn raising_with_fields(receiver: Retention, sole_fields: Vec<u32>) -> Facts {
     SiteFacts {
         escape: Escape::Confined,
-        constructor: ConstructorRaising::MayRaise { receiver },
+        constructor: ConstructorRaising::MayRaise {
+            receiver,
+            sole_fields,
+        },
         departures: Departures::None,
     }
 }
@@ -269,7 +276,32 @@ fn test_decide_exclusive_arms_agreeing_on_a_count_counted() {
 fn test_decide_raising_ctor_contained_unwind_owner_set() {
     assert_eq!(
         decide(&raising(Retention::Contained)).unwind,
-        Some(UnwindOwner::Allocation)
+        Some(UnwindOwner::Allocation { fields: vec![] })
+    );
+}
+
+#[test]
+fn test_decide_unwind_contained_releases_sole_fields() {
+    assert_eq!(
+        decide(&raising_with_fields(Retention::Contained, vec![0, 2])).unwind,
+        Some(UnwindOwner::Allocation { fields: vec![0, 2] })
+    );
+}
+
+#[test]
+fn test_decide_unwind_parked_releases_no_field() {
+    let kept = Retention::Kept { at: KeptAt::Field };
+    assert_eq!(
+        decide(&raising_with_fields(kept, vec![0])).unwind,
+        Some(UnwindOwner::Leaked {
+            reason: LeakReason::ReceiverParked
+        })
+    );
+    assert_eq!(
+        decide(&raising_with_fields(Retention::Unread, vec![0])).unwind,
+        Some(UnwindOwner::Leaked {
+            reason: LeakReason::ReceiverUnread
+        })
     );
 }
 
@@ -452,19 +484,23 @@ fn departure_shapes() -> Vec<Shape> {
     shapes
 }
 
-fn constructors() -> Vec<ConstructorRaising> {
-    let mut all = vec![
-        ConstructorRaising::CannotRaise,
-        ConstructorRaising::MayRaise {
-            receiver: Retention::Contained,
-        },
-        ConstructorRaising::MayRaise {
-            receiver: Retention::Unread,
-        },
-    ];
-    all.extend(ALL_KEPT_AT.map(|at| ConstructorRaising::MayRaise {
-        receiver: Retention::Kept { at },
-    }));
+/// The field sets a constructor can name: none, and one.
+fn sole_field_sets() -> [Vec<u32>; 2] {
+    [vec![], vec![3]]
+}
+
+fn constructors() -> Vec<ConstructorRaising<u32>> {
+    let mut receivers = vec![Retention::Contained, Retention::Unread];
+    receivers.extend(ALL_KEPT_AT.map(|at| Retention::Kept { at }));
+    let mut all = vec![ConstructorRaising::CannotRaise];
+    for receiver in receivers {
+        for sole_fields in sole_field_sets() {
+            all.push(ConstructorRaising::MayRaise {
+                receiver,
+                sole_fields,
+            });
+        }
+    }
     all
 }
 
@@ -479,7 +515,7 @@ fn test_decide_every_site_facts_combination_yields_one_owner() {
             for shape in &shapes {
                 let facts = SiteFacts {
                     escape,
-                    constructor,
+                    constructor: constructor.clone(),
                     departures: shape.departures.clone(),
                 };
                 let d = decide(&facts);
@@ -497,15 +533,21 @@ fn test_decide_every_site_facts_combination_yields_one_owner() {
                     "{facts:?}"
                 );
 
-                match constructor {
+                match &constructor {
                     ConstructorRaising::CannotRaise => assert_eq!(d.unwind, None),
-                    ConstructorRaising::MayRaise { receiver } => {
-                        let owner = d.unwind.expect("a raising ctor has an unwind owner");
-                        assert_eq!(
-                            owner == UnwindOwner::Allocation,
-                            receiver == Retention::Contained
-                        );
-                        assert_eq!(decide_unwind(constructor), Some(owner));
+                    ConstructorRaising::MayRaise {
+                        receiver,
+                        sole_fields,
+                    } => {
+                        let owner = d
+                            .unwind
+                            .clone()
+                            .expect("a raising ctor has an unwind owner");
+                        let releases = UnwindOwner::Allocation {
+                            fields: sole_fields.clone(),
+                        };
+                        assert_eq!(owner == releases, *receiver == Retention::Contained);
+                        assert_eq!(decide_unwind(&constructor), Some(owner));
                     }
                 }
                 unproven += usize::from(d.is_unproven());
@@ -535,7 +577,7 @@ fn test_decide_held_by_tier_answers_the_tier_whatever_departs() {
 
 #[test]
 fn test_decision_table_second_filing_held() {
-    let mut table: DecisionTable<u32, &str, &str> = DecisionTable::new();
+    let mut table: DecisionTable<u32, &str, &str, u32> = DecisionTable::new();
     let first = decide(&site(Escape::Confined, vec![]));
     let second = decide(&site(Escape::Escapes, vec![always(DepartureKind::Launch)]));
     assert_eq!(table.file(7, first.clone()), Filed::Accepted);
@@ -545,7 +587,7 @@ fn test_decision_table_second_filing_held() {
 
 #[test]
 fn test_decision_table_close_lists_unproven_and_missing() {
-    let mut table: DecisionTable<u32, &str, &str> = DecisionTable::new();
+    let mut table: DecisionTable<u32, &str, &str, u32> = DecisionTable::new();
     assert_eq!(
         table.file(1, decide(&site(Escape::Confined, vec![]))),
         Filed::Accepted

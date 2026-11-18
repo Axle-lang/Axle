@@ -46,7 +46,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut().filter(|f| f.is_constructor()) {
         let receiver = retentions.of(f.id);
         f.set_receiver_retention(receiver);
-        f.set_unwind_owner(decide_unwind(ConstructorRaising::MayRaise { receiver }));
+        f.set_unwind_owner(decide_unwind(&ConstructorRaising::MayRaise {
+            receiver,
+            sole_fields: Vec::new(),
+        }));
     }
 }
 
@@ -121,7 +124,7 @@ fn main() : i32 { let g = new Gauge(1); return g.level; }
         assert_eq!(retention_of(&program, "Gauge"), Retention::Contained);
         assert_eq!(
             ctor_of_class(&program, "Gauge").unwind_owner,
-            Some(UnwindOwner::Allocation)
+            Some(UnwindOwner::Allocation { fields: Vec::new() })
         );
     }
 

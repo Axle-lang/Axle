@@ -119,7 +119,9 @@ pub struct HirFunction {
     #[serde(skip)]
     pub receiver_retention: Retention,
     /// Who releases the block an allocation obtained when this constructor
-    /// raises: the allocation itself, or nobody, declared. Decided by the
+    /// raises, and which of its fields the constructor releases first: the
+    /// allocation itself, or nobody, declared. A field is named by its
+    /// flattened layout index. Decided by the
     /// ownership kernel from [`Self::receiver_retention`] and read by the
     /// allocation lowering, which only picks the release that matches the tier
     /// (a heap `free`, a refcounted release; nothing for a stack slot or the
@@ -129,7 +131,7 @@ pub struct HirFunction {
     /// [`Self::set_unwind_owner`]. `None` on any other function, and before the
     /// pass: no release, which leaks and never frees storage a copy still names.
     #[serde(skip)]
-    pub unwind_owner: Option<UnwindOwner>,
+    pub unwind_owner: Option<UnwindOwner<u32>>,
     /// Whether this function's signature may carry the failure transport — see
     /// [`FailureRecord`]. Stamped by `hir_analyses::failure_record` through
     /// [`Self::set_failure_record`], from [`Self::escapes`],

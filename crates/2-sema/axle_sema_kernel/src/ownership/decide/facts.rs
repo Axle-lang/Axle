@@ -25,15 +25,20 @@ pub enum Escape {
     },
 }
 
-/// Whether the constructor that fills the allocation can raise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ConstructorRaising {
+/// Whether the constructor that fills the allocation can raise. `F` names a
+/// field of the object it builds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ConstructorRaising<F> {
     /// It cannot, so there is no raising path to decide.
     CannotRaise,
     /// It can; `receiver` is what it does with the block it fills.
     MayRaise {
         /// The constructor's retention of its receiver.
         receiver: Retention,
+        /// The fields the object's teardown would release as their sole
+        /// holder, so each is the constructor's to release once it has
+        /// written it, in declaration order.
+        sole_fields: Vec<F>,
     },
 }
 
@@ -116,11 +121,11 @@ pub enum Departures<L, T> {
 
 /// The facts one allocation site is decided from.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SiteFacts<L, T> {
+pub struct SiteFacts<L, T, F> {
     /// How far the allocation reaches.
     pub escape: Escape,
     /// Whether, and how, the constructor raises.
-    pub constructor: ConstructorRaising,
+    pub constructor: ConstructorRaising<F>,
     /// Every way the value leaves the frame.
     pub departures: Departures<L, T>,
 }

@@ -68,14 +68,21 @@ pub enum ReclaimingTier {
 /// never refuses and never names a flag or a join, and the normal path never
 /// answers with the allocation's own release of an unbuilt object.
 #[must_use]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UnwindOwner {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum UnwindOwner<F> {
     /// The allocation releases its own block, the object being unbuilt and
-    /// nothing else naming it.
-    Allocation,
-    /// Declared to be left unreleased, never silently.
+    /// nothing else naming it. Before that, the constructor releases each of
+    /// `fields` it had written on every path to the raise: the block carries no
+    /// record of which fields were written, so a field is released only at a
+    /// raise its store dominates.
+    Allocation {
+        /// The fields the constructor owes a release on the raising path.
+        fields: Vec<F>,
+    },
+    /// Declared to be left unreleased, never silently: neither the block nor
+    /// any field.
     Leaked {
-        /// Why the block is not released.
+        /// Why nothing is released.
         reason: LeakReason,
     },
 }
@@ -98,6 +105,10 @@ pub enum LeakReason {
     NativeOwned,
     /// A handle was dropped without its closing call.
     HandleAbandoned,
+    /// A raising constructor wrote the field somewhere other than the
+    /// statement list of its own body, so whether the store ran before a given
+    /// raise is not known.
+    FieldWrittenOffSpine,
 }
 
 /// Why a site is refused rather than answered.
@@ -130,14 +141,14 @@ impl Refusal {
 /// constructor may raise, the owner on the raising path.
 #[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Decision<L, T> {
+pub struct Decision<L, T, F> {
     /// Who releases when the allocation completes normally.
     pub normal: ReleaseOwner<L, T>,
     /// Who releases when the constructor raises; `None` when it cannot.
-    pub unwind: Option<UnwindOwner>,
+    pub unwind: Option<UnwindOwner<F>>,
 }
 
-impl<L, T> Decision<L, T> {
+impl<L, T, F> Decision<L, T, F> {
     /// `true` when the normal path ended in a refusal; the raising path has no
     /// refusal to end in.
     pub fn is_unproven(&self) -> bool {
