@@ -723,17 +723,36 @@ fn identity(own xs : i64[], skipped : i64) : i64[] {
         assert_eq!(releases_in(&program, "lengths"), 1);
     }
 
-    /// An element of an `own` array handed out directly lives in the array's
+    /// An object handed out directly out of an `own` array lives in the array's
     /// buffer, so the array is spared.
     #[test]
-    fn test_own_array_param_element_returned_keeps_the_array() {
+    fn test_own_array_param_object_element_returned_keeps_the_array() {
+        let program = tests::analyze_code_uninlined(
+            "class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+fn pick(own items : Item[]) : Item {
+    return items[0];
+}
+",
+        );
+        assert_eq!(releases_in(&program, "pick"), 0);
+    }
+
+    /// A `string` slot returned out of an `own` array leaves as a copy
+    /// (`string_acquire`), so the exit value names none of the array and the
+    /// callee releases it.
+    #[test]
+    fn test_own_array_param_string_element_returned_is_copied_and_the_array_released() {
         let program = tests::analyze_code_uninlined(
             "fn pick(own words : string[]) : string {
     return words[0];
 }
 ",
         );
-        assert_eq!(releases_in(&program, "pick"), 0);
+        assert_eq!(releases_in(&program, "pick"), 1);
     }
 
     /// The same element behind a second name: the alias carries the array to the
