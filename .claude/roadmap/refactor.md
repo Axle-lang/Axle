@@ -2739,23 +2739,6 @@ par défaut silencieuses de la table « defaults ».
 **Garde** : un test IR vu rouge par point ; une règle `axle_internal_lint` quand la
 forme est interdisable mécaniquement.
 
-## §715. Une passe sema tranche à sa manière une question partagée (lot C) 🟢
-
-Audit : `.claude/audit/decisions/2026-11-18-deciders-hir-passes.md` (constats et
-résultat du lot). Fait : une classification des écritures (`ExprWrite::binding`,
-trois portées nommées), `refcount_balance` exhaustif (`HirExpr::aggregate_flow`),
-la porte d'inlining sur `HirFunction` (`is_kept_out_of_line`), la libération du cadre
-async exhaustive. `licm` et `cse` fermés sans changement (raisons dans l'audit).
-
-Reste :
-
-| # | Constat | Décideur visé |
-|---|---|---|
-| 1 | « quels locaux ce sous-arbre déclare » a deux réponses partielles (`licm` `Collector`, `gather_prefetch` `DeclaredScan`), aucune ne voit les liants de bras de `match`, de `catch` ni de fermeture ; sûres aujourd'hui car les formes qu'elles gardent n'entrent pas dans ces portées | un classifieur de liants dans `axle_hir` |
-| 2 | le veto `@inline(never)` honoré par `ctor_inline` n'a pas de test dédié (celui de `factory_inline` existe) | un test `ctor_inline` vu rouge |
-
-**Garde** : un test d'accord sur le corpus pour le classifieur de liants.
-
 ## §716. Un modèle d'alias et un plancher de stockages restent à construire (reste du lot D) 🟡
 
 Plan : §0.G de `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md`.

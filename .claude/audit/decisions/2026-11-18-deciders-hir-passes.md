@@ -127,3 +127,10 @@ Findings still open (none is a miscompile today; each is one decider short):
 The `refcount_balance` neighbour is the cautionary case for the table's last
 row: the else-if chain had the *same* invisible "stores nothing" default as a
 wildcard, and the bug was one nesting level down.
+
+## Closing verdicts, 2026-11-18
+
+| Finding | Verdict |
+|---|---|
+| "which locals a subtree declares": `licm` `Collector` and `gather_prefetch` `DeclaredScan`, each partial (no `match` arm, `catch` or, for licm, `for-of` binder) | one classifier, `HirBlock::bound_locals` (`axle_hir/src/query/binders.rs`), naming every binder form; both passes read it, `DeclaredScan` deleted. Guard: `axle_sema/tests/bound_locals.rs`, every local a `compile_pass` body reads is bound by it |
+| the `@inline(never)` veto honoured by `ctor_inline` had no test | the source refuses an annotation on a constructor (`refuse_orphan_annotations`), so the door is held on the HIR: `test_run_constructor_kept_out_of_line_is_not_spliced`, seen red with the door disabled |

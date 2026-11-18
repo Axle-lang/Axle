@@ -422,7 +422,8 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField,
-        HirLValue, HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId, Visibility,
+        HirLValue, HirNodeId, HirParameter, HirStmt, HirVariableDecl, InlineRequest, LocalId,
+        ParamId, Visibility,
     };
 
     use super::*;
@@ -661,6 +662,25 @@ mod tests {
             stamped[0], seen[0].0,
             "the container is the declaration's own allocation"
         );
+    }
+
+    /// A constructor kept out of line (`HirFunction::is_kept_out_of_line`: an
+    /// `@inline(never)` request, a cold split) keeps its call: the splice reads
+    /// the same door as every other inliner. The source refuses an annotation
+    /// on a constructor, so the request is set on the HIR.
+    #[test]
+    fn test_run_constructor_kept_out_of_line_is_not_spliced() {
+        let mut p = make_program();
+        p.functions[0].inline_request = InlineRequest::Never;
+        run(&mut p);
+        assert_eq!(
+            caller_stmts(&p).len(),
+            1,
+            "no body is spliced after the decl"
+        );
+        for (_, ctor) in alloc_dispositions(&p) {
+            assert_eq!(ctor, CtorDisposition::Invoked);
+        }
     }
 
     /// A site the gate refuses keeps the default that emits the call — the

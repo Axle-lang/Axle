@@ -37,7 +37,6 @@ What remains, in the order to take it (all in `.claude/roadmap/`):
 | 3 | `§718` rows 3, 5a–5d, 7 | bounds verdict provenance (`Stamped<BoundsCheckPolicy>`, schema bump) and the lint gap on pattern-bound `i.check =` writes; one engine each for "local >= 0" (two consumers still recompute), "buffer count" (four answers), "callee touches caller memory" (≥5), counted loop | `refactor.md` |
 | 4 | `§716` | G3b: one alias model (drop flag per value, `OwnerSet` a projection of the ledger backing) — an alias set that receives a store and a `drop` through an aliased name still leak; the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
 | 5 | `§714` | the codegen-readers audit rows not yet done (S2/S3), first the abandoned-block release still combined in `alloc/heap.rs` | `refactor.md`, audit `2026-11-18-deciders-codegen-readers.md` |
-| 6 | `§715` | one binder classifier ("which locals a subtree declares", two partial answers in `licm` / `gather_prefetch`); a `ctor_inline` test for the inline veto | `refactor.md` |
 | 7 | `§696`, `§482`, `§709`-family leaks | the own-move forms still withheld (call result that may alias, by design) and the `defer`/`finally` drop | `bugs.md` |
 
 Working rules learnt this session (the ones that cost time when broken):
@@ -59,7 +58,7 @@ Ledger state per lot:
 | Entry | Lot | State |
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
-| `§715` | C — hir_passes single deciders | merged; two small items remain |
+| `§715` | C — hir_passes single deciders | closed: `HirBlock::bound_locals` is the one binder classifier (licm, gather_prefetch), the `ctor_inline` veto has its test |
 | `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G.5 merged; G3b and the store floor open |
 | `§717` | B — checks and builder | items 1–6 merged in part; remainder in the entry |
 | `§718` | E — analyses | S1 items merged; S2 engines and bounds provenance open |

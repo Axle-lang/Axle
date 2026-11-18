@@ -65,7 +65,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
 | `§714` | Le codegen décide encore là où il devrait lire (reste du lot A) | [`refactor.md`](refactor.md) |
-| `§715` | Deux réponses partielles à « quels locaux ce sous-arbre déclare » (reste du lot C) | [`refactor.md`](refactor.md) |
 | `§716` | Un modèle d'alias et un plancher de stockages restent à construire (reste du lot D) | [`refactor.md`](refactor.md) |
 | `§717` | Parcours de flot, « peut lever », suiveurs d'alias et surcharges de `new` : quatre décideurs à unifier (reste du lot B) | [`refactor.md`](refactor.md) |
 | `§718` | Les analyses ont encore des questions S2 tranchées à plusieurs endroits (reste du lot E) | [`refactor.md`](refactor.md) |
