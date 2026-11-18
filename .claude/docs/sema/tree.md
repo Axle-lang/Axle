@@ -1188,7 +1188,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              50539  (301 fichiers)
+  hir_passes/                              50482  (301 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1254,7 +1254,7 @@ src/
         shape.rs                             170
         slot_preserving.rs                   325
         tests.rs                            1190  [test]
-    loops/                                  4582  (24 fichiers)
+    loops/                                  4525  (24 fichiers)
       mod.rs                                   9
       auto_vectorize/                       1800  (8 fichiers)
         bounds.rs                            198
@@ -1265,13 +1265,13 @@ src/
         reduce.rs                            433
         refusal.rs                            74
         walk.rs                               80
-      gather_prefetch/                       730  (4 fichiers)
-        declared.rs                           68
+      gather_prefetch/                       680  (4 fichiers)
+        declared.rs                           18
         mod.rs                               323
         recognise.rs                         339
         tests.rs                            1023  [test]
-      licm/                                  819  (3 fichiers)
-        invariance.rs                        378
+      licm/                                  812  (3 fichiers)
+        invariance.rs                        371
         load_hoist.rs                         48
         mod.rs                               393
       monotonic_break/                       458  (3 fichiers)
@@ -1557,13 +1557,14 @@ src/
       mod.rs                                 321
       ops.rs                                  45
       stmt.rs                                408
-  tests/                                   20017  (77 fichiers)  [test]
+  tests/                                   20084  (78 fichiers)  [test]
     accessor_coalesce.rs                     276
     arena_placement.rs                       288
     arena_spliced_children.rs                239
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
     auto_vectorize_const_global_bound.rs      79
+    bound_locals.rs                           66
     bounds_hoist_adversarial.rs              702
     departing_release.rs                      90
     drop_clears_the_field.rs                  58
@@ -1585,7 +1586,7 @@ src/
     loop_hoist_purity.rs                     379
     match_scrutinee_release.rs                86
     method_return_summary.rs                 377
-    mod.rs                                   239
+    mod.rs                                   240
     nesting_limits.rs                        111
     never_returning_call.rs                  191
     nullable_owner_release.rs                116

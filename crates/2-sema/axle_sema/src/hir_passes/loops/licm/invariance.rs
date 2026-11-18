@@ -16,7 +16,7 @@ use std::mem;
 
 use axle_ast::Mutability;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     record_binding_write, ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirForPattern,
     HirStmt, HirStmtKind, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
@@ -37,10 +37,15 @@ pub(super) struct LoopDeps {
 }
 
 /// Collect the dependency sets for `body` (descends into nested blocks /
-/// loops so a write buried in an inner scope is still seen).
+/// loops so a write buried in an inner scope is still seen). The locals the
+/// body binds are [`HirBlock::bound_locals`]: a `match` arm's or a `catch`
+/// clause's binder is a body-local name too.
 pub(super) fn collect(body: &HirBlock) -> LoopDeps {
     let mut c = Collector {
-        deps: LoopDeps::default(),
+        deps: LoopDeps {
+            body_decls: body.bound_locals(),
+            ..LoopDeps::default()
+        },
     };
     c.visit_block(body);
     c.deps
@@ -51,13 +56,6 @@ struct Collector {
 }
 
 impl HirVisit for Collector {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(vd) = &stmt.kind {
-            self.deps.body_decls.insert(vd.local);
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
     fn visit_expr(&mut self, expr: &HirExpr) {
         record_binding_write(
             expr,
@@ -101,12 +99,7 @@ impl HirVisit for ExprWrites<'_> {
 /// "an induction is a variant local" decision lives entirely here,
 /// not split across the caller in `mod.rs`.
 pub(super) fn add_induction(pattern: &HirForPattern, deps: &mut LoopDeps) {
-    match pattern {
-        HirForPattern::Identifier(l) => {
-            deps.mutated_locals.insert(*l);
-        }
-        HirForPattern::Destructure(locals) => deps.mutated_locals.extend(locals.iter().copied()),
-    }
+    deps.mutated_locals.extend(pattern.locals().iter().copied());
 }
 
 /// `true` when `e` is a non-trivial, side-effect-free arithmetic tree

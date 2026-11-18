@@ -13,7 +13,7 @@ use axle_hir::{
 
 use axle_hir_facts::place::index::{classify, IndexClass};
 
-use super::declared::{declared_in, declared_inside};
+use super::declared::declared_inside;
 
 /// One recognised gather, with everything the rewrite needs.
 ///
@@ -72,7 +72,7 @@ pub(super) fn find(body: &HirBlock, induction: LocalId) -> Result<Gather, Blocke
         // The hint is prepended to `body`, and the search walks all of `body`
         // — nested blocks included. A receiver declared *within* it is
         // therefore not in scope at the position the hint takes.
-        body_locals: declared_in(body),
+        body_locals: body.bound_locals(),
         found: None,
         refused: None,
     };
@@ -240,7 +240,7 @@ fn qualify(
     // fallen back on: the fallback is a header load from a buffer that may not
     // carry one, and there is no bound to clamp the lookahead into. Both arrays
     // are re-emitted at the body top, so both must be in scope there
-    // ([`declared_in`]).
+    // (`HirBlock::bound_locals`).
     if declared_inside(&outer.receiver, body_locals)
         || declared_inside(&inner.receiver, body_locals)
     {

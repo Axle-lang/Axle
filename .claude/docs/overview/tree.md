@@ -498,8 +498,9 @@ src/
       queries.rs                             403
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2088  (17 fichiers)
+  query/                                    2157  (18 fichiers)
     array_fill.rs                             98
+    binders.rs                                68
     borrowed_return.rs                        66
     control_flow.rs                          304
     exception_coverage.rs                    114
@@ -507,7 +508,7 @@ src/
     indices.rs                               160
     local_collect.rs                         299
     local_mentions.rs                         55
-    mod.rs                                    27
+    mod.rs                                    28
     place_peel.rs                            144
     probes.rs                                 73
     return_sites.rs                          141
