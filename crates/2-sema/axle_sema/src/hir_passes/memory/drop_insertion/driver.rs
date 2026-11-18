@@ -12,9 +12,9 @@
 //! # Entry / exit invariants
 //!
 //! Entry: escape analysis has run (a missing verdict is reported, and the walk
-//! falls back to leaking rather than to double-freeing). Every enum payload a
-//! destructor releases is still proven sole-owned by the field plan taken here;
-//! a field it now finds a second holder for is reported before any body is
+//! falls back to leaking rather than to double-freeing). The destructors' enum
+//! teardowns are settled against the field plan taken here: the ones it does not
+//! prove are pruned, and any disagreement left is reported before any body is
 //! rewritten. Exit: every body
 //! carries its scope-exit releases, `returns_fresh_alloc` is stamped on every
 //! function with a body, and each raising site's node carries its
@@ -47,7 +47,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     }
     let ids = program.take_node_id_allocator();
     let facts = ProgramFacts::of(program);
-    facts.refuse_unproven_enum_releases(program, errors);
+    facts.settle_enum_teardowns(program, errors);
     facts.stamp_return_freshness(&mut program.functions);
     let mut rewriter = FunctionRewriter {
         tables: facts.tables(&program.types, &program.stdlib_handle_teardowns),

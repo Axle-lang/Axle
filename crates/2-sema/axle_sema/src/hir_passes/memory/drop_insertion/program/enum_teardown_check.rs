@@ -1,0 +1,94 @@
+//! Settling the destructors' enum teardowns against the final field plan.
+//!
+//! Pipeline role: the `drop_insertion` prologue, right after the one field-plan
+//! solve and before any body is walked. Entry: destructor bodies carrying every
+//! candidate enum teardown `synth_dtor` wrote, and the plan solved over the
+//! transformed program. Exit: bodies carrying exactly the teardowns the plan
+//! proves, or an internal error where the two still disagree.
+//!
+//! The non-enum releases are decided by the field's type, so the plan cannot
+//! refute them; what it can show is a sole-held field whose holder has no
+//! destructor, a leak at teardown, and that is traced under the ownership audit
+//! rather than refused.
+
+use axle_diagnostics::Span;
+use axle_hir::{HirProgram, TypeId};
+
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_kernel::ownership::decide::{FieldClaim, FieldClaimCheck};
+
+use crate::error::SemanticError;
+use crate::hir_builder::synth_dtor::enum_teardown::{proven_teardowns, prune, TeardownClaims};
+use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
+use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
+
+/// What a diagnostic calls a field index its holder does not declare.
+const UNNAMED_FIELD: &str = "<undeclared field>";
+
+/// Prune the candidates `plan` does not prove from `program`'s destructors,
+/// then push an error for every claim the two sides still disagree on.
+pub(in super::super) fn settle(
+    program: &mut HirProgram,
+    plan: &FieldPlan,
+    ownership: &OwnershipFacts,
+    errors: &mut Vec<SemanticError>,
+) {
+    let proven = proven_teardowns(program, plan.enum_payload_fields());
+    prune(program, &proven);
+    let check = TeardownClaims::of(program, ownership, &proven).verify(&proven);
+    report(program, &check, errors);
+    trace_untorn_fields(program, plan);
+}
+
+/// One internal error per finding of `check`, ordered as the check orders them.
+fn report(
+    program: &HirProgram,
+    check: &FieldClaimCheck<TypeId, u32>,
+    errors: &mut Vec<SemanticError>,
+) {
+    for claim in &check.claimed_not_sole {
+        let (holder, field, span) = describe(program, claim);
+        errors.push(SemanticError::enum_teardown_not_sole(holder, field, span));
+    }
+    for claim in &check.sole_not_torn_down {
+        let (holder, field, span) = describe(program, claim);
+        errors.push(SemanticError::enum_teardown_missing(holder, field, span));
+    }
+}
+
+/// The holder's name, the field's name and its span, for a diagnostic.
+fn describe<'a>(
+    program: &'a HirProgram,
+    claim: &FieldClaim<TypeId, u32>,
+) -> (&'a str, &'a str, Span) {
+    let def = program.type_def(claim.class);
+    match def.declared_fields().get(claim.field as usize) {
+        Some(field) => (def.name(), field.name.as_str(), field.span),
+        None => (def.name(), UNNAMED_FIELD, Span::new(0, 0)),
+    }
+}
+
+/// Under the ownership audit, name each field the plan proves sole-held and
+/// releases by its type whose holder has no destructor: its final value leaks.
+fn trace_untorn_fields(program: &HirProgram, plan: &FieldPlan) {
+    if !release_audit::enabled() {
+        return;
+    }
+    let destructors = program.destructor_classes();
+    for (holder, index) in plan.type_released_fields() {
+        if destructors.contains(&holder) {
+            continue;
+        }
+        let def = program.type_def(holder);
+        let field = def
+            .declared_fields()
+            .get(index as usize)
+            .map_or(UNNAMED_FIELD, |field| field.name.as_str());
+        eprintln!(
+            "[own] `{}.{}` is sole-held and released by its type, but `{}` has no destructor",
+            def.name(),
+            field,
+            def.name(),
+        );
+    }
+}

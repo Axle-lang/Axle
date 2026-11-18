@@ -182,15 +182,17 @@ move a fresh enum in, a holder with a base or a subclass, and a `T | null` enum 
 A read through a `match` binder is not an alias and keeps the field eligible.
 
 The proof is taken before the transforms and the stores read it after them, so the two
-answers are tied by one recorded claim. `synth_dtor::run` writes every enum field a
-destructor (synthesised, or the tail of an explicit one) releases by payload to
-`HirProgram.ownership_proofs.released_enum_fields`, through `set_released_enum_fields`, and nowhere else.
-`drop_insertion` solves the field plan again over the transformed program and, before it
-rewrites a body, refuses the program with an internal error for every claimed field that
-plan found a second holder for (`ProgramFacts::refuse_unproven_enum_releases`). A transform
-that makes a whole-field copy appear after the destructor was admitted therefore stops the
-build instead of freeing under the copy. A field the plan merely never saw stored is not
-accused: the destructor frees what a constructor stored, and no copy exists to read it.
+answers are tied by a second solve. `drop_insertion` solves the field plan over the
+transformed program and, before it rewrites a body, deletes from every destructor the
+candidate teardowns that plan does not prove (`synth_dtor::enum_teardown::prune`), then
+checks the teardowns left against the plan both ways (`TeardownClaims::verify`, the kernel's
+`FieldClaims`). A teardown left where the plan refutes it, or a field the plan proves
+sole-held that no destructor tears down, is an internal error instead of a free under a
+copy or a leak at teardown. A field an author's `drop()` keeps counts as torn down: its
+fate is the author's. A field the plan merely never saw stored is not accused: the
+destructor frees what a constructor stored, and no copy exists to read it. The non-enum
+releases are decided by the type, so the plan cannot refute them; a sole-held one whose
+holder has no destructor is traced under `AXLE_OWNERSHIP_AUDIT`.
 
 ### The `!nonnull` load
 

@@ -46,7 +46,7 @@ const AUDIT_ENV: &str = "AXLE_OWNERSHIP_AUDIT";
 /// `0` off, `1` on, `2` not-yet-probed — cached so the env lookup happens once.
 static STATE: AtomicU8 = AtomicU8::new(2);
 
-fn enabled() -> bool {
+pub(in super::super) fn enabled() -> bool {
     match STATE.load(Ordering::Relaxed) {
         0 => false,
         1 => true,

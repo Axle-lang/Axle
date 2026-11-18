@@ -5,13 +5,16 @@ use std::collections::HashSet;
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArraySize, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr,
-    HirFunction, HirFunctionKind, HirLValue, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, HirVariableDecl, LocalId, ParamId, TypeId, Visibility,
+    AccessBytes, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFieldExpr, HirFunction,
+    HirFunctionKind, HirLValue, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, HirVariableDecl, LocalId, LocalRole, ParamId, TypeId,
 };
 
 use super::ProgramFacts;
 use crate::error::SemanticError;
+use crate::hir_builder::synth_dtor::enum_teardown::tests::{
+    destructor_binding_the_field, holder_of_an_owning_enum,
+};
 
 fn span() -> Span {
     Span::new(0, 1)
@@ -57,39 +60,44 @@ fn push_destructor(program: &mut HirProgram, of: TypeId) {
     });
 }
 
-/// A class whose one field is a dynamic array, stored fresh by `grow`, and
-/// copied into a binding by `peek` when `copied`.
-fn buffer_class_with_copy(program: &mut HirProgram, copied: bool) -> TypeId {
-    let array = HirType::Array {
-        size: ArraySize::Dynamic,
-        elem: Box::new(HirType::I32),
-    };
-    let node = HirNodeId::new(0);
-    let class = program.push_type(HirTypeDef::Class {
-        name: "Buffer".to_string(),
-        base: None,
-        traits: Vec::new(),
-        fields: vec![HirField {
-            name: "data".to_string(),
-            ty: array.clone(),
-            span: span(),
-            visibility: Visibility::Public,
-        }],
-        methods: Vec::new(),
-        type_params: Vec::new(),
-        type_args: Vec::new(),
-        template_id: None,
-        span: span(),
-        facts: Default::default(),
-    });
-    let receiver = || {
-        HirExpr::new(
-            node,
-            span(),
-            HirType::I32,
-            HirExprKind::Param(ParamId::new(0)),
-        )
-    };
+/// A program whose `Holder` has one field of an owning enum, a destructor
+/// carrying the candidate teardown of it, a `grow` that stores `null` into the
+/// field and, when `copied`, a `peek` that binds a copy of the field: the shape
+/// the plan refutes.
+fn program_with_candidate_teardown(copied: bool) -> HirProgram {
+    let mut program = HirProgram::new();
+    let (slot, holder) = holder_of_an_owning_enum(&mut program);
+    program.push_function(destructor_binding_the_field(
+        holder,
+        slot,
+        LocalRole::FieldReleaseCopy,
+        true,
+    ));
+    let receiver = HirExpr::new(
+        HirNodeId::new(0),
+        span(),
+        HirType::I32,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    let store = HirExpr::new(
+        HirNodeId::new(0),
+        span(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Field {
+                receiver: Box::new(receiver.clone()),
+                index: 0,
+                origin: holder,
+                bytes: AccessBytes::default(),
+            },
+            value: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                span(),
+                HirType::User(slot),
+                HirExprKind::NullLiteral,
+            )),
+        }),
+    );
     let function = |name: &str, stmts: Vec<HirStmt>| HirFunction {
         name: name.to_string(),
         params: vec![HirParameter {
@@ -102,41 +110,22 @@ fn buffer_class_with_copy(program: &mut HirProgram, copied: bool) -> TypeId {
         span: span(),
         ..Default::default()
     };
-    let store = HirExpr::new(
-        node,
-        span(),
-        HirType::Unit,
-        HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Field {
-                receiver: Box::new(receiver()),
-                index: 0,
-                origin: class,
-                bytes: AccessBytes::default(),
-            },
-            value: Box::new(HirExpr::new(
-                node,
-                span(),
-                array.clone(),
-                HirExprKind::ArrayInit(Vec::new()),
-            )),
-        }),
-    );
     program.push_function(function(
         "grow",
         vec![HirStmt::new(HirStmtKind::Expression(store), span())],
     ));
     if copied {
         let read = HirExpr::new(
-            node,
+            HirNodeId::new(0),
             span(),
-            array.clone(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver()), 0, class)),
+            HirType::User(slot),
+            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, holder)),
         );
         let copy = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(0),
                 name: "copy".to_string(),
-                ty: array,
+                ty: HirType::User(slot),
                 init: Some(read),
                 mutability: Mutability::Immutable,
             }),
@@ -144,38 +133,42 @@ fn buffer_class_with_copy(program: &mut HirProgram, copied: bool) -> TypeId {
         );
         program.push_function(function("peek", vec![copy]));
     }
-    class
+    program
 }
 
-fn refused_releases(program: &HirProgram) -> Vec<SemanticError> {
+fn settle(program: &mut HirProgram) -> Vec<SemanticError> {
     let mut errors = Vec::new();
-    ProgramFacts::of(program).refuse_unproven_enum_releases(program, &mut errors);
+    ProgramFacts::of(program).settle_enum_teardowns(program, &mut errors);
     errors
 }
 
-/// A destructor that frees a field while a transform has left a copy of it is
-/// refused: the proof it was admitted under no longer holds.
+fn teardown_len(program: &HirProgram) -> usize {
+    program.functions[0].body.stmts.len()
+}
+
+/// A destructor carrying a teardown for a field a copy now names loses it: the
+/// candidate was written before the transforms, the plan is solved after them.
 #[test]
-fn test_program_facts_refuses_a_released_field_a_copy_now_aliases() {
-    let mut program = HirProgram::new();
-    let class = buffer_class_with_copy(&mut program, true);
-    program.set_released_enum_fields(HashSet::from([(class, 0)]));
-    assert_eq!(refused_releases(&program).len(), 1);
+fn test_program_facts_prunes_a_teardown_a_copy_now_aliases() {
+    let mut program = program_with_candidate_teardown(true);
+    assert!(settle(&mut program).is_empty());
+    assert_eq!(teardown_len(&program), 0);
 }
 
 #[test]
-fn test_program_facts_accepts_a_released_field_nothing_copies() {
-    let mut program = HirProgram::new();
-    let class = buffer_class_with_copy(&mut program, false);
-    program.set_released_enum_fields(HashSet::from([(class, 0)]));
-    assert!(refused_releases(&program).is_empty());
+fn test_program_facts_keeps_a_teardown_nothing_copies() {
+    let mut program = program_with_candidate_teardown(false);
+    assert!(settle(&mut program).is_empty());
+    assert_eq!(teardown_len(&program), 2);
 }
 
+/// The plan proves the field sole-held and no destructor tears it down: the
+/// payload would leak at teardown, which is refused as an internal error.
 #[test]
-fn test_program_facts_accepts_a_copied_field_no_destructor_releases() {
-    let mut program = HirProgram::new();
-    buffer_class_with_copy(&mut program, true);
-    assert!(refused_releases(&program).is_empty());
+fn test_program_facts_refuses_a_sole_held_field_nothing_tears_down() {
+    let mut program = program_with_candidate_teardown(false);
+    program.functions[0].body.stmts.clear();
+    assert_eq!(settle(&mut program).len(), 1);
 }
 
 fn value_destructors(program: &HirProgram) -> HashSet<TypeId> {

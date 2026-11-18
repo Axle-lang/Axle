@@ -1,0 +1,193 @@
+//! The enum teardowns a destructor body carries as candidates, and the late
+//! step that keeps only the ones the field plan proves.
+//!
+//! Pipeline role: [`super::run`] writes every enum teardown it may need as a
+//! candidate (`let copy = self.f; DropEnumPayload(copy)`, the copy a
+//! [`LocalRole::FieldReleaseCopy`]); `drop_insertion` solves the field plan once
+//! the transforms have run, [`prune`]s the candidates the plan does not prove and
+//! [`TeardownClaims::verify`]s what is left against it.
+//!
+//! Entry: destructor bodies as `synth_dtor` wrote them. Exit: a body whose enum
+//! teardowns are exactly the fields the plan proves sole-held.
+//!
+//! # Why a candidate is recognised by its role
+//!
+//! The role is a property of the binding the synthesiser minted; the spelling of
+//! its name proves nothing, and an author's `let` can never carry it. Pruning
+//! deletes the two statements and leaves the local on the function, because ids
+//! are append-only: an unread local is harmless, renumbering is not.
+//!
+//! # Which way it errs
+//!
+//! A candidate the plan refuses is deleted, which leaks the payload and never
+//! frees it under a live copy. A candidate that survives a refusal, or a proven
+//! field no destructor tears down, is reported by [`TeardownClaims::verify`]
+//! instead of reaching codegen.
+
+use std::collections::HashSet;
+
+use axle_hir::{
+    HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+    LocalId, LocalRole, ParamId, TypeId,
+};
+
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_sema_kernel::ownership::decide::{FieldClaimCheck, FieldClaims};
+
+use super::explicit_tail::FieldsKeptByBody;
+
+/// The enum fields among `fields` whose holder can be a value: not a generic
+/// template, not an instance typed over its enclosing template's parameters.
+/// Such a holder never receives a destructor body, so a proof about it has no
+/// teardown to agree with.
+pub(crate) fn proven_teardowns(
+    program: &HirProgram,
+    fields: impl IntoIterator<Item = (TypeId, u32)>,
+) -> FieldClaims<TypeId, u32> {
+    let mut proven = FieldClaims::new();
+    for (holder, index) in fields {
+        if holder_can_be_a_value(program, holder) {
+            proven.claim(holder, index);
+        }
+    }
+    proven
+}
+
+fn holder_can_be_a_value(program: &HirProgram, holder: TypeId) -> bool {
+    if program.class_is_abstract_instance(holder) {
+        return false;
+    }
+    match program.type_def(holder) {
+        HirTypeDef::Class { type_params, .. } | HirTypeDef::Struct { type_params, .. } => {
+            type_params.is_empty()
+        }
+        HirTypeDef::Exception { .. } => true,
+        HirTypeDef::Enum { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => false,
+    }
+}
+
+/// One enum teardown a destructor body carries: the copy it binds and the field
+/// the copy reads.
+struct Candidate {
+    local: LocalId,
+    holder: TypeId,
+    index: u32,
+}
+
+/// The candidates among `destructor`'s statements, in order.
+fn candidates(destructor: &HirFunction) -> Vec<Candidate> {
+    let copies = destructor.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy);
+    if copies.is_empty() {
+        return Vec::new();
+    }
+    destructor
+        .body
+        .stmts
+        .iter()
+        .filter_map(|stmt| match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) if copies.contains(&decl.local) => {
+                let init = decl.init.as_ref()?;
+                match &init.peel_casts().kind {
+                    HirExprKind::Field(field) => Some(Candidate {
+                        local: decl.local,
+                        holder: field.origin,
+                        index: field.index,
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `true` for the two statements of a candidate over one of `locals`.
+fn is_candidate_statement(stmt: &HirStmt, locals: &HashSet<LocalId>) -> bool {
+    match &stmt.kind {
+        HirStmtKind::VariableDecl(decl) => locals.contains(&decl.local),
+        HirStmtKind::DropEnumPayload { local, .. } => locals.contains(local),
+        _ => false,
+    }
+}
+
+/// Delete every candidate teardown whose field `proven` does not hold.
+///
+/// A body compiled elsewhere (`carried_body`) is left alone: its releases were
+/// proved by its own compilation, and the drop walk skips it too.
+pub(crate) fn prune(program: &mut HirProgram, proven: &FieldClaims<TypeId, u32>) {
+    for destructor in &mut program.functions {
+        if destructor.kind.destructor_class().is_none() || destructor.carried_body {
+            continue;
+        }
+        let refused: HashSet<LocalId> = candidates(destructor)
+            .into_iter()
+            .filter(|candidate| !proven.holds(&candidate.holder, &candidate.index))
+            .map(|candidate| candidate.local)
+            .collect();
+        if refused.is_empty() {
+            continue;
+        }
+        destructor
+            .body
+            .stmts
+            .retain(|stmt| !is_candidate_statement(stmt, &refused));
+    }
+}
+
+/// The enum fields the destructors of a program tear down.
+pub(crate) struct TeardownClaims {
+    claims: FieldClaims<TypeId, u32>,
+}
+
+impl TeardownClaims {
+    /// The claims of `program`'s destructors: every candidate still in a body,
+    /// and every proven field an author's `drop()` keeps, whose fate is then the
+    /// author's and not a release left out.
+    pub(crate) fn of(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        proven: &FieldClaims<TypeId, u32>,
+    ) -> Self {
+        let mut claims = FieldClaims::new();
+        for destructor in &program.functions {
+            let HirFunctionKind::Destructor { class, self_param } = destructor.kind else {
+                continue;
+            };
+            for candidate in candidates(destructor) {
+                claims.claim(candidate.holder, candidate.index);
+            }
+            for index in kept_by_author(destructor, self_param, ownership) {
+                if proven.holds(&class, &index) {
+                    claims.claim(class, index);
+                }
+            }
+        }
+        TeardownClaims { claims }
+    }
+
+    /// Compare the claims with the plan's `proven` fields, both ways.
+    pub(crate) fn verify(&self, proven: &FieldClaims<TypeId, u32>) -> FieldClaimCheck<TypeId, u32> {
+        self.claims.verify(proven)
+    }
+}
+
+/// The fields of `self` an explicit destructor's body names beyond a read
+/// through them, or none for a body compiled elsewhere.
+fn kept_by_author(
+    destructor: &HirFunction,
+    self_param: ParamId,
+    ownership: &OwnershipFacts,
+) -> HashSet<u32> {
+    let compiled_here = !destructor.is_native
+        && destructor.link_symbol.is_none()
+        && !destructor.is_template_body
+        && !destructor.carried_body;
+    match compiled_here {
+        true => FieldsKeptByBody::of(destructor, self_param, ownership),
+        false => HashSet::new(),
+    }
+}
+
+#[cfg(test)]
+#[path = "enum_teardown_tests.rs"]
+pub(crate) mod tests;

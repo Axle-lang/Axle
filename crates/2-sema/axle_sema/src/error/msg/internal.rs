@@ -125,13 +125,21 @@ impl SemanticError {
     );
 
     def_error!(
-        enum_payload_released_under_a_copy(holder: &str, field: &str) = E0001,
-        "internal: the destructor of `{holder}` releases the enum payload of \
-         `{field}`, but a later transform left a second holder of that payload \
+        enum_teardown_not_sole(holder: &str, field: &str) = E0001,
+        "internal: the destructor of `{holder}` still releases the enum payload \
+         of `{field}`, but the field plan found a second holder of that payload \
          (a copy of the field, or a store that does not move a unique owner in), \
-         so the release would free storage a live name still reads. The proof \
-         that admitted the release no longer holds. This is a compiler bug — \
-         please report it"
+         so the release would free storage a live name still reads. The pruning \
+         of unproven teardowns missed it. This is a compiler bug — please report it"
+    );
+
+    def_error!(
+        enum_teardown_missing(holder: &str, field: &str) = E0001,
+        "internal: the field plan proves `{holder}` the only holder of the enum \
+         payload of `{field}`, but no destructor of `{holder}` releases it, so \
+         the payload leaks at teardown. The destructor's existence or its \
+         candidate teardown was lost before the plan was solved. This is a \
+         compiler bug — please report it"
     );
 
     def_error!(

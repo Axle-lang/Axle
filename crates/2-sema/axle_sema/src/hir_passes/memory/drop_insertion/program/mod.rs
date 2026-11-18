@@ -9,6 +9,7 @@
 pub(crate) mod callee_returns;
 pub(super) mod closure_env;
 pub(super) mod collectors;
+mod enum_teardown_check;
 pub(super) mod fresh_locals;
 pub(super) mod join_ownership;
 pub(super) mod owned_object;

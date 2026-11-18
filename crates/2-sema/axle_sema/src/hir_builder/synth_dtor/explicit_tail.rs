@@ -166,14 +166,18 @@ fn released_by_tail(
 /// The fields of `self` a destructor body releases, aliases, overwrites or
 /// hands to a keeping callee — every whole-field read that is not a read
 /// *through* the field.
-struct FieldsKeptByBody<'a> {
+pub(super) struct FieldsKeptByBody<'a> {
     self_param: ParamId,
     ownership: &'a OwnershipFacts,
     kept: HashSet<u32>,
 }
 
 impl<'a> FieldsKeptByBody<'a> {
-    fn of(f: &HirFunction, self_param: ParamId, ownership: &'a OwnershipFacts) -> HashSet<u32> {
+    pub(super) fn of(
+        f: &HirFunction,
+        self_param: ParamId,
+        ownership: &'a OwnershipFacts,
+    ) -> HashSet<u32> {
         let mut finder = FieldsKeptByBody {
             self_param,
             ownership,

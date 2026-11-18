@@ -50,6 +50,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramC
 use crate::hir_passes::memory::drop_insertion::EnumFieldOwners;
 use crate::hir_passes::LocalMinter;
 
+pub(crate) mod enum_teardown;
 mod explicit_tail;
 pub(crate) mod field_cleanup;
 pub(crate) mod owned_string_fields;
