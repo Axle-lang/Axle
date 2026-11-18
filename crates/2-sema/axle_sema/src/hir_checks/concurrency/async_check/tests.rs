@@ -112,7 +112,7 @@ fn test_async_check_unbuildable_graph_reports_each_async_fn_and_keeps_the_body_r
         node_count: 2,
     });
     let mut errors = Vec::new();
-    check_under(&p, &mut errors, &HashMap::new(), unbuildable);
+    check_under(&p, &mut errors, &TraitRows::default(), unbuildable);
     let mut found = codes(&errors);
     found.sort_by_key(|code| format!("{code:?}"));
     assert_eq!(

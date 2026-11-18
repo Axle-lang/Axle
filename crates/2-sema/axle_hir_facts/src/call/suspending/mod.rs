@@ -30,12 +30,13 @@ mod seed;
 
 pub use derive::{derive, derive_with_known_parks};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::{FunctionId, HirCallExpr, HirExpr, HirProgram, HirStmt, TypeId};
 
 use crate::call::edge::CallEdge;
 use crate::call::from_hir::{shares_caller_frame, EdgeSemantics, TraitPolicy};
+use crate::call::trait_rows::TraitRows;
 use crate::call::resolve::{
     resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target, CtorIndex, DtorIndex,
 };
@@ -237,11 +238,11 @@ impl SuspendingFrames {
 /// Every body slot `method_index` of `trait_id` can enter, one per implementor
 /// row — the closed set codegen's `switch` dispatches over.
 fn slot_bodies(
-    rows: &HashMap<TypeId, Vec<Vec<FunctionId>>>,
+    rows: &TraitRows,
     trait_id: TypeId,
     method_index: u32,
 ) -> SiteBodies {
-    rows.get(&trait_id).map_or(SiteBodies::NoBody, |bodies| {
+    rows.rows_of(trait_id).map_or(SiteBodies::NoBody, |bodies| {
         SiteBodies::Bodies(
             bodies
                 .iter()

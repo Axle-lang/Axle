@@ -55,7 +55,7 @@ use axle_hir::{
 
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
-use axle_hir_facts::call::trait_rows;
+use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_sema_kernel::dataflow;
 
 /// Populate `program.may_throw` with every function id whose body
@@ -64,15 +64,15 @@ use axle_sema_kernel::dataflow;
 /// after `fault_lower` has removed throw sites.
 pub(crate) fn compute(program: &mut HirProgram) {
     // `program.trait_dispatch_rows` is filled later in the schedule, so the rows
-    // come from the same pure builder. Expanding a vtable slot here — this pass
-    // holds the rows — is what stops one trait call from marking its whole
-    // caller chain throwing.
-    let rows_by_trait = trait_rows::build_by_trait(program);
+    // come from the pure builder, box rows included: a boxed value's body is
+    // reached by the same trait call. Expanding a vtable slot here is what stops
+    // one trait call from marking its whole caller chain throwing.
+    let rows = TraitRows::of(program);
 
     let sites = match from_hir::build(
         program,
         EdgeSemantics::EverySite,
-        TraitPolicy::Expand(&rows_by_trait),
+        TraitPolicy::Expand(&rows),
     ) {
         Ok(sites) => sites,
         Err(_) => {

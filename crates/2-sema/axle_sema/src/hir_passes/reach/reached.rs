@@ -24,7 +24,7 @@
 use axle_hir::{CrateId, FunctionId, HirFunction, HirProgram, TypeId};
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
-use axle_hir_facts::call::trait_rows;
+use axle_hir_facts::call::trait_rows::TraitRows;
 
 use axle_sema_kernel::dataflow::worklist::propagate_bounded;
 
@@ -66,7 +66,7 @@ impl ReachedSet {
         if !has_entry {
             return None;
         }
-        let rows = trait_rows::build_by_trait(program);
+        let rows = TraitRows::of(program);
         let sites = from_hir::build(
             program,
             EdgeSemantics::EverySite,
