@@ -388,8 +388,9 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6528  (42 fichiers)
+  expr/                                     6780  (44 fichiers)
     access_bytes.rs                          132
+    aggregate_flow.rs                        108
     allocation.rs                             76
     arena_placement.rs                        27
     arg_mem.rs                               155
@@ -403,8 +404,9 @@ src/
     field_write.rs                            68
     hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   581
+    mod.rs                                   585
     new_array.rs                             134
+    place_root.rs                             62
     predicates.rs                            306
     project.rs                               348
     projection_root.rs                        60
@@ -419,7 +421,7 @@ src/
     value_children.rs                        211
     vector_op.rs                             359
     vector_shape.rs                          312
-    writes.rs                                155
+    writes.rs                                233
     payloads/                               1278  (11 fichiers)
       access.rs                              103
       alloc.rs                               309
@@ -438,7 +440,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7106  (51 fichiers)
+  program/                                  7158  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -458,7 +460,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3419  (23 fichiers)
+    model/                                  3471  (24 fichiers)
       alloc_strategy.rs                      120
       analysis_doors.rs                      221
       annotation_value.rs                     92
@@ -470,10 +472,11 @@ src/
       dispatch_tables.rs                      95
       function.rs                            406
       function_hints.rs                       85
+      function_inline_gate.rs                 51
       function_kind.rs                        90
       function_methods.rs                    379
       lambda.rs                               20
-      mod.rs                                  29
+      mod.rs                                  30
       owned_children.rs                       45
       param_passing.rs                        23
       param_rc_convention.rs                  41
@@ -494,14 +497,14 @@ src/
       queries.rs                             403
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2103  (17 fichiers)
+  query/                                    2088  (17 fichiers)
     array_fill.rs                             98
     borrowed_return.rs                        66
     control_flow.rs                          304
     exception_coverage.rs                    114
     field_chain.rs                            50
     indices.rs                               160
-    local_collect.rs                         314
+    local_collect.rs                         299
     local_mentions.rs                         55
     mod.rs                                    27
     place_peel.rs                            144

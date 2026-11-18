@@ -29,6 +29,7 @@ les autres.
 | Allouer un tampon : `new T[n]`, tranches mises à zéro ; `malloc` n'est plus un mot du langage, pas même dans la stdlib | **construite** | [`CHANGELOG.md`](../../../CHANGELOG.md) `[Unreleased]` ; [`.claude/docs/memory/tiers/dynamic-arrays.md`](../../docs/memory/tiers/dynamic-arrays.md) | — |
 | Un champ possède ce que son type dit : les qualificatifs `own` / `shared` de champ sont refusés au parse. Un membre non marqué d'un `struct` ou d'un `enum` est **ouvert**, celui d'une `class` reste privé. Le `for` C-style est conservé | **construite** pour les deux premiers, **tranchée** pour le dernier | [`CHANGELOG.md`](../../../CHANGELOG.md) `[Unreleased]` | — |
 | Les sept refus de surface : mot `borrow`, `self` implicite, références `&T` / `ref T`, `exception` fusionnée dans `class`, retrait de `new`, `let` mutable par défaut, suffixe `T?` | **refusées**, chacune avec sa raison | [`surface-refusals-2026-11.md`](surface-refusals-2026-11.md) | — |
+| Un décideur par fait dans les passes HIR — écriture (`ExprWrite::binding`), agrégat (`aggregate_flow`), ouverture d'un corps (`may_be_*_into_call_site`) ; ce qui reste ouvert (qui déclare quels locaux) | **construite** pour les trois, **ouvert** pour le reste | [`2026-11-18-deciders-hir-passes.md`](2026-11-18-deciders-hir-passes.md) | — |
 
 La ligne « constats refusés ou reportés » ne recopie pas le détail : chaque refus est
 renvoyé à la page qui porte l'argument, et une copie partielle ferait du registre la

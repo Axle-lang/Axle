@@ -80,3 +80,50 @@ Top 5 risks:
 3. `crates/2-sema/axle_sema/src/hir_passes/memory/slot_class/mutation_visitor.rs:15` — third "written bindings" semantics, bare `u32`, ignores `lent_arguments` despite `call_resolve.rs:57` saying the slot analysis uses it; S1-latent (ICE).
 4. `crates/2-sema/axle_sema/src/hir_passes/dispatch/inline_trivial/mod.rs:256` vs `factory_inline/mod.rs:133` / `ctor_inline/mod.rs:152` — two "may this body be opened" gates; `@inline(never)` ignored by two inliners; S2.
 5. `crates/2-sema/axle_sema/src/hir_passes/loops/licm/mod.rs:90` — purity/may_throw recomputed and written to the program mid post-check, every post-check row declaring `destroys: NONE`; S1-latent.
+
+---
+
+## Outcome of the consolidation lot (branch passesSingleDeciders)
+
+
+Status: consolidations 1, 3 and 5 landed; 2 fixed a real bug; 4 and 6 closed without a change (the reason is each row's). Date: 2026-11-18.
+
+The rule: every fact a `hir_passes` pass reads has one decider, in `axle_hir`
+(a single exhaustive classifier) or in `axle_sema_kernel` (an engine). A pass
+that restates the classification in its own `match` is a second decider.
+
+### 1. The consolidations
+
+| # | Fact | Decider now | Outcome |
+|---|---|---|---|
+| 1 | which bindings a write reaches | `HirExprKind::write` (what writes) + `ExprWrite::binding(WriteReach)` (which binding, at `Rebinding` / `SlotBytes` / `Rooted` depth), in `axle_hir/src/expr/writes.rs`; the root walk moved to `expr/place_root.rs` | `record_binding_write`, slot_class's `MutationVisitor` and unzeroed_alloc's `BindingMutationFinder` are projections. Probe of the old private answers against the new one, node by node: 0 differences over the 2955 `.axle` files of `tests/` and the stdlib build |
+| 2 | which operands an aggregate literal stores | `HirExpr::aggregate_flow` (`Stores` / `Forwards` / `Branching` / `Leaf`) in `axle_hir/src/expr/aggregate_flow.rs` | `refcount_balance::collect_aggregate_incs` is an exhaustive match. The doubted shape (a struct literal as an enum payload) is refused by sema, so it never reaches the pass; the neighbour it exposed was real: a struct literal nested as a field of another got no co-ownership inc and the teardown underflowed the strong count. Fixed, sample `memory/shared_field_of_a_nested_struct_literal_is_co_owned.axle` |
+| 3 | may a body be opened at a call site | `HirFunction::is_kept_out_of_line` (the author's veto) + `may_be_copied_into_call_site` / `may_be_spliced_into_call_site` in `axle_hir/src/program/model/function_inline_gate.rs` | `factory_inline` and `ctor_inline` never read the veto: a factory declared `@inline(never)` was spliced. **Two doors, not one:** a single gate was probed and rejected, because `inline_trivial` admits carried stdlib bodies (a pure expression, no drop decision) and 11766 such callee checks over the corpus would have been refused; the allocation splicers must refuse them |
+| 4 | `licm` recomputes `purity` / `may_throw` | the analyses themselves (`hir_analyses::purity::run`, `may_throw::compute`) | Not a private copy: the pass calls the one engine. The recompute is required: `run_analyses` is the official stamp and runs after the post-check schedule, and the inliners ahead of `licm` change both facts. The analyses table expresses `requires` only inside its own phase, so there is nothing to declare. `branch_outline` takes the same snapshot for the same reason. Left as is |
+| 5 | frame-field release | exhaustive `HirStmtKind` match in `async_lowering/frame_release.rs` | two `_ => None` and a third on the frame receiver removed |
+| 6 | `cse/writes.rs` "no purity facts, every call counts" | none | Not changed: purity is stamped by `licm`'s own snapshot, and nothing orders a fresh stamp before `cse`; reading a possibly stale `MemoryEffect::None` across a call is the unsound direction. The cost of the refusal is a missed merge |
+
+### 2. Scan of the passes the first audit did not open
+
+Method: every `_ =>` arm in a `match` over `.kind` / an lvalue, outside tests,
+under `hir_passes/` (128 hits), then judged by the direction the wildcard
+errs. The three shapes that matter:
+
+| Shape of the wildcard | Verdict |
+|---|---|
+| a recogniser (`_ => None` / `_ => false` after the idiom's own variants) | safe direction: a new variant is refused. Kept |
+| a visitor hook (`_ => {}` followed by `walk_hir_*`) | children are still visited; only the node's own handling is skipped. Kept |
+| a classification read as a fact (`_ => {}` meaning "does not write / declare / release") | a second decider. Listed below |
+
+Findings still open (none is a miscompile today; each is one decider short):
+
+| Where | Fact | Why it is not fixed here |
+|---|---|---|
+| `loops/licm/invariance.rs` `Collector`, `loops/gather_prefetch/declared.rs` `DeclaredScan` | "which locals does this subtree declare": `VariableDecl` only in one, `VariableDecl` + `for-of` in the other; match-arm, catch and closure binders are in neither | no decider exists in `axle_hir` yet (`HirPattern::bound_locals` covers patterns only). Both are safe today because the shapes they gate (`is_hoistable_init`, `recognise::Scan`) never enter a match arm or a `try`; a binder classifier is the right fix, and a probe over the corpus is the guard |
+| `memory/payload_binder_move.rs` `LeavingLocals` | "which locals leave this body" | belongs to the ownership decision centre (`2026-11-17-ownership-decision-centre.md`), owned by another change |
+| `memory/param_rc_convention.rs` `StablePlace::of` | `_ => Computed` | conservative by design (non-dominating); kept |
+| `numeric/peephole.rs:339`, `memory/materialize_temps.rs:268` | `_ => {}` in a rewrite that then walks | visitor-hook shape; kept |
+
+The `refcount_balance` neighbour is the cautionary case for the table's last
+row: the else-if chain had the *same* invisible "stores nothing" default as a
+wildcard, and the bug was one nesting level down.

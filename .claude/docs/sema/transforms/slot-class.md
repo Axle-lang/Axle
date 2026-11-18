@@ -72,7 +72,7 @@ locals that are **mutated** or **address-taken**:
 
 Which expressions write, and which binding a write reaches, is not decided
 here. `axle_hir` classifies every expression kind once
-(`HirExprKind::write`) and projects a write to a binding at a named depth
+(the `write` method of the expression kind) and projects a write to a binding at a named depth
 (`ExprWrite::binding(WriteReach)`): `Rebinding` for a changed name,
 `SlotBytes` for this pass's bytes-of-the-slot question, `Rooted` for any
 projection chain. `MutationVisitor` asks `SlotBytes`; the other readers of

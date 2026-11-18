@@ -128,10 +128,9 @@ mod tests {
             }],
             name_span: Span::dummy(),
         }));
-        match literal.aggregate_flow() {
-            AggregateFlow::Stores(operands) => assert_eq!(operands.len(), 1),
-            other => panic!("expected the field values, got {other:?}"),
-        }
+        assert!(
+            matches!(literal.aggregate_flow(), AggregateFlow::Stores(operands) if operands.len() == 1)
+        );
     }
 
     #[test]
