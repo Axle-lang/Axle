@@ -105,3 +105,24 @@ pub enum FailureRecord {
     /// program emits.
     Admitted,
 }
+
+/// The calling convention a function's definition and every direct call to it
+/// carry.
+///
+/// Decided by `hir_analyses::call_convention` from what the HIR says about the
+/// function: the private convention is sound only when every caller is a direct
+/// call this program emits. The build's linkage is asked beside this verdict by
+/// codegen, as it is for [`FailureRecord`], so the declaration and every call
+/// site read one pair.
+///
+/// Defaults to [`Self::C`]: a function the pass never reached keeps the
+/// convention every caller, inside the program or out, agrees on.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum CallConvention {
+    /// The platform's C convention.
+    #[default]
+    C,
+    /// LLVM's `fastcc`: a free function only direct calls of this program
+    /// reach.
+    Fast,
+}

@@ -25,7 +25,8 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `field_layout` | `HirProgram.field_slots` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index` | the physical slot of each field |
 | `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::refcount_atomicity`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
-| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `optimization::attrs::call_conv::is_fastcc_eligible` | which functions must keep the C calling convention |
+| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `hir_analyses::call_convention`, `hir_analyses::failure_record` | which functions are reached other than by a direct call |
+| `call_convention` | `HirFunction.call_convention` (`CallConvention`) | `hir_analyses::call_convention` (after `address_taken`) | `optimization::attrs::call_conv::is_fastcc_eligible`, with the build's linkage | whether the definition and every direct call may carry `fastcc` |
 | `failure_record` | `HirFunction.failure_record` (`FailureRecord`) | `hir_analyses::effects::failure_record` (after `may_throw` and `address_taken`) | `read::function::takes_failure_slot`, with the build's linkage | whether the signature may carry the failure transport: it can raise and every caller is a direct call |
 | `intrinsic_lowering` | `HirFunction.intrinsic` | `hir_analyses::dispatch::intrinsic_lowering` | the function-call lowerer (`ops::float_intrinsic`) | which libm bindings lower to an `@llvm` intrinsic |
 | primitive method dispatch | `CallSiteFacts.vector_math` | `hir_builder` (`try_numeric_method`) | the function-call lowerer (`ops::vector_math`) | which method calls compute a routine the runtime also carries as a vector kernel |
@@ -296,16 +297,29 @@ It unions three indirect-reference edges that the current HIR surface admits:
 - every async resume function (`async_frame.is_some()`). It is driven only through the
   runtime's `axle_coro_create` function pointer.
 
-Codegen's calling-convention policy reads this set. An `Internal`, non-address-taken
-**free** function gets LLVM `fastcc` on its definition and on every direct call
-site. Both sides go through one predicate, `is_fastcc_eligible`, in
-`optimization/attrs/call_conv.rs`. A decl-to-call convention mismatch is undefined
-behaviour, so neither side has a rule of its own.
+The calling-convention verdict reads this set; codegen does not.
 
-Constructors, destructors, methods and static methods stay `ccc`. They are invoked
-through direct paths outside the call lowerer. A function in `address_taken` stays
-`ccc` on both sides. An empty set (an un-run pass) keeps every function `ccc`, which
-is correct, merely unoptimised.
+## `call_convention`
+
+A per-function stamp, `HirFunction::call_convention` (`CallConvention::C` or
+`Fast`), written through `HirFunction::set_call_convention` after `address_taken`.
+`Fast` is granted to a **free** function that only direct calls of this program
+reach:
+
+| Barred (stays `C`) | Why |
+|---|---|
+| a native symbol | the linker resolves it to a C definition |
+| an `extern "C"` export | C code outside the program calls it |
+| the entry point | the C runtime calls it |
+| a function in `address_taken` | a dispatch row, a spawn thunk or a resume pointer calls it `ccc` |
+| a constructor, destructor, method or static method | `new`, `super(…)`, a scope-exit destructor and the dispatch switch call it through `ccc` paths outside the call lowerer |
+
+Codegen reads the stamp in one predicate, `is_fastcc_eligible`
+(`optimization/attrs/call_conv.rs`), beside the one input that is a property of
+the build, the linkage: `fastcc` lands on the definition and on every direct call
+site of an internal body. A decl-to-call convention mismatch is undefined
+behaviour, so neither side has a rule of its own. An un-run pass keeps every
+function `C`, which is correct, merely unoptimised.
 
 ## `intrinsic_lowering`
 

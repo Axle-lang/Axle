@@ -307,6 +307,13 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["trait_dispatch_rows"],
             flips = address_taken
         ),
+        // Which functions may take `fastcc` — `Lower`: the declaration and every
+        // direct call read it, and unstamped is the C convention on both sides.
+        analysis!(
+            "call_convention",
+            call_convention::run,
+            requires = &["address_taken"]
+        ),
         // Which signatures may carry the failure transport — `Lower`: the
         // declaration and every call site read it, and unstamped is the plain
         // signature on both sides.
@@ -462,6 +469,7 @@ mod tests {
         "thread_result_release",
         "abandoned_release",
         "address_taken",
+        "call_convention",
         "failure_record",
         "nonneg_params",
         "short_trip",

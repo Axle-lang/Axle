@@ -56,7 +56,9 @@ pub(crate) mod shared;
 
 // The rows, re-exported so a folder is organisation and not a path.
 
-pub(crate) use abi::{load_abi_attrs, main_signature, param_abi_attrs, param_ref_attrs};
+pub(crate) use abi::{
+    call_convention, load_abi_attrs, main_signature, param_abi_attrs, param_ref_attrs,
+};
 pub(crate) use arithmetic::{
     assume_utility, div_guard, index_signedness, loop_invariant_divisor, nonneg_params,
     positive_range, scalar_signedness,

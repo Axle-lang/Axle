@@ -160,6 +160,9 @@ mod ports;
 #[path = "integration/cold_annotation_ir.rs"]
 mod cold_annotation_ir;
 
+#[path = "integration/extern_export_convention_ir.rs"]
+mod extern_export_convention_ir;
+
 #[path = "integration/collection_growth_ir.rs"]
 mod collection_growth_ir;
 

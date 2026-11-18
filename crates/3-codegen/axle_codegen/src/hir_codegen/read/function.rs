@@ -6,9 +6,10 @@
 
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, ClosureEnvLayout,
-    FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind, HirParameter, HirType,
-    InlineHint, InlineRequest, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
+    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
+    ClosureEnvLayout, FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind,
+    HirParameter, HirType, InlineHint, InlineRequest, IntrinsicLowering, PointerNullability,
+    SelfAbiKind, TypeId,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -257,11 +258,12 @@ pub(in crate::hir_codegen) fn is_cold(cg: &ProgramCodegen<'_, '_>, id: FunctionI
     cg.hir.cold_functions.contains(&id)
 }
 
-/// Whether the function's address is taken anywhere in the program. Gates the
-/// `fastcc` calling convention, which is only sound when every call site is a
-/// direct call the declaration and the site agree on.
-pub(in crate::hir_codegen) fn address_taken(cg: &ProgramCodegen<'_, '_>, id: FunctionId) -> bool {
-    cg.hir.address_taken.contains(&id)
+/// The calling convention sema granted the function (stamped by
+/// `hir_analyses::call_convention`). The declaration and every direct call read
+/// this one answer, so a disagreement is not a diagnostic but undefined
+/// behaviour; `fastcc` also needs the internal linkage the build decides.
+pub(in crate::hir_codegen) fn call_convention(f: &HirFunction) -> CallConvention {
+    f.call_convention
 }
 
 /// Borrow the definition of `id`, or `None` for an id the program does not

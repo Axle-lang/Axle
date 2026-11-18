@@ -14,7 +14,9 @@ use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
-use super::function_hints::{FailureRecord, FpMode, Heat, InlineHint, InlineRequest, Wait};
+use super::function_hints::{
+    CallConvention, FailureRecord, FpMode, Heat, InlineHint, InlineRequest, Wait,
+};
 use super::function_kind::HirFunctionKind;
 use super::reach::Reach;
 use super::upsert::UpsertRole;
@@ -141,6 +143,14 @@ pub struct HirFunction {
     /// runs over every body of each compilation, a carried body included.
     #[serde(skip)]
     pub failure_record: FailureRecord,
+    /// The calling convention the definition and every direct call carry — see
+    /// [`CallConvention`]. Stamped by `hir_analyses::call_convention` through
+    /// [`Self::set_call_convention`], from [`crate::HirProgram::address_taken`]
+    /// and the function's own shape.
+    ///
+    /// Not serialised, for the reason [`Self::failure_record`] is not.
+    #[serde(skip)]
+    pub call_convention: CallConvention,
     /// Locals introduced in the body, addressed by `LocalId`.
     ///
     /// **Not every live `LocalId` appears here.** A `for-of` induction is bound

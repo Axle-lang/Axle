@@ -85,5 +85,6 @@ hold no HIR decision by construction. Every finding below is in `axle_codegen`.
 | 3, 4 | done — `ArrayCountProof`, `CountCeiling`, lint `node-keyed-proof-table-in-codegen` |
 | 5 | done — `CallEffect::buffer_len` |
 | 6 | done — `HirFunction::failure_record` |
+| 7 | done — `hir_analyses::call_convention` stamps `HirFunction::call_convention`; `is_fastcc_eligible` reads it beside the linkage. The codegen predicate had no `c_export` edge: an `extern "C" fn` with a body was defined `fastcc` in a whole-program build (an S1 the table missed). Guard: `call_convention` unit tests, `extern_export_convention_ir` over `ffi/extern_export_keeps_the_c_convention.axle` (red before) |
 | 12 | done — the receiver resolution names every variant |
-| 7–11, 13–18 | open — see the ledger entry |
+| 8–11, 13–18 | open — see the ledger entry |

@@ -53,6 +53,11 @@ under **Breaking**.
   `let words : string[] = ["ab", "cd"]; take(words);` stopped at `-O 2` with an internal codegen
   error (`lvalue: Local(…) not bound`); it now compiles at every level.
 
+- **An `extern "C" fn` with a body keeps the C calling convention.** In a whole-program build an
+  exported free function was declared with LLVM's private `fastcc`, which C code calling the
+  symbol does not use. Exports, like natives and `main`, now always use the C convention, on
+  their definition and on every call from Axle code.
+
 - **A borrowed place rebound on one path only is still tracked.** A local bound to a field of
   `self` or to a borrowed parameter and then rebound inside an `if`, a loop or a `match` kept no
   alias on the other path, so handing it to an `own` parameter (`E0765`), launching it (`E0509`) or

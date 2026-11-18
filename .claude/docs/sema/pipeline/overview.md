@@ -236,7 +236,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    shared_weak_usage · loop_bounds_hoist                  │
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · abandoned_release               │
-│    address_taken · failure_record · nonneg_params          │
+│    address_taken · call_convention · failure_record        │
+│    nonneg_params                                          │
 │    short_trip · unpredictable_branch                       │
 │    array_count_check_downgrade · assume_utility                 │
 │    mersenne_modulo                                         │

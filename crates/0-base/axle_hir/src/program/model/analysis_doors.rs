@@ -14,10 +14,11 @@ use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 use crate::program::AnalysesRun;
 use crate::stmt::LoopUnrollDirective;
 use crate::{
-    ArrayCountCheck, BoundsCheckPolicy, BulkBounds, FailureRecord, HirAllocStrategy, HirAllocation,
-    HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt, HirFunction, HirIndexExpr,
-    HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray, HirProgram, HirTripCount,
-    InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering, LocalId,
+    ArrayCountCheck, BoundsCheckPolicy, BulkBounds, CallConvention, FailureRecord,
+    HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt,
+    HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray,
+    HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering,
+    LocalId,
 };
 
 impl HirFunction {
@@ -55,6 +56,12 @@ impl HirFunction {
     /// concludes it.
     pub fn set_failure_record(&mut self, failure_record: FailureRecord) {
         self.failure_record = failure_record;
+    }
+
+    /// Stamp [`Self::call_convention`]; `hir_analyses::call_convention` alone
+    /// concludes it.
+    pub fn set_call_convention(&mut self, call_convention: CallConvention) {
+        self.call_convention = call_convention;
     }
 
     /// Stamp [`Self::ctor_inits_all`]; `hir_analyses::ctor_init` alone concludes it.

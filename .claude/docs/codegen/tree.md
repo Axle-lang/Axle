@@ -330,7 +330,7 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            202
-    alloc/                                  5722  (26 fichiers)
+    alloc/                                  5725  (26 fichiers)
       abandoned.rs                            72
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
@@ -349,7 +349,7 @@ src/
       tests.rs                               290  [test]
       tier_resolver.rs                       108
       trait_drop.rs                          149
-      trait_drop_tests.rs                    429
+      trait_drop_tests.rs                    432
       transitions.rs                         200
       transitions_tests.rs                   478
       refcount/                              892  (5 fichiers)
@@ -567,10 +567,10 @@ src/
       cmp/                                   313  (2 fichiers)
         nullable.rs                          128
         strings.rs                           185
-    optimization/                           3464  (36 fichiers)
+    optimization/                           3459  (36 fichiers)
       mod.rs                                  31
-      attrs/                                1787  (16 fichiers)
-        call_conv.rs                          82
+      attrs/                                1782  (16 fichiers)
+        call_conv.rs                          77
         inline_hint.rs                        61
         memory_effect.rs                      66
         mod.rs                                41
@@ -610,8 +610,8 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2365  (18 fichiers)
-      function.rs                            313
+    read/                                   2367  (18 fichiers)
+      function.rs                            315
       layout.rs                               40
       local.rs                                47
       memory.rs                               29
@@ -698,9 +698,9 @@ src/
     strings.rs                                35
     testing.rs                                 9  [test]
     tests.rs                                 377  [test]
-  tests/                                     775  (4 fichiers)  [test]
+  tests/                                     780  (4 fichiers)  [test]
     emission.rs                              287
-    linkage.rs                               132
+    linkage.rs                               137
     linking.rs                                77
     target.rs                                279
 ```

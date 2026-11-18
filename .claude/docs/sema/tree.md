@@ -156,7 +156,8 @@ param_ref_attrs · load_abi_attrs · inline_decision · subclass_closure
 trait_dispatch_rows · thread_locality · trait_box_synth · trait_impl_closure
 rtti_layout · field_inline · field_layout · shared_weak_usage
 loop_bounds_hoist · intrinsic_lowering · atomic_lowering · join_release
-thread_result_release · abandoned_release · address_taken · nonneg_params · short_trip
+thread_result_release · abandoned_release · address_taken · call_convention
+nonneg_params · short_trip
 array_count_check_downgrade · assume_utility · access_bytes · monitor_exclusion
 hash_key_usage
 ```
@@ -380,15 +381,16 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43499  (303 fichiers)
-    mod.rs                                   143
-    schedule.rs                              399
+  hir_analyses/                            43567  (304 fichiers)
+    mod.rs                                   145
+    schedule.rs                              406
     schedule_bounds.rs                       108
     schedule_row.rs                           94
-    abi/                                    1147  (6 fichiers)
+    abi/                                    1206  (7 fichiers)
+      call_convention.rs                      57
       load_abi_attrs.rs                      230
       main_signature.rs                       19
-      mod.rs                                   9
+      mod.rs                                  11
       param_abi_attrs.rs                     389
       param_ref_attrs.rs                     108
       param_ref_walk.rs                      392

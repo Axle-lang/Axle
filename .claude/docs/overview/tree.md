@@ -369,7 +369,7 @@ src/
 src/
   analysis.rs                                110
   ids.rs                                     441
-  lib.rs                                     190
+  lib.rs                                     191
   naming.rs                                   58
   ops.rs                                     224
   pattern.rs                                 182
@@ -441,15 +441,15 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7287  (52 fichiers)
+  program/                                  7329  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
     fact_doors.rs                            218
-    fingerprint.rs                           425
+    fingerprint.rs                           427
     hir_program.rs                           436
     invariants.rs                            240
-    mod.rs                                    68
+    mod.rs                                    70
     facts/                                   284  (6 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
@@ -461,9 +461,9 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3598  (24 fichiers)
+    model/                                  3636  (24 fichiers)
       alloc_strategy.rs                      154
-      analysis_doors.rs                      277
+      analysis_doors.rs                      284
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             409
@@ -471,8 +471,8 @@ src/
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            417
-      function_hints.rs                      107
+      function.rs                            427
+      function_hints.rs                      128
       function_inline_gate.rs                 51
       function_kind.rs                        90
       function_methods.rs                    379

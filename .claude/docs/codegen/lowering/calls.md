@@ -123,9 +123,11 @@ The post-call poll depends on the shape, not on a proof:
 
 ## Calling convention
 
-An internal, non-address-taken free callee carries `fastcc` on its declaration
-**and** on every direct call site, both gated by the same `is_fastcc_eligible`
-predicate (`optimization/attrs/call_conv.rs`). One side without the other is
+A callee sema stamped `CallConvention::Fast` (`hir_analyses::call_convention`: a
+free function no native symbol, `extern "C"` export, entry point or taken address
+exposes) carries `fastcc`, on an internal body, on its declaration **and** on every
+direct call site, both gated by the same `is_fastcc_eligible` predicate
+(`optimization/attrs/call_conv.rs`). One side without the other is
 undefined behaviour, which is why the predicate is the only door and neither
 side has its own rule. An ineligible or unresolved callee stays `ccc`.
 
