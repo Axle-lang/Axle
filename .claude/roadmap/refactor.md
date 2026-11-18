@@ -2720,23 +2720,24 @@ Relevé à la relecture de la branche, sans rien changer.
 
 **Taille** : S chacune ; M pour la marche commune des deux preuves d'éléments.
 
-## §714. Le codegen décide encore là où il devrait lire (lot A) 🔴
+## §714. Le codegen décide encore là où il devrait lire (reste du lot A) 🟡
 
 Audit : `.claude/audit/decisions/2026-11-18-deciders-codegen-readers.md` (18 constats).
-En cours sur la branche `codegenStopsDeciding` (worktree d'agent) au 2026-11-18 ;
-si elle est perdue, repartir de l'audit.
+Fait : `spawn new` lit le même `unwind_owner` que `new` (use-after-free fermé) ; les
+contrôles de compte de `new T[n]` et `[v; n]` sont un seul décideur posé sur le nœud
+(`CountCeiling`, `ArrayCountProof`), et la règle `node-keyed-proof-table-in-codegen`
+interdit au codegen de lire une table indexée par `HirNodeId` ; la longueur d'un accès
+de voie vectorielle est posée par sema (`CallEffect::buffer_len`) ; la résolution
+d'adresse de receveur nomme toutes les variantes ; l'éligibilité au transport d'échec
+est un fait (`HirFunction::failure_record`).
 
-| # | Constat | Décideur unique visé | Risque |
-|---|---|---|---|
-| 1 | `concurrency/thunk.rs:~345` libère un `spawn new C()` dès que le constructeur peut lever, sans lire `HirFunction::unwind_owner` (que `alloc/heap.rs:~319` respecte) | la même porte de lecture pour `new` et `spawn` | S1 (use-after-free si le constructeur garde `self`) |
-| 2 | le contrôle de dépassement `count × sizeof` de `new T[n]` lu dans `nonneg_values` indexé par `HirNodeId` (`new_array.rs:~103`, `read/program.rs:~86`) | un fait posé sur le nœud d'allocation | S1 si un id est réutilisé après inlining |
-| 3 | `[v; n]` décide `ArrayCountCheck` en codegen (`repeat.rs:~176`), avec un autre prédicat que `array_count_check_downgrade` | la passe sema étendue à `ArrayRepeat` | S2 |
-| 4 | `mem/index/gep.rs:~67` re-déduit `len_source` | `HirLenSource` posé seul | S2 |
-| 5 | `mem/index/receiver.rs:~141` `_ =>` sur le chemin d'écriture | match exhaustif | S2 |
-| 6 | `read/function.rs:~39` `takes_failure_slot` décide la convention d'appel depuis ~10 entrées | un fait posé sur `HirFunction` | S2 |
+Reste : les constats S2/S3 de l'audit non traités (7 à 18 de sa liste), dont
+`read/function.rs` qui combine encore palier, `unwind_owner` et `may_throw` pour la
+libération d'un bloc abandonné (`alloc/heap.rs:~138` et `~319`), et les autres valeurs
+par défaut silencieuses de la table « defaults ».
 
-**Garde** : un test vu rouge par point (IR ou échantillon) ; une règle
-`axle_internal_lint` quand la forme est interdisable mécaniquement.
+**Garde** : un test IR vu rouge par point ; une règle `axle_internal_lint` quand la
+forme est interdisable mécaniquement.
 
 ## §715. Une passe sema tranche à sa manière une question partagée (lot C) 🟢
 

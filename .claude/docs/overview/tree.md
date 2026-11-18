@@ -381,31 +381,32 @@ src/
     splice.rs                                147
     type_id_rewrite.rs                       347
     type_id_rewrite/                           0  (1 fichiers)
-      tests.rs                              1162  [test]
-  decision/                                 1133  (5 fichiers)
+      tests.rs                              1163  [test]
+  decision/                                 1146  (5 fichiers)
     blocker.rs                               341
-    fields.rs                                298
+    fields.rs                                311
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6780  (44 fichiers)
+  expr/                                     6872  (45 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
     arena_placement.rs                        27
     arg_mem.rs                               155
     branching.rs                              40
-    call_effect.rs                           296
+    call_effect.rs                           314
     call_target.rs                           294
     closure.rs                               178
+    count_proof.rs                            54
     effect.rs                                148
     evaluation.rs                             82
     field_leaves.rs                           58
     field_write.rs                            68
     hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   585
-    new_array.rs                             134
+    mod.rs                                   594
+    new_array.rs                             140
     place_root.rs                             62
     predicates.rs                            306
     project.rs                               348
@@ -422,9 +423,9 @@ src/
     vector_op.rs                             359
     vector_shape.rs                          312
     writes.rs                                233
-    payloads/                               1278  (11 fichiers)
+    payloads/                               1283  (11 fichiers)
       access.rs                              103
-      alloc.rs                               309
+      alloc.rs                               314
       arena_finalizer.rs                      15
       call.rs                                 23
       concurrency.rs                         353
@@ -440,12 +441,12 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7158  (52 fichiers)
+  program/                                  7232  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
     fact_doors.rs                            218
-    fingerprint.rs                           423
+    fingerprint.rs                           425
     hir_program.rs                           436
     invariants.rs                            240
     mod.rs                                    68
@@ -460,9 +461,9 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3471  (24 fichiers)
-      alloc_strategy.rs                      120
-      analysis_doors.rs                      221
+    model/                                  3543  (24 fichiers)
+      alloc_strategy.rs                      154
+      analysis_doors.rs                      228
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             405
@@ -470,8 +471,8 @@ src/
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            406
-      function_hints.rs                       85
+      function.rs                            415
+      function_hints.rs                      107
       function_inline_gate.rs                 51
       function_kind.rs                        90
       function_methods.rs                    379
@@ -599,13 +600,13 @@ src/
     range.rs                                 100
     rethrow.rs                                28
     sharing.rs                               101
-  visitor/                                  1349  (6 fichiers)
+  visitor/                                  1351  (6 fichiers)
     mod.rs                                    24
     rewrite.rs                               356
     visit.rs                                 294
     visit_mut.rs                             284
-    walk_expr.rs                             195
-    walk_expr_mut.rs                         196
+    walk_expr.rs                             196
+    walk_expr_mut.rs                         197
 ```
 
 `axle_sema_kernel`:
