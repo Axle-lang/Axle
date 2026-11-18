@@ -194,6 +194,20 @@ expression kind:
 A `NotFresh` answer leaks and never frees twice. Widening a row is one edit here and
 reaches all three readers.
 
+The kind half of that table is not written here: `FreshStorage::of` maps
+`HirExpr::storage_origin()` (`axle_hir`), the one exhaustive match over every expression
+kind. The other readers of "is this storage fresh" read the same origin through their own
+projection, and keep only what they trust:
+
+| Reader | Reads | Keeps its own |
+|---|---|---|
+| `allocation_shape` | origin, bare | nothing |
+| `is_fresh_owned_alloc_with` (`axle_hir_facts`) | origin, past casts | the sole-use temp and callee oracle the caller passes |
+| element analyses, disqualifier, reclaim proof | `HirExpr::slot_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, callee verdicts |
+
+A new expression kind breaks `storage_origin`; a new origin breaks every projection that
+names it. No reader re-matches `HirExprKind` for this question.
+
 ## Drop flags
 
 A move under a branch leaves the scope exit unable to tell which path ran. A local that owns

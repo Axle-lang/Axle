@@ -369,7 +369,7 @@ src/
 src/
   analysis.rs                                110
   ids.rs                                     441
-  lib.rs                                     189
+  lib.rs                                     190
   naming.rs                                   58
   ops.rs                                     224
   pattern.rs                                 182
@@ -388,9 +388,9 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     6355  (40 fichiers)
+  expr/                                     6528  (42 fichiers)
     access_bytes.rs                          132
-    allocation.rs                            129
+    allocation.rs                             76
     arena_placement.rs                        27
     arg_mem.rs                               155
     branching.rs                              40
@@ -403,7 +403,7 @@ src/
     field_write.rs                            68
     hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   577
+    mod.rs                                   581
     new_array.rs                             134
     predicates.rs                            306
     project.rs                               348
@@ -412,6 +412,8 @@ src/
     realloc.rs                                73
     roundtrip.rs                              68
     signedness.rs                            229
+    slot_fill.rs                              77
+    storage_origin.rs                        145
     trivial_leaf.rs                          201
     unwind_edge.rs                           232
     value_children.rs                        211

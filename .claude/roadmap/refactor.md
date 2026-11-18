@@ -2719,31 +2719,3 @@ Relevé à la relecture de la branche, sans rien changer.
 **Garde** : IR brut identique sur les benchs et `compile_pass` ; les tests existants.
 
 **Taille** : S chacune ; M pour la marche commune des deux preuves d'éléments.
-
-
-## §701. La question « ce stockage est-il frais » a encore six réponses 🟡
-
-Le centre de décision est en place : chaque allocation reçoit un verdict de
-`axle_sema_kernel::ownership::decide`, et `drop_insertion` refuse (erreur interne)
-une allocation sans verdict, avec deux, ou `Unproven`. Il reste une question que
-plusieurs passes tranchent encore chacune à sa manière. `FreshStorage::of`
-(`drop_insertion::bindings::fresh_storage`, lue par `flag_candidates`, `departing`
-et `hand_release`) est la réponse unique ; ces copies doivent y converger :
-
-| Copie | Lue par |
-|---|---|
-| `axle_hir_facts::ownership::is_fresh_owned_alloc[_with]` (`reclaim.rs`) | le registre, `returns_fresh`, `reclaim/local_cfg.rs`, `escape/handover/fate.rs` |
-| `elements/elem_ownership.rs` : `acquires_a_fresh_buffer`, `allocates_fresh_buffer`, `stores_fresh_object_shape` | l'analyse des éléments |
-| `elements/reclaim_proof.rs::is_fresh_buffer` | la preuve de reprise des éléments |
-| `elements/elem_disqualifier.rs::stores_fresh_object` | le disqualifieur d'éléments |
-| `idioms/array_idioms/alias.rs::is_fresh_array_alloc` | les idiomes de tableaux |
-| `axle_hir::HirExpr::allocation_shape` | les lecteurs de forme d'allocation |
-
-Chacune répond à sa manière sur les tableaux, les appels et les enveloppes de cast ;
-un élargissement de `FreshStorage::of` n'atteint pas ces copies.
-
-**Garde** : un test d'accord sur tout le corpus entre `FreshStorage::of` et chaque
-copie retirée (plancher de non-vacuité), puis le balayage `alloc_balanced`.
-
-**Sévérité** : 🟡 (une divergence fait fuir ou refuser une forme ; le vérificateur
-de verdicts empêche qu'elle passe en silence).

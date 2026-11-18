@@ -1,7 +1,7 @@
 # Ownership decision centre — architecture sketch
 
 Status: accepted; migration in progress (steps 1, 1b, 2, 3, 4, 6, 7, 8, 9, 10 landed; 5 dropped). Author: `arch`. Date: 2026-11-17, updated 2026-11-18.
-Resume from §0 below; the open work is ledger entry `§701` (`.claude/roadmap/refactor.md`).
+Resume from §0 below; the migration is closed, with its guards in `axle_sema/tests/ownership_agreement.rs`.
 
 The rule this sketch enforces: **every ownership question has one decider,
 stamped once, read everywhere**. A reader that recomputes a verdict is a second
@@ -304,7 +304,7 @@ second carrier of one fact.
 | 11a | `TeardownSet` reason 2 seeds on `is_owning_enum` by type; `plan_for_class` keeps an otherwise-empty plan for such a class. Early filter still in place. | Classes whose enum field is refuted gain an **empty** destructor. `ctor_inline` may now admit their constructors, and their leaf children leave the arena gate. Releases do not change; measure `UNBALANCED_CEILING` and the arena perf samples. | `teardown_set_tests`: a class whose only owning field is a refuted enum is in `all()` |
 | 11b | `synth_dtor::enum_teardown::{prune, TeardownClaims}`; the driver prunes, then verifies with `FieldClaims::verify`; `refuse_unproven_enum_releases` deleted; non-enum direction 2 under the audit. Early filter still in place, so prune removes nothing in the corpus. | none | `program_facts_tests`: a program whose copy appears only after the claim now has its candidate pruned (it errored before); a direct `sole_not_torn_down` fixture |
 | 11c | The early filter goes: `DtorFacts::owned_fields` emits every enum candidate; `EnumFieldOwners`, `holds_an_owning_enum` and synth_dtor's `set_released_enum_fields` are deleted. **One solve.** | Release set equal to 11b: late ⊆ early, and the prune applies the late answer | `axle_sema/tests/ownership_agreement.rs::test_corpus_dtor_enum_teardown_equals_final_plan`, with a floor on the number of enum fields inspected |
-| 11d | Delete `OwnershipProofs::released_enum_fields`, its fact door, its fingerprint line and `SemanticError::enum_payload_released_under_a_copy` once unread; update `memory/runtime/synthesised-destructors.md` (admission is by type, proof by prune) and `sema/analyses/lowering-stamps.md` if it lists the claim; delete `§701` row 11. | none | compile break on every remaining reader (CONV-003) |
+| 11d | Delete `OwnershipProofs::released_enum_fields`, its fact door, its fingerprint line and `SemanticError::enum_payload_released_under_a_copy` once unread; update `memory/runtime/synthesised-destructors.md` (admission is by type, proof by prune) and `sema/analyses/lowering-stamps.md` if it lists the claim; close the migration entry. | none | compile break on every remaining reader (CONV-003) |
 
 11a carries the corpus risk and lands alone. 11b–11d move no release in the
 corpus.
@@ -351,6 +351,52 @@ corpus.
 What stays outside: a heap site a `let` binds is the declaration's to file and is reported
 when it does not; a heap site read in place carries no departure kind (an argument is not told
 from a return), so it reads `HandedOn` rather than `Callee` or `Container`.
+
+### 0.F One answer to "is this storage fresh"
+
+Six readers each answered a slice of the question with their own `match` over
+`HirExprKind`. They are not one question: they differ in how far they look through
+wrappers, whether they judge an element or a binding, and what they trust (a clean
+temporary, an `own` parameter, a callee verdict). What they share is the kind
+half, and that is now one exhaustive map.
+
+| Copy | Exact question | Peeling | Level | Counts | Readers |
+|---|---|---|---|---|---|
+| `HirExpr::allocation_shape` | does the node allocate a header-bearing object, buffer or string here | bare | node | `new T()`, `new T[n]`, array literal, repeat, concat, string concat. Not stack, arena, shared | `reclaim`, `literal_block`, `release_owner_verifier`, the array idioms |
+| `is_fresh_owned_alloc[_with]` | is this value storage its taker solely owns, so a binding or store may release it | casts | binding, store | the shapes above, a branch of fresh objects and `null`, a struct literal or enum constructor whose every owning field is fresh, a sole-use temp when the caller knows | the registry, `returns_fresh`, `local_cfg`, `fate`, `acquisition`, object sharing |
+| `FreshStorage::of` | what a `let` initialiser delivers: object, heap array, frame-reclaimed array, a handed-over call, or a refusal naming its reason | bare | binding | allocation kinds, call verdicts, refusal reasons | `flag_candidates`, `departing`, `hand_release` |
+| `acquires_a_fresh_buffer`, `allocates_fresh_buffer` | did this scope acquire the buffer whose slots it will release | blocks, casts, address | slot buffer | `new T[n]`, a literal whose every element is unique, an awaited join, a block that fills a temp, a call returning a fresh array | the element analysis, owned-array producers |
+| `stores_fresh_object_shape`, `stores_fresh_object`, `moves_in_unique_object`, `is_fresh_buffer` | may this slot take the stored value over | blocks, casts, address | slot element | any allocation tier, `null`, a struct literal, a clean temp, an own parameter, a call that hands over; `ArrayRepeat` and `ArrayConcat` refused | the element analysis, the disqualifier, the reclaim proof |
+| `is_fresh_array_alloc` | is a `let` initialiser a distinct array buffer for the alias builder | bare | node | `ArrayBuffer` shape only | the array idioms |
+
+Layers, bottom up:
+
+| Layer | Item | Home |
+|---|---|---|
+| base | `HirExpr::storage_origin() -> StorageOrigin`: one exhaustive match over every `HirExprKind`, no wildcard | `axle_hir` |
+| node projection | `allocation_shape`, `is_array_allocation`, `allocates_in_arena` | `axle_hir` |
+| slot projection | `HirExpr::slot_fill() -> SlotFill`: the origin read through casts, blocks and address wrappers, as `NewObject`, `Null`, `StructLiteral`, `Call`, `LocalRead`, `ParamRead`, `ZeroedBuffer`, `ArrayLiteral`, `Awaited`, `Other` | `axle_hir` |
+| binding judge | `is_fresh_owned_alloc_with`, matching `StorageOrigin` | `axle_hir_facts` |
+| classification with reasons | `FreshStorage::of`, mapping `StorageOrigin` and adding the frame's reclaim and the callee verdict | `drop_insertion` |
+
+`FreshStorage` stays in `drop_insertion`: it reads `reclaimed_with_frame` (`alloc_routing`)
+and `CalleeReturns`, both sema, so moving it below would invert layering. Its kind
+half is the base. `escape` and `drop_insertion` reach the base through `axle_hir`.
+
+Each reader keeps only its oracle (the clean-temp set, the own parameters, the callee
+verdict) and matches `SlotFill` or `StorageOrigin`; none re-matches `HirExprKind` for
+this question. A new expression kind breaks `storage_origin`; a new origin breaks every
+projection and judge that names it.
+
+One difference is kept on purpose: the array idioms read the bare shape, because a
+corpus probe found two initialisers where the cast-peeled `is_array_allocation` answers
+fresh and the bare read answers unknown.
+
+Guard: `axle_sema/tests/ownership_agreement.rs::test_corpus_storage_projections_agree_with_the_origin`
+holds the implications between the projections over every `compile_pass` sample
+(a shape is a fresh owner, a fresh owner has storage of its own, a new-object fill is
+an allocation) with a floor per kind, and was seen red by refusing `ArrayConcat` in
+`is_fresh_owned_alloc_with`.
 
 ## 0.A Handoff, 2026-11-17
 
@@ -453,7 +499,6 @@ with the trait dispatch passed in. Write first a repro where the two disagree
 
 | Entry | File | Closed by |
 |---|---|---|
-| `§701` the migration itself | `refactor.md` | steps 1b–11 |
 | `§696` own-move forms still withheld: `b = a`, store into an alias-set member, `drop`, `for` header, `async fn`, move inside a condition / `&&` / ternary, call result that may alias, `httpline.axle` ~92 | `bugs.md` | 9 |
 | `§700` a local moved later in its body is not released on an earlier raising call's unwind edge | `bugs.md` | 8–9 (owner up to the departure point, not for the whole body) |
 
