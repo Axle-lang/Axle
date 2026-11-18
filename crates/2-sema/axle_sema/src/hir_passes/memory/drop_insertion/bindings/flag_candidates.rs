@@ -27,6 +27,15 @@
 //! departure of every member is a call the walk sees and no member is stored
 //! into, so no store displaces a value another member still names.
 //!
+//! A statement `target = source;` between two names of one block joins the
+//! same way from the store on ([`OwnerSet::joined`]): the target owns a value
+//! of its own until the store, which releases it, and names the source's value
+//! afterwards. It is sound only when each name owns its storage, the target is
+//! stored into once and never moved before the store, and the source is never
+//! stored into: then no other name can reach the value the store displaces, and
+//! the one flag of the source's set answers for the value the two names share.
+//! Both sets must be served, or neither is.
+//!
 //! Entry: the body as the author wrote it, with the call-move reading and the
 //! rebindable set the move collector produced. Exit: the owner sets that
 //! satisfy the conjunction; the walk decides at the declaration whether it can
@@ -42,28 +51,8 @@ use axle_hir::{
 
 use super::call_moves::CallMoves;
 use super::fresh_storage::FreshStorage;
+use super::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
-
-/// One owned value and the names that alias it: a `let alias = owner;` names the
-/// storage again without owing a release of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in super::super) struct OwnerSet {
-    /// The binding whose initialiser delivers the storage.
-    pub(in super::super) owner: LocalId,
-    /// The bindings that copy the owner, directly or through one another.
-    pub(in super::super) aliases: Vec<LocalId>,
-}
-
-impl OwnerSet {
-    /// The owner, then each alias.
-    pub(in super::super) fn members(&self) -> impl Iterator<Item = LocalId> + '_ {
-        std::iter::once(self.owner).chain(self.aliases.iter().copied())
-    }
-
-    fn has_aliases(&self) -> bool {
-        !self.aliases.is_empty()
-    }
-}
 
 /// What the move collector knows of the body's departures.
 #[derive(Clone, Copy)]
@@ -94,11 +83,29 @@ pub(in super::super) fn flag_candidates(
         spine_moves: HashMap::new(),
         call_moves_anywhere: HashMap::new(),
         entangled: HashSet::new(),
+        copy_stores: Vec::new(),
+        statement_copies: Vec::new(),
         stores: HashMap::new(),
         statement_stores: HashMap::new(),
     };
     scan.visit_block(body);
     scan.verdict(departures)
+}
+
+/// A store `target = source;` of one name into another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CopyStore {
+    target: LocalId,
+    source: LocalId,
+}
+
+/// A [`CopyStore`] written as a statement, with its place in the body.
+struct StatementCopy {
+    store: CopyStore,
+    /// The block depth the statement sits at.
+    depth: usize,
+    /// How many calls had moved the target before the statement.
+    target_moves_before: usize,
 }
 
 /// What one walk over the body gathers, per local.
@@ -116,8 +123,8 @@ struct Scan<'a> {
     acquired: Vec<LocalId>,
     /// Each `let` whose initialiser is another local, with that local.
     copies: HashMap<LocalId, LocalId>,
-    /// The locals a `for` header declares: their declaration is not a statement
-    /// of a block, so nothing can follow it there.
+    /// The locals a `for` header declares: a join never covers one, since the
+    /// header's binding lives across the iterations the store sits in.
     loop_inits: HashSet<LocalId>,
     /// The block depths a call on a statement's spine moves each local from.
     moved_at: HashMap<LocalId, HashSet<usize>>,
@@ -126,9 +133,13 @@ struct Scan<'a> {
     /// How many calls anywhere move each local: more than on the spine is a
     /// move under a condition, a short-circuit or an initialiser.
     call_moves_anywhere: HashMap<LocalId, usize>,
-    /// The locals assigned the value of another name, or moved by the statement
-    /// that also stores into them.
+    /// The locals moved by the statement that also stores into them.
     entangled: HashSet<LocalId>,
+    /// Every store of a name into a local, wherever it sits.
+    copy_stores: Vec<CopyStore>,
+    /// The copy stores that are a statement of their own, with what the join
+    /// needs to know of where they sit.
+    statement_copies: Vec<StatementCopy>,
     /// Every store into a local, wherever it sits.
     stores: HashMap<LocalId, usize>,
     /// The stores that are a statement, or a block's tail, by themselves.
@@ -136,21 +147,84 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
-    /// The owner sets that pass every clause.
+    /// The owner sets that pass every clause, each join kept only while both
+    /// of its sets pass.
     fn verdict(&self, departures: Departures<'_>) -> Vec<OwnerSet> {
-        self.owner_sets()
-            .into_iter()
-            .filter(|set| self.serves(set, departures))
+        let mut joins = self.approved_joins();
+        loop {
+            let sets: Vec<OwnerSet> = self
+                .owner_sets(&joins)
+                .into_iter()
+                .filter(|set| self.serves(set, departures, &joins))
+                .collect();
+            let served: HashSet<LocalId> = sets.iter().map(|set| set.owner).collect();
+            let before = joins.len();
+            joins.retain(|join| served.contains(&join.target) && served.contains(&join.source));
+            if joins.len() == before {
+                return sets;
+            }
+        }
+    }
+
+    /// The statement copies that may join two sets, before the sets are known
+    /// to be served.
+    fn approved_joins(&self) -> Vec<CopyStore> {
+        self.statement_copies
+            .iter()
+            .filter(|copy| self.copy_joins_two_owners(copy))
+            .map(|copy| copy.store)
             .collect()
     }
 
-    /// Each acquired binding with the names that copy it.
-    fn owner_sets(&self) -> Vec<OwnerSet> {
+    fn copy_joins_two_owners(&self, copy: &StatementCopy) -> bool {
+        let CopyStore { target, source } = copy.store;
+        let owns_its_storage = |local: LocalId| {
+            self.acquired.contains(&local)
+                && !self.copies.contains_key(&local)
+                && !self.loop_inits.contains(&local)
+                && self.declared_at.get(&local) == Some(&copy.depth)
+        };
+        let target_is_stored_once = self
+            .copy_stores
+            .iter()
+            .filter(|other| other.target == target)
+            .count()
+            == 1;
+        target != source
+            && owns_its_storage(target)
+            && owns_its_storage(source)
+            && copy.target_moves_before == 0
+            && self.stores.get(&target) == Some(&1)
+            && !self.stores.contains_key(&source)
+            && target_is_stored_once
+    }
+
+    /// The names a copy store entangles: both ends of every copy no join covers.
+    fn entangled_by_copies(&self, joins: &[CopyStore]) -> HashSet<LocalId> {
+        self.copy_stores
+            .iter()
+            .filter(|copy| !joins.contains(copy))
+            .flat_map(|copy| [copy.target, copy.source])
+            .collect()
+    }
+
+    /// Each acquired binding with the names that copy it and the owners joined
+    /// to it by a store.
+    fn owner_sets(&self, joins: &[CopyStore]) -> Vec<OwnerSet> {
         self.acquired
             .iter()
             .map(|owner| OwnerSet {
                 owner: *owner,
                 aliases: self.aliases_of(*owner),
+                joined: joins
+                    .iter()
+                    .filter(|join| join.source == *owner)
+                    .map(|join| join.target)
+                    .collect(),
+                adopted_by: joins
+                    .iter()
+                    .find(|join| join.target == *owner)
+                    .map(|join| join.source),
             })
             .collect()
     }
@@ -180,17 +254,20 @@ impl Scan<'_> {
         None
     }
 
-    fn serves(&self, set: &OwnerSet, departures: Departures<'_>) -> bool {
+    fn serves(&self, set: &OwnerSet, departures: Departures<'_>, joins: &[CopyStore]) -> bool {
         let Some(owner_depth) = self.declared_at.get(&set.owner) else {
             return false;
         };
+        let entangled_by_copies = self.entangled_by_copies(joins);
         let every_member_is_sound = set.members().all(|member| {
             self.declared_at.contains_key(&member)
-                && !self.loop_inits.contains(&member)
                 && !self.entangled.contains(&member)
+                && !entangled_by_copies.contains(&member)
                 && self.stores.get(&member) == self.statement_stores.get(&member)
                 && (!departures.all.contains(&member) || departures.flaggable.contains(&member))
-                && (!set.has_aliases() || !self.stores.contains_key(&member))
+                && (!set.has_aliases()
+                    || set.joined.contains(&member)
+                    || !self.stores.contains_key(&member))
         });
         let moved_somewhere_else = set.members().any(|member| {
             let off_spine = self.call_moves_anywhere.get(&member) != self.spine_moves.get(&member);
@@ -200,7 +277,8 @@ impl Scan<'_> {
                     .get(&member)
                     .is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
         });
-        every_member_is_sound && moved_somewhere_else
+        let judged_by_the_set_it_joins = set.adopted_by.is_some();
+        every_member_is_sound && (moved_somewhere_else || judged_by_the_set_it_joins)
     }
 
     fn note_declaration(&mut self, decl: &HirVariableDecl) {
@@ -249,6 +327,36 @@ impl Scan<'_> {
         }
     }
 
+    /// Record `expr` when it is a statement `target = source;`.
+    ///
+    /// Asked of statements only: a block's tail is noted before the statements
+    /// ahead of it are walked, so the moves of the target seen so far would not
+    /// be the moves that precede the store.
+    fn note_statement_copy(&mut self, expr: &HirExpr) {
+        let HirExprKind::Assign(assign) = &expr.kind else {
+            return;
+        };
+        let HirLValue::Local(target) = &assign.target else {
+            return;
+        };
+        let Some(source) = assign.value.peel_to_local() else {
+            return;
+        };
+        let target_moves_before = self
+            .call_moves_anywhere
+            .get(target)
+            .copied()
+            .unwrap_or_default();
+        self.statement_copies.push(StatementCopy {
+            store: CopyStore {
+                target: *target,
+                source,
+            },
+            depth: self.depth,
+            target_moves_before,
+        });
+    }
+
     /// Count the moves on the spine of `expr`, which runs whenever the
     /// statement holding it runs: an expression statement, a block's tail, a
     /// `let` initialiser or a `return` value. A move there is unconditional at
@@ -274,6 +382,7 @@ impl HirVisit for Scan<'_> {
         }
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             self.note_statement(expr);
+            self.note_statement_copy(expr);
         }
         if let HirStmtKind::VariableDecl(HirVariableDecl {
             init: Some(init), ..
@@ -304,8 +413,10 @@ impl HirVisit for Scan<'_> {
             if let HirLValue::Local(target) = &assign.target {
                 *self.stores.entry(*target).or_default() += 1;
                 if let Some(source) = assign.value.peel_to_local() {
-                    self.entangled.insert(*target);
-                    self.entangled.insert(source);
+                    self.copy_stores.push(CopyStore {
+                        target: *target,
+                        source,
+                    });
                 }
             }
         }
@@ -559,21 +670,20 @@ fn caller(n : i64) : i64 {{
         assert!(candidate_names(&source).is_empty());
     }
 
-    /// A name assigned the value of another is a second owner the flag cannot
-    /// follow: only a `let` copy joins a set.
+    /// A header's binding lives across the iterations: its conditional move in
+    /// the body is a case for a flag declared ahead of the loop.
     #[test]
-    fn test_flag_candidates_refuses_a_name_assigned_from_another() {
+    fn test_flag_candidates_accepts_a_for_header_binding_moved_in_one_branch() {
         let source = format!(
             "{SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
-    a[0] = 1;
-    let mut b : i64[] = new i64[4];
-    b = a;
-    if (n > 0) {{ sink(a); }}
-    return b[0];
+    let mut t : i64 = 0;
+    for (let a : i64[] = new i64[4]; t < 1; t = t + 1) {{
+        if (n > 0) {{ sink(a); return 1; }}
+    }}
+    return 0;
 }}
 "
         );
-        assert!(!candidate_names(&source).contains(&"a".to_string()));
+        assert_eq!(candidate_names(&source), vec!["a".to_string()]);
     }
 }

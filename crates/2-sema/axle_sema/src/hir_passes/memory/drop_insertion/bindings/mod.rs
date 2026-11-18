@@ -20,6 +20,7 @@ pub(super) mod hand_release;
 pub(super) mod moved_out;
 pub(super) mod net_zero_alias;
 pub(super) mod own_params;
+pub(super) mod owner_set;
 pub(super) mod parked_locals;
 pub(super) mod reclaimable_ty;
 pub(super) mod sole_use_temps;

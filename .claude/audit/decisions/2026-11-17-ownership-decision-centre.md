@@ -33,7 +33,7 @@ Deviations from §3, decided on reading the code:
 | `a347591a1` | §696, move off a statement's spine: `bindings/flag_in_place` marks the flag at the argument. Its corpus run found a double release: a move in a `let` initialiser, a `return` value or under a strict operator (`take(c) + 1`) at the declaring depth counted as off the spine, so an `own` hand-over that always happens was flagged and the caller kept a release; fixed by counting those spines in `flag_candidates` and walking operator operands in the one spine walk `CallMoves` shares. Form removed from §696, CHANGELOG line added |
 | `fresh_storage` | `bindings/fresh_storage`: one definition of "fresh storage" (`FreshStorage::of`) for `flag_candidates`, `departing` and `hand_release`, which kept three partial matches that disagreed on arrays |
 
-Next, in order: §696 `b = a` and `for`-header forms (both leak, probes in `target/hook-samples/p696/`); §695; then 10 (the verifier) and 11 (one field plan).
+Next, in order: §695; then 10 (the verifier) and 11 (one field plan).
 
 ### 0.B What remains, in order
 
@@ -51,46 +51,20 @@ fn eat(own n : Node) : i32 { return n.n; }
 
 **1. Done.** `a347591a1` verified and its regression fixed (see 0.0).
 
-**2. §696, `b = a` then a move on one path.** Leaks 4 allocations of 4 → 1 free:
+**2. Done.** §696 `b = a` then a move on one path: `bindings/flag_candidates` joins two
+owners at a statement `target = source;` of their declaring block (`OwnerSet::joined`), and
+`bindings/flagged_stores` releases the displaced value behind the target's own flag, withholds the
+target, and enrols it on the source's flag. `reclaim_reassigned_local` stands aside for a planned
+join. Still withheld: a store in a nested block, a target stored twice or moved before the store,
+a stored source, and a target the declaration withheld (an arena object).
 
-```axle
-fn f(c : i32) : i32 {
-    let mut b = new Node(0);
-    let a = new Node(c);
-    b = a;                         // `entangled`: b names a's value, undeclared
-    if (c > 5) { return eat(b); }
-    return 0;
-}
-```
-
-Two leaks in one: the `Node(0)` `b = a` displaces, and `a`/`b` on the path that
-skips `eat`. The clause is `Scan::entangled` in `bindings/flag_candidates.rs`.
-Lifting it means following, at each store, which name holds which value: the
-store `b = a` makes `{a, b}` one owner set from that point (the `let b = a`
-case already is one, `OwnerSet`), and the displaced `Node(0)` is a reassignment
-release (`reclaim/`), refused today because `b` is in `moved_out`.
-
-**3. §696, binding of a `for` header.** Leaks 2 → 1:
-
-```axle
-fn f(c : i32) : i32 {
-    let mut t = 0;
-    for (let a = new Node(c); t < 1; t = t + 1) {
-        if (c > 5) { return eat(a); }
-    }
-    return 0;
-}
-```
-
-Clause: `loop_inits` in `flag_candidates`. The flag must be declared before the
-loop (the header's `let` is not a statement of a block, so `settle_drop_flag`
-has no block to push it into); `handle_stmt`'s `ForLoop` arm is where the init
-is walked.
+**3. Done.** §696 binding of a `for` header: the candidate clause is lifted, and the walk's
+`ForLoop` arm emits the flag declaration ahead of the loop statement.
 
 **4. The other §696 forms.** A call result that may alias (`hands_over` false)
 stays withheld by design. `drop` in a branch is §482 (its own entry). A binding
 of an `async fn` needs the flag as a coroutine-frame field. `httpline.axle` ~92
-to re-measure once 2 and 3 land.
+to re-measure.
 
 **5. §695, a value replaced while a task reads it.** Repro:
 `tests/samples/compile_pass/concurrency/l1b_spawn_then_reassign_no_uaf.axle`

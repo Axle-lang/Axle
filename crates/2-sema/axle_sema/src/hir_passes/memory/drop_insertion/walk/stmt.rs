@@ -189,9 +189,14 @@ impl Walker<'_> {
                     self.reaching_value_blocks(|walker| {
                         visitor::rewrite_value_blocks_in_stmt(walker, &mut init);
                     });
-                    let mut scratch = Vec::with_capacity(1);
+                    let mut scratch = Vec::with_capacity(2);
                     self.handle_stmt(init, &mut scratch);
-                    s.init = scratch.into_iter().next().map(Box::new);
+                    let mut produced = scratch.into_iter();
+                    s.init = produced.next().map(Box::new);
+                    // What follows the binding is its drop flag's declaration:
+                    // the header has no block to hold it, and the flag must
+                    // exist before the loop for every exit to read it.
+                    out.extend(produced);
                 }
                 // The condition and update expressions run each iteration
                 // with the owned locals live; a throwing call in either needs

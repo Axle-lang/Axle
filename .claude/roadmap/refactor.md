@@ -2743,6 +2743,22 @@ la compilation d'une allocation sans verdict ou avec deux.
 | 10 | vérificateur `release_owner_total` (Verify) : `Unproven`, double verdict, champ libéré non prouvé = erreur interne | défaut silencieux « personne ne libère » |
 | 11 | un seul calcul du plan de champs, vérifié dans les deux sens | deux `FieldPlan::build` |
 
+**Autres copies de la question « ce stockage est-il frais » à converger sur
+`FreshStorage`** (`drop_insertion::bindings::fresh_storage`, déjà lue par
+`flag_candidates`, `departing` et `hand_release`) :
+
+| Copie | Lue par |
+|---|---|
+| `axle_hir_facts::ownership::is_fresh_owned_alloc[_with]` (`reclaim.rs`) | le registre, `returns_fresh`, `reclaim/local_cfg.rs`, `escape/handover/fate.rs` |
+| `elements/elem_ownership.rs` : `acquires_a_fresh_buffer`, `allocates_fresh_buffer`, `stores_fresh_object_shape` | l'analyse des éléments |
+| `elements/reclaim_proof.rs::is_fresh_buffer` | la preuve de reprise des éléments |
+| `elements/elem_disqualifier.rs::stores_fresh_object` | le disqualifieur d'éléments |
+| `idioms/array_idioms/alias.rs::is_fresh_array_alloc` | les idiomes de tableaux |
+| `axle_hir::HirExpr::allocation_shape` | les lecteurs de forme d'allocation |
+
+Chacune répond à sa manière sur les tableaux, les appels et les enveloppes de cast ; un
+élargissement de `FreshStorage::of` n'atteint pas ces copies.
+
 **Garde** : les tests de la fiche §5 (kernel exhaustif, un test sema par motif
 d'écriture, accord sur tout le corpus avec plancher de non-vacuité) et le balayage
 `alloc_balanced`.

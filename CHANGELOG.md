@@ -48,6 +48,15 @@ under **Breaking**.
   inside a branch leaked on every path that never made the call. The caller now releases it
   exactly on those paths, and never where the callee took it.
 
+- **A name assigned the value of another, then handed to an `own` parameter on one path, no longer
+  leaks.** `b = a;` followed by a conditional `eat(b)` leaked the value `b` held before the
+  assignment and the value both names share on the path that skipped the call. The old value is
+  released at the assignment and the shared one once, on whichever path ends.
+
+- **A binding declared in a `for` header and handed to an `own` parameter inside the loop is
+  released on the paths that do not hand it on.** The binding leaked when the loop body skipped
+  the call.
+
 - **An object a function means to hand on is released when the function leaves without it.**
   `let t = new Leaf(x); check(x); return t;` leaked `t` when `check` raised, and so did the
   same shape ending in `h.a = t` or in a call that takes `t` by `own`, or an early `return`

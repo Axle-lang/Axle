@@ -240,9 +240,27 @@ declaration (`FlagIntent::Join`). The set is a candidate only when every departu
 member is a statement-spine call and no member is stored into: a store would displace a value
 another member still names. A chain `let c = b;` is the same set.
 
-A name assigned from another (`b = a`), named by a `drop`, declared in a `for` header, in an
-`async fn`, or moved by the same statement that stores into it (`b = grow(b)`) is not a
-candidate, and the declaration withholds it as before. A candidate
+A statement `b = a;` between two names of one block joins the same way **from the store on**
+(`OwnerSet::joined`, `bindings::flagged_stores`). `b` owns a value of its own until the store
+releases it, behind `b`'s own flag; from then on `b` is withheld, and a move of `b` sets the flag of
+`a`, which guards the one release of the shared value. It is sound only when:
+
+| Condition | Why |
+|---|---|
+| both names are `let`s of the declaring block, owning fresh storage, and the store is a statement of that block | the store then runs on every path that reaches the later statements |
+| `b` is stored into once and never moved before the store | the displaced value has no other name |
+| `a` is never stored into | the value `b` takes stays `a`'s |
+| both sets are served | a pair with one side unflagged would release the shared value twice |
+
+A target the declaration withheld (an arena object, for instance) is not an owner, so the pair is not
+a candidate and keeps leaking.
+
+A `for` header's `let` is a candidate like any other: the flag declaration the walk mints behind
+the binding is hoisted ahead of the loop statement, since the header has no block to hold it.
+
+A name assigned from another outside that shape, named by a `drop`, declared in an `async fn`, or
+moved by the same statement that stores into it (`b = grow(b)`) is not a candidate, and the
+declaration withholds it as before. A candidate
 whose release cannot be filed under its own name when the declaration is reached is withheld
 again.
 

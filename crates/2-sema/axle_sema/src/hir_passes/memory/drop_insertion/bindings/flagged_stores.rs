@@ -12,13 +12,20 @@
 //! copy after it, so a `V` that reads `a` sees the value it displaces and a `V`
 //! that raises leaves `a`, and the flag, as they were.
 //!
+//! A store of one flagged name into another (`b = a;`, a planned join) hands `b`
+//! the value `a`'s flag answers for: the value `b` held is released, `b` stops
+//! holding a release of its own, and from here on a move of `b` sets the flag of
+//! `a`. A `b` the declaration withheld has no release to run and joins all the
+//! same; where `a` did not end up flagged the store stays on the ordinary path,
+//! which leaves `b` releasing nothing over a value it does not own.
+//!
 //! Entry: the store as a statement or a block's tail, after the walk has stamped
 //! its raising sites. Exit: the copy is in the statement list ahead of the
 //! store, and the release and the flag update wait in `store_epilogue` for
 //! whoever places the store.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
 
 use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
@@ -39,6 +46,11 @@ impl Walker<'_> {
         let HirLValue::Local(local) = &assign.target else {
             return;
         };
+        if let Some(source) = self.drop_flags.join_source(*local) {
+            if self.flagged_join_store(*local, source, span, out) {
+                return;
+            }
+        }
         let Some(flag) = self.drop_flags.flag_of(*local) else {
             return;
         };
@@ -58,6 +70,37 @@ impl Walker<'_> {
         let clear = self.flag_assignment(flag, FlagState::Clear, span);
         self.store_epilogue.push(release);
         self.store_epilogue.push(clear);
+    }
+}
+
+impl Walker<'_> {
+    /// Carry out the planned join `target = source;`, and say whether it is
+    /// settled: `false` leaves the store to the ordinary flagged-store path.
+    fn flagged_join_store(
+        &mut self,
+        target: LocalId,
+        source: LocalId,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> bool {
+        let source_flag = self.drop_flags.flag_of(source);
+        let Some(source_flag) = source_flag.filter(|_| self.holds_flagged_release(source)) else {
+            return false;
+        };
+        if self.holds_flagged_release(target) {
+            let release = self.release_over_snapshot(target, span, out);
+            let release = self.guarded_by_drop_flag(target, release, span);
+            self.store_epilogue.push(release);
+            self.withhold_moved(target);
+        }
+        self.drop_flags.enrol(target, source_flag);
+        true
+    }
+
+    /// `true` when `local` carries a flag and the release that flag guards.
+    fn holds_flagged_release(&self, local: LocalId) -> bool {
+        self.drop_flags.flag_of(local).is_some()
+            && self.releases.holds_release(&Backed::Local(local))
     }
 }
 
@@ -152,6 +195,68 @@ fn caller(n : i64) : i64 {
         let f = function(&program, "caller");
         let mut writes = FlagWrites::default();
         writes.visit_block(&f.body);
+        assert!(writes.values.is_empty());
+        assert_eq!(writes.guarded_releases, 0);
+    }
+
+    /// The `sink` callee and the writes a body makes to its flags.
+    const SINK: &str = "fn sink(own xs : i64[]) : void {}
+";
+
+    fn flag_writes(body: &str) -> FlagWrites {
+        let source = format!("{SINK}fn caller(n : i64) : i64 {{\n{body}\n}}\n");
+        let program = tests::analyze_code_uninlined(&source);
+        let mut writes = FlagWrites::default();
+        writes.visit_block(&function(&program, "caller").body);
+        writes
+    }
+
+    /// `b = a;` hands `b` the flag of `a`: the move of `b` sets it, and the
+    /// value `b` held is released behind the flag of its own.
+    #[test]
+    fn test_flagged_store_join_marks_the_source_flag_through_the_target() {
+        let writes = flag_writes(
+            "    let mut b : i64[] = new i64[4];
+    let a : i64[] = new i64[4];
+    b = a;
+    if (n > 0) { sink(b); }
+    return 0;",
+        );
+        assert_eq!(writes.values, vec![true], "only the move marks a flag");
+        assert!(
+            writes.guarded_releases >= 2,
+            "the displaced value and the shared value each release behind a flag"
+        );
+    }
+
+    /// A store inside a branch joins the names on some paths only: no flag
+    /// follows that, so the pair is left unflagged.
+    #[test]
+    fn test_flagged_store_join_is_withheld_for_a_store_in_a_branch() {
+        let writes = flag_writes(
+            "    let mut b : i64[] = new i64[4];
+    let a : i64[] = new i64[4];
+    if (n > 1) { b = a; }
+    if (n > 0) { sink(b); }
+    return 0;",
+        );
+        assert!(writes.values.is_empty());
+        assert_eq!(writes.guarded_releases, 0);
+    }
+
+    /// A target stored into twice would release, at its second store, a value
+    /// the source still names.
+    #[test]
+    fn test_flagged_store_join_is_withheld_for_a_target_stored_twice() {
+        let writes = flag_writes(
+            "    let mut b : i64[] = new i64[4];
+    let a : i64[] = new i64[4];
+    let c : i64[] = new i64[4];
+    b = a;
+    b = c;
+    if (n > 0) { sink(b); }
+    return 0;",
+        );
         assert!(writes.values.is_empty());
         assert_eq!(writes.guarded_releases, 0);
     }

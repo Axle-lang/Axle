@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// A name assigned the value of another names it from the store on, so a move
+// through either releases the one value once, and the path that skipped the
+// move releases it too.
+//
+// The value the store displaces is released at the store. The flag of the
+// source stands for the value both names share, so a move through the target
+// sets it.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.n;
+}
+
+fn moved_through_the_target(c : i32) : i32 {
+    let mut b = new Node(0);
+    let a = new Node(c);
+    b = a;
+    if (c > 5) {
+        return eat(b);
+    }
+    return 0;
+}
+
+fn moved_after_a_read_of_the_displaced_value(c : i32) : i32 {
+    let mut b = new Node(1);
+    let a = new Node(c);
+    let before = b.n;
+    b = a;
+    if (c > 5) {
+        return eat(b) + before;
+    }
+    return before;
+}
+
+fn main() : i32 {
+    let low = moved_through_the_target(1)
+        + moved_after_a_read_of_the_displaced_value(1);
+    let high = moved_through_the_target(9)
+        + moved_after_a_read_of_the_displaced_value(9);
+    return low + high - 20;
+}

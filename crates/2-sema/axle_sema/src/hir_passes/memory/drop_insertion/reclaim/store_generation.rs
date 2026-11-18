@@ -127,7 +127,7 @@ impl Walker<'_> {
         let HirLValue::Local(local) = &assign.target else {
             return;
         };
-        if self.handed_on.contains(&e.id) {
+        if self.handed_on.contains(&e.id) || self.drop_flags.join_source(*local).is_some() {
             return;
         }
         let released_here = self.displaced_value_is_released_here(*local, e.id)

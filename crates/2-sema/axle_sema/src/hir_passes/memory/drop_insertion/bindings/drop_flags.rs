@@ -42,8 +42,9 @@ use axle_hir::{
 };
 
 use super::call_moves::CallMoves;
-use super::flag_candidates::{flag_candidates, Departures, OwnerSet};
+use super::flag_candidates::{flag_candidates, Departures};
 use super::hand_release::DroppedLocals;
+use super::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -95,6 +96,9 @@ pub(in super::super) struct DropFlags {
     candidates: HashSet<LocalId>,
     /// Each alias of a planned set, with the owner it copies.
     aliases: HashMap<LocalId, LocalId>,
+    /// Each owner that a statement `owner = source;` joins to the set of
+    /// `source`, with that source.
+    joins: HashMap<LocalId, LocalId>,
     minted: HashMap<LocalId, LocalId>,
 }
 
@@ -108,22 +112,28 @@ impl DropFlags {
         if f.is_async {
             return Self::default();
         }
-        let sets: Vec<OwnerSet> =
+        let sets = OwnerSet::keep_joined_pairs(
             flag_candidates(&f.body, inputs.calls, inputs.results, inputs.departures)
                 .into_iter()
                 .filter(|set| {
                     set.members()
                         .all(|member| inputs.leaves_the_flag_alone(member))
                 })
-                .collect();
+                .collect(),
+        );
         let candidates = sets.iter().map(|set| set.owner).collect();
         let aliases = sets
             .iter()
             .flat_map(|set| set.aliases.iter().map(|alias| (*alias, set.owner)))
             .collect();
+        let joins = sets
+            .iter()
+            .filter_map(|set| set.adopted_by.map(|source| (set.owner, source)))
+            .collect();
         Self {
             candidates,
             aliases,
+            joins,
             minted: HashMap::new(),
         }
     }
@@ -151,6 +161,12 @@ impl DropFlags {
         self.aliases.get(&local).copied()
     }
 
+    /// The owner whose value `local` names from its one store on, when a
+    /// planned join covers that store.
+    pub(in super::super) fn join_source(&self, local: LocalId) -> Option<LocalId> {
+        self.joins.get(&local).copied()
+    }
+
     /// `true` when `local` is the owner or an alias of a planned set.
     fn is_member(&self, local: LocalId) -> bool {
         self.candidates.contains(&local) || self.aliases.contains_key(&local)
@@ -166,7 +182,8 @@ impl DropFlags {
         self.minted.is_empty()
     }
 
-    fn enrol(&mut self, local: LocalId, flag: LocalId) {
+    /// Make `local` answer to `flag` from here on.
+    pub(in super::super) fn enrol(&mut self, local: LocalId, flag: LocalId) {
         self.minted.insert(local, flag);
     }
 }
@@ -272,7 +289,7 @@ impl Walker<'_> {
     /// Withhold `local`'s release: its moves leave nothing for this scope to
     /// free, and the walk gives a later store the release back
     /// (`bindings::hand_release`).
-    fn withhold_moved(&mut self, local: LocalId) {
+    pub(in super::super) fn withhold_moved(&mut self, local: LocalId) {
         let displaced = self
             .releases
             .withhold(Backed::Local(local), Withheld::MovedOut);

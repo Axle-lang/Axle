@@ -60,9 +60,11 @@ if (log.n == 7) { eat(b); }      // déplacé sur un chemin seulement
 que de libérations. Le drapeau de libération (`bindings/drop_flags`) sert le `let` d'une allocation
 nue (`new T(..)`, `new T[n]`) et celui d'un appel dont le callee rend son résultat en propriété
 unique (`CalleeReturns::hands_over`). Restent retenus par nom : un local initialisé par un appel
-qui peut rendre un alias, ou par un autre nom, un nom assigné depuis un autre (`b = a`), un nom
-nommé par un `drop`, déclaré dans l'en-tête d'un `for` ou dans une `async fn`, et la stdlib HTTP quand un `throw` précède le `grow` dans
-le même corps de boucle (`httpline.axle` ~92, à reprouver).
+qui peut rendre un alias, ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé
+(un store sur la colonne vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée
+avant, une source jamais stockée), un nom nommé par un `drop`, déclaré dans une `async fn`, et la
+stdlib HTTP quand un `throw` précède le `grow` dans le même corps de boucle (`httpline.axle` ~92,
+à reprouver).
 
 **Cause** : un nom passé à `own` est retenu par nom avant la marche (`Withheld::MovedOut`) quand
 aucun drapeau ne le sert ; rien ne dit alors à la sortie quel chemin a déplacé la valeur.
@@ -75,10 +77,8 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 | Forme retenue | Clause qui la retient | Ce que lever demande |
 |---|---|---|
 | résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | rien de sûr : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom ; reste retenu tant que l'ensemble d'alias n'est pas suivi |
-| nom assigné depuis un autre (`b = a`, hors `let b = a;` qui est servi : un `OwnerSet`, un drapeau) | `entangled` | l'assignation fait nommer à `b` une valeur que `a` nomme déjà, sans que le `let` l'ait déclaré : il faut suivre l'appartenance d'un nom à l'autre à chaque store |
 | ensemble d'alias dont un membre reçoit un store | `Scan::serves` (aucun store dans un ensemble qui a des alias) | un store déplace une valeur qu'un autre membre nomme encore : il faut un drapeau par valeur, pas par ensemble |
 | nom nommé par `drop` | `DroppedLocals` | le `drop` est un déplacement vers un destructeur synthétique : le traiter comme un appel qui pose le drapeau |
-| binding d'un en-tête `for` | `loop_inits` | le drapeau se déclare avant la boucle, pas derrière la déclaration |
 | binding d'une `async fn` | `DropFlags::planned` rend l'ensemble vide | le drapeau doit être un champ du cadre de coroutine que les arêtes de rejeu retrouvent |
 | `httpline.axle` ~92 | un `throw` avant le `grow` dans le corps de boucle | à reprouver une fois les formes ci-dessus servies |
 
