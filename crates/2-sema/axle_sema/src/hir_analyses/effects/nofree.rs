@@ -14,11 +14,9 @@
 //!
 //! A function frees when its body carries any of:
 //!
-//! - a compiler-inserted teardown **statement** (`Free`, `FreeArray`,
-//!   `ReclaimSlot`, `StringFree`, `MutexDestroy`, `CloseStdlibHandle`,
-//!   `CancelFutureHandle`, `StackDtor`, `DropOwnedObject`, `DropTraitObject`,
-//!   `DropEnumPayload`, `DropArray`, `DropClosureEnv`) — enumerated exhaustively
-//!   so a new freeing statement kind breaks the build until classified;
+//! - a compiler-inserted teardown **statement** — `StmtSideEffect::Releases`,
+//!   the one exhaustive enumeration of that family, so a new freeing statement
+//!   kind breaks the build until classified;
 //! - a refcount / ownership release **expression** (`RefcountDec`, `ShareOwned`,
 //!   `TryUnwrapShared`, `WeakDec`) or a concurrency-driving one (`Spawn`, `Await`,
 //!   `AsyncBlock`, `AwaitTimeout`, `CoroCreate`, `JoinCreate`) running opaque code;
@@ -43,7 +41,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, StmtSideEffect};
 
 use axle_hir_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_kernel::dataflow;
@@ -141,49 +139,17 @@ struct LocalFree {
 
 impl HirVisit for LocalFree {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            // Every compiler-inserted teardown frees, or runs a destructor
-            // that frees owned fields. Enumerated (no `_`) so a NEW freeing
-            // statement kind breaks the build until it is classified.
-            HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. } => {
-                self.saw_free = true;
-            }
-            // Non-freeing statements — `Synchronized` is a lock, not a free.
-            // The descent below still scans their nested expressions and
-            // blocks for freeing expressions.
-            HirStmtKind::VariableDecl(_)
-            | HirStmtKind::Expression(_)
-            | HirStmtKind::Return(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Synchronized(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => {}
+        // Every compiler-inserted teardown frees, or runs a destructor that
+        // frees owned fields. The rest free nothing of their own — a
+        // `synchronized` is a lock, and the base constructor `super(...)` runs
+        // is an edge of the graph — and the descent below still scans their
+        // expressions and blocks.
+        match stmt.kind.side_effect() {
+            StmtSideEffect::Releases => self.saw_free = true,
+            StmtSideEffect::RunsBaseConstructor
+            | StmtSideEffect::Synchronizes
+            | StmtSideEffect::WritesElements { .. }
+            | StmtSideEffect::ThroughItsExpressions => {}
         }
         walk_hir_stmt(self, stmt);
     }

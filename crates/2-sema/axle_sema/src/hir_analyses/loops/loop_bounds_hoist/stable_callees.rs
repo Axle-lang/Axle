@@ -53,12 +53,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirFunction, HirProgram};
+use axle_hir::{FieldSlot, FunctionId, HirFunction, HirProgram};
 
 use axle_sema_kernel::dataflow;
 
 use super::callee_stores::stored_slots;
-use super::keys::FieldSlot;
 use super::run::ProgramFacts;
 use super::scan::scan_region;
 

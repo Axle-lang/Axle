@@ -16,11 +16,11 @@ use std::collections::HashSet;
 use axle_hir::builtins::builtin_writes_caller_memory;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind,
-    LocalId, NodeEffect,
+    FieldSlot, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt,
+    HirStmtKind, LocalId, NodeEffect, StmtSideEffect,
 };
 
-use super::keys::{array_key, ArrayKey, FieldSlot};
+use super::keys::{array_key, ArrayKey};
 use super::run::ProgramFacts;
 use super::writes::Mutated;
 
@@ -112,8 +112,9 @@ impl BodyScan<'_> {
 }
 
 impl HirVisit for BodyScan<'_> {
-    /// Enumerated for the same reason [`BodyScan::visit_expr`] is: a statement
-    /// left unclassified leaves `relocator` empty, and the loop is hoisted.
+    /// Read off [`HirStmtKind::side_effect`], exhaustive for the same reason
+    /// [`BodyScan::visit_expr`] is: a statement left unclassified leaves
+    /// `relocator` empty, and the loop is hoisted.
     ///
     /// This pass is scheduled after `drop_insertion`, so a loop body
     /// legitimately contains the cleanup family — and none of those statements
@@ -124,58 +125,27 @@ impl HirVisit for BodyScan<'_> {
     /// a release hands a block back to the allocator, so both are relocators
     /// that the expression walk alone would never see.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::VariableDecl(decl) => {
-                self.facts.declared.insert(decl.local);
-            }
-
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            self.facts.declared.insert(decl.local);
+        }
+        match stmt.kind.side_effect() {
             // Runs a user destructor, or releases a block the allocator may
             // hand straight back to the next allocation.
-            HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::ReclaimSlot { .. } => {
-                self.note_relocator("a release or destructor in the body")
-            }
+            StmtSideEffect::Releases => self.note_relocator("a release or destructor in the body"),
 
-            // A base constructor, invoked with no `Call` node to classify.
-            HirStmtKind::SuperCall(_) => self.note_relocator("a constructor call in the body"),
+            StmtSideEffect::RunsBaseConstructor => {
+                self.note_relocator("a constructor call in the body")
+            }
 
             // A monitor is a synchronisation point: another thread that holds
             // it may reallocate a shared array between two iterations, and
             // the program is race-free by the lock, not by accident.
-            HirStmtKind::Synchronized(_) => self.note_relocator("a synchronized block in the body"),
+            StmtSideEffect::Synchronizes => self.note_relocator("a synchronized block in the body"),
 
-            // Everything else reaches an array only through the expressions the walk
-            // below visits: the control-flow statements, `Expression`, `Return`, `Throw`,
-            // `Block`, `Defer`, the bulk element writes, a nested item, and an unlowered one.
-            HirStmtKind::Expression(_)
-            | HirStmtKind::Return(_)
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Defer(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => {}
+            // A bulk element write leaves the length and the buffer in place,
+            // and every other statement reaches an array only through the
+            // expressions the walk below visits.
+            StmtSideEffect::WritesElements { .. } | StmtSideEffect::ThroughItsExpressions => {}
         }
         walk_hir_stmt(self, stmt);
     }

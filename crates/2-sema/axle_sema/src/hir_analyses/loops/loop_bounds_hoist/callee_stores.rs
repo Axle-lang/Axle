@@ -27,9 +27,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirType};
-
-use super::keys::FieldSlot;
+use axle_hir::{FieldSlot, HirBlock, HirExpr, HirExprKind, StoreShape};
 
 /// The field slots `body` stores scalars into, or `None` when any store or
 /// allocation in it is of a shape the loop cannot survive.
@@ -47,86 +45,17 @@ struct Stores {
     refused: bool,
 }
 
-impl Stores {
-    /// File one store. `stored` is the type of the value written, or `None`
-    /// for an increment, whose operand is numeric by construction.
-    fn store(&mut self, target: &HirLValue, stored: Option<&HirType>) {
-        let scalar = stored.is_none_or(HirType::is_value_primitive);
-        match target {
-            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
-            HirLValue::Field {
-                receiver,
-                index,
-                origin,
-                ..
-            } => {
-                if scalar && names_class_object(&receiver.ty) {
-                    self.slots.insert(FieldSlot {
-                        origin: *origin,
-                        index: *index,
-                    });
-                } else {
-                    self.refused = true;
-                }
-            }
-            HirLValue::Index { receiver, .. } => {
-                if !(scalar && receiver.ty.is_array()) {
-                    self.refused = true;
-                }
-            }
-            HirLValue::Deref(_) => self.refused = true,
-        }
-    }
-}
-
-/// Whether a field receiver is typed as a class object — the object itself or
-/// one owning, shared or borrowed pointer to it. A raw pointer is not: it
-/// carries no claim about the bytes behind it, so a store through it may
-/// address anything.
-fn names_class_object(ty: &HirType) -> bool {
-    match ty {
-        HirType::User(_) | HirType::TraitObject { .. } => true,
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::ArenaRef(inner, _) => matches!(**inner, HirType::User(_)),
-        HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::HeapWeak(_)
-        | HirType::Ptr(_)
-        | HirType::Array { .. }
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Future(_)
-        | HirType::Nullable(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::TypeParam(_)
-        | HirType::Error => false,
-    }
-}
-
 impl HirVisit for Stores {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Assign(a) = &expr.kind {
-            self.store(&a.target, Some(&a.value.ty));
-        } else if let HirExprKind::Compound(c) = &expr.kind {
-            self.store(&c.target, Some(&c.value.ty));
-        } else if let HirExprKind::IncDec(i) = &expr.kind {
-            self.store(&i.target, None);
-        } else if let HirExprKind::NewArray(m) = &expr.kind {
+        match expr.kind.store_shape() {
+            Some(StoreShape::ScalarField(slot)) => {
+                self.slots.insert(slot);
+            }
+            Some(StoreShape::Unbounded) => self.refused = true,
+            Some(StoreShape::OwnLocal | StoreShape::Parameter(_) | StoreShape::ScalarElement)
+            | None => {}
+        }
+        if let HirExprKind::NewArray(m) = &expr.kind {
             self.refused |= m.supersedes.is_some();
         }
         walk_hir_expr(self, expr);
@@ -138,9 +67,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, ArithOp, ArrayCountCheck, ArraySize, CompoundOp, CopyBounds, DataInit,
-        HirAllocStrategy, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirNewArray, HirNodeId,
-        HirReallocSource, HirStmt, HirStmtKind, IncDecOp, IndexSignedness, LocalId, ParamId,
-        TypeId,
+        HirAllocStrategy, HirAssignExpr, HirCompoundExpr, HirIncDecExpr, HirLValue, HirNewArray,
+        HirNodeId, HirReallocSource, HirStmt, HirStmtKind, HirType, IncDecOp, IndexSignedness,
+        LocalId, ParamId, TypeId,
     };
 
     use super::*;

@@ -59,6 +59,7 @@ mod monitor;
 mod range;
 mod rethrow;
 mod sharing;
+mod writes;
 
 pub use abandoned::AbandonedBlockRelease;
 pub use abi::{PointerNullability, SelfAbiKind};
@@ -73,3 +74,4 @@ pub use monitor::MonitorExclusion;
 pub use range::{AnnouncedRange, ProvenRange};
 pub use rethrow::Rethrow;
 pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};
+pub use writes::{CalleeWrites, FieldSlot};

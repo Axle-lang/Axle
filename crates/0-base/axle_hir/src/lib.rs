@@ -113,8 +113,8 @@ pub use expr::{
     HirUnaryExpr, IncDecOp, IndexSignedness, IntExtremum, LiteralRef, LoadAbiAttrs, MutationRef,
     NarrowingFit, NodeEffect, ObjectAllocRef, OperatorRef, OwnedEnvField, PlaceRef, ProvenAlign,
     RangeSignedness, RefcountAtomicity, RootBinding, ScalarSignedness, SlotFill, SpawnResult,
-    SpawnRuntime, StorageOrigin, TailPosition, UnwindCleanups, UnwindEdge, UnwindReplay,
-    VectorElem, VectorOp, VectorShape, WithheldLevel, WriteReach,
+    SpawnRuntime, StorageOrigin, StoreShape, TailPosition, UnwindCleanups, UnwindEdge,
+    UnwindReplay, VectorElem, VectorOp, VectorShape, WithheldLevel, WriteReach,
 };
 pub use ids::{
     ArenaId, BuiltinId, CleanupSetId, CrateId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId,
@@ -151,7 +151,7 @@ pub use stmt::{
     HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel,
     HirPrecheckWindow, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
     HirTripCount, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, InclusiveStep,
-    LoopUnrollDirective, NestedItemRef, SlotOwnership,
+    LoopUnrollDirective, NestedItemRef, SlotOwnership, StmtSideEffect,
 };
 pub use ty::nullable;
 pub use ty::{
@@ -159,10 +159,10 @@ pub use ty::{
     PrintRendering, RecordPacking, TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithExactness, ClassOrigin, ClassSharing,
-    CtorDisposition, DivFacts, DivGuard, DtorOrigin, Finalization, FrameConfinement, LastDrop,
-    MonitorExclusion, PointerNullability, ProvenRange, Rethrow, RttiLayout, SelfAbiKind,
-    SharingSite, SharingWitness, SharingWitnessKind,
+    AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithExactness, CalleeWrites, ClassOrigin,
+    ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot, Finalization,
+    FrameConfinement, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow,
+    RttiLayout, SelfAbiKind, SharingSite, SharingWitness, SharingWitnessKind,
 };
 
 pub use axle_common::VectorizeHint;

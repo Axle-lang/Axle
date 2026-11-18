@@ -51,7 +51,8 @@ template) and:
    (`Deref` lvalue), no call to a target whose bodies are not all known
    (`Indirect`, `Import`, `Constructor`, a `TraitMethod` slot with no whole
    set of rows), no builtin that writes caller memory, and no side-effecting
-   vector builtin.
+   vector builtin. The statement half is `HirStmtKind::side_effect`, the one
+   enumeration of the teardown family, which `nofree` reads too.
 5. **stores only what `callee_stores` admits**:
    - to its own `Local` / `Param` — arguments pass by value, so rebinding one
      never reaches the caller's binding;

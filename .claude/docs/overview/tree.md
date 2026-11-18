@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     7014  (45 fichiers)
+  expr/                                     7118  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
@@ -405,7 +405,7 @@ src/
     field_write.rs                            68
     hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   594
+    mod.rs                                   596
     new_array.rs                             140
     place_root.rs                             62
     predicates.rs                            306
@@ -417,6 +417,7 @@ src/
     signedness.rs                            261
     slot_fill.rs                              77
     storage_origin.rs                        145
+    store_shape.rs                           102
     trivial_leaf.rs                          201
     unwind_edge.rs                           301
     value_children.rs                        211
@@ -533,7 +534,7 @@ src/
       function_export.rs                     203
       mod.rs                                  49
       type_ref.rs                            100
-  stmt/                                     2360  (16 fichiers)
+  stmt/                                     2465  (17 fichiers)
     block.rs                                 115
     bounds_precheck.rs                       127
     bulk_array.rs                             85
@@ -541,10 +542,11 @@ src/
     inclusive_step.rs                         48
     loop_unroll.rs                            48
     loops.rs                                 122
-    mod.rs                                   438
+    mod.rs                                   440
     once_evaluated.rs                         56
     scope_state.rs                            53
     select_diamond.rs                        201
+    side_effect.rs                           103
     trip_count.rs                             39
     payloads/                                602  (4 fichiers)
       arrays.rs                              142
@@ -562,7 +564,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               367
-  ty/                                       3982  (23 fichiers)
+  ty/                                       4021  (23 fichiers)
     alias.rs                                 196
     dimension.rs                             268
     element_class.rs                         104
@@ -578,7 +580,7 @@ src/
     render.rs                                 81
     tier.rs                                  373
     tuple.rs                                 189
-    user_id.rs                                90
+    user_id.rs                               129
     classify/                               1357  (7 fichiers)
       contents.rs                             95
       mod.rs                                  22
@@ -587,7 +589,7 @@ src/
       scalar.rs                              355
       storage.rs                             277
       tests.rs                               378  [test]
-  verdict/                                  1347  (14 fichiers)
+  verdict/                                  1451  (15 fichiers)
     abandoned.rs                              35
     abi.rs                                   360
     arith.rs                                  33
@@ -597,11 +599,12 @@ src/
     div.rs                                   119
     escape.rs                                114
     last_drop.rs                              31
-    mod.rs                                    75
+    mod.rs                                    77
     monitor.rs                                33
     range.rs                                 100
     rethrow.rs                                28
     sharing.rs                               101
+    writes.rs                                102
   visitor/                                  1351  (6 fichiers)
     mod.rs                                    24
     rewrite.rs                               356

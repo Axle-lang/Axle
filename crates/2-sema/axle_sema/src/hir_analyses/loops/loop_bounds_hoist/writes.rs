@@ -10,9 +10,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirProgram, TypeId};
+use axle_hir::{FieldSlot, HirProgram, TypeId};
 
-use super::keys::{ArrayKey, FieldSlot};
+use super::keys::ArrayKey;
 
 /// Each class mapped to the root of its `base` chain: the one name every view
 /// of an inherited field agrees on.

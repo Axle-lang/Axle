@@ -29,6 +29,7 @@ mod once_evaluated;
 mod payloads;
 mod scope_state;
 mod select_diamond;
+mod side_effect;
 mod trip_count;
 
 pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel, HirPrecheckWindow};
@@ -44,6 +45,7 @@ pub use payloads::{
     HirThrowStmt, HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
 };
 pub use select_diamond::BranchPredictability;
+pub use side_effect::StmtSideEffect;
 pub use trip_count::HirTripCount;
 
 use axle_diagnostics::Span;

@@ -56,6 +56,7 @@ mod roundtrip;
 mod signedness;
 mod slot_fill;
 mod storage_origin;
+mod store_shape;
 mod trivial_leaf;
 mod unwind_edge;
 mod value_children;
@@ -93,6 +94,7 @@ pub use signedness::{
 };
 pub use slot_fill::SlotFill;
 pub use storage_origin::StorageOrigin;
+pub use store_shape::StoreShape;
 pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
 pub use vector_op::VectorOp;
 pub use vector_shape::{VectorElem, VectorShape};
