@@ -50,7 +50,7 @@ impl HirExpr {
                 SlotFill::NewObject
             }
             StorageOrigin::Null => SlotFill::Null,
-            StorageOrigin::StructLiteral => SlotFill::StructLiteral(value),
+            StorageOrigin::StructLiteral(_) => SlotFill::StructLiteral(value),
             StorageOrigin::Call(call) => SlotFill::Call(call),
             StorageOrigin::LocalRead(local) => SlotFill::LocalRead(local),
             StorageOrigin::ParamRead(param) => SlotFill::ParamRead(param),
@@ -63,7 +63,7 @@ impl HirExpr {
             | StorageOrigin::ArrayConcat
             | StorageOrigin::StringConcat
             | StorageOrigin::Launch
-            | StorageOrigin::EnumLiteral
+            | StorageOrigin::EnumLiteral(_)
             | StorageOrigin::TupleLiteral
             | StorageOrigin::Block(_)
             | StorageOrigin::Branch

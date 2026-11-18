@@ -8,7 +8,7 @@
 //! projection on `HirExpr` or a `match` over the origin, never a second walk of
 //! the expression kinds.
 
-use crate::expr::{HirBlock, HirCallExpr, HirExpr, HirExprKind};
+use crate::expr::{HirBlock, HirCallExpr, HirExpr, HirExprKind, HirStructInit};
 use crate::{HirAllocation, LocalId, ParamId};
 
 /// Where the storage an expression evaluates to comes from, read off the node
@@ -42,9 +42,9 @@ pub enum StorageOrigin<'e> {
     /// A launch whose value arrives later: a spawn, an async block, a coroutine.
     Launch,
     /// A struct literal: a value with no header of its own.
-    StructLiteral,
+    StructLiteral(&'e HirStructInit),
     /// An enum constructor: an inline value.
-    EnumLiteral,
+    EnumLiteral(&'e [HirExpr]),
     /// A tuple literal: an inline value.
     TupleLiteral,
     /// A block in value position; its tail is the value.
@@ -89,8 +89,8 @@ impl HirExpr {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_) => StorageOrigin::Launch,
-            HirExprKind::StructInit(_) => StorageOrigin::StructLiteral,
-            HirExprKind::EnumCtor { .. } => StorageOrigin::EnumLiteral,
+            HirExprKind::StructInit(literal) => StorageOrigin::StructLiteral(literal),
+            HirExprKind::EnumCtor { payload, .. } => StorageOrigin::EnumLiteral(payload),
             HirExprKind::TupleInit(_) => StorageOrigin::TupleLiteral,
             HirExprKind::Block(block) => StorageOrigin::Block(block),
             HirExprKind::Ternary(_)

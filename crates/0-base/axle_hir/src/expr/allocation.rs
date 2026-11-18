@@ -59,8 +59,8 @@ impl HirExpr {
             | StorageOrigin::Call(_)
             | StorageOrigin::Awaited
             | StorageOrigin::Launch
-            | StorageOrigin::StructLiteral
-            | StorageOrigin::EnumLiteral
+            | StorageOrigin::StructLiteral(_)
+            | StorageOrigin::EnumLiteral(_)
             | StorageOrigin::TupleLiteral
             | StorageOrigin::Block(_)
             | StorageOrigin::Branch

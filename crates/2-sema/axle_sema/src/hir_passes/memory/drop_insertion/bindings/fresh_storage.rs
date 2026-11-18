@@ -109,8 +109,8 @@ impl<'e> FreshStorage<'e> {
             StorageOrigin::Awaited | StorageOrigin::Launch => {
                 Self::not_fresh(NotFreshReason::ResultOfLaunch)
             }
-            StorageOrigin::StructLiteral
-            | StorageOrigin::EnumLiteral
+            StorageOrigin::StructLiteral(_)
+            | StorageOrigin::EnumLiteral(_)
             | StorageOrigin::TupleLiteral => Self::not_fresh(NotFreshReason::ValueAggregate),
             StorageOrigin::Block(_) | StorageOrigin::Branch | StorageOrigin::Cast => {
                 Self::not_fresh(NotFreshReason::Wrapper)
