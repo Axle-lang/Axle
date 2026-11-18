@@ -158,3 +158,44 @@ Top 5 risks:
   `HandlerEntry::leaning` names the direction: the first two toward refusing,
   the Closeable one toward accepting. No diagnostic moved. The loop half of the
   row (`break_continue`, `async_rules`, the assignment flow) stays open.
+
+---
+
+## 7. Verdicts after the loop-reader lot
+
+- **F10 (loops, the rest).** Every check that walks a loop now reads its order,
+  its exit and its update off `LoopParts`, which also states where a loop's own
+  jumps are written: in its body alone. The lowered program already had it so —
+  codegen opens a loop's `break` / `continue` blocks around the body, and
+  evaluates the test and the update outside them; a `break` in a `for` update
+  leaves the loop around it.
+- **The assignment flow (E0010, E0740).** It walked a `for` update under the
+  body's end state, blind to the `continue` that reaches the update with less:
+  a read there of a local the `continue` skipped went unreported and compiled
+  to a read of an uninitialised slot (one `compile_fail` sample, accepted
+  before). It also kept only the zero-iteration path out of a loop, so an
+  assignment before the only `break` of a `while (true)`, or before a
+  `do … while`'s `break`, did not survive the loop: E0010 and E0740 refused
+  valid programs (two `compile_pass` samples, refused before). The walk now
+  collects the state of every `break` and `continue` and reads the exit and the
+  latch as their meet; the back edge adds nothing to a must-assigned set, so one
+  walk is the fixpoint.
+- **`break_continue` (E0008, E0013).** It counted a `while` / `do … while`
+  condition as the loop's own and a `for` test as the enclosing one's. Now the
+  test and the update are both outside the loop. No source program moves: a
+  condition must be `bool`, and an expression that carries a jump is `void`
+  (the parser refuses a value after a statement in a block expression), so only
+  the `for` update — any type — carries one, and that was already read right.
+  The hand-built test that pinned the old reading was inverted.
+- **`async_rules` (E0721).** Its loop is the statement, not the cycle: the
+  state machine keeps a loop statement in one arm, so an `await` in a `for`
+  init, which runs once, is refused like one in the body. It keeps the
+  exhaustive walk of the statement; a `compile_fail` sample pins the init.
+- **Siblings.** The Closeable walk read a jump in a `for` update as the inner
+  loop's, so a `break` there that leaves the outer loop skipped a `close()`
+  unreported (E0511; one `compile_fail` sample, accepted before, and its binary
+  confirms the break leaves the outer loop). The ownership walk opened its jump
+  collector before the test; it now opens it around the body, which no source
+  program can tell apart.
+- **Open.** The jump collector itself is written three times (ownership,
+  Closeable, assignment flow); it belongs in the kernel.

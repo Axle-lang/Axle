@@ -11,9 +11,10 @@
 //! carries the locals "definitely assigned so far" and keeps the **intersection**
 //! at a join, so one unassigned path is enough. An arm leaving the join
 //! (`return`, `throw`, a terminal `break` / `continue`) does not constrain it.
-//! A loop body that may run zero times contributes no post-loop assignment; a
-//! `do-while` body runs once unless it can break or continue first. Both
-//! approximations refuse some valid programs, and never accept an unassigned read.
+//! After a loop, a local is assigned when every way out assigned it — the
+//! failing test when the test can fail, and every `break`. The approximations
+//! the walk makes refuse some valid programs, and never accept an unassigned
+//! read.
 //!
 //! Only locals declared without an initialiser **and** of an SSA-fitting scalar
 //! or pointer type are tracked: exactly the bindings `slot_class` can downgrade

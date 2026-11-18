@@ -206,7 +206,11 @@ fn pick(flag : bool) : i32 {
 **Fix:** assign on every path — give `x` an initialiser at the
 `let`, or add an `else` (or a default) so each branch sets it
 before the read. An exhaustive `match` whose every arm assigns the
-local counts as assigning it.
+local counts as assigning it. After a loop, the local is assigned
+when every way out assigned it: the failing test, when the loop has
+one, and each `break`. A `continue` is a way into a `for` update, so
+the update reads only what every `continue` and the body's end both
+assigned.
 
 ### E0003 — a name already used
 

@@ -100,11 +100,26 @@ the pre-branch `assigned` set); an arm that leaves the join drops out of it.
 "Leaves" is the `HirBlock::leaves_join` (`axle_hir::control_flow`) predicate — an arm
 that exits via `return` / `throw` / a call that never returns **or** a terminal
 `break` / `continue` to an enclosing loop — so a `break`/`continue` arm never spuriously drops a local the
-surviving arm did assign. A `while` / `for` / `for-of` body may run zero times
-so its assignments do not survive past the loop. A `do-while` body runs at
-least once, so its assignments survive, unless the body can `break` or
-`continue` on that first pass: then they are discarded, which can report an
-E0010 on valid code but never hides one. Only SSA-fitting scalar / pointer locals are
+surviving arm did assign.
+
+A loop is read through `LoopParts` (which end of the cycle runs the test,
+whether the test can end the loop, where the update sits) by
+`crates/2-sema/axle_sema/src/hir_checks/flow/assignment_flow/loops.rs`, and walked once: the assigned set only grows along
+a path, so the back edge brings nothing the entry lacks.
+
+| Point | State it is read under |
+|---|---|
+| the body | the state after the test (`while`, `for`, `for-of`) or before the loop (`do-while`) |
+| the `for` update, a `do-while` test | the meet of the body's fall-through and every `continue` |
+| after the loop | the meet of every way out: the failing test, when the test can fail, and every `break` |
+
+So a `while (true)` whose every `break` follows an assignment leaves it
+assigned, a `do-while` body's assignments survive through its test, and a
+`for` update reached by a `continue` that skipped an assignment reads the local
+unassigned. A jump written in the test or the update belongs to the enclosing
+loop and is recorded there.
+
+Only SSA-fitting scalar / pointer locals are
 tracked (the bindings `slot_class` can make `Direct`); aggregate buffers
 (`T[N]`) declared bare sit on the alloca path and never ICE, so they are
 left untracked. Address-taken locals (`&x`) are dropped from tracking.

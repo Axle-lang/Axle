@@ -21,13 +21,21 @@
 //!
 //! # The approximations, and which way they lean
 //!
-//! A loop body may run zero times, so what it assigns never survives it; a
-//! `do`/`while` body runs once, unless it can `break` or `continue` before its
-//! tail. A `catch` starts from the state before the `try`, because a raise can
+//! A loop is the cycle [`LoopParts`] describes, walked once ([`loops`]). What
+//! the body assigns survives only through the ways out that pass it: a `break`
+//! after the assignment, a `do … while` test the body reached. A loop whose test
+//! can fail keeps the way that skips the body.
+//!
+//! A `catch` starts from the state before the `try`, because a raise can
 //! precede any assignment inside it: the lattice's handler policy,
-//! `HandlerEntry::StartOfTheBlock`, stated beside [`MustAssigned`]. Each errs
-//! towards *fewer* keys assigned, so a check refuses some valid programs and
-//! never accepts a read or a completion some path reaches unassigned.
+//! `HandlerEntry::StartOfTheBlock`, stated beside [`MustAssigned`]. A jump out
+//! of a `try` counts nothing its `finally` assigns on the way.
+//!
+//! Each errs towards *fewer* keys assigned, so a check refuses some valid
+//! programs and never accepts a read or a completion some path reaches
+//! unassigned.
+
+mod loops;
 
 use std::hash::Hash;
 use std::mem;
@@ -35,8 +43,11 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+use axle_hir_facts::cfg::loop_parts::LoopParts;
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
+
+use loops::{Jump, LoopJumps};
 
 /// A place in the body that may assign a key.
 pub(in crate::hir_checks) enum Definition<'a> {
@@ -81,6 +92,9 @@ pub(in crate::hir_checks) trait AssignmentFacts {
 pub(in crate::hir_checks) struct AssignmentFlow<F: AssignmentFacts> {
     facts: F,
     assigned: MustAssigned<F::Key>,
+    /// The loops the walk is inside, innermost last, each collecting the
+    /// states its body's jumps leave with.
+    loops: Vec<LoopJumps<F::Key>>,
 }
 
 impl<F: AssignmentFacts> AssignmentFlow<F> {
@@ -89,6 +103,7 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
         Self {
             facts,
             assigned: MustAssigned::nothing_assigned(),
+            loops: Vec::new(),
         }
     }
 
@@ -201,12 +216,16 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
         }
     }
 
+    /// The deferred body is walked against the facts' baseline, which is no
+    /// state of this point, so a jump in it reaches none of the loops around.
     fn visit_defer(&mut self, deferred: &HirStmt) {
         let Some(baseline) = self.facts.deferred_baseline() else {
             return;
         };
         let saved = mem::replace(&mut self.assigned, baseline);
+        let enclosing = mem::take(&mut self.loops);
         self.visit_stmt(deferred);
+        self.loops = enclosing;
         self.assigned = saved;
     }
 }
@@ -228,40 +247,18 @@ impl<F: AssignmentFacts> HirVisit for AssignmentFlow<F> {
                 self.facts.completes(stmt.span, &self.assigned);
             }
             HirStmtKind::If(branch) => self.visit_if(branch),
-            HirStmtKind::While(w) => {
-                self.visit_expr(&w.condition);
-                let _ = self.run_branch(|s| s.visit_scope(&w.body));
-            }
-            HirStmtKind::DoWhile(dw) => {
-                match dw.body.can_break_or_continue() {
-                    // A `break` or `continue` on the first pass can skip a tail
-                    // assignment, so the body's assignments are not certain.
-                    true => {
-                        let _ = self.run_branch(|s| s.visit_scope(&dw.body));
-                    }
-                    false => self.visit_scope(&dw.body),
-                }
-                self.visit_expr(&dw.condition);
-            }
+            HirStmtKind::While(w) => self.visit_loop(LoopParts::of_while(w)),
+            HirStmtKind::DoWhile(dw) => self.visit_loop(LoopParts::of_do_while(dw)),
             HirStmtKind::ForLoop(fl) => {
+                // The init runs once, before the cycle.
                 if let Some(init) = &fl.init {
                     self.visit_stmt(init);
                 }
-                if let Some(cond) = &fl.condition {
-                    self.visit_expr(cond);
-                }
-                // The update runs after the body and sees what it assigned.
-                let _ = self.run_branch(|s| {
-                    s.visit_scope(&fl.body);
-                    if let Some(update) = &fl.update {
-                        s.visit_expr(update);
-                    }
-                });
+                self.visit_loop(LoopParts::of_for(fl));
             }
-            HirStmtKind::ForOf(fo) => {
-                self.visit_expr(&fo.iterable);
-                let _ = self.run_branch(|s| s.visit_scope(&fo.body));
-            }
+            HirStmtKind::ForOf(fo) => self.visit_loop(LoopParts::of_for_of(fo)),
+            HirStmtKind::Break => self.leave_loop(Jump::Break),
+            HirStmtKind::Continue => self.leave_loop(Jump::Continue),
             HirStmtKind::Defer(deferred) => self.visit_defer(deferred),
             HirStmtKind::TryCatch(attempt) => self.visit_try(attempt),
             HirStmtKind::Synchronized(s) => {
@@ -283,8 +280,6 @@ impl<F: AssignmentFacts> HirVisit for AssignmentFlow<F> {
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }

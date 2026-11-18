@@ -29,6 +29,10 @@ under **Breaking**.
 
 ### Changed
 
+- **An assignment before every `break` survives the loop.** A local assigned before each
+  `break` of a `while (true)` or `for (;;)`, or in a `do … while` body before its test and its
+  `break`, was refused with `E0010` when read after the loop, and a constructor field assigned the
+  same way with `E0740`; both now compile.
 - **An exhaustive `match` whose every arm assigns counts as assigned.** `let mut x : i32; match e { A => x = 1, B => x = 2 }` followed by a read of `x` was refused with `E0010`, and a constructor assigning a field in every arm of a `match` with `E0740`; both now compile. An arm that does not assign, or a `match` that does not cover its scrutinee, is still refused.
 - **`min` / `max` bound an index.** `let a = (x + k).min(w - 1).max(0);` on `i32` or `i64`
   proves `0 <= a < w`, so `px[a]` loses its bounds check when a guard such as
@@ -43,6 +47,11 @@ under **Breaking**.
   and `truncToInt` on `f32` no longer widen to `f64` first; every result is unchanged.
 
 ### Fixed
+
+- **A `for` update reached by a `continue` is checked for unassigned reads.** In
+  `for (…; …; i = i + step) { if (c) { continue; } step = 1; }`, the `continue` skips the
+  assignment, yet the read of `step` in the update compiled and read an uninitialised value. It is
+  now refused with `E0010`.
 
 - **A `break` in a `for` update owes the outer loop's `close()`.** A `break` written in a `for`
   update leaves the loop around that `for`, and so skips what the outer body does after it; a

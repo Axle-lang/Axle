@@ -2771,11 +2771,11 @@ marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
 
 ## §717. Les vérifications tranchent une question que le reste de sema tranche autrement (lot B) 🟠
 
-Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 1, 2, 5 et 6 faites ; l'ordre d'un `do-while` est décidé une fois (`cfg::loop_parts`), « peut lever » a un prédicat unique pour les vérifications (`cfg::unwind::raises_into_a_handler`), les quatre suiveurs d'alias partagent `PlaceAliases`, qui parcourt un corps de boucle jusqu'à ce que ses liaisons se stabilisent, et l'état d'entrée d'un `catch` est la politique de chaque treillis, énoncée une fois (`dataflow::handler_entry`). Restent :
+Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 1, 2, 5 et 6 faites ; l'ordre d'un `do-while` est décidé une fois (`cfg::loop_parts`), « peut lever » a un prédicat unique pour les vérifications (`cfg::unwind::raises_into_a_handler`), les quatre suiveurs d'alias partagent `PlaceAliases`, qui parcourt un corps de boucle jusqu'à ce que ses liaisons se stabilisent, et l'état d'entrée d'un `catch` est la politique de chaque treillis, énoncée une fois (`dataflow::handler_entry`). Les boucles se lisent toutes par `LoopParts` (ordre, sortie, mise à jour, et la portée d'un saut : le corps seul). Restent :
 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
-| 3 | `break_continue`, `async_rules` et le flux d'assignation partagé (E0010, E0740) lisent encore chacun les boucles à leur façon | les vérifications parcourent `axle_hir_facts::cfg::descent` ou un moteur noyau, avec `LoopParts` pour l'ordre | S2 |
+| 3 | le collecteur des sauts d'une boucle (pile de cadres, états à chaque `break` / `continue`, cadre suspendu pendant le test et la mise à jour) est écrit trois fois : `ownership/flow/tracker.rs` (`LoopJumps`), `closeable_check/flow/loops.rs` (`LoopFrame`), `flow/assignment_flow/loops.rs` (`LoopJumps`) | un moteur `axle_sema_kernel::dataflow` générique sur l'état, qui refuse un saut hors de toute boucle comme une valeur | S3 |
 | 4 | `HirProgram::may_throw` et `HirFunction::may_throw` portent le même fait, écrits par une boucle (voir `cleanup.md` HIR-10 : le retrait du `bool` décale le format sérialisé) | un porteur | S3 |
 
 **Garde** : un échantillon `compile_fail` par porte, un test d'accord sur le corpus.

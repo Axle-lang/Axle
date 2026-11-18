@@ -1084,7 +1084,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              12748  (87 fichiers)
+  hir_checks/                              12853  (88 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1125,16 +1125,18 @@ src/
       catalogued_import.rs                   149
       extern_layout.rs                       219
       mod.rs                                   9
-    flow/                                   1004  (8 fichiers)
-      assignment_flow.rs                     437
+    flow/                                   1109  (9 fichiers)
+      assignment_flow.rs                     432
       bare_return.rs                          32
       bool_condition.rs                       95
       break_continue.rs                      114
       mod.rs                                  45
       reachable_return.rs                     35
-      definite_assignment/                   246  (2 fichiers)
+      assignment_flow/                       109  (1 fichiers)
+        loops.rs                             109
+      definite_assignment/                   247  (2 fichiers)
         collect.rs                           144
-        mod.rs                               102
+        mod.rs                               103
     ownership/                              6312  (31 fichiers)
       borrow_escape.rs                       301
       closeable_check.rs                     262
