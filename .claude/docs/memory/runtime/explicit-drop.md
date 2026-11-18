@@ -250,12 +250,18 @@ arguments and both operands of an arithmetic, comparison, bitwise or unary opera
 (`CallMoves::spine_moves`). `let r = eat(a);` or `return eat(a);` in the declaring block always moves `a`: no
 flag, and the declaration withholds the release, so the caller files none.
 
-A `let alias = owner;` names the storage a second time without a second release, so the two
-are one `OwnerSet`: **one flag for the set**, set by the move of any member, read by the one
-release the ledger files for the backing. Each alias joins the owner's flag at its own
-declaration (`FlagIntent::Join`). The set is a candidate only when every departure of every
-member is a statement-spine call and no member is stored into: a store would displace a value
-another member still names. A chain `let c = b;` is the same set.
+A flag belongs to a **value**, the ledger backing it was minted for, not to a name:
+`DropFlags` keys it by `BackingId`, and a name reads the flag of the backing it reaches at that
+walk position (`Walker::flag_of`). Which names share a flag is the ledger's answer, never a
+table beside it.
+
+A `let alias = owner;` names the storage a second time without a second release: its
+declaration joins the owner's backing (`ReleaseLedger::alias`), so it reads the owner's flag.
+**One flag for the value**, set by the move of any name that reaches it, read by the one
+release the ledger files for the backing. The pre-walk groups such names into an `OwnerSet`
+only to prove the conditions below; the set carries no identity. It is a candidate only when
+every departure of every member is a statement-spine call and no member is stored into: a
+store would displace a value another member still names. A chain `let c = b;` is the same set.
 
 The flag is declared beside the owner, so every member must be declared in the owner's block or
 inside it. A value block hides the other direction: `let words = ["ab", "cd"];` lowers to
@@ -265,8 +271,9 @@ the storage the block hands it, and a move at the binding's own depth is not con
 
 A statement `b = a;` between two names of one block joins the same way **from the store on**
 (`OwnerSet::joined`, `bindings::flagged_stores`). `b` owns a value of its own until the store
-releases it, behind `b`'s own flag; from then on `b` is withheld, and a move of `b` sets the flag of
-`a`, which guards the one release of the shared value. It is sound only when:
+releases it, behind `b`'s own flag; the store then moves `b` onto `a`'s backing
+(`ReleaseLedger::repoint`), so from then on `b` owes no release and a move of `b` sets the flag of
+`a`'s value, which guards the one release of the shared value. It is sound only when:
 
 | Condition | Why |
 |---|---|

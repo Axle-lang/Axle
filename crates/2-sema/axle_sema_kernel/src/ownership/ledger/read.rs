@@ -17,6 +17,16 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
         self.backings.find(name)
     }
 
+    /// The backing `id` denotes now: itself, unless a merge since folded it
+    /// into another.
+    ///
+    /// A caller keeping a side table keyed by [`BackingId`] reads it through
+    /// this, so an entry filed before an [`Self::alias`] still answers for the
+    /// merged storage instead of going silent.
+    pub fn resolve(&self, id: BackingId) -> BackingId {
+        self.backings.resolve(id)
+    }
+
     /// The shape of the storage `name` reaches, whoever releases it — and
     /// whether or not anybody does.
     pub fn plan(&self, name: &K) -> Option<&P> {

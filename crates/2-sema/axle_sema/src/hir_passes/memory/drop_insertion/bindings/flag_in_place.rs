@@ -93,7 +93,7 @@ impl HirVisitMut for InPlaceMarker<'_, '_> {
             .call_moves
             .moved_argument_positions(expr)
             .into_iter()
-            .filter_map(|(index, local)| self.walker.drop_flags.flag_of(local).map(|f| (index, f)))
+            .filter_map(|(index, local)| self.walker.flag_of(local).map(|f| (index, f)))
             .collect();
         let HirExprKind::Call(call) = &mut expr.kind else {
             return;

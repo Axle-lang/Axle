@@ -298,7 +298,10 @@ the table which exits release the binding (`SiteDecisions::exits_owed`).
 
 The flag key is the owning binding, not the flag local: the flag is a local the walk mints
 after the declaration, so a decision taken at the declaration cannot name it, and
-`bindings::drop_flags` still files and declares the flag. A binding that leaves by two
+`bindings::drop_flags` still files and declares the flag. The flag local itself belongs to the
+value: `DropFlags` keys it by the backing it was minted for, and every name reaching that
+backing reads it (`Walker::flag_of`, through `ReleaseLedger::resolve` for a key filed before a
+merge). A binding that leaves by two
 different ways states a hand-over it does not name (`HandedOn`), because the pre-walk does
 not tell the paths apart.
 

@@ -35,7 +35,7 @@ What remains, in the order to take it (all in `.claude/roadmap/`):
 | 1 | `§713` | internal error at `-O2`: a string array literal passed to an `own` parameter whose body returns an element (`lvalue: Local(3) not bound`) — a miscompile-class bug | `bugs.md` (repro + guard sample named) |
 | 2 | `§717` | what items 3–6 left: the duplicate `may_throw` storage (schema bump), the catch-entry policy per lattice, an alias bound later in a loop body | `refactor.md` |
 | 3 | `§718` rows 3, 5a–5d, 7 | bounds verdict provenance (`Stamped<BoundsCheckPolicy>`, schema bump) and the lint gap on pattern-bound `i.check =` writes; one engine each for "local >= 0" (two consumers still recompute), "buffer count" (four answers), "callee touches caller memory" (≥5), counted loop | `refactor.md` |
-| 4 | `§716` | G3b: one alias model (drop flag per value, `OwnerSet` a projection of the ledger backing) — an alias set that receives a store and a `drop` through an aliased name still leak; the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
+| 4 | `§716` | G3c, G3d on the one alias model G3b built (the drop flag belongs to the ledger backing): an alias set that receives a store and a `drop` through an aliased name still leak; the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
 | 5 | `§714` | the codegen-readers audit rows not yet done (S2/S3), first the abandoned-block release still combined in `alloc/heap.rs` | `refactor.md`, audit `2026-11-18-deciders-codegen-readers.md` |
 | 7 | `§696`, `§482`, `§709`-family leaks | the own-move forms still withheld (call result that may alias, by design) and the `defer`/`finally` drop | `bugs.md` |
 
@@ -59,7 +59,7 @@ Ledger state per lot:
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
 | `§715` | C — hir_passes single deciders | closed: `HirBlock::bound_locals` is the one binder classifier (licm, gather_prefetch), the `ctor_inline` veto has its test |
-| `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G.5 merged; G3b and the store floor open |
+| `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G3b, G.5 merged; G3c, G3d and the store floor open |
 | `§717` | B — checks and builder | items 1–6 merged in part; remainder in the entry |
 | `§718` | E — analyses | S1 items merged; S2 engines and bounds provenance open |
 
@@ -755,6 +755,13 @@ it is not a new engine.
 | G3c | Lift `serves`' "no store in an aliased set" | clause in `serves` | `test_own_move_of_an_alias_set_with_a_store_*` |
 | G3d | Lift `drops_leave_the_set_alone`; `hand_release` re-arms by backing | the by-name re-arm | `drop_in_alias_set_releases_on_the_other_path.axle` |
 | G3e | Trim §696 to the call-result form | — | doccheck |
+
+**Verdicts.**
+
+| Step | Verdict |
+|---|---|
+| G3a | merged |
+| G3b | merged. No `value_at` door: `ReleaseLedger::backing_of` already answers "the backing a name denotes at this walk position", and a door that renames it refuses nothing. The kernel gained `ReleaseLedger::resolve`, so a side table keyed by `BackingId` survives a merge. `DropFlags` keys each flag by the backing it was minted for and `Walker::flag_of` reads it through the name's current backing; an alias reads the owner's flag because its declaration joined the backing, and a planned join `b = a` repoints `b` onto `a`'s backing instead of enrolling it by name. `OwnerSet` stays the pre-walk proof and carries no identity. Seen red: `test_flagged_store_join_moves_the_target_onto_the_source_value` with the repoint aimed back at the target |
 
 **(e) Tests.** Each step adds its sema case to `drop_releases.rs` / `drop_flags.rs`,
 red with the clause restored. `release_owner_verifier.rs` stays the corpus guard:

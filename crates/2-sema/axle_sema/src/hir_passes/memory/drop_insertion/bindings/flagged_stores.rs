@@ -14,8 +14,9 @@
 //!
 //! A store of one flagged name into another (`b = a;`, a planned join) hands `b`
 //! the value `a`'s flag answers for: the value `b` held is released, `b` stops
-//! holding a release of its own, and from here on a move of `b` sets the flag of
-//! `a`. A `b` the declaration withheld has no release to run and joins all the
+//! holding a release of its own and moves onto `a`'s backing, so from here on a
+//! move of `b` sets the flag of that value. A `b` the declaration withheld has
+//! no release to run and joins all the
 //! same; where `a` did not end up flagged the store stays on the ordinary path,
 //! which leaves `b` releasing nothing over a value it does not own.
 //!
@@ -53,7 +54,7 @@ impl Walker<'_> {
                 return;
             }
         }
-        let Some(flag) = self.drop_flags.flag_of(*local) else {
+        let Some(flag) = self.flag_of(*local) else {
             return;
         };
         // A name that does not hold its release has nothing to guard or to
@@ -87,10 +88,9 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> bool {
-        let source_flag = self.drop_flags.flag_of(source);
-        let Some(source_flag) = source_flag.filter(|_| self.holds_flagged_release(source)) else {
+        if !self.holds_flagged_release(source) {
             return false;
-        };
+        }
         if self.holds_flagged_release(target) {
             self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
             let release = self.release_over_snapshot(target, span, out);
@@ -98,21 +98,25 @@ impl Walker<'_> {
             self.store_epilogue.push(release);
             self.withhold_moved(target);
         }
-        self.drop_flags.enrol(target, source_flag);
+        // The target now names the source's value, so it reads that value's
+        // flag. It left a backing withheld above, or one the declaration
+        // withheld: no release passes to anybody.
+        let _ = self
+            .releases
+            .repoint(Backed::Local(target), Backed::Local(source));
         true
     }
 
     /// `true` when `local` carries a flag and the release that flag guards.
     fn holds_flagged_release(&self, local: LocalId) -> bool {
-        self.drop_flags.flag_of(local).is_some()
-            && self.releases.holds_release(&Backed::Local(local))
+        self.flag_of(local).is_some() && self.releases.holds_release(&Backed::Local(local))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{HirFunction, HirProgram, HirStmtKind};
+    use axle_hir::{naming, HirFunction, HirProgram, HirStmtKind};
 
     use super::*;
     use crate::tests;
@@ -129,6 +133,8 @@ mod tests {
     #[derive(Default)]
     struct FlagWrites {
         values: Vec<bool>,
+        /// The flag each `flag = true;` writes, in order.
+        set: Vec<LocalId>,
         guarded_releases: usize,
     }
 
@@ -140,6 +146,9 @@ mod tests {
                         (&assign.target, &assign.value.kind)
                     {
                         self.values.push(*value);
+                        if *value {
+                            self.set.extend(assign.target.as_local());
+                        }
                     }
                 }
             }
@@ -267,6 +276,42 @@ fn caller(n : i64) : i64 {
             writes.guarded_releases >= 2,
             "the displaced value and the shared value each release behind a flag"
         );
+    }
+
+    /// After `b = a;` the name `b` reaches `a`'s value, so the move of `b` sets
+    /// the flag `a` was declared with: the one that guards the release of the
+    /// shared value. Setting `b`'s own flag would let that release run over a
+    /// value the callee took.
+    #[test]
+    fn test_flagged_store_join_moves_the_target_onto_the_source_value() {
+        let source = format!(
+            "{SINK}fn caller(n : i64) : i64 {{
+    let mut b : i64[] = new i64[4];
+    let a : i64[] = new i64[4];
+    b = a;
+    if (n > 0) {{ sink(b); }}
+    return 0;
+}}
+"
+        );
+        let program = tests::analyze_code_uninlined(&source);
+        let f = function(&program, "caller");
+        let a = f
+            .locals
+            .iter()
+            .find(|local| local.name == "a")
+            .expect("the fixture declares `a`");
+        let mut writes = FlagWrites::default();
+        writes.visit_block(&f.body);
+        let [set] = writes.set[..] else {
+            panic!("one move, one flag set: {:?}", writes.set);
+        };
+        let set_name = f
+            .locals
+            .iter()
+            .find(|local| local.id == set)
+            .map(|l| &l.name);
+        assert_eq!(set_name, Some(&naming::moved_flag_temp(a.id)));
     }
 
     /// A store inside a branch joins the names on some paths only: no flag

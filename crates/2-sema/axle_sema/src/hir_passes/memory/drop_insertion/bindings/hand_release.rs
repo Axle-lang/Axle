@@ -133,7 +133,7 @@ impl Walker<'_> {
     pub(in super::super) fn note_own_moves(&mut self, expr: &HirExpr) {
         for local in self.call_moves.spine_moves(expr) {
             // A flagged name is answered by its flag, whichever path moved it.
-            if !self.rebindable_moves.contains(&local) || self.drop_flags.flag_of(local).is_some() {
+            if !self.rebindable_moves.contains(&local) || self.flag_of(local).is_some() {
                 continue;
             }
             let name = Backed::Local(local);
@@ -175,7 +175,7 @@ impl Walker<'_> {
             HirLValue::Local(local)
                 if self.dropped_by_hand.contains(*local)
                     || (self.rebindable_moves.contains(local)
-                        && self.drop_flags.flag_of(*local).is_none())
+                        && self.flag_of(*local).is_none())
         )
     }
 

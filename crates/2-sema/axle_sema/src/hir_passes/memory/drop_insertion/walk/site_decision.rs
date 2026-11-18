@@ -190,7 +190,7 @@ impl Walker<'_> {
     fn handover_of(&self, binding: LocalId, flag: FlagIntent) -> Handover {
         match flag {
             FlagIntent::Mint(owner) => Handover::Conditional { flag: owner },
-            FlagIntent::NoFlag | FlagIntent::Withhold(_) | FlagIntent::Join { .. } => {
+            FlagIntent::NoFlag | FlagIntent::Withhold(_) | FlagIntent::Join(_) => {
                 match self.departing.contains(binding) {
                     true => Handover::LaterInBlock,
                     false => Handover::Always,

@@ -1286,6 +1286,20 @@ fn test_a_second_origin_for_one_backing_keeps_the_first_answer() {
     assert_eq!(l.origin(&"a"), Some(Origin::Held));
 }
 
+#[test]
+fn test_resolve_answers_an_id_handed_out_before_a_merge_with_the_merged_backing() {
+    // A side table keyed by the id `b` had when it was declared must still
+    // find `b`'s storage once `b` became a name of `a`'s.
+    let mut l = L::new();
+    let a = l.declare("a");
+    let b = l.declare("b");
+    let _ = l.alias("b", "a");
+    assert_ne!(b, a, "the merge left `b`'s first id behind");
+    assert_eq!(l.resolve(b), a);
+    assert_eq!(l.resolve(a), a, "a root resolves to itself");
+    assert_eq!(l.backing_of(&"b"), Some(l.resolve(b)));
+}
+
 // ── properties over every order of the operations ────────────────────
 
 #[test]

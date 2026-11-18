@@ -2748,7 +2748,9 @@ Fait : G4 (un paramètre `own` adopté est nommé par son local d'entrée), G2 (
 de champ enum liée à un local est une vue que `AccessorViews` juge), G1 (§708 : un champ qu'un
 constructeur a écrit avant de lever est libéré sur l'arc de levée ; `UnwindOwner<F>`,
 `ExitPaths::RaisingExitsOnly`, `fields/written_fields`), G3a (`b = grow(b)` servi par le drapeau
-quand la valeur stockée est un stockage que le corps possède seul) et G.5 (le kernel porte
+quand la valeur stockée est un stockage que le corps possède seul), G3b (le drapeau appartient à
+la valeur : `DropFlags` le range par `BackingId`, un nom le lit par le support qu'il atteint,
+`ReleaseLedger::resolve` sert une clé posée avant une fusion) et G.5 (le kernel porte
 `Escape::Displaced` / `ReleaseOwner::StoreReclaims` ; les récupérations d'un champ, d'un élément
 et d'un local déposent leur verdict dans la `DecisionTable`, au nœud du stockage).
 
@@ -2756,7 +2758,7 @@ Reste, dans l'ordre :
 
 | Étape | Objet | Ce qu'il faut construire |
 |---|---|---|
-| G3b | §696, groupe d'alias dont un membre reçoit un stockage ; `drop` par un nom aliasé | un drapeau par valeur : au stockage sur l'épine du bloc déclarant, la valeur déplacée est copiée dans un temporaire dont la libération est déposée à la sortie du bloc sous l'ancien drapeau, et le nom cible est inscrit (`DropFlags::enrol`) sous un drapeau neuf déclaré au stockage ; les sorties émises après lisent le nouveau drapeau, celles d'avant l'ancien. `OwnerSet` devient une projection des supports du registre (`Backing::value_at`). Reste retenu : un stockage hors de l'épine, une cible stockée deux fois, un membre stocké comme source d'une copie |
+| G3c, G3d | §696, groupe d'alias dont un membre reçoit un stockage ; `drop` par un nom aliasé | au stockage sur l'épine du bloc déclarant, la valeur déplacée est copiée dans un temporaire placé sur le même support, qui reçoit sa libération sous l'ancien drapeau, et le nom cible passe sur un support neuf, déposé et doté d'un drapeau déclaré au stockage ; les sorties émises après lisent le nouveau drapeau, celles d'avant l'ancien. Reste retenu : un stockage hors de l'épine, une cible stockée deux fois, un membre stocké comme source d'une copie |
 | G.5b | le plancher des stockages | un `StoreSites::of(body)` (comme `AllocationSites`) des affectations dont la cible est de type possédant, fermé contre la table : un stockage sans verdict est une erreur interne. Les trois récupérations ne déposent aujourd'hui que ce qu'elles ont examiné ; un stockage de local qu'aucune récupération ne libère ne dépose rien. Les récupérations concluent puis déposent : elles ne lisent pas encore la décision déposée |
 
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un

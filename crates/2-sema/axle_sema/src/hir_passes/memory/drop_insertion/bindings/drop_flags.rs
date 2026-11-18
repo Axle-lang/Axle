@@ -32,7 +32,7 @@
 //! release ledger. Exit: each candidate is either enrolled, with a flag declared
 //! right after it and its release filed, or withheld again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
@@ -40,6 +40,8 @@ use axle_hir::{
     naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
     HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, NodeBuilder, UnaryOp,
 };
+
+use axle_sema_kernel::ownership::{BackingId, ReleaseLedger};
 
 use super::call_moves::CallMoves;
 use super::flag_candidates::{flag_candidates, Departures};
@@ -78,25 +80,34 @@ pub(in super::super) enum FlagIntent {
     /// A candidate that holds storage this body owns: file its release and mint
     /// the flag.
     Mint(LocalId),
-    /// A name that copies the owner of a flagged value: it shares the owner's
-    /// flag, so the move of either clears the one the release reads.
-    Join { alias: LocalId, owner: LocalId },
+    /// A name that copies the owner of a flagged value: it reaches the owner's
+    /// backing, so it reads that value's flag and the move of either sets the
+    /// one the release reads.
+    Join(LocalId),
     /// A candidate whose value this body does not own, so nothing releases it
     /// here: it is withheld, as a name moved on every path is.
     Withhold(LocalId),
 }
 
-/// The flags of one body: the planned candidates, and the flag minted for each.
+/// The flags of one body: the planned candidates, and the flag of each value.
+///
+/// A flag belongs to a **value**, the ledger backing it was minted for, not to
+/// a name: every name that reaches the value reads its flag, and a store that
+/// gives a name a new backing gives it that backing's flag. Which names share a
+/// value at a walk position is the ledger's answer, never a second table here.
 #[derive(Debug, Default)]
 pub(in super::super) struct DropFlags {
     /// The owners of the planned sets.
     candidates: HashSet<LocalId>,
-    /// Each alias of a planned set, with the owner it copies.
-    aliases: HashMap<LocalId, LocalId>,
+    /// The aliases of the planned sets: each reaches its owner's backing from
+    /// its declaration on, and so reads that backing's flag.
+    aliases: HashSet<LocalId>,
     /// Each owner that a statement `owner = source;` joins to the set of
     /// `source`, with that source.
     joins: HashMap<LocalId, LocalId>,
-    minted: HashMap<LocalId, LocalId>,
+    /// The flag of each value, keyed by the backing it was minted for. Ordered,
+    /// so a key two merges folded together answers the same flag every run.
+    minted: BTreeMap<BackingId, LocalId>,
 }
 
 impl DropFlags {
@@ -119,7 +130,7 @@ impl DropFlags {
         let candidates = sets.iter().map(|set| set.owner).collect();
         let aliases = sets
             .iter()
-            .flat_map(|set| set.aliases.iter().map(|alias| (*alias, set.owner)))
+            .flat_map(|set| set.aliases.iter().copied())
             .collect();
         let joins = sets
             .iter()
@@ -129,7 +140,7 @@ impl DropFlags {
             candidates,
             aliases,
             joins,
-            minted: HashMap::new(),
+            minted: BTreeMap::new(),
         }
     }
 
@@ -151,9 +162,9 @@ impl DropFlags {
         self.candidates.contains(&local)
     }
 
-    /// The owner `local` copies, when it is an alias of a planned set.
-    pub(in super::super) fn owner_of_alias(&self, local: LocalId) -> Option<LocalId> {
-        self.aliases.get(&local).copied()
+    /// `true` when `local` copies the owner of a planned set.
+    pub(in super::super) fn is_alias(&self, local: LocalId) -> bool {
+        self.aliases.contains(&local)
     }
 
     /// The owner whose value `local` names from its one store on, when a
@@ -164,22 +175,33 @@ impl DropFlags {
 
     /// `true` when `local` is the owner or an alias of a planned set.
     fn is_member(&self, local: LocalId) -> bool {
-        self.candidates.contains(&local) || self.aliases.contains_key(&local)
+        self.candidates.contains(&local) || self.aliases.contains(&local)
     }
 
-    /// The flag minted for `local`, once its declaration enrolled it.
-    pub(in super::super) fn flag_of(&self, local: LocalId) -> Option<LocalId> {
-        self.minted.get(&local).copied()
+    /// The flag minted for the backing `value`, asked through `ledger` so a key
+    /// filed before a merge still answers for the merged storage.
+    fn flag_of_value(
+        &self,
+        value: BackingId,
+        ledger: &ReleaseLedger<Backed, ReleasePlan, Withheld>,
+    ) -> Option<LocalId> {
+        if let Some(flag) = self.minted.get(&value) {
+            return Some(*flag);
+        }
+        self.minted
+            .iter()
+            .find(|(key, _)| ledger.resolve(**key) == value)
+            .map(|(_, flag)| *flag)
     }
 
-    /// `true` when no local has a flag yet, so no statement owes one anything.
+    /// `true` when no value has a flag yet, so no statement owes one anything.
     pub(in super::super) fn is_idle(&self) -> bool {
         self.minted.is_empty()
     }
 
-    /// Make `local` answer to `flag` from here on.
-    pub(in super::super) fn enrol(&mut self, local: LocalId, flag: LocalId) {
-        self.minted.insert(local, flag);
+    /// Make the value `value` answer to `flag` from here on.
+    pub(in super::super) fn enrol(&mut self, value: BackingId, flag: LocalId) {
+        self.minted.insert(value, flag);
     }
 }
 
@@ -204,11 +226,8 @@ impl Walker<'_> {
     /// frees.
     pub(in super::super) fn flag_intent(&self, decl: &HirVariableDecl) -> FlagIntent {
         let local = decl.local;
-        if let Some(owner) = self.drop_flags.owner_of_alias(local) {
-            return FlagIntent::Join {
-                alias: local,
-                owner,
-            };
+        if self.drop_flags.is_alias(local) {
+            return FlagIntent::Join(local);
         }
         if !self.drop_flags.is_candidate(local) {
             return FlagIntent::NoFlag;
@@ -238,16 +257,16 @@ impl Walker<'_> {
             FlagIntent::NoFlag => {}
             FlagIntent::Withhold(local) => self.withhold_moved(local),
             FlagIntent::Mint(local) => self.mint_flag_or_withhold(local, span, out),
-            FlagIntent::Join { alias, owner } => self.join_flag_or_withhold(alias, owner),
+            FlagIntent::Join(alias) => self.join_flag_or_withhold(alias),
         }
     }
 
-    /// Give `alias` the flag of `owner`. An owner that ended up without one was
-    /// withheld, and the alias names the same withheld value.
-    fn join_flag_or_withhold(&mut self, alias: LocalId, owner: LocalId) {
-        match self.drop_flags.flag_of(owner) {
-            Some(flag) => self.drop_flags.enrol(alias, flag),
-            None => self.withhold_moved(alias),
+    /// The declaration put `alias` on its owner's backing, so it reads that
+    /// value's flag. A value without one was withheld, and the alias names the
+    /// same withheld value.
+    fn join_flag_or_withhold(&mut self, alias: LocalId) {
+        if self.flag_of(alias).is_none() {
+            self.withhold_moved(alias);
         }
     }
 
@@ -264,11 +283,26 @@ impl Walker<'_> {
             self.withhold_moved(local);
             return;
         }
+        if self.declare_flag_of(local, span, out).is_none() {
+            self.withhold_moved(local);
+        }
+    }
+
+    /// Mint a flag, clear, for the value `local` reaches now and push its
+    /// declaration to `out`. `None`, with nothing declared, when `local`
+    /// reaches no backing.
+    pub(in super::super) fn declare_flag_of(
+        &mut self,
+        local: LocalId,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> Option<LocalId> {
+        let value = self.releases.backing_of(&Backed::Local(local))?;
         let flag = self
             .minter
             .fresh(|_| naming::moved_flag_temp(local), HirType::Bool, span);
         self.local_tys.insert(flag, HirType::Bool);
-        self.drop_flags.enrol(local, flag);
+        self.drop_flags.enrol(value, flag);
         let initial = self.flag_value(FlagState::Clear, span);
         let declaration = HirVariableDecl {
             local: flag,
@@ -278,6 +312,14 @@ impl Walker<'_> {
             mutability: Mutability::Mutable,
         };
         out.push(HirStmt::new(HirStmtKind::VariableDecl(declaration), span));
+        Some(flag)
+    }
+
+    /// The flag of the value `local` reaches at this walk position, when that
+    /// value has one.
+    pub(in super::super) fn flag_of(&self, local: LocalId) -> Option<LocalId> {
+        let value = self.releases.backing_of(&Backed::Local(local))?;
+        self.drop_flags.flag_of_value(value, &self.releases)
     }
 
     /// Withhold `local`'s release: its moves leave nothing for this scope to
@@ -327,7 +369,7 @@ impl Walker<'_> {
         }
         let mut flags: Vec<LocalId> = Vec::new();
         for local in self.call_moves.spine_moves(expr) {
-            if let Some(flag) = self.drop_flags.flag_of(local) {
+            if let Some(flag) = self.flag_of(local) {
                 if !flags.contains(&flag) {
                     flags.push(flag);
                 }
@@ -347,7 +389,7 @@ impl Walker<'_> {
         release: HirStmt,
         span: Span,
     ) -> HirStmt {
-        let Some(flag) = self.drop_flags.flag_of(local) else {
+        let Some(flag) = self.flag_of(local) else {
             return release;
         };
         let read = self.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
@@ -383,6 +425,7 @@ mod tests {
     use axle_hir::{HirFunction, HirProgram};
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::test_support::with_walker;
     use crate::tests;
 
     /// What a flag-bearing body contains, in the order the walk meets it.
@@ -603,6 +646,30 @@ fn caller(n : i64) : i64 {
 ",
         );
         assert!(flags_of(function(&program, "caller")).is_empty());
+    }
+
+    /// The slots the backing-keyed case below names.
+    const OWNER: u32 = 0;
+    const ALIAS: u32 = 1;
+    const FLAG: u32 = 2;
+
+    /// A flag belongs to the value, not to a name: a second name on the
+    /// backing reads it, and a store that moves the first name to a fresh
+    /// backing leaves the flag with the name still reaching the old value.
+    #[test]
+    fn test_drop_flag_is_read_through_the_backing_a_name_reaches_now() {
+        with_walker(|w| {
+            let (owner, alias) = (LocalId::new(OWNER), LocalId::new(ALIAS));
+            let flag = LocalId::new(FLAG);
+            let value = w.releases.declare(Backed::Local(owner));
+            w.drop_flags.enrol(value, flag);
+            let displaced = w.releases.alias(Backed::Local(alias), Backed::Local(owner));
+            w.honour(displaced);
+            assert_eq!(w.flag_of(alias), Some(flag), "the alias reaches the value");
+            let _ = w.releases.rebind(Backed::Local(owner));
+            assert_eq!(w.flag_of(owner), None, "the stored value has no flag yet");
+            assert_eq!(w.flag_of(alias), Some(flag), "the alias keeps the old one");
+        });
     }
 
     /// A binding of an `async fn` moved on one path carries a flag like any other:
