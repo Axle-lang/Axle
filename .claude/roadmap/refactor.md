@@ -2723,7 +2723,9 @@ Relevé à la relecture de la branche, sans rien changer.
 ## §714. Le codegen décide encore là où il devrait lire (reste du lot A) 🟡
 
 Audit : `.claude/audit/decisions/2026-11-18-deciders-codegen-readers.md` (18 constats).
-Fait : `spawn new` lit le même `unwind_owner` que `new` (use-after-free fermé) ; les
+Fait : `spawn new` et `new` lisent un seul verdict de libération du bloc abandonné
+(`AbandonedBlockRelease`, sur l'arête) ; la convention `fastcc` est un fait
+(`HirFunction::call_convention`) ; les
 contrôles de compte de `new T[n]` et `[v; n]` sont un seul décideur posé sur le nœud
 (`CountCeiling`, `ArrayCountProof`), et la règle `node-keyed-proof-table-in-codegen`
 interdit au codegen de lire une table indexée par `HirNodeId` ; la longueur d'un accès
@@ -2731,8 +2733,10 @@ de voie vectorielle est posée par sema (`CallEffect::buffer_len`) ; la résolut
 d'adresse de receveur nomme toutes les variantes ; l'éligibilité au transport d'échec
 est un fait (`HirFunction::failure_record`).
 
-Reste : les constats S2/S3 de l'audit non traités (8 à 11 et 13 à 18 de sa liste, état
-dans sa section *Status*), et les autres valeurs par défaut silencieuses de la table « defaults ».
+Reste : les constats 8 à 11, 13 et 14 de l'audit, chacun avec son obstacle dans la section
+*Status* (10 et 9 attendent `drop_insertion`, 11 et 14 un champ sur un nœud dont la taille
+ou le format est figé, 13 un modèle d'alias). Les constats 15 à 18 et la table « defaults »
+sont jugés : chaque défaut va dans le sens sûr.
 
 **Garde** : un test IR vu rouge par point ; une règle `axle_internal_lint` quand la
 forme est interdisable mécaniquement.

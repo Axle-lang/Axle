@@ -87,4 +87,12 @@ hold no HIR decision by construction. Every finding below is in `axle_codegen`.
 | 6 | done — `HirFunction::failure_record` |
 | 7 | done — `hir_analyses::call_convention` stamps `HirFunction::call_convention`; `is_fastcc_eligible` reads it beside the linkage. The codegen predicate had no `c_export` edge: an `extern "C" fn` with a body was defined `fastcc` in a whole-program build (an S1 the table missed). Guard: `call_convention` unit tests, `extern_export_convention_ir` over `ffi/extern_export_keeps_the_c_convention.axle` (red before) |
 | 12 | done — the receiver resolution names every variant |
-| 8–11, 13–18 | open — see the ledger entry |
+| 8 | open, S3 — `return_attrs::plan` joins `return_nullability` (via `admits_nonnull_attr`) and `may_throw` for `nonnull` / `noundef`; `noalias` is no longer gated, so the table's `returns_fresh_alloc && !may_throw` is stale. A stamp needs a `HirFunction` field written after `may_throw_post_fault` and `main_signature`, and the plan's type-driven tests (scalar, `weak`, `shared`) move to the sema row |
+| 9 | open, S3 — the dispatcher test compares the current function with `trait_destroy_fns`; the statement that would carry the verdict, `DropTraitObject`, is built by `drop_insertion` |
+| 10 | open, S3 — the three skips go when `drop_insertion` stops emitting releases of inlined fields; that is its perimeter |
+| 11 | open, S3 — `is_inline_struct_element` recurses in `read/place.rs`; a stamp on the place would sit on `HirExpr`, whose size is pinned |
+| 13 | open, S2 — the per-block load caches hold codegen's alias rule; a sema alias stamp on the local and the 37 cache sites are a design of their own |
+| 14 | open, S3 — `DataInit` for `ArrayRepeat` needs a field on a serialised variant, a schema bump |
+| 15 | no change — the rule is `axle_hir`'s (`RefcountAtomicity::of_class`) and codegen applies it; a missing class answers `Atomic`, the safe side |
+| 16–18 | no change — each default runs the safe direction (the `memset` kept, no branch hint, no purity or termination attribute): a miss costs performance, never correctness |
+| defaults | no change — every row of *Defaults that choose* now runs the safe direction; the thunk row was #1, and an unstamped allocation edge is `Withheld` (#2) |
