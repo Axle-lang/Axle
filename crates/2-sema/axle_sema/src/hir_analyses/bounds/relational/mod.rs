@@ -73,7 +73,7 @@ pub(crate) use run::run;
 /// Re-exported because the accessor-coalesce folder beside this one discharges
 /// a read's lower bound on the same witness `fault_lower` does, and a consumer
 /// reading a weaker set would keep a guard its sibling drops.
-pub(crate) use dataflow::nonneg::nonneg_locals;
+pub(crate) use dataflow::nonneg::proven_nonneg_locals;
 
 /// The conditional-fault elision reached from the accessor-coalesce folder
 /// beside this one: its `shape`/`rewrite` read the guard a bounded read faults

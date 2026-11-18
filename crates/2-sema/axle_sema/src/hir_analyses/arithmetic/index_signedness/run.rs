@@ -15,7 +15,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.functions.iter_mut() {
         let nonneg_set = nonneg::compute_nonneg_locals(&f.body);
         stamp::stamp_block(&mut f.body, &nonneg_set);
-        f.nonneg_locals = nonneg_set;
+        f.set_nonneg_locals(nonneg_set);
     }
 }
 

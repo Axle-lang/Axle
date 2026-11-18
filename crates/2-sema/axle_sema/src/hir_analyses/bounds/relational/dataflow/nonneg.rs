@@ -83,6 +83,19 @@ fn nonneg_window(ty: &axle_hir::HirType) -> Interval {
     }
 }
 
+/// The lower-bound witness every consumer of `f` reads: the seed set
+/// `index_signedness` stamped, with the relational proof over the body as it
+/// stands now unioned on top.
+///
+/// The one place the two engines meet. The relational proof is recomputed rather
+/// than stamped because the consumers run after rewrites of the body, and it is
+/// a pure function of the body they hand it.
+pub(crate) fn proven_nonneg_locals(f: &axle_hir::HirFunction) -> HashSet<LocalId> {
+    let mut proven = f.nonneg_locals.clone();
+    proven.extend(nonneg_locals(&f.body));
+    proven
+}
+
 /// Increments of one step a run is assumed unable to make: a counter that would
 /// need more of them than this to leave its type's window is taken never to wrap.
 ///

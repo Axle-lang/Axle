@@ -48,44 +48,42 @@ impl HirVisitMut for AllocRouter {
                 m.settle_unzeroed_request();
                 let (strat, check) = strategy::decide_new_array(m, holder);
                 m.set_strategy(strat);
-                m.runtime_check = check;
+                m.set_runtime_check(check);
             }
             HirExprKind::ArrayRepeat {
                 value,
                 count,
                 uninit_ok,
-                strategy: strat,
-                fill_byte,
                 headered,
-                count_proof: _,
+                ..
             } => {
-                *strat = strategy::decide_array_repeat(value, count, *uninit_ok, *headered);
+                let strat = strategy::decide_array_repeat(value, count, *uninit_ok, *headered);
                 // Stamp the byte-replicable fill byte alongside the tier so
                 // codegen reads it instead of re-classifying the lowered
                 // value. A `uninit_ok` buffer skips the fill entirely, so its
                 // byte is irrelevant — leave it `None`.
-                *fill_byte = if *uninit_ok {
+                let fill = if *uninit_ok {
                     None
                 } else {
                     strategy::byte_replicable_fill_byte(value)
                 };
+                expr.kind.set_array_form_strategy(strat);
+                expr.kind.set_array_repeat_fill_byte(fill);
             }
-            HirExprKind::HeapArrayInit {
-                strategy: strat, ..
-            } => {
+            HirExprKind::HeapArrayInit { .. } => {
                 // A dynamic `T[]` literal is always a header-bearing libc-heap
                 // buffer (never stack / arena), so the paired scope-exit
                 // `DropArray` releases it with `libc::free`. Mirrors the
                 // `headered` `ArrayRepeat` tier decision.
-                *strat = HirAllocStrategy::LibcMalloc;
+                expr.kind
+                    .set_array_form_strategy(HirAllocStrategy::LibcMalloc);
             }
-            HirExprKind::ArrayConcat {
-                strategy: strat, ..
-            } => {
+            HirExprKind::ArrayConcat { .. } => {
                 // A spread/concat is a runtime-sized header-bearing libc-heap buffer —
                 // never a compile-time constant total, so the constant-only huge tier
                 // cannot apply. The libc-vs-huge split is chosen at runtime; the free is tier-agnostic.
-                *strat = strategy::decide_array_concat();
+                expr.kind
+                    .set_array_form_strategy(strategy::decide_array_concat());
             }
             // Non-allocation variants are enumerated, not folded into `_`:
             // a future allocating `HirExprKind` would otherwise fall through,

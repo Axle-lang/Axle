@@ -36,10 +36,10 @@ use axle_hir::{FunctionId, HirCallExpr, HirExpr, HirProgram, HirStmt, TypeId};
 
 use crate::call::edge::CallEdge;
 use crate::call::from_hir::{shares_caller_frame, EdgeSemantics, TraitPolicy};
-use crate::call::trait_rows::TraitRows;
 use crate::call::resolve::{
     resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target, CtorIndex, DtorIndex,
 };
+use crate::call::trait_rows::TraitRows;
 
 /// Whether a function's own frame reaches a suspension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,11 +237,7 @@ impl SuspendingFrames {
 
 /// Every body slot `method_index` of `trait_id` can enter, one per implementor
 /// row — the closed set codegen's `switch` dispatches over.
-fn slot_bodies(
-    rows: &TraitRows,
-    trait_id: TypeId,
-    method_index: u32,
-) -> SiteBodies {
+fn slot_bodies(rows: &TraitRows, trait_id: TypeId, method_index: u32) -> SiteBodies {
     rows.rows_of(trait_id).map_or(SiteBodies::NoBody, |bodies| {
         SiteBodies::Bodies(
             bodies

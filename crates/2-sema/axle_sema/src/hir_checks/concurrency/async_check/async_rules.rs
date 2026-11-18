@@ -28,8 +28,8 @@ use axle_hir::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
 use axle_hir::suspension::SuspensionKind;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirCallExpr, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt,
-    HirStmtKind, HirType, SpawnResult, TypeId,
+    HirCallExpr, HirExpr, HirExprKind, HirFunction, HirProgram, HirSpawn, HirStmt, HirStmtKind,
+    HirType, SpawnResult, TypeId,
 };
 
 use axle_hir_facts::call::from_hir::TraitPolicy;

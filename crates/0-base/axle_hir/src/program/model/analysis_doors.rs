@@ -7,21 +7,30 @@
 //! protocol between writers (when there is more than one) lives on the door
 //! that owns it.
 
+use std::collections::HashSet;
+
 use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 
 use crate::program::AnalysesRun;
 use crate::stmt::LoopUnrollDirective;
 use crate::{
-    BoundsCheckPolicy, BulkBounds, FailureRecord, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirArrayLen,
-    HirForOfStmt, HirFunction, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirLoopMeta,
-    HirNewArray, HirProgram, HirTripCount, InclusiveStep, IndexSignedness, InlineHint,
-    IntrinsicLowering,
+    ArrayCountCheck, BoundsCheckPolicy, BulkBounds, FailureRecord, HirAllocStrategy, HirAllocation,
+    HirArenaAllocation, HirArrayLen, HirExprKind, HirForOfStmt, HirFunction, HirIndexExpr,
+    HirLValue, HirLenSource, HirLocal, HirLoopMeta, HirNewArray, HirProgram, HirTripCount,
+    InclusiveStep, IndexSignedness, InlineHint, IntrinsicLowering, LocalId,
 };
 
 impl HirFunction {
     /// Stamp [`Self::uses_arena`]; `hir_analyses::arena_usage` alone concludes it.
     pub fn set_uses_arena(&mut self, uses_arena: bool) {
         self.uses_arena = uses_arena;
+    }
+
+    /// Stamp [`Self::nonneg_locals`]; `hir_analyses::index_signedness` alone
+    /// concludes it. A consumer wanting a richer set unions its own proof on top
+    /// and does not write it back.
+    pub fn set_nonneg_locals(&mut self, nonneg_locals: HashSet<LocalId>) {
+        self.nonneg_locals = nonneg_locals;
     }
 
     /// Stamp [`Self::uses_arena_finalizers`]; `hir_analyses::arena_usage` alone
@@ -179,6 +188,37 @@ impl HirNewArray {
     /// Stamp [`Self::strategy`]; `hir_analyses::alloc_routing` alone concludes it.
     pub fn set_strategy(&mut self, strategy: HirAllocStrategy) {
         self.strategy = strategy;
+    }
+
+    /// Stamp the sign guard the allocation starts with;
+    /// `hir_analyses::alloc_routing` concludes it from the count's shape, and
+    /// [`HirExprKind::set_array_count_proof`] is the door for what a later
+    /// analysis proves about it.
+    pub fn set_runtime_check(&mut self, runtime_check: ArrayCountCheck) {
+        self.runtime_check = runtime_check;
+    }
+}
+
+impl HirExprKind {
+    /// Stamp the strategy an array form carries inline (`ArrayRepeat`,
+    /// `HeapArrayInit`, `ArrayConcat`); a no-op for every other expression, whose
+    /// payload struct has its own `set_strategy`. `hir_analyses::alloc_routing`
+    /// alone concludes it.
+    pub fn set_array_form_strategy(&mut self, found: HirAllocStrategy) {
+        if let Self::ArrayRepeat { strategy, .. }
+        | Self::HeapArrayInit { strategy, .. }
+        | Self::ArrayConcat { strategy, .. } = self
+        {
+            *strategy = found;
+        }
+    }
+
+    /// Stamp the byte an `ArrayRepeat` fills with; a no-op for every other
+    /// expression. `hir_analyses::alloc_routing` alone concludes it.
+    pub fn set_array_repeat_fill_byte(&mut self, found: Option<u8>) {
+        if let Self::ArrayRepeat { fill_byte, .. } = self {
+            *fill_byte = found;
+        }
     }
 }
 

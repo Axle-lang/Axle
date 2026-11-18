@@ -14,8 +14,8 @@ use axle_hir::{FunctionId, HirProgram, TypeId};
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use super::edge::CallEdge;
-use super::trait_rows::TraitRows;
 use super::resolve::{CtorIndex, DtorIndex};
+use super::trait_rows::TraitRows;
 
 /// How a vtable slot is treated.
 #[derive(Debug)]
