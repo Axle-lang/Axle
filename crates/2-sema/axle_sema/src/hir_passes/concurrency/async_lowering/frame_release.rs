@@ -147,10 +147,10 @@ impl FrameSlots {
         let HirExprKind::Field(f) = &expr.kind else {
             return None;
         };
-        match &f.receiver.kind {
-            HirExprKind::Param(p) if *p == self.param => Some(f.index),
-            _ => None,
-        }
+        f.receiver
+            .reads_param()
+            .filter(|param| *param == self.param)
+            .map(|_| f.index)
     }
 
     /// `true` when `expr` is a direct read of a frame field.
@@ -209,21 +209,57 @@ impl FrameSlots {
                     },
                 })
             }),
-            HirStmtKind::Expression(e) => match &e.kind {
-                HirExprKind::RefcountDec {
-                    class_id: Some(class),
-                    inner,
-                    ..
-                } => self.slot(inner, |field| {
-                    ReleasedSlot::Value(AsyncFrameDrop {
-                        field,
-                        kind: AsyncDropKind::Shared(Some(*class)),
-                    })
-                }),
-                _ => None,
-            },
-            _ => None,
+            HirStmtKind::Expression(e) => self.strong_release_slot(e),
+            HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::Free(_)
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Error => None,
         }
+    }
+
+    /// The slot a strong `RefcountDec` expression releases, when it names the
+    /// class and reads a frame field.
+    fn strong_release_slot(self, expr: &HirExpr) -> Option<ReleasedSlot> {
+        let HirExprKind::RefcountDec {
+            class_id: Some(class),
+            inner,
+            ..
+        } = &expr.kind
+        else {
+            return None;
+        };
+        self.slot(inner, |field| {
+            ReleasedSlot::Value(AsyncFrameDrop {
+                field,
+                kind: AsyncDropKind::Shared(Some(*class)),
+            })
+        })
     }
 
     /// The release of the frame field `operand` reads, built by `released` once
