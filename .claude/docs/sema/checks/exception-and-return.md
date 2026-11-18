@@ -258,7 +258,7 @@ fn returnsString() : string {
 
 ## See also
 
-- [`flow-reachability.md`](flow-reachability.md) — E0001 + reachability
+- [`flow-reachability.md`](flow-reachability.md) — E0009 (missing return) + reachability
 - [`../typing/assignability.md`](../typing/assignability.md)
 - [`../../errors/catalogue.md`](../../errors/catalogue.md)
 
