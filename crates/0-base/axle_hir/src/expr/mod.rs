@@ -51,6 +51,7 @@ mod pure_leaf;
 mod realloc;
 mod roundtrip;
 mod signedness;
+mod storage_origin;
 mod trivial_leaf;
 mod unwind_edge;
 mod value_children;
@@ -84,6 +85,7 @@ pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,
 };
+pub use storage_origin::StorageOrigin;
 pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
 pub use vector_op::VectorOp;
 pub use vector_shape::{VectorElem, VectorShape};
