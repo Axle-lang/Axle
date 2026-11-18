@@ -137,7 +137,9 @@ impl HirVisit for AliasBuilder {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             let origin = match decl.init.as_ref() {
-                Some(init) if is_fresh_array_alloc(init) => {
+                // Read bare: a cast over the allocation stays `Unknown`, the
+                // answer the idioms were proven against.
+                Some(init) if init.allocation_shape() == Some(AllocationShape::ArrayBuffer) => {
                     let buffer = FreshBuffer {
                         number: self.next_fresh,
                     };
@@ -235,12 +237,6 @@ impl HirVisit for UseOrder {
         }
         walk_hir_lvalue(self, lvalue);
     }
-}
-
-/// `true` for an init that produces a self-contained fresh array
-/// buffer — a distinct allocation no other prior binding can alias.
-fn is_fresh_array_alloc(init: &HirExpr) -> bool {
-    init.allocation_shape() == Some(AllocationShape::ArrayBuffer)
 }
 
 /// Peel `Cast` / re-bind wrappers to the bare source local of an
