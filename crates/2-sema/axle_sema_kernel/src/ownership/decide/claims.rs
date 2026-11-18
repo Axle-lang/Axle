@@ -48,7 +48,7 @@ impl<C: Ord + Clone, N: Ord + Clone> FieldClaims<C, N> {
     }
 
     /// Record a claim; a repeat is the same claim.
-    pub fn claim(&mut self, class: C, field: N) {
+    pub fn claim_field(&mut self, class: C, field: N) {
         self.claims.insert(FieldClaim { class, field });
     }
 

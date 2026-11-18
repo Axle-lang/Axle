@@ -128,7 +128,7 @@ pub(crate) fn destructor_binding_the_field(
 
 fn proven_fields(holder: TypeId) -> FieldClaims<TypeId, u32> {
     let mut proven = FieldClaims::new();
-    proven.claim(holder, FIELD_INDEX);
+    proven.claim_field(holder, FIELD_INDEX);
     proven
 }
 

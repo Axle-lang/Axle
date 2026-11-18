@@ -47,7 +47,7 @@ pub(crate) fn proven_teardowns(
     let mut proven = FieldClaims::new();
     for (holder, index) in fields {
         if holder_can_be_a_value(program, holder) {
-            proven.claim(holder, index);
+            proven.claim_field(holder, index);
         }
     }
     proven
@@ -154,11 +154,11 @@ impl TeardownClaims {
                 continue;
             };
             for candidate in candidates(destructor) {
-                claims.claim(candidate.holder, candidate.index);
+                claims.claim_field(candidate.holder, candidate.index);
             }
             for index in kept_by_author(destructor, self_param, ownership) {
                 if proven.holds(&class, &index) {
-                    claims.claim(class, index);
+                    claims.claim_field(class, index);
                 }
             }
         }

@@ -849,7 +849,7 @@ Kernel (`crates/2-sema/axle_sema_kernel/src/ownership/decide/`, HIR-free, generi
 | `ReleaseOwner` (11 variants), `LeakReason`, `Refusal { NoRuleClaimed, TwoRulesClaimed }`, `Decision { normal, unwind: Option<_> }` | `release.rs` | |
 | `decide(&SiteFacts) -> Decision` | `rules.rs` | pure, `#[must_use]`, no `_` arm |
 | `DecisionTable::{new, file -> Filed { Accepted, Held }, get, close -> Closed<S>}` | `table.rs` | `close` reuses the ledger's `Closed` (`Closed::from_parts`, `ownership/close.rs`) |
-| `FieldClaims::{claim, holds, verify -> FieldClaimCheck}` | `claims.rs` | both directions |
+| `FieldClaims::{claim_field, holds, verify -> FieldClaimCheck}` | `claims.rs` | both directions |
 
 24 tests in `decide/tests.rs`, including the exhaustive
 `test_decide_every_site_facts_combination_yields_one_owner`. **No sema caller yet.**

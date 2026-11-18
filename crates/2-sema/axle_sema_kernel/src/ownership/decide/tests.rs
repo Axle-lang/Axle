@@ -657,7 +657,7 @@ fn test_decision_table_close_lists_unproven_and_missing() {
 fn claims(pairs: &[(&'static str, u32)]) -> FieldClaims<&'static str, u32> {
     let mut claims = FieldClaims::new();
     for (class, field) in pairs {
-        claims.claim(*class, *field);
+        claims.claim_field(*class, *field);
     }
     claims
 }

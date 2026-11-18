@@ -76,7 +76,7 @@ impl WrittenFields {
     fn claims_filed(&self, ctor: FunctionId) -> FieldClaims<FunctionId, u32> {
         let mut claims = FieldClaims::new();
         for index in &self.filed {
-            claims.claim(ctor, *index);
+            claims.claim_field(ctor, *index);
         }
         claims
     }
@@ -86,7 +86,7 @@ impl WrittenFields {
     fn claims_proven(&self, ctor: FunctionId) -> FieldClaims<FunctionId, u32> {
         let mut claims = FieldClaims::new();
         for index in self.owed.iter().filter(|index| self.spine.contains(index)) {
-            claims.claim(ctor, *index);
+            claims.claim_field(ctor, *index);
         }
         claims
     }
