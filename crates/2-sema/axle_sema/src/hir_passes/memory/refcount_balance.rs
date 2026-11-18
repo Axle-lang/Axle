@@ -46,9 +46,9 @@ use axle_hir::visitor::{
     HirStmtRewrite,
 };
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator, ParamId,
-    ParamRcConvention, PointerNullability,
+    AggregateFlow, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator,
+    ParamId, ParamRcConvention, PointerNullability,
 };
 
 use axle_hir_facts::ownership::rc::{
@@ -309,6 +309,10 @@ impl<'a> Walker<'a> {
     /// no matching dec: one count leaked, against the underflow the missing
     /// inc costs every literal that *is* torn down.
     ///
+    /// A stored operand that is itself an aggregate (a struct literal as a
+    /// field of another) is descended into: the outer teardown releases the
+    /// inner field, so the inner literal owes its inc as much as the outer.
+    ///
     /// Descends through `Cast`, an `Assign` value, and the value-out
     /// conditional branches (`match` / `?:` / `??` arms — the positions a
     /// bound aggregate can be constructed at through a runtime branch) via
@@ -317,21 +321,20 @@ impl<'a> Walker<'a> {
     /// statement walk) nor a hoisted-scope body, so no site is counted
     /// twice.
     fn collect_aggregate_incs(&mut self, expr: &HirExpr, out: &mut Vec<HirStmt>) {
-        if let HirExprKind::EnumCtor { payload, .. } = &expr.kind {
-            for arg in payload {
-                self.co_own_operand(arg, expr.span, out);
+        match expr.aggregate_flow() {
+            AggregateFlow::Stores(operands) => {
+                for operand in operands {
+                    self.co_own_operand(operand, expr.span, out);
+                    self.collect_aggregate_incs(operand, out);
+                }
             }
-        } else if let HirExprKind::StructInit(literal) = &expr.kind {
-            for field in &literal.fields {
-                self.co_own_operand(&field.value, expr.span, out);
+            AggregateFlow::Forwards(inner) => self.collect_aggregate_incs(inner, out),
+            AggregateFlow::Branching => {
+                if let Some(control_flow) = expr.as_control_flow() {
+                    control_flow.for_each_branch(|branch| self.collect_aggregate_incs(branch, out));
+                }
             }
-        } else if let HirExprKind::Cast(c) = &expr.kind {
-            self.collect_aggregate_incs(&c.expr, out);
-        } else if let HirExprKind::Assign(a) = &expr.kind {
-            self.collect_aggregate_incs(&a.value, out);
-        } else if let Some(cf) = expr.as_control_flow() {
-            // Value-out conditional branches (`match` / `?:` / `??` arms).
-            cf.for_each_branch(|b| self.collect_aggregate_incs(b, out));
+            AggregateFlow::Leaf => {}
         }
     }
 

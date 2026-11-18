@@ -100,8 +100,8 @@ pub use build::{
     NodeBuilder, NodeIdRemap, PositionalArgs, SpliceMap,
 };
 pub use expr::{
-    root_binding_of_expr, root_binding_of_lvalue, AccessBytes, AllocationShape, ArgHandover,
-    BoundsCheckPolicy, CallEffect, CallReturn, Capture, CaptureMode, CaptureSource,
+    root_binding_of_expr, root_binding_of_lvalue, AccessBytes, AggregateFlow, AllocationShape,
+    ArgHandover, BoundsCheckPolicy, CallEffect, CallReturn, Capture, CaptureMode, CaptureSource,
     ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds, CountSource, EnvTier, ExprWrite,
     FieldWrite, FoldedRoundTrip, HandedRelease, HirAllocation, HirArenaAllocation, HirArithBinary,
     HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary,

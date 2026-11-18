@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A struct literal nested as a field of another struct literal holds a
+// `Shared<T>` it aliases: the outer struct's teardown releases the inner
+// field, and the local the field was read from releases its own. Without the
+// increment at the nested literal both releases land on one count and the
+// second underflows it.
+//
+// `Point::drop()` bumps a heap cell, so the cell reads exactly 1:
+//   * a missing inc -> strong-count underflow abort (exit 1)
+//   * a missing dec -> leak (cell 0, exit 3)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Point {
+    cell : i64;
+    pub(file) v : i32;
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.v = v;
+    }
+    drop() {
+        unsafe {
+            let mut p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+struct Holder { s : Shared<Point>; }
+
+struct Outer { h : Holder; }
+
+fn read(o : Outer) : i32 {
+    return o.h.s.v;
+}
+
+fn scope(cell : i64) : i32 {
+    let p : Shared<Point> = share new Point(cell, 5);
+    let o : Outer = Outer { h: Holder { s: p } };
+    return read(o) + p.v;
+}
+
+fn main() : i32 {
+    let mut cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let mut i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    let total : i32 = scope(cell);
+    let mut seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (total != 10) { return 2; }
+    if (seen != 1) { return 3; }
+    return 0;
+}
