@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0774
+// `new Holder(p)` with a non-null `p` and candidates `(Point)` and
+// `(Point | null)`: the argument fits the first exactly and the second by
+// wrapping, so neither is selected — the same refusal a numeric widening earns.
+class Point {
+    pub x : i32;
+    constructor(x : i32) { self.x = x; }
+}
+class Holder {
+    pub kind : i32;
+    constructor(a : Point) { self.kind = 1; }
+    constructor(a : Point | null) { self.kind = 2; }
+}
+fn main() : i32 {
+    let p : Point = new Point(1);
+    return new Holder(p).kind;
+}

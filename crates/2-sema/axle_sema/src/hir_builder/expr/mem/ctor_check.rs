@@ -16,10 +16,9 @@ use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirExpr, HirType, TypeId};
 
-use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::expr::dispatch::calls::{self, resolution};
 use crate::hir_builder::expr::leaves::literals;
 use crate::hir_builder::expr::mem::value_gestures;
 
@@ -273,7 +272,7 @@ fn args_assignable(ctx: &LowerCtx, fid: FunctionId, arg_types: &[HirType]) -> bo
         && arg_types
             .iter()
             .zip(params.iter())
-            .all(|(arg, param)| ctx.is_assignable_in(arg, param, AssignContext::CallArgument))
+            .all(|(arg, param)| resolution::arg_compatibility(ctx, param, arg).is_some())
 }
 
 /// User-visible parameter types of a ctor (its params minus the receiver).

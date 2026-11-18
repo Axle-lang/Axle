@@ -184,13 +184,19 @@ fn main() : i32 {
 The resolution lives in one place, `hir_builder/expr/mem/ctor_check.rs`, read by
 both the `new` site and `super`. The chosen constructor is stamped on the
 allocation node (`HirAllocation::ctor_fid`), so codegen calls it rather than
-re-selecting by class. E0774 names every candidate in its message.
+re-selecting by class. Whether an argument fits a parameter is the method
+overloads' own door (`calls::resolution::arg_compatibility`), so the null layer
+is read the same way for a constructor: `(C)` and `(C | null)` are told apart by
+an argument that may be null, and a non-null one fits both (E0774). E0774 names
+every candidate in its message.
 
 **Fix:** pass a value whose type selects exactly one candidate, or give the
 constructors different arities. A call where no candidate takes that many
 arguments stays **E0006**.
 
-Held by `classes/ambiguous_constructor_call.axle`; the resolving form is held by
+Held by `classes/ambiguous_constructor_call.axle`,
+`classes/ambiguous_constructor_null_layer.axle` and
+`tests/samples/compile_pass/classes/ctor_overload_by_nullability.axle`; the resolving form is held by
 `tests/samples/compile_pass/classes/multiple_constructors_resolve_by_arity.axle`.
 `E0773` (a fixed-size field's non-constant `T[N](…)` fill) is the code before it,
 and `E0774` is followed by `E0775`.
