@@ -102,13 +102,11 @@ pub(in super::super) struct DropFlags {
 impl DropFlags {
     /// The candidates of `f`.
     ///
-    /// Empty for an `async fn`: its locals become coroutine-frame fields after
-    /// this pass, and a guard reading a flag would address storage the edges
-    /// that replay it do not have.
+    /// An `async fn` is planned like any other: the flag is a body local, so the
+    /// frame rewrite gives it a field beside the binding it guards, and every
+    /// guard that reads it, in the statement stream or on an unwind edge,
+    /// addresses that field.
     pub(in super::super) fn planned(f: &HirFunction, inputs: FlagInputs<'_>) -> Self {
-        if f.is_async {
-            return Self::default();
-        }
         let sets = OwnerSet::keep_joined_pairs(
             flag_candidates(&f.body, inputs.calls, inputs.results, inputs.departures)
                 .into_iter()
@@ -605,5 +603,24 @@ fn caller(n : i64) : i64 {
 ",
         );
         assert!(flags_of(function(&program, "caller")).is_empty());
+    }
+
+    /// A binding of an `async fn` moved on one path carries a flag like any other:
+    /// the flag is a body local, which the frame rewrite lifts beside the binding.
+    #[test]
+    fn test_drop_flag_is_minted_for_a_binding_of_an_async_fn() {
+        let program = tests::analyze_code_uninlined(
+            "fn sink(own xs : i64[]) : void {}
+async fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    await Async::sleep(1);
+    if (n > 0) { sink(a); }
+    return 0;
+}
+",
+        );
+        let flags = flags_of(function(&program, "caller"));
+        assert_eq!(flags.len(), 1, "one conditional move, one flag");
     }
 }

@@ -266,7 +266,7 @@ flag. It qualifies only a name that is a set of its own (no alias, no join) and 
 since a store after a `drop` is answered by the re-armed release (above) and a flag would answer for
 the same value twice. A `drop` inside a `defer` or a `finally` still withholds the name.
 
-A name assigned from another outside that shape, declared in an `async fn`, or
+A name assigned from another outside that shape, or
 moved by the same statement that stores into it (`b = grow(b)`) is not a candidate, and the
 declaration withholds it as before. A candidate
 whose release cannot be filed under its own name when the declaration is reached is withheld
@@ -279,6 +279,12 @@ What still leaks, never frees twice:
 - a call argument that raises before the callee is entered: the flag is already set, so the
   name's value leaks on that path;
 - a store of a value this body does not own: the displaced value leaks.
+
+A binding of an `async fn` is planned like any other. The flag is a body local, so the
+frame rewrite (`async_lowering`) gives it a field beside the binding: it survives a suspension, and
+every guard that reads it, in the statement stream or on an unwind edge, addresses that field. A
+frame field a body hands on whole (the moved name) stays off the teardown descriptor, so a cancelled
+coroutine leaks it and never releases it twice.
 
 ## See also
 

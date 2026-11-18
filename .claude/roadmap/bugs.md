@@ -65,7 +65,7 @@ nue (`new T(..)`, `new T[n]`) et celui d'un appel dont le callee rend son résul
 unique (`CalleeReturns::hands_over`). Restent retenus par nom : un local initialisé par un appel
 qui peut rendre un alias, ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé
 (un store sur la colonne vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée
-avant, une source jamais stockée), un nom nommé par un `drop` qui a un alias ou reçoit un store, déclaré dans une `async fn`, et la
+avant, une source jamais stockée), un nom nommé par un `drop` qui a un alias ou reçoit un store, et la
 stdlib HTTP quand un `throw` précède le `grow` dans le même corps de boucle (`httpline.axle` ~92,
 à reprouver).
 
@@ -82,7 +82,6 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 | résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | rien de sûr : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom ; reste retenu tant que l'ensemble d'alias n'est pas suivi |
 | ensemble d'alias dont un membre reçoit un store | `Scan::serves` (aucun store dans un ensemble qui a des alias) | un store déplace une valeur qu'un autre membre nomme encore : il faut un drapeau par valeur, pas par ensemble |
 | nom nommé par `drop` avec un alias ou un store | `Scan::drops_leave_the_set_alone` | un `drop` par un nom d'un ensemble libère une valeur qu'un autre membre nomme ; un store après un `drop` est réarmé par `hand_release`, et un drapeau répondrait deux fois de la même valeur |
-| binding d'une `async fn` | `DropFlags::planned` rend l'ensemble vide | le drapeau doit être un champ du cadre de coroutine que les arêtes de rejeu retrouvent |
 | `httpline.axle` ~92 | un `throw` avant le `grow` dans le corps de boucle | à reprouver une fois les formes ci-dessus servies |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,

@@ -67,6 +67,10 @@ under **Breaking**.
   A name that stands alone and is never reassigned now releases at its scope exit on the path that
   skipped the `drop`, and never where the `drop` ran.
 
+- **A buffer an `async fn` hands to an `own` parameter on one path is released on the other.**
+  The binding leaked whenever the branch that moved it was skipped. The flag that tells the two
+  paths apart now lives in the coroutine frame, so it survives a suspension.
+
 - **An object a function means to hand on is released when the function leaves without it.**
   `let t = new Leaf(x); check(x); return t;` leaked `t` when `check` raised, and so did the
   same shape ending in `h.a = t` or in a call that takes `t` by `own`, or an early `return`

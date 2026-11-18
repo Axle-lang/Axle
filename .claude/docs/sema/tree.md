@@ -1183,7 +1183,7 @@ src/
       range_check.rs                          85
       return_type.rs                         108
       shared_value_type.rs                    58
-  hir_passes/                              50155  (295 fichiers)
+  hir_passes/                              50153  (295 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1279,7 +1279,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                29815  (183 fichiers)
+    memory/                                29813  (183 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1291,7 +1291,7 @@ src/
       ptr_offset.rs                          255
       refcount_balance.rs                    441
       retention.rs                            82
-      drop_insertion/                      19753  (116 fichiers)
+      drop_insertion/                      19751  (116 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            129
         exit_paths_tests.rs                  864  [test]
@@ -1299,14 +1299,14 @@ src/
         mod.rs                                90
         test_support.rs                      185  [test]
         tests.rs                            2032  [test]
-        bindings/                           4379  (22 fichiers)
+        bindings/                           4377  (22 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      243
           caller_owned_params.rs             147
           classify.rs                        154
           departing.rs                       364
           departure_kinds.rs                  64
-          drop_flags.rs                      381
+          drop_flags.rs                      379
           explicit_free.rs                   227
           flag_candidates.rs                 450
           flag_in_place.rs                   109
