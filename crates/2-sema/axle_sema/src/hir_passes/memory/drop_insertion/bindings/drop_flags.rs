@@ -162,7 +162,7 @@ impl DropFlags {
     }
 
     /// `true` when no local has a flag yet, so no statement owes one anything.
-    fn is_idle(&self) -> bool {
+    pub(in super::super) fn is_idle(&self) -> bool {
         self.minted.is_empty()
     }
 

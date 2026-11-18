@@ -5,8 +5,10 @@
 //! That only holds for a local whose every departure and every store the walk
 //! can see, so the answer is a conjunction of facts about the whole body:
 //!
-//! * the name leaves **only** as an argument of a call on a statement's spine
-//!   (`MovedLocals::rebindable`), so the walk sees each departure;
+//! * the name leaves **only** as a call argument in code the walk reads in
+//!   place (`MovedLocals::flaggable`), so the walk marks each departure: ahead of
+//!   the statement for a call on its spine, at the argument itself for any other
+//!   (`bindings::flag_in_place`);
 //! * the binding is a `let` in a block, whose initialiser delivers storage this
 //!   body solely owns — a fresh allocation, or a call whose callee provably
 //!   hands its result over (`CalleeReturns::hands_over`): the storage the
@@ -67,8 +69,9 @@ impl OwnerSet {
 pub(in super::super) struct Departures<'a> {
     /// Every local some departure takes out of its scope.
     pub(in super::super) all: &'a HashSet<LocalId>,
-    /// The locals that leave only as an argument of a call on a statement's spine.
-    pub(in super::super) rebindable: &'a HashSet<LocalId>,
+    /// The locals that leave only as a call argument, in code the walk reads in
+    /// place ([`MovedLocals::flaggable`](super::moved_out::MovedLocals::flaggable)).
+    pub(in super::super) flaggable: &'a HashSet<LocalId>,
 }
 
 /// The owner sets of `body` a drop flag can serve.
@@ -87,6 +90,8 @@ pub(in super::super) fn flag_candidates(
         copies: HashMap::new(),
         loop_inits: HashSet::new(),
         moved_at: HashMap::new(),
+        spine_moves: HashMap::new(),
+        call_moves_anywhere: HashMap::new(),
         entangled: HashSet::new(),
         stores: HashMap::new(),
         statement_stores: HashMap::new(),
@@ -115,6 +120,11 @@ struct Scan<'a> {
     loop_inits: HashSet<LocalId>,
     /// The block depths a call on a statement's spine moves each local from.
     moved_at: HashMap<LocalId, HashSet<usize>>,
+    /// How many spine calls move each local.
+    spine_moves: HashMap<LocalId, usize>,
+    /// How many calls anywhere move each local: more than on the spine is a
+    /// move under a condition, a short-circuit or an initialiser.
+    call_moves_anywhere: HashMap<LocalId, usize>,
     /// The locals assigned the value of another name, or moved by the statement
     /// that also stores into them.
     entangled: HashSet<LocalId>,
@@ -178,13 +188,16 @@ impl Scan<'_> {
                 && !self.loop_inits.contains(&member)
                 && !self.entangled.contains(&member)
                 && self.stores.get(&member) == self.statement_stores.get(&member)
-                && (!departures.all.contains(&member) || departures.rebindable.contains(&member))
+                && (!departures.all.contains(&member) || departures.flaggable.contains(&member))
                 && (!set.has_aliases() || !self.stores.contains_key(&member))
         });
         let moved_somewhere_else = set.members().any(|member| {
-            self.moved_at
-                .get(&member)
-                .is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
+            let off_spine = self.call_moves_anywhere.get(&member) != self.spine_moves.get(&member);
+            off_spine
+                || self
+                    .moved_at
+                    .get(&member)
+                    .is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
         });
         every_member_is_sound && moved_somewhere_else
     }
@@ -230,6 +243,7 @@ impl Scan<'_> {
         let moved = self.calls.spine_moves(expr);
         for local in &moved {
             self.moved_at.entry(*local).or_default().insert(self.depth);
+            *self.spine_moves.entry(*local).or_default() += 1;
         }
         let HirExprKind::Assign(assign) = &expr.kind else {
             return;
@@ -268,6 +282,9 @@ impl HirVisit for Scan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        for local in self.calls.moved_arguments(expr) {
+            *self.call_moves_anywhere.entry(local).or_default() += 1;
+        }
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(target) = &assign.target {
                 *self.stores.entry(*target).or_default() += 1;
@@ -343,7 +360,7 @@ mod tests {
         };
         let departures = Departures {
             all: &moved.all,
-            rebindable: &moved.rebindable,
+            flaggable: &moved.flaggable,
         };
         let found = flag_candidates(&f.body, calls, results, departures);
         let members: HashSet<LocalId> = found.iter().flat_map(OwnerSet::members).collect();

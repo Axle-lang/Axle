@@ -84,6 +84,8 @@ impl HirStmtRewrite for Walker<'_> {
             // bindings get scope-exit cleanup. Each is rewritten through its own
             // pushed scope frame, so the enclosing stack is undisturbed.
             self.reach_blocks_of(&mut stmt);
+            // After the reach, so the mark blocks it builds are not walked again.
+            self.flag_moves_in_place(&mut stmt);
             self.rewrite_stmt(stmt, &mut rewritten);
             self.watch_departing_binding(declared);
         }
@@ -115,6 +117,7 @@ impl HirStmtRewrite for Walker<'_> {
             // A tail that hands a name to a callee is read as a statement is: the
             // pre-walk counted it on a spine, so the walk must note it. A flagged
             // name is marked ahead of the tail, which runs after every statement.
+            self.flag_tail_moves_in_place(result);
             let marks = self.flag_moves_before(result, tail_span);
             rewritten.extend(marks);
             self.note_own_moves(result);

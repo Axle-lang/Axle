@@ -29,7 +29,10 @@ Deviations from §3, decided on reading the code:
 - The unwind owner rides on the constructor (`HirFunction`), not on each allocation payload: it depends on the constructor alone, and the payloads have no `Default` (96 literals).
 - Step 8 alone would only rename `AllocEscape` (each tier already has its one releaser: stack dtor, heap scope release, arena rewind, refcount). It is worth doing only with step 9's departures, so 8 and 9 land together. The drop flag is a local `drop_insertion` mints itself, so a verdict stamped before it cannot name the flag: the flag key is the owning binding.
 
-Next: steps 8 + 9 together (departures fed to `decide`; closes §695, the rest of §696, §700), then 10 (the verifier), then 11 (one field plan).
+| `802b8cb50` | §700 fixed: `bindings/departing`, the frame owns a fresh binding until it leaves its block |
+| (last commit) | §696, move off a statement's spine: `bindings/flag_in_place` marks the flag at the argument. **Committed before its corpus run**: run `cargo test -p axle_sema --lib`, the integration corpus and `-- --ignored alloc_balanced` first; on green, remove that form from the §696 table and add the CHANGELOG line |
+
+Next, in order: verify the last commit; §696 `b = a` and `for`-header forms (both leak, probes in `target/hook-samples/p696/`); §695; then 10 (the verifier) and 11 (one field plan).
 
 ## 0.A Handoff, 2026-11-17
 

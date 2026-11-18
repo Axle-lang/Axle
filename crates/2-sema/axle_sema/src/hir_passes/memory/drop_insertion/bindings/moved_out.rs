@@ -36,6 +36,11 @@ pub(in super::super) struct MovedLocals {
     /// afterwards can be given its release back (`bindings::hand_release`);
     /// a departure the walk cannot see would release that value twice.
     pub(in super::super) rebindable: HashSet<LocalId>,
+    /// The locals of [`Self::all`] that leave **only** as a call argument, each
+    /// in code the walk reads in place: on a spine or off it, but never inside
+    /// a deferred body. A drop flag can mark every such departure where it
+    /// happens (`bindings::flag_in_place`).
+    pub(in super::super) flaggable: HashSet<LocalId>,
 }
 
 /// Collect every local that is *moved out* of its scope — passed to an
@@ -60,6 +65,7 @@ pub(in super::super) fn collect_moved_out(
         moved: HashSet::new(),
         moved_beyond_calls: HashSet::new(),
         call_departures: HashMap::new(),
+        seen_call_departures: HashMap::new(),
         spine_departures: HashMap::new(),
         unseen_depth: 0,
         calls,
@@ -90,6 +96,8 @@ struct MovedOutCollector<'a> {
     moved_beyond_calls: HashSet<LocalId>,
     /// How many call-argument departures each local has in the whole body.
     call_departures: HashMap<LocalId, usize>,
+    /// How many of those sit outside every deferred body.
+    seen_call_departures: HashMap<LocalId, usize>,
     /// How many of those sit on the spine of a statement the walk reads.
     spine_departures: HashMap<LocalId, usize>,
     /// How deep the visit is inside a statement the drop-insertion walk does
@@ -106,16 +114,20 @@ struct MovedOutCollector<'a> {
 impl MovedOutCollector<'_> {
     /// Close the visit: the moved set, and the part of it only calls move.
     fn finish(self) -> MovedLocals {
-        let rebindable = self
-            .moved
-            .iter()
-            .copied()
-            .filter(|local| !self.moved_beyond_calls.contains(local))
-            .filter(|local| self.call_departures.get(local) == self.spine_departures.get(local))
-            .collect();
+        let only_by_calls = |counted: &HashMap<LocalId, usize>| -> HashSet<LocalId> {
+            self.moved
+                .iter()
+                .copied()
+                .filter(|local| !self.moved_beyond_calls.contains(local))
+                .filter(|local| self.call_departures.get(local) == counted.get(local))
+                .collect()
+        };
+        let rebindable = only_by_calls(&self.spine_departures);
+        let flaggable = only_by_calls(&self.seen_call_departures);
         MovedLocals {
             all: self.moved,
             rebindable,
+            flaggable,
         }
     }
 
@@ -245,6 +257,9 @@ impl HirVisit for MovedOutCollector<'_> {
                 for id in self.calls.moved_arguments(expr) {
                     self.moved.insert(id);
                     *self.call_departures.entry(id).or_default() += 1;
+                    if self.unseen_depth == 0 {
+                        *self.seen_call_departures.entry(id).or_default() += 1;
+                    }
                 }
             }
 

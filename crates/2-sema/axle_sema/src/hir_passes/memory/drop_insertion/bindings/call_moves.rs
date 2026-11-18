@@ -10,9 +10,11 @@
 //! in a position the callee keeps — conservative towards leaking, because an
 //! unknown callee counts as keeping its argument.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, LocalId, TypeId};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType, LocalId, TypeId,
+};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultProofs};
@@ -36,6 +38,17 @@ impl CallMoves<'_> {
     /// names a local and that the callee keeps. Empty when `call` is not a
     /// call.
     pub(in super::super) fn moved_arguments(&self, call: &HirExpr) -> Vec<LocalId> {
+        self.moved_argument_positions(call)
+            .into_iter()
+            .map(|(_, local)| local)
+            .collect()
+    }
+
+    /// [`Self::moved_arguments`] with the position each local is passed at.
+    pub(in super::super) fn moved_argument_positions(
+        &self,
+        call: &HirExpr,
+    ) -> Vec<(usize, LocalId)> {
         let HirExprKind::Call(c) = &call.kind else {
             return Vec::new();
         };
@@ -43,8 +56,15 @@ impl CallMoves<'_> {
             .iter()
             .enumerate()
             .filter(|(index, arg)| self.call_keeps_arg(call, &c.target, *index, &arg.ty))
-            .filter_map(|(_, arg)| arg.peel_to_local())
+            .filter_map(|(index, arg)| arg.peel_to_local().map(|local| (index, local)))
             .collect()
+    }
+
+    /// The call nodes on the spine of `expr` ([`Self::spine_moves`]).
+    pub(in super::super) fn spine_calls(&self, expr: &HirExpr) -> HashSet<HirNodeId> {
+        let mut calls = HashSet::new();
+        collect_spine_calls(expr, &mut calls);
+        calls
     }
 
     /// The locals handed over by a call that `expr` evaluates unconditionally:
@@ -124,5 +144,19 @@ impl CallMoves<'_> {
     /// hands a fresh value over.
     fn result_may_borrow_arguments(&self, call: &HirExpr) -> bool {
         result_may_borrow_arguments(&call.ty, self.results.launched_hands_over(call))
+    }
+}
+
+/// Gather the call nodes on the spine of `expr`: the shape
+/// [`CallMoves::spine_moves`] follows, through a store's value and a call's
+/// arguments.
+fn collect_spine_calls(expr: &HirExpr, calls: &mut HashSet<HirNodeId>) {
+    if let HirExprKind::Assign(assign) = &expr.kind {
+        collect_spine_calls(&assign.value, calls);
+    } else if let HirExprKind::Call(call) = &expr.kind {
+        calls.insert(expr.id);
+        for arg in &call.args {
+            collect_spine_calls(arg, calls);
+        }
     }
 }

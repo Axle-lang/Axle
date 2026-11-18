@@ -13,6 +13,7 @@ pub(super) mod departing;
 pub(super) mod drop_flags;
 pub(super) mod explicit_free;
 pub(super) mod flag_candidates;
+pub(super) mod flag_in_place;
 pub(super) mod flagged_stores;
 pub(super) mod hand_release;
 pub(super) mod moved_out;

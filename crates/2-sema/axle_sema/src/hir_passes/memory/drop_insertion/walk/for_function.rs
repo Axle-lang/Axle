@@ -103,6 +103,7 @@ impl<'a> Walker<'a> {
         let MovedLocals {
             all: moved_out,
             rebindable: rebindable_moves,
+            flaggable: flaggable_moves,
         } = collect_moved_out(
             &f.body,
             call_moves,
@@ -137,7 +138,7 @@ impl<'a> Walker<'a> {
                 },
                 departures: Departures {
                     all: &moved_out,
-                    rebindable: &rebindable_moves,
+                    flaggable: &flaggable_moves,
                 },
                 dropped: &dropped_by_hand,
                 withheld: &withheld_by_text,
