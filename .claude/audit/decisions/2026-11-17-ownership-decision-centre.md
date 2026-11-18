@@ -34,6 +34,111 @@ Deviations from §3, decided on reading the code:
 
 Next, in order: verify the last commit; §696 `b = a` and `for`-header forms (both leak, probes in `target/hook-samples/p696/`); §695; then 10 (the verifier) and 11 (one field plan).
 
+### 0.B What remains, in order
+
+Every probe below is built with `axle build <file> -O 0 --alloc-stats` and run;
+`allocs > frees` is the leak. Common header for the §696 probes:
+
+```axle
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+fn eat(own n : Node) : i32 { return n.n; }
+```
+
+**1. Verify `a347591a1` (§696, move off a statement's spine).** Committed before
+its corpus run. Run, through `guard`: `cargo test -p axle_sema --lib`,
+`cargo build -p axle_cli`, `cargo test -p axle_cli --test integration`, then
+`-- --ignored alloc_balanced`. Green: remove the "déplacement hors d'une
+instruction" row from §696, add a CHANGELOG `Fixed` line. Red, the likely
+suspects: the `{ flag = true; a }` block read by a check that runs after
+`drop_insertion` (flow, `async_check`, `closeable_check`), or a flag-candidate
+test in `bindings/flag_candidates.rs` that pinned a condition move as refused.
+
+**2. §696, `b = a` then a move on one path.** Leaks 4 allocations of 4 → 1 free:
+
+```axle
+fn f(c : i32) : i32 {
+    let mut b = new Node(0);
+    let a = new Node(c);
+    b = a;                         // `entangled`: b names a's value, undeclared
+    if (c > 5) { return eat(b); }
+    return 0;
+}
+```
+
+Two leaks in one: the `Node(0)` `b = a` displaces, and `a`/`b` on the path that
+skips `eat`. The clause is `Scan::entangled` in `bindings/flag_candidates.rs`.
+Lifting it means following, at each store, which name holds which value: the
+store `b = a` makes `{a, b}` one owner set from that point (the `let b = a`
+case already is one, `OwnerSet`), and the displaced `Node(0)` is a reassignment
+release (`reclaim/`), refused today because `b` is in `moved_out`.
+
+**3. §696, binding of a `for` header.** Leaks 2 → 1:
+
+```axle
+fn f(c : i32) : i32 {
+    let mut t = 0;
+    for (let a = new Node(c); t < 1; t = t + 1) {
+        if (c > 5) { return eat(a); }
+    }
+    return 0;
+}
+```
+
+Clause: `loop_inits` in `flag_candidates`. The flag must be declared before the
+loop (the header's `let` is not a statement of a block, so `settle_drop_flag`
+has no block to push it into); `handle_stmt`'s `ForLoop` arm is where the init
+is walked.
+
+**4. The other §696 forms.** A call result that may alias (`hands_over` false)
+stays withheld by design. `drop` in a branch is §482 (its own entry). A binding
+of an `async fn` needs the flag as a coroutine-frame field. `httpline.axle` ~92
+to re-measure once 2 and 3 land.
+
+**5. §695, a value replaced while a task reads it.** Repro:
+`tests/samples/compile_pass/concurrency/l1b_spawn_then_reassign_no_uaf.axle`
+(5 allocations, 4 releases). The superseded buffer must be released after the
+`await` of every task launched on it. The proof exists for a binding never
+reassigned (`escape/handover/joined_tasks`: `EscapesToJoinedTasks`, released at
+normal exits only through `CleanupEntry::ReleaseAfterTasks`); it has to be
+extended to the value a reassignment displaces: at `s = …`, bind the displaced
+value to a fresh temp and file a `ReleaseAfterTasks` for it, under the same
+"awaited on every path to a normal exit" verdict (`dataflow::pending`). The
+array literal initialiser is not a bare `HeapAlloc`, so the survey in
+`joined_tasks/launches.rs` has to accept it too.
+
+**6. Steps 8 + 9.** Do not start with step 8: alone it renames `AllocEscape`.
+What remains of 9 after items 1–5 is to make `bindings/departing`,
+`bindings/drop_flags` and the handover state their verdict as `Departures`
+given to the kernel's `decide`, and file the `Decision` per site in a
+`DecisionTable` — the input step 10 needs. Each producer keeps its proof; only
+the verdict moves.
+
+**7. Step 10, the verifier.** A `Verify` row after `drop_insertion`
+(`hir_builder/pipeline/checks_schedule.rs`) closing the `DecisionTable` against
+every allocation site: `Unproven` and a second filing are internal errors with
+the site's span; `Leaked { reason }` is listed under `AXLE_OWNERSHIP_AUDIT`.
+Needs item 6 first, or every site reads as missing. Guard: a corpus test with a
+non-vacuity floor (`axle_sema/tests/`, beside `receiver_retention.rs`).
+
+**8. Step 11, one field plan.** `fields_with_shared_slots` is now one answer
+read by both `synth_dtor` and `drop_insertion::fields::field_plan` (b4cdd5e5f),
+but `FieldPlan::build` still solves twice (`enum_field_owners.rs` before the
+transforms, `program_facts.rs` inside `drop_insertion`). Keep `synth_dtor`'s
+solve, widen `released_enum_fields` to `released_fields`, and have
+`drop_insertion` check both directions with the kernel's `FieldClaims::verify`
+instead of solving again. The second solve also feeds overwrite reclaim for
+non-enum fields, so the claim must be widened before the solve is removed.
+
+Open doubt, no repro (from step 5's reading): `elem_disqualifier` and
+`reclaim_lends` read "lent for the call" with the sync `retains_arg` while an
+`async` callee reads until its `await`. An element passed to an `async fn` and
+overwritten before the `await` ran correct and balanced; what protects it is
+not identified.
+
 ## 0.A Handoff, 2026-11-17
 
 ### 0.1 Branch and commits
