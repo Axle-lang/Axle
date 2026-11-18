@@ -52,6 +52,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         statement_copies: Vec::new(),
         stores: HashMap::new(),
         statement_stores: HashMap::new(),
+        statement_store_depths: HashMap::new(),
     };
     scan.visit_block(body);
     scan.verdict(departures)
@@ -95,6 +96,8 @@ pub(super) struct Scan<'a> {
     pub(super) stores: HashMap<LocalId, usize>,
     /// The stores that are a statement, or a block's tail, by themselves.
     pub(super) statement_stores: HashMap<LocalId, usize>,
+    /// The block depth of each store that is a statement of its own, per local.
+    pub(super) statement_store_depths: HashMap<LocalId, Vec<usize>>,
 }
 
 impl Scan<'_> {
@@ -184,7 +187,7 @@ impl Scan<'_> {
                 && (!departures.all.contains(&member) || departures.flaggable.contains(&member))
                 && (!set.has_aliases()
                     || set.joined.contains(&member)
-                    || !self.stores.contains_key(&member))
+                    || self.store_splits_the_value(member, *owner_depth))
         });
         let leaves_at_another_depth = |depths: Option<&HashSet<usize>>| {
             depths.is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
@@ -199,6 +202,24 @@ impl Scan<'_> {
         every_member_is_sound
             && self.drops_leave_the_set_alone(set)
             && (moved_somewhere_else || judged_by_the_set_it_joins)
+    }
+
+    /// `true` when no store into `member` displaces a value the rest of its set
+    /// still names behind the walk's back: there is none, or one statement of
+    /// the owner's own block. That store runs on every path through the
+    /// block, and the walk gives the name a value of its own there while the
+    /// value it leaves keeps its flag (`bindings::flagged_stores`). A store
+    /// anywhere else runs on some paths only, and a second one would split a
+    /// value the first already split.
+    fn store_splits_the_value(&self, member: LocalId, owner_depth: usize) -> bool {
+        match self.stores.get(&member) {
+            None => true,
+            Some(1) => self
+                .statement_store_depths
+                .get(&member)
+                .is_some_and(|depths| depths.as_slice() == [owner_depth]),
+            Some(_) => false,
+        }
     }
 
     /// `true` when `set` is not dropped by hand, or is a lone owner never stored
@@ -258,6 +279,22 @@ impl Scan<'_> {
         }
     }
 
+    /// Record the depth of `expr` when it is a statement storing into a local.
+    ///
+    /// Asked of statements only: the split of a shared value is placed among a
+    /// block's statements, and a store parked in a block's tail is not one.
+    fn note_statement_store_depth(&mut self, expr: &HirExpr) {
+        let HirExprKind::Assign(assign) = &expr.kind else {
+            return;
+        };
+        if let HirLValue::Local(target) = &assign.target {
+            self.statement_store_depths
+                .entry(*target)
+                .or_default()
+                .push(self.depth);
+        }
+    }
+
     /// Count the moves on the spine of `expr`, which runs whenever the
     /// statement holding it runs: an expression statement, a block's tail, a
     /// `let` initialiser or a `return` value. A move there is unconditional at
@@ -289,6 +326,7 @@ impl HirVisit for Scan<'_> {
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             self.note_statement(expr);
             self.note_statement_copy(expr);
+            self.note_statement_store_depth(expr);
         }
         if let HirStmtKind::VariableDecl(HirVariableDecl {
             init: Some(init), ..

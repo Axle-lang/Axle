@@ -2750,7 +2750,11 @@ constructeur a écrit avant de lever est libéré sur l'arc de levée ; `UnwindO
 `ExitPaths::RaisingExitsOnly`, `fields/written_fields`), G3a (`b = grow(b)` servi par le drapeau
 quand la valeur stockée est un stockage que le corps possède seul), G3b (le drapeau appartient à
 la valeur : `DropFlags` le range par `BackingId`, un nom le lit par le support qu'il atteint,
-`ReleaseLedger::resolve` sert une clé posée avant une fusion) et G.5 (le kernel porte
+`ReleaseLedger::resolve` sert une clé posée avant une fusion), G3c (un store unique, instruction
+du bloc du propriétaire, dans un membre d'un ensemble d'alias coupe la valeur : un instantané placé
+sur le même support reçoit la libération sous l'ancien drapeau, le nom stocké passe sur un support
+neuf doté d'un drapeau déclaré au store, `bindings::split_store`, `ReleaseLedger::names_reaching`)
+et G.5 (le kernel porte
 `Escape::Displaced` / `ReleaseOwner::StoreReclaims` ; les récupérations d'un champ, d'un élément
 et d'un local déposent leur verdict dans la `DecisionTable`, au nœud du stockage).
 
@@ -2758,7 +2762,7 @@ Reste, dans l'ordre :
 
 | Étape | Objet | Ce qu'il faut construire |
 |---|---|---|
-| G3c, G3d | §696, groupe d'alias dont un membre reçoit un stockage ; `drop` par un nom aliasé | au stockage sur l'épine du bloc déclarant, la valeur déplacée est copiée dans un temporaire placé sur le même support, qui reçoit sa libération sous l'ancien drapeau, et le nom cible passe sur un support neuf, déposé et doté d'un drapeau déclaré au stockage ; les sorties émises après lisent le nouveau drapeau, celles d'avant l'ancien. Reste retenu : un stockage hors de l'épine, une cible stockée deux fois, un membre stocké comme source d'une copie |
+| G3d | §696, `drop` par un nom aliasé | le drapeau étant celui de la valeur, un `drop` par n'importe quel nom qui atteint le support le lève avant la libération : lever la clause `drops_leave_the_set_alone` pour un ensemble d'alias qu'aucun store ne touche. Reste retenu : un ensemble lâché à la main qui reçoit un store (réarmé par nom par `hand_release`) |
 | G.5b | le plancher des stockages | un `StoreSites::of(body)` (comme `AllocationSites`) des affectations dont la cible est de type possédant, fermé contre la table : un stockage sans verdict est une erreur interne. Les trois récupérations ne déposent aujourd'hui que ce qu'elles ont examiné ; un stockage de local qu'aucune récupération ne libère ne dépose rien. Les récupérations concluent puis déposent : elles ne lisent pas encore la décision déposée |
 
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un

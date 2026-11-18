@@ -64,7 +64,10 @@ nue (`new T(..)`, `new T[n]`) ou d'un appel dont le callee rend son résultat en
 qui sort. Restent retenus par nom : un local initialisé par un appel qui peut rendre un alias, ou
 par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
 vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
-jamais stockée) et un nom nommé par un `drop` qui a un alias ou reçoit un store. Un nom déplacé
+jamais stockée), un membre d'un ensemble d'alias stocké hors d'une instruction du bloc du
+propriétaire ou plus d'une fois, et un nom nommé par un `drop` qui a un alias ou reçoit un store.
+Un store unique, instruction du bloc du propriétaire, dans un membre d'un ensemble d'alias coupe
+la valeur (`bindings::split_store`) : chaque moitié garde son drapeau. Un nom déplacé
 par l'instruction même qui lui assigne (`b = grow(b)`) est servi quand la valeur stockée est un
 stockage que ce corps possède seul.
 
@@ -79,13 +82,14 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 | Forme retenue | Clause qui la retient | Ce que lever demande |
 |---|---|---|
 | résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | par conception : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom, et aucune preuve d'unicité n'existe sans suivre l'ensemble d'alias ; reste retenu |
-| ensemble d'alias dont un membre reçoit un store | `Scan::serves` (aucun store dans un ensemble qui a des alias) | un store déplace une valeur qu'un autre membre nomme encore : il faut un drapeau par valeur, pas par ensemble |
+| ensemble d'alias dont un membre reçoit un store sous une branche, ou deux | `Scan::store_splits_the_value` | la coupe de la valeur n'a lieu que sur les chemins qui passent par le store : il faut un ordre de libération qui suive le chemin, pas celui de la marche |
 | nom nommé par `drop` avec un alias ou un store | `Scan::drops_leave_the_set_alone` | un `drop` par un nom d'un ensemble libère une valeur qu'un autre membre nomme ; un store après un `drop` est réarmé par `hand_release`, et un drapeau répondrait deux fois de la même valeur |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
 `.../drop_in_a_branch_releases_on_the_other_path.axle`,
-`.../async_binding_moved_on_one_path_releases_on_the_other.axle` et les cas
+`.../async_binding_moved_on_one_path_releases_on_the_other.axle`,
+`.../alias_set_with_a_store_releases_both_values.axle` et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
 `drop_releases.rs` et `test_drop_flag_*` de `drop_flags.rs` tiennent les formes servies ; un cas
 par forme retenue s'ajoute à l'extension.

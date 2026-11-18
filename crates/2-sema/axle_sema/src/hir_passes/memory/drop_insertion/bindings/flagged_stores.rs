@@ -57,6 +57,10 @@ impl Walker<'_> {
         let Some(flag) = self.flag_of(*local) else {
             return;
         };
+        if self.value_is_shared(*local) {
+            self.split_shared_value(*local, store, span, out);
+            return;
+        }
         // A name that does not hold its release has nothing to guard or to
         // free; the flag is left alone rather than describing storage no exit
         // reads.

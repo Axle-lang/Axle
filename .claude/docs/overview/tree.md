@@ -690,7 +690,7 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                1071  [test]
     transfers.rs                             324
-  ownership/                                2754  (24 fichiers)
+  ownership/                                2767  (24 fichiers)
     backing.rs                               319
     close.rs                                  96
     mod.rs                                    53
@@ -712,11 +712,11 @@ src/
       leave.rs                               159
       mod.rs                                  39
       tests.rs                               730  [test]
-    ledger/                                  362  (5 fichiers)
+    ledger/                                  375  (5 fichiers)
       mod.rs                                 136
-      read.rs                                109
+      read.rs                                122
       report.rs                              117
-      tests.rs                              1424  [test]
+      tests.rs                              1439  [test]
       write.rs                               230  [test]
   pass/                                      765  (3 fichiers)
     contract.rs                              242

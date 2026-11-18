@@ -1300,6 +1300,21 @@ fn test_resolve_answers_an_id_handed_out_before_a_merge_with_the_merged_backing(
     assert_eq!(l.backing_of(&"b"), Some(l.resolve(b)));
 }
 
+#[test]
+fn test_names_reaching_follows_an_alias_and_drops_a_rebound_name() {
+    // `let b = a;` then `a = new ..;`: the old value is `b`'s alone, and the
+    // new one `a`'s alone.
+    let mut l = L::new();
+    l.declare("a");
+    let _ = l.alias("b", "a");
+    assert_eq!(l.names_reaching(&"a"), ["a", "b"]);
+    assert_eq!(l.names_reaching(&"b"), ["a", "b"]);
+    let _ = l.rebind("a");
+    assert_eq!(l.names_reaching(&"a"), ["a"]);
+    assert_eq!(l.names_reaching(&"b"), ["b"]);
+    assert!(l.names_reaching(&"never").is_empty());
+}
+
 // ── properties over every order of the operations ────────────────────
 
 #[test]

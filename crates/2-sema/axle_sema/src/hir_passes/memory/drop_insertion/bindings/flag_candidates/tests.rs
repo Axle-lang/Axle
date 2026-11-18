@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{LocalId, TypeIndices};
+use axle_hir::{naming, LocalId, TypeIndices};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
@@ -23,7 +23,9 @@ use crate::tests;
 const SINK: &str = "fn sink(own xs : i64[]) : void {}
 ";
 
-/// The names of the locals of `caller` the scan accepts.
+/// The names of the locals of `caller` the scan accepts, as the author wrote
+/// them: the scan reads the body after the pass ran, and a temporary the pass
+/// minted (the snapshot a split store declares) is no binding of the author's.
 fn candidate_names(source: &str) -> Vec<String> {
     let program = tests::analyze_code_uninlined(source);
     let facts = OwnershipFacts::build(&program);
@@ -73,6 +75,7 @@ fn candidate_names(source: &str) -> Vec<String> {
     f.locals
         .iter()
         .filter(|local| members.contains(&local.id))
+        .filter(|local| !naming::is_compiler_temporary(&local.name))
         .map(|local| local.name.clone())
         .collect()
 }
@@ -248,10 +251,11 @@ fn caller() : i64 {
     assert!(candidate_names(source).is_empty());
 }
 
-/// A store into a member of a set displaces a value another member still
-/// names: no flag stands for that.
+/// A store into a member of a set, written as a statement of the owner's
+/// block, gives that name a value of its own while the other keeps the old
+/// one: the walk splits the value there, and each half keeps a flag.
 #[test]
-fn test_flag_candidates_refuses_a_set_whose_member_is_stored_into() {
+fn test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_in_the_declaring_block() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
     let mut a : i64[] = new i64[4];
@@ -259,6 +263,46 @@ fn test_flag_candidates_refuses_a_set_whose_member_is_stored_into() {
     let b : i64[] = a;
     if (n > 0) {{ sink(b); }}
     a = new i64[2];
+    return 0;
+}}
+"
+    );
+    assert_eq!(
+        candidate_names(&source),
+        vec!["a".to_string(), "b".to_string()]
+    );
+}
+
+/// A store under a branch splits the value on some paths only: no static
+/// release order follows that, so the set keeps no flag.
+#[test]
+fn test_flag_candidates_refuses_an_alias_set_whose_member_is_stored_in_a_branch() {
+    let source = format!(
+        "{SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 0) {{ sink(b); }}
+    if (n > 1) {{ a = new i64[2]; }}
+    return 0;
+}}
+"
+    );
+    assert!(candidate_names(&source).is_empty());
+}
+
+/// A second store into the same member would split a value the first one
+/// already split.
+#[test]
+fn test_flag_candidates_refuses_an_alias_set_whose_member_is_stored_twice() {
+    let source = format!(
+        "{SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 0) {{ sink(b); }}
+    a = new i64[2];
+    a = new i64[3];
     return 0;
 }}
 "

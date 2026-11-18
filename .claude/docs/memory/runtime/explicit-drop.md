@@ -229,7 +229,7 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | a spine call that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
 | a call off the spine (a condition, `&&`, a ternary) | the argument `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the call is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
-| a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own |
+| a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own. When another name still reaches the old value the store splits it instead (below) |
 | a store of any other value | the flag is set after the store, so the exit does not release a value another owner frees |
 | a `drop` of the name (`Walker::free_stmt`) | the flag is set before the release the `drop` emits, and the scope-exit release is not retracted: it reads the flag |
 
@@ -260,8 +260,33 @@ declaration joins the owner's backing (`ReleaseLedger::alias`), so it reads the 
 **One flag for the value**, set by the move of any name that reaches it, read by the one
 release the ledger files for the backing. The pre-walk groups such names into an `OwnerSet`
 only to prove the conditions below; the set carries no identity. It is a candidate only when
-every departure of every member is a statement-spine call and no member is stored into: a
-store would displace a value another member still names. A chain `let c = b;` is the same set.
+every departure of every member is a statement-spine call and every member is stored into at
+most once, by a statement of the owner's own block. A chain `let c = b;` is the same set.
+
+A store into one name of a value other names still reach **splits the value**
+(`bindings::split_store`). Releasing the old value at the store would free what the others
+still read, and leaving its release with the stored name would free the new value on the paths
+that moved the old one:
+
+```
+let mut a = new T();   let __moved$a = false;
+let b = a;
+let old = a;           let __moved$a2 = false;   // ahead of the store
+a = new T();
+if (!__moved$a2) { release(a); }                 // every exit after the store
+if (!__moved$a)  { release(old); }               // the old value, under its own flag
+```
+
+| Step | What it does |
+|---|---|
+| snapshot | `old` copies the value ahead of the store and joins its backing; the name that held the release hands it to `old`, registered in the owner's block |
+| the stored name | moves to a fresh backing (`ReleaseLedger::rebind`); when the value is storage this body owns it is filed there and given a flag of its own, declared at the store, otherwise nothing releases it |
+| the other names | still reach the old backing, so a later move of `b` sets the flag that guards `old` (`ReleaseLedger::names_reaching` is who still shares the value) |
+| the exits | one emitted before the store read the old flag over `a`; one emitted after reads the new flag over `a` and the old one over `old` |
+
+The store must be a statement of the owner's own block, so it runs on every path that reaches
+the exits after it, and the name must be stored into once. A store under a branch, a second
+store, a block's tail and a member stored as the source of a copy keep the set unflagged.
 
 The flag is declared beside the owner, so every member must be declared in the owner's block or
 inside it. A value block hides the other direction: `let words = ["ab", "cd"];` lowers to
@@ -311,7 +336,10 @@ What still leaks, never frees twice:
   move it;
 - a call argument that raises before the callee is entered: the flag is already set, so the
   name's value leaks on that path;
-- a store of a value this body does not own: the displaced value leaks.
+- a store of a value this body does not own into a name no other name shares: the displaced
+  value leaks;
+- the slots of an owning-element array a split hands to its snapshot: the snapshot is not the
+  proven sole owner of the slots, so its release frees the buffer and leaves them.
 
 A binding of an `async fn` is planned like any other. The flag is a body local, so the
 frame rewrite (`async_lowering`) gives it a field beside the binding: it survives a suspension, and

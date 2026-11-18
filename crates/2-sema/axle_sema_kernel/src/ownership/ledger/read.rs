@@ -27,6 +27,19 @@ impl<K: Eq + Hash + Clone, P, R> ReleaseLedger<K, P, R> {
         self.backings.resolve(id)
     }
 
+    /// Every name that reaches the storage `name` reaches, `name` among them,
+    /// in the order they first reached it; empty for a name never seen.
+    ///
+    /// "Who else still names this value" is asked here rather than of a set
+    /// kept beside the ledger, so the answer is the identity the release is
+    /// filed by: a store that moved a name off the backing has taken it out.
+    pub fn names_reaching(&self, name: &K) -> &[K] {
+        match self.backings.find(name) {
+            Some(backing) => self.backings.members(backing),
+            None => &[],
+        }
+    }
+
     /// The shape of the storage `name` reaches, whoever releases it — and
     /// whether or not anybody does.
     pub fn plan(&self, name: &K) -> Option<&P> {

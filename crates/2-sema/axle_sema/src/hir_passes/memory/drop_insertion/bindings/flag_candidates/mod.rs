@@ -24,10 +24,13 @@
 //!   owner no store touches (`bindings::hand_release` re-arms a store after it).
 //!
 //! A `let alias = owner;` names the storage a second time without a second
-//! release, so the two are one `OwnerSet`: the flag stands for the set, the
-//! move of any member sets it, and the set is a candidate only when every
-//! departure of every member is a call the walk sees and no member is stored
-//! into, so no store displaces a value another member still names.
+//! release, so the two are one `OwnerSet`: the flag of the value they share
+//! (`bindings::drop_flags`) is set by the move of any member, and the set is a
+//! candidate only when every departure of every member is a call the walk sees
+//! and every member is stored into at most once, by a statement of the owner's
+//! block. There the walk splits the value (`bindings::split_store`): the name
+//! stored into starts a value of its own, and the one it leaves keeps its flag
+//! for the members that still name it.
 //!
 //! A statement `target = source;` between two names of one block joins the
 //! same way from the store on (`OwnerSet::joined`): the target owns a value

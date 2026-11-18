@@ -1592,3 +1592,54 @@ fn scenario(log : Shared<Log>) : void {
 "#,
     );
 }
+
+#[test]
+fn test_own_move_of_an_alias_set_with_a_store_taken() {
+    assert_drop_count(
+        "own_move_of_an_alias_set_with_a_store_taken",
+        1,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    let b : Node = a;
+    if (log.n == 0) { eat(b); return; }
+    a = new Node(2, log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_an_alias_set_with_a_store_skipped() {
+    assert_drop_count(
+        "own_move_of_an_alias_set_with_a_store_skipped",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    let b : Node = a;
+    if (log.n == 7) { eat(b); return; }
+    a = new Node(2, log);
+}
+"#,
+    );
+}
+
+#[test]
+fn test_own_move_of_an_alias_set_with_a_store_before_the_move() {
+    assert_drop_count(
+        "own_move_of_an_alias_set_with_a_store_before_the_move",
+        2,
+        r#"
+fn eat(own n : Node) : void {}
+fn scenario(log : Shared<Log>) : void {
+    let mut a : Node = new Node(1, log);
+    let b : Node = a;
+    a = new Node(2, log);
+    if (log.n == 0) { eat(b); }
+}
+"#,
+    );
+}
