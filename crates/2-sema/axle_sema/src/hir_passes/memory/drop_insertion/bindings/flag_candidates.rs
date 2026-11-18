@@ -19,7 +19,9 @@
 //! * every store into the name is a statement of its own or a block's tail,
 //!   where the walk can order the release of the displaced value around it, and
 //!   no store copies the value of another name into it or out of it;
-//! * no statement both moves the name and stores into it.
+//! * no statement both moves the name and stores into it;
+//! * a `drop` of the name is a departure like a move, served only for a lone
+//!   owner no store touches (`bindings::hand_release` re-arms a store after it).
 //!
 //! A `let alias = owner;` names the storage a second time without a second
 //! release, so the two are one [`OwnerSet`]: the flag stands for the set, the
@@ -80,6 +82,7 @@ pub(in super::super) fn flag_candidates(
         copies: HashMap::new(),
         loop_inits: HashSet::new(),
         moved_at: HashMap::new(),
+        dropped_at: HashMap::new(),
         spine_moves: HashMap::new(),
         call_moves_anywhere: HashMap::new(),
         entangled: HashSet::new(),
@@ -128,6 +131,8 @@ struct Scan<'a> {
     loop_inits: HashSet<LocalId>,
     /// The block depths a call on a statement's spine moves each local from.
     moved_at: HashMap<LocalId, HashSet<usize>>,
+    /// The block depths a `drop` of each local is written at.
+    dropped_at: HashMap<LocalId, HashSet<usize>>,
     /// How many spine calls move each local.
     spine_moves: HashMap<LocalId, usize>,
     /// How many calls anywhere move each local: more than on the spine is a
@@ -269,16 +274,30 @@ impl Scan<'_> {
                     || set.joined.contains(&member)
                     || !self.stores.contains_key(&member))
         });
+        let leaves_at_another_depth = |depths: Option<&HashSet<usize>>| {
+            depths.is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
+        };
         let moved_somewhere_else = set.members().any(|member| {
             let off_spine = self.call_moves_anywhere.get(&member) != self.spine_moves.get(&member);
             off_spine
-                || self
-                    .moved_at
-                    .get(&member)
-                    .is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
+                || leaves_at_another_depth(self.moved_at.get(&member))
+                || leaves_at_another_depth(self.dropped_at.get(&member))
         });
         let judged_by_the_set_it_joins = set.adopted_by.is_some();
-        every_member_is_sound && (moved_somewhere_else || judged_by_the_set_it_joins)
+        every_member_is_sound
+            && self.drops_leave_the_set_alone(set)
+            && (moved_somewhere_else || judged_by_the_set_it_joins)
+    }
+
+    /// `true` when `set` is not dropped by hand, or is a lone owner never stored
+    /// into: a drop through one name of a larger set releases a value another
+    /// member names, and a store after a drop belongs to the re-armed release.
+    fn drops_leave_the_set_alone(&self, set: &OwnerSet) -> bool {
+        let dropped = set
+            .members()
+            .any(|member| self.dropped_at.contains_key(&member));
+        let alone = set.members().count() == 1 && set.joined.is_empty() && set.adopted_by.is_none();
+        !dropped || (alone && !self.stores.contains_key(&set.owner))
     }
 
     fn note_declaration(&mut self, decl: &HirVariableDecl) {
@@ -379,6 +398,11 @@ impl HirVisit for Scan<'_> {
         }
         if let HirStmtKind::ForLoop(header) = &stmt.kind {
             self.note_loop_header(header);
+        }
+        if let HirStmtKind::Free(operand) = &stmt.kind {
+            if let Some(local) = operand.peel_to_local() {
+                self.dropped_at.entry(local).or_default().insert(self.depth);
+            }
         }
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             self.note_statement(expr);

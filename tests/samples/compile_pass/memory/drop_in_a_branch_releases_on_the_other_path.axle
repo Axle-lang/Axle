@@ -1,0 +1,80 @@
+// EXPECTED_EXIT: 0
+// A buffer or an object released by hand on some paths only is still released on
+// the others.
+//
+// A `drop` is a departure like a move into an `own` parameter: the value is gone
+// on the path that ran it, and nobody else releases it on the path that skipped
+// it. A flag the program sets ahead of the `drop` tells the two paths apart at
+// the scope exit.
+//
+// A branch that drops and then leaves is the shape the ownership check accepts (a
+// drop that joined the paths again is refused as E0506). Three of them: a buffer,
+// an object, and a buffer whose other branch falls through to a later statement.
+// Each runs with the `drop` taken and skipped, and the harness holds the whole
+// run to as many releases as allocations.
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+fn buffer_dropped_when(x : i64) : i64 {
+    let mut b : i8[] = new i8[100];
+    b[0] = 3 as i8;
+    let first : i64 = b[0] as i64;
+    if (x > 0) {
+        drop b;
+        return first;
+    }
+    return first + (b[0] as i64);
+}
+
+fn object_dropped_when(x : i64) : i32 {
+    let node : Node = new Node(5);
+    let seen : i32 = node.n;
+    if (x > 0) {
+        drop node;
+        return seen;
+    }
+    return seen + node.n;
+}
+
+fn buffer_dropped_before_a_return(x : i64) : i64 {
+    let mut b : i8[] = new i8[48];
+    b[0] = 4 as i8;
+    let mut first : i64 = b[0] as i64;
+    if (x > 0) {
+        drop b;
+        return first;
+    } else {
+        first = first + 1;
+    }
+    return first;
+}
+
+fn main() : i32 {
+    let mut round : i64 = 0;
+    while (round < 50) {
+        if (buffer_dropped_when(1) != 3) {
+            return 1;
+        }
+        if (buffer_dropped_when(0) != 6) {
+            return 2;
+        }
+        if (object_dropped_when(1) != 5) {
+            return 3;
+        }
+        if (object_dropped_when(0) != 10) {
+            return 4;
+        }
+        if (buffer_dropped_before_a_return(1) != 4) {
+            return 5;
+        }
+        if (buffer_dropped_before_a_return(0) != 5) {
+            return 6;
+        }
+        round = round + 1;
+    }
+    return 0;
+}

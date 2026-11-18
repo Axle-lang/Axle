@@ -43,7 +43,6 @@ use axle_hir::{
 
 use super::call_moves::CallMoves;
 use super::flag_candidates::{flag_candidates, Departures};
-use super::hand_release::DroppedLocals;
 use super::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -58,8 +57,6 @@ pub(in super::super) struct FlagInputs<'a> {
     pub(in super::super) results: CalleeReturns<'a>,
     /// How the body's locals leave it.
     pub(in super::super) departures: Departures<'a>,
-    /// The locals a `drop` names: their release is written by hand.
-    pub(in super::super) dropped: &'a DroppedLocals,
     /// Every withholding the body's own text implies, with its reason.
     pub(in super::super) withheld: &'a [(LocalId, Withheld)],
 }
@@ -189,15 +186,14 @@ impl DropFlags {
 }
 
 impl FlagInputs<'_> {
-    /// `true` when nothing else claims `member`: no `drop` names it and no
-    /// withholding but a move takes its release away.
+    /// `true` when nothing else claims `member`: no withholding but a move takes
+    /// its release away. A `drop` is answered by the candidate scan, which reads
+    /// where it sits.
     fn leaves_the_flag_alone(&self, member: LocalId) -> bool {
-        let dropped = self.dropped.contains(member);
-        let withheld_otherwise = self
+        !self
             .withheld
             .iter()
-            .any(|(named, reason)| *named == member && !matches!(reason, Withheld::MovedOut));
-        !dropped && !withheld_otherwise
+            .any(|(named, reason)| *named == member && !matches!(reason, Withheld::MovedOut))
     }
 }
 
@@ -535,5 +531,79 @@ fn caller(n : i64) : i64 {
         );
         let f = function(&program, "caller");
         assert!(flags_of(f).is_empty());
+    }
+
+    /// A `drop` in a branch that leaves is a departure like a move: it sets the
+    /// flag ahead of the release, and the scope exit the other path takes reads it.
+    #[test]
+    fn test_drop_flag_is_set_before_a_drop_in_a_branch_and_guards_the_exit() {
+        let program = tests::analyze_code_uninlined(
+            "fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { drop a; return 0; }
+    return a[0];
+}
+",
+        );
+        let f = function(&program, "caller");
+        let flags = flags_of(f);
+        assert_eq!(flags.len(), 1, "one conditional drop, one flag");
+        let mut shape = Shape::default();
+        shape.visit_block(&f.body);
+        assert_eq!(shape.flag_declarations, vec![(flags[0], false)]);
+        assert_eq!(shape.flag_stores, vec![(flags[0], true)]);
+        assert!(
+            shape.guarded_releases >= 1,
+            "the scope-exit release reads the flag"
+        );
+    }
+
+    /// A `drop` on every path of the declaring block is answered by the release it
+    /// retracts, not by a flag.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_drop_in_the_declaring_block() {
+        let program = tests::analyze_code_uninlined(
+            "fn caller() : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    drop a;
+    return 0;
+}
+",
+        );
+        assert!(flags_of(function(&program, "caller")).is_empty());
+    }
+
+    /// A dropped name another name copies is one value under two names: the
+    /// `drop` would release what the copy still reads, so no flag serves it.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_dropped_name_with_an_alias() {
+        let program = tests::analyze_code_uninlined(
+            "fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 0) { drop a; return 0; }
+    return b[0];
+}
+",
+        );
+        assert!(flags_of(function(&program, "caller")).is_empty());
+    }
+
+    /// A store after a `drop` is answered by the re-armed release, not by a flag.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_dropped_name_that_is_stored_into() {
+        let program = tests::analyze_code_uninlined(
+            "fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { drop a; a = new i64[2]; }
+    return 0;
+}
+",
+        );
+        assert!(flags_of(function(&program, "caller")).is_empty());
     }
 }

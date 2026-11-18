@@ -22,6 +22,7 @@ use axle_hir::{
     NodeBuilder,
 };
 
+use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     projection_field_key, PlaceRoot,
@@ -62,9 +63,14 @@ impl Walker<'_> {
             None => self.operand_release(ptr, span),
         };
         // From here on the backing a hand-written `drop local` released is spoken
-        // for.
-        if let Some(local) = ptr_local {
-            self.withdraw_release(local, Withheld::ReleasedByHand);
+        // for, unless a drop flag answers which path ran it.
+        match ptr_local.and_then(|local| self.drop_flags.flag_of(local)) {
+            Some(flag) => out.push(self.flag_assignment(flag, FlagState::Set, span)),
+            None => {
+                if let Some(local) = ptr_local {
+                    self.withdraw_release(local, Withheld::ReleasedByHand);
+                }
+            }
         }
         out.push(release);
         out.extend(clear);

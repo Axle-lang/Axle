@@ -18,7 +18,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | 🟢 | sema · hir_checks/ownership |
-| `§482` | Un `drop` dans une branche ou un `defer` / `finally` fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
+| `§482` | Un `drop` dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
 | `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | 🟢 | sema · loops / try |
@@ -65,7 +65,7 @@ nue (`new T(..)`, `new T[n]`) et celui d'un appel dont le callee rend son résul
 unique (`CalleeReturns::hands_over`). Restent retenus par nom : un local initialisé par un appel
 qui peut rendre un alias, ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé
 (un store sur la colonne vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée
-avant, une source jamais stockée), un nom nommé par un `drop`, déclaré dans une `async fn`, et la
+avant, une source jamais stockée), un nom nommé par un `drop` qui a un alias ou reçoit un store, déclaré dans une `async fn`, et la
 stdlib HTTP quand un `throw` précède le `grow` dans le même corps de boucle (`httpline.axle` ~92,
 à reprouver).
 
@@ -81,7 +81,7 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 |---|---|---|
 | résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | rien de sûr : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom ; reste retenu tant que l'ensemble d'alias n'est pas suivi |
 | ensemble d'alias dont un membre reçoit un store | `Scan::serves` (aucun store dans un ensemble qui a des alias) | un store déplace une valeur qu'un autre membre nomme encore : il faut un drapeau par valeur, pas par ensemble |
-| nom nommé par `drop` | `DroppedLocals` | le `drop` est un déplacement vers un destructeur synthétique : le traiter comme un appel qui pose le drapeau |
+| nom nommé par `drop` avec un alias ou un store | `Scan::drops_leave_the_set_alone` | un `drop` par un nom d'un ensemble libère une valeur qu'un autre membre nomme ; un store après un `drop` est réarmé par `hand_release`, et un drapeau répondrait deux fois de la même valeur |
 | binding d'une `async fn` | `DropFlags::planned` rend l'ensemble vide | le drapeau doit être un champ du cadre de coroutine que les arêtes de rejeu retrouvent |
 | `httpline.axle` ~92 | un `throw` avant le `grow` dans le corps de boucle | à reprouver une fois les formes ci-dessus servies |
 
@@ -341,36 +341,26 @@ règle (n'interdire que l'élément struct).
 
 **Sévérité** : 🟢.
 
-### §482 — Un `drop` dans une branche ou un `defer` / `finally` fuit sur le chemin qui ne l'exécute pas 🟡
+### §482 — Un `drop` dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas 🟡
 
 Un `drop` retire la libération de portée du binding à l'endroit où il se trouve dans le
-parcours (`Walker::free_stmt`) : une sortie écrite avant lui garde la sienne, celles qui le
-suivent n'en ont plus. Le retrait vaut pour la position, pas pour le chemin. Restent trois
-formes qui fuient en silence :
+parcours (`Walker::free_stmt`) ; un nom seul, non réassigné, porte un drapeau de libération et
+libère sur le chemin qui saute le `drop`. Restent deux formes qui fuient en silence :
 
-```axle
-fn go(c : bool) : i32 {
-    let mut a : i32[] = new i32[20000];
-    if (c) { drop a; return 0; }   // le retrait vaut aussi pour la suite du `if`
-    return a[0];                    // a n'est libéré par personne quand c est faux
-}
-```
-- un `drop` dans une branche qui sort elle-même : la sortie qui saute la branche fuit ;
 - un `drop` dans un `defer` ou un `finally` : le corps est émis à plusieurs sorties, donc le
   binding reste retenu partout (`ReleasedElsewhere::freed_by_deferred_body`) ;
-- `share local` et le passage à un consommateur `own` sous condition (`collect_moved_out`,
-  `ReleasedElsewhere::consumed_by_transition` retiennent le backing quel que soit le chemin).
+- `share local` et le passage à un consommateur `own` sous condition quand aucun drapeau ne
+  sert le nom (`collect_moved_out`, `ReleasedElsewhere::consumed_by_transition` retiennent le
+  backing quel que soit le chemin).
 
 **Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/explicit_free.rs`
-(`retract_scope_release_of`), `.../drop_insertion/program/collectors.rs`,
+(`free_stmt`), `.../drop_insertion/program/collectors.rs`,
 `.../drop_insertion/ledger/withheld.rs`, `crates/2-sema/axle_sema/src/hir_checks/ownership/flow/`.
 
 **Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Limits »),
 `.claude/docs/memory/runtime/explicit-drop.md`, `docs/src/memory/memory.md`.
 
-**Garde** : un échantillon `compile_pass` équilibré par forme restante. La correction propre
-est une jointure : un état « libéré à la main » par branche, repris à la sortie du `if` par
-intersection des branches qui ne sortent pas.
+**Garde** : un échantillon `compile_pass` équilibré par forme restante.
 
 **Sévérité** : 🟡 (fuite sur une branche, jamais un double free).
 

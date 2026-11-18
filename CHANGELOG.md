@@ -62,6 +62,11 @@ under **Breaking**.
   released on the paths that do not hand it on.** The binding leaked when the loop body skipped
   the call.
 
+- **A buffer or object dropped inside a branch that leaves is released on the other path.**
+  `if (c) { drop buf; return 0; }` followed by a later use leaked `buf` whenever `c` was false.
+  A name that stands alone and is never reassigned now releases at its scope exit on the path that
+  skipped the `drop`, and never where the `drop` ran.
+
 - **An object a function means to hand on is released when the function leaves without it.**
   `let t = new Leaf(x); check(x); return t;` leaked `t` when `check` raised, and so did the
   same shape ending in `h.a = t` or in a call that takes `t` by `own`, or an early `return`

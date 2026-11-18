@@ -143,7 +143,6 @@ impl<'a> Walker<'a> {
                     all: &moved_out,
                     flaggable: &flaggable_moves,
                 },
-                dropped: &dropped_by_hand,
                 withheld: &withheld_by_text,
             },
         );

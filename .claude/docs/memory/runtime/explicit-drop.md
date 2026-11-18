@@ -109,9 +109,11 @@ A `drop` takes the binding's scope-exit release off the stack where it stands, s
 `drop` does not precede — a `return` written above it — still releases the buffer, and the
 exits after it release nothing more. The retraction is per walk position, not per path: a
 `drop` inside a branch removes the release for everything that follows the branch too, so
-the path that skipped the branch leaks unless a store re-arms it (below). A `drop` inside a `defer` or a `finally` is
-withheld from the scope exit outright, since that body runs at several exits and no walk
-position says where it takes effect. Both leak; neither releases twice.
+the path that skipped the branch would leak. A lone owner of fresh storage that no store
+touches is the exception: it carries a drop flag (below), so the path that skipped the `drop`
+still releases. Any other name keeps the leak unless a store re-arms it (next section). A `drop`
+inside a `defer` or a `finally` is withheld from the scope exit outright, since that body runs at
+several exits and no walk position says where it takes effect. Both leak; neither releases twice.
 
 ## A store after a `drop`
 
@@ -215,6 +217,7 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
 | a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own |
 | a store of any other value | the flag is set after the store, so the exit does not release a value another owner frees |
+| a `drop` of the name (`Walker::free_stmt`) | the flag is set before the release the `drop` emits, and the scope-exit release is not retracted: it reads the flag |
 
 `drop_insertion::bindings::flag_candidates` reads the body before the walk. What qualifies a
 binding is that it **solely owns** the storage its initialiser delivers, not how the
@@ -258,7 +261,12 @@ a candidate and keeps leaking.
 A `for` header's `let` is a candidate like any other: the flag declaration the walk mints behind
 the binding is hoisted ahead of the loop statement, since the header has no block to hold it.
 
-A name assigned from another outside that shape, named by a `drop`, declared in an `async fn`, or
+A `drop` of a local is a departure like a move: it counts toward the conditional reach and sets the
+flag. It qualifies only a name that is a set of its own (no alias, no join) and that no store touches,
+since a store after a `drop` is answered by the re-armed release (above) and a flag would answer for
+the same value twice. A `drop` inside a `defer` or a `finally` still withholds the name.
+
+A name assigned from another outside that shape, declared in an `async fn`, or
 moved by the same statement that stores into it (`b = grow(b)`) is not a candidate, and the
 declaration withholds it as before. A candidate
 whose release cannot be filed under its own name when the declaration is reached is withheld
