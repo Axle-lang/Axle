@@ -15,27 +15,25 @@ decider, and two deciders diverge.
 local tip `8537b9e6e`. Read this section, then the ledger entries it names; each
 entry lists its items with `file:line`, the single decider wanted and the guard.
 
-What is in flight when the session ends:
+Nothing is in flight: every agent branch is merged and every worktree removed.
 
-1. **Agent on §717 items 3–6** — worktree `.claude/worktrees/agent-a594b105916b90b4f`,
-   branch `checksOnSharedCfg` (based on `64f667ee4`). If the worktree holds commits,
-   cherry-pick them onto `fix/ledger-sweep` (resolve `tree.md` by regenerating with
-   `cargo run -p axle_doccheck -- --write`, ledger files by a three-way line merge);
-   if it holds nothing, restart §717 rows 3–6 from the ledger. Then
-   `git worktree remove --force` it and delete the branch.
-2. **The full definition-of-done pass on `cd4d21084`** (merge of §716 + exhaustive
-   match + the claim rename) was running through `guard`. Re-run it once from the main
-   checkout before anything else: fmt, the four staticlibs + `axle_cli` build, clippy
-   `-D warnings`, `cargo test --workspace --no-fail-fast`, every
+1. **First action of the next session: the full definition-of-done pass** on the
+   branch tip, once, from the main checkout: fmt, the four staticlibs + `axle_cli`
+   build, clippy `-D warnings`, `cargo test --workspace --no-fail-fast`, every
    `tools/watchdogs/check_*.sh` + `test_watchdogs.sh`, and
    `cargo test -p axle_cli --test integration --no-fail-fast -- --include-ignored`.
+   The last merges (§716 remainder, exhaustive match, the `claim_field` rename, §717
+   items 3–6) were each verified narrowly; no full pass has run on all of them
+   together. A red there is the first thing to fix. One known risk: the new
+   compile_pass sample `ownership/do_while_body_reinitialises_what_the_test_reads`
+   reassigns a class-typed local and was not run under the allocation sweep.
 
 What remains, in the order to take it (all in `.claude/roadmap/`):
 
 | Order | Entry | What | Where |
 |---|---|---|---|
 | 1 | `§713` | internal error at `-O2`: a string array literal passed to an `own` parameter whose body returns an element (`lvalue: Local(3) not bound`) — a miscompile-class bug | `bugs.md` (repro + guard sample named) |
-| 2 | `§717` rows 3–6 | six check walkers onto the shared CFG; one "can this call raise" answer (`may_throw` is stored twice); one place-alias tracker (E0765 can be missed); `new` overload ranking in `resolution.rs` | `refactor.md` |
+| 2 | `§717` | what items 3–6 left: the duplicate `may_throw` storage (schema bump), the catch-entry policy per lattice, an alias bound later in a loop body | `refactor.md` |
 | 3 | `§718` rows 3, 5a–5d, 7 | bounds verdict provenance (`Stamped<BoundsCheckPolicy>`, schema bump) and the lint gap on pattern-bound `i.check =` writes; one engine each for "local >= 0" (two consumers still recompute), "buffer count" (four answers), "callee touches caller memory" (≥5), counted loop | `refactor.md` |
 | 4 | `§716` | G3b: one alias model (drop flag per value, `OwnerSet` a projection of the ledger backing) — an alias set that receives a store and a `drop` through an aliased name still leak; the floor "every store of an owning type has a verdict" | `refactor.md`, plan in §0.G here |
 | 5 | `§714` | the codegen-readers audit rows not yet done (S2/S3), first the abandoned-block release still combined in `alloc/heap.rs` | `refactor.md`, audit `2026-11-18-deciders-codegen-readers.md` |
@@ -63,7 +61,7 @@ Ledger state per lot:
 | `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
 | `§715` | C — hir_passes single deciders | merged; two small items remain |
 | `§716` | D — the four remaining leaks (§0.G) | G4, G2, G1, G3a, G.5 merged; G3b and the store floor open |
-| `§717` | B — checks and builder | items 1–2 merged; 3–6 in progress, branch `checksOnSharedCfg` |
+| `§717` | B — checks and builder | items 1–6 merged in part; remainder in the entry |
 | `§718` | E — analyses | S1 items merged; S2 engines and bounds provenance open |
 
 The five scans of 2026-11-18 are `.claude/audit/decisions/2026-11-18-deciders-*.md`.
