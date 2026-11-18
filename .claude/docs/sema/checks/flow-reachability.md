@@ -7,7 +7,7 @@ whether a variable is set before it is read, and whether `break`, `continue` and
 would reach codegen, where a missing piece of information is an internal error, not a diagnostic a user can act on.
 
 ```text
-function body ──► reachable_return   every path ends in return/throw  (E0001)
+function body ──► reachable_return   every path ends in return/throw  (E0009)
               ├─► bare_return         `return;` in a non-void function (E0009)
               ├─► break_continue      break/continue inside a loop     (E0008 / E0013)
               ├─► bool_condition      condition has type bool          (E0001)
@@ -18,15 +18,15 @@ function body ──► reachable_return   every path ends in return/throw  (E00
 
 | Code | Trigger |
 |---|---|
-| E0001 | Missing return at end of non-void function, or non-bool condition in `if` / `while` / `do-while` / `for` |
+| E0001 | Non-bool condition in `if` / `while` / `do-while` / `for` |
 | E0008 | `break` outside a loop |
-| E0009 | Bare `return;` (no value) inside a non-void function |
+| E0009 | Missing return at end of a non-void function, or a bare `return;` (no value) inside one |
 | E0010 | Read of a local uninitialised on every path reaching the read |
 | E0013 | `continue` outside a loop |
 
 The `flow/` check runs five rules per function: `bool_condition` (E0001),
 `break_continue` (E0008 / E0013), `bare_return` (E0009, non-void
-functions only), `reachable_return` (E0001, non-void functions only),
+functions only), `reachable_return` (E0009, non-void functions only),
 and `definite_assignment` (E0010, every function). Unreachable-code
 (E0021) is **not** part of this check — it is emitted earlier, during
 AST → HIR lowering (see "E0021 — unreachable" below).
@@ -35,16 +35,16 @@ AST → HIR lowering (see "E0021 — unreachable" below).
 of the blocking-check table; their codes are documented on their own pages. See
 [`exception-and-return.md`](exception-and-return.md) for `return_type`.
 
-## `flow/reachable_return.rs` — E0001 (missing return)
+## `flow/reachable_return.rs` — E0009 (missing return)
 
-Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, a call that never returns (`exit`, `panicMsg`: the `CallReturn` stamp on the call), or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::control_flow`). A statement that leaves the block by itself (`return`, `throw`, or an expression statement that diverges) ends the block wherever it sits, so `{ exit(1); log(); }` terminates exactly as `{ return; log(); }` does. An expression statement terminates when `HirExpr::diverges` says so: a call stamped never-returning, or a statement-position `match` or block whose every arm exits; a block's tail expression that diverges counts the same way. If a path falls off the end without one, E0001.
+Walks the CFG. For each non-void function, checks all paths reach a `return`, a `throw`, a call that never returns (`exit`, `panicMsg`: the `CallReturn` stamp on the call), or a divergent `while (true)` with no `break` (the terminator set in `HirBlock::terminates` in `axle_hir::control_flow`). A nested loop keeps the `break` of its body, but not one written in its test or update: that one leaves the `while (true)`, which then does not diverge. A statement that leaves the block by itself (`return`, `throw`, or an expression statement that diverges) ends the block wherever it sits, so `{ exit(1); log(); }` terminates exactly as `{ return; log(); }` does. An expression statement terminates when `HirExpr::diverges` says so: a call stamped never-returning, or a statement-position `match` or block whose every arm exits; a block's tail expression that diverges counts the same way. If a path falls off the end without one, E0009.
 
 ```axle
 fn classify(x : i32) : string {
     if (x < 0) {
         return "negative";
     }
-    // E0001: missing return for the 'else' path
+    // E0009: missing return for the 'else' path
 }
 
 fn classify(x : i32) : string {

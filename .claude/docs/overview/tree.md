@@ -498,7 +498,7 @@ src/
       queries.rs                             403
       spelled_names.rs                        31
       trait_queries.rs                       112
-  query/                                    2157  (18 fichiers)
+  query/                                    2160  (18 fichiers)
     array_fill.rs                             98
     binders.rs                                68
     borrowed_return.rs                        66
@@ -515,8 +515,8 @@ src/
     span_index.rs                            137
     trip_count.rs                             51
     type_relations.rs                        139
-    control_flow/                            230  (2 fichiers)
-      jumps.rs                               230
+    control_flow/                            233  (2 fichiers)
+      jumps.rs                               233
       tests.rs                               730  [test]
   stamp/                                     363  (3 fichiers)
     mod.rs                                   107

@@ -197,5 +197,14 @@ Top 5 risks:
   confirms the break leaves the outer loop). The ownership walk opened its jump
   collector before the test; it now opens it around the body, which no source
   program can tell apart.
+- **F12 (terminates), a sibling.** `HirBlock::can_break` treated a nested loop
+  as swallowing every jump in it, its update's included, so a `while (true)`
+  whose only way out is a `break` in a nested `for` update was read as
+  divergent: a non-void function ending there passed E0009 and, built, never
+  returned (one `compile_fail` sample, accepted before; the binary hung). The
+  jump search now looks into a nested loop's test, update, init and iterable,
+  and keeps only its body's jumps as its own.
 - **Open.** The jump collector itself is written three times (ownership,
-  Closeable, assignment flow); it belongs in the kernel.
+  Closeable, assignment flow); it belongs in the kernel. `drop_insertion`,
+  which places the releases a `break` owes, was not read for the update
+  case: it is another lot's.

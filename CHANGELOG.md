@@ -53,6 +53,11 @@ under **Breaking**.
   assignment, yet the read of `step` in the update compiled and read an uninitialised value. It is
   now refused with `E0010`.
 
+- **A `while (true)` left by a `break` in a nested `for` update can end.** The `break` leaves
+  the `while (true)`, yet the loop was taken for an endless one, so a non-void function whose
+  only exit it was compiled with no `return` and ran past its end. It is now refused with
+  `E0009`.
+
 - **A `break` in a `for` update owes the outer loop's `close()`.** A `break` written in a `for`
   update leaves the loop around that `for`, and so skips what the outer body does after it; a
   `Closeable` the outer body opened and closes there was accepted. It is now refused with `E0511`.

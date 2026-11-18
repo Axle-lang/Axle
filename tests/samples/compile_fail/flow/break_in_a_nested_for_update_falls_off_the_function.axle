@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0009
+// The `break` in the inner `for`'s update leaves the `while (true)` around it:
+// a loop's own jumps are written in its body, and the update is evaluated
+// outside it. So the outer loop can end, and the function then falls off its
+// end without returning the `i32` it declares.
+
+fn spin(n : i32) : i32 {
+    let mut turns : i32 = 0;
+    while (true) {
+        for (let mut k : i32 = 0; k < n; match k { 3 => { break; } _ => { k = k + 1; } }) {
+            turns = turns + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    return spin(10);
+}
