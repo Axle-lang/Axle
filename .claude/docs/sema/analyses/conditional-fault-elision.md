@@ -340,14 +340,15 @@ payload has no spare null sentinel, so a presence flag precedes it.
 > the code.
 
 **Schedule.** Both rows are optional. The rows that follow them recompute what may
-raise once the calls are gone.
+raise once the calls are gone, and which calls are still in tail position.
 
 ```text
 fault_lower         requires = ["relational", "accessor_shape", "index_signedness"]
 accessor_coalesce   requires = ["fault_lower", "accessor_shape"]     # directly after it
 narrowing_roundtrip requires = ["relational", "fault_lower", "accessor_coalesce"]
 may_throw_post_fault  requires = ["fault_lower", "accessor_coalesce", "error_numbering"]
-call_effects_post_fault  requires = ["may_throw_post_fault"]
+tail_call_post_fault  requires = ["fault_lower", "accessor_coalesce", "narrowing_roundtrip"]
+call_effects_post_fault  requires = ["may_throw_post_fault", "tail_call_post_fault"]
 ```
 
 **Width gate (soundness).** The index actual may be a single cast `i as TP`, such

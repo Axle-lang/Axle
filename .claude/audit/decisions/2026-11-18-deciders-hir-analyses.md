@@ -173,3 +173,27 @@ Partial `_ =>` deciding a fact: `relational/dataflow/nonneg.rs:238` (`_ => top`,
 3. **F5:** seven bare `*check = Elided` writers with no setter and no recorded proof: `range/place.rs:86`, `bounds_dom/sig.rs:150`, `bounds_redundancy/spine.rs:111`, `relational/graph/cfg/expr.rs:208`, `fault_lower/write.rs:388`, `loop_bounds_hoist/groups.rs:328,352`.
 4. **F4:** `crates/3-codegen/axle_codegen/src/hir_codegen/aggregates/array/repeat.rs:176` decides the `ArrayRepeat` count guard in codegen, through `read/program.rs:109`, with a predicate different from sema's `array_count_check_downgrade.rs:73`.
 5. **F12/F8:** `uses_arena` (`effects/arena_usage.rs:39`) and the pre-fault `may_throw`/`tail_call_sites` are computed before four RewritePasses that only *declare* `destroys = FactSet::NONE` (`schedule_bounds.rs:67-92`, `schedule.rs:144-150,349-354`).
+
+---
+
+## 5. Verdicts
+
+- **C8 (F9, the tail half of F8).** Confirmed by reading, not by a corpus program:
+  `call_effects` only ever set `Tail`, so its rerun after `fault_lower` could not
+  clear one, and the site set it projected was the one built before the
+  rewrites re-minted their nodes. No corpus sample moves a tail call through
+  those rewrites, so the corpus sweep stays green with the old one-way stamp.
+  `tail_call_post_fault` recomputes the set on the rewritten bodies and
+  `call_effects` stamps both ways; a unit test of the pass pins the clearing
+  (seen red with the one-way stamp), and `axle_sema/tests/stamp_freshness.rs`
+  holds every `Tail` reaching codegen to the final set.
+- **C8 (`ctor_inits_all`, `no_free`).** Not recomputed: `ctor_init` is a `Lower`
+  row, so a rerun after the rewrites would be a mandatory one, and the stale
+  direction of both keeps a memset or withholds a `nofree`. Held instead by the
+  same sweep, each with a floor: no constructor claims every field written
+  while its mask lets something out, and no `no_free` function releases or
+  resets an arena in the body codegen receives; each seen red by dropping the
+  `may_throw()` guard of `ctor_init` and by stamping every function `no_free`.
+  `cold_fn` and `nofree` never read `may_throw`, though the ledger line said
+  they did; `cold_functions` stays unrechecked by design, an advisory layout
+  hint.

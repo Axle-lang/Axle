@@ -150,7 +150,8 @@ loop_shape · alloc_routing · loop_arena_scope · trip_count · loop_unroll · 
 field_len · index_signedness · scalar_signedness · div_guard
 range · bounds_dom · bounds_redundancy · template_body · realloc_idiom
 relational · accessor_shape · fault_lower · accessor_coalesce
-narrowing_roundtrip · may_throw_post_fault · call_effects_post_fault · positive_range
+narrowing_roundtrip · may_throw_post_fault · tail_call_post_fault
+call_effects_post_fault · positive_range
 loop_invariant_divisor · main_signature · tail_expr · param_abi_attrs
 param_ref_attrs · load_abi_attrs · inline_decision · subclass_closure
 trait_dispatch_rows · thread_locality · trait_box_synth · trait_impl_closure

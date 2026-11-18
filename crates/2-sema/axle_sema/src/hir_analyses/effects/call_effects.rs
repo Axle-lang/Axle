@@ -6,7 +6,9 @@
 //! facts are stamped on calls, and one on each `try`:
 //!
 //! - `tail_position`: copied from `tail_call`'s site set (the program map
-//!   stays the source of truth; this is its read-side projection).
+//!   stays the source of truth; this is its read-side projection). Stamped
+//!   both ways, so the rerun after the analyses-phase rewrites clears a `Tail`
+//!   the fresh set no longer holds.
 //! - `preserves_caller_locals`: whether the call can be reasoned about as
 //!   alias-free, so codegen keeps its load / heap-pointer caches across
 //!   it. A non-throwing `Function` target with all-by-value-scalar args,
@@ -395,9 +397,12 @@ impl HirVisitMut for CallEffectPass<'_> {
             self.raises(&raised);
         }
         if let HirExprKind::Call(call) = &mut expr.kind {
-            if self.tail_sites.contains(&id) {
-                call.effect.set_tail_position(TailPosition::Tail);
-            }
+            let tail = if self.tail_sites.contains(&id) {
+                TailPosition::Tail
+            } else {
+                TailPosition::No
+            };
+            call.effect.set_tail_position(tail);
             let preserves = self.preserves_caller_locals(&call.target, &call.args);
             call.effect.set_preserves_caller_locals(preserves);
             let raised = self.raised_by(&call.target);
@@ -444,7 +449,7 @@ impl CallEffectPass<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
     use axle_hir::{
         CallEffect, HirCallExpr, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp,
         VectorShape,
@@ -619,6 +624,66 @@ mod tests {
         tables.tail_sites.insert(HirNodeId::new(7));
         tables.pass().visit_expr(&mut e);
         assert_eq!(stamped_tail(&e), TailPosition::No);
+    }
+
+    /// A rerun stamps from the fresh set: a call an earlier run marked `Tail`
+    /// and the fresh set no longer holds — a rewrite moved it, or minted it a
+    /// new id — is cleared rather than kept.
+    #[test]
+    fn test_call_effect_pass_clears_a_tail_the_fresh_set_dropped() {
+        let mut e = call_expr(8);
+        if let HirExprKind::Call(c) = &mut e.kind {
+            c.effect.set_tail_position(TailPosition::Tail);
+        }
+        EmptyTables::default().pass().visit_expr(&mut e);
+        assert_eq!(stamped_tail(&e), TailPosition::No);
+    }
+
+    /// Every call that reaches codegen marked `Tail` is a site of the final
+    /// set, so the qualifier never survives a rewrite that moved its call.
+    #[test]
+    fn test_every_tail_stamp_is_a_site_of_the_final_set() {
+        let src = "fn leaf(n : i64) : i64 { return n + 1; }
+fn middle(n : i64) : i64 {
+    if (n > 3) {
+        return leaf(n);
+    }
+    return leaf(n * 2);
+}
+fn top(n : i64) : i64 { return middle(n); }
+";
+        let program = analyze_code(src).expect("the fixture compiles");
+        let mut stamped = TailStamps::default();
+        for f in program.iter_user_functions() {
+            walk_hir_block(&mut stamped, &f.body);
+        }
+        assert!(
+            !stamped.tail.is_empty(),
+            "the fixture holds tail calls, so the agreement is not vacuous"
+        );
+        for id in &stamped.tail {
+            assert!(
+                program.tail_call_sites.contains(id),
+                "call {id:?} is stamped `Tail` but is no site of the final set"
+            );
+        }
+    }
+
+    /// The ids of the calls stamped `Tail`.
+    #[derive(Default)]
+    struct TailStamps {
+        tail: Vec<HirNodeId>,
+    }
+
+    impl HirVisit for TailStamps {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if let HirExprKind::Call(c) = &expr.kind {
+                if c.effect.tail_position == TailPosition::Tail {
+                    self.tail.push(expr.id);
+                }
+            }
+            walk_hir_expr(self, expr);
+        }
     }
 
     /// The `rethrow` verdict of every `try` in one function, outermost first.

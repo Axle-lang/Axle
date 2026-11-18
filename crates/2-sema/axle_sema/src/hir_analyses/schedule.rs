@@ -444,6 +444,7 @@ mod tests {
         "accessor_coalesce",
         "narrowing_roundtrip",
         "may_throw_post_fault",
+        "tail_call_post_fault",
         "call_effects_post_fault",
         "positive_range",
         "loop_invariant_divisor",

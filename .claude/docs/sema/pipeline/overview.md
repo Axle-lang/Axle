@@ -225,7 +225,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    relational · accessor_shape · fault_lower               │
 │    accessor_coalesce                                       │
 │    narrowing_roundtrip                                     │
-│    may_throw_post_fault                                     │
+│    may_throw_post_fault · tail_call_post_fault             │
 │    call_effects_post_fault                                 │
 │    positive_range · loop_invariant_divisor                 │
 │    main_signature · tail_expr · param_abi_attrs            │
