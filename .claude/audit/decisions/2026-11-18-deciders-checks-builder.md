@@ -93,3 +93,42 @@ Top 5 risks:
   reaches `unwind::carries_unwind_edge`, which keeps the raise edge, so the flow
   walker is more conservative for an arena allocation than for the other three,
   not blind to it. Still open as an imprecision with F7.
+
+---
+
+## 5. Verdicts after the flow, raise, alias and overload lots
+
+- **F10 (loops).** The do-while split was real and observable: the ownership
+  walker read the test on the state the loop was entered with, so a binding
+  consumed before the loop and re-initialised by the body was refused (E0501)
+  at the test. `axle_hir_facts::cfg::loop_parts::LoopParts` now decides which
+  end of the cycle the test sits on and whether it can end the loop; the
+  ownership fixpoint and the Closeable walk read it. `break_continue`,
+  `async_rules` and the two assignment flows were not moved: the first two
+  ask no state question, the last two sit in the file another change owns.
+- **F9 (catch entry).** Three models remain, and they answer different lattice
+  questions: ownership joins the raise-site states (a may-consume question);
+  Closeable applies every release of the `try` to the entry state, deliberately
+  optimistic so a `close()` written after a call that may throw is not refused
+  (`try (…)` is the form that covers it); the assignment flow keeps the
+  pre-`try` state, the safe side of a must-assigned question. Moving Closeable to
+  the raise-site join would refuse programs its page accepts by design, so it
+  stays; the verdict is the page's.
+- **F7/F8 (can a call raise).** The check window cannot read `may_throw`: the
+  analysis runs after the checks. The declared set is the available fact, and
+  `cfg::unwind::raises_into_a_handler` is its one reader, with
+  `callee_may_raise` naming the functions whose declaration is not the whole
+  truth (native, async, carried body — where the stdlib's lenient `!` sets live)
+  as keeping the edge. The arena tier now goes through the same constructor
+  question as the other three. The two stored carriers of `may_throw` remain
+  (cleanup ledger HIR-10: the node flag is serialised).
+- **F6 (alias trackers).** Reproduced: a local rebound on one path only lost its
+  alias on both, so E0765, E0509 and E0513 went unreported (three samples, each
+  accepted before the fix). The three source-order trackers share
+  `ownership/place_aliases.rs`, which clears an alias only on a path that cannot
+  be skipped. The lattice's own tracker is branch-aware already. Not followed:
+  an alias bound later in a loop body than its read on the next turn.
+- **F4 (`new` overloads).** The constructor already refused ties as E0774 by
+  design; the fit of one argument to one parameter, null layer included, is now
+  `resolution::arg_compatibility`, shared with method overloads. No diagnostic
+  moved; two samples pin the null-layer reading.

@@ -2786,14 +2786,13 @@ marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
 
 ## §717. Les vérifications tranchent une question que le reste de sema tranche autrement (lot B) 🟠
 
-Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 1 et 2 faites ; restent les parcours de flot (3), « peut lever » (4), les suiveurs d'alias (5), les surcharges de `new` (6).
+Audit : `.claude/audit/decisions/2026-11-18-deciders-checks-builder.md`. Lignes 1, 2 et 6 faites ; l'ordre d'un `do-while` est décidé une fois (`cfg::loop_parts`), « peut lever » a un prédicat unique pour les vérifications (`cfg::unwind::raises_into_a_handler`), trois suiveurs d'alias sur quatre partagent `PlaceAliases`. Restent :
 
 | # | Constat | Décideur unique visé | Risque |
 |---|---|---|---|
-| 3 | six parcours modélisent boucles et `try` chacun à leur façon (`do-while` tête ou corps d'abord ; trois états d'entrée de `catch`) | les vérifications parcourent `axle_hir_facts::cfg::descent` | S2 |
-| 4 | « cet appel peut-il lever » : `throws` déclaré (flow check `walk/expr.rs:~360`), `may_throw` (stocké deux fois), `call/resolve.rs:~113` ; `ArenaAlloc` garde l'arête par défaut, plus conservateur que les trois autres allocations | une réponse dans `cfg::unwind` | S2 |
-| 5 | quatre suiveurs d'alias de place (`receiver_move.rs`, `launch_borrow.rs`, `borrow_escape.rs`, `flow/field_aliases.rs`), trois aveugles au flot | un seul suiveur | S2 (S1 via un E0765 manqué) |
-| 6 | surcharges de `new` classées hors de `resolution.rs` | une porte | S3 |
+| 3 | l'état d'entrée d'un `catch` a trois modèles (ownership : jointure des états aux points de levée ; closeable : entrée plus toutes les libérations du `try`, optimiste par choix ; flux d'assignation : état d'avant le `try`) ; `break_continue`, `async_rules` et les deux flux d'assignation lisent encore chacun les boucles à leur façon | les vérifications parcourent `axle_hir_facts::cfg::descent` ou un moteur noyau, avec `LoopParts` pour l'ordre | S2 |
+| 4 | `HirProgram::may_throw` et `HirFunction::may_throw` portent le même fait, écrits par une boucle (voir `cleanup.md` HIR-10 : le retrait du `bool` décale le format sérialisé) | un porteur | S3 |
+| 5 | le suiveur d'alias du treillis (`flow/field_aliases.rs`) reste à part ; `PlaceAliases` ne suit pas un alias lié plus loin dans le corps d'une boucle que sa lecture au tour suivant | un suiveur, un deuxième tour de corps de boucle | S2 |
 
 **Garde** : un échantillon `compile_fail` par porte, un test d'accord sur le corpus.
 
