@@ -28,6 +28,7 @@
 //! ledger granting one release per backing would drop a dec an alias owes. It
 //! registers directly and the ledger never sees it.
 
+mod lookup;
 mod plan;
 mod vocab;
 
@@ -39,8 +40,6 @@ use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, TypeId};
 use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
 
 use super::scope::{ExitPaths, ScopeSerial};
-use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
-use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     init_reads_projection, peel_to_backed, projection_field_key, PlaceRoot,
 };
@@ -333,82 +332,6 @@ impl Walker<'_> {
         }
     }
 
-    /// `true` when this storage is released outside this scope's cleanup — a
-    /// move into a callee, a user's own `free`, an `own ↔ Shared` transition.
-    pub(in super::super) fn released_elsewhere(&self, local: LocalId) -> bool {
-        self.releases.is_withheld(&Backed::Local(local))
-    }
-
-    /// `true` when an `own ↔ Shared<T>` transition reclaimed this storage in
-    /// its own lowering.
-    ///
-    /// The one withholding a strong-refcount binding honours. Its aliases are
-    /// exactly-*balanced*, so a move is a borrow and its dec still stands; a
-    /// transition is a genuine consumption and the dec would double-free.
-    pub(in super::super) fn consumed_by_transition(&self, local: LocalId) -> bool {
-        matches!(
-            self.releases.withheld_reason(&Backed::Local(local)),
-            Some(Withheld::TransitionConsumed)
-        )
-    }
-
-    /// The release filed against `local`'s backing, whoever filed it.
-    pub(super) fn release_plan(&self, local: LocalId) -> Option<&ReleasePlan> {
-        self.releases.plan(&Backed::Local(local))
-    }
-
-    /// The tier-aware buffer plan of a `DropArray` binding, `None` for every
-    /// other shape.
-    pub(in super::super) fn buffer_plan(&self, local: LocalId) -> Option<ArrayBufferDrop> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::Buffer(plan)) => Some(*plan),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::ClosureEnv(_)
-                | ReleasePlan::StackDtor(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
-    }
-
-    /// The env-teardown layout of a `DropClosureEnv` binding — the field types
-    /// codegen GEPs and the co-owned `Shared<T>` fields it decrements before
-    /// freeing the buffer.
-    ///
-    /// Cloned, so the emit site can keep mutating the walker while it builds
-    /// the statement.
-    pub(in super::super) fn closure_env_layout(&self, local: LocalId) -> Option<ClosureEnvDrop> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::ClosureEnv(layout)) => Some(layout.clone()),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::Buffer(_)
-                | ReleasePlan::StackDtor(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
-    }
-
-    /// The class whose destructor a `StackDtor` binding runs, `None` for every
-    /// other shape.
-    pub(in super::super) fn stack_dtor_class(&self, local: LocalId) -> Option<TypeId> {
-        match self.release_plan(local) {
-            Some(ReleasePlan::StackDtor(class)) => Some(*class),
-            Some(
-                ReleasePlan::Container
-                | ReleasePlan::Buffer(_)
-                | ReleasePlan::ClosureEnv(_)
-                | ReleasePlan::ByType
-                | ReleasePlan::BeforeFieldStore,
-            )
-            | None => None,
-        }
-    }
-
     /// `local` is a second name for a local that already reads a field: it
     /// reaches the field's storage too, so a release through it must find the
     /// same container place (`let a = h.buf; let b = a; drop b;`). Deciding the
@@ -469,6 +392,7 @@ mod tests {
     use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId, TypeId};
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};
 
     /// The class a stack-promoted value in these tests is an instance of.

@@ -1181,7 +1181,7 @@ src/
       range_check.rs                          85
       return_type.rs                         108
       shared_value_type.rs                    58
-  hir_passes/                              50148  (294 fichiers)
+  hir_passes/                              50179  (295 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1277,7 +1277,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                29808  (182 fichiers)
+    memory/                                29839  (183 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1289,7 +1289,7 @@ src/
       ptr_offset.rs                          255
       refcount_balance.rs                    441
       retention.rs                            82
-      drop_insertion/                      19746  (115 fichiers)
+      drop_insertion/                      19777  (116 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            129
         exit_paths_tests.rs                  864  [test]
@@ -1354,15 +1354,16 @@ src/
           abandoned.rs                       345
           mod.rs                               9
           stores.rs                          206
-        ledger/                             1355  (9 fichiers)
+        ledger/                             1386  (10 fichiers)
           acquisition.rs                     221
           mod.rs                              14
-          release.rs                         465
+          release.rs                         388
           release_audit.rs                   130
           release_order.rs                   192
           scope.rs                            85
           withheld.rs                        120
-          release/                           128  (2 fichiers)
+          release/                           236  (3 fichiers)
+            lookup.rs                        108
             plan.rs                           43
             vocab.rs                          85
         program/                            1773  (11 fichiers)
