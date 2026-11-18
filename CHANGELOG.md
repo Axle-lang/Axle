@@ -43,6 +43,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **`spawn new C()` no longer frees an object its constructor parked.** A constructor that stored
+  `self` in a registry or a collection and then raised had its object freed by the spawn, leaving a
+  dangling reference. The spawn now follows the same rule as a plain `new`: the block is released
+  only when nothing else may name it.
+
 - **A buffer handed to an `own` parameter the callee only reads as numbers is released.**
   `buf = grow(buf, n)` where `grow` copies elements or the length out of its `own` buffer and
   returns a fresh one leaked the old buffer once per call. The callee now releases it, unless the
