@@ -318,6 +318,17 @@ corpus.
   same dump the enum case had before it becomes a step.
 - Whether `iter_user_functions` (the solve) includes carried bodies decides
   whether a carried copy counts as a holder. Not read.
+- Owning-enum fields were held by two corpus samples. Twenty `owned_enum_field_*` samples
+  now run both directions of the check over an object, string and array payload, in a plain
+  class, several fields in one class, an explicit `drop()`, reassignment, a payload-free
+  round trip, a generic `Box<T>`, a loop holder, a returned holder, an array of holders, a
+  holder inside a holder, a straight-line constructor, and an exception after the store.
+  Four shapes leak and are ledger entries (`§702`–`§705`): a payload bound through a named
+  local, an `own` enum matched in its callee, a constructor that throws after the store, and
+  a whole-enum copy out of the field. None crashed or tripped `enum_teardown_not_sole` /
+  `enum_teardown_missing`. Still unread: a generic enum (the language has none) and
+  carried generic bodies as holders.
+
 ### 0.E Step 10 as built
 
 | Question | Answer |

@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// A generic class `Box<T>` whose field is an owning enum of its own payload
+// object: the destructor synthesised for each instance releases the payload.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Box<T> {
+    pub slot : Slot;
+    pub item : T;
+    constructor(own v : T) {
+        self.item = v;
+        self.slot = Slot::Full(new Node(3));
+    }
+}
+
+fn main() : i32 {
+    let b : Box<i32> = new Box<i32>(4);
+    let c : Box<string> = new Box<string>("s" + 1.toString());
+    return match b.slot { Slot::Full(n) => n.v + b.item - 7, Slot::Empty => 1 };
+}

@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// An enum field whose variant carries an owned array is released with its
+// holder, whether the array is built in the constructor or by a later store.
+enum Data {
+    None,
+    Ints(i32[]),
+}
+
+class Holder {
+    pub data : Data;
+    constructor(n : i32) {
+        self.data = Data::Ints([1, 2, n, 4]);
+    }
+    pub fn refill(mut self, n : i32) : void {
+        self.data = Data::Ints([n, n, n]);
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(3);
+    h.refill(5);
+    return match h.data {
+        Data::Ints(xs) => xs[2] - 5,
+        Data::None => 1,
+    };
+}

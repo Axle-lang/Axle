@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// An enum field whose variant carries a built string is released by the
+// synthesised destructor when the escaping holder ends, built in a loop so the string is
+// a real allocation.
+enum Label {
+    Plain,
+    Text(string),
+}
+
+class Holder {
+    pub label : Label;
+    constructor(n : i32) {
+        self.label = Label::Text("label-" + n.toString());
+    }
+}
+
+fn make(n : i32) : Holder {
+    let h : Holder = new Holder(n);
+    return h;
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 4) {
+        let h : Holder = make(i);
+        total = total + match h.label {
+            Label::Text(s) => s.length,
+            Label::Plain => 100,
+        };
+        i = i + 1;
+    }
+    return total - 28;
+}

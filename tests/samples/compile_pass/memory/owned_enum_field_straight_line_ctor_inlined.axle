@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// A container whose constructor is straight-line (eligible for inlining) with
+// an enum field and a plain field, built many times.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Pair {
+    pub n : i32;
+    pub slot : Slot;
+    constructor(n : i32) {
+        self.n = n;
+        self.slot = Slot::Full(new Node(n * 2));
+    }
+}
+
+fn main() : i32 {
+    let mut sum : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 10) {
+        let p : Pair = new Pair(i);
+        sum = sum + p.n;
+        i = i + 1;
+    }
+    return sum - 45;
+}

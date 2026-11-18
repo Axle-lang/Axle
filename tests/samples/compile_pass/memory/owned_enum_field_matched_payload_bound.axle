@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A field matched in place with the payload bound to a name, several times and
+// mutated through the binder: a binder is not an alias of the field.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub slot : Slot;
+    constructor() { self.slot = Slot::Full(new Node(1)); }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    let mut total : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 3) {
+        match h.slot {
+            Slot::Full(n) => { n.v = n.v + 1; total = total + n.v; },
+            Slot::Empty => { total = 1000; },
+        }
+        i = i + 1;
+    }
+    return total - 9;
+}

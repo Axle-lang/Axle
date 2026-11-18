@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A payload-free variant written over a payload variant and back, several
+// times: the payload is released when displaced, nothing when empty.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub slot : Slot;
+    constructor() { self.slot = Slot::Empty; }
+}
+
+fn main() : i32 {
+    let mut h : Holder = new Holder();
+    let mut i : i32 = 0;
+    while (i < 4) {
+        h.slot = Slot::Full(new Node(i));
+        h.slot = Slot::Empty;
+        h.slot = Slot::Full(new Node(i + 10));
+        h.slot = Slot::Empty;
+        i = i + 1;
+    }
+    h.slot = Slot::Full(new Node(1));
+    return match h.slot { Slot::Full(n) => n.v - 1, Slot::Empty => 1 };
+}

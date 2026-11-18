@@ -65,6 +65,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
 | `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
 | `§701` | La question « ce stockage est-il frais » a encore six réponses | [`refactor.md`](refactor.md) |
+| `§702` | Un enum rempli depuis un local nommé ne libère pas son contenu | [`bugs.md`](bugs.md) |
+| `§703` | Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne | [`bugs.md`](bugs.md) |
+| `§704` | Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit | [`bugs.md`](bugs.md) |
+| `§705` | Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite | [`bugs.md`](bugs.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |

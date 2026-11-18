@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// The holder escapes through a return; its caller drops it, the payload once.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+
+class Holder {
+    pub slot : Slot;
+    constructor(v : i32) { self.slot = Slot::Full(new Node(v)); }
+}
+
+fn make(v : i32) : Holder {
+    let h : Holder = new Holder(v);
+    return h;
+}
+
+fn main() : i32 {
+    let h : Holder = make(6);
+    return match h.slot { Slot::Full(n) => n.v - 6, Slot::Empty => 1 };
+}

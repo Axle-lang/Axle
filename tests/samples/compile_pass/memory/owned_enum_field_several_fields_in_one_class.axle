@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// One class holding three owning-enum fields (object, string, array payload):
+// each field gets its own tag-keyed release, built in a loop so no value folds
+// away at compile time.
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Slot { Empty, Full(Node) }
+enum Label { Plain, Text(string) }
+enum Data { None, Ints(i32[]) }
+
+class Holder {
+    pub slot : Slot;
+    pub label : Label;
+    pub data : Data;
+    constructor(n : i32) {
+        self.slot = Slot::Full(new Node(n));
+        self.label = Label::Text("x" + n.toString());
+        self.data = Data::Ints([n, n + 1]);
+    }
+}
+
+fn main() : i32 {
+    let mut total : i32 = 0;
+    let mut i : i32 = 0;
+    while (i < 3) {
+        let h : Holder = new Holder(i);
+        let a : i32 = match h.slot { Slot::Full(n) => n.v, Slot::Empty => 100 };
+        let b : i32 = match h.label { Label::Text(s) => s.length, Label::Plain => 100 };
+        let c : i32 = match h.data { Data::Ints(xs) => xs[1], Data::None => 100 };
+        total = total + a + b + c;
+        i = i + 1;
+    }
+    return total - 15;
+}

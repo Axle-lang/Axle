@@ -28,6 +28,10 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§340` | Deux classes génériques qui se nomment sur leur paramètre sont refusées | 🟢 | sema · instanciation |
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
+| `§702` | Un enum rempli depuis un local nommé ne libère pas son contenu | 🟡 | sema · synth_dtor / drop_insertion |
+| `§703` | Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne | 🟡 | sema · drop_insertion |
+| `§704` | Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit | 🟡 | sema · exceptions / synth_dtor |
+| `§705` | Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite | 🟢 | sema · field plan |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -745,6 +749,65 @@ si la classe n'a pas de destructeur qui lit ce champ.
 **Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
 **Dépendances** : aucune.
+
+### §702 — Un enum rempli depuis un local nommé ne libère pas son contenu 🟡
+
+`self.slot = Slot::Full(node)` où `let node : Node = new Node(n);` précède, et de même
+`let xs : i32[] = [..]; self.data = Data::Ints(xs);`, laisse le champ sans propriétaire
+prouvé : le destructeur synthétisé n'écrit aucune libération pour lui (`Holder::__dtor` vide
+dans `--emit=hir`) et le contenu fuit. Écrit en place (`Slot::Full(new Node(n))`,
+`Data::Ints([1, 2, n])`) le même champ est libéré.
+
+**Où** : le plan de champ tardif (`synth_dtor::enum_teardown::prune`, plan de
+`drop_insertion`) refuse le champ dès qu'un local nommé a servi à bâtir le contenu.
+
+**Repro** : `tests/samples/compile_pass/memory/owned_enum_field_payload_bound_through_a_local.axle`
+sous `-O 0 --alloc-stats` : 2 allocations, 0 libération.
+
+**Garde** : cet échantillon, marqué `ALLOC_UNBALANCED` ; le marqueur se retire avec le correctif.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+### §703 — Un enum reçu par `own` et déconstruit par `match` n'est libéré par personne 🟡
+
+`fn consume(own s : Slot) : i32 { return match s { Slot::Full(n) => n.v, Slot::Empty => 0 }; }`
+appelée avec un local `Slot::Full(new Node(4))` : ni l'appelant (le local est passé) ni
+l'appelée (le paramètre est lié par le `match`) ne libère le contenu.
+
+**Repro** : `tests/samples/compile_pass/memory/owned_enum_field_local_consumed_by_own_parameter.axle`
+sous `-O 0 --alloc-stats` : 1 allocation, 0 libération.
+
+**Garde** : cet échantillon, marqué `ALLOC_UNBALANCED`.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+### §704 — Le contenu d'un champ enum fuit quand le constructeur lève après l'avoir écrit 🟡
+
+Un constructeur `! Boom` qui écrit `self.slot = Slot::Full(new Node(1))` puis lève : l'objet à
+moitié construit n'a pas son contenu libéré au déroulement, alors que le contenu écrit en
+place par une méthode qui lève (`owned_enum_field_exception_after_field_set.axle`) est
+libéré avec son porteur.
+
+**Repro** : `tests/samples/compile_pass/memory/owned_enum_field_exception_in_constructor.axle`
+sous `-O 0 --alloc-stats` : 3 allocations, 2 libérations.
+
+**Garde** : cet échantillon, marqué `ALLOC_UNBALANCED`.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+### §705 — Une copie d'enum lue depuis un champ laisse le contenu du champ en fuite 🟢
+
+`let s : Slot = h.slot;` rend le champ non prouvé unique : le plan le refuse et le destructeur
+ne libère rien (choix documenté : jamais de libération sous une copie vivante). Le contenu
+fuit pour toute la durée du programme.
+
+**Repro** : `tests/samples/compile_pass/memory/owned_enum_field_read_into_local_alias.axle`
+sous `-O 0 --alloc-stats` : 1 allocation, 0 libération.
+
+**Garde** : cet échantillon, marqué `ALLOC_UNBALANCED` ; un correctif doit prouver que la copie
+ne survit pas à son porteur (ou la déplacer).
+
+**Sévérité** : 🟢.
 
 ### §345 — Les supertraits génériques n'ont pas d'arguments de type 🟢
 
