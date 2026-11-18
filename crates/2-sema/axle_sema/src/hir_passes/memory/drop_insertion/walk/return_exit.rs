@@ -44,7 +44,7 @@ impl Walker<'_> {
             Some(e)
                 if e.ty.is_value_primitive()
                     && self.has_owning_binding_in_scope()
-                    && (!collect_locals(&e).is_empty() || self.exit_may_read_adopted()) =>
+                    && !collect_locals(&e).is_empty() =>
             {
                 let chain = self.return_chain(&HashSet::new());
                 let value = self.leave_with(e, chain, ValueOrder::BeforeChain, span, out);

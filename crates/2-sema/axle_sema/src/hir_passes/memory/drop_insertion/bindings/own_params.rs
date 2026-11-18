@@ -16,9 +16,10 @@
 //! name collapses onto that backing and gets that verdict rather than a fresh
 //! release nobody refused.
 //!
-//! A solely-owned parameter the body **writes** is retargeted onto its
-//! entry binding, so each value it holds is an ordinary local's — the one shape
-//! every reclaim already releases.
+//! A solely-owned parameter is retargeted onto its entry binding, receiver
+//! included, so what an exit value names of it is a local the exit's tests can
+//! see. One the body **writes** also has each value it holds treated as an
+//! ordinary local's — the one shape every reclaim already releases.
 //!
 //! A `borrowed` enum parameter joins them when a `match` over it hands a payload
 //! binder on ([`SurrenderedScrutinees`]): every caller gave the enum up, so this
@@ -27,7 +28,7 @@
 //!
 //! Entry: the body as the author wrote it. Exit: every `own` parameter of a
 //! released type carries a ledger verdict, a name reaching one can only get that
-//! verdict, and a written or taken-over one is named only through its entry
+//! verdict, and a claimed or taken-over one is named only through its entry
 //! binding.
 
 use std::collections::{HashMap, HashSet};
@@ -44,7 +45,6 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::Origin;
 
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
-use crate::hir_passes::memory::drop_insertion::bindings::scalar_read_params::ScalarReadParams;
 use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::owned_object::is_drop_owned_object;
@@ -103,7 +103,6 @@ fn owned_param_verdicts(
     let captured_past_matches = captured_by_body_reading_matches(f, facts);
     let written = collect_binding_writes(&f.body).params;
     let surrendered = SurrenderedScrutinees::of(f);
-    let numbers_only = ScalarReadParams::parameters_of(f);
     let transferred = f
         .params
         .iter()
@@ -124,9 +123,8 @@ fn owned_param_verdicts(
             },
             naming: match written.contains(&p.id) {
                 true => ParamNaming::Written,
-                false => ParamNaming::Direct,
+                false => ParamNaming::Read,
             },
-            reads_only_numbers: numbers_only.contains(&p.id),
         });
     let taken_over = f
         .params
@@ -138,7 +136,6 @@ fn owned_param_verdicts(
             name: p.name.clone(),
             handed_on: false,
             naming: ParamNaming::Scrutinised,
-            reads_only_numbers: false,
         });
     transferred.chain(taken_over).collect()
 }
@@ -182,8 +179,10 @@ fn captured_by_body_reading_matches(f: &HirFunction, facts: &OwnershipFacts) -> 
 /// How the body names a parameter this scope releases.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ParamNaming {
-    /// Read in place: the entry binding is one more name for it.
-    Direct,
+    /// Read in place: every reading goes through the entry binding, so an exit
+    /// value that names the parameter's storage names a local, and the
+    /// local-keyed retention and alias tests see it.
+    Read,
     /// Stored into: the name holds more than the value the caller transferred,
     /// so every reading and store goes through the entry binding.
     Written,
@@ -202,17 +201,16 @@ pub(super) struct OwnedParam {
     /// neither does any name that reaches it.
     pub(super) handed_on: bool,
     pub(super) naming: ParamNaming,
-    /// The body reads the parameter only as numbers
-    /// ([`ScalarReadParams::parameters_of`]).
-    pub(super) reads_only_numbers: bool,
 }
 
 /// What filing the parameters produced: the entry bindings to splice at the
 /// top of the body, and the parameters named only through theirs — the written
-/// ones, whose stores the reclaim follows, and the scrutinised ones.
+/// ones, whose stores the reclaim follows, the read ones and the scrutinised
+/// ones.
 pub(super) struct EntryBindings {
     pub(super) stmts: Vec<HirStmt>,
     pub(super) retargeted: Vec<RetargetedParam>,
+    pub(super) read: Vec<RetargetedParam>,
     pub(super) scrutinised: Vec<RetargetedParam>,
 }
 
@@ -225,25 +223,6 @@ pub(in super::super) struct RetargetedParam {
 }
 
 impl Walker<'_> {
-    /// `true` when this function holds an entry binding whose storage an exit
-    /// value could read through.
-    ///
-    /// Answered for the **function**, not for the expression, on purpose. An
-    /// adopted binding aliases a *parameter*, and every "does the exit value
-    /// read this binding" test in this pass — `collect_locals`,
-    /// `ExitRetention::locals_kept_by` — is keyed by `LocalId`, so a read of the
-    /// parameter is invisible to all of them. `return b.v` would then free the
-    /// object and read the field afterwards.
-    ///
-    /// The two exits it steers are both safe answers. A scalar result is
-    /// hoisted into a temp before the releases, which is always sound — a copy
-    /// aliases nothing. Any other result keeps the entry bindings alive, which
-    /// leaks them, and a leak is exactly what this function did before it had
-    /// any binding at all.
-    pub(in super::super) fn exit_may_read_adopted(&self) -> bool {
-        !self.adopted_params.is_empty()
-    }
-
     /// File every `own` parameter's verdict against its backing, and return the
     /// entry bindings the claimed ones need.
     ///
@@ -261,6 +240,7 @@ impl Walker<'_> {
         let mut entry = EntryBindings {
             stmts: Vec::new(),
             retargeted: Vec::new(),
+            read: Vec::new(),
             scrutinised: Vec::new(),
         };
         for p in params {
@@ -282,9 +262,6 @@ impl Walker<'_> {
             if p.naming != ParamNaming::Scrutinised {
                 self.adopted_params.insert(local);
             }
-            if p.reads_only_numbers {
-                self.scalar_read_params.note(local, p.id);
-            }
 
             // The transfer is the acquisition: `own` handed the storage in, so
             // the parameter's backing is this body's to release, and every
@@ -304,7 +281,10 @@ impl Walker<'_> {
                 ty: p.ty.clone(),
             };
             let mutability = match p.naming {
-                ParamNaming::Direct => Mutability::Immutable,
+                ParamNaming::Read => {
+                    entry.read.push(through_binding);
+                    Mutability::Immutable
+                }
                 ParamNaming::Written => {
                     entry.retargeted.push(through_binding);
                     Mutability::Mutable
@@ -349,10 +329,12 @@ impl Walker<'_> {
         let through_binding: HashMap<ParamId, LocalId> = entry
             .retargeted
             .iter()
+            .chain(&entry.read)
             .chain(&entry.scrutinised)
             .map(|r| (r.param, r.binding))
             .collect();
-        retarget_params(&mut f.body, through_binding);
+        let receiver = f.receiver_param();
+        retarget_params(&mut f.body, receiver, through_binding);
         f.body.stmts.splice(0..0, entry.stmts);
         self.reclaim_retargeted_params(f, &entry.retargeted);
     }
@@ -385,23 +367,33 @@ impl Walker<'_> {
 /// Rewrite every read and store of a parameter in `onto` into one of its entry
 /// binding. Run before the entry bindings are spliced in, so their own `Param`
 /// initialisers are the one reading of the slot left.
-fn retarget_params(body: &mut HirBlock, onto: HashMap<ParamId, LocalId>) {
+fn retarget_params(
+    body: &mut HirBlock,
+    receiver: Option<ParamId>,
+    onto: HashMap<ParamId, LocalId>,
+) {
     if onto.is_empty() {
         return;
     }
-    Retarget { onto }.visit_block(body);
+    Retarget { receiver, onto }.visit_block(body);
 }
 
+/// `receiver` is the parameter `self` stands for: a `self` read is a read of
+/// that parameter, so it moves onto the entry binding with the rest.
 struct Retarget {
+    receiver: Option<ParamId>,
     onto: HashMap<ParamId, LocalId>,
 }
 
 impl HirVisitMut for Retarget {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if let HirExprKind::Param(p) = expr.kind {
-            if let Some(local) = self.onto.get(&p) {
-                expr.kind = HirExprKind::Local(*local);
-            }
+        let named = match expr.kind {
+            HirExprKind::Param(p) => Some(p),
+            HirExprKind::SelfExpr => self.receiver,
+            _ => None,
+        };
+        if let Some(local) = named.and_then(|p| self.onto.get(&p)) {
+            expr.kind = HirExprKind::Local(*local);
         }
         visitor::walk_hir_expr_mut(self, expr);
     }
@@ -714,5 +706,47 @@ fn identity(own xs : i64[], skipped : i64) : i64[] {
 ",
         );
         assert_eq!(releases_in(&program, "viaName"), 0);
+    }
+
+    /// An `own` array of strings the body reads a length out of, handing out a
+    /// fresh buffer: the exit value names none of it, so the callee releases it.
+    #[test]
+    fn test_own_array_param_read_as_a_length_is_released_when_a_fresh_buffer_leaves() {
+        let program = tests::analyze_code_uninlined(
+            "fn lengths(own words : string[], n : i64) : i64[] {
+    let mut out : i64[] = new i64[n];
+    out[0] = words[0].length as i64;
+    return out;
+}
+",
+        );
+        assert_eq!(releases_in(&program, "lengths"), 1);
+    }
+
+    /// An element of an `own` array handed out directly lives in the array's
+    /// buffer, so the array is spared.
+    #[test]
+    fn test_own_array_param_element_returned_keeps_the_array() {
+        let program = tests::analyze_code_uninlined(
+            "fn pick(own words : string[]) : string {
+    return words[0];
+}
+",
+        );
+        assert_eq!(releases_in(&program, "pick"), 0);
+    }
+
+    /// The same element behind a second name: the alias carries the array to the
+    /// exit.
+    #[test]
+    fn test_own_array_param_element_returned_through_a_name_keeps_the_array() {
+        let program = tests::analyze_code_uninlined(
+            "fn pickNamed(own words : string[]) : string {
+    let s : string = words[0];
+    return s;
+}
+",
+        );
+        assert_eq!(releases_in(&program, "pickNamed"), 0);
     }
 }

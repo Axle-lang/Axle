@@ -257,7 +257,7 @@ impl Walker<'_> {
             return false;
         };
         let read = self.reads_through(result);
-        let reads_something = !read.is_empty() || self.exit_may_read_adopted();
+        let reads_something = !read.is_empty();
         let released: Vec<LocalId> = frame
             .iter()
             .filter_map(CleanupEntry::released_local)

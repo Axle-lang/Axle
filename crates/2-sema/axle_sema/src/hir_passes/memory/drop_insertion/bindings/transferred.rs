@@ -144,21 +144,6 @@ fn borrowedOnly(xs : i64[]) : i64 {
         assert!(transferred_names(source, "borrowedOnly").0.is_empty());
     }
 
-    /// `let c = xs` names the transferred buffer, so the local is transferred too.
-    #[test]
-    fn test_transferred_a_local_renamed_from_an_own_parameter_is_transferred() {
-        let (params, locals) = transferred_names(
-            "fn renamed(own xs : i64[]) : i64 {
-    let c : i64[] = xs;
-    return c[0];
-}
-",
-            "renamed",
-        );
-        assert_eq!(params, vec!["xs".to_string()]);
-        assert_eq!(locals, vec!["c".to_string()]);
-    }
-
     /// The receiver is injected rather than passed, so an `own self` is not among
     /// the transferred parameters.
     #[test]

@@ -48,10 +48,11 @@ under **Breaking**.
   dangling reference. The spawn now follows the same rule as a plain `new`: the block is released
   only when nothing else may name it.
 
-- **A buffer handed to an `own` parameter the callee only reads as numbers is released.**
+- **A buffer handed to an `own` parameter is released unless the returned value names it.**
   `buf = grow(buf, n)` where `grow` copies elements or the length out of its `own` buffer and
-  returns a fresh one leaked the old buffer once per call. The callee now releases it, unless the
-  value it returns names the parameter.
+  returns a fresh one leaked the old buffer once per call, and so did an `own string[]` the callee
+  only read lengths from. The callee now releases the parameter at every exit, unless the value it
+  returns, or a name bound to part of it, may name its storage.
 
 - **An enum passed to an `own` parameter is released by the callee.** A function taking
   `own s : Slot` and matching on it left the payload unreleased, since the caller had given

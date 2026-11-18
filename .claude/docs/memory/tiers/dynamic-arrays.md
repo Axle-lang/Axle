@@ -713,18 +713,21 @@ is `axle_hir::collect_binding_writes`' answer, the same scan `returns_fresh`
 reads.
 
 
-### An `own` parameter read only as numbers
+### An `own` parameter an exit does not name
 
-An exit that hands out a pointer spares every adopted `own` parameter: a read through a
-`Param` leaves no local for the exit's alias sets to find, so any of them might be what the
-pointer names. A parameter whose every occurrence is an element read that yields a number, or
-a length, can put no pointer into any value, so the only value that can depend on it is one
-that names it. `bindings::scalar_read_params` finds those parameters, and the exit spares one
-only when the value it hands out names the parameter. A grow helper that copies `b[i]` into a
-fresh buffer and returns that buffer therefore releases `b`; one that returns `b`, or builds
-its result from `b[0]`, still withholds it. Guards:
-`tests/samples/compile_pass/memory/own_array_param_read_as_numbers_released_by_callee.axle` and
-the `test_own_array_param_read_as_numbers_*` cases of `own_params`.
+Every claimed `own` parameter is read through its entry binding, written or not, so what an
+exit hands out names a *local* and the exit's local-keyed tests answer for it like for any
+other: `ExitRetention::locals_kept_by` keeps the binding a value names, and
+`bindings::borrow_alias` carries `let s = xs[0]; return s;` back to it. A grow helper that
+copies `b[i]` into a fresh buffer and returns that buffer therefore releases `b`; one that
+returns `b`, an element of it, or a call that may name it, still withholds it. A scalar result
+is hoisted before the release.
+
+An unwritten parameter keeps an immutable binding and no reclaim; a written one keeps the
+mutable binding and the reclaim above. Guards:
+`tests/samples/compile_pass/memory/own_array_param_read_as_numbers_released_by_callee.axle`,
+`tests/samples/compile_pass/memory/own_string_array_param_read_as_a_length_released_by_callee.axle`
+and the `test_own_array_param_*` cases of `own_params`.
 
 ### A written borrowed parameter
 

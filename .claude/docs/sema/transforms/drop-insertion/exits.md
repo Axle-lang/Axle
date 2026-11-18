@@ -54,9 +54,9 @@ Two queries answer that, both on `Walker`, both closed over the same set:
 - `Walker::read_at_exit(value)`: every binding the value reads. These are not
   released while the value is still to be evaluated.
 
-Both add the `own` parameters the body adopted (a value may carry a pointer read
-through one) and the owners each borrow alias points into
-(`bindings::borrow_alias`), by the `held_with` closure in `walk/exit_retention.rs`.
+Both add the owners each borrow alias points into (`bindings::borrow_alias`), by the
+`held_with` closure in `walk/exit_retention.rs`. An adopted `own` parameter needs no
+rule of its own: the body reads it through its entry binding, a local like any other.
 
 A net-zero `Shared<T>` alias takes no share and owes no release, so the value it
 reads is the value of its source. `Walker::reads_through` widens an expression's
