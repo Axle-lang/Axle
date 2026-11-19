@@ -9,6 +9,7 @@ use super::binding::{
     HirLocal, HirParameter, LaunchJoins, LocalRole, ParamAbiAttrs, ParamRcConvention, SlotClass,
 };
 use super::body_keep::BodyKeep;
+use super::caller_elements::CallerElements;
 use super::param_passing::ParamPassing;
 use crate::verdict::PointerNullability;
 
@@ -94,6 +95,12 @@ impl HirParameter {
     /// `hir_passes::local_nullability` is the single pass that concludes it.
     pub fn set_nullability(&mut self, nullability: PointerNullability) {
         self.nullability = nullability;
+    }
+
+    /// Stamp [`Self::caller_elements`] — the fact's one write door. Drop
+    /// insertion's program prelude is the single writer.
+    pub fn set_caller_elements(&mut self, caller_elements: CallerElements) {
+        self.caller_elements = caller_elements;
     }
 
     /// Stamp [`Self::abi_attrs`] whole — the fact's one write door, which three

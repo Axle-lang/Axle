@@ -29,7 +29,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§735` | Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne | 🟡 | sema · drop_insertion (rétention de sortie) |
-| `§737` | Les éléments d'un tableau d'objets réassigné ou possédé en paramètre fuient : la preuve de propriété des éléments ne couvre ni l'un ni l'autre | 🟡 | sema · drop_insertion (preuve des éléments) |
+| `§738` | Un tableau d'objets réassigné sous un second nom du tampon : l'ancien tampon n'est libéré par personne | 🟢 | sema · drop_insertion (récupération locale) |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -768,22 +768,23 @@ fn main() : i32 {
 **Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
 `allocs=3 frees=0`.
 
-**Cause** : le retour d'un élément n'est qu'une des formes de §737. Un paramètre `own items :
-Item[]` dont le corps lit seulement `items[0].v` libère déjà le tampon sans les objets : la
-preuve de propriété des éléments (`sole_object_owners`) n'admet pas un tampon reçu en
-paramètre, donc la libération est un `FreeArray` sans parcours. La rétention de sortie
-(`walk/exit_retention`) retient en plus tout le tableau quand le corps rend un élément.
+**Cause** : les appelants sont prouvés (`elements/unique_array_params`, `HirParameter::caller_elements`)
+et le corps qui ne fait que lire `items[0].v` libère déjà les objets avec le tampon. Mais
+`return items[0]` est une lecture d'élément hors des positions admises : la preuve des éléments
+du paramètre tombe, et la rétention de sortie (`walk/exit_retention`) retient tout le tableau
+puisque la valeur rendue vit dans un de ses emplacements.
 
-**Piste** : après §737 (les éléments d'un paramètre `own` prouvés uniques), prendre l'élément
-avant de libérer : lire l'emplacement dans un temporaire, le remettre à zéro (le démontage par
-emplacement saute un emplacement nul), libérer le tableau entier, rendre le temporaire.
+**Piste** : prendre l'élément avant de libérer : lire l'emplacement dans un temporaire, le
+remettre à zéro (le démontage par emplacement saute un emplacement nul), libérer le tableau
+entier avec son parcours, rendre le temporaire. Une ligne de la preuve admettrait alors
+`return arr[i]` à indice stable, et la rétention de sortie ne retiendrait plus le tableau.
 
 **Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
 `alloc_balanced`.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).
 
-### §737 — Les éléments d'un tableau d'objets réassigné ou possédé en paramètre fuient 🟡
+### §738 — Un tableau d'objets réassigné sous un second nom du tampon : l'ancien tampon n'est libéré par personne 🟢
 
 ```axle
 class Node {
@@ -799,35 +800,26 @@ fn mk() : Node[] {
 }
 fn main() : i32 {
     let mut a : Node[] = mk();
+    let b : Node[] = a;
     a = mk();
-    return a[0].n - 5;
+    return a[0].n + b[0].n - 10;
 }
 ```
 
 **Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
-`allocs=6 frees=2` : les deux tampons sont libérés, les quatre objets ne le sont pas. Le même
-défaut sans réaffectation : un paramètre `own items : Item[]` dont le corps ne fait que lire
-`items[0].v` libère le tampon (`free_array`, sans parcours des emplacements) et laisse les
-éléments. Avec un alias vivant (`let b = a; a = mk();`) l'ancien tampon n'est libéré par
-personne non plus.
+`allocs=6 frees=1`.
 
-**Cause** : `bindings::classify_array_element` ne rend un parcours des éléments que pour un
-local de `sole_object_owners`. `elements::elem_ownership::candidates` n'y admet qu'un tampon
-acquis par la portée (allocation, résultat d'un producteur prouvé) : ni un paramètre — dont
-l'appelant seul sait si les éléments sont uniques —, ni un tampon dont une réaffectation
-(`__ret = a; a = mk()`) lit l'ancienne valeur. Le tampon part donc avec un `FreeArray` sans
-nettoyage d'éléments : fuite, jamais une libération fautive. C'est aussi la cause de §735, dont
-le retour d'un élément n'est qu'une des formes.
+**Cause** : `let b = a` est une apparition nue de `a`, qui sort de la preuve des éléments, et la
+récupération à la réaffectation ne libère pas un tampon qu'un second nom atteint encore. Ni `b`
+ni `a` ne libèrent l'ancien tampon à la sortie.
 
-**Piste** : un verdict de programme « paramètre `own` de tableau dont tout site d'appel passe un
-propriétaire unique » (`OwnedArrayProducers` en miroir, côté paramètres) fermé sur les appels
-indirects, les lancements et les méthodes de trait ; pour la réaffectation, que la preuve
-admette le snapshot de l'ancienne valeur comme dernier lecteur.
+**Piste** : `b` partage le support de l'ancienne valeur ; le registre peut lui confier la
+libération du tampon (sans parcours des emplacements, qu'aucune preuve ne couvre).
 
-**Garde** : un échantillon `compile_pass/memory/` par forme, tenu par le balayage
+**Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
 `alloc_balanced`.
 
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+**Sévérité** : 🟢 (fuite, jamais une libération fautive).
 
 ### §345 — Les supertraits génériques n'ont pas d'arguments de type 🟢
 

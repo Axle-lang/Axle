@@ -383,7 +383,10 @@ Where each caller's answer comes from:
 
 - the binding's initialiser is a buffer this scope allocated, or a call to a
   callee `elements/owned_array_producers` proved hands back a fresh array whose
-  live slots nobody else owns;
+  live slots nobody else owns — and so is every value a statement-position
+  re-binding gives it, provided no `let k = arr[i]` names one of the objects the
+  store displaces; an `own` parameter qualifies instead when every caller hands
+  it such a buffer (`elements/unique_array_params`);
 - every store moves in an object nothing else owns;
 - every appearance of the buffer is one of a short list: the store,
   `arr.length`, a field read or written through a slot, a slot handed to a

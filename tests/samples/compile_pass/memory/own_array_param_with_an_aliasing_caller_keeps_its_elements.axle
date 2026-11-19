@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
+// One caller of an `own` array parameter keeps a second name for an object in
+// a slot and reads it after the call. The callee's body is emitted once for
+// every caller, so that one caller withholds the per-slot walk for all of
+// them: the objects leak, and the object the alias names is still alive when
+// it is read.
+
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+@inline(never)
+fn total(own items : Item[]) : i32 {
+    return items[0].v + items[1].v;
+}
+
+@inline(never)
+fn fresh_pair() : i32 {
+    let mut items : Item[] = new Item[2];
+    items[0] = new Item(1);
+    items[1] = new Item(2);
+    return total(items);
+}
+
+fn main() : i32 {
+    if (fresh_pair() != 3) { return 1; }
+    let mut items : Item[] = new Item[2];
+    items[0] = new Item(3);
+    items[1] = new Item(4);
+    let kept : Item = items[0];
+    let sum : i32 = total(items);
+    return sum - 7 + kept.v - 3;
+}

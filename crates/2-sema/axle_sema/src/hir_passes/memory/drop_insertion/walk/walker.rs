@@ -419,12 +419,13 @@ pub(in super::super) struct Walker<'a> {
     /// will name a `DtorThenFree` (or a `TraitObject` dispatch, through
     /// `classify_with`), and a binding absent from it gets a buffer
     /// free with its slots abandoned — a leak, never a second `free` on an
-    /// object another owner still holds.
-    ///
-    /// The per-slot walk is the one release path [`Self::releases`] cannot
-    /// arbitrate: a slot's pointer is a runtime value, so no claim can be filed
-    /// against it and the arity has to be proven about the buffer instead.
+    /// object another owner still holds. The per-slot walk is the one release
+    /// [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime value.
     pub(in super::super) sole_object_owners: HashSet<LocalId>,
+    /// The `own` array parameters every caller handed a sole owner and the body
+    /// keeps alone (`elements::param_elements`): their entry bindings join
+    /// [`Self::sole_object_owners`] when [`Self::enter_body`] mints them.
+    pub(in super::super) sole_object_params: HashSet<ParamId>,
     /// The subset of [`Self::sole_object_owners`] whose slots are only ever
     /// written, never read — the stricter evidence an element store needs,
     /// because the release it emits runs mid-scope (`elements::element_reclaim`).

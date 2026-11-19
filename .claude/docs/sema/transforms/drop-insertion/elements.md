@@ -151,14 +151,57 @@ allowlist.
 | `arr[i].f`, `k.f`, `arr[i].f = v` | cleared | the object stays in its slot and one field is read or written; an owned field value belongs to the object, released by its destructor when the per-slot walk runs it |
 | Argument `arr[i]` to a non-retaining parameter | cleared | the callee borrows the object for the call; without this row `arr[i].play()` and `println(arr[i].name)` would disqualify every real program, a method receiver being argument 0 |
 | Compound store `arr[i] += x` | disqualifies | reads the old slot before storing, an element read in an unexamined position |
+| Statement-position `arr = <buffer acquired here>` on a candidate not filled by a store | cleared | every value the name holds is judged by the same rows, and the displaced one is released at the store with its slots; refused afterwards if any `let k = arr[i]` names one of its objects, which would outlive that mid-scope release |
 | Rebinding the array or an alias (lvalue `Local`) | disqualifies | the name stands for storage the walk never examined; asked on the lvalue so every present and future assignment spelling is covered |
 | Hand `drop arr` | cleared | it is the teardown itself and withholds the scope-exit release, so the walk it lowers to is the only one that visits the slots |
 | Hand `drop arr[i]` | cleared | it empties its slot, so the array's own walk finds nothing there and still visits the siblings |
+| Bare candidate handed to an asked `own` parameter, under `OwnArgs::HandOver` | cleared | the call is the end of the caller's story; the question is what the caller gave up |
+| `let k = arr[i]`, under `OwnArgs::HandOver` | disqualifies | the second name outlives the hand-over, and the callee releases the object it names |
+
+## An `own` array parameter
+
+A parameter is not acquired by the scope, so the candidate rule refuses it: only
+the callers know whether the objects in its slots have another name. The answer
+is split in two, and both halves must hold before the callee's teardown walks the
+slots.
+
+```
+ callers                                   callee
+ ┌────────────────────────────┐            ┌─────────────────────────────┐
+ │ elements/unique_array_params│  stamp    │ elements/param_elements      │
+ │ every site hands a sole    ├──────────►│ the body keeps the objects   │
+ │ owner (kernel handover)    │ caller_    │ alone (the rows above)       │
+ └────────────────────────────┘ elements   └──────────────┬──────────────┘
+                                                          ▼
+                                    entry binding joins sole_object_owners
+```
+
+1. **The callers.** `UniqueArrayParams` asks every direct call of a free
+   function's `own` array parameter whose slots owe a release. A site hands
+   `Unique` for a buffer acquired right there, or a local its caller's proof
+   clears with the hand-over counted as the departure (`OwnArgs::HandOver`); it
+   hands `Forwarded` for the caller's own parameter cleared the same way. A call
+   under a `spawn`, from a body the pass does not read, or through any other
+   spelling is unproven, and so is a slot `EnumeratedCalls` does not list
+   completely. The kernel's `ownership::handover` solves the least fixpoint: one
+   unproven site refuses the slot for all callers, and a relay cycle with no
+   proven entry stays refused. The verdict is stamped on
+   `HirParameter::caller_elements` by `set_caller_elements`.
+2. **The callee.** `ElementFacts::sole_owners_with_params` runs the same proof
+   over a copy of the body where the stamped parameter's readings are retargeted
+   onto a stand-in binding admitted as a candidate. When it survives, the entry
+   binding `enter_body` mints for the parameter joins `sole_object_owners`, and
+   its `FreeArray` carries the per-slot walk.
+
+A refusal anywhere leaves the slots unwalked: a leak, never a release of an object
+a caller still reaches.
 
 ## Limits
 
 | Item | State | Where it would plug in |
 |---|---|---|
+| `return items[0]` out of an `own` array parameter | The element read leaves the proof and the exit retains the whole array: nothing is freed | take the element out of its slot before the walk, then a row clearing `return arr[i]` at a stable index |
+| A buffer re-bound while a second name (`let b = a`) still holds the old one | The old buffer is released by nobody | the ledger handing the release to the second name |
 | An element store into a buffer `element_reclaim` refuses (an element read or alias anywhere, a non-fresh value, an effectful index) | The displaced object leaks until teardown; nothing is freed twice | the `elements/element_reclaim.rs` rows |
 
 ## See also

@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// An `own` array of objects handed whole to a callee that only reads it: every
+// caller gave up a buffer whose objects it alone held, so the callee's
+// teardown walks the slots and releases each object with the buffer.
+
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+@inline(never)
+fn total(own items : Item[]) : i32 {
+    return items[0].v + items[1].v;
+}
+
+@inline(never)
+fn fresh_pair(a : i32, b : i32) : i32 {
+    let mut items : Item[] = new Item[2];
+    items[0] = new Item(a);
+    items[1] = new Item(b);
+    return total(items);
+}
+
+fn main() : i32 {
+    let mut i : i32 = 0;
+    while (i < 100) {
+        if (fresh_pair(i, 1) != i + 1) { return 1; }
+        i = i + 1;
+    }
+    let mut items : Item[] = new Item[2];
+    items[0] = new Item(3);
+    items[1] = new Item(4);
+    return total(items) - 7;
+}

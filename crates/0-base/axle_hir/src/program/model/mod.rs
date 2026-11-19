@@ -12,6 +12,7 @@ pub mod async_drop;
 pub mod binding;
 mod binding_doors;
 pub mod body_keep;
+pub mod caller_elements;
 pub mod destructors;
 pub mod dispatch_tables;
 pub mod function;

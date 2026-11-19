@@ -18,8 +18,8 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    collect_binding_writes, HirFunction, HirNodeId, HirType, LocalId, NodeIdAllocator,
-    PointerNullability, UnwindCleanups,
+    collect_binding_writes, CallerElements, HirFunction, HirNodeId, HirType, LocalId,
+    NodeIdAllocator, ParamId, PointerNullability, UnwindCleanups,
 };
 use axle_hir_facts::ownership::index_only::IndexOnlyLocals;
 use axle_hir_facts::ownership::reclaim::clean_move_in_locals;
@@ -44,6 +44,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
+use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
@@ -180,6 +181,15 @@ impl<'a> Walker<'a> {
             asked_of: AskedOf::TeardownArrays,
         };
         let sole_object_owners = element_facts.sole_object_owners(f);
+        let handed_sole_elements: Vec<ParamId> = f
+            .params
+            .iter()
+            .filter(|p| p.caller_elements == CallerElements::SolelyOwned)
+            .map(|p| p.id)
+            .collect();
+        let sole_object_params = element_facts
+            .sole_owners_with_params(f, &handed_sole_elements, OwnArgs::Keep)
+            .params;
 
         // The stricter question an element overwrite asks: a release that runs
         // mid-scope may not leave a second name dangling. Seeded by the teardown
@@ -278,6 +288,7 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites,
             sole_object_owners,
+            sole_object_params,
             element_reclaim_locals,
             element_fields: tables.element_fields,
             awaited,

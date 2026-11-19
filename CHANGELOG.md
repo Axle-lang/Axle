@@ -48,6 +48,13 @@ under **Breaking**.
 
 ### Fixed
 
+- **An array of objects passed to an `own` parameter, or re-bound to a new array, releases its
+  objects.** `fn total(own items : Item[])` freed the array but not the `Item`s in it, and
+  `a = mk();` on an array of objects freed the old array without its objects. When every caller
+  hands over an array whose objects nothing else names, the callee now frees them with the array;
+  a re-bound array frees the old objects at the store when no other name for one of them is
+  still in use. A caller that keeps such a name, anywhere in the program, keeps the leak.
+
 - **A `break` or `continue` in a `for` update releases what the outer loop held.** The jump
   leaves the loop around the `for`, but the objects that loop's body had declared were not
   released on that path and leaked. They are now freed there.

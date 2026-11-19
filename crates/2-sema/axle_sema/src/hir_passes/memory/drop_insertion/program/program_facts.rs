@@ -35,6 +35,7 @@ use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArra
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::{
     OwnedArrayInputs, OwnedArrayProducers,
 };
+use crate::hir_passes::memory::drop_insertion::elements::unique_array_params::UniqueArrayParams;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
@@ -82,6 +83,9 @@ pub(in super::super) struct ProgramFacts {
     /// owns — what `elem_ownership` accepts a call-initialised buffer under,
     /// and what prunes an exit's operands.
     owned_arrays: OwnedArrayProducers,
+    /// The `own` array parameters every caller hands a sole owner, stamped
+    /// before the walk reads them.
+    unique_array_params: UniqueArrayParams,
     /// Functions with no body in this compilation.
     native_fns: HashSet<u32>,
     /// Stdlib methods whose body hands back a receiver field.
@@ -141,19 +145,22 @@ impl ProgramFacts {
         // After `returns_fresh` (its element proof reads that verdict) and before
         // any body is rewritten: whether a call's result can enter the element
         // proof, and whether an exit may prune its operands.
-        let owned_arrays = OwnedArrayProducers::compute(
-            program,
-            OwnedArrayInputs {
-                facts: ownership,
-                returns_fresh: &returns_owned_fresh,
-                trait_dispatch: &trait_dispatch,
-                has_dtor: &destructors,
-                traits: &trait_ids,
-                types: &program.types,
-                handle_classes: &handle_classes,
-                results,
-            },
-        );
+        let owned_array_inputs = OwnedArrayInputs {
+            facts: ownership,
+            returns_fresh: &returns_owned_fresh,
+            trait_dispatch: &trait_dispatch,
+            has_dtor: &destructors,
+            traits: &trait_ids,
+            types: &program.types,
+            handle_classes: &handle_classes,
+            results,
+        };
+        let owned_arrays = OwnedArrayProducers::compute(program, owned_array_inputs);
+
+        // After the producer verdict, which a call argument may lean on: whether
+        // every caller hands an `own` array parameter a sole owner.
+        let unique_array_params =
+            UniqueArrayParams::compute(program, owned_array_inputs, owned_arrays.verdicts());
 
         // Before any body is rewritten: whether a field is single-owner, and
         // whether its element slots can be released at an overwrite, are asked
@@ -192,6 +199,7 @@ impl ProgramFacts {
             trait_dispatch,
             returns_owned_closure: compute_returns_owned_closure(program),
             owned_arrays,
+            unique_array_params,
             native_fns: function_ids(&|f| f.is_native),
             opaque_returns: program.stdlib_opaque_returns.iter().map(|f| f.0).collect(),
 
@@ -245,6 +253,12 @@ impl ProgramFacts {
             };
             f.set_returns_fresh_alloc(stamp);
         }
+    }
+
+    /// Stamp each `own` array parameter's caller verdict, which the walk reads
+    /// before it lets the parameter's teardown walk the slots.
+    pub(in super::super) fn stamp_caller_elements(&self, functions: &mut [HirFunction]) {
+        self.unique_array_params.stamp(functions);
     }
 
     /// Stamp each constructor's raising-path owner, now that the field plan

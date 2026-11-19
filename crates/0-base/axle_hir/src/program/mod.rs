@@ -47,6 +47,7 @@ pub use model::binding::{
     ParamRcConvention, SlotClass,
 };
 pub use model::body_keep::BodyKeep;
+pub use model::caller_elements::CallerElements;
 pub use model::dispatch_tables::{
     ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };

@@ -416,6 +416,29 @@ filings on the function's one registry: a claim by a local still reading it, a
 reader's release and the reclaim are claims on one backing in one registry, the
 ceiling runs between them: both cannot be granted.
 
+## The caller handover
+
+`ownership::handover` answers what no body can: whether **every** caller hands a
+parameter a value it owned alone. The consumer records, per slot, what each call
+site hands it (`Handed::Unique`, `Handed::Forwarded(slot)`, `Handed::Unproven`) and
+marks the slots a site it cannot see may reach; `CallerHandovers::solve` returns
+`UniqueHandovers`, total over every slot.
+
+| A slot is refused when | `HandoverRefusal` |
+|---|---|
+| no call site was recorded | `NoCallSite` |
+| a site outside the walk may reach it | `OpaqueEntry` |
+| one site handed an unproven value | `SiteUnproven` |
+| a site forwards a slot that is itself refused | `ForwardedUnproven` |
+
+The solve is a **least** fixpoint: a relay is proven only from a proven entry, so a
+recursion that only ever forwards stays refused. A refusal costs the callee a leak;
+a wrong proof would release storage a caller still reaches.
+
+Ridden by `drop_insertion::elements::unique_array_params`, which stamps
+`HirParameter::caller_elements` for an `own` array of objects (see
+[`../../sema/transforms/drop-insertion/elements.md`](../../sema/transforms/drop-insertion/elements.md)).
+
 ## See also
 
 - [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md) — the alias collapse as a user sees it

@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// An `own` array of objects relayed through a second `own` parameter: the
+// relay hands on what its own callers handed it alone, so the last callee
+// releases the objects with the buffer, and the relay releases nothing.
+
+class Item {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+
+@inline(never)
+fn total(own items : Item[]) : i32 {
+    return items[0].v + items[1].v;
+}
+
+@inline(never)
+fn relay(own items : Item[]) : i32 {
+    return total(items);
+}
+
+fn main() : i32 {
+    let mut items : Item[] = new Item[2];
+    items[0] = new Item(3);
+    items[1] = new Item(4);
+    return relay(items) - 7;
+}

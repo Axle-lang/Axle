@@ -67,7 +67,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§714` | Le codegen décide encore là où il devrait lire (reste du lot A) | [`refactor.md`](refactor.md) |
 | `§716` | Des stockages qu'aucune récupération n'examine (reste du lot D) | [`refactor.md`](refactor.md) |
 | `§735` | Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne | [`bugs.md`](bugs.md) |
-| `§737` | Les éléments d'un tableau d'objets réassigné ou possédé en paramètre fuient | [`bugs.md`](bugs.md) |
+| `§738` | Un tableau d'objets réassigné sous un second nom du tampon : l'ancien tampon n'est libéré par personne | [`bugs.md`](bugs.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |

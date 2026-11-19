@@ -52,6 +52,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     facts.settle_enum_teardowns(program, errors);
     facts.stamp_return_freshness(&mut program.functions);
     facts.stamp_unwind_owners(&mut program.functions);
+    facts.stamp_caller_elements(&mut program.functions);
     let mut rewriter = FunctionRewriter {
         tables: facts.tables(&program.types, &program.stdlib_handle_teardowns),
         ids,

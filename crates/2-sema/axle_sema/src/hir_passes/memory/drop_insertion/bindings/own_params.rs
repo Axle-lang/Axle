@@ -262,6 +262,9 @@ impl Walker<'_> {
             if p.naming != ParamNaming::Scrutinised {
                 self.adopted_params.insert(local);
             }
+            if self.sole_object_params.contains(&p.id) {
+                self.sole_object_owners.insert(local);
+            }
 
             // The transfer is the acquisition: `own` handed the storage in, so
             // the parameter's backing is this body's to release, and every
@@ -367,7 +370,7 @@ impl Walker<'_> {
 /// Rewrite every read and store of a parameter in `onto` into one of its entry
 /// binding. Run before the entry bindings are spliced in, so their own `Param`
 /// initialisers are the one reading of the slot left.
-fn retarget_params(
+pub(in super::super) fn retarget_params(
     body: &mut HirBlock,
     receiver: Option<ParamId>,
     onto: HashMap<ParamId, LocalId>,

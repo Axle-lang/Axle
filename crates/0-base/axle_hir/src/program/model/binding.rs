@@ -10,6 +10,7 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 
 use super::body_keep::BodyKeep;
+use super::caller_elements::CallerElements;
 use super::param_passing::ParamPassing;
 pub use super::param_rc_convention::ParamRcConvention;
 use crate::ids::{LocalId, ParamId};
@@ -107,6 +108,11 @@ pub struct HirParameter {
     /// `MaybeNull` default withholds it until a compilation makes it.
     #[serde(skip)]
     pub nullability: PointerNullability,
+    /// Whether every caller hands an `own` array a buffer whose element
+    /// objects it alone held; see [`CallerElements`]. Not persisted — a proof
+    /// over one program's call sites.
+    #[serde(skip)]
+    pub caller_elements: CallerElements,
     /// How the argument crosses the call boundary; see [`ParamPassing`]. Not
     /// persisted: recomputed from the signature by `set_passing`'s one writer.
     #[serde(skip)]

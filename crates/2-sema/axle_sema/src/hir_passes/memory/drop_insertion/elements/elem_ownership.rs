@@ -52,8 +52,9 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
+use super::appearance_modes::{OwnArgs, Returns};
 use super::deferred_buffer::deferred_acquired;
-use super::elem_disqualifier::{disqualify, Returns};
+use super::elem_disqualifier::disqualify;
 use super::owned_array_producers::call_returns;
 use super::slot_shapes::{
     has_per_slot_teardown, has_refcount_slot, holds_heap_class, InlineValueElements,
@@ -130,7 +131,7 @@ impl ElementFacts<'_, '_> {
     /// Every local of `f` whose `T[]` slots hold objects — or, for an awaited
     /// join, owned strings — nothing else can reach.
     pub(in super::super) fn sole_object_owners(self, f: &HirFunction) -> HashSet<LocalId> {
-        self.owners(f, Returns::Keep)
+        self.owners(f, Returns::Keep, &HashSet::new(), OwnArgs::Keep)
     }
 
     /// The same proof asked of a buffer `f` **returns**: a `return <local>`
@@ -140,16 +141,27 @@ impl ElementFacts<'_, '_> {
         self,
         f: &HirFunction,
     ) -> HashSet<LocalId> {
-        self.owners(f, Returns::HandOver)
+        self.owners(f, Returns::HandOver, &HashSet::new(), OwnArgs::Keep)
     }
 
-    fn owners(self, f: &HirFunction, returns: Returns) -> HashSet<LocalId> {
+    /// The proof over `f`, with `seeded` admitted as candidates whatever their
+    /// declaration says — the bindings a parameter's proof stands in for it
+    /// ([`super::param_elements`]) — and `own_args` saying whether handing a
+    /// candidate whole to an `own` parameter is a departure or an exposure.
+    pub(super) fn owners(
+        self,
+        f: &HirFunction,
+        returns: Returns,
+        seeded: &HashSet<LocalId>,
+        own_args: OwnArgs<'_>,
+    ) -> HashSet<LocalId> {
         let deferred = deferred_acquired(f, &|value| self.acquires_a_fresh_buffer(value));
-        let candidates = candidates(f, &self, &deferred);
+        let mut candidates = candidates(f, &self, &deferred);
+        candidates.extend(seeded.iter().copied());
         if candidates.is_empty() {
             return HashSet::new();
         }
-        let disqualified = disqualify(&candidates, &self, f, returns, &deferred);
+        let disqualified = disqualify(&candidates, &self, f, returns, &deferred, own_args);
         candidates.difference(&disqualified).copied().collect()
     }
 

@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a string or an element shared with a container is not released
+// A name for an object of the array outlives the store that re-binds the
+// array. The displaced buffer is released at that store, so walking its slots
+// there would free the object the name still reads: the objects are left to
+// leak instead, and the read sees the live value.
+
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+@inline(never)
+fn mk(base : i32) : Node[] {
+    let mut x : Node[] = new Node[2];
+    x[0] = new Node(base);
+    x[1] = new Node(base + 1);
+    return x;
+}
+
+fn main() : i32 {
+    let mut a : Node[] = mk(3);
+    let kept : Node = a[0];
+    a = mk(5);
+    return kept.n - 3 + a[0].n - 5;
+}
