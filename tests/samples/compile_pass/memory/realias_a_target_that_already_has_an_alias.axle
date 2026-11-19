@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// `c` reads the value `b` holds; a later store to `b` must not release it
+// while `c` still reads it, whether the store is straight-line, under a
+// branch, or in a loop whose join meets the alias.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+fn keep(own n : Node) : Node { return n; }
+
+fn straight() : i32 {
+    let a : Node = keep(new Node(1));
+    let mut b : Node = keep(new Node(2));
+    let c : Node = b;
+    b = a;
+    return c.n * 10 + b.n;
+}
+
+fn branched(flag : i32) : i32 {
+    let a : Node = keep(new Node(1));
+    let mut b : Node = keep(new Node(2));
+    let c : Node = b;
+    if (flag > 0) {
+        b = a;
+    }
+    return c.n * 10 + b.n;
+}
+
+fn looped(times : i32) : i32 {
+    let a : Node = keep(new Node(1));
+    let mut b : Node = keep(new Node(2));
+    let c : Node = b;
+    let mut i : i32 = 0;
+    while (i < times) {
+        b = a;
+        i = i + 1;
+    }
+    return c.n * 10 + b.n;
+}
+
+fn main() : i32 {
+    let mut bad : i32 = 0;
+    if (straight() != 21) { bad = bad + 1; }
+    if (branched(1) != 21) { bad = bad + 1; }
+    if (branched(0) != 22) { bad = bad + 1; }
+    if (looped(2) != 21) { bad = bad + 1; }
+    if (looped(0) != 22) { bad = bad + 1; }
+    return bad;
+}
