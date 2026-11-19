@@ -183,23 +183,61 @@ impl Walker<'_> {
         let HirExprKind::Assign(assign) = &store.kind else {
             return false;
         };
-        matches!(
-            &assign.target,
-            HirLValue::Local(local)
-                if self.dropped_by_hand.contains(*local)
-                    || (self.rebindable_moves.contains(local)
-                        && self.flag_of(*local).is_none())
-        )
+        let HirLValue::Local(target) = &assign.target else {
+            return false;
+        };
+        let released_elsewhere = |local: LocalId| {
+            self.dropped_by_hand.contains(local)
+                || (self.rebindable_moves.contains(&local) && self.flag_of(local).is_none())
+        };
+        released_elsewhere(*target) || self.names_sharing(*target).any(released_elsewhere)
     }
 
-    /// Give `a = new T(..)` the release of the object it stores when `a` was
-    /// released by hand earlier, answering nothing: the ledger and the scope
-    /// stack are the report.
+    /// The other locals that reach the value `local` reaches now.
+    fn names_sharing(&self, local: LocalId) -> impl Iterator<Item = LocalId> + '_ {
+        self.releases
+            .names_reaching(&Backed::Local(local))
+            .iter()
+            .filter_map(move |name| match name {
+                Backed::Local(other) if *other != local => Some(*other),
+                Backed::Local(_) | Backed::Param(_) | Backed::Field(..) => None,
+            })
+    }
+
+    /// The pending departure a store into `local` answers, with the name it
+    /// was recorded against.
+    ///
+    /// The departure is of the value, not of a name: after `let b = a;` a
+    /// `drop b` releases what `a` reaches too, and a store into `a` gives `a`
+    /// a value nobody else releases. A record kept against another name is
+    /// read only when nothing was written against `local` itself: a name the
+    /// pre-walk saw leave, or one released by hand somewhere, may depart in a
+    /// way this walk does not see after the store, and its re-armed release
+    /// would then run a second time.
+    fn pending_departure(&self, local: LocalId) -> Option<(LocalId, HandRelease)> {
+        if let Some(record) = self.hand_released.get(&local) {
+            return Some((local, *record));
+        }
+        if self
+            .releases
+            .withheld_reason_against(&Backed::Local(local))
+            .is_some()
+        {
+            return None;
+        }
+        self.names_sharing(local)
+            .find_map(|other| Some((other, *self.hand_released.get(&other)?)))
+    }
+
+    /// Give `a = new T(..)` the release of the object it stores when the value
+    /// `a` reaches was released elsewhere earlier, answering nothing: the
+    /// ledger and the scope stack are the report.
     ///
     /// The name leaves the withheld backing for a fresh one, which is filed and
     /// registered in the block that declared the binding. The withheld backing
     /// keeps its verdict, so a second name on the freed object still releases
-    /// nothing.
+    /// nothing, and keeps the pending departure, so a store into that second
+    /// name is answered the same way.
     pub(in super::super) fn rearm_after_hand_release(&mut self, store: &HirExpr) {
         let HirExprKind::Assign(assign) = &store.kind else {
             return;
@@ -207,7 +245,7 @@ impl Walker<'_> {
         let HirLValue::Local(local) = &assign.target else {
             return;
         };
-        let Some(released) = self.hand_released.get(local).copied() else {
+        let Some((recorded_against, released)) = self.pending_departure(*local) else {
             return;
         };
         if !self.stores_an_owned_object(*local, &assign.value) {
@@ -216,7 +254,15 @@ impl Walker<'_> {
         let Some(site) = self.rearm_site(*local, released.reach()) else {
             return;
         };
-        self.hand_released.remove(local);
+        // Read before the re-arm moves `local` onto a fresh backing: the names
+        // still on the released value inherit a record kept against `local`.
+        let heir = self.names_sharing(*local).next();
+        if recorded_against == *local {
+            self.hand_released.remove(local);
+            if let Some(heir) = heir {
+                self.hand_released.entry(heir).or_insert(released);
+            }
+        }
         let name = RearmedName::StoredName {
             target: *local,
             value: &assign.value,
@@ -267,14 +313,66 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::LocalId;
+    use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+    use axle_hir::{HirStmt, HirStmtKind, LocalId};
 
     use super::{HandRelease, PathsAfterDrop};
     use crate::hir_passes::memory::drop_insertion::ledger::rearm::RearmSite;
     use crate::hir_passes::memory::drop_insertion::test_support::with_walker;
+    use crate::tests;
+    use crate::tests::user_fn;
 
     /// The local every case below stores into.
     const TARGET: u32 = 0;
+
+    /// How many array releases free `local`.
+    struct ReleasesOf {
+        local: LocalId,
+        count: usize,
+    }
+
+    impl HirVisit for ReleasesOf {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::FreeArray { ptr, .. } | HirStmtKind::DropArray { ptr, .. } =
+                &stmt.kind
+            {
+                if ptr.peel_to_local() == Some(self.local) {
+                    self.count += 1;
+                }
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+
+    /// `drop b` after `let b = a;` releases the value `a` reaches too, so the
+    /// store into `a` that follows gives `a` a value nobody else releases: it
+    /// is re-armed through the value, whichever name the `drop` was written
+    /// against.
+    #[test]
+    fn test_rearm_after_hand_release_follows_the_value_a_drop_released() {
+        let program = tests::analyze_code_uninlined(
+            "fn caller() : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    drop b;
+    a = new i64[2];
+    a[0] = 2;
+    return a[0];
+}
+",
+        );
+        let f = user_fn(&program, "caller");
+        let a = f
+            .locals
+            .iter()
+            .find(|local| local.name == "a")
+            .map(|local| local.id)
+            .expect("the fixture declares `a`");
+        let mut releases = ReleasesOf { local: a, count: 0 };
+        releases.visit_block(&f.body);
+        assert_eq!(releases.count, 1, "the stored value is released once");
+    }
 
     /// A binding declared in an outer block, with a `drop` written in an inner
     /// one: the shape `for (..) { drop a; a = new T(..); }` walks.

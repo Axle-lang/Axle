@@ -14,6 +14,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 
 | id | Titre | Sévérité | Zone |
 |---|---|---|---|
+| `§754` | Un store drapeauté d'une `async fn` placé après une suspension fait planter le programme | 🔴 | sema · drop_insertion × async_lowering |
 | `§280` | Un handle de tâche abandonné fuit à la recopie par affectation et dans un `Future<T>[]` drainé en partie | 🟡 | sema · handle_flow |
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
@@ -46,6 +47,52 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 
 ## Fuites et libérations de mémoire
 
+### §754 — Un store drapeauté d'une `async fn` placé après une suspension fait planter le programme 🔴
+
+```axle
+async fn t1(c : i32) : i32 {
+    let mut a = new Node(c);
+    let b = a;
+    await Async::sleep(1);
+    a = new Node(2);                       // coupe la valeur (`bindings::split_store`)
+    let r = a.n;
+    if (c > 5) { return r + eat(b); }      // déplacé sur un chemin seulement
+    return r;
+}
+
+async fn t3(c : i32) : i32 {
+    let mut a = new Node(c);
+    if (c > 7) { eat(a); }                 // nom seul drapeauté
+    await Async::sleep(1);
+    a = new Node(2);
+    a = new Node(3);
+    return a.n;
+}
+```
+
+**Repro** : `await t1(9)` ou `await t3(9)` depuis `main`, `-O 0` comme `-O 2` : le programme
+sort en 127 sans imprimer le compteur d'allocations. Le même corps sans `async` est équilibré, et
+`await t3(1)` (le chemin qui ne déplace pas) aussi. Le HIR de `t1` après `async_lowering` paraît
+juste : chaque libération est gardée par son drapeau et remet le champ du cadre à `null`.
+
+**Cause** : non établie. Les drapeaux et l'instantané d'une coupe sont des champs du cadre de la
+coroutine ; ce qui libère le cadre à la fin, ou un champ que le descripteur de démontage tient
+encore (le nom déplacé, l'instantané), est le suspect. Le chemin qui ne déplace rien ne plante pas.
+
+**Contournement dans `flag_candidates`** : une `async fn` ne reçoit aucune des formes qui donnent
+une deuxième valeur à un ensemble partagé ou lâché (`Suspension::AcrossAwaits`) — elles fuient au
+lieu de planter. Les deux formes ci-dessus, plus anciennes, restent servies et plantent.
+
+**Où** : `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/bindings/split_store.rs`,
+`.../bindings/flagged_stores.rs`, `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/`.
+
+**Docs** : `.claude/docs/memory/runtime/explicit-drop.md` (« Drop flags »).
+
+**Garde** : un échantillon `tests/samples/compile_pass/memory/` portant `t1` et `t3`, équilibré à
+`-O 0` et `-O 2` ; puis lever `Suspension::AcrossAwaits`.
+
+**Sévérité** : 🔴 (le programme plante).
+
 ### §696 — Un local déplacé vers un paramètre `own` sur une seule branche n'est pas libéré sur l'autre chemin 🟡
 
 ```axle
@@ -58,15 +105,15 @@ if (log.n == 7) { eat(b); }      // déplacé sur un chemin seulement
 **Repro** : `-O 0 --alloc-stats` sur le chemin où `eat` n'est pas appelé → une allocation de plus
 que de libérations. Le drapeau de libération (`bindings/drop_flags`) sert le `let` d'une allocation
 nue (`new T(..)`, `new T[n]`) ou d'un appel dont le callee rend son résultat en propriété unique
-(`CalleeReturns::hands_over`), dans une `async fn` comme ailleurs, et un `drop` dans une branche
-qui sort. Un appel dont le résultat est un de ses arguments (`HirFunction::result_alias` vaut
+(`CalleeReturns::hands_over`), dans une `async fn` comme ailleurs, et un `drop` dans une branche,
+qu'un store le suive ou non. Un appel dont le résultat est un de ses arguments (`HirFunction::result_alias` vaut
 `Input`, `return self`) joint le support de cet argument à la déclaration, comme `let b = a;`, et
 le drapeau le sert. Restent retenus par nom : un local initialisé par un appel qui peut rendre
 l'un de plusieurs arguments (`AnyInput`) ou affecté depuis un tel appel (tous les arguments sont
 retenus, `bindings::result_names`), ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
 vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
 jamais stockée), un membre d'un ensemble d'alias stocké hors d'une instruction du bloc du
-propriétaire ou plus d'une fois, et un ensemble nommé par un `drop` qui reçoit un store.
+propriétaire ou plus d'une fois.
 Un store unique, instruction du bloc du propriétaire, dans un membre d'un ensemble d'alias coupe
 la valeur (`bindings::split_store`) : chaque moitié garde son drapeau. Un nom déplacé
 par l'instruction même qui lui assigne (`b = grow(b)`) est servi quand la valeur stockée est un
@@ -84,7 +131,6 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 |---|---|---|
 | résultat d'appel pouvant rendre l'un de plusieurs arguments, ou stocké par une affectation | `ResultAlias::AnyInput`, ou aucune déclaration où joindre | un enregistrement par chemin de l'argument que le résultat était ; reste retenu (fuite, jamais double libération) |
 | ensemble d'alias dont un membre reçoit un store sous une branche, ou deux | `Scan::store_splits_the_value` | la coupe de la valeur n'a lieu que sur les chemins qui passent par le store : il faut un ordre de libération qui suive le chemin, pas celui de la marche |
-| ensemble nommé par un `drop` qui reçoit un store | `Scan::drops_leave_the_set_alone` | un store après un `drop` est réarmé par nom par `hand_release`, et un drapeau répondrait deux fois de la même valeur : il faut que le réarmement suive le support, comme le drapeau |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
@@ -92,6 +138,7 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 `.../async_binding_moved_on_one_path_releases_on_the_other.axle`,
 `.../alias_set_with_a_store_releases_both_values.axle`,
 `.../drop_in_alias_set_releases_on_the_other_path.axle`,
+`.../dropped_value_then_stored_releases_each_value.axle`,
 `.../call_result_naming_its_receiver_releases_once.axle`, les cas
 `test_call_result_*` de `drop_aliases_and_deferred.rs`, et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
@@ -352,8 +399,8 @@ règle (n'interdire que l'élément struct).
 ### §482 — Un `drop` imbriqué dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas 🟡
 
 Un `drop` retire la libération de portée du binding à l'endroit où il se trouve dans le
-parcours (`Walker::free_stmt`) ; un nom seul, non réassigné, porte un drapeau de libération et
-libère sur le chemin qui saute le `drop`. Un `drop local` écrit directement dans un `defer` ou un
+parcours (`Walker::free_stmt`) ; un nom, ou un ensemble d'alias, porte un drapeau de libération
+et libère sur le chemin qui saute le `drop`, qu'un store suive ou non. Un `drop local` écrit directement dans un `defer` ou un
 `finally` du bloc qui déclare le local, jamais réassigné, prend effet là où le corps s'enregistre
 (`Walker::lower_deferred_drops`, `Walker::settle_finally_drops`). Restent deux formes qui fuient
 en silence :

@@ -31,7 +31,7 @@ fn candidate_names(source: &str) -> Vec<String> {
             flaggable: &moved.flaggable,
         };
         flag_candidates(
-            &f.body,
+            f,
             tables.call_moves(),
             tables.callee_returns(),
             departures,

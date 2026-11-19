@@ -119,7 +119,7 @@ impl DropFlags {
     /// addresses that field.
     pub(in super::super) fn planned(f: &HirFunction, inputs: FlagInputs<'_>) -> Self {
         let sets = OwnerSet::keep_joined_pairs(
-            flag_candidates(&f.body, inputs.calls, inputs.results, inputs.departures)
+            flag_candidates(f, inputs.calls, inputs.results, inputs.departures)
                 .into_iter()
                 .filter(|set| {
                     set.members()
@@ -638,19 +638,97 @@ fn caller(n : i64) : i64 {
         }
     }
 
-    /// A store after a `drop` is answered by the re-armed release, not by a flag.
+    /// A value dropped through one of its names on some paths, then stored
+    /// into through another: the old value keeps the flag the `drop` sets,
+    /// and the store gives the stored name a value with a flag of its own.
     #[test]
-    fn test_drop_flag_is_not_minted_for_a_dropped_name_that_is_stored_into() {
-        let program = tests::analyze_code_uninlined(
-            "fn caller(n : i64) : i64 {
+    fn test_drop_flag_serves_a_dropped_alias_set_that_is_stored_into() {
+        for dropped in ["a", "b"] {
+            let program = tests::analyze_code_uninlined(&format!(
+                "fn caller(n : i64) : i64 {{
     let mut a : i64[] = new i64[4];
     a[0] = 1;
-    if (n > 0) { drop a; a = new i64[2]; }
-    return 0;
+    let b : i64[] = a;
+    if (n > 0) {{ drop {dropped}; return 0; }}
+    a = new i64[2];
+    a[0] = 2;
+    return a[0];
+}}
+"
+            ));
+            let f = user_fn(&program, "caller");
+            let flags = flags_of(f);
+            assert_eq!(flags.len(), 2, "one flag per value, dropping `{dropped}`");
+            let mut shape = Shape::default();
+            shape.visit_block(&f.body);
+            assert_eq!(
+                shape.flag_stores,
+                vec![(flags[0], true)],
+                "the drop sets the old value's flag, dropping `{dropped}`"
+            );
+            assert_eq!(
+                shape.unguarded_releases, 1,
+                "only the drop itself releases unguarded, dropping `{dropped}`"
+            );
+        }
+    }
+
+    /// An `async fn` keeps a dropped set that is stored into unflagged: the
+    /// coroutine frame's teardown is not ordered by the flags a store gives a
+    /// name a second value through.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_dropped_set_stored_into_in_an_async_fn() {
+        let program = tests::analyze_code_uninlined(
+            "async fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { drop a; }
+    await Async::sleep(1);
+    a = new i64[2];
+    a[0] = 2;
+    return a[0];
 }
 ",
         );
         assert!(flags_of(user_fn(&program, "caller")).is_empty());
+    }
+
+    /// A store after a `drop` in a branch is ordered by the flag the `drop`
+    /// set: the displaced value is released behind it, and the store clears it
+    /// for the value the name holds from then on.
+    #[test]
+    fn test_drop_flag_orders_a_store_after_a_drop_in_a_branch() {
+        for store_in_the_branch in [true, false] {
+            let store = "a = new i64[2];";
+            let (inside, after) = match store_in_the_branch {
+                true => (store, ""),
+                false => ("", store),
+            };
+            let program = tests::analyze_code_uninlined(&format!(
+                "fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) {{ drop a; {inside} }}
+    {after}
+    return 0;
+}}
+"
+            ));
+            let f = user_fn(&program, "caller");
+            let flags = flags_of(f);
+            assert_eq!(flags.len(), 1, "one value at a time, one flag");
+            let mut shape = Shape::default();
+            shape.visit_block(&f.body);
+            assert_eq!(
+                shape.flag_stores,
+                vec![(flags[0], true), (flags[0], false)],
+                "set by the drop, cleared by the store"
+            );
+            assert!(
+                shape.guarded_releases >= 2,
+                "the displaced value and the stored one each release behind the flag"
+            );
+        }
     }
 
     /// The slots the backing-keyed case below names.

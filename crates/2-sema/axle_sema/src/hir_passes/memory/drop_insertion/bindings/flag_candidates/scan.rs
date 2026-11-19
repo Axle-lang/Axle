@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue, HirStmt, HirStmtKind,
+    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirFunction, HirLValue, HirStmt, HirStmtKind,
     HirVariableDecl, LocalId,
 };
 
@@ -28,9 +28,30 @@ pub(in crate::hir_passes::memory::drop_insertion) struct Departures<'a> {
     pub(in crate::hir_passes::memory::drop_insertion) flaggable: &'a HashSet<LocalId>,
 }
 
-/// The owner sets of `body` a drop flag can serve.
+/// Whether a body can suspend, which decides how far the flags reach.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Suspension {
+    /// A plain function: every form below is served.
+    Never,
+    /// An `async fn`: its locals live in the coroutine frame, whose teardown
+    /// the forms a store gives a name a second value through do not reach, so
+    /// only the forms that store no second value into a shared or dropped
+    /// set are served.
+    AcrossAwaits,
+}
+
+impl Suspension {
+    fn of(f: &HirFunction) -> Self {
+        match f.is_async {
+            true => Self::AcrossAwaits,
+            false => Self::Never,
+        }
+    }
+}
+
+/// The owner sets of `f`'s body a drop flag can serve.
 pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
-    body: &HirBlock,
+    f: &HirFunction,
     calls: CallMoves<'_>,
     results: CalleeReturns<'_>,
     departures: Departures<'_>,
@@ -38,6 +59,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
     let mut scan = Scan {
         calls,
         results,
+        suspension: Suspension::of(f),
         depth: 0,
         declared_at: HashMap::new(),
         acquired: Vec::new(),
@@ -54,7 +76,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         statement_stores: HashMap::new(),
         statement_store_depths: HashMap::new(),
     };
-    scan.visit_block(body);
+    scan.visit_block(&f.body);
     scan.verdict(departures)
 }
 
@@ -64,6 +86,8 @@ pub(super) struct Scan<'a> {
     /// What a callee leaves the caller: whether a call's result is storage the
     /// binding solely owns.
     pub(super) results: CalleeReturns<'a>,
+    /// Whether the body can suspend.
+    pub(super) suspension: Suspension,
     /// How many blocks deep the visit is; the body is the first.
     pub(super) depth: usize,
     /// The block depth each `let` was written at.
@@ -222,19 +246,27 @@ impl Scan<'_> {
         }
     }
 
-    /// `true` when `set` is not dropped by hand, or no member of it is stored
-    /// into. The flag belongs to the value, so a `drop` through any name that
-    /// reaches it sets the one flag the scope release reads. A store after a
-    /// drop belongs to the re-armed release (`bindings::hand_release`), and a
-    /// join is a store.
+    /// `true` when `set` is not dropped by hand, or no join meets the drop.
+    ///
+    /// The flag belongs to the value, so a `drop` through any name that
+    /// reaches it sets the one flag the scope release reads, and a store
+    /// after it is ordered by the flag as a store after a move is: the
+    /// displaced value is released behind the flag, and the stored one starts
+    /// clear (`bindings::flagged_stores`, `bindings::split_store`). A join
+    /// hands one name another set's value, whose flag the drop of the first
+    /// one would have had to follow across the store. In an `async fn` any
+    /// store refuses a dropped set ([`Suspension::AcrossAwaits`]).
     fn drops_leave_the_set_alone(&self, set: &OwnerSet) -> bool {
         let dropped = set
             .members()
             .any(|member| self.dropped_at.contains_key(&member));
-        let stored = set
-            .members()
-            .any(|member| self.stores.contains_key(&member));
-        !dropped || !stored
+        let stores_after_the_drop = match self.suspension {
+            Suspension::Never => !set.joined.is_empty() || set.adopted_by.is_some(),
+            Suspension::AcrossAwaits => set
+                .members()
+                .any(|member| self.stores.contains_key(&member)),
+        };
+        !dropped || !stores_after_the_drop
     }
 
     fn note_declaration(&mut self, decl: &HirVariableDecl) {

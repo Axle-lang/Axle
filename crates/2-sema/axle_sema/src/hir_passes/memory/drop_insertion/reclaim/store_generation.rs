@@ -143,7 +143,13 @@ impl Walker<'_> {
             }
             HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Error => return,
         };
-        if self.handed_on.contains(&e.id) || self.drop_flags.join_source(*local).is_some() {
+        // A flagged name's store is settled by `flagged_store`: the value it
+        // displaces may have left on some paths, which only the flag tells.
+        let flagged = self.flag_of(*local).is_some();
+        if flagged
+            || self.handed_on.contains(&e.id)
+            || self.drop_flags.join_source(*local).is_some()
+        {
             return;
         }
         if self.string_accumulators.contains(*local) {

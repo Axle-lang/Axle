@@ -20,8 +20,9 @@
 //!   where the walk can order the release of the displaced value around it, and
 //!   no store copies the value of another name into it or out of it;
 //! * a statement that moves and stores the name (`b = grow(b);`) stores owned storage;
-//! * a `drop` of any member is a departure like a move, served only for a set
-//!   no store touches (`bindings::hand_release` re-arms a store after it).
+//! * a `drop` of any member is a departure like a move, and a store after it
+//!   is ordered by the flag as a store after a move is; a set a join touches
+//!   is not served when dropped.
 //!
 //! A `let alias = owner;` names the storage a second time without a second
 //! release, so the two are one `OwnerSet`: the flag of the value they share

@@ -54,6 +54,12 @@ under **Breaking**.
   nobody, with every buffer it owned. A call that only lends `self` no longer counts as a copy;
   a callee that keeps its argument, or returns it, still does.
 
+- **A value dropped on one path, then replaced, is freed on the other.** `let mut a = new
+  Node(c); if (c > 5) { drop a; } a = new Node(2);` leaked the first object on the path that
+  skipped the `drop`, and so did the same with a second name (`let b = a;`) dropped in the
+  branch. After `let b = a; drop b;` or `eat(b);` on every path, `a = new Node(2);` now gives
+  the new object to `a`, which frees it; it leaked before.
+
 - **A function returning one object out of an array releases the rest.** `return items[1]` out
   of an array of objects (built in the function, or received as an `own` parameter) kept the
   whole array and every object in it alive. The returned object is now taken out of the array,

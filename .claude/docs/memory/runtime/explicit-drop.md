@@ -109,9 +109,10 @@ A `drop` takes the binding's scope-exit release off the stack where it stands, s
 `drop` does not precede — a `return` written above it — still releases the buffer, and the
 exits after it release nothing more. The retraction is per walk position, not per path: a
 `drop` inside a branch removes the release for everything that follows the branch too, so
-the path that skipped the branch would leak. An owner of fresh storage that no store
-touches is the exception, whether the `drop` names it or a copy of it (`let b = a;`): its value
-carries a drop flag (below), so the path that skipped the `drop` still releases. Any other name keeps the leak unless a store re-arms it (next section).
+the path that skipped the branch would leak. An owner of fresh storage is the exception,
+whether the `drop` names it or a copy of it (`let b = a;`), and whether or not a store follows:
+its value carries a drop flag (below), so the path that skipped the `drop` still releases. Any
+other name keeps the leak unless a store re-arms it (next section).
 
 A `drop local` written directly in a `defer` or a `finally` has a walk position after all: the
 `defer` registers where it stands, and the `finally` runs on every way out of its `try`. When
@@ -141,6 +142,14 @@ with the dropped object still in the name, so the store re-arms only where none 
 | directly in the block that declared the binding | yes, wherever the `drop` was: every later statement of that block is reached only through the store |
 | in the block the `drop` was written in, with no `break` or `continue` walked since and no `try` open | yes: a loop body `{ drop a; a = new T(..); }`, a branch arm |
 | anywhere else (`drop a; if (c) { a = new T(); }`), or a value that is not a heap allocation or a hand-over call | no: the value leaks, the safe side |
+
+The record is of the **value**, not of the name the `drop` was written against. After
+`let b = a;`, `drop b; a = new Node(2);` re-arms `a`: the `drop` released what `a` reaches
+too, and the store gives `a` a value nobody else releases. A record kept against another name
+answers a store only when nothing was written against the stored name itself — a name the
+pre-walk saw leave, or one dropped by hand, may depart after the store in a way the walk does
+not see. The record stays with the names still on the released value, so a store into one of
+them is answered the same way.
 
 A `drop` on a backing already withheld — moved out, dropped in a `defer` or `finally`,
 or dropped before and not re-armed — records nothing, so a store after it files nothing.
@@ -175,6 +184,7 @@ raise in the call never releases a value the callee took.
 | Shape | Result |
 |---|---|
 | `eat(a); a = new T();` in one block | the new value is released at the scope exit, once |
+| `let b = a; eat(b); a = new T();` | the same: the move is recorded against the value `a` reaches too |
 | `for (..) { b = grow(b, ..); }`, or the same in a branch holding move and store | released once at the declaring block's exit, whichever path ran |
 | `eat(a); a = new T(); eat(a);` | the second move takes the re-armed release off: nothing at the exit |
 | `if (c) { eat(a); } a = new T();` | a drop flag answers it: the displaced value is released on the path that skipped the move, the new value at the exit (below) |
@@ -328,9 +338,16 @@ the binding is hoisted ahead of the loop statement, since the header has no bloc
 
 A `drop` of a local is a departure like a move: it counts toward the conditional reach and sets the
 flag. The flag is the value's, so `drop b` after `let b = a;` sets the flag the release of `a`'s
-value reads, exactly as `drop a` does. It qualifies a set no store touches (no store into a member,
-no join): a store after a `drop` is answered by the re-armed release (above), which `hand_release`
-still keeps by name, and a flag would answer for the same value twice. A `drop` written directly in
+value reads, exactly as `drop a` does. A store after the `drop` is ordered by the flag as a store
+after a move is: the displaced value is released behind the flag (nothing runs on the path that
+dropped it), and the stored value starts clear, under the same flag for a lone name or under a flag
+of its own when the store splits a shared value. The re-armed release (above) answers only a name no
+flag serves, so the two never answer for one value. A set a join touches is not served when dropped:
+the join hands one name another set's value, whose flag the `drop` would have to follow across the
+store. The reclaim of a reassigned local stands aside for a flagged name, whose store only the flag
+can order. An `async fn` keeps a dropped set that is stored into unflagged: the coroutine frame's
+teardown is not ordered by the flags of a name given a second value, so the store there is re-armed
+by `hand_release` alone, and the value the `drop` skipped leaks. A `drop` written directly in
 a `defer` or a `finally` sets the flag where its body registers (above); any other `drop` inside one
 still withholds the name.
 
