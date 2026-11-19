@@ -332,7 +332,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // Which signatures may carry the failure transport — `Lower`: the
         // declaration and every call site read it, and unstamped is the plain
-        // signature on both sides.
+        // signature on both sides. The post-fault refresh of the exception
+        // sets is optional, so it cannot be a `requires`: the rewrites before
+        // it replace a call with its callee's unchecked happy path, so it only
+        // removes raises, and a set read before it admits a transport a
+        // function no longer needs, on both sides of every call alike.
         analysis!(
             "failure_record",
             failure_record::run,
@@ -340,11 +344,15 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         ),
         // What a return may claim about its pointer — `Lower`: the declaration
         // reads it, and unstamped is no claim. After `trait_box_synth`, whose
-        // shims it covers, and on the final exception sets.
+        // shims it covers, and on the exception sets: a function `may_throw`
+        // has not stamped reads as one that cannot raise, and would claim a
+        // value its unwind edge leaves undefined. A set read before the
+        // optional post-fault refresh, which only removes raises, claims less,
+        // never more.
         analysis!(
             "return_pointer_claim",
             return_pointer_claim::run,
-            requires = &["main_signature", "trait_box_synth"]
+            requires = &["main_signature", "trait_box_synth", "may_throw"]
         ),
         // Parameter non-negativity from every visible call site's interval.
         optional(analysis!(
@@ -526,5 +534,30 @@ mod tests {
     #[test]
     fn test_analyses_schedule_requires_are_satisfied_by_order() {
         assert!(analyses_table().is_ok());
+    }
+
+    /// The rows that read a stamp another row concludes declare that row, so a
+    /// reorder that puts the reader first is refused by `check_order` instead of
+    /// reading the stamp's default: an empty exception set (cannot raise), a
+    /// write summary of `Anything`.
+    #[test]
+    fn test_analyses_schedule_readers_require_the_stamps_they_read() {
+        const READS: &[(&str, &str)] = &[
+            ("failure_record", "may_throw"),
+            ("return_pointer_claim", "may_throw"),
+            ("call_effects_post_fault", "callee_writes"),
+            ("call_effects_post_fault", "may_throw_post_fault"),
+        ];
+        let specs = order_specs().expect("the authored analyses table is well-ordered");
+        for (reader, stamp) in READS {
+            let spec = specs
+                .iter()
+                .find(|spec| spec.label == *reader)
+                .expect("the reader is a row of the table");
+            assert!(
+                spec.requires.contains(stamp),
+                "`{reader}` reads the `{stamp}` stamp and must require it"
+            );
+        }
     }
 }

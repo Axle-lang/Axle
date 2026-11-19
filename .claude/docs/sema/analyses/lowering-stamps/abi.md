@@ -300,7 +300,7 @@ after `tail_call` and `may_throw`, and writes the stamps through their doors,
 `CallEffect::set_caller_buffers`.
 The first run precedes the `callee_writes` row, so every callee reads
 `Anything` and only the scalar-argument rule holds; `call_effects_post_fault`
-reads the summary.
+reads the summary and requires the `callee_writes` row.
 
 ## See also
 

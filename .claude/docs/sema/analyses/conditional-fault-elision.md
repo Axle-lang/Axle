@@ -348,7 +348,7 @@ accessor_coalesce   requires = ["fault_lower", "accessor_shape"]     # directly 
 narrowing_roundtrip requires = ["relational", "fault_lower", "accessor_coalesce"]
 may_throw_post_fault  requires = ["fault_lower", "accessor_coalesce", "error_numbering"]
 tail_call_post_fault  requires = ["fault_lower", "accessor_coalesce", "narrowing_roundtrip"]
-call_effects_post_fault  requires = ["may_throw_post_fault", "tail_call_post_fault"]
+call_effects_post_fault  requires = ["may_throw_post_fault", "tail_call_post_fault", "callee_writes"]
 ```
 
 **Width gate (soundness).** The index actual may be a single cast `i as TP`, such

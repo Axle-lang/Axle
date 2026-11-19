@@ -116,10 +116,16 @@ pub(super) fn fault_rows() -> Vec<Row> {
             requires = &["fault_lower", "accessor_coalesce", "narrowing_roundtrip"],
             flips = tail_call
         )),
+        // Reads the write summary too: a call to a function that writes nothing
+        // keeps the caller's caches across it.
         optional(analysis!(
             "call_effects_post_fault",
             call_effects::run,
-            requires = &["may_throw_post_fault", "tail_call_post_fault"],
+            requires = &[
+                "may_throw_post_fault",
+                "tail_call_post_fault",
+                "callee_writes"
+            ],
             flips = call_effects
         )),
     ]
