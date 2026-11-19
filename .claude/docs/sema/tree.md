@@ -741,7 +741,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             52713  (308 fichiers)
+  hir_builder/                             52715  (308 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -1039,11 +1039,11 @@ src/
         for_of_iteration.rs                  278
         for_of_protocol.rs                   151
         synthetic.rs                          86
-    synth_dtor/                             2844  (13 fichiers)
+    synth_dtor/                             2846  (13 fichiers)
       enum_teardown.rs                       203
       enum_teardown_tests.rs                 258
       explicit_tail.rs                       260
-      field_cleanup.rs                       442
+      field_cleanup.rs                       444
       field_payloads.rs                       34
       mod.rs                                 191
       owned_string_fields.rs                 334
@@ -1195,7 +1195,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              52859  (320 fichiers)
+  hir_passes/                              52864  (320 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1291,7 +1291,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                32532  (208 fichiers)
+    memory/                                32537  (208 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1304,15 +1304,15 @@ src/
       refcount_balance.rs                    443
       result_alias.rs                        103
       retention.rs                            80
-      drop_insertion/                      22072  (138 fichiers)
+      drop_insertion/                      22075  (138 fichiers)
         awaited_tests.rs                     190  [test]
-        driver.rs                            142
+        driver.rs                            141
         exit_paths_tests.rs                  871  [test]
         exit_scene.rs                        293  [test]
-        mod.rs                                90
+        mod.rs                                92
         test_support.rs                      185  [test]
         tests.rs                            2034  [test]
-        bindings/                           4896  (28 fichiers)
+        bindings/                           4898  (28 fichiers)
           borrow_alias.rs                     86
           call_moves.rs                      243
           caller_owned_params.rs             148
@@ -1326,7 +1326,7 @@ src/
           fresh_storage.rs                   144
           hand_release.rs                    275
           mod.rs                              31
-          moved_out.rs                       420
+          moved_out.rs                       422
           net_zero_alias.rs                   69
           own_params.rs                      416
           owner_set.rs                        56
@@ -1500,9 +1500,9 @@ src/
             launches.rs                      197
             mod.rs                           214
             tests.rs                         323  [test]
-      object_sharing/                        479  (6 fichiers)
+      object_sharing/                        481  (6 fichiers)
         families.rs                           68
-        mod.rs                                49
+        mod.rs                                51
         places.rs                             88
         source.rs                             69
         stamp.rs                              75

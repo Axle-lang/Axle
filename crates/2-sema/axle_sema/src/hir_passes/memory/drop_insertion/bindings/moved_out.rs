@@ -20,7 +20,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, TypeId};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, LocalId, TypeId,
+};
 use axle_sema_kernel::ownership::decide::DepartureKind;
 
 use super::call_moves::CallMoves;
@@ -143,7 +145,7 @@ impl MovedOutCollector<'_> {
     }
 
     /// Record a departure that is not a call argument.
-    fn move_beyond_calls(&mut self, local: LocalId, kind: DepartureKind<axle_hir::HirNodeId>) {
+    fn move_beyond_calls(&mut self, local: LocalId, kind: DepartureKind<HirNodeId>) {
         self.moved.insert(local);
         self.moved_beyond_calls.insert(local);
         self.kinds.note(local, kind);

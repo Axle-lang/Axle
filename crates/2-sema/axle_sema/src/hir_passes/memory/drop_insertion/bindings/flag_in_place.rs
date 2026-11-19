@@ -102,7 +102,7 @@ impl HirVisitMut for InPlaceMarker<'_, '_> {
             let Some(arg) = call.args.get_mut(index) else {
                 continue;
             };
-            // A bare name: cloning it is the cost of building around it in place.
+            // The argument is cloned so the marked form can be built around it in place.
             *arg = self.walker.marked_argument(flag, arg.clone());
         }
     }

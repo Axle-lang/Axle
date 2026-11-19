@@ -8,7 +8,7 @@
 //! defines "fresh". Two definitions drift: one reader frees a value the other
 //! leaves, and a shape one of them forgot answers "not fresh" without a trace.
 //!
-//! The classification is one match over every [`HirExprKind`] variant, so a new
+//! The classification is one match over every [`StorageOrigin`] variant, so a new
 //! kind has to be placed here before the workspace compiles. A kind that cannot
 //! be proven fresh from its own node answers [`FreshStorage::NotFresh`] with the
 //! reason named; the cost is a leak, never a double release.

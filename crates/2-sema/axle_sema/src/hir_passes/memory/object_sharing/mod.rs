@@ -26,8 +26,10 @@
 //!
 //! Entry: the program after `bound-dispatch`. A call result is read through
 //! `CalleeReturns`, the answer `drop_insertion` reads, so a trait call is a
-//! transfer when every body it may dispatch to hands its result over. Exit: every class carrying
-//! facts has a verdict; running again recomputes it from scratch.
+//! transfer when every body it may dispatch to hands its result over.
+//!
+//! Exit: every class carrying facts has a verdict; running again recomputes it
+//! from scratch.
 
 mod families;
 mod places;

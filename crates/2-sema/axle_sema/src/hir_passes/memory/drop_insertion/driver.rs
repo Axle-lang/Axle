@@ -15,8 +15,7 @@
 //! falls back to leaking rather than to double-freeing). The destructors' enum
 //! teardowns are settled against the field plan taken here: the ones it does not
 //! prove are pruned, and any disagreement left is reported before any body is
-//! rewritten. Exit: every body
-//! carries its scope-exit releases, `returns_fresh_alloc` is stamped on every
+//! rewritten. Exit: every body carries its scope-exit releases, `returns_fresh_alloc` is stamped on every
 //! function with a body, and each raising site's node carries its
 //! unwind-cleanup snapshot when it had anything live to release.
 

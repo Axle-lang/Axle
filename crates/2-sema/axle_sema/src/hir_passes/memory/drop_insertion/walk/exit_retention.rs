@@ -63,7 +63,7 @@ impl ExitRetention<'_> {
 }
 
 impl Walker<'_> {
-    /// `seed` with the owner each name in it points into
+    /// `seed` closed over the owners its names point into
     /// (`bindings::borrow_alias`).
     fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
         self.borrow_aliases.close(&mut seed);

@@ -79,12 +79,12 @@ impl Walker<'_> {
             return;
         };
         let name = Backed::Local(target);
-        let own_block = self
+        let declared_here = self
             .decl_scope
             .get(&target)
             .copied()
             .filter(|serial| *serial == self.current_scope());
-        let Some(serial) = own_block else {
+        let Some(serial) = declared_here else {
             self.file_displaced_store(
                 DisplacedStore::of(store),
                 &displaced_leaked_site(LeakReason::DisplacedStoreUnplaced),
