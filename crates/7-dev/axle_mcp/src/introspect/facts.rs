@@ -87,6 +87,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         unwind_owner,
         failure_record,
         call_convention,
+        writes_when_called,
         self_abi,
         visibility,
         is_template_body,
@@ -166,6 +167,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     record["unwind_owner"] = json!(format!("{unwind_owner:?}"));
     record["failure_record"] = json!(format!("{failure_record:?}"));
     record["call_convention"] = json!(format!("{call_convention:?}"));
+    record["writes_when_called"] = json!(format!("{writes_when_called:?}"));
     record
 }
 
