@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
-use crate::program::{AnalysesRun, DataInit};
+use crate::program::{AnalysesRun, ArrayCountProof, CountCeiling, DataInit};
 use crate::stmt::LoopUnrollDirective;
 use crate::{
     ArrayCountCheck, BoundsCheckPolicy, BulkBounds, CallConvention, FailureRecord,
@@ -201,8 +201,16 @@ impl HirNewArray {
     /// `hir_analyses::alloc_routing` concludes it from the count's shape, and
     /// [`HirExprKind::set_array_count_proof`] is the door for what a later
     /// analysis proves about it.
+    ///
+    /// The allocation is built with the guard (the proof's default), and this
+    /// seed concludes through [`ArrayCountProof::concluded_by`] like every other
+    /// write: it can discharge the guard, never put it back.
     pub fn set_count_check(&mut self, check: ArrayCountCheck) {
-        self.count_proof.check = check;
+        let seed = ArrayCountProof {
+            check,
+            ceiling: CountCeiling::Unproven,
+        };
+        *self.count_proof = self.count_proof.concluded_by(seed);
     }
 }
 

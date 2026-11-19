@@ -151,6 +151,20 @@ pub enum CountCeiling {
     AtMost(u64),
 }
 
+impl CountCeiling {
+    /// The ceiling once `other` is known too. Both bound the same count, so the
+    /// smaller holds, and an unproven side adds nothing.
+    pub fn tightened_by(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::AtMost(mine), Self::AtMost(theirs)) => Self::AtMost(mine.min(theirs)),
+            (Self::AtMost(bound), Self::Unproven) | (Self::Unproven, Self::AtMost(bound)) => {
+                Self::AtMost(bound)
+            }
+            (Self::Unproven, Self::Unproven) => Self::Unproven,
+        }
+    }
+}
+
 /// What sema proved about the element count of one array allocation, read by
 /// codegen to decide which of its two guards to emit.
 ///
@@ -165,12 +179,13 @@ pub struct ArrayCountProof {
 }
 
 impl ArrayCountProof {
-    /// What the allocation records once `proof` is known: the sign guard is only
-    /// ever discharged, never put back, and the ceiling is `proof`'s.
+    /// What the allocation records once `proof` is known. One rule for both
+    /// halves: the sign guard is only ever discharged, never put back, and the
+    /// ceiling only ever tightens.
     pub fn concluded_by(self, proof: Self) -> Self {
         ArrayCountProof {
             check: self.check.discharged_by(proof.check),
-            ceiling: proof.ceiling,
+            ceiling: self.ceiling.tightened_by(proof.ceiling),
         }
     }
 }

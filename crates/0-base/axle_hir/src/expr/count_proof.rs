@@ -9,8 +9,10 @@
 //! `new T[n]`'s sign guard from the count's shape (only a non-negative literal
 //! drops it); `hir_analyses::array_count_check_downgrade` then concludes the
 //! proof from `range`'s intervals through [`HirExprKind::set_array_count_proof`].
-//! That door only ever removes a sign guard, so a later proof cannot put back a
-//! guard an earlier one discharged, nor the reverse be undone by order.
+//! Both doors conclude through [`ArrayCountProof::concluded_by`], which only
+//! ever removes a sign guard and only ever tightens a ceiling, so a later write
+//! cannot put back a guard an earlier one discharged, nor loosen a bound an
+//! earlier one proved, whatever order they run in.
 //!
 //! Entry: any expression kind. Exit: [`None`] / a no-op for every kind that does
 //! not allocate from a count.
@@ -38,9 +40,9 @@ impl HirExprKind {
     }
 
     /// Conclude what is known about the allocation's count (CONV-040). The sign
-    /// guard only moves toward [`ArrayCountCheck::None`]: a proof that cannot
-    /// discharge it leaves whatever the allocation already records. A kind that
-    /// allocates from no count is left untouched.
+    /// guard only moves toward [`ArrayCountCheck::None`] and the ceiling only
+    /// tightens: a proof that adds nothing leaves whatever the allocation
+    /// already records. A kind that allocates from no count is left untouched.
     ///
     /// [`ArrayCountCheck::None`]: crate::ArrayCountCheck::None
     pub fn set_array_count_proof(&mut self, proof: ArrayCountProof) {
@@ -73,7 +75,80 @@ impl HirExprKind {
 
 #[cfg(test)]
 mod tests {
-    use crate::program::ArrayCountCheck;
+    use axle_diagnostics::Span;
+
+    use crate::expr::{HirExpr, HirExprKind, HirNewArray};
+    use crate::ids::HirNodeId;
+    use crate::program::{ArrayCountCheck, ArrayCountProof, CountCeiling};
+    use crate::ty::HirType;
+
+    /// The ceiling the first proof establishes.
+    const FIRST_CEILING: u64 = 64;
+    /// A tighter ceiling a later proof establishes.
+    const TIGHTER_CEILING: u64 = 16;
+
+    fn new_array() -> HirNewArray {
+        HirNewArray {
+            elem: HirType::I64,
+            count: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I64,
+                HirExprKind::IntLiteral(1),
+            )),
+            strategy: Default::default(),
+            count_proof: Box::default(),
+            data_init: Default::default(),
+            supersedes: None,
+            confinement: Default::default(),
+        }
+    }
+
+    /// The seeding door obeys the rule every write to the proof obeys: a sign
+    /// guard once discharged is not put back by a later seed.
+    #[test]
+    fn test_set_count_check_never_rearms_a_discharged_guard() {
+        let mut array = new_array();
+        array.set_count_check(ArrayCountCheck::None);
+        array.set_count_check(ArrayCountCheck::RequireNonNegative);
+        assert_eq!(array.count_proof.check, ArrayCountCheck::None);
+    }
+
+    /// A seed leaves a ceiling already proven where it is.
+    #[test]
+    fn test_set_count_check_keeps_the_ceiling() {
+        let mut array = HirNewArray {
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::RequireNonNegative,
+                ceiling: CountCeiling::AtMost(FIRST_CEILING),
+            }),
+            ..new_array()
+        };
+        array.set_count_check(ArrayCountCheck::None);
+        assert_eq!(
+            array.count_proof.ceiling,
+            CountCeiling::AtMost(FIRST_CEILING)
+        );
+    }
+
+    /// Both halves only tighten: a later unproven ceiling keeps the proven one,
+    /// and two ceilings keep the smaller, since both bound the same count.
+    #[test]
+    fn test_count_proof_ceiling_only_tightens() {
+        let proven = ArrayCountProof {
+            check: ArrayCountCheck::RequireNonNegative,
+            ceiling: CountCeiling::AtMost(FIRST_CEILING),
+        };
+        let unproven = ArrayCountProof::default();
+        let tighter = ArrayCountProof {
+            check: ArrayCountCheck::RequireNonNegative,
+            ceiling: CountCeiling::AtMost(TIGHTER_CEILING),
+        };
+        assert_eq!(proven.concluded_by(unproven).ceiling, proven.ceiling);
+        assert_eq!(unproven.concluded_by(proven).ceiling, proven.ceiling);
+        assert_eq!(proven.concluded_by(tighter).ceiling, tighter.ceiling);
+        assert_eq!(tighter.concluded_by(proven).ceiling, tighter.ceiling);
+    }
 
     #[test]
     fn test_discharged_by_never_puts_a_guard_back() {
