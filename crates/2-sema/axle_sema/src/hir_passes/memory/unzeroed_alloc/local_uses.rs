@@ -4,49 +4,9 @@
 
 use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, ParamId, RootBinding,
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, RootBinding,
     WriteReach,
 };
-
-/// A scalar a fill loop's bound or induction is read from: a local, or a
-/// parameter of the enclosing function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Binding {
-    /// A local binding of the function body.
-    Local(LocalId),
-    /// A parameter of the function.
-    Param(ParamId),
-}
-
-impl Binding {
-    /// Whether the function takes this binding's address, so a store through a
-    /// pointer can change it where no statement names it.
-    pub(super) fn is_address_taken(
-        self,
-        taken: &axle_hir_facts::place::addr_taken::AddressTaken,
-    ) -> bool {
-        match self {
-            Binding::Local(id) => taken.locals.contains(&id),
-            Binding::Param(id) => taken.params.contains(&id),
-        }
-    }
-
-    /// The root binding the write classification names for this binding.
-    fn root(self) -> RootBinding {
-        match self {
-            Binding::Local(id) => RootBinding::Local(id.0),
-            Binding::Param(id) => RootBinding::Param(id.0),
-        }
-    }
-
-    /// The binding `expr` reads bare, or `None` for any other expression.
-    pub(super) fn read_by(expr: &HirExpr) -> Option<Self> {
-        if let Some(local) = expr.reads_local() {
-            return Some(Self::Local(local));
-        }
-        expr.reads_param().map(Self::Param)
-    }
-}
 
 /// Visitor that flips `found = true` the first time it sees a
 /// reference to `target`.
@@ -156,7 +116,7 @@ pub(super) fn stmt_can_divert(stmt: &HirStmt) -> bool {
 /// the operand of an `&target` address-of. A plain read (the canonical
 /// `arr[idx]` read of the induction variable) does not trip it.
 struct BindingMutationFinder {
-    target: Binding,
+    target: RootBinding,
     found: bool,
 }
 
@@ -169,7 +129,7 @@ impl HirVisit for BindingMutationFinder {
             .kind
             .write()
             .and_then(|write| write.binding(WriteReach::Rooted));
-        if written == Some(self.target.root()) {
+        if written == Some(self.target) {
             self.found = true;
             return;
         }
@@ -182,7 +142,7 @@ impl HirVisit for BindingMutationFinder {
 /// to reject a fill loop whose induction variable is rewritten inside
 /// the body: with the index mutated, the `0..N` range cannot prove each
 /// index is visited exactly once, so the zero-fill must be retained.
-pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: Binding) -> bool {
+pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: RootBinding) -> bool {
     let mut f = BindingMutationFinder {
         target: binding,
         found: false,
@@ -202,7 +162,7 @@ pub(super) fn stmts_mutate_binding(stmts: &[HirStmt], binding: Binding) -> bool 
 /// induction index (`idx = …` / `idx++` / `&idx`) breaks the same
 /// exhaustive-cover proof `stmts_mutate_binding` guards, so it must reject
 /// the elision just as a statement-position mutation does.
-pub(super) fn expr_mutates_binding(expr: &HirExpr, binding: Binding) -> bool {
+pub(super) fn expr_mutates_binding(expr: &HirExpr, binding: RootBinding) -> bool {
     let mut f = BindingMutationFinder {
         target: binding,
         found: false,

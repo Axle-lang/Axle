@@ -29,7 +29,7 @@ mod mutation_visitor;
 use std::collections::HashSet;
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirFunction, HirLambda, HirProgram, ParamPassing, SlotClass};
+use axle_hir::{HirFunction, HirLambda, HirProgram, LocalId, ParamId, ParamPassing, SlotClass};
 
 use mutation_visitor::MutationVisitor;
 
@@ -66,12 +66,12 @@ fn annotate_lambda(l: &mut HirLambda) {
     // annotation (the function path also calls `apply_locals`).
 }
 
-fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
+fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<ParamId>) {
     for p in params {
         // A by-address parameter's storage is the caller's, read and written
         // through the incoming pointer; there is no register value to keep.
         let lives_in_memory = p.passing == ParamPassing::ByAddress;
-        p.set_slot_class(if lives_in_memory || mutated.contains(&p.id.0) {
+        p.set_slot_class(if lives_in_memory || mutated.contains(&p.id) {
             SlotClass::Alloca
         } else {
             SlotClass::Direct
@@ -79,13 +79,13 @@ fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
     }
 }
 
-fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<u32>) {
+fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<LocalId>) {
     for l in locals {
         // Scalars and pointer-like wrappers get `Direct` — codegen reads them
         // as one SSA value with no addressable storage. Aggregates
         // (`Array<T, N>`, structs, embedded classes) need an alloca because
         // `arr[i]`, `obj.field` lower to GEPs requiring a base pointer.
-        l.set_slot_class(if mutated.contains(&l.id.0) || !l.ty.fits_in_ssa_value() {
+        l.set_slot_class(if mutated.contains(&l.id) || !l.ty.fits_in_ssa_value() {
             SlotClass::Alloca
         } else {
             SlotClass::Direct

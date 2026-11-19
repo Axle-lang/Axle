@@ -29,9 +29,7 @@
 //! whose argument contains an assignment answers [`None`] here, because the
 //! assignment is its own node and the walk reaches it.
 
-use crate::expr::{
-    root_binding_of_expr, root_binding_of_lvalue, HirExpr, HirExprKind, HirLValue, RootBinding,
-};
+use crate::expr::{HirExpr, HirExprKind, HirLValue, RootBinding};
 
 /// What an expression writes.
 ///
@@ -86,38 +84,32 @@ impl ExprWrite<'_> {
         match self {
             ExprWrite::Place(target) => place_binding(target, reach),
             ExprWrite::AddrOf(operand) => match reach {
-                WriteReach::Rebinding => bare_binding(operand),
-                WriteReach::SlotBytes | WriteReach::Rooted => root_binding_of_expr(operand),
+                WriteReach::Rebinding => RootBinding::named_by(operand),
+                WriteReach::SlotBytes | WriteReach::Rooted => operand.root_binding(),
             },
         }
     }
 }
 
-fn bare_binding(expr: &HirExpr) -> Option<RootBinding> {
-    if let Some(local) = expr.reads_local() {
-        return Some(RootBinding::Local(local.0));
-    }
-    expr.reads_param().map(|param| RootBinding::Param(param.0))
-}
-
 fn place_binding(target: &HirLValue, reach: WriteReach) -> Option<RootBinding> {
     match reach {
-        WriteReach::Rooted => root_binding_of_lvalue(target),
+        WriteReach::Rooted => target.root_binding(),
         WriteReach::Rebinding => match target {
-            HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
-            HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
+            HirLValue::Local(id) => Some(RootBinding::Local(*id)),
+            HirLValue::Param(id) => Some(RootBinding::Param(*id)),
             HirLValue::Field { .. }
             | HirLValue::Index { .. }
             | HirLValue::Deref(_)
             | HirLValue::Error => None,
         },
         WriteReach::SlotBytes => match target {
-            HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
-            HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
+            HirLValue::Local(id) => Some(RootBinding::Local(*id)),
+            HirLValue::Param(id) => Some(RootBinding::Param(*id)),
             HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
-                match receiver.ty.is_pointer_like() {
-                    true => None,
-                    false => root_binding_of_expr(receiver),
+                if receiver.ty.is_pointer_like() {
+                    None
+                } else {
+                    receiver.root_binding()
                 }
             }
             // `*p = v` writes through the pointer; `p` itself is unchanged.
@@ -325,7 +317,7 @@ mod tests {
         let pointed = field_store(local_of_type(POINTER_RECEIVER, pointer_type()));
         assert_eq!(
             ExprWrite::Place(&inline).binding(WriteReach::SlotBytes),
-            Some(RootBinding::Local(INLINE_RECORD))
+            Some(RootBinding::Local(LocalId::new(INLINE_RECORD)))
         );
         assert_eq!(
             ExprWrite::Place(&pointed).binding(WriteReach::SlotBytes),
@@ -339,11 +331,11 @@ mod tests {
         let deref = HirLValue::Deref(Box::new(local_of_type(ADDRESSED, pointer_type())));
         assert_eq!(
             ExprWrite::Place(&pointed).binding(WriteReach::Rooted),
-            Some(RootBinding::Local(POINTER_RECEIVER))
+            Some(RootBinding::Local(LocalId::new(POINTER_RECEIVER)))
         );
         assert_eq!(
             ExprWrite::Place(&deref).binding(WriteReach::Rooted),
-            Some(RootBinding::Local(ADDRESSED))
+            Some(RootBinding::Local(LocalId::new(ADDRESSED)))
         );
         assert_eq!(
             ExprWrite::Place(&deref).binding(WriteReach::SlotBytes),
@@ -366,7 +358,7 @@ mod tests {
         assert_eq!(write.binding(WriteReach::Rebinding), None);
         assert_eq!(
             write.binding(WriteReach::SlotBytes),
-            Some(RootBinding::Local(INLINE_RECORD))
+            Some(RootBinding::Local(LocalId::new(INLINE_RECORD)))
         );
     }
 }

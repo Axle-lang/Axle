@@ -85,7 +85,7 @@ pub use payloads::{
     HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp, LoadAbiAttrs, SpawnResult,
     SpawnRuntime,
 };
-pub use place_root::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
+pub use place_root::{PlaceStep, PlaceSteps, RootBinding};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::{CopyBounds, HirReallocSource};
 pub use roundtrip::FoldedRoundTrip;

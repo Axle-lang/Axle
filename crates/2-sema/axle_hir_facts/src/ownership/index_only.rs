@@ -43,11 +43,10 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
     collect_binding_writes, CaptureSource, HirBlock, HirCallTarget, HirExpr, HirExprKind,
-    HirLValue, HirType, LocalId,
+    HirLValue, HirType, LocalId, RootBinding,
 };
 
 use crate::ownership::retention::OwnershipFacts;
-use crate::place::root::{root_binding_of_expr, RootBinding};
 
 /// Which locals of one body are never re-bound and never named outside an index
 /// or a `.length` receiver (or, built by [`Self::lending`], a lent argument).
@@ -157,8 +156,8 @@ impl HirVisit for NamedLocals<'_> {
             // `&buf[i]` is a pointer into the buffer: the root is named even
             // though the operand is an element access.
             HirExprKind::AddrOf(place) => {
-                if let Some(RootBinding::Local(id)) = root_binding_of_expr(place) {
-                    self.named.insert(LocalId::new(id));
+                if let Some(RootBinding::Local(id)) = place.root_binding() {
+                    self.named.insert(id);
                 }
                 walk_hir_expr(self, expr);
             }

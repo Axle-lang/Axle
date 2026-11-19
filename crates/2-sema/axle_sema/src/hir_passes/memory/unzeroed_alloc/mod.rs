@@ -134,7 +134,7 @@ fn fill_loop_follows(rest: &[HirStmt], array: FillTarget, addr_taken: &AddressTa
     if array
         .count
         .binding()
-        .is_some_and(|bound| bound.is_address_taken(addr_taken))
+        .is_some_and(|bound| addr_taken.holds(bound))
     {
         return false;
     }

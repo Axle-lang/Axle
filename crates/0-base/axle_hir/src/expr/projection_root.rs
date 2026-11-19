@@ -2,7 +2,7 @@
 //! out of a refcounted block, and whether an element access names a slot that
 //! can be addressed twice.
 
-use super::{HirExpr, HirExprKind, HirIndexExpr};
+use super::{HirExpr, HirExprKind, HirIndexExpr, PlaceStep};
 use crate::ty::HirType;
 
 impl HirExpr {
@@ -16,24 +16,26 @@ impl HirExpr {
     /// answer `false` — the question is about projections, not about the
     /// refcounted handle itself.
     pub fn is_projected_out_of_refcounted(&self) -> bool {
-        let mut at = self;
-        loop {
-            if let HirExprKind::Field(field) = &at.kind {
-                if matches!(
-                    field.receiver.ty.peel_nullable(),
-                    HirType::HeapShared(_) | HirType::HeapWeak(_)
-                ) {
-                    return true;
+        for step in self.place_steps() {
+            match step {
+                PlaceStep::Field(field) => {
+                    if matches!(
+                        field.receiver.ty.peel_nullable(),
+                        HirType::HeapShared(_) | HirType::HeapWeak(_)
+                    ) {
+                        return true;
+                    }
                 }
-                at = &field.receiver;
-            } else if let HirExprKind::Index(slot) = &at.kind {
                 // An element of a field is still read out of the block the field
                 // lives in.
-                at = &slot.receiver;
-            } else {
-                return false;
+                PlaceStep::Index(_) => {}
+                PlaceStep::SafeField(_)
+                | PlaceStep::TupleElement(_)
+                | PlaceStep::Deref(_)
+                | PlaceStep::AddrOf(_) => return false,
             }
         }
+        false
     }
 }
 

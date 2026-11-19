@@ -15,13 +15,14 @@
 //! scrutinee so every later read of it is refused.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef};
+use axle_hir::{
+    HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, HirPattern, PlaceRef, RootBinding,
+};
 
 use axle_hir_facts::ownership::param::store_away::outlives_the_binding;
-use axle_hir_facts::place::root::root_binding_of_expr;
 
-use super::diagnostics::{field_path_of, key_of, root_of, FieldPath};
-use super::state::{BindingKey, BindingRoot, BindingState, State};
+use super::diagnostics::{field_path_of, key_of, FieldPath};
+use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
@@ -157,7 +158,7 @@ enum TransferSource {
     /// A field read through a step the lattice does not key (an element, a tuple
     /// slot, a chain past the bound). Nothing is charged, but the binding still
     /// answers the `own`-from-borrow test.
-    UnkeyedField(BindingRoot),
+    UnkeyedField(RootBinding),
 }
 
 impl TransferSource {
@@ -166,8 +167,8 @@ impl TransferSource {
     fn root(&self) -> BindingKey {
         match self {
             TransferSource::Binding(key) => *key,
-            TransferSource::Field(path) => path.root.key(),
-            TransferSource::UnkeyedField(root) => root.key(),
+            TransferSource::Field(path) => BindingKey::of_root(path.root),
+            TransferSource::UnkeyedField(root) => BindingKey::of_root(*root),
         }
     }
 }
@@ -194,10 +195,7 @@ fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
         PlaceRef::Field(f) | PlaceRef::SafeField(f) => {
             field_path_of(&f.receiver, f.origin, f.index)
                 .map(TransferSource::Field)
-                .or_else(|| {
-                    root_binding_of_expr(&f.receiver)
-                        .map(|r| TransferSource::UnkeyedField(root_of(r)))
-                })
+                .or_else(|| f.receiver.root_binding().map(TransferSource::UnkeyedField))
         }
         PlaceRef::Global(_)
         | PlaceRef::ScopedPath { .. }

@@ -35,12 +35,11 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     naming, ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-    HirSpawn, HirStmt, HirStmtKind, HirType, LocalId, SpawnRuntime, TypeId,
+    HirSpawn, HirStmt, HirStmtKind, HirType, LocalId, RootBinding, SpawnRuntime, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use axle_hir_facts::place::root::{root_binding_of_expr, RootBinding};
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{
@@ -138,8 +137,8 @@ impl LaunchOrigins for LentLaunches<'_> {
             {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = root_binding_of_expr(arg.peel_transparent()) {
-                out.insert(LocalId::new(id));
+            if let Some(RootBinding::Local(id)) = arg.peel_transparent().root_binding() {
+                out.insert(id);
             }
         }
     }
@@ -156,8 +155,8 @@ impl LaunchOrigins for LentLaunches<'_> {
             if !self.facts.async_frame_borrows(&call.target, index, &arg.ty) {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = root_binding_of_expr(arg.peel_transparent()) {
-                out.insert(LocalId::new(id));
+            if let Some(RootBinding::Local(id)) = arg.peel_transparent().root_binding() {
+                out.insert(id);
             }
         }
     }

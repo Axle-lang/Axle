@@ -257,10 +257,10 @@ pub fn record_binding_write(
     };
     match write.binding(WriteReach::Rebinding) {
         Some(RootBinding::Local(id)) => {
-            locals.insert(LocalId::new(id));
+            locals.insert(id);
         }
         Some(RootBinding::Param(id)) => {
-            params.insert(ParamId::new(id));
+            params.insert(id);
         }
         None => {}
     }

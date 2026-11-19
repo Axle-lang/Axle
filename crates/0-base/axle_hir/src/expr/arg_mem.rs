@@ -1,5 +1,10 @@
-//! Argument-memory classification — the pointer-root refinement of
-use super::{HirExpr, HirExprKind};
+//! Argument-memory classification — the pointer-root refinement of
+//! [`HirExpr::is_read_only_expr`] that admits a function to LLVM's `argmem`
+//! class.
+//!
+//! Entry invariant: the HIR is built. Exit invariant: none (pure classifier).
+
+use super::{HirExpr, HirExprKind, PlaceStep};
 
 impl HirExpr {
     /// `true` iff evaluating `self` reads memory **only** through the
@@ -130,26 +135,24 @@ impl HirExpr {
     /// argmem-only, else the projection reads non-argument memory to
     /// compute the offset.
     fn is_param_rooted_place(&self) -> bool {
-        let mut cur = self;
-        loop {
-            let kind = &cur.kind;
-            if matches!(kind, HirExprKind::Param(_) | HirExprKind::SelfExpr) {
-                return true;
-            } else if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = kind {
-                cur = &f.receiver;
-            } else if let HirExprKind::Deref(inner) = kind {
-                cur = inner;
-            } else if let HirExprKind::TupleAccess { base, .. } = kind {
-                cur = base;
-            } else if let HirExprKind::Index(i) = kind {
-                if !i.idx.is_arg_mem_read_expr() {
-                    return false;
-                }
-                cur = &i.receiver;
-            } else {
-                return false;
+        let mut steps = self.place_steps();
+        for step in steps.by_ref() {
+            match step {
+                PlaceStep::Index(access) if !access.idx.is_arg_mem_read_expr() => return false,
+                // `&x` hands out an address; what is read through it is not
+                // bounded by the parameter set.
+                PlaceStep::AddrOf(_) => return false,
+                PlaceStep::Field(_)
+                | PlaceStep::SafeField(_)
+                | PlaceStep::Index(_)
+                | PlaceStep::TupleElement(_)
+                | PlaceStep::Deref(_) => {}
             }
         }
+        matches!(
+            steps.reached().kind,
+            HirExprKind::Param(_) | HirExprKind::SelfExpr
+        )
     }
 }
 

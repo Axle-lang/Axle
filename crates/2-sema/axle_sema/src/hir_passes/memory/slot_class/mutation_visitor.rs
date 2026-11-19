@@ -1,5 +1,5 @@
 //! Mutation visitor for `slot_class::run` — collects every
-//! `ParamId.0` / `LocalId.0` that is the target of an assignment,
+//! `ParamId` / `LocalId` that is the target of an assignment,
 //! compound assignment, increment / decrement, or has its address
 //! taken (`&param` / `&local`) in a body. The two sets are
 //! independent so a single walk finds both.
@@ -7,12 +7,12 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirLValue, HirStmt, RootBinding, WriteReach};
+use axle_hir::{HirExpr, HirLValue, HirStmt, LocalId, ParamId, RootBinding, WriteReach};
 
 #[derive(Default)]
 pub(super) struct MutationVisitor {
-    pub(super) params_mutated: HashSet<u32>,
-    pub(super) locals_mutated: HashSet<u32>,
+    pub(super) params_mutated: HashSet<ParamId>,
+    pub(super) locals_mutated: HashSet<LocalId>,
 }
 
 impl MutationVisitor {

@@ -148,7 +148,8 @@ Four questions that look like syntax and are not.
   deliberately does **not** strip a projection (`obj.f`, `arr[i]`), which names a
   place *inside* a container. Two spellings that collide here are one
   allocation.
-- `root::root_binding_of_expr` / `_of_lvalue` walk a chain of projections and
+- `HirExpr::root_binding` / `HirLValue::root_binding` (in `axle_hir`, beside the
+  `HirExpr::place_steps` walk they fold) follow a chain of projections and
   indirections down to the `Local` or `Param` that backs them, so a mutation or
   an address-take is attributed to the slot it actually reaches.
 - `index::classify` says how an index expression moves relative to a loop's

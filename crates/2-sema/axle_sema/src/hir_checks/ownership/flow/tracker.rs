@@ -110,17 +110,19 @@ impl<'a> Tracker<'a> {
                 .cloned()
                 .unwrap_or_else(|| naming::fallback_param_label(id.0)),
             BindingKey::Element { root, index } => {
-                format!("{}[{index}]", self.name_of(root.key()))
+                format!("{}[{index}]", self.name_of(BindingKey::of_root(root)))
             }
             BindingKey::Field { root, chain } => {
-                chain.steps().fold(self.name_of(root.key()), |place, step| {
-                    let field = self
-                        .program
-                        .declared_field_name(step.owner, step.index)
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| naming::fallback_field_label(step.index));
-                    format!("{place}.{field}")
-                })
+                chain
+                    .steps()
+                    .fold(self.name_of(BindingKey::of_root(root)), |place, step| {
+                        let field = self
+                            .program
+                            .declared_field_name(step.owner, step.index)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| naming::fallback_field_label(step.index));
+                        format!("{place}.{field}")
+                    })
             }
         }
     }

@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use axle_hir::{
     DataInit, HirAssignExpr, HirExpr, HirExprKind, HirForPattern, HirLValue, HirRangeBinary,
-    HirStmt, HirStmtKind, LocalId,
+    HirStmt, HirStmtKind, LocalId, RootBinding,
 };
 
 use axle_hir_facts::loops::counted;
@@ -17,7 +17,7 @@ use axle_hir_facts::place::addr_taken::AddressTaken;
 
 use super::local_uses::{
     block_can_divert, expr_mutates_binding, expr_references_local, stmt_can_divert,
-    stmt_references_local, stmts_mutate_binding, Binding,
+    stmt_references_local, stmts_mutate_binding,
 };
 use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
@@ -30,12 +30,12 @@ pub(super) enum FillCount {
     /// A scalar the allocation reads bare (`new T[n]`). Sound as a loop bound
     /// only while nothing between the allocation and the loop writes it, which
     /// the callers check through [`Self::binding`].
-    Binding(Binding),
+    Binding(RootBinding),
 }
 
 impl FillCount {
     /// The binding the count is read from, when it is not a literal.
-    pub(super) fn binding(self) -> Option<Binding> {
+    pub(super) fn binding(self) -> Option<RootBinding> {
         match self {
             Self::Literal(_) => None,
             Self::Binding(binding) => Some(binding),
@@ -59,7 +59,7 @@ impl FillCount {
                 expected_hi.is_some_and(|hi| range.hi.as_int_literal() == Some(hi))
             }
             Self::Binding(binding) => {
-                !range.inclusive && Binding::read_by(&range.hi) == Some(binding)
+                !range.inclusive && RootBinding::named_by(&range.hi) == Some(binding)
             }
         }
     }
@@ -69,7 +69,7 @@ impl FillCount {
     fn is_limit(self, limit: &HirExpr) -> bool {
         match self {
             Self::Literal(count) => limit.as_int_literal() == Some(count),
-            Self::Binding(binding) => Binding::read_by(limit) == Some(binding),
+            Self::Binding(binding) => RootBinding::named_by(limit) == Some(binding),
         }
     }
 }
@@ -102,7 +102,7 @@ pub(super) fn decl_new_array_target(stmt: &HirStmt) -> Option<FillTarget> {
     let count = match m.count.as_int_literal() {
         Some(n) if n >= 0 => FillCount::Literal(n),
         Some(_) => return None,
-        None => FillCount::Binding(Binding::read_by(&m.count)?),
+        None => FillCount::Binding(RootBinding::named_by(&m.count)?),
     };
     Some(FillTarget {
         local: decl.local,
@@ -187,7 +187,7 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: FillTarget) -> bool {
     if block_can_divert(body) {
         return false;
     }
-    if stmts_mutate_binding(&body.stmts, Binding::Local(idx_local)) {
+    if stmts_mutate_binding(&body.stmts, RootBinding::Local(idx_local)) {
         return false;
     }
     if count
@@ -208,7 +208,7 @@ pub(super) fn for_loop_writes_all(stmt: &HirStmt, array: FillTarget) -> bool {
         // it, so an `idx = …` / `idx++` parked there would slip past and break
         // the "each index visited once" proof, leaving skipped elements as raw
         // heap bytes.
-        if expr_mutates_binding(tail, Binding::Local(idx_local)) {
+        if expr_mutates_binding(tail, RootBinding::Local(idx_local)) {
             return false;
         }
         if count

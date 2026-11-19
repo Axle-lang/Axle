@@ -295,7 +295,7 @@ fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut
                 // A local that holds a field read out of an object releases
                 // that field, so the right to do it is the object's.
                 if let BindingKey::Field { root, .. } = place {
-                    reject_drop_of_borrowed_param(t, root.key(), span);
+                    reject_drop_of_borrowed_param(t, BindingKey::of_root(root), span);
                 }
                 state.set(place, BindingState::Dropped { at: span });
             }
@@ -304,7 +304,7 @@ fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut
         // A field is a place with its own liveness: the release is
         // charged to it, and the root's right to release is the root's.
         if let Some(path) = field_path_of(&field.receiver, field.origin, field.index) {
-            reject_drop_of_borrowed_param(t, path.root.key(), span);
+            reject_drop_of_borrowed_param(t, BindingKey::of_root(path.root), span);
             state.set(path.place, BindingState::Dropped { at: span });
             for alias in t.field_aliases.locals_of(path.place) {
                 state.set(BindingKey::Local(alias), BindingState::Dropped { at: span });
@@ -316,7 +316,7 @@ fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut
         // release of the same constant slot is a double free the lattice can
         // name.
         if let Some(root) = element_root_of(&slot.receiver) {
-            reject_drop_of_borrowed_param(t, root.key(), span);
+            reject_drop_of_borrowed_param(t, BindingKey::of_root(root), span);
         }
         if let Some(key @ BindingKey::Element { .. }) = element_key_of(slot) {
             state.set(key, BindingState::Dropped { at: span });

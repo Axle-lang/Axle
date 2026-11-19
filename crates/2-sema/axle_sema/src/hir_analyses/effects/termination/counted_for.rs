@@ -29,54 +29,12 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue, HirStmtKind, LocalId, ParamId,
+    ExprWrite, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirStmtKind, LocalId, RootBinding,
+    WriteReach,
 };
 
 use axle_hir_facts::loops::counted::{self, CountedFor};
 use axle_hir_facts::place::addr_taken::AddressTaken;
-
-/// A scalar binding root — the only lvalues whose whole value a plain
-/// `x = …` / `x++` rebinds. `Field` / `Index` / `Deref` writes reach
-/// *through* a pointer and never rebind an integer bound, so they are
-/// irrelevant to the counted-loop proof.
-#[derive(PartialEq, Eq, Hash, Clone, Copy)]
-enum Root {
-    Local(LocalId),
-    Param(ParamId),
-}
-
-impl Root {
-    /// The binding a bare `Local` / `Param` read names.
-    fn of_value(expr: &HirExpr) -> Option<Self> {
-        if let HirExprKind::Local(l) = &expr.kind {
-            return Some(Self::Local(*l));
-        }
-        if let HirExprKind::Param(p) = &expr.kind {
-            return Some(Self::Param(*p));
-        }
-        None
-    }
-
-    /// Whether the body hands out this binding's address — a store channel a
-    /// structural check cannot follow.
-    fn is_address_taken(self, addr_taken: &AddressTaken) -> bool {
-        match self {
-            Self::Local(l) => addr_taken.locals.contains(&l),
-            Self::Param(p) => addr_taken.params.contains(&p),
-        }
-    }
-}
-
-fn lvalue_root(lv: &HirLValue) -> Option<Root> {
-    match lv {
-        HirLValue::Local(id) => Some(Root::Local(*id)),
-        HirLValue::Param(id) => Some(Root::Param(*id)),
-        HirLValue::Field { .. }
-        | HirLValue::Index { .. }
-        | HirLValue::Deref(_)
-        | HirLValue::Error => None,
-    }
-}
 
 /// `true` when `fl` is a counted `for` proven to terminate: the shared counted
 /// shape, plus the rigour the module `//!` lists.
@@ -104,18 +62,23 @@ fn is_loop_owned(fl: &HirForLoopStmt, induction: LocalId) -> bool {
 /// scalar binding that is neither address-taken nor rebound in the body.
 /// A moving limit (`for (…; i < n; …) { n = n + 1; }`) would outrun the
 /// induction and never terminate.
-fn limit_is_invariant(limit: &HirExpr, addr_taken: &AddressTaken, written: &HashSet<Root>) -> bool {
+fn limit_is_invariant(
+    limit: &HirExpr,
+    addr_taken: &AddressTaken,
+    written: &HashSet<RootBinding>,
+) -> bool {
     if matches!(limit.kind, HirExprKind::IntLiteral(_)) {
         return true;
     }
-    Root::of_value(limit)
-        .is_some_and(|root| !root.is_address_taken(addr_taken) && !written.contains(&root))
+    RootBinding::named_by(limit)
+        .is_some_and(|root| !addr_taken.holds(root) && !written.contains(&root))
 }
 
 /// Every scalar binding directly rebound (`x = …` / `x += …` / `x++`)
-/// anywhere in `body`. Writes *through* a `Field` / `Index` lvalue root
-/// are ignored — they cannot rebind an integer bound.
-fn collect_written_roots(body: &HirBlock) -> HashSet<Root> {
+/// anywhere in `body`. Writes *through* a `Field` / `Index` / `Deref`
+/// destination are ignored — they reach through a pointer and cannot rebind
+/// an integer bound.
+fn collect_written_roots(body: &HirBlock) -> HashSet<RootBinding> {
     let mut c = WriteCollector {
         roots: HashSet::new(),
     };
@@ -124,13 +87,13 @@ fn collect_written_roots(body: &HirBlock) -> HashSet<Root> {
 }
 
 struct WriteCollector {
-    roots: HashSet<Root>,
+    roots: HashSet<RootBinding>,
 }
 
 impl HirVisit for WriteCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let Some(lv) = expr.lvalue_write_target() {
-            if let Some(root) = lvalue_root(lv) {
+            if let Some(root) = ExprWrite::Place(lv).binding(WriteReach::Rebinding) {
                 self.roots.insert(root);
             }
         }

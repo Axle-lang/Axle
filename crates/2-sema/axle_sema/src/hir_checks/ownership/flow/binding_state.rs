@@ -7,7 +7,7 @@
 //! diagnostic a merge reports does not depend on the order the arms were met.
 
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
-use axle_hir::{LocalId, ParamId};
+use axle_hir::{LocalId, ParamId, RootBinding};
 
 use super::field_chain::FieldChain;
 
@@ -31,7 +31,7 @@ pub(super) enum BindingKey {
     /// tracker reports where the binding leaves scope or the function
     /// returns, not this key.
     Field {
-        root: BindingRoot,
+        root: RootBinding,
         chain: FieldChain,
     },
     /// A **slot** of an array local or parameter, addressed by a constant
@@ -40,41 +40,23 @@ pub(super) enum BindingKey {
     /// to the runtime, where a released slot is emptied (see
     /// `drop_insertion::bindings::explicit_free`).
     Element {
-        root: BindingRoot,
+        root: RootBinding,
         index: i128,
     },
 }
 
-/// The binding an object is held in — where a field chain bottoms out.
-///
-/// Its own type rather than a [`BindingKey`] because a projection chain bottoms
-/// out at the binding it started from: `a.b.buf` roots at `a`. Naming the two
-/// roots a field can have keeps the key finite, which a `root: BindingKey`
-/// could not be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) enum BindingRoot {
-    Local(LocalId),
-    Param(ParamId),
-}
-
-impl BindingRoot {
-    /// The key this root addresses in the state map.
-    pub(super) fn key(self) -> BindingKey {
-        match self {
-            BindingRoot::Local(id) => BindingKey::Local(id),
-            BindingRoot::Param(id) => BindingKey::Param(id),
+impl BindingKey {
+    /// The key the binding a field or element hangs from is filed under.
+    pub(super) fn of_root(root: RootBinding) -> BindingKey {
+        match root {
+            RootBinding::Local(id) => BindingKey::Local(id),
+            RootBinding::Param(id) => BindingKey::Param(id),
         }
     }
 
-    fn is_local_of(self, locals: &[LocalId]) -> bool {
-        matches!(self, BindingRoot::Local(id) if locals.contains(&id))
-    }
-}
-
-impl BindingKey {
     /// Whether this key addresses a field read out of one of `locals`.
     pub(super) fn is_field_of(&self, locals: &[LocalId]) -> bool {
-        matches!(self, BindingKey::Field { root, .. } if root.is_local_of(locals))
+        matches!(self, BindingKey::Field { root, .. } if root.local().is_some_and(|id| locals.contains(&id)))
     }
 
     /// Whether this key addresses `Local(id)` for one of `locals`, or a field
@@ -84,7 +66,7 @@ impl BindingKey {
         match self {
             BindingKey::Local(id) => locals.contains(id),
             BindingKey::Field { root, .. } | BindingKey::Element { root, .. } => {
-                root.is_local_of(locals)
+                root.local().is_some_and(|id| locals.contains(&id))
             }
             BindingKey::Param(_) => false,
         }

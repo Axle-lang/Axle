@@ -12,13 +12,11 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, LocalId, ParamId, PlaceRef, TypeId,
+    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef, RootBinding, TypeId,
 };
 
-use axle_hir_facts::place::root::RootBinding;
-
 use super::field_chain::FieldChain;
-use super::state::{BindingKey, BindingRoot, BindingState, State};
+use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
@@ -95,8 +93,8 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     match lv {
         HirLValue::Local(id) => {
             let key = BindingKey::Local(*id);
-            state.forget_field_keys(BindingRoot::Local(*id));
-            state.forget_element_keys(BindingRoot::Local(*id));
+            state.forget_field_keys(RootBinding::Local(*id));
+            state.forget_element_keys(RootBinding::Local(*id));
             state.set(key, BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
@@ -115,8 +113,8 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 )
                 | None => BindingState::LiveOwned,
             };
-            state.forget_field_keys(BindingRoot::Param(*id));
-            state.forget_element_keys(BindingRoot::Param(*id));
+            state.forget_field_keys(RootBinding::Param(*id));
+            state.forget_element_keys(RootBinding::Param(*id));
             state.set(key, restored);
         }
         HirLValue::Field {
@@ -152,18 +150,8 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
 
 /// The binding an array expression is held in, when it is a bare local or
 /// parameter.
-pub(super) fn element_root_of(array: &HirExpr) -> Option<BindingRoot> {
-    match array.peel_transparent().as_place()? {
-        PlaceRef::Local(id) => Some(BindingRoot::Local(*id)),
-        PlaceRef::Param(id) => Some(BindingRoot::Param(*id)),
-        PlaceRef::Global(_)
-        | PlaceRef::Field(_)
-        | PlaceRef::SafeField(_)
-        | PlaceRef::Index(_)
-        | PlaceRef::ScopedPath { .. }
-        | PlaceRef::SelfExpr
-        | PlaceRef::TupleAccess { .. } => None,
-    }
+pub(super) fn element_root_of(array: &HirExpr) -> Option<RootBinding> {
+    RootBinding::named_by(array.peel_transparent())
 }
 
 /// The constant slot an index expression names, `None` for any other index.
@@ -212,7 +200,7 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
 /// differ.
 #[derive(Clone, Copy)]
 pub(super) struct FieldPath {
-    pub(super) root: BindingRoot,
+    pub(super) root: RootBinding,
     pub(super) chain: FieldChain,
     pub(super) place: BindingKey,
 }
@@ -226,12 +214,4 @@ pub(super) fn field_path_of(receiver: &HirExpr, owner: TypeId, index: u32) -> Op
         chain,
         place: BindingKey::Field { root, chain },
     })
-}
-
-/// The root slot of a projection chain, as the binding it is.
-pub(super) fn root_of(root: RootBinding) -> BindingRoot {
-    match root {
-        RootBinding::Local(id) => BindingRoot::Local(LocalId::new(id)),
-        RootBinding::Param(id) => BindingRoot::Param(ParamId::new(id)),
-    }
 }

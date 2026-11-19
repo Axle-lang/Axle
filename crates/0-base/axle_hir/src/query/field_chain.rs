@@ -8,7 +8,7 @@
 //!
 //! Entry invariant: the HIR is built. Exit invariant: none (pure classifier).
 
-use crate::{HirExpr, HirExprKind};
+use crate::{HirExpr, HirExprKind, PlaceStep};
 
 /// A chain of plain field reads that ends at a local.
 #[derive(Debug, Clone)]
@@ -30,21 +30,20 @@ impl HirExpr {
     /// the root does not own, so a caller deciding ownership refuses them.
     pub fn field_chain(&self) -> Option<FieldChain<'_>> {
         let mut holders = Vec::new();
-        let mut current = self;
-        loop {
-            if let HirExprKind::Field(field) = &current.kind {
-                current = &field.receiver;
-                holders.push(current);
-                continue;
+        let mut steps = self.place_steps();
+        for step in steps.by_ref() {
+            match step {
+                PlaceStep::Field(field) => holders.push(&*field.receiver),
+                PlaceStep::SafeField(_)
+                | PlaceStep::Index(_)
+                | PlaceStep::TupleElement(_)
+                | PlaceStep::Deref(_)
+                | PlaceStep::AddrOf(_) => return None,
             }
-            if matches!(current.kind, HirExprKind::Local(_)) && !holders.is_empty() {
-                return Some(FieldChain {
-                    root: current,
-                    holders,
-                });
-            }
-            return None;
         }
+        let root = steps.reached();
+        let ends_at_a_local = matches!(root.kind, HirExprKind::Local(_));
+        (ends_at_a_local && !holders.is_empty()).then_some(FieldChain { root, holders })
     }
 }
 

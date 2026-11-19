@@ -9,9 +9,11 @@
 //!   container. Two spellings that collide there are one allocation, and a
 //!   missed collision registers a second cleanup on it. It lives below this
 //!   crate; the modules here build on it.
-//! - [`root`] — resolve the root `Local` / `Param` binding behind a chain of
-//!   projections and indirections, so a mutation or an address-take is
-//!   attributed to the slot it actually reaches.
+//! - [`axle_hir::HirExpr::root_binding`] — resolve the root `Local` / `Param`
+//!   binding behind a chain of projections and indirections, so a mutation or
+//!   an address-take is attributed to the slot it actually reaches. It is one
+//!   fold over [`axle_hir::HirExpr::place_steps`], the walk every "what is this
+//!   place read out of" question rides, and lives below this crate with it.
 //! - [`index`] — how an index expression relates to a loop's induction
 //!   variable: fixed, affine, or unpredictable. Three answers, and the third is
 //!   the access whose serial dependence an unroll factor exists to overlap.
@@ -57,5 +59,4 @@ pub mod escape;
 pub mod index;
 pub mod receiver;
 pub mod result_sources;
-pub mod root;
 pub mod storage_names;

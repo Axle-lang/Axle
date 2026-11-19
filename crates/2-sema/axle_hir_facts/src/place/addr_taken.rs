@@ -20,7 +20,7 @@
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, ParamId};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId, ParamId, RootBinding};
 
 /// The bindings whose address is taken somewhere in a function. A store
 /// through the resulting pointer can change one without a syntactic
@@ -37,6 +37,15 @@ impl AddressTaken {
     /// case, letting a caller skip the poisoning entirely.
     pub fn is_empty(&self) -> bool {
         self.locals.is_empty() && self.params.is_empty()
+    }
+
+    /// Whether the function hands out `binding`'s address — a store channel a
+    /// structural check cannot follow.
+    pub fn holds(&self, binding: RootBinding) -> bool {
+        match binding {
+            RootBinding::Local(id) => self.locals.contains(&id),
+            RootBinding::Param(id) => self.params.contains(&id),
+        }
     }
 
     /// Whether evaluating `expr` reads the value of a binding of this set.
