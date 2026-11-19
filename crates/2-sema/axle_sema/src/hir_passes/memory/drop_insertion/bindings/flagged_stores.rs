@@ -64,6 +64,10 @@ impl Walker<'_> {
         let Some(flag) = self.flag_of(*local) else {
             return;
         };
+        if let Some(own) = self.parting_flag(*local) {
+            self.part_from_the_value(*local, own, store, span, out);
+            return;
+        }
         if self.value_is_shared(*local) {
             self.split_shared_value(*local, store, span, out);
             return;

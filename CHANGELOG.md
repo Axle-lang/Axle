@@ -60,6 +60,15 @@ under **Breaking**.
   branch. After `let b = a; drop b;` or `eat(b);` on every path, `a = new Node(2);` now gives
   the new object to `a`, which frees it; it leaked before.
 
+- **A second name keeps its object when the first is replaced on one path.** After `let b =
+  a;`, a store into `a` under a branch or in a loop (`if (c > 5) { a = new Node(2); }`), or two
+  stores in a row, leaked the replaced objects, and the first one too unless `b` was handed on.
+  Each object is now freed once: the first by `b`'s side (or by the function `b` was passed to),
+  each replacement by the next store or at the end of the scope. A replaced name that is itself
+  passed on, returned, or copied after the store, and an array whose elements own memory, keep
+  the leak. Inside an `async fn` these shapes keep the leak, and so does a value dropped on one
+  path then replaced.
+
 - **A function returning one object out of an array releases the rest.** `return items[1]` out
   of an array of objects (built in the function, or received as an `own` parameter) kept the
   whole array and every object in it alive. The returned object is now taken out of the array,

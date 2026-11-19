@@ -30,12 +30,7 @@ fn candidate_names(source: &str) -> Vec<String> {
             all: &moved.all,
             flaggable: &moved.flaggable,
         };
-        flag_candidates(
-            f,
-            tables.call_moves(),
-            tables.callee_returns(),
-            departures,
-        )
+        flag_candidates(f, tables.call_moves(), tables.callee_returns(), departures)
     });
     let members: HashSet<LocalId> = found.iter().flat_map(OwnerSet::members).collect();
     f.locals
@@ -264,28 +259,10 @@ fn test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_in_the_decla
     );
 }
 
-/// A store under a branch splits the value on some paths only: no static
-/// release order follows that, so the set keeps no flag.
+/// A second store of the owner's block displaces a value the first one gave
+/// the name alone.
 #[test]
-fn test_flag_candidates_refuses_an_alias_set_whose_member_is_stored_in_a_branch() {
-    let source = format!(
-        "{SINK}fn caller(n : i64) : i64 {{
-    let mut a : i64[] = new i64[4];
-    a[0] = 1;
-    let b : i64[] = a;
-    if (n > 0) {{ sink(b); }}
-    if (n > 1) {{ a = new i64[2]; }}
-    return 0;
-}}
-"
-    );
-    assert!(candidate_names(&source).is_empty());
-}
-
-/// A second store into the same member would split a value the first one
-/// already split.
-#[test]
-fn test_flag_candidates_refuses_an_alias_set_whose_member_is_stored_twice() {
+fn test_flag_candidates_accepts_an_alias_set_whose_member_is_stored_twice() {
     let source = format!(
         "{SINK}fn caller(n : i64) : i64 {{
     let mut a : i64[] = new i64[4];
@@ -298,7 +275,32 @@ fn test_flag_candidates_refuses_an_alias_set_whose_member_is_stored_twice() {
 }}
 "
     );
-    assert!(candidate_names(&source).is_empty());
+    assert_eq!(
+        candidate_names(&source),
+        vec!["a".to_string(), "b".to_string()]
+    );
+}
+
+/// A store into one name of a shared value, with every departure
+/// unconditional, still gives the names two values only flags keep apart.
+#[test]
+fn test_flag_candidates_accepts_an_alias_set_stored_into_and_moved_on_every_path() {
+    let source = format!(
+        "{SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    a = new i64[2];
+    a = new i64[3];
+    sink(b);
+    return a[0];
+}}
+"
+    );
+    assert_eq!(
+        candidate_names(&source),
+        vec!["a".to_string(), "b".to_string()]
+    );
 }
 
 /// A header's binding lives across the iterations: its conditional move in

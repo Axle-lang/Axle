@@ -21,6 +21,9 @@ pub(in super::super) struct OwnerSet {
     pub(in super::super) joined: Vec<LocalId>,
     /// The owner whose set this owner's value joins at its one store.
     pub(in super::super) adopted_by: Option<LocalId>,
+    /// The members a store gives values of their own on some paths only,
+    /// while the rest of the set keeps the shared one (`flag_candidates`).
+    pub(in super::super) parted: Vec<LocalId>,
 }
 
 impl OwnerSet {

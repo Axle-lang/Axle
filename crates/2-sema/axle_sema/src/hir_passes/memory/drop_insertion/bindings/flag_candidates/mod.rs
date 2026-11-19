@@ -48,6 +48,7 @@
 //! keep the promise.
 
 mod joins;
+mod parted;
 mod scan;
 #[cfg(test)]
 mod tests;

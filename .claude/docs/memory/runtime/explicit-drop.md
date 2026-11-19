@@ -248,7 +248,7 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | a spine call of an expression statement or a block's tail that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
 | a call off the spine (a condition, `&&`, a ternary), or any call in a `let` initialiser or a `return` value | the argument `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the call is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
-| a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own. When another name still reaches the old value the store splits it instead (below) |
+| a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own. When another name still reaches the old value the store splits it instead, or the stored name parts from it (below) |
 | a store of any other value | the flag is set after the store, so the exit does not release a value another owner frees |
 | a `drop` of the name (`Walker::free_stmt`) | the flag is set before the release the `drop` emits, and the scope-exit release is not retracted: it reads the flag |
 
@@ -279,8 +279,15 @@ declaration joins the owner's backing (`ReleaseLedger::alias`), so it reads the 
 **One flag for the value**, set by the move of any name that reaches it, read by the one
 release the ledger files for the backing. The pre-walk groups such names into an `OwnerSet`
 only to prove the conditions below; the set carries no identity. It is a candidate only when
-every departure of every member is a statement-spine call and every member is stored into at
-most once, by a statement of the owner's own block. A chain `let c = b;` is the same set.
+every departure of every member is a statement-spine call and every store into a member is one
+the walk can order: statements of the owner's own block (a split, below), or the stores of a
+member that parts from the value (further below). A chain `let c = b;` is the same set.
+
+Outside an `async fn`, a store into a member makes the set a candidate even when every departure is unconditional:
+`let b = a; a = new T(); eat(b);` gives the two names two values, and only the flags keep them
+apart. A set nothing departs from and no member parts from is left to the reclaim of the
+displaced value, which hands it to the name that still reaches it (`reclaim/alias_handoff.rs`),
+and so is an array whose slots own storage, whose split would release the buffer and leave them.
 
 A store into one name of a value other names still reach **splits the value**
 (`bindings::split_store`). Releasing the old value at the store would free what the others
@@ -303,9 +310,51 @@ if (!__moved$a)  { release(old); }               // the old value, under its own
 | the other names | still reach the old backing, so a later move of `b` sets the flag that guards `old` (`ReleaseLedger::names_reaching` is who still shares the value) |
 | the exits | one emitted before the store read the old flag over `a`; one emitted after reads the new flag over `a` and the old one over `old` |
 
-The store must be a statement of the owner's own block, so it runs on every path that reaches
-the exits after it, and the name must be stored into once. A store under a branch, a second
-store, a block's tail and a member stored as the source of a copy keep the set unflagged.
+The first store must be a statement of the owner's own block, so it runs on every path that
+reaches the exits after it. A later statement of that block stores into a name that holds its
+value alone, an ordinary flagged store behind the flag the split gave it; an `async fn` admits
+one store only. A block's tail and a
+member stored as the source of a copy keep the set unflagged; a store anywhere else is a member
+that parts from the value, or keeps the set unflagged.
+
+A member stored into under a branch or in a loop **parts from the value**
+(`Walker::part_from_the_value`). No walk position says which value it holds at a later exit,
+so the shared value's release cannot stay with it, nor go to a snapshot taken at the store:
+
+```
+let mut a = new T();  let __moved$a = false;
+let held = a;                                    // the shared value's release, from here
+let __moved$a2 = true;                           // a's own flag: no value of its own yet
+let b = a;
+if (c) {
+    let old = a;
+    a = new T();
+    if (!__moved$a2) { release(old); }           // what an earlier store gave a
+    __moved$a2 = false;
+}
+if (!__moved$a2) { release(a); }                 // every exit after the store
+if (!__moved$a)  { release(held); }              // the shared value, under its flag
+```
+
+| Step | What it does |
+|---|---|
+| the owner's declaration | hands the shared value's release to `held`, a hidden copy that never leaves it, filed in the owner's block (`Walker::settle_parting`) |
+| the member's declaration | declares the member's own flag, set: the name holds no value of its own |
+| each store into the member | releases the previous value behind the own flag (nothing on the paths that never stored), moves the name to a fresh backing that answers to the own flag, files its release in the member's block, and clears the flag |
+| a move of another member | sets the shared value's flag, which guards `held` |
+
+The member parts only when nothing it does depends on which value it holds:
+
+| Condition | Why |
+|---|---|
+| the member never leaves: no move, no `drop`, no other departure | a move after the branch would set the flag of the value it holds on one path and not the other |
+| no exit value that may name storage mentions a member of the set | the exit keeps a name, and on one path the name is the value `held` releases |
+| every alias is a `let` of the owner's block written before the first store | a copy made after it, or made again by a loop, could name either value |
+| every store delivers storage this body owns, and the set has no join | the own flag states only "a value of its own", which a foreign value or a join is not |
+| the type is not an array whose slots own storage | `held` is not the proven owner of the slots |
+| the function is not an `async fn` | the coroutine frame's teardown is not ordered by the flags of a name given a second value |
+
+A member that fails one keeps the set unflagged, and its stores leak.
 
 The flag is declared beside the owner, so every member must be declared in the owner's block or
 inside it. A value block hides the other direction: `let words = ["ab", "cd"];` lowers to
@@ -371,6 +420,8 @@ What still leaks, never frees twice:
   name's value leaks on that path;
 - a store of a value this body does not own into a name no other name shares: the displaced
   value leaks;
+- a member stored into under a branch or in a loop that also leaves, that an exit value names,
+  that a later copy names, or whose slots own storage: the set keeps no flag;
 - the slots of an owning-element array a split hands to its snapshot: the snapshot is not the
   proven sole owner of the slots, so its release frees the buffer and leaves them.
 

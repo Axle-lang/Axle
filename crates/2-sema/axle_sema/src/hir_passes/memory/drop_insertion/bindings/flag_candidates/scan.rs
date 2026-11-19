@@ -13,6 +13,7 @@ use axle_hir::{
 };
 
 use super::joins::{CopyStore, StatementCopy};
+use super::parted::PartingFacts;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
@@ -75,6 +76,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         stores: HashMap::new(),
         statement_stores: HashMap::new(),
         statement_store_depths: HashMap::new(),
+        parting: PartingFacts::default(),
     };
     scan.visit_block(&f.body);
     scan.verdict(departures)
@@ -122,6 +124,9 @@ pub(super) struct Scan<'a> {
     pub(super) statement_stores: HashMap<LocalId, usize>,
     /// The block depth of each store that is a statement of its own, per local.
     pub(super) statement_store_depths: HashMap<LocalId, Vec<usize>>,
+    /// What decides whether a member stored into off the split parts from
+    /// its set's value.
+    pub(super) parting: PartingFacts,
 }
 
 impl Scan<'_> {
@@ -133,6 +138,7 @@ impl Scan<'_> {
             let sets: Vec<OwnerSet> = self
                 .owner_sets(&joins)
                 .into_iter()
+                .map(|set| self.with_parted(set, departures))
                 .filter(|set| self.serves(set, departures, &joins))
                 .collect();
             let served: HashSet<LocalId> = sets.iter().map(|set| set.owner).collect();
@@ -161,6 +167,7 @@ impl Scan<'_> {
                     .iter()
                     .find(|join| join.target == *owner)
                     .map(|join| join.source),
+                parted: Vec::new(),
             })
             .collect()
     }
@@ -211,7 +218,8 @@ impl Scan<'_> {
                 && (!departures.all.contains(&member) || departures.flaggable.contains(&member))
                 && (!set.has_aliases()
                     || set.joined.contains(&member)
-                    || self.store_splits_the_value(member, *owner_depth))
+                    || self.store_splits_the_value(member, *owner_depth)
+                    || set.parted.contains(&member))
         });
         let leaves_at_another_depth = |depths: Option<&HashSet<usize>>| {
             depths.is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
@@ -223,27 +231,32 @@ impl Scan<'_> {
                 || leaves_at_another_depth(self.dropped_at.get(&member))
         });
         let judged_by_the_set_it_joins = set.adopted_by.is_some();
+        let a_store_parts_the_names = self.a_store_parts_the_names(set, departures);
         every_member_is_sound
             && self.drops_leave_the_set_alone(set)
-            && (moved_somewhere_else || judged_by_the_set_it_joins)
+            && (moved_somewhere_else || judged_by_the_set_it_joins || a_store_parts_the_names)
     }
 
     /// `true` when no store into `member` displaces a value the rest of its set
-    /// still names behind the walk's back: there is none, or one statement of
-    /// the owner's own block. That store runs on every path through the
-    /// block, and the walk gives the name a value of its own there while the
-    /// value it leaves keeps its flag (`bindings::flagged_stores`). A store
-    /// anywhere else runs on some paths only, and a second one would split a
-    /// value the first already split.
-    fn store_splits_the_value(&self, member: LocalId, owner_depth: usize) -> bool {
-        match self.stores.get(&member) {
-            None => true,
-            Some(1) => self
-                .statement_store_depths
-                .get(&member)
-                .is_some_and(|depths| depths.as_slice() == [owner_depth]),
-            Some(_) => false,
+    /// still names behind the walk's back: there is none, or every one is a
+    /// statement of the owner's own block. The first runs on every path
+    /// through the block, and the walk gives the name a value of its own there
+    /// while the value it leaves keeps its flag (`bindings::split_store`); each
+    /// later one displaces a value the name holds alone, under its own flag
+    /// (`bindings::flagged_stores`). A store anywhere else runs on some paths
+    /// only, which the split cannot follow ([`Scan::parts_from_the_value`]).
+    pub(super) fn store_splits_the_value(&self, member: LocalId, owner_depth: usize) -> bool {
+        let Some(count) = self.stores.get(&member) else {
+            return true;
+        };
+        if *count > 1 && self.suspension == Suspension::AcrossAwaits {
+            return false;
         }
+        self.statement_store_depths
+            .get(&member)
+            .is_some_and(|depths| {
+                depths.len() == *count && depths.iter().all(|depth| *depth == owner_depth)
+            })
     }
 
     /// `true` when `set` is not dropped by hand, or no join meets the drop.
@@ -271,6 +284,7 @@ impl Scan<'_> {
 
     fn note_declaration(&mut self, decl: &HirVariableDecl) {
         self.declared_at.insert(decl.local, self.depth);
+        self.parting.note_declaration(decl.local, &decl.ty);
         let Some(init) = &decl.init else {
             return;
         };
@@ -348,6 +362,7 @@ impl Scan<'_> {
 
 impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        self.parting.enter_statement();
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             self.note_declaration(decl);
         }
@@ -372,6 +387,7 @@ impl HirVisit for Scan<'_> {
         }
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.note_spine_moves(value);
+            self.parting.note_exit_value(value);
         }
         walk_hir_stmt(self, stmt);
     }
@@ -380,6 +396,9 @@ impl HirVisit for Scan<'_> {
         self.depth += 1;
         if let Some(result) = &block.result {
             self.note_statement(result);
+            if self.depth == 1 {
+                self.parting.note_exit_value(result);
+            }
         }
         walk_hir_block(self, block);
         self.depth -= 1;
@@ -392,6 +411,8 @@ impl HirVisit for Scan<'_> {
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(target) = &assign.target {
                 *self.stores.entry(*target).or_default() += 1;
+                let owned = self.delivers_owned_storage(&assign.value);
+                self.parting.note_store(*target, owned);
                 if let Some(source) = assign.value.peel_to_local() {
                     self.copy_stores.push(CopyStore {
                         target: *target,

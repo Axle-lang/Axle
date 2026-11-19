@@ -34,18 +34,15 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::{
-    naming, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue,
-    HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, NodeBuilder, UnaryOp,
-};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirVariableDecl, LocalId};
 
 use axle_sema_kernel::ownership::{BackingId, ReleaseLedger};
 
 use super::call_moves::CallMoves;
 use super::flag_candidates::{flag_candidates, Departures};
 use super::owner_set::OwnerSet;
+use super::split_store::PartedMembers;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -108,6 +105,8 @@ pub(in super::super) struct DropFlags {
     /// The flag of each value, keyed by the backing it was minted for. Ordered,
     /// so a key two merges folded together answers the same flag every run.
     minted: BTreeMap<BackingId, LocalId>,
+    /// The members that part from their set's value (`bindings::split_store`).
+    parted: PartedMembers,
 }
 
 impl DropFlags {
@@ -141,7 +140,18 @@ impl DropFlags {
             aliases,
             joins,
             minted: BTreeMap::new(),
+            parted: PartedMembers::of(&sets),
         }
+    }
+
+    /// The members that part from their set's value.
+    pub(in super::super) fn parted(&self) -> &PartedMembers {
+        &self.parted
+    }
+
+    /// The parted members, for the walk recording the flag each declares.
+    pub(in super::super) fn parted_mut(&mut self) -> &mut PartedMembers {
+        &mut self.parted
     }
 
     /// `withheld` without the moves a flag answers for.
@@ -256,8 +266,14 @@ impl Walker<'_> {
         match intent {
             FlagIntent::NoFlag => {}
             FlagIntent::Withhold(local) => self.withhold_moved(local),
-            FlagIntent::Mint(local) => self.mint_flag_or_withhold(local, span, out),
-            FlagIntent::Join(alias) => self.join_flag_or_withhold(alias),
+            FlagIntent::Mint(local) => {
+                self.mint_flag_or_withhold(local, span, out);
+                self.settle_parting(local, span, out);
+            }
+            FlagIntent::Join(alias) => {
+                self.join_flag_or_withhold(alias);
+                self.settle_parting(alias, span, out);
+            }
         }
     }
 
@@ -298,20 +314,8 @@ impl Walker<'_> {
         out: &mut Vec<HirStmt>,
     ) -> Option<LocalId> {
         let value = self.releases.backing_of(&Backed::Local(local))?;
-        let flag = self
-            .minter
-            .fresh(|_| naming::moved_flag_temp(local), HirType::Bool, span);
-        self.local_tys.insert(flag, HirType::Bool);
+        let flag = self.declare_flag(local, FlagState::Clear, span, out);
         self.drop_flags.enrol(value, flag);
-        let initial = self.flag_value(FlagState::Clear, span);
-        let declaration = HirVariableDecl {
-            local: flag,
-            name: naming::moved_flag_temp(local),
-            ty: HirType::Bool,
-            init: Some(initial),
-            mutability: Mutability::Mutable,
-        };
-        out.push(HirStmt::new(HirStmtKind::VariableDecl(declaration), span));
         Some(flag)
     }
 
@@ -331,30 +335,6 @@ impl Walker<'_> {
             .withhold(Backed::Local(local), Withheld::MovedOut);
         self.honour(displaced);
         self.drop_scope_entry(local);
-    }
-
-    fn flag_value(&mut self, state: FlagState, span: Span) -> HirExpr {
-        let value = matches!(state, FlagState::Set);
-        self.build_expr(span, HirType::Bool, HirExprKind::BoolLiteral(value))
-    }
-
-    /// `flag = <state>;`
-    pub(in super::super) fn flag_assignment(
-        &mut self,
-        flag: LocalId,
-        state: FlagState,
-        span: Span,
-    ) -> HirStmt {
-        let value = self.flag_value(state, span);
-        let store = self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(flag),
-                value: Box::new(value),
-            }),
-        );
-        HirStmt::new(HirStmtKind::Expression(store), span)
     }
 
     /// The statements that set the flag of each enrolled local `expr` hands to a
@@ -381,48 +361,25 @@ impl Walker<'_> {
             .collect()
     }
 
-    /// `release` behind the flag of `local`, when it has one:
-    /// `if (!flag) { release }`. A local without a flag keeps `release` as is.
-    pub(in super::super) fn guarded_by_drop_flag(
-        &mut self,
-        local: LocalId,
-        release: HirStmt,
-        span: Span,
-    ) -> HirStmt {
-        let Some(flag) = self.flag_of(local) else {
-            return release;
-        };
-        let read = self.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
-        let condition = self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::Unary(HirUnaryExpr {
-                op: UnaryOp::LogicalNot,
-                operand: Box::new(read),
-            }),
-        );
-        let guard = HirIfStmt {
-            condition,
-            then_block: HirBlock::new(vec![release], span),
-            else_arm: None,
-        };
-        HirStmt::new(HirStmtKind::If(guard), span)
-    }
-
-    /// `true` when `store` assigns a local the pre-walk named a candidate, so the
-    /// statement walk owes it an epilogue (`bindings::flagged_stores`).
+    /// `true` when `store` assigns a local the pre-walk named a candidate, or a
+    /// member parting from its set's value, so the statement walk owes it an
+    /// epilogue (`bindings::flagged_stores`).
     pub(in super::super) fn store_targets_flag_candidate(&self, store: &HirExpr) -> bool {
         let HirExprKind::Assign(assign) = &store.kind else {
             return false;
         };
-        matches!(&assign.target, HirLValue::Local(local) if self.drop_flags.is_candidate(*local))
+        matches!(
+            &assign.target,
+            HirLValue::Local(local)
+                if self.drop_flags.is_candidate(*local) || self.drop_flags.parted().contains(*local)
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::HirFunction;
+    use axle_hir::{HirFunction, HirStmtKind};
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::test_support::with_walker;
@@ -691,6 +648,131 @@ fn caller(n : i64) : i64 {
 ",
         );
         assert!(flags_of(user_fn(&program, "caller")).is_empty());
+    }
+
+    /// The callee the parting cases below hand their value to.
+    const SINK: &str = "fn sink(own xs : i64[]) : void {}
+";
+
+    /// A store under a branch gives the stored name a value of its own on some
+    /// paths only. The name never leaves, so it parts from the shared value:
+    /// the shared value keeps its flag, and the name declares one of its own.
+    #[test]
+    fn test_drop_flag_parts_a_member_stored_in_a_branch_from_the_shared_value() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{SINK}fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 1) {{ a = new i64[2]; }}
+    sink(b);
+    return 0;
+}}
+"
+        ));
+        let flags = flags_of(user_fn(&program, "caller"));
+        assert_eq!(flags.len(), 2, "the shared value's flag and `a`'s own");
+    }
+
+    /// The shapes a name stored into under a branch cannot part in: its own
+    /// departure, an exit value that may name the set, a copy made after the
+    /// store, an array whose slots own storage. Each would let a release read
+    /// the wrong value's flag, so the set keeps no flag and leaks.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_member_stored_in_a_branch_that_cannot_part() {
+        let cases = [
+            (
+                "the stored name leaves",
+                "fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    let b : i64[] = a;
+    if (n > 0) { sink(b); return 0; }
+    if (n > 1) { a = new i64[2]; }
+    sink(a);
+    return 0;
+}",
+            ),
+            (
+                "an exit value names the set",
+                "fn caller(n : i64) : i64[] {
+    let mut a : i64[] = new i64[4];
+    let b : i64[] = a;
+    if (n > 1) { a = new i64[2]; }
+    if (n > 0) { sink(b); return new i64[1]; }
+    return b;
+}",
+            ),
+            (
+                "a copy is made after the store",
+                "fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    let b : i64[] = a;
+    if (n > 1) { a = new i64[2]; }
+    let d : i64[] = a;
+    sink(d);
+    return b[0];
+}",
+            ),
+            (
+                "the slots own storage",
+                "fn take(own xs : string[]) : void {}
+fn caller(n : i64) : i64 {
+    let mut a : string[] = new string[2];
+    let b : string[] = a;
+    if (n > 1) { a = new string[3]; }
+    take(b);
+    return 0;
+}",
+            ),
+        ];
+        let flagged: Vec<&str> = cases
+            .iter()
+            .filter(|(_, body)| {
+                let program = tests::analyze_code_uninlined(&format!("{SINK}{body}\n"));
+                !flags_of(user_fn(&program, "caller")).is_empty()
+            })
+            .map(|(shape, _)| *shape)
+            .collect();
+        assert!(flagged.is_empty(), "flagged: {flagged:?}");
+    }
+
+    /// An `async fn` gives a name of a shared value no second value under a
+    /// flag: a member stored under a branch, or stored twice while the other
+    /// name leaves, keeps the set unflagged.
+    #[test]
+    fn test_drop_flag_is_not_minted_for_a_second_value_in_an_async_fn() {
+        let cases = [
+            (
+                "stored under a branch",
+                "    if (n > 1) { a = new i64[2]; }
+    sink(b);",
+            ),
+            (
+                "stored twice",
+                "    a = new i64[2];
+    a = new i64[3];
+    sink(b);",
+            ),
+        ];
+        let flagged: Vec<&str> = cases
+            .iter()
+            .filter(|(_, stores)| {
+                let program = tests::analyze_code_uninlined(&format!(
+                    "{SINK}async fn caller(n : i64) : i64 {{
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    await Async::sleep(1);
+{stores}
+    return a[0];
+}}
+"
+                ));
+                !flags_of(user_fn(&program, "caller")).is_empty()
+            })
+            .map(|(shape, _)| *shape)
+            .collect();
+        assert!(flagged.is_empty(), "flagged: {flagged:?}");
     }
 
     /// A store after a `drop` in a branch is ordered by the flag the `drop`

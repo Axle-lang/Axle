@@ -15,6 +15,7 @@ pub(super) mod drop_flags;
 pub(super) mod explicit_free;
 pub(super) mod flag_candidates;
 pub(super) mod flag_in_place;
+pub(super) mod flag_statements;
 pub(super) mod flagged_stores;
 pub(super) mod fresh_storage;
 pub(super) mod hand_release;

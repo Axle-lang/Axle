@@ -22,23 +22,48 @@
 //! `a`; one emitted after it reads the new one.
 //!
 //! Only a store the candidate scan admitted reaches here: a statement of the
-//! owner's own block, into a name stored once (`bindings::flag_candidates`). A
-//! store the walk does not find in the name's own block withholds the old
-//! value and files nothing for the new one: both leak, neither is released
-//! twice.
+//! owner's own block (`bindings::flag_candidates`). A store the walk does not
+//! find in the name's own block withholds the old value and files nothing for
+//! the new one: both leak, neither is released twice.
+//!
+//! A member stored into where the split cannot follow — under a branch, in a
+//! loop — **parts** from the value instead. No walk position says which value
+//! such a name holds at a later exit, so the release of the shared value is
+//! handed, at the owner's declaration, to a hidden name that never leaves it,
+//! and the member declares a flag of its own, set until a store gives it a
+//! value of its own:
+//!
+//! ```text
+//! let a = new T();  let __moved$a = false;  let held = a;  let __moved$a2 = true;
+//! let b = a;
+//! if (c) {
+//!     let old = a;  a = new T();
+//!     if (!__moved$a2) { release(old); }  __moved$a2 = false;
+//! }
+//! if (!__moved$a2) { release(a); }       // every exit after the store
+//! if (!__moved$a)  { release(held); }    // the shared value, under its flag
+//! ```
+//!
+//! The member never leaves and no exit value names its set (the scan's
+//! proof), so nothing but its own stores reads or writes its own flag, and
+//! the guarded release at each store frees what an earlier store gave it.
 //!
 //! Entry: the store, after the walk stamped its raising sites with the name
 //! still on the old value. Exit: the snapshot and the new flag are declared in
 //! the statement list ahead of the store, and the ledger and the scope stack
 //! agree on who releases each value.
 
+use std::collections::HashMap;
+
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
 
 use axle_sema_kernel::ownership::decide::LeakReason;
 
+use super::drop_flags::FlagState;
+use super::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
-    displaced_handed_on_site, displaced_leaked_site,
+    displaced_handed_on_site, displaced_leaked_site, displaced_released_site,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{
     RearmSite, RearmedName, StoreReach,
@@ -47,6 +72,42 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Release
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
+
+/// The members of the planned sets that part from their set's value, and the
+/// flag each declared for the values of its own.
+#[derive(Debug, Default)]
+pub(in super::super) struct PartedMembers {
+    /// Each parted member, with the owner of its set.
+    owners: HashMap<LocalId, LocalId>,
+    /// The flag each parted member declared: clear exactly when the name holds
+    /// a value of its own.
+    own_flags: HashMap<LocalId, LocalId>,
+}
+
+impl PartedMembers {
+    /// The parted members of `sets`.
+    pub(in super::super) fn of(sets: &[OwnerSet]) -> Self {
+        let owners = sets
+            .iter()
+            .flat_map(|set| set.parted.iter().map(|member| (*member, set.owner)))
+            .collect();
+        Self {
+            owners,
+            own_flags: HashMap::new(),
+        }
+    }
+
+    /// `true` when `local` parts from its set's value.
+    pub(in super::super) fn contains(&self, local: LocalId) -> bool {
+        self.owners.contains_key(&local)
+    }
+
+    /// `true` when a member of `owner`'s set parts from the value, so the
+    /// value's release goes to a name that never leaves it.
+    fn held_apart_by(&self, owner: LocalId) -> bool {
+        self.owners.values().any(|of| *of == owner)
+    }
+}
 
 /// Whether the release of the displaced value reached the snapshot.
 #[must_use]
@@ -119,6 +180,87 @@ impl Walker<'_> {
         }
     }
 
+    /// Settle what a parted set owes at the declaration of `local`, once its
+    /// flag is settled: the owner hands the value's release to a name that
+    /// never leaves it, and a parted member declares its own flag, set.
+    pub(in super::super) fn settle_parting(
+        &mut self,
+        local: LocalId,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        if self.flag_of(local).is_none() {
+            return;
+        }
+        if self.drop_flags.parted().held_apart_by(local) {
+            let handover = match self.rearm_site(local, StoreReach::DeclaringBlock) {
+                Some(site) => self.hand_release_to_snapshot(local, site, span, out),
+                None => SnapshotHandover::Refused,
+            };
+            if handover == SnapshotHandover::Refused {
+                self.withhold_moved(local);
+                return;
+            }
+        }
+        if self.drop_flags.parted().contains(local) {
+            let own = self.declare_flag(local, FlagState::Set, span, out);
+            self.drop_flags.parted_mut().own_flags.insert(local, own);
+        }
+    }
+
+    /// The flag `local` declared for the values of its own, while it still
+    /// reaches its set's value: the store into it then parts from that value.
+    pub(in super::super) fn parting_flag(&self, local: LocalId) -> Option<LocalId> {
+        let own = self.drop_flags.parted().own_flags.get(&local).copied()?;
+        (self.flag_of(local) != Some(own)).then_some(own)
+    }
+
+    /// The store `store` into the parted member `target`, whose own flag is
+    /// `own`: release behind `own` what an earlier store gave the name, move
+    /// it to a fresh backing that `own` answers for, file its release in the
+    /// block that declared it, and clear `own`.
+    pub(in super::super) fn part_from_the_value(
+        &mut self,
+        target: LocalId,
+        own: LocalId,
+        store: &HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let HirExprKind::Assign(assign) = &store.kind else {
+            return;
+        };
+        let name = Backed::Local(target);
+        let declared_in = self
+            .decl_scope
+            .get(&target)
+            .copied()
+            .filter(|serial| self.scope_is_open(*serial));
+        let Some(serial) = declared_in else {
+            self.file_displaced_store(
+                DisplacedStore::of(store),
+                &displaced_leaked_site(LeakReason::DisplacedStoreUnplaced),
+            );
+            self.releases.rebind(name);
+            return;
+        };
+        self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
+        let release = self.release_over_snapshot(target, span, out);
+        let release = self.guarded_by_flag(own, release, span);
+        let value = self.releases.rebind(name);
+        self.drop_flags.enrol(value, own);
+        if self.stored_value_is_owned(&assign.value) {
+            self.file_release_in(target, Some(&assign.value), ReleasePlan::ByType, serial);
+        }
+        let state = match self.releases.holds_release(&name) {
+            true => FlagState::Clear,
+            false => FlagState::Set,
+        };
+        let mark = self.flag_assignment(own, state, span);
+        self.store_epilogue.push(release);
+        self.store_epilogue.push(mark);
+    }
+
     /// Hand the release `target` holds to a snapshot of its value, declared
     /// in `out` ahead of the store and filed on the same backing in the block
     /// `site` proved. `target` still reaches the backing on return, holding
@@ -159,13 +301,15 @@ mod tests {
     use super::*;
     use crate::tests;
 
-    /// What a split leaves in a body: the flags in declaration order, the flag
-    /// each move sets, and each guarded release with the flag it reads and the
-    /// local it frees.
+    /// What a split leaves in a body: the flags in declaration order, those
+    /// declared set, the flag each move sets, the flag each store clears, and
+    /// each guarded release with the flag it reads and the local it frees.
     #[derive(Default)]
     struct Split {
         flags: Vec<LocalId>,
+        declared_set: Vec<LocalId>,
         set: Vec<LocalId>,
+        cleared: Vec<LocalId>,
         guarded: Vec<(LocalId, LocalId)>,
     }
 
@@ -189,12 +333,20 @@ mod tests {
             match &stmt.kind {
                 HirStmtKind::VariableDecl(decl) if decl.name.starts_with("__moved$") => {
                     self.flags.push(decl.local);
+                    let init = decl.init.as_ref().map(|init| &init.kind);
+                    if matches!(init, Some(HirExprKind::BoolLiteral(true))) {
+                        self.declared_set.push(decl.local);
+                    }
                 }
                 HirStmtKind::Expression(expr) => {
                     if let HirExprKind::Assign(assign) = &expr.kind {
-                        let sets = matches!(assign.value.kind, HirExprKind::BoolLiteral(true));
-                        if let (HirLValue::Local(flag), true) = (&assign.target, sets) {
-                            self.set.push(*flag);
+                        if let (HirLValue::Local(flag), HirExprKind::BoolLiteral(value)) =
+                            (&assign.target, &assign.value.kind)
+                        {
+                            match value {
+                                true => self.set.push(*flag),
+                                false => self.cleared.push(*flag),
+                            }
                         }
                     }
                 }
@@ -270,6 +422,69 @@ fn caller(n : i64) : i64 {
         assert!(
             split.guarded.contains(&(new_flag, a)),
             "the stored value is released behind the new flag: {:?}",
+            split.guarded
+        );
+    }
+
+    /// `let b = a; if (..) { a = new ..; }`: the shared value's release goes
+    /// to a name that never leaves it, behind the flag the move of `b` sets,
+    /// and `a` declares a flag of its own, set until the store clears it, that
+    /// guards the release of what the store gave it.
+    #[test]
+    fn test_part_from_the_value_holds_the_shared_value_apart_and_flags_the_own_one() {
+        let program = tests::analyze_code_uninlined(
+            "fn sink(own xs : i64[]) : void {}
+fn caller(n : i64) : i64 {
+    let mut a : i64[] = new i64[4];
+    a[0] = 1;
+    let b : i64[] = a;
+    if (n > 1) { a = new i64[2]; a[0] = 2; }
+    if (n > 0) { sink(b); }
+    return a[0];
+}
+",
+        );
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == "caller")
+            .expect("the fixture declares `caller`");
+        let mut split = Split::default();
+        split.visit_block(&f.body);
+        let [shared_flag, own_flag] = split.flags[..] else {
+            panic!("the shared value's flag and `a`'s own: {:?}", split.flags);
+        };
+        assert_eq!(
+            split.declared_set,
+            vec![own_flag],
+            "`a` starts on the shared value"
+        );
+        assert_eq!(
+            split.set,
+            vec![shared_flag],
+            "the move of `b` sets the shared flag"
+        );
+        assert_eq!(
+            split.cleared,
+            vec![own_flag],
+            "the store gives `a` a value of its own"
+        );
+        let (a, b) = (local_named(f, "a"), local_named(f, "b"));
+        let shared_releases: Vec<LocalId> = split
+            .guarded
+            .iter()
+            .filter(|(flag, _)| *flag == shared_flag)
+            .map(|(_, freed)| *freed)
+            .collect();
+        assert!(
+            !shared_releases.is_empty()
+                && shared_releases.iter().all(|freed| ![a, b].contains(freed)),
+            "the shared value is released by a name that never leaves it: {:?}",
+            split.guarded
+        );
+        assert!(
+            split.guarded.contains(&(own_flag, a)),
+            "the value `a` was given is released behind its own flag: {:?}",
             split.guarded
         );
     }

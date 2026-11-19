@@ -2733,7 +2733,9 @@ celui qui n'en porte aucun est une erreur interne (`store_without_release_verdic
 | fuites déclarées des stockages | `DisplacedOwnerUnproven` (local que `local_reclaim` ne prouve pas seul propriétaire, `q = p` vers un nullable, tableau de tableaux) et `DisplacedValueShared` côté local (`s ??= v`, `x = f(x)`) restent des fuites déclarées ; `AXLE_OWNERSHIP_AUDIT` les liste |
 | écritures du constructeur de base | un premier stockage d'un champ hérité est déclaré `DisplacedStoreUnplaced` faute de savoir si `super(..)` l'a écrit ; un appel de méthode sur `self` qui écrit le champ avant le premier stockage n'est pas vu |
 
-Restent retenus par §696 : un store dans un ensemble d'alias sous une branche ou deux fois.
+Restent retenus par §696 : un membre d'un ensemble d'alias stocké sous une branche ou dans une
+boucle qui part lui-même, qu'une valeur de sortie nomme ou qu'une copie postérieure nomme, un
+tableau dont les cases possèdent un stockage, et ces formes dans une `async fn` (§754).
 
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.

@@ -112,10 +112,15 @@ le drapeau le sert. Restent retenus par nom : un local initialisé par un appel 
 l'un de plusieurs arguments (`AnyInput`) ou affecté depuis un tel appel (tous les arguments sont
 retenus, `bindings::result_names`), ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
 vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
-jamais stockée), un membre d'un ensemble d'alias stocké hors d'une instruction du bloc du
-propriétaire ou plus d'une fois.
-Un store unique, instruction du bloc du propriétaire, dans un membre d'un ensemble d'alias coupe
-la valeur (`bindings::split_store`) : chaque moitié garde son drapeau. Un nom déplacé
+jamais stockée), un membre d'un ensemble d'alias stocké sous une branche ou dans une boucle
+qui part lui-même, qu'une valeur de sortie nomme, qu'une copie postérieure au store nomme, ou
+dont les cases possèdent un stockage.
+Un store, instruction du bloc du propriétaire, dans un membre d'un ensemble d'alias coupe la
+valeur (`bindings::split_store`) : chaque moitié garde son drapeau, et les stores suivants du
+même bloc sont des stores ordinaires sous le drapeau de la nouvelle moitié. Un membre stocké
+sous une branche ou dans une boucle qui ne part jamais se sépare de la valeur
+(`Walker::part_from_the_value`) : la valeur partagée est libérée par un nom caché qui ne la
+quitte pas, et les valeurs propres du membre par un drapeau à lui. Un nom déplacé
 par l'instruction même qui lui assigne (`b = grow(b)`) est servi quand la valeur stockée est un
 stockage que ce corps possède seul.
 
@@ -130,7 +135,9 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 | Forme retenue | Clause qui la retient | Ce que lever demande |
 |---|---|---|
 | résultat d'appel pouvant rendre l'un de plusieurs arguments, ou stocké par une affectation | `ResultAlias::AnyInput`, ou aucune déclaration où joindre | un enregistrement par chemin de l'argument que le résultat était ; reste retenu (fuite, jamais double libération) |
-| ensemble d'alias dont un membre reçoit un store sous une branche, ou deux | `Scan::store_splits_the_value` | la coupe de la valeur n'a lieu que sur les chemins qui passent par le store : il faut un ordre de libération qui suive le chemin, pas celui de la marche |
+| membre d'un ensemble d'alias stocké sous une branche ou dans une boucle qui part, qu'une valeur de sortie nomme, ou copié après le store | `Scan::parts_from_the_value` | après la jonction des chemins, le nom tient l'une ou l'autre valeur : un départ ou une sortie qui le lit devrait choisir le drapeau selon le chemin ; reste retenu (fuite, jamais double libération) |
+| ensemble d'alias d'un tableau dont les cases possèdent un stockage, stocké et dont un nom part | `Scan::a_store_parts_the_names` (`slot_owning`) | l'instantané qui reçoit la libération de la valeur partagée n'est pas le propriétaire prouvé des cases : il libérerait le tampon sans elles |
+| dans une `async fn` : un ensemble lâché qui reçoit un store, un membre qui se sépare, un second store, un store dans un ensemble dont tous les départs sont inconditionnels | `Suspension::AcrossAwaits` | §754 d'abord : un store drapeauté placé après une suspension fait planter le programme |
 
 **Garde** : `tests/samples/compile_pass/memory/conditional_own_move_releases_on_the_other_path.axle`,
 `.../conditional_own_move_of_a_call_result_releases_on_the_other_path.axle`,
@@ -139,6 +146,7 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 `.../alias_set_with_a_store_releases_both_values.axle`,
 `.../drop_in_alias_set_releases_on_the_other_path.axle`,
 `.../dropped_value_then_stored_releases_each_value.axle`,
+`.../alias_set_stored_on_some_paths_releases_each_value.axle`,
 `.../call_result_naming_its_receiver_releases_once.axle`, les cas
 `test_call_result_*` de `drop_aliases_and_deferred.rs`, et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
