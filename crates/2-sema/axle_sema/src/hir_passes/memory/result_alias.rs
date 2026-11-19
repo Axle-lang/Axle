@@ -13,7 +13,8 @@
 //! own, answers [`ResultAlias::NoInput`] from the returns-fresh verdict the
 //! release side already reads, so the two cannot disagree on a fresh result.
 //!
-//! Runs inside the `retention` pass, before any inliner rewrites a body, so
+//! Its own pre-check row, right after `retention` (whose constructor verdicts
+//! the returns-fresh proof reads) and before any inliner rewrites a body, so
 //! every reader reads one verdict taken over the body as the author wrote it.
 //!
 //! Entry: the lowered program, receiver retention stamped. Exit: every function

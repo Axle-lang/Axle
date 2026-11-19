@@ -41,8 +41,8 @@ explained. It is not always a statement about removability. The four
 canonicalisers (`const_fold`, `peephole`, `abs_idiom`, `array_idioms`) are gated
 by `Optimise` toggles, so the `-O0` floor skips them; what lets them sit
 upstream of a verifier is that skipping them moves no diagnostic, which
-`axle_sema/tests/transform_independence.rs` holds. `param_passing`, `factory_inline`,
-`ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
+`axle_sema/tests/transform_independence.rs` holds. `param_passing`, `retention`, `result_alias`,
+`factory_inline`, `ctor_inline`, `escape_analyse` and `escape_promote` are `Lower` in both senses
 and stay on at the floor. The LSP preset (`for_lsp` in `hir_passes/pipeline.rs`), which keeps user expressions
 intact for the span index, also switches off `inline_trivial`, `ctor_inline`,
 `factory_inline`, `dce`, `peephole` and `strength_reduce`, among others (the
@@ -55,11 +55,12 @@ list is in [`../pipeline/config.md`](../pipeline/config.md)).
 | 2 | `peephole` | `numeric/peephole.rs` | Expression-level rewrites: `x + 0`, `x * 1`, `x == x`, and similar. **Skipped by LSP** |
 | 3 | `abs_idiom` | `numeric/abs_idiom.rs` | Statement pair: `v = e % c; if v < 0 { v = -v; }` becomes one `abs(e % c)` call. Shares the `peephole` toggle. **Skipped by LSP** |
 | 4 | `array_idioms` | `idioms/array_idioms/` | `for i { a[i] = c }` becomes `ArrayFill`; `for i { dst[i] = src[i] }` becomes `ArrayCopy`; `a[i + d] = a[i + s]` becomes `ArrayMove`. Shares the `peephole` toggle. **Skipped by LSP** |
-| 5 | `retention` | `memory/retention.rs` | **Stamps** `HirFunction::receiver_retention`: whether each constructor keeps a copy of the object it builds; then `HirFunction::result_alias`: which argument each function's result names. Before the two inliners, so escape analysis and the raising-constructor release read one verdict taken over the bodies as written. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#retention) |
-| 6 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
-| 7 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site (`self` becomes the local receiver), so `escape_promote` can promote the owned children. A constructor that declares what it throws is spliced only into a container that does not escape (the call owns the release edge of one that does). See [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
-| 8 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
-| 9 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
+| 5 | `retention` | `memory/retention.rs` | **Stamps** `HirFunction::receiver_retention`: whether each constructor keeps a copy of the object it builds. Before the two inliners, so escape analysis and the raising-constructor release read one verdict taken over the bodies as written. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#retention) |
+| 6 | `result_alias` | `memory/result_alias.rs` | **Stamps** `HirFunction::result_alias`: which argument each function's result names. Requires `retention`, whose constructor verdicts the returns-fresh proof reads; before the inliners for the same reason. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#the-result-alias) |
+| 7 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
+| 8 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site (`self` becomes the local receiver), so `escape_promote` can promote the owned children. A constructor that declares what it throws is spliced only into a container that does not escape (the call owns the release edge of one that does). See [`escape-promote.md`](escape-promote.md). **Skipped by LSP** |
+| 9 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
+| 10 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
 
 The `escape_analyse` / `escape_promote` split is deliberate. The stamp is the
 fact `drop_insertion` needs, and it runs at every level. The promotion acts on

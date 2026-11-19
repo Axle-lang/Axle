@@ -17,13 +17,9 @@
 //! retention and from the field plan, which only `drop_insertion` holds, so it
 //! is stamped there (`drop_insertion::program::unwind_owners`).
 //!
-//! The same pass then stamps `HirFunction::result_alias`
-//! ([`super::result_alias`]): it reads the constructor verdicts through the
-//! returns-fresh proof, and both readers of it run where this one's do.
-//!
 //! Entry: the lowered program. Exit: every constructor carries its retention
 //! (`Unread` for one the walk cannot read); every other function keeps the
-//! default, `Unread`; every function carries its result alias.
+//! default, `Unread`.
 
 use std::collections::HashSet;
 
@@ -45,7 +41,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         let receiver = retentions.of(f.id);
         f.set_receiver_retention(receiver);
     }
-    super::result_alias::run(program);
 }
 
 /// The receiver verdicts of one program, solved or refused.

@@ -15,9 +15,9 @@
 //! `const_fold` and `array_idioms` rewrite the allocation shape `alloc_routing`
 //! and the drop passes read, so they declare
 //! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan); the other
-//! two carry no fact past themselves. The remaining four rows
-//! (`factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`) are
-//! `Lower` in both senses and stay on at the floor.
+//! two carry no fact past themselves. The remaining rows (`retention`,
+//! `result_alias`, `factory_inline`, `ctor_inline`, `escape_analyse`,
+//! `escape_promote`) are `Lower` in both senses and stay on at the floor.
 
 use super::*;
 
@@ -106,6 +106,21 @@ pub(super) fn pre_check_schedule(
             requires: &[],
             gate: |_, _| true,
             body: RowBody::Rewrite(retention::run),
+        }
+        .into_entry(),
+        // Which argument each function's result names. It reads the
+        // constructor verdicts above through the returns-fresh proof and, like
+        // them, is taken over the bodies as written, before the inliners.
+        // `Lower`: the escape stamp and `drop_insertion` follow a call result
+        // back to its argument on this verdict. Stamps a function fact and
+        // moves no binding, so it destroys nothing.
+        Row {
+            label: "result_alias",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["retention"],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(result_alias::run),
         }
         .into_entry(),
         // Factory inlining, then ctor inlining, then `escape_promote`: splicing

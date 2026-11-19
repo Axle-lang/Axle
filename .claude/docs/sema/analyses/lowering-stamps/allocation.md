@@ -40,7 +40,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 | `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
-| `HirFunction.result_alias` | `ResultAlias` | `retention` (pre-check), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`) | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput`; `Unread` for a native |
+| `HirFunction.result_alias` | `ResultAlias` | `result_alias` (pre-check, after `retention`), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`) | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput`; `Unread` for a native |
 | `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
 | the block release of an allocation's `UnwindEdge`, read as `UnwindReplay::abandoned` | `AbandonedBlockRelease` | `abandoned_release` (analyses), through `UnwindEdge::set_abandoned_block_release`; never serialised | `alloc/heap.rs::lower_alloc` (through `AbandonedBlock::owed`) and the `spawn new` thunk (`ConstructorLaunch::abandoned`) | what the raised constructor edge releases of the block: `HeapFree`, `SharedRelease`, or `Withheld` (the default, a leak) |
 
@@ -366,8 +366,10 @@ walk over every `compile_pass` sample's final program and holds that direction.
 
 ### The result alias
 
-The same row stamps `HirFunction::result_alias`: which argument a function's result
-names, when it is one. A method returning `self` hands the caller its receiver back
+The next pre-check row, `result_alias`, stamps `HirFunction::result_alias`: which
+argument a function's result names, when it is one. It requires `retention`, whose
+constructor verdicts the returns-fresh proof reads, and runs before the inliners for
+the same reason that row does. A method returning `self` hands the caller its receiver back
 under a second name, so a caller that moves the result moves the receiver, and a
 result that escapes escapes the receiver.
 
