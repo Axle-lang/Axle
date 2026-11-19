@@ -42,8 +42,8 @@
 //!
 //! A block the *module* allocated but the runtime releases (a task's result, an
 //! owned frame slot, a join's buffer) is the exception: those releases go through
-//! [`crate::module_release`], whose hook this file installs on every counted
-//! allocation, so both ends of such a block are counted.
+//! [`crate::module_release`], whose hook this file installs on its first
+//! counted allocation, so both ends of such a block are counted.
 //!
 //! [`report`] needs no flag of its own: only a measured build reaches it, and
 //! a measured build always answers.
@@ -55,6 +55,8 @@
 //! wall-clock belongs to a build with the flag off. Reading a stats run's
 //! duration as the program's duration is the one misuse this module invites.
 
+mod module_release_count;
+
 use std::os::raw::c_char;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -63,8 +65,6 @@ use libc::c_void;
 use crate::alloc_track::{note_counted_string, take_counted_string, track_alloc, track_free};
 use crate::marshal::PoolBlock;
 use crate::module_release::MODULE_RELEASES;
-
-mod module_release_count;
 use crate::{exception, memory, string_cache};
 use module_release_count::record_module_release;
 
@@ -125,9 +125,10 @@ pub(crate) static HISTOGRAM: SizeHistogram = SizeHistogram::new();
 
 /// Record one allocation of `size` bytes.
 ///
-/// Also installs, on every allocation (the install is idempotent), the recorder
-/// the runtime's own releases of module-allocated blocks report to: a block can
-/// only be counted out through here, so no release can need counting earlier.
+/// Also installs the recorder the runtime's own releases of module-allocated
+/// blocks report to: the first allocation stores it and every later one only
+/// loads. A block can only be counted out through here, so no release can need
+/// counting earlier.
 fn note_alloc(size: u64) {
     MODULE_RELEASES.install(record_module_release);
     ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);

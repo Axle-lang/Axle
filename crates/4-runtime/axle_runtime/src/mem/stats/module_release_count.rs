@@ -7,7 +7,7 @@
 use std::sync::atomic::Ordering;
 
 use super::{note_free, note_string_release, FREED_BYTES};
-use crate::alloc_track::{is_live, track_free};
+use crate::alloc_track::take_live;
 use crate::marshal::PoolBlock;
 use crate::module_release::ModuleRelease;
 
@@ -21,16 +21,14 @@ use crate::module_release::ModuleRelease;
 pub(super) fn record_module_release(release: ModuleRelease) {
     match release {
         ModuleRelease::Block(ptr) => {
-            if is_live(ptr) {
+            if take_live(ptr) {
                 note_free();
-                track_free(ptr);
             }
         }
         ModuleRelease::SizedBlock { base, bytes } => {
-            if is_live(base) {
+            if take_live(base) {
                 note_free();
                 FREED_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
-                track_free(base);
             }
         }
         ModuleRelease::String(ptr) => {

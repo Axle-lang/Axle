@@ -203,17 +203,51 @@ pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
     });
 }
 
-/// Whether a counting shim handed `ptr` out and has not seen it returned.
+/// Record that `ptr` was returned if a counting shim handed it out and has not
+/// seen it back, and answer whether it did.
 ///
 /// For a release made outside the shims, which counts only a block they counted
-/// out: a block never handed out, or already returned, answers `false` — neither
-/// is a foreign free nor a double one, since no shim took part. Holds the lock
-/// for one lookup, which allocates nothing, so it needs no re-entrance guard.
-pub(crate) fn is_live(ptr: *mut c_void) -> bool {
+/// out. The test and the tombstone are one critical section, so two threads
+/// releasing the same block cannot both find it live. A block never handed out,
+/// or already returned, answers `false` and is left as it was: neither is a
+/// foreign free nor a double one, since no shim took part.
+///
+/// Lock order as in [`track_free`]: the call path is read before [`TRACKED`] is
+/// taken and the charge is returned after it is dropped, so the call tree's lock
+/// is never requested under the tracker's. Under the lock the slot is
+/// overwritten in place, which allocates nothing; the re-entrance guard is the
+/// one every tracker entry takes, and a re-entrant call answers `false`.
+pub(crate) fn take_live(ptr: *mut c_void) -> bool {
     if ptr.is_null() {
         return false;
     }
-    matches!(TRACKED.lock().get(&(ptr as usize)), Some(Slot::Live(_)))
+    outside_shim_value(|| {
+        let here = profile::current_path();
+        let taken = {
+            let mut tracked = TRACKED.lock();
+            match tracked.get_mut(&(ptr as usize)) {
+                Some(slot) => match *slot {
+                    Slot::Live(origin) => {
+                        *slot = Slot::Freed {
+                            origin,
+                            freed_by: here,
+                        };
+                        Some(origin)
+                    }
+                    Slot::Freed { .. } => None,
+                },
+                None => None,
+            }
+        };
+        if let Some(Origin {
+            node: Some(charged),
+            bytes,
+        }) = taken
+        {
+            charged.release(bytes);
+        }
+        taken.is_some()
+    })
 }
 
 /// Record a `Shared<T>` block the runtime's block cache handed out, in a
@@ -368,19 +402,26 @@ mod tests {
         Slot::Live(Origin::UNPLACED)
     }
 
-    /// Only a block handed out and not yet returned is live; a returned one, a
-    /// never-seen one and null are not.
+    /// Only a block handed out and not yet returned is taken, and only once; a
+    /// never-seen block and null are not taken and leave no tombstone behind.
     #[test]
-    fn test_is_live_holds_only_for_a_handed_out_block() {
+    fn test_take_live_takes_a_handed_out_block_once() {
         const FAKE_ADDRESS: usize = 0xA11C_0002_0000;
-        assert!(!super::is_live(FAKE_ADDRESS as *mut c_void));
-        assert!(!super::is_live(core::ptr::null_mut()));
+        let block = FAKE_ADDRESS as *mut c_void;
+        assert!(!super::take_live(block));
+        assert!(!super::take_live(core::ptr::null_mut()));
+        assert!(TRACKED.lock().get(&FAKE_ADDRESS).is_none());
 
-        super::track_alloc(FAKE_ADDRESS as *mut c_void, 8);
-        assert!(super::is_live(FAKE_ADDRESS as *mut c_void));
-
-        super::track_free(FAKE_ADDRESS as *mut c_void);
-        assert!(!super::is_live(FAKE_ADDRESS as *mut c_void));
+        super::track_alloc(block, 8);
+        assert!(super::take_live(block));
+        assert!(
+            !super::take_live(block),
+            "a second release finds a tombstone"
+        );
+        assert!(matches!(
+            TRACKED.lock().get(&FAKE_ADDRESS),
+            Some(Slot::Freed { .. })
+        ));
         TRACKED.lock().remove(&FAKE_ADDRESS);
     }
 

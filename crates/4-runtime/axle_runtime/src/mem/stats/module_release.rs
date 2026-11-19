@@ -10,6 +10,11 @@
 //! allocation. An ordinary build installs none, so this door costs it one relaxed
 //! load, and this module names no counter, tracker or lock: those stay reachable
 //! only from the shims, which is what keeps them out of an unmeasured link.
+//!
+//! The hook is a fn pointer behind an `AtomicPtr`, not a `OnceLock`: every
+//! compiled program links this door, and a `OnceLock` names `std`'s `Once` with
+//! its poisoning path and the panic printer behind it, the edge `alloc_track`
+//! keeps out of the same link for the same reason.
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
@@ -44,9 +49,17 @@ pub(crate) type ReleaseRecorder = fn(ModuleRelease);
 ///
 /// A fn-pointer behind an atomic rather than a `LazyLock` or a lock, so the
 /// unmeasured path is one load and the type pulls no `std` synchronisation in.
+///
+/// Every access is `Relaxed`: the pointer names code, which is immutable, so
+/// no write needs publishing with it, and the recorder reaches the counters
+/// through their own atomics and locks.
 pub(crate) struct RecorderSlot {
     installed: AtomicPtr<()>,
 }
+
+// The round trip `record` relies on: a fn pointer stored as a data pointer and
+// read back unchanged needs the two to be the same width.
+const _: () = assert!(mem::size_of::<ReleaseRecorder>() == mem::size_of::<*mut ()>());
 
 impl RecorderSlot {
     /// A slot nothing has been installed in.
@@ -56,10 +69,17 @@ impl RecorderSlot {
         }
     }
 
-    /// Install `recorder`; later calls replace it with the same value.
+    /// Install `recorder` unless one is installed already.
+    ///
+    /// Called on the allocation path, so after the first call it only loads:
+    /// a store on every allocation would write one shared cache line from every
+    /// thread of the measured program. Two threads racing the first call both
+    /// store the same pointer.
     pub(crate) fn install(&self, recorder: ReleaseRecorder) {
-        self.installed
-            .store((recorder as *const ()).cast_mut(), Ordering::Relaxed);
+        if self.installed.load(Ordering::Relaxed).is_null() {
+            self.installed
+                .store((recorder as *const ()).cast_mut(), Ordering::Relaxed);
+        }
     }
 
     /// Tell the recorder of `release`, when one is installed.
@@ -68,9 +88,10 @@ impl RecorderSlot {
         if installed.is_null() {
             return;
         }
-        // SAFETY: the only non-null value ever stored is a `ReleaseRecorder`
-        // cast to `*const ()` by `install`, and a fn pointer round-trips
-        // through a data pointer of the same width unchanged.
+        // SAFETY: `installed` is private and only `install` writes it, with a
+        // `ReleaseRecorder` cast to `*const ()`; the slot never holds any other
+        // non-null value. The `const` assertion above pins the two pointer
+        // widths equal, so the transmute reads back the very fn pointer stored.
         let recorder = unsafe { mem::transmute::<*mut (), ReleaseRecorder>(installed) };
         recorder(release);
     }
@@ -142,6 +163,20 @@ mod tests {
     fn test_record_with_a_recorder_installed_reaches_it_once() {
         let slot = RecorderSlot::empty();
         slot.install(count_release);
+        let before = HEARD.load(Ordering::Relaxed);
+        slot.record(ModuleRelease::Block(ptr::null_mut()));
+        assert_eq!(HEARD.load(Ordering::Relaxed), before + 1);
+    }
+
+    fn ignore_release(_release: ModuleRelease) {}
+
+    /// A second install leaves the first recorder in place: after the first
+    /// call the allocation path only reads the slot.
+    #[test]
+    fn test_install_keeps_the_first_recorder() {
+        let slot = RecorderSlot::empty();
+        slot.install(count_release);
+        slot.install(ignore_release);
         let before = HEARD.load(Ordering::Relaxed);
         slot.record(ModuleRelease::Block(ptr::null_mut()));
         assert_eq!(HEARD.load(Ordering::Relaxed), before + 1);

@@ -32,7 +32,10 @@ placement.**
 | `mem/recycle/string_cache.rs` | the string-buffer instance of the recycler | `axle_string_pool_alloc` / `_free` |
 | `concurrency/frame_pool.rs` | spawn-args and coroutine frames | `frame_pool::alloc` / `free` |
 | `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | twelve `__axle_stats_*` shims |
+| `mem/stats/alloc_track.rs` | the address tracker behind the shims: double-free abort, per-call-path charge, counted-string membership | `track_alloc`, `track_free`, `take_live`, `note_counted_string` / `take_counted_string` |
+| `mem/stats/alloc_report.rs` | the tally a measured process prints on exit | `report` |
 | `mem/stats/module_release.rs` | the door the runtime frees module-allocated blocks through | `release_module_block`, `release_module_array`, `release_module_string` |
+| `mem/stats/module_release_count.rs` | the counting side of that door, installed by the shims as its hook | `record_module_release` |
 
 ## `mem/arena/` — bump allocator, one per execution context
 
@@ -204,7 +207,15 @@ codegen emission of `axle_spawn_args_free` found is the composite-result unbox.
   always did, preceded by one relaxed load of a hook the shims install on their
   first allocation; with none installed that is all it costs. The hook counts the
   release only when the tracker knows the block as handed out by a shim, so a
-  block the module never counted adds nothing on return;
+  block the module never counted adds nothing on return. The test and the
+  tombstone are one critical section (`take_live`), so two threads releasing one
+  block cannot both count it;
+- a counted string released by a runtime path that bypasses the counted string
+  door (the exception free and payload release, thread teardown, `printf`, the
+  marshalling helpers) leaves its base in the membership set. If the recycler
+  then reissues that base to a string the runtime builds, that string's release
+  is counted with no allocation behind it, so the tally can read one release
+  too many;
 - feeding five atomic counters plus a 32-band power-of-two histogram of
   requested sizes;
 - printed at exit as two fixed-shape lines. `report` always answers in a
