@@ -131,23 +131,89 @@ struct Awaits {
 
 impl HirVisit for Awaits {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if expr.as_control_flow().is_some() {
-            return;
-        }
         match &expr.kind {
             HirExprKind::Await(awaited) => {
                 if let HirExprKind::Local(future) = awaited.future.peel_casts().kind {
                     self.futures.push(future);
                 }
             }
+            // Only the left operand of `&&` / `||` always runs.
             HirExprKind::LogicBinary(logic) => {
                 self.visit_expr(&logic.lhs);
                 return;
             }
-            HirExprKind::Closure(_) | HirExprKind::AsyncBlock(_) | HirExprKind::Spawn(_) => {
-                return;
-            }
-            _ => {}
+            // A conditional value runs one arm, and a closure, a deferred block
+            // or a launch runs later or elsewhere: nothing under them is a join
+            // this path is sure to perform.
+            HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::NullCoalesce(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::AsyncBlock(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::Lambda(_) => return,
+            // Every operand of these runs whenever the expression does.
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::EnumCtor { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Cast(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::NewArray(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::SharedAlloc(_)
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error => {}
         }
         walk_hir_expr(self, expr);
     }
