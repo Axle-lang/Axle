@@ -184,7 +184,7 @@ fn emit_thunk<'ctx, 'hir>(
             // are its own; the scheduler's teardown frees the frame.
             let target_args = unpacked
                 .get(..args_plan.arg_exprs.len())
-                .unwrap_or_default();
+                .ok_or_else(|| internal_err(msg::SPAWN_THUNK_ARGS_SHORTER_THAN_TARGET))?;
             let fut =
                 coro_create::build_coro_frame_and_register(cg, resume, frame_type, target_args)?;
             let fut_handle = returned::narrow::<Int>(fut, symbol::CORO_CREATE)?;
