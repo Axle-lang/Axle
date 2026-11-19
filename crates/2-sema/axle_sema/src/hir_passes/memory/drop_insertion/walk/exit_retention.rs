@@ -143,19 +143,12 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // high — the object would never be destroyed.
             HirExprKind::Downgrade(_) | HirExprKind::UpgradeWeak(_) => {}
 
-            // A constructor that keeps a `Shared<T>` argument stores it with a
-            // count of its own, paid at its store whatever the exit, so a strong
-            // handle argument — a bare binding (`new Holder(n)`) or a read
-            // through it (`new Keeper(o.table)`) — keeps nothing alive: the
-            // binding still owes its own release. Asked of the argument itself:
-            // in `new Keeper(o.table.child)` the pointer takes no count and keeps
-            // `o` through the ordinary walk.
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::ArenaAlloc(_)
             | HirExprKind::SharedAlloc(_) => {
                 for arg in self.retention.facts.allocation_ctor_args(expr) {
-                    if !arg.value.ty.is_strong_refcounted() && self.object_may_hold(arg) {
+                    if self.object_may_hold(arg) {
                         self.visit_expr(arg.value);
                     }
                 }
@@ -198,8 +191,18 @@ impl ExitEscapeCollector<'_> {
     /// Only an argument that carries no pointer — a scalar, or a buffer of
     /// scalars — is let go, and then only when the constructor keeps it nowhere.
     /// Which way it errs: towards **holding**, so towards leaking.
+    ///
+    /// A strong `Shared<T>` handle is never held: a constructor that keeps one
+    /// stores it with a count of its own, paid at its store whatever the exit,
+    /// so the binding — `new Holder(n)` or a read through it,
+    /// `new Keeper(o.table)` — still owes its own release. Asked of the
+    /// argument itself: in `new Keeper(o.table.child)` the pointer takes no
+    /// count and keeps `o` through the ordinary walk.
     fn object_may_hold(&self, arg: ConstructorArgument<'_>) -> bool {
         let ty = &arg.value.ty;
+        if ty.is_strong_refcounted() {
+            return false;
+        }
         let carries_no_pointer = ty.names_no_storage() || ty.is_scalar_buffer();
         arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
     }
