@@ -1,48 +1,16 @@
 //! Resource leak check (**E0511**), path-sensitive.
 //!
-//! A binding whose declared type implements [`CLOSEABLE_TRAIT_NAME`] owns
-//! something that must be released — a file descriptor, a socket, a mutex
-//! guard. `CLOSEABLE_RELEASE_METHOD` is the release. The resource must be
-//! released on **every path** where its owner's life ends: each `return`, each
-//! `break` / `continue` that leaves the block declaring it, and the end of that
-//! block. A release on one branch, or inside a loop that may run zero times, is
-//! a leak on the other path. The recommended forms are
-//! `try (f : T = init) { … }`, which closes at every exit of the block, and
-//! `defer f.close();`.
+//! A binding whose declared type implements [`CLOSEABLE_TRAIT_NAME`] must reach
+//! `CLOSEABLE_RELEASE_METHOD`, or hand its duty on, on **every path** where its
+//! owner's life ends: each `return`, each `break` / `continue` leaving its
+//! block, and the end of that block. Both names are reserved by the language,
+//! which `the_reserved_closeable_contract_is_declared_as_written` pins.
 //!
-//! Both names are **reserved by the language**, so this file holds them rather
-//! than discovering them. A runtime rename that kept the stdlib consistent
-//! would leave this check finding nothing, in silence, which
-//! `the_reserved_closeable_contract_is_declared_as_written` pins.
-//!
-//! A class synthesised from stdlib metadata and one declared in user code are
-//! both covered, and
-//! `tests/samples/compile_fail/ownership/resource_local_not_released.axle`
-//! pins both.
-//!
-//! What counts as releasing is the `release` submodule: `close()`, a `defer` /
-//! `try (…)` close (spliced into every exit by `drop_insertion` before this
-//! check reads the body), `return local`, an `own` parameter, a constructor's
-//! `own` parameter, a store into a field, a slot or a struct literal. The walk
-//! is the `flow` submodule, over the lattice of the `resource` one.
-//!
-//! Tracked: a local declared by `let` / `const`, and an `own` parameter, whose
-//! duty the caller handed over. A **stdlib handle class with a registered
-//! teardown** is not tracked: `drop_insertion` stamps one scope-exit
-//! `CloseStdlibHandle` on the sole owner and collapses every alias onto it. The
-//! skip is keyed on the registered teardown, not on being a handle class: one
-//! *without* a release is left un-torn-down on purpose (a leak, never a double
-//! free) and is the case to report. A counted handle (`Shared<T>`, `Weak<T>`)
-//! is not tracked either: its release is a refcount the compiler balances.
-//! Nor is a local bound to a call whose result is a view of one of its
-//! arguments (`let r = self.pick();` over an accessor returning a field): the
-//! storage belongs to whoever owns the field, and a call that hands back a
-//! fresh object (`make()`) is still tracked. A pattern binding (a `for … of`
-//! variable, a `match` or `catch` binder) names storage another owner keeps.
-//!
-//! Not modelled: **an exception path**. A `throw` ends its path without a
-//! verdict, and a `close()` written after a call that may throw is accepted;
-//! `try (…)` is the form that covers it.
+//! Entry: bodies after `drop_insertion`, so a `defer` / `try (…)` close is
+//! already spliced into every exit. Exit: one E0511 per binding left open on
+//! some path. What releases is the `release` submodule, the walk is `flow`,
+//! over the lattice of `resource`. What is tracked, what is skipped and what
+//! is not modelled (the exception path) is the check's design page.
 
 mod flow;
 mod release;

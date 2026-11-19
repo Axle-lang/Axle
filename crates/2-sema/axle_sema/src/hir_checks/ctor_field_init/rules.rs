@@ -4,9 +4,9 @@
 
 use axle_hir::{HirFunctionKind, HirProgram, TypeId, TypeIndices};
 
+use super::facts::{CtorFieldInit, CtorRules};
 use super::fields::{inherited_field_indices, required_fields};
 use super::no_constructor::report_classes_with_no_constructor;
-use super::walk::{CtorFieldInit, CtorRules};
 use crate::error::SemanticError;
 use crate::hir_checks::flow::assignment_flow::AssignmentFlow;
 use crate::hir_checks::harness;

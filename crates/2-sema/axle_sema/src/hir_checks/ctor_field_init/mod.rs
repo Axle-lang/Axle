@@ -40,9 +40,9 @@
 //! as is a class synthesised from stdlib metadata, whose constructor lives in
 //! the stdlib build.
 
+mod facts;
 mod fields;
 mod no_constructor;
 mod rules;
-mod walk;
 
 pub use self::rules::check;
