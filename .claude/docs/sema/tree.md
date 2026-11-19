@@ -741,7 +741,7 @@ src/
         walk/                                284  (2 fichiers)
           alias.rs                           126
           control.rs                         158
-  hir_builder/                             52665  (307 fichiers)
+  hir_builder/                             52691  (308 fichiers)
     api.rs                                   429
     declaration_visitor.rs                   117
     mod.rs                                    58
@@ -1039,12 +1039,13 @@ src/
         for_of_iteration.rs                  278
         for_of_protocol.rs                   151
         synthetic.rs                          86
-    synth_dtor/                             2796  (12 fichiers)
+    synth_dtor/                             2822  (13 fichiers)
       enum_teardown.rs                       193
       enum_teardown_tests.rs                 246
       explicit_tail.rs                       260
       field_cleanup.rs                       442
-      mod.rs                                 199
+      field_payloads.rs                       34
+      mod.rs                                 191
       owned_string_fields.rs                 334
       plan.rs                                261
       shared_slots.rs                        147
@@ -1297,10 +1298,10 @@ src/
       materialize_temps.rs                   334
       mod.rs                                  26
       own_arg_temps.rs                       365
-      param_rc_convention.rs                 372
+      param_rc_convention.rs                 373
       payload_binder_move.rs                 431
       ptr_offset.rs                          259
-      refcount_balance.rs                    444
+      refcount_balance.rs                    443
       retention.rs                            75
       drop_insertion/                      22042  (137 fichiers)
         awaited_tests.rs                     190  [test]
@@ -1371,7 +1372,7 @@ src/
           decline.rs                          51
           disqualifier.rs                    345
           enum_view_tests.rs                 145  [test]
-          field_plan.rs                     1646  [test]
+          field_plan.rs                     1700  [test]
           field_store.rs                     294
           field_writers.rs                   332
           mod.rs                              24
@@ -1398,7 +1399,7 @@ src/
             lookup.rs                        108
             plan.rs                           43
             vocab.rs                          85
-        program/                            1958  (13 fichiers)
+        program/                            1956  (13 fichiers)
           callee_returns.rs                  145
           closure_env.rs                     146
           collectors.rs                      155
@@ -1407,12 +1408,12 @@ src/
           join_ownership.rs                   40
           mod.rs                              19
           owned_object.rs                    104
-          program_facts.rs                   326
+          program_facts.rs                   324
           program_facts_tests.rs             230
           program_tables.rs                   84
           returns_fresh.rs                   428
           unwind_owners.rs                    38
-        reclaim/                            2628  (14 fichiers)
+        reclaim/                            2630  (14 fichiers)
           alias_handoff.rs                    91
           aliasing.rs                        126
           flow_escapes.rs                    127
@@ -1423,9 +1424,9 @@ src/
           mod.rs                              22
           reassign.rs                        164
           shared_reclaim.rs                  158
-          store_generation.rs                398
+          store_generation.rs                420
           store_transfer.rs                  167
-          string_reclaim.rs                  201
+          string_reclaim.rs                  181
           value_reads.rs                      31
         unwind/                              336  (4 fichiers)
           mod.rs                              10
