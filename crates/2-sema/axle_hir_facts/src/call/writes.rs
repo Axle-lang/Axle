@@ -105,7 +105,7 @@ pub fn summarise(
                 .get(node as usize)
                 .map_or(&[][..], Vec::as_slice)
                 .iter()
-                .filter(|caller| !pinned.get(**caller).copied().unwrap_or(true))
+                .filter(|caller| !pinned.get(**caller).copied().unwrap_or(false))
                 .map(|&caller| caller as u32)
                 .collect::<Vec<_>>()
         },
