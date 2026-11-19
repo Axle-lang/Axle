@@ -72,9 +72,11 @@ pub(crate) use run::run;
 ///
 /// Re-exported because every consumer of "is this local `>= 0`" reads it: the
 /// accessor-coalesce folder, `loop_bounds_hoist`'s exactness marks and the
-/// `strength_reduce` transform. A consumer reading a weaker set would keep a
-/// guard, a signed division or a wrap flag its siblings drop.
-pub(crate) use dataflow::nonneg::proven_nonneg_locals;
+/// `strength_reduce` transform. Each names the [`NonnegPremise`] it rests on:
+/// the bounds elisions accept the self-induction's bounded-execution policy,
+/// and the two that change what the program computes on a negative value (a
+/// logical shift for a division, a no-wrap flag on an add) do not.
+pub(crate) use dataflow::nonneg::{proven_nonneg_locals, NonnegPremise};
 
 /// The conditional-fault elision reached from the accessor-coalesce folder
 /// beside this one: its `shape`/`rewrite` read the guard a bounded read faults

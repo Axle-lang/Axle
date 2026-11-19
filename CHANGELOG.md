@@ -78,6 +78,14 @@ under **Breaking**.
   The store now frees it there, and the end of the scope still leaves `other` to its owner. A
   stored value that reads `a` itself (`a = pick(a, other)`) keeps the leak.
 
+- **A wrapped counter divides with signed rounding.** At `-O1` and above, a local stepped by a
+  constant (`counter = counter + 1001;`) and then divided or reduced by a power of two
+  (`counter / 8`, `counter % 8`) was rewritten into a logical shift or a mask, on the assumption
+  that it could never go negative. Integer `+` wraps, so a counter started near its type's
+  maximum turns negative after one step, and the shift returned a large positive quotient. Such a
+  division now keeps its signed rounding; one whose dividend is known non-negative on every run
+  is still reduced.
+
 - **An object whose constructor calls one of its own methods is released again.** A
   constructor such as `constructor(n : i32) { ...; self.fill(i); }` was read as keeping a copy of
   `self` in the method it called, so the object was moved off the stack and then released by

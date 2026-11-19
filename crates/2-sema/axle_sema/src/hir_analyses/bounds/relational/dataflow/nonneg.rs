@@ -38,10 +38,13 @@
 //! The **self-induction** `slf + c` (`c` a non-negative literal) — a loop counter
 //! of a type wide enough that no run reaches the wrap. No interval reasoning
 //! reaches it: `[0, +∞) + [1, 1]` fits no window, and the argument is about
-//! *bounded execution*, not the value's range. It is consumer policy, named as
-//! such below, and the only place this module answers a sign question without
-//! the kernel. [`step_cannot_wrap`] holds the whole condition: a narrow type or
-//! a large step wraps within a run, and the local answers ⊤.
+//! *bounded execution*, not the value's range. It is consumer policy, so the
+//! consumer asks for it by name ([`NonnegPremise::BoundedExecution`]), and it is
+//! the only place this module answers a sign question without the kernel.
+//! [`NonnegPremise::step_cannot_wrap`] holds the whole condition: a narrow type
+//! or a large step wraps within a run, and the local answers ⊤. A consumer whose
+//! wrong answer changes what the program computes rather than which check it
+//! keeps asks for [`NonnegPremise::ValuesOnly`], where the rule does not exist.
 //!
 //! Everything else — a call, a parameter (unknown sign), a cast (may truncate) — is
 //! ⊤, and the local is excluded: an unproven index keeps its bounds check.
@@ -84,17 +87,33 @@ fn nonneg_window(ty: &axle_hir::HirType) -> Interval {
     }
 }
 
+/// What a non-negativity proof may rest on. The consumer names it, because the
+/// two premises differ in what a wrong `≥ 0` costs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NonnegPremise {
+    /// The values alone: every definition of a proven local is non-negative
+    /// under the proven set, each operator's interval fitting its type's window.
+    /// Holds for every run, however long. Asked by a rewrite that changes what
+    /// the program computes on a negative value (`x / 2^n` to a logical shift),
+    /// where a wrong `≥ 0` is a wrong result.
+    ValuesOnly,
+    /// The values, plus the self-induction's bounded-execution policy
+    /// ([`Self::step_cannot_wrap`]): a counter stepped by a small non-negative
+    /// constant is taken never to wrap. Asked by a bounds-check elision.
+    BoundedExecution,
+}
+
 /// The lower-bound witness every consumer of a body reads: the literal seed set
-/// ([`compute_nonneg_locals`]) with the relational proof unioned on top, both
-/// over `body` as it stands now.
+/// ([`compute_nonneg_locals`]) with the relational proof under `premise`
+/// unioned on top, both over `body` as it stands now.
 ///
 /// The one place the two engines meet. Both are recomputed rather than read off
 /// [`axle_hir::HirFunction::nonneg_locals`] because a consumer may run before
 /// `index_signedness` stamps it (`strength_reduce`, a lambda body) or after a
 /// rewrite of the body, and both engines are pure functions of the body handed in.
-pub(crate) fn proven_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
+pub(crate) fn proven_nonneg_locals(body: &HirBlock, premise: NonnegPremise) -> HashSet<LocalId> {
     let mut proven = compute_nonneg_locals(body);
-    proven.extend(nonneg_locals(body));
+    proven.extend(premise.nonneg_locals(body));
     proven
 }
 
@@ -106,65 +125,74 @@ pub(crate) fn proven_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
 /// run and is refused; an `i64` stepping by a small constant is admitted.
 const INDUCTION_STEPS_NEVER_REACHED: i128 = 1 << 40;
 
-/// Whether repeating `+ step` on a value of `ty` is taken never to wrap
-/// negative, from a non-negative start.
-fn step_cannot_wrap(ty: &axle_hir::HirType, step: i128) -> bool {
-    let Some(Interval::Range { hi, .. }) = int_type_range(ty) else {
-        return false;
-    };
-    // A zero step is the identity: it cannot wrap, and a division by it is not asked.
-    let step = step.max(1);
-    hi / step >= INDUCTION_STEPS_NEVER_REACHED
-}
-
-/// The locals proven `≥ 0` (see the module doc). Sound to union with
-/// `compute_nonneg_locals` for a lower-bound check.
-pub(crate) fn nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
-    let mut defs = DefScan {
-        defs: HashMap::new(),
-        excluded: HashSet::new(),
-        types: HashMap::new(),
-        guarded: GuardedSteps::of(body),
-    };
-    for stmt in &body.stmts {
-        defs.visit_stmt(stmt);
-    }
-
-    // The block's tail expression is a definition site too: a demoting write
-    // parked in `body.result` (`{ …; i = i - 100; arr[i] }`) must reach the
-    // exclusion / def scan, or a wrongly-proven `i ≥ 0` elides the lower-bound
-    // check over a negative index — a silent OOB.
-    if let Some(r) = &body.result {
-        defs.visit_expr(r);
-    }
-
-    // Least fixpoint, run by the kernel: a local is admitted once every definition is
-    // non-negative under the set built so far plus itself. The predicate is monotone in
-    // the set (a wider set only turns a `Local` arm from ⊤ into a floor), so the converged
-    // set is well defined; the engine bounds termination by the candidate count.
-    let candidates: Vec<u32> = defs.defs.keys().map(|l| l.0).collect();
-    grow_fixpoint(&candidates, |l, set| {
-        let local = LocalId::new(l);
-
-        // Every arm that is not "a definition list, none excluded, all proven" answers
-        // `false` — *not proven*, never *negative*: a `true` here elides a lower bound
-        // and writes out of bounds, while a `false` only keeps an unneeded check. The
-        // candidates come from `defs.defs`' own keys, so `None` is spelled out, not defaulted.
-        match defs.defs.get(&local) {
-            Some(exprs) if !exprs.is_empty() && !defs.excluded.contains(&local) => {
-                exprs.iter().all(|e| is_nonneg(e, set, local))
-            }
-            _ => false,
+impl NonnegPremise {
+    /// Whether repeating `+ step` on a value of `ty` is taken never to wrap
+    /// negative, from a non-negative start. Under [`Self::ValuesOnly`] no
+    /// repetition is: the answer would rest on how long the program runs.
+    fn step_cannot_wrap(self, ty: &axle_hir::HirType, step: i128) -> bool {
+        if self == NonnegPremise::ValuesOnly {
+            return false;
         }
-    })
-    .into_iter()
-    .map(LocalId::new)
-    .collect()
+        let Some(Interval::Range { hi, .. }) = int_type_range(ty) else {
+            return false;
+        };
+        // A zero step is the identity: it cannot wrap, and a division by it is not asked.
+        let step = step.max(1);
+        hi / step >= INDUCTION_STEPS_NEVER_REACHED
+    }
+
+    /// The locals proven `≥ 0` under this premise (see the module doc). Sound
+    /// to union with `compute_nonneg_locals` for a lower-bound check.
+    pub(crate) fn nonneg_locals(self, body: &HirBlock) -> HashSet<LocalId> {
+        let mut defs = DefScan {
+            premise: self,
+            defs: HashMap::new(),
+            excluded: HashSet::new(),
+            types: HashMap::new(),
+            guarded: GuardedSteps::of(body),
+        };
+        for stmt in &body.stmts {
+            defs.visit_stmt(stmt);
+        }
+
+        // The block's tail expression is a definition site too: a demoting write
+        // parked in `body.result` (`{ …; i = i - 100; arr[i] }`) must reach the
+        // exclusion / def scan, or a wrongly-proven `i ≥ 0` elides the lower-bound
+        // check over a negative index — a silent OOB.
+        if let Some(r) = &body.result {
+            defs.visit_expr(r);
+        }
+
+        // Least fixpoint, run by the kernel: a local is admitted once every definition is
+        // non-negative under the set built so far plus itself. The predicate is monotone in
+        // the set (a wider set only turns a `Local` arm from ⊤ into a floor), so the converged
+        // set is well defined; the engine bounds termination by the candidate count.
+        let candidates: Vec<u32> = defs.defs.keys().map(|l| l.0).collect();
+        grow_fixpoint(&candidates, |l, set| {
+            let local = LocalId::new(l);
+
+            // Every arm that is not "a definition list, none excluded, all proven" answers
+            // `false` — *not proven*, never *negative*: a `true` here elides a lower bound
+            // and writes out of bounds, while a `false` only keeps an unneeded check. The
+            // candidates come from `defs.defs`' own keys, so `None` is spelled out, not defaulted.
+            match defs.defs.get(&local) {
+                Some(exprs) if !exprs.is_empty() && !defs.excluded.contains(&local) => {
+                    exprs.iter().all(|e| self.is_nonneg(e, set, local))
+                }
+                _ => false,
+            }
+        })
+        .into_iter()
+        .map(LocalId::new)
+        .collect()
+    }
 }
 
 /// Per-local defining expressions and the exclusion set (a write that cannot
 /// preserve non-negativity — an address-of, a decrement, a non-`+=` compound).
 struct DefScan {
+    /// What a preserving step may rest on.
+    premise: NonnegPremise,
     defs: HashMap<LocalId, Vec<HirExpr>>,
     excluded: HashSet<LocalId>,
     /// The declared type of each local the scan met a declaration for: the width
@@ -181,7 +209,7 @@ impl DefScan {
     fn step_keeps_nonneg(&self, local: LocalId, step: i128) -> bool {
         self.types
             .get(&local)
-            .is_some_and(|ty| step_cannot_wrap(ty, step))
+            .is_some_and(|ty| self.premise.step_cannot_wrap(ty, step))
     }
 }
 
@@ -243,61 +271,63 @@ impl HirVisit for DefScan {
     }
 }
 
-/// `true` when `base op step` is the self-induction step `slf + c` (`base ==
-/// slf`, `step` a non-negative literal) of a type that cannot wrap within a
-/// run — a loop counter / accumulator increment. The one sign fact this module
-/// asserts without the interval domain: it rests on bounded execution
-/// ([`step_cannot_wrap`]), which is a statement about how long the program runs
-/// and not about the value's range, so no transfer function can produce it.
-fn is_induction_step(base: &HirExpr, step: &HirExpr, slf: LocalId) -> bool {
-    matches!(&base.kind, HirExprKind::Local(id) if *id == slf)
-        && literal_proves_nonneg(step).is_some_and(|c| step_cannot_wrap(&base.ty, c))
-}
+impl NonnegPremise {
+    /// `true` when `base op step` is the self-induction step `slf + c` (`base ==
+    /// slf`, `step` a non-negative literal) of a type that cannot wrap within a
+    /// run — a loop counter / accumulator increment. The one sign fact this module
+    /// asserts without the interval domain: it rests on bounded execution
+    /// ([`Self::step_cannot_wrap`]), which is a statement about how long the program runs
+    /// and not about the value's range, so no transfer function can produce it.
+    fn is_induction_step(self, base: &HirExpr, step: &HirExpr, slf: LocalId) -> bool {
+        matches!(&base.kind, HirExprKind::Local(id) if *id == slf)
+            && literal_proves_nonneg(step).is_some_and(|c| self.step_cannot_wrap(&base.ty, c))
+    }
 
-/// `true` when `e` is provably `≥ 0` given the proven-non-negative `set` (local
-/// ids as `u32`, the fixpoint engine's numbering) and the self-hypothesis `slf`
-/// (the local being classified, assumed non-negative for its own inductive
-/// definition).
-///
-/// The verdict is the one reader's, over an interval the shared operator table
-/// computed — `false` is "not proven", never "negative".
-fn is_nonneg(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> bool {
-    interval_proves_nonneg(interval_of(e, set, slf), SRC_RELATIONAL)
-}
+    /// `true` when `e` is provably `≥ 0` given the proven-non-negative `set` (local
+    /// ids as `u32`, the fixpoint engine's numbering) and the self-hypothesis `slf`
+    /// (the local being classified, assumed non-negative for its own inductive
+    /// definition).
+    ///
+    /// The verdict is the one reader's, over an interval the shared operator table
+    /// computed — `false` is "not proven", never "negative".
+    fn is_nonneg(self, e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> bool {
+        interval_proves_nonneg(self.interval_of(e, set, slf), SRC_RELATIONAL)
+    }
 
-/// The interval of `e` under the proven set and the self-hypothesis. Every
-/// operator arm hands its operands to [`transfers`]; nothing
-/// here computes an endpoint.
-fn interval_of(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
-    match &e.kind {
-        HirExprKind::IntLiteral(k) => Interval::constant(*k),
-        // A length is a count of elements.
-        HirExprKind::ArrayLen(_) => nonneg_window(&e.ty),
-        HirExprKind::Local(id) if *id == slf || set.contains(&id.0) => nonneg_window(&e.ty),
-        HirExprKind::ArithBinary(b) => {
-            // The one consumer-owned exception (see the module doc), tested
-            // before the table so the table is never asked a question whose ⊤
-            // answer would rest on a premise that does not apply here.
-            if matches!(b.op, ArithOp::Add)
-                && (is_induction_step(&b.lhs, &b.rhs, slf)
-                    || is_induction_step(&b.rhs, &b.lhs, slf))
-            {
-                return nonneg_window(&e.ty);
+    /// The interval of `e` under the proven set and the self-hypothesis. Every
+    /// operator arm hands its operands to [`transfers`]; nothing
+    /// here computes an endpoint.
+    fn interval_of(self, e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
+        match &e.kind {
+            HirExprKind::IntLiteral(k) => Interval::constant(*k),
+            // A length is a count of elements.
+            HirExprKind::ArrayLen(_) => nonneg_window(&e.ty),
+            HirExprKind::Local(id) if *id == slf || set.contains(&id.0) => nonneg_window(&e.ty),
+            HirExprKind::ArithBinary(b) => {
+                // The one consumer-owned exception (see the module doc), tested
+                // before the table so the table is never asked a question whose ⊤
+                // answer would rest on a premise that does not apply here.
+                if matches!(b.op, ArithOp::Add)
+                    && (self.is_induction_step(&b.lhs, &b.rhs, slf)
+                        || self.is_induction_step(&b.rhs, &b.lhs, slf))
+                {
+                    return nonneg_window(&e.ty);
+                }
+                transfers::arith_binary(
+                    b.op,
+                    self.interval_of(&b.lhs, set, slf),
+                    self.interval_of(&b.rhs, set, slf),
+                    int_type_range(&e.ty),
+                )
             }
-            transfers::arith_binary(
-                b.op,
-                interval_of(&b.lhs, set, slf),
-                interval_of(&b.rhs, set, slf),
+            HirExprKind::BitBinary(b) => transfers::bit_binary(
+                b,
+                self.interval_of(&b.lhs, set, slf),
+                self.interval_of(&b.rhs, set, slf),
                 int_type_range(&e.ty),
-            )
+            ),
+            _ => Interval::top(),
         }
-        HirExprKind::BitBinary(b) => transfers::bit_binary(
-            b,
-            interval_of(&b.lhs, set, slf),
-            interval_of(&b.rhs, set, slf),
-            int_type_range(&e.ty),
-        ),
-        _ => Interval::top(),
     }
 }
 
@@ -311,6 +341,9 @@ mod tests {
     };
 
     use super::*;
+
+    /// The premise the bounds consumers ask for, under which every rule here holds.
+    const BOUNDED: NonnegPremise = NonnegPremise::BoundedExecution;
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -362,7 +395,7 @@ mod tests {
             })),
         );
         assert!(
-            is_nonneg(&by_len, &empty(), LocalId::new(0)),
+            BOUNDED.is_nonneg(&by_len, &empty(), LocalId::new(0)),
             "self % a.length"
         );
         // `i % k` with an unknown-sign divisor `k` IS proven: Axle's `%` lowers
@@ -371,14 +404,14 @@ mod tests {
         // refused this, hedging against a floored `%` Axle does not have.
         let by_unknown = arith(ArithOp::Mod, local(0), local(9));
         assert!(
-            is_nonneg(&by_unknown, &empty(), LocalId::new(0)),
+            BOUNDED.is_nonneg(&by_unknown, &empty(), LocalId::new(0)),
             "a truncated remainder of a non-negative dividend is non-negative"
         );
         // A negative dividend is still unproven — the sign it carries is the
         // one the rule hands to the result.
         let neg_dividend = arith(ArithOp::Mod, lit(-3), local(0));
         assert!(
-            !is_nonneg(&neg_dividend, &empty(), LocalId::new(0)),
+            !BOUNDED.is_nonneg(&neg_dividend, &empty(), LocalId::new(0)),
             "-3 % self carries the dividend's sign"
         );
     }
@@ -386,9 +419,15 @@ mod tests {
     #[test]
     fn test_nonneg_div_and_mul_need_both_operands() {
         let both = arith(ArithOp::Div, lit(10), local(0));
-        assert!(is_nonneg(&both, &empty(), LocalId::new(0)), "10 / self");
+        assert!(
+            BOUNDED.is_nonneg(&both, &empty(), LocalId::new(0)),
+            "10 / self"
+        );
         let neg_lit = arith(ArithOp::Mul, lit(-1), local(0));
-        assert!(!is_nonneg(&neg_lit, &empty(), LocalId::new(0)), "-1 * self");
+        assert!(
+            !BOUNDED.is_nonneg(&neg_lit, &empty(), LocalId::new(0)),
+            "-1 * self"
+        );
     }
 
     #[test]
@@ -397,7 +436,7 @@ mod tests {
         // below zero and the table answers ⊤.
         let e = arith(ArithOp::Sub, local(0), lit(1));
         assert!(
-            !is_nonneg(&e, &empty(), LocalId::new(0)),
+            !BOUNDED.is_nonneg(&e, &empty(), LocalId::new(0)),
             "self - 1 may be -1"
         );
     }
@@ -409,38 +448,18 @@ mod tests {
         set.insert(2);
         let slf = LocalId::new(9);
         // `a * b` of two non-negatives: NOT proven ≥0 (i64 overflow wraps negative).
-        assert!(!is_nonneg(
-            &arith(ArithOp::Mul, local(1), local(2)),
-            &set,
-            slf
-        ));
+        assert!(!BOUNDED.is_nonneg(&arith(ArithOp::Mul, local(1), local(2)), &set, slf));
         // `a + b` of two non-negatives: NOT proven (same wrap risk).
-        assert!(!is_nonneg(
-            &arith(ArithOp::Add, local(1), local(2)),
-            &set,
-            slf
-        ));
+        assert!(!BOUNDED.is_nonneg(&arith(ArithOp::Add, local(1), local(2)), &set, slf));
         // A general `a + literal` where `a` is not the induction local: NOT kept
         // — `a` is unbounded above, so the sum fits no machine window.
-        assert!(!is_nonneg(
-            &arith(ArithOp::Add, local(1), lit(5)),
-            &set,
-            slf
-        ));
+        assert!(!BOUNDED.is_nonneg(&arith(ArithOp::Add, local(1), lit(5)), &set, slf));
         // The self-induction step `slf + c` (loop counter / accumulator): kept.
-        assert!(is_nonneg(&arith(ArithOp::Add, local(9), lit(1)), &set, slf));
-        assert!(is_nonneg(&arith(ArithOp::Add, lit(1), local(9)), &set, slf));
+        assert!(BOUNDED.is_nonneg(&arith(ArithOp::Add, local(9), lit(1)), &set, slf));
+        assert!(BOUNDED.is_nonneg(&arith(ArithOp::Add, lit(1), local(9)), &set, slf));
         // `a / b`, `a % b` of non-negatives: overflow-safe, kept.
-        assert!(is_nonneg(
-            &arith(ArithOp::Div, local(1), local(2)),
-            &set,
-            slf
-        ));
-        assert!(is_nonneg(
-            &arith(ArithOp::Mod, local(1), local(2)),
-            &set,
-            slf
-        ));
+        assert!(BOUNDED.is_nonneg(&arith(ArithOp::Div, local(1), local(2)), &set, slf));
+        assert!(BOUNDED.is_nonneg(&arith(ArithOp::Mod, local(1), local(2)), &set, slf));
     }
 
     /// `a & b` is proven when **either** operand is — the sign bit of the
@@ -452,13 +471,9 @@ mod tests {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1);
         let slf = LocalId::new(9);
-        assert!(is_nonneg(&bitop(BitOp::And, local(1), local(7)), &set, slf));
-        assert!(is_nonneg(&bitop(BitOp::And, local(7), local(1)), &set, slf));
-        assert!(!is_nonneg(
-            &bitop(BitOp::And, local(7), local(8)),
-            &set,
-            slf
-        ));
+        assert!(BOUNDED.is_nonneg(&bitop(BitOp::And, local(1), local(7)), &set, slf));
+        assert!(BOUNDED.is_nonneg(&bitop(BitOp::And, local(7), local(1)), &set, slf));
+        assert!(!BOUNDED.is_nonneg(&bitop(BitOp::And, local(7), local(8)), &set, slf));
     }
 
     /// **The guard that matters on this pass.** The predicate must never prove
@@ -478,12 +493,12 @@ mod tests {
         let slf = LocalId::new(9);
         for op in [ArithOp::Add, ArithOp::Sub, ArithOp::Mul] {
             assert!(
-                !is_nonneg(&arith(op, local(1), local(2)), &set, slf),
+                !BOUNDED.is_nonneg(&arith(op, local(1), local(2)), &set, slf),
                 "{op:?} of two unbounded non-negatives must stay unproven"
             );
         }
         assert!(
-            !is_nonneg(&bitop(BitOp::Shl, local(1), local(2)), &set, slf),
+            !BOUNDED.is_nonneg(&bitop(BitOp::Shl, local(1), local(2)), &set, slf),
             "a left shift is a multiply and wraps like one"
         );
     }
@@ -543,7 +558,7 @@ mod tests {
         ];
         let mut licensed_seen = 0;
         for e in &corpus {
-            let now = is_nonneg(e, &set, slf);
+            let now = BOUNDED.is_nonneg(e, &set, slf);
             let before = reference_is_nonneg(e, &set, slf);
             if now && !before {
                 assert!(
@@ -626,7 +641,8 @@ mod tests {
                     reference_is_nonneg(&b.lhs, set, slf) && reference_is_nonneg(&b.rhs, set, slf)
                 }
                 ArithOp::Add => {
-                    is_induction_step(&b.lhs, &b.rhs, slf) || is_induction_step(&b.rhs, &b.lhs, slf)
+                    BOUNDED.is_induction_step(&b.lhs, &b.rhs, slf)
+                        || BOUNDED.is_induction_step(&b.rhs, &b.lhs, slf)
                 }
                 ArithOp::Mul | ArithOp::Sub => false,
             },
@@ -670,7 +686,7 @@ mod tests {
             }),
         )));
         assert!(
-            !nonneg_locals(&body).contains(&LocalId::new(0)),
+            !BOUNDED.nonneg_locals(&body).contains(&LocalId::new(0)),
             "a local demoted `i = i - 100` in the block tail must not be proven ≥ 0"
         );
     }
@@ -701,7 +717,7 @@ mod tests {
             ],
             Span::dummy(),
         );
-        let out = nonneg_locals(&body);
+        let out = BOUNDED.nonneg_locals(&body);
         assert!(out.contains(&LocalId::new(0)));
         assert!(out.contains(&LocalId::new(1)));
     }
@@ -739,7 +755,7 @@ mod tests {
     }
 
     fn is_proven_nonneg(body: &HirBlock, id: u32) -> bool {
-        nonneg_locals(body).contains(&LocalId::new(id))
+        BOUNDED.nonneg_locals(body).contains(&LocalId::new(id))
     }
 
     const COUNTER: u32 = 0;
@@ -794,6 +810,37 @@ mod tests {
         }
     }
 
+    /// The self-induction is the bounded-execution policy and nothing else: a
+    /// consumer asking for the values alone gets no counter stepped by `+`, `+=`
+    /// or `++`, while a local every definition proves non-negative on its own
+    /// (`i = i % 4`) is the same answer under both premises.
+    #[test]
+    fn test_nonneg_locals_values_only_refuses_every_self_induction() {
+        let values_only = NonnegPremise::ValuesOnly;
+        for body in [
+            body_of(vec![counter_decl(HirType::I64), counter_compound(1)]),
+            body_of(vec![counter_decl(HirType::I64), counter_increment()]),
+            body_of(vec![
+                counter_decl(HirType::I64),
+                counter_assign(HirType::I64, 1),
+            ]),
+        ] {
+            assert!(BOUNDED
+                .nonneg_locals(&body)
+                .contains(&LocalId::new(COUNTER)));
+            assert!(!values_only
+                .nonneg_locals(&body)
+                .contains(&LocalId::new(COUNTER)));
+        }
+        let by_remainder = body_of(vec![
+            let_decl(0, Some(lit(0))),
+            effect_stmt(assign_local(0, arith(ArithOp::Mod, local(0), lit(4)))),
+        ]);
+        assert!(values_only
+            .nonneg_locals(&by_remainder)
+            .contains(&LocalId::new(0)));
+    }
+
     #[test]
     fn test_nonneg_locals_keeps_a_wide_counter_stepping_by_a_small_constant() {
         let by_compound = body_of(vec![counter_decl(HirType::I64), counter_compound(1)]);
@@ -827,11 +874,11 @@ mod tests {
         set.insert(1);
         let slf = LocalId::new(9);
         assert!(
-            !is_nonneg(&arith(ArithOp::Div, local(1), local(7)), &set, slf),
+            !BOUNDED.is_nonneg(&arith(ArithOp::Div, local(1), local(7)), &set, slf),
             "a divisor of unknown sign can flip the quotient negative"
         );
         assert!(
-            is_nonneg(&arith(ArithOp::Div, local(1), lit(2)), &set, slf),
+            BOUNDED.is_nonneg(&arith(ArithOp::Div, local(1), lit(2)), &set, slf),
             "a non-negative dividend over a positive literal stays non-negative"
         );
     }
@@ -841,7 +888,7 @@ mod tests {
         let mut set: HashSet<u32> = HashSet::new();
         set.insert(1);
         assert!(
-            !is_nonneg(&bitop(BitOp::Or, local(1), local(7)), &set, LocalId::new(9)),
+            !BOUNDED.is_nonneg(&bitop(BitOp::Or, local(1), local(7)), &set, LocalId::new(9)),
             "an unknown operand can set the sign bit through `|`"
         );
     }
@@ -850,7 +897,7 @@ mod tests {
     fn test_is_nonneg_shift_right_of_a_negative_value_is_not_proven() {
         let set: HashSet<u32> = HashSet::new();
         assert!(
-            !is_nonneg(&bitop(BitOp::Shr, lit(-8), local(1)), &set, LocalId::new(9)),
+            !BOUNDED.is_nonneg(&bitop(BitOp::Shr, lit(-8), local(1)), &set, LocalId::new(9)),
             "an arithmetic shift keeps the sign of a negative operand"
         );
     }

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use axle_hir::{visitor, HirExprKind, HirProgram};
 
-use super::nonneg;
+use super::nonneg::{self, NonnegPremise};
 use crate::hir_analyses::relational::domain::decompose;
 use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::domain::ty_facts;
@@ -101,7 +101,7 @@ impl<'a> UnitSources<'a> {
         if scan.bailed() || has_nothing_to_prove {
             return None;
         }
-        let nonneg = nonneg::proven_nonneg_locals(&f.body);
+        let nonneg = nonneg::proven_nonneg_locals(&f.body, NonnegPremise::BoundedExecution);
         Some(whole_program::Unit {
             fid: f.id,
             name: f.name.clone(),

@@ -28,7 +28,7 @@ use axle_hir::{
 use super::shape::{BoundedReadAccessor, IndexLowerBound, OpenedRead};
 use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RANGE};
 use crate::hir_analyses::relational::methods::MethodTable;
-use crate::hir_analyses::relational::proven_nonneg_locals;
+use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
 /// Entry point: rewrite every qualifying `recv.get(i) ?? d` in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -41,7 +41,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
     for function in program.iter_rewritable_functions_mut() {
         // The lower-bound witness `fault_lower` discharges its own reads on.
-        let nonneg = proven_nonneg_locals(&function.body);
+        let nonneg = proven_nonneg_locals(&function.body, NonnegPremise::BoundedExecution);
         let mut walk = Rewrite {
             reads: &reads,
             table: &table,

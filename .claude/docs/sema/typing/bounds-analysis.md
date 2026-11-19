@@ -326,7 +326,7 @@ An operand is known `≥ 0` when it is:
 
 - a non-negative literal;
 - an array length;
-- a local `hir_analyses::relational::proven_nonneg_locals` holds — the literal seeds and the relational self-induction, the one door every lower-bound consumer reads (defined in `hir_analyses/bounds/relational/dataflow/nonneg.rs`);
+- a local `hir_analyses::relational::proven_nonneg_locals` holds under `NonnegPremise::ValuesOnly` — the literal seeds and the value proofs, not the counter self-induction, since a mark resting on a run being short would turn a wrapped add into poison (defined in `hir_analyses/bounds/relational/dataflow/nonneg.rs`);
 - a value widened from an unsigned type.
 
 `nsw` is what lets LLVM widen `sext(source + 1)` to `sext(source) + 1`: the three

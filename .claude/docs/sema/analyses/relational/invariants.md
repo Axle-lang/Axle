@@ -484,23 +484,36 @@ and both rest on how the program runs, not on the value's range:
 A narrow counter (`i8`, `i16`, `i32`) stepping outside such a loop wraps within a
 run and answers ⊤, as does a step of two or more, a second write in the loop, or a
 header read in a wider type than the counter. `hir_analyses::bounds::relational::dataflow::guarded_steps`
-holds the second row and `nonneg::step_cannot_wrap` the first.
+holds the second row and `nonneg::NonnegPremise::step_cannot_wrap` the first.
 
-**One door.** The literal seeds of `index_signedness` and this proof meet in one
-place, `proven_nonneg_locals(body)`, and every consumer of "is this local `≥ 0`"
-reads it:
+**One door, two premises.** The literal seeds of `index_signedness` and this proof
+meet in one place, `proven_nonneg_locals(body, premise)`, and every consumer of
+"is this local `≥ 0`" reads it. The consumer names the `NonnegPremise` it rests on,
+because the counter-step row above is a policy about how long a program runs, and
+Axle's `+` wraps:
 
-| Consumer | What the set licenses |
-|---|---|
-| `relational` (the solve) | the `≥ 0` floor edge of a local |
-| `fault_lower`, `accessor_coalesce` | dropping the `index < 0` half of a guard |
-| `loop_bounds_hoist` | the `nsw` / `nuw` marks on a covered index |
-| `strength_reduce` | a `Div` / `Mod` by `2^k` lowered to a shift and a mask |
+| Premise | What it admits | Holds |
+|---|---|---|
+| `ValuesOnly` | the literal seeds, and every local whose definitions the interval table proves non-negative (the guarded loop step included) | on every run |
+| `BoundedExecution` | the same, plus the free counter step (`nonneg::NonnegPremise::step_cannot_wrap`) | on every run shorter than the step bound |
+
+| Consumer | Premise | What the set licenses |
+|---|---|---|
+| `relational` (the solve) | `BoundedExecution` | the `≥ 0` floor edge of a local |
+| `fault_lower`, `accessor_coalesce`, `bounds_redundancy` | `BoundedExecution` | dropping the `index < 0` half of a guard |
+| `loop_bounds_hoist` | `ValuesOnly` | the `nsw` / `nuw` marks on a covered index |
+| `strength_reduce` | `ValuesOnly` | a `Div` / `Mod` by `2^k` lowered to a shift and a mask |
+
+The rule: a consumer whose wrong `≥ 0` changes what the program computes (a
+quotient rounded the other way, a flag that turns a wrapped add into poison) asks
+for `ValuesOnly`. A counter started near its type's top is negative after one
+step, so the free step proves nothing such a consumer may act on. Guarded by
+`tests/samples/compile_pass/integers/wrapped_counter_divides_with_signed_rounding.axle`
+and `test_nonneg_locals_values_only_refuses_every_self_induction`.
 
 The door recomputes both engines over the body it is handed. `strength_reduce` runs
 before `index_signedness` stamps `HirFunction::nonneg_locals`, and the others run
-after rewrites, so a stamp read there would be either absent or stale. Only
-`bounds_redundancy` reads the stamp, which holds the literal seeds alone.
+after rewrites, so a stamp read there would be either absent or stale.
 
 The least fixpoint over definitions is the kernel's `dataflow::grow_fixpoint`. The
 pass keeps only the definition and exclusion scan and the monotonicity of the

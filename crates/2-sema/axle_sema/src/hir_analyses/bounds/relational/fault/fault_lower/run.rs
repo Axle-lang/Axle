@@ -11,7 +11,7 @@ use axle_hir::HirProgram;
 use axle_sema_kernel::relational::Dbc;
 
 use super::lower::{Lower, ProgramIndexes};
-use crate::hir_analyses::relational::dataflow::nonneg::proven_nonneg_locals;
+use crate::hir_analyses::relational::dataflow::nonneg::{proven_nonneg_locals, NonnegPremise};
 use crate::hir_analyses::relational::fault::interproc_fault::{entry_facts, receiver_meta};
 
 /// Entry point: retarget every dischargeable bounded-read idiom in `program`.
@@ -27,7 +27,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_rewritable_functions_mut() {
         // The same lower-bound witness the relational solve builds, so the fault
         // channels do not silently prove less than it does.
-        let nonneg = proven_nonneg_locals(&f.body);
+        let nonneg = proven_nonneg_locals(&f.body, NonnegPremise::BoundedExecution);
         let mut lower = Lower {
             program: &indexes,
             nonneg: &nonneg,

@@ -11,7 +11,7 @@ use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
 use super::access::Access;
 use super::miss::{file_access, file_whole_body, AccessCover, CoverMiss};
 use super::scan::Scan;
-use crate::hir_analyses::relational::proven_nonneg_locals;
+use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated,
 /// covered index guard across the program's rewritable bodies.
@@ -19,7 +19,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_rewritable_functions_mut() {
         // The lower-bound witness every other consumer reads: the literal seeds
         // with the relational proof on top.
-        let nonneg = &proven_nonneg_locals(&f.body);
+        let nonneg = &proven_nonneg_locals(&f.body, NonnegPremise::BoundedExecution);
         let BindingWrites {
             locals: written_locals,
             params: written_params,
