@@ -1,6 +1,7 @@
 //! `llvm.*` intrinsic symbols, fixed-name and width- or lane-parametric.
 
 use axle_codegen_kernel::module::vector_intrinsic_symbol;
+use axle_codegen_kernel::types::FloatBits;
 
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
 // The non-parametric counterparts of the `ll_*_intrinsic(width)` factories
@@ -93,11 +94,11 @@ pub const LL_INTR_COMPRESS_STORE: &str = "llvm.masked.compressstore";
 
 /// LLVM unary float math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
 /// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
-/// `"trunc"`) and `float_bits` the operand width. Used to lower a faithful
+/// `"trunc"`) and `width` the operand width. Used to lower a faithful
 /// libm `extern "C" fn` binding (`HirFunction::intrinsic`) to a single native
 /// instruction instead of a `call @<sym>` into libm.
-pub fn ll_float_unary_intrinsic(op: &str, float_bits: u32) -> String {
-    format!("llvm.{}.f{}", op, float_bits)
+pub fn ll_float_unary_intrinsic(op: &str, width: FloatBits) -> String {
+    format!("llvm.{}.f{}", op, width.bits())
 }
 
 /// LLVM saturating float→signed-int intrinsic name — e.g.

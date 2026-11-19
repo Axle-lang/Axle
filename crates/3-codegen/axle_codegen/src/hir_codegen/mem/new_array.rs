@@ -101,7 +101,7 @@ pub(in crate::hir_codegen) fn new_array<'ctx, 'hir>(
         array_alloc_guards::emit_count_guard(cg, count_raw)?;
     }
     let bound = match proof.ceiling {
-        CountCeiling::AtMost(hi) => CountBound::Ceiling(hi),
+        CountCeiling::AtMost(hi) => CountBound::AtMost(hi),
         CountCeiling::Unproven => CountBound::Unproven,
     };
     let count = widen_count_to_i64(cg, count_raw)?;

@@ -71,15 +71,7 @@ const SETTER_PREFIX: &str = "set_";
 ///
 /// Returns the same three answers as [`node_field_names`], for the same reason.
 pub(crate) fn stamped_fact_names(corpus: &Corpus) -> Option<BTreeSet<String>> {
-    let mut found_crate = false;
-    let mut items: Vec<&syn::Item> = Vec::new();
-    for file in corpus.production() {
-        if file.crate_name() != Some(HIR_CRATE) {
-            continue;
-        }
-        found_crate = true;
-        flatten(&file.ast.items, &mut items);
-    }
+    let items = hir_items(corpus)?;
     let enum_variants = payload_enum_variants(&items);
     let mut out = BTreeSet::new();
     for item in &items {
@@ -107,7 +99,21 @@ pub(crate) fn stamped_fact_names(corpus: &Corpus) -> Option<BTreeSet<String>> {
             }
         }
     }
-    found_crate.then_some(out)
+    Some(out)
+}
+
+/// Every production item of `axle_hir`, nested modules flattened in, or `None`
+/// when the corpus does not hold the crate.
+fn hir_items(corpus: &Corpus) -> Option<Vec<&syn::Item>> {
+    let mut found_crate = false;
+    let mut items: Vec<&syn::Item> = Vec::new();
+    for file in corpus.production() {
+        if file.crate_name() == Some(HIR_CRATE) {
+            found_crate = true;
+            flatten(&file.ast.items, &mut items);
+        }
+    }
+    found_crate.then_some(items)
 }
 
 /// The fact a setter of `target` named `set_<rest>` declares, if `target` is
@@ -181,12 +187,7 @@ pub(crate) struct PayloadPatterns {
 /// The payload patterns `axle_hir` declares; empty when the corpus holds none
 /// of it, so a fixture tree that is not about payloads binds nothing.
 pub(crate) fn payload_patterns(corpus: &Corpus) -> PayloadPatterns {
-    let mut items: Vec<&syn::Item> = Vec::new();
-    for file in corpus.production() {
-        if file.crate_name() == Some(HIR_CRATE) {
-            flatten(&file.ast.items, &mut items);
-        }
-    }
+    let items = hir_items(corpus).unwrap_or_default();
     let mut patterns = PayloadPatterns::default();
     for item in &items {
         let syn::Item::Enum(e) = item else {

@@ -50,10 +50,7 @@ pub(in crate::hir_codegen) fn lower_args<'ctx>(
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<CallArgs<'ctx>, CodegenError> {
-    Ok(receiver_first_or_alone(
-        None,
-        lower_arg_values(cg, args, proofs)?,
-    ))
+    Ok(call_list(None, lower_arg_values(cg, args, proofs)?))
 }
 
 /// [`lower_args`] with one already-lowered value first, typically a method
@@ -65,14 +62,11 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<CallArgs<'ctx>, CodegenError> {
-    Ok(receiver_first_or_alone(
-        Some(first),
-        lower_arg_values(cg, args, proofs)?,
-    ))
+    Ok(call_list(Some(first), lower_arg_values(cg, args, proofs)?))
 }
 
 /// The evaluated arguments of a call whose receiver does not exist yet, so the
-/// caller can place the receiver with [`receiver_first_or_alone`] after the
+/// caller can place the receiver with [`call_list`] after the
 /// evaluation. An allocation evaluates its constructor's arguments before it
 /// obtains the block, and an argument that raises then abandons nothing.
 ///
@@ -90,7 +84,7 @@ pub(in crate::hir_codegen) fn lower_arg_values<'ctx>(
 }
 
 /// The call list made of `receiver` (when there is one) followed by `values`.
-pub(in crate::hir_codegen) fn receiver_first_or_alone<'ctx>(
+pub(in crate::hir_codegen) fn call_list<'ctx>(
     receiver: Option<Value<'ctx>>,
     values: Vec<Value<'ctx>>,
 ) -> CallArgs<'ctx> {

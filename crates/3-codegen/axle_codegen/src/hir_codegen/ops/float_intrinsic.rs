@@ -59,7 +59,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
     let shape = intrinsic_shape(kind);
-    let symbol = labels::ll_float_unary_intrinsic(shape.stem, shape.width.bits());
+    let symbol = labels::ll_float_unary_intrinsic(shape.stem, shape.width);
     if args.len() != 1 {
         return Err(internal_err(msg::float_intrinsic_arity(
             &symbol,

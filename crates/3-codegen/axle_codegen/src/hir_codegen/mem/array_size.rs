@@ -135,7 +135,7 @@ pub(in crate::hir_codegen) enum CountBound {
     /// The largest value sema proved `count` can take, concluded by
     /// `array_count_check_downgrade` and stamped on the allocation as its
     /// `CountCeiling`.
-    Ceiling(u64),
+    AtMost(u64),
     /// The count is a capacity read back out of a live `[capacity|length]`
     /// header. The allocation that wrote it computed this same total through this
     /// same function and trapped rather than wrap, so it cannot overflow on the
@@ -155,7 +155,7 @@ impl CountBound {
     fn discharges_overflow(self, elem_size: Option<u64>, header: u64) -> bool {
         match self {
             CountBound::Unproven => false,
-            CountBound::Ceiling(hi) => match elem_size {
+            CountBound::AtMost(hi) => match elem_size {
                 Some(sz) => hi
                     .checked_mul(sz)
                     .and_then(|data| data.checked_add(header))
@@ -251,22 +251,22 @@ mod tests {
 
     #[test]
     fn test_discharges_overflow_small_ceiling_drops_the_guard() {
-        assert!(CountBound::Ceiling(1023).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
+        assert!(CountBound::AtMost(1023).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
     }
 
     /// A ceiling whose own product overflows proves nothing, so the guard stays.
     #[test]
     fn test_discharges_overflow_ceiling_whose_product_overflows_keeps_the_guard() {
-        assert!(!CountBound::Ceiling(u64::MAX).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
-        assert!(!CountBound::Ceiling(u64::MAX / 4).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
+        assert!(!CountBound::AtMost(u64::MAX).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
+        assert!(!CountBound::AtMost(u64::MAX / 4).discharges_overflow(Some(8), ARRAY_HEADER_SIZE));
     }
 
     /// The header counts: a ceiling whose product fits overflows once the
     /// `[capacity|length]` prefix is added.
     #[test]
     fn test_discharges_overflow_ceiling_ignoring_the_header_keeps_the_guard() {
-        assert!(!CountBound::Ceiling(u64::MAX).discharges_overflow(Some(1), ARRAY_HEADER_SIZE));
-        assert!(CountBound::Ceiling(u64::MAX - ARRAY_HEADER_SIZE)
+        assert!(!CountBound::AtMost(u64::MAX).discharges_overflow(Some(1), ARRAY_HEADER_SIZE));
+        assert!(CountBound::AtMost(u64::MAX - ARRAY_HEADER_SIZE)
             .discharges_overflow(Some(1), ARRAY_HEADER_SIZE));
     }
 
@@ -274,7 +274,7 @@ mod tests {
     /// against one, so the two would compare different numbers.
     #[test]
     fn test_discharges_overflow_ceiling_without_an_element_size_keeps_the_guard() {
-        assert!(!CountBound::Ceiling(4).discharges_overflow(None, ARRAY_HEADER_SIZE));
+        assert!(!CountBound::AtMost(4).discharges_overflow(None, ARRAY_HEADER_SIZE));
     }
 
     /// A capacity read back from a header was written by an allocation that

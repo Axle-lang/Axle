@@ -1065,17 +1065,14 @@ fn test_array_repeat_memset_fill_above_threshold_uses_regular_memset_not_inline(
 /// `fn mk(n : i32) : own<i32> { return i32[n](0); }` headered, so the buffer goes
 /// through the shared `new T[n]` path with the proof sema stamped on the node.
 fn compile_headered_repeat_ir(count_proof: ArrayCountProof) -> String {
-    compile_headered_fill_ir(count_proof, 0, Some(0), DataInit::Zeroed)
+    compile_headered_fill_ir(count_proof, 0, DataInit::Zeroed)
 }
 
 /// [`compile_headered_repeat_ir`] with the fill the node writes and the
-/// `data_init` sema stamped beside it.
-fn compile_headered_fill_ir(
-    count_proof: ArrayCountProof,
-    fill: i128,
-    fill_byte: Option<u8>,
-    data_init: DataInit,
-) -> String {
+/// `data_init` sema stamped beside it; the fill is one byte, which sema stamps
+/// as the replicated fill byte.
+fn compile_headered_fill_ir(count_proof: ArrayCountProof, fill: u8, data_init: DataInit) -> String {
+    let fill_byte = Some(fill);
     let count_e = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -1086,7 +1083,7 @@ fn compile_headered_fill_ir(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
-        HirExprKind::IntLiteral(fill),
+        HirExprKind::IntLiteral(i128::from(fill)),
     );
     let repeat = HirExpr::new(
         HirNodeId::new(0),
@@ -1135,9 +1132,8 @@ fn compile_headered_fill_ir(
 /// unzeroed block. Codegen combines no second stamp to choose.
 #[test]
 fn test_headered_array_repeat_zeroes_the_block_only_when_sema_stamped_it_zeroed() {
-    let zeroed = compile_headered_fill_ir(ArrayCountProof::default(), 0, Some(0), DataInit::Zeroed);
-    let unzeroed =
-        compile_headered_fill_ir(ArrayCountProof::default(), 7, Some(7), DataInit::Unzeroed);
+    let zeroed = compile_headered_fill_ir(ArrayCountProof::default(), 0, DataInit::Zeroed);
+    let unzeroed = compile_headered_fill_ir(ArrayCountProof::default(), 7, DataInit::Unzeroed);
     const CLEARS_THE_BLOCK: &str = "i8 0, i64 %arr.size.add.val";
     assert!(
         zeroed.contains(CLEARS_THE_BLOCK),
@@ -1155,7 +1151,7 @@ fn test_headered_array_repeat_zeroes_the_block_only_when_sema_stamped_it_zeroed(
     // clears the block (the conservative answer an unstamped node gets) and
     // still writes the fill after it.
     let stamped_over_fill =
-        compile_headered_fill_ir(ArrayCountProof::default(), 7, Some(7), DataInit::Zeroed);
+        compile_headered_fill_ir(ArrayCountProof::default(), 7, DataInit::Zeroed);
     assert!(
         stamped_over_fill.contains(CLEARS_THE_BLOCK) && stamped_over_fill.contains("i8 7"),
         "the stamp, not the fill byte, decides the clearing — IR:\n{stamped_over_fill}",

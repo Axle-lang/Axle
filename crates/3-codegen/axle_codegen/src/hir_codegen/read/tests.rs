@@ -88,14 +88,16 @@ fn fresh_codegen<'ctx, 'hir>(
     context: &'ctx Context,
     hir: &'hir HirProgram,
 ) -> ProgramCodegen<'ctx, 'hir> {
-    ProgramCodegen::new_with_opts(
-        context,
-        "read_test",
-        StdlibMetadata::empty(),
-        hir,
-        CodegenOptions::default(),
-    )
-    .expect("ProgramCodegen::new_with_opts must succeed for a hand-built program")
+    codegen_with(context, hir, CodegenOptions::default())
+}
+
+fn codegen_with<'ctx, 'hir>(
+    context: &'ctx Context,
+    hir: &'hir HirProgram,
+    options: CodegenOptions,
+) -> ProgramCodegen<'ctx, 'hir> {
+    ProgramCodegen::new_with_opts(context, "read_test", StdlibMetadata::empty(), hir, options)
+        .expect("ProgramCodegen::new_with_opts must succeed for a hand-built program")
 }
 
 /// A synthesized receiver is in the HIR but not in the signature: the signature
@@ -222,17 +224,11 @@ fn fail_shape_of_stamped(record: FailureRecord, internal_linkage_default: bool) 
     };
     f.set_failure_record(record);
     let id = hir.push_function(f);
-    let cg = ProgramCodegen::new_with_opts(
-        &context,
-        "read_test",
-        StdlibMetadata::empty(),
-        &hir,
-        CodegenOptions {
-            internal_linkage_default,
-            ..CodegenOptions::default()
-        },
-    )
-    .expect("ProgramCodegen::new_with_opts must succeed for a hand-built program");
+    let options = CodegenOptions {
+        internal_linkage_default,
+        ..CodegenOptions::default()
+    };
+    let cg = codegen_with(&context, &hir, options);
     function::fail_shape_of(&cg, id)
 }
 

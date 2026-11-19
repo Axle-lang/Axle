@@ -213,7 +213,7 @@ fn construct_into<'ctx, 'hir>(
         cg.stamp_tag(st, ptr, ty)?;
     }
     if let Some(ctor) = pending {
-        let lowered = args::receiver_first_or_alone(Some(ptr.into()), ctor.args);
+        let lowered = args::call_list(Some(ptr.into()), ctor.args);
         call_ctor(cg, ctor.function, &lowered, site.unwind, abandoned)?;
     }
     Ok(())

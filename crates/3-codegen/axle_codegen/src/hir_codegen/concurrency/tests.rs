@@ -404,6 +404,27 @@ enum SpawnedConstructor {
     RaisesLeavingTheBlock,
 }
 
+impl SpawnedConstructor {
+    /// The release the site's unwind edge carries for this constructor.
+    fn edge_release(self) -> AbandonedBlockRelease {
+        match self {
+            SpawnedConstructor::CannotRaise | SpawnedConstructor::RaisesLeavingTheBlock => {
+                AbandonedBlockRelease::Withheld
+            }
+            SpawnedConstructor::RaisesAllocationOwned => AbandonedBlockRelease::HeapFree,
+        }
+    }
+
+    /// Whether the constructor can raise at all.
+    fn raises(self) -> bool {
+        match self {
+            SpawnedConstructor::CannotRaise => false,
+            SpawnedConstructor::RaisesAllocationOwned
+            | SpawnedConstructor::RaisesLeavingTheBlock => true,
+        }
+    }
+}
+
 /// A `main` that runs `spawn new Cell()`, whose constructor carries `stamp`,
 /// compiled to IR text.
 fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
@@ -423,13 +444,8 @@ fn compile_spawned_constructor(stamp: SpawnedConstructor) -> String {
         span: Span::dummy(),
         ..Default::default()
     });
-    let release = match stamp {
-        SpawnedConstructor::CannotRaise | SpawnedConstructor::RaisesLeavingTheBlock => {
-            AbandonedBlockRelease::Withheld
-        }
-        SpawnedConstructor::RaisesAllocationOwned => AbandonedBlockRelease::HeapFree,
-    };
-    if !matches!(stamp, SpawnedConstructor::CannotRaise) {
+    let release = stamp.edge_release();
+    if stamp.raises() {
         hir.functions[constructor.0 as usize].set_escapes(ErrorMask::unnamed());
     }
     let mut unwind = UnwindEdge::default();

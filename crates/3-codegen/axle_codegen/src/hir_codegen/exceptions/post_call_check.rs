@@ -55,7 +55,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
     replay: UnwindReplay<'_>,
     failure: RaisedFailure<'ctx>,
 ) -> Result<(), CodegenError> {
-    emit_unwind_check(cg, replay, failure, None)
+    branch_on_failure(cg, replay, failure, None)
 }
 
 /// The check behind [`emit_post_call_unwind_check`], for a site that may also
@@ -66,7 +66,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx>(
 /// cleanups, since no local holds it and no statement of the replay can reach
 /// it, and by the release its owner names. Its address is a value of this site,
 /// so the arm is never shared with a twin of the same cleanup set.
-fn emit_unwind_check<'ctx>(
+fn branch_on_failure<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
     failure: RaisedFailure<'ctx>,
@@ -156,7 +156,7 @@ pub(in crate::hir_codegen) fn emit_polled_unwind_check<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
 ) -> Result<(), CodegenError> {
-    emit_polled_check(cg, replay, None)
+    poll_then_branch_on_failure(cg, replay, None)
 }
 
 /// [`emit_polled_unwind_check`] for a constructor call over a block the
@@ -169,10 +169,10 @@ pub(in crate::hir_codegen) fn emit_polled_unwind_check_abandoning<'ctx>(
     replay: UnwindReplay<'_>,
     abandoned_block: AbandonedBlock<'ctx>,
 ) -> Result<(), CodegenError> {
-    emit_polled_check(cg, replay, Some(abandoned_block))
+    poll_then_branch_on_failure(cg, replay, Some(abandoned_block))
 }
 
-fn emit_polled_check<'ctx>(
+fn poll_then_branch_on_failure<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     replay: UnwindReplay<'_>,
     abandoned_block: Option<AbandonedBlock<'ctx>>,
@@ -185,7 +185,7 @@ fn emit_polled_check<'ctx>(
         raised,
         source: FailureSource::RuntimeSlot,
     };
-    emit_unwind_check(cg, replay, failure, abandoned_block)
+    branch_on_failure(cg, replay, failure, abandoned_block)
 }
 
 /// Whether an exception is armed in the thread slot: asked after a runtime-slot

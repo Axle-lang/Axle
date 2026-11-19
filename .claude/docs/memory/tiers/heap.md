@@ -126,7 +126,7 @@ rather than aborting, so `AxleString::build` can raise `IllegalStateException`.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Dynamic `T[]` binding or field released by a per-value tier | The release recovers the size from the header and asks the mapping registry at run time. No static stamp can say which allocator served the buffer. | Kept as is. A per-value tier would need the registry consulted at every store. |
-| Overflow trap on a dynamic count with no proven ceiling | Kept. The checked arithmetic costs two intrinsics and a branch. | A `range` ceiling recorded for the count node, which `CountBound::Ceiling` then reads. |
+| Overflow trap on a dynamic count with no proven ceiling | Kept. The checked arithmetic costs two intrinsics and a branch. | A `range` ceiling recorded for the count node, which `CountBound::AtMost` then reads. |
 | Heap class with a user `drop()` that forgets a field | The explicit body owns its class's fields, and nothing auto-frees a field it skips. | A lint or a synthesised field release that runs beside the explicit body. |
 
 ## Uncabled / Unwired
