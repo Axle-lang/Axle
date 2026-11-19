@@ -1531,6 +1531,7 @@ fn scenario(log : Shared<Log>) : void {
 "#,
     );
 }
+
 #[test]
 fn test_own_move_into_own_store_in_one_arm_taken() {
     assert_drop_count(

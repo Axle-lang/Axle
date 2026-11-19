@@ -628,8 +628,9 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     //
     // `HirFunction`'s `#[serde(skip)]` fields `escapes` and `writes_when_called`
     // are that case: each widens the struct (and every export carrying it by
-    // value) and encodes nothing, so only the snapshot moves. `stdlib_meta_deserializes_with_current_schema`
-    // settles it — the built blob still decodes.
+    // value) and encodes nothing, so only the snapshot moves.
+    // `stdlib_meta_deserializes_with_current_schema` settles it — the built blob
+    // still decodes.
     assert_eq!(
         sizes, EXPECTED,
         "stdlib metadata shape drifted — re-pin the EXPECTED snapshot, and bump \

@@ -239,7 +239,7 @@ fn fail_shape_of_stamped(record: FailureRecord, internal_linkage_default: bool) 
 /// The signature carries the record only when sema admitted it and the build
 /// owns the body's linkage; codegen derives nothing else.
 #[test]
-fn test_fail_shape_follows_sema_s_verdict_in_an_internal_build() {
+fn test_fail_shape_follows_the_sema_verdict_in_an_internal_build() {
     assert!(matches!(
         fail_shape_of_stamped(FailureRecord::Admitted, true),
         FailShape::Tagged

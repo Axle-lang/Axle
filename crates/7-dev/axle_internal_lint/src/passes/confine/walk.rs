@@ -13,6 +13,7 @@
 
 use std::collections::BTreeSet;
 
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
 use super::function_table::FunctionTableBindings;
@@ -205,7 +206,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
                 }
             }
             if let Some(place) = self.nodes.holds_place(&assign.left) {
-                let line = line_of(syn::spanned::Spanned::span(&assign.left));
+                let line = line_of(assign.left.span());
                 self.out.push((line, format!("*{place} = …")));
             }
         }
@@ -340,10 +341,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
                 }
             }
             if covered.len() == sets.len() {
-                let line = m
-                    .arms
-                    .first()
-                    .map_or(0, |a| line_of(syn::spanned::Spanned::span(&a.pat)));
+                let line = m.arms.first().map_or(0, |a| line_of(a.pat.span()));
                 self.out.push((
                     line,
                     format!("a `match` resolving all {} rungs", sets.len()),

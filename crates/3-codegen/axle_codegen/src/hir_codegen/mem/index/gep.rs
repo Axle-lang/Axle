@@ -46,7 +46,7 @@ pub(in crate::hir_codegen) struct IndexAccess<'a> {
     /// Where this receiver's element count lives — the one field that decides
     /// both the length the guard compares against and the GEP source type the
     /// access is addressed through, so the two cannot name different buffers.
-    pub len_source: axle_hir::HirLenSource,
+    pub len_source: HirLenSource,
 }
 
 impl<'a> IndexAccess<'a> {
@@ -60,11 +60,7 @@ impl<'a> IndexAccess<'a> {
     /// [`axle_hir::HirIndexExpr`]: its `len_source` is the
     /// `CallEffect::buffer_len` `hir_analyses::len_source` stamped on the call.
     /// `check` is `Elided`, so no guard can disagree with it.
-    pub fn unguarded(
-        receiver: &'a HirExpr,
-        idx: &'a HirExpr,
-        len_source: axle_hir::HirLenSource,
-    ) -> Self {
+    pub fn unguarded(receiver: &'a HirExpr, idx: &'a HirExpr, len_source: HirLenSource) -> Self {
         IndexAccess {
             receiver,
             idx,
@@ -205,7 +201,7 @@ fn discharge_bounds<'ctx, 'hir>(
     idx_val: Int<'ctx>,
     ptr: Pointer<'ctx>,
     check: axle_hir::BoundsCheckPolicy,
-    len_source: axle_hir::HirLenSource,
+    len_source: HirLenSource,
 ) -> Result<IndexProof<'ctx>, CodegenError> {
     Ok(match (check, len_source) {
         // A compile-time count, from the type or from the declaring local's
@@ -275,7 +271,7 @@ fn discharge_bounds<'ctx, 'hir>(
 fn gep_shape<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &axle_hir::HirExpr,
-    len_source: axle_hir::HirLenSource,
+    len_source: HirLenSource,
 ) -> Result<ElemGep<'ctx>, CodegenError> {
     // `peel_array` matches static `T[N]` and dynamic `T[]` alike; only a static
     // array is inline in its parent. A dynamic array lowers to an opaque pointer,

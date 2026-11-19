@@ -139,9 +139,8 @@ pub(crate) enum Commands {
         /// allocator call in the linked program, stdlib bodies included;
         /// allocations the runtime makes internally (`Shared<T>` blocks,
         /// task argument blocks and stacks, strings it builds itself) are
-        /// not counted. The counting
-        /// costs a call and two atomics per allocation, so measure *time*
-        /// without it.
+        /// not counted. The counting costs a call and two atomics per
+        /// allocation, so measure *time* without it.
         #[arg(long = "alloc-stats")]
         alloc_stats: bool,
 
