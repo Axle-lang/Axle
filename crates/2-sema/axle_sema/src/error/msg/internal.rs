@@ -164,6 +164,13 @@ impl SemanticError {
     );
 
     def_error!(
+        store_without_release_verdict() = E0001,
+        "internal: `drop_insertion` left this store with no verdict on the value \
+         it displaces, so nothing says whether it is released. A reclaim that \
+         handles its shape files none. This is a compiler bug — please report it"
+    );
+
+    def_error!(
         allocation_release_refused(reason: &str) = E0001,
         "internal: `drop_insertion` could not decide who releases this \
          allocation ({reason}). This is a compiler bug — please report it"

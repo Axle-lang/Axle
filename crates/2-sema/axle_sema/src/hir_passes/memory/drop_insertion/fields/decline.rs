@@ -29,6 +29,10 @@ pub(in super::super) enum Decline {
     /// another object's field neither initialises this one nor may be treated
     /// as a move of a value this constructor placed.
     NotSelfReceiver,
+    /// A constructor's first top-level store into a field something else may
+    /// already have written: a store in a branch, or the base constructor for
+    /// a field a base class declares. Whether a value is displaced is not known.
+    EarlierWriteUnplaced,
 }
 
 impl Decline {
@@ -39,7 +43,8 @@ impl Decline {
             Decline::ImpureReceiver
             | Decline::BlockValue
             | Decline::NotStraightLine
-            | Decline::NotSelfReceiver => Some(LeakReason::DisplacedStoreUnplaced),
+            | Decline::NotSelfReceiver
+            | Decline::EarlierWriteUnplaced => Some(LeakReason::DisplacedStoreUnplaced),
             Decline::FirstStore => None,
         }
     }

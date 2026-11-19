@@ -29,7 +29,8 @@ pub enum ReleaseOwner<L, T> {
     /// The last drop of a counted object.
     Counted,
     /// The store that displaces the value: it releases what it ended, once the
-    /// value it places has been evaluated.
+    /// value it places has been evaluated. A store into a slot nothing wrote
+    /// ends no value, and so releases nothing.
     StoreReclaims,
     /// The tier the storage lives in: nothing releases the allocation itself,
     /// the tier hands the bytes back as a whole.
@@ -119,9 +120,11 @@ pub enum LeakReason {
     /// statement list of its own body, so whether the store ran before a given
     /// raise is not known.
     FieldWrittenOffSpine,
-    /// No reclaim examined the value the store displaces. A store into a slot
-    /// nothing wrote displaces none; any other leaves its old value unreleased.
-    DisplacedUnexamined,
+    /// The reclaim that examined the store proved no release of the value it
+    /// displaces: the target is not proven its sole owner, the new value may
+    /// be that value, or the reclaim has no release for its kind. Leaving it
+    /// costs a leak where a guess could cost a double free.
+    DisplacedOwnerUnproven,
 }
 
 /// Why a site is refused rather than answered.

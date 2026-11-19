@@ -28,13 +28,15 @@ use axle_hir::{
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_kernel::ownership::decide::LeakReason;
 use axle_sema_kernel::ownership::Repointed;
 
 use super::joined_displaced::AfterTasks;
 use super::value_reads::value_reads_local;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
-    displaced_handed_on_site, displaced_released_site,
+    displaced_handed_on_site, displaced_leaked_site, displaced_released_site,
 };
+use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
@@ -70,6 +72,31 @@ enum ReleaseTransfer {
     Passes,
     /// The source keeps the release, and the target is an alias of it.
     Stays,
+}
+
+/// Why a store into a local releases nothing of the value it displaces, read
+/// before the name moves.
+#[derive(Clone, Copy, Debug)]
+struct UnreleasedDisplaced {
+    /// No other release reaches the displaced value.
+    alone: bool,
+    /// The new value cannot be the displaced one.
+    survives: bool,
+}
+
+impl UnreleasedDisplaced {
+    /// The verdict: the release another name holds settles the value, or the
+    /// store leaves it, saying why.
+    fn facts(self) -> SiteFacts {
+        if !self.alone {
+            return displaced_handed_on_site();
+        }
+        let reason = match self.survives {
+            true => LeakReason::DisplacedOwnerUnproven,
+            false => LeakReason::DisplacedValueShared,
+        };
+        displaced_leaked_site(reason)
+    }
 }
 
 /// What the ledger says about `target = src` before the name moves: the plan
@@ -129,14 +156,26 @@ impl Walker<'_> {
         let HirExprKind::Assign(assign) = &e.kind else {
             return;
         };
-        let HirLValue::Local(local) = &assign.target else {
-            return;
+        let local = match &assign.target {
+            HirLValue::Local(local) => local,
+            // A parameter left on the caller's name, or a place behind a
+            // pointer: no name here is proven to own what the store displaces.
+            HirLValue::Param(_) | HirLValue::Deref(_) => {
+                let facts = displaced_leaked_site(LeakReason::DisplacedOwnerUnproven);
+                self.file_displaced_store(DisplacedStore::of(e), &facts);
+                return;
+            }
+            HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Error => return,
         };
         if self.handed_on.contains(&e.id) || self.drop_flags.join_source(*local).is_some() {
             return;
         }
-        let released_here = self.displaced_value_is_released_here(*local, e.id)
-            && self.new_value_survives_the_release(&assign.value, *local);
+        let unreleased = UnreleasedDisplaced {
+            alone: self.holds_its_value_alone(*local),
+            survives: self.new_value_survives_the_release(&assign.value, *local),
+        };
+        let released_here =
+            self.displaced_value_is_released_here(*local, e.id) && unreleased.survives;
         if !released_here {
             let filed = self.release_displaced_after_tasks(*local, &assign.value, span, out);
             if filed == AfterTasks::Filed {
@@ -162,8 +201,16 @@ impl Walker<'_> {
             None => DisplacedBacking::Abandoned,
         };
         let (DisplacedBacking::Abandoned, Some(release)) = (handoff, release) else {
-            if handoff == DisplacedBacking::HandedOn {
-                self.file_displaced_store(DisplacedStore::of(e), &displaced_handed_on_site());
+            let facts = match handoff {
+                DisplacedBacking::HandedOn => Some(displaced_handed_on_site()),
+                // A flagged name's store is settled by `flagged_store`.
+                DisplacedBacking::Abandoned => match self.flag_of(*local) {
+                    Some(_) => None,
+                    None => Some(unreleased.facts()),
+                },
+            };
+            if let Some(facts) = facts {
+                self.file_displaced_store(DisplacedStore::of(e), &facts);
             }
             return;
         };

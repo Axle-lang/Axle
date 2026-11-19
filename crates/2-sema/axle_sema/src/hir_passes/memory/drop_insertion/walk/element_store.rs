@@ -116,6 +116,11 @@ impl Walker<'_> {
                 | ArrayElementCleanup::WeakDec
                 | ArrayElementCleanup::ValueDtor(_)
         ) {
+            // The per-slot walk has no release for this element kind.
+            self.file_displaced_store(
+                store_site,
+                &displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
+            );
             return;
         }
 

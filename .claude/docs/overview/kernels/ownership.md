@@ -515,8 +515,9 @@ once the field plan exists (`drop_insertion::program::unwind_owners`).
 
 A value a store takes out of the place it was written to is a site of its own,
 keyed by the store, not an allocation: `Escape::Displaced` earns `StoreReclaims`
-when nothing departs with it, and `LeakReason::DisplacedValueShared` /
-`DisplacedStoreUnplaced` name the two reasons a reclaim declines.
+when nothing departs with it (a store into a slot nothing wrote earns it too, and
+releases nothing), and `LeakReason::DisplacedValueShared` / `DisplacedStoreUnplaced` /
+`DisplacedOwnerUnproven` name the three reasons a reclaim declines.
 
 No variant means "nobody": `Unproven` is a refusal, listed by
 `DecisionTable::close` for a verifier to reject, which also lists the sites of the

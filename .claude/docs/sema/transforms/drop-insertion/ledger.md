@@ -316,9 +316,11 @@ each file the verdict they conclude through `Walker::file_displaced_store`:
 | Reclaim concluded | States | Owner |
 |---|---|---|
 | the store releases the displaced value | none | `StoreReclaims` |
-| a name that still reads it, a release behind the awaits of a launch, or the snapshot a split store hands a shared value to, holds it | `HandedOn` | `HandedOn` |
-| the field is not proven sole-held, or the element place is not proven owned | `Leaks { DisplacedValueShared }` | `Leaked` |
-| the place cannot be read twice, the store is a block's value, or whether an earlier store ran is unknown | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
+| the slot was never written: a constructor's first store into a field its own class declares, with no earlier store of `self` to it in any position, or the first store into a container `ctor_inline` spliced | none | `StoreReclaims`, releasing nothing |
+| a name that still reads it, another name holding its release, a release behind the awaits of a launch, or the snapshot a split store hands a shared value to, holds it | `HandedOn` | `HandedOn` |
+| the field is not proven sole-held, the element place is not proven owned, or the local's new value may be the displaced one (`x ??= v`, `x = f(x)`) | `Leaks { DisplacedValueShared }` | `Leaked` |
+| the place cannot be read twice, the store is a block's value, whether an earlier store ran is unknown (a branch store, or a base field `super(..)` may have written), or a store into an alias set outside the name's block | `Leaks { DisplacedStoreUnplaced }` | `Leaked` |
+| `local_reclaim` did not prove the local the sole owner, the target is a parameter left on the caller's name or a place behind a pointer, a split store's snapshot was refused, a flagged store places a value the body does not own, or the element kind has no per-slot release | `Leaks { DisplacedOwnerUnproven }` | `Leaked` |
 
 ### The floor: every store onto an owning target has a verdict
 
@@ -327,12 +329,11 @@ value type `ReclaimableTypes::admits` (an owned object, a dynamic array, a trait
 struct with a teardown, an enum with an owning payload, a nullable of one). A scalar, a
 `string` and a counted handle are not sites: their discipline is balance or none.
 
-At the end of the walk a store no reclaim filed for is filed `Leaks { DisplacedUnexamined }`
-and the table is closed against the allocation sites and the store sites together. The
-reason names what is true of every such store: a store into a slot nothing wrote (a
-constructor's first store) displaces nothing, and any other leaves its old value
-unreleased. `AXLE_OWNERSHIP_AUDIT` lists them, so a reclaim that learns to examine a shape
-shrinks the list; a store a reclaim filed as `Unproven` is an internal error.
+The table is closed against the allocation sites and the store sites together. Every reclaim
+files the verdict it concludes for the store it examines, so a store with no verdict is a
+shape no reclaim handles: it is an internal error (`E0001`) at the store, as a store filed
+`Unproven` is. Nothing leaks in silence; the declared leaks are listed by
+`AXLE_OWNERSHIP_AUDIT`.
 
 ### The floor: every owned allocation has a verdict
 

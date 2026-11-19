@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Stores into a nullable local that no reclaim proves the sole owner of what it
+// displaces: `s ??= v` stores only over null, and `q = p` puts a second name on
+// a value `p` still releases. The store releases nothing, so `p`'s value and
+// the coalesced one are each released once by the name that owns them, never
+// twice.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+fn coalesced() : i32 {
+    let filler : Node = new Node(5);
+    let mut s : Node | null = null;
+    s ??= filler;
+    if (s == null) { return 100; }
+    return s.n;
+}
+
+fn rebound() : i32 {
+    let p = new Node(7);
+    let mut q : Node | null = null;
+    q = p;
+    if (q == null) { return 100; }
+    return q.n + p.n;
+}
+
+fn main() : i32 {
+    if (coalesced() != 5) { return 1; }
+    if (rebound() != 14) { return 2; }
+    return 0;
+}

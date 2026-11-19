@@ -47,7 +47,7 @@ use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
-use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
 use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::abandoned::abandoned_future_handles;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;

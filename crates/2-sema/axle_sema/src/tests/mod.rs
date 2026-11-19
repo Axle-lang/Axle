@@ -227,6 +227,7 @@ mod site_constructor;
 mod slot_widening;
 mod stdlib_factory_release;
 mod store_consume;
+mod store_verdicts;
 mod strict_errors;
 mod string_concat_fresh;
 mod super_call_self_attrs;

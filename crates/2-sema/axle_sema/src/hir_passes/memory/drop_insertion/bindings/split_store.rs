@@ -35,7 +35,11 @@
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirStmt, LocalId, NodeBuilder};
 
-use crate::hir_passes::memory::drop_insertion::decision::facts::displaced_handed_on_site;
+use axle_sema_kernel::ownership::decide::LeakReason;
+
+use crate::hir_passes::memory::drop_insertion::decision::facts::{
+    displaced_handed_on_site, displaced_leaked_site,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
@@ -81,16 +85,27 @@ impl Walker<'_> {
             .copied()
             .filter(|serial| *serial == self.current_scope());
         let Some(serial) = own_block else {
+            self.file_displaced_store(
+                DisplacedStore::of(store),
+                &displaced_leaked_site(LeakReason::DisplacedStoreUnplaced),
+            );
             self.withhold_moved(target);
             self.releases.rebind(name);
             return;
         };
-        if self.releases.holds_release(&name) {
-            match self.hand_release_to_snapshot(target, serial, span, out) {
+        match self.releases.holds_release(&name) {
+            true => match self.hand_release_to_snapshot(target, serial, span, out) {
                 SnapshotHandover::Filed => self
                     .file_displaced_store(DisplacedStore::of(store), &displaced_handed_on_site()),
-                SnapshotHandover::Refused => self.withhold_moved(target),
-            }
+                SnapshotHandover::Refused => {
+                    self.file_displaced_store(
+                        DisplacedStore::of(store),
+                        &displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
+                    );
+                    self.withhold_moved(target);
+                }
+            },
+            false => self.file_displaced_left_by(store, target),
         }
         self.releases.rebind(name);
         if !self.stored_value_is_owned(&assign.value) {

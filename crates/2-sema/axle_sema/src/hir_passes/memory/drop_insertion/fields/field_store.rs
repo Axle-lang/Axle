@@ -27,19 +27,14 @@
 //! snapshot pushed ahead of the store, its release handed back for the caller
 //! to splice after the store, and the place rebound to what the store places.
 
-use std::collections::HashSet;
-
-use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{
-    CtorDisposition, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirStmt, HirStmtKind, LocalId, TypeId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt};
 
 use super::decline::Decline;
 use super::snapshot::FieldPlace;
 use crate::hir_builder::synth_dtor::field_cleanup::OwnedField;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site,
+    nothing_displaced_site,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
@@ -47,122 +42,6 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
 use crate::hir_passes::memory::drop_insertion::program::collectors::lvalue_field_key;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
-
-/// Which rule says whether a field holds a value before a store.
-pub(in super::super) enum FieldStoreRule {
-    /// Every function but a constructor: a field holds a value before every
-    /// store — except the first store into a container `ctor_inline` spliced
-    /// into this body, which is that container's initialisation.
-    General {
-        /// Locals bound to an allocation `ctor_inline` spliced here.
-        inlined_containers: HashSet<LocalId>,
-        /// `(container, field index)` pairs already initialised, in walk order.
-        initialized: HashSet<(LocalId, u32)>,
-    },
-    /// A constructor: before a field's first store the slot holds whatever
-    /// `zero_init` left, and an elided memset leaves garbage. A store displaces
-    /// a value only when an earlier store to the same field sits in the body's
-    /// own statement list — one that ran unconditionally and placed that value.
-    /// That is what releases a field initialiser the constructor assigns over.
-    Constructor {
-        /// Fields the body's top-level list has already stored.
-        stored: HashSet<(TypeId, u32)>,
-    },
-}
-
-impl FieldStoreRule {
-    /// The rule for `f`.
-    pub(in super::super) fn for_function(f: &HirFunction) -> Self {
-        if matches!(f.kind, HirFunctionKind::Constructor { .. }) {
-            return FieldStoreRule::Constructor {
-                stored: HashSet::new(),
-            };
-        }
-        FieldStoreRule::General {
-            inlined_containers: inlined_container_locals(&f.body),
-            initialized: HashSet::new(),
-        }
-    }
-
-    /// Whether a store into field `index` of `origin` through `receiver`
-    /// displaces a value the slot holds, or why not. Asks; records nothing, so
-    /// a caller deciding before the store runs sees the slot as it is.
-    ///
-    /// `straight_line` says the store sits in the body's own statement list.
-    pub(in super::super) fn displaced_by(
-        &self,
-        receiver: &HirExpr,
-        origin: TypeId,
-        index: u32,
-        straight_line: bool,
-    ) -> Result<(), Decline> {
-        match self {
-            FieldStoreRule::General {
-                inlined_containers,
-                initialized,
-            } => match spliced_container(receiver) {
-                Some(container)
-                    if inlined_containers.contains(&container)
-                        && !initialized.contains(&(container, index)) =>
-                {
-                    Err(Decline::FirstStore)
-                }
-                Some(_) | None => Ok(()),
-            },
-            FieldStoreRule::Constructor { stored } => {
-                if !straight_line {
-                    Err(Decline::NotStraightLine)
-                } else if !matches!(receiver.kind, HirExprKind::SelfExpr) {
-                    // `stored` tracks this object's `zero_init` fields; another
-                    // object's store must not count (see `NotSelfReceiver`).
-                    Err(Decline::NotSelfReceiver)
-                } else if !stored.contains(&(origin, index)) {
-                    Err(Decline::FirstStore)
-                } else {
-                    Ok(())
-                }
-            }
-        }
-    }
-
-    /// Record that the store into field `index` through `receiver` ran: from
-    /// here on the slot holds the value it placed.
-    pub(in super::super) fn record_store(
-        &mut self,
-        receiver: &HirExpr,
-        origin: TypeId,
-        index: u32,
-        straight_line: bool,
-    ) {
-        match self {
-            FieldStoreRule::General {
-                inlined_containers,
-                initialized,
-            } => {
-                if let Some(container) = spliced_container(receiver) {
-                    if inlined_containers.contains(&container) {
-                        initialized.insert((container, index));
-                    }
-                }
-            }
-            FieldStoreRule::Constructor { stored } => {
-                if straight_line && matches!(receiver.kind, HirExprKind::SelfExpr) {
-                    stored.insert((origin, index));
-                }
-            }
-        }
-    }
-}
-
-/// The local a store's receiver names, seen through a `Shared<T>` payload view:
-/// the container a spliced constructor may still be filling.
-fn spliced_container(receiver: &HirExpr) -> Option<LocalId> {
-    match &receiver.kind {
-        HirExprKind::Local(container) => Some(*container),
-        HirExprKind::Cast(cast) => spliced_container(&cast.expr),
-        _ => None,
-    }
-}
 
 /// What becomes of a displaced value: released by this statement, or left
 /// alone for a reason. A named verdict rather than an `Option`, so a clause
@@ -306,11 +185,14 @@ impl Walker<'_> {
         release
     }
 
-    /// File the verdict of a store that leaves the value it displaces alone.
+    /// File the verdict of a store that leaves the value it displaces alone: a
+    /// declared leak, or nothing displaced when the slot was never written.
     fn file_displaced_field_leak(&mut self, store: &HirExpr, why: Decline) {
-        if let Some(reason) = why.leak_reason() {
-            self.file_displaced_store(DisplacedStore::of(store), &displaced_leaked_site(reason));
-        }
+        let facts = match why.leak_reason() {
+            Some(reason) => displaced_leaked_site(reason),
+            None => nothing_displaced_site(),
+        };
+        self.file_displaced_store(DisplacedStore::of(store), &facts);
     }
 
     /// Offer the value a store abandoned to the locals that still read it.
@@ -410,48 +292,22 @@ fn is_pure_place(expr: &HirExpr) -> bool {
     )
 }
 
-/// Locals bound by a `let` whose initialiser is an allocation `ctor_inline`
-/// spliced — the inlined containers whose first store per field is their
-/// initialisation.
-fn inlined_container_locals(block: &HirBlock) -> HashSet<LocalId> {
-    struct Collect {
-        out: HashSet<LocalId>,
-    }
-    impl HirVisit for Collect {
-        fn visit_stmt(&mut self, s: &HirStmt) {
-            if let HirStmtKind::VariableDecl(d) = &s.kind {
-                // A spliced container is one on whichever tier it landed: the
-                // promotion to the arena keeps the disposition, and the first
-                // store per field is still its initialisation.
-                if d.init.as_ref().is_some_and(|init| {
-                    init.alloc_ctor_disposition() == Some(CtorDisposition::InlinedAtSite)
-                }) {
-                    self.out.insert(d.local);
-                }
-            }
-            visitor::walk_hir_stmt(self, s);
-        }
-    }
-    let mut collect = Collect {
-        out: HashSet::new(),
-    };
-    collect.visit_block(block);
-    collect.out
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         AccessBytes, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirNodeId, HirType, ParamId,
+        HirNodeId, HirStmtKind, HirType, LocalId, ParamId, TypeId,
     };
     use axle_sema_kernel::ownership::decide::{LeakReason, ReleaseOwner};
     use axle_sema_kernel::ownership::Origin;
 
+    use std::collections::HashSet;
+
     use super::*;
     use crate::hir_builder::synth_dtor::field_cleanup::FieldCleanup;
     use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldRelease};
+    use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
     use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
@@ -667,9 +523,7 @@ mod tests {
         });
         with_field_plan(eligible(), |w| {
             open_scope(w);
-            w.field_stores = FieldStoreRule::Constructor {
-                stored: HashSet::new(),
-            };
+            w.field_stores = constructor_of(holder());
             assert!(
                 !w.displaces_owned_field_value(&store(self_recv(), other_value())),
                 "a constructor's first store fills the slot, there is nothing to snapshot"
@@ -710,13 +564,77 @@ mod tests {
         });
     }
 
+    /// The node of the store that follows a branch store, apart from every
+    /// other fixture node.
+    const AFTER_BRANCH_STORE: u32 = 7;
+
+    /// The field rule of a constructor of `class`, before any store.
+    fn constructor_of(class: TypeId) -> FieldStoreRule {
+        FieldStoreRule::Constructor {
+            class,
+            stored: HashSet::new(),
+            reached: HashSet::new(),
+        }
+    }
+
+    /// A constructor's first store into its own class's field displaces
+    /// nothing, and says so: the store releases nothing.
+    #[test]
+    fn test_field_store_constructor_first_store_files_nothing_displaced() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = constructor_of(holder());
+            let first = store(self_recv(), other_value());
+            assert_eq!(released_after(w, &first), 0);
+            assert_eq!(verdict_of(w, &first), Some(ReleaseOwner::StoreReclaims));
+        });
+    }
+
+    /// A store a branch made before leaves the top-level store unsure of what
+    /// it displaces: a declared leak, not "nothing displaced".
+    #[test]
+    fn test_field_store_constructor_store_after_a_branch_store_is_a_declared_leak() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = constructor_of(holder());
+            open_scope(w);
+            released_after(w, &store(self_recv(), other_value()));
+            let _ = w.exits.close().expect("the branch scope is open");
+            // Its own node, so the verdict read is this store's, not the branch's.
+            let mut after = store(self_recv(), other_value());
+            after.id = HirNodeId::new(AFTER_BRANCH_STORE);
+            assert_eq!(released_after(w, &after), 0);
+            assert_eq!(
+                verdict_of(w, &after),
+                Some(ReleaseOwner::Leaked {
+                    reason: LeakReason::DisplacedStoreUnplaced
+                })
+            );
+        });
+    }
+
+    /// A field a base class declares may hold what `super(..)` stored.
+    #[test]
+    fn test_field_store_constructor_first_store_of_a_base_field_is_a_declared_leak() {
+        with_field_plan(eligible(), |w| {
+            open_scope(w);
+            w.field_stores = constructor_of(TypeId::new(2));
+            let first = store(self_recv(), other_value());
+            assert_eq!(released_after(w, &first), 0);
+            assert_eq!(
+                verdict_of(w, &first),
+                Some(ReleaseOwner::Leaked {
+                    reason: LeakReason::DisplacedStoreUnplaced
+                })
+            );
+        });
+    }
+
     #[test]
     fn test_field_store_constructor_releases_only_after_an_earlier_store() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
-            w.field_stores = FieldStoreRule::Constructor {
-                stored: HashSet::new(),
-            };
+            w.field_stores = constructor_of(holder());
             assert_eq!(
                 released_after(w, &store(self_recv(), other_value())),
                 0,
@@ -735,9 +653,7 @@ mod tests {
     fn test_field_store_constructor_store_in_a_nested_block_releases_nothing() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
-            w.field_stores = FieldStoreRule::Constructor {
-                stored: HashSet::new(),
-            };
+            w.field_stores = constructor_of(holder());
             released_after(w, &store(self_recv(), other_value()));
             open_scope(w);
             assert_eq!(
@@ -756,9 +672,7 @@ mod tests {
     fn test_field_store_constructor_store_through_another_receiver_does_not_mark_the_field() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
-            w.field_stores = FieldStoreRule::Constructor {
-                stored: HashSet::new(),
-            };
+            w.field_stores = constructor_of(holder());
             let parent = expr(
                 HirType::heap_owned_class(holder()),
                 HirExprKind::Param(ParamId::new(1)),

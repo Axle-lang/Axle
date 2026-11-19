@@ -65,9 +65,11 @@ impl Walker<'_> {
         // free; the flag is left alone rather than describing storage no exit
         // reads.
         if !self.releases.holds_release(&Backed::Local(*local)) {
+            self.file_displaced_left_by(store, *local);
             return;
         }
         if !self.stored_value_is_owned(&assign.value) {
+            self.file_displaced_left_by(store, *local);
             let foreign = self.flag_assignment(flag, FlagState::Set, span);
             self.store_epilogue.push(foreign);
             return;
@@ -101,6 +103,8 @@ impl Walker<'_> {
             let release = self.guarded_by_drop_flag(target, release, span);
             self.store_epilogue.push(release);
             self.withhold_moved(target);
+        } else {
+            self.file_displaced_left_by(store, target);
         }
         // The target now names the source's value, so it reads that value's
         // flag. It left a backing withheld above, or one the declaration

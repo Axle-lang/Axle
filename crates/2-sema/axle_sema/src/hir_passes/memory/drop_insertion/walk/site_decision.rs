@@ -19,12 +19,13 @@ use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
-    counted_site, displaced_leaked_site, frame_site,
+    counted_site, displaced_handed_on_site, displaced_leaked_site, frame_site,
 };
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::{Handover, HeapSite};
 use crate::hir_passes::memory::drop_insertion::decision::sites::{AllocationSites, SiteTier};
 use crate::hir_passes::memory::drop_insertion::decision::store_sites::StoreSites;
 use crate::hir_passes::memory::drop_insertion::decision::SiteFacts;
+use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
@@ -124,6 +125,18 @@ impl Walker<'_> {
         self.file_site_decision(store.node, facts, store.span);
     }
 
+    /// File the verdict of a store into `target` that releases nothing of the
+    /// value it displaces, read before the name moves: another name holding
+    /// that value's release settles it, and otherwise the store leaves it.
+    pub(in super::super) fn file_displaced_left_by(&mut self, store: &HirExpr, target: LocalId) {
+        let name = Backed::Local(target);
+        let facts = match self.releases.holder(&name) {
+            Some(holder) if *holder != name => displaced_handed_on_site(),
+            Some(_) | None => displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
+        };
+        self.file_displaced_store(DisplacedStore::of(store), &facts);
+    }
+
     /// File the decision of a value the frame owns: a stack object, or what a
     /// branch of confined objects yields. `init` is the declaration's
     /// initialiser, seen through the widening casts that name the same storage.
@@ -148,9 +161,10 @@ impl Walker<'_> {
 
     /// End of the walk: file what the tier or the position of each site fixes,
     /// report the table when the audit is on, then close it against every
-    /// allocation of the body and every store onto an owning target. A site with
-    /// no verdict and a refused verdict are internal errors at the allocation or
-    /// the store.
+    /// allocation of the body and every store onto an owning target. A site or a
+    /// store with no verdict, and a refused verdict, are internal errors at the
+    /// allocation or the store: a store no reclaim examined would otherwise drop
+    /// the value it displaces without a word.
     pub(in super::super) fn close_site_decisions(
         &mut self,
         f: &HirFunction,
@@ -165,12 +179,6 @@ impl Walker<'_> {
                 self.file_site_decision(site.id, &facts, site.span);
             }
         }
-        for store in stores.iter() {
-            if self.decisions.get(store.node).is_none() {
-                let facts = displaced_leaked_site(LeakReason::DisplacedUnexamined);
-                self.file_site_decision(store.node, &facts, store.span);
-            }
-        }
         release_audit::report_decisions(f, &self.decisions);
         let store_spans: HashMap<HirNodeId, Span> = stores
             .iter()
@@ -183,6 +191,9 @@ impl Walker<'_> {
             if let Some(span) = spans.get(&id) {
                 self.errors
                     .push(SemanticError::allocation_without_release_verdict(*span));
+            } else if let Some(span) = store_spans.get(&id) {
+                self.errors
+                    .push(SemanticError::store_without_release_verdict(*span));
             }
         }
         for (id, reason) in closed.refused {

@@ -57,7 +57,7 @@ Ledger state per lot:
 |---|---|---|
 | `§714` | A — codegen stops deciding | merged (items 1–6, findings 8, 9, 10, 14); 11 and 13 open |
 | `§715` | C — hir_passes single deciders | closed |
-| `§716` | D — the four remaining leaks (§0.G) | G1–G4, G.5 and G.5b merged; G.5c (empty `DisplacedUnexamined`, then make the residual an error) open |
+| `§716` | D — the four remaining leaks (§0.G) | G1–G4, G.5, G.5b and G.5c merged (a store with no verdict is an internal error); the deciders still outside the centre open |
 | `§717` | B — checks and builder | closed: one `LoopJumps` engine in the kernel |
 | `§718` | E — analyses | closed (5c merged: both readers read `writes_when_called`) |
 

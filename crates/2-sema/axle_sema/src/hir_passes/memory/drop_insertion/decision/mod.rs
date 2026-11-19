@@ -13,8 +13,9 @@
 //! of the walk the table is closed against [`sites`], every owned allocation of
 //! the body, and [`store_sites`], every store onto an owning target: a site with
 //! no verdict, and a verdict that is a refusal, are internal errors with the span
-//! of the allocation or the store. A store no reclaim examined is filed as a
-//! declared leak (`LeakReason::DisplacedUnexamined`).
+//! of the allocation or the store. Every reclaim files its conclusion for the
+//! store it examines, so a store left without one is a shape no reclaim handles,
+//! and fails loudly rather than leaking in silence.
 //!
 //! # Entry / exit invariants
 //!

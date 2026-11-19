@@ -17,6 +17,7 @@ mod own_param_moves;
 mod snapshot;
 #[cfg(test)]
 mod store_order_tests;
+pub(super) mod store_rule;
 mod whole_values;
 pub(super) mod written_fields;
 #[cfg(test)]

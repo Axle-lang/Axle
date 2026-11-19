@@ -45,7 +45,7 @@ its value came from, and files a second name into the kernel's `SharingLedger`; 
 only while that struct's arity is `Sole`
 ([`aggregates.md`](../../../memory/ownership/aggregates.md#what-a-field-store-releases)).
 
-The decline reasons are `Decline` in `fields/field_store.rs`:
+The decline reasons are `Decline` in `fields/decline.rs`, the constructor and spliced-container rule `FieldStoreRule` in `fields/store_rule.rs`:
 
 | `Decline` | Why the old value is left alone |
 |---|---|
@@ -55,6 +55,7 @@ The decline reasons are `Decline` in `fields/field_store.rs`:
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
 | `NotStraightLine` | a constructor store inside a branch or nested block, where whether an earlier store ran is not known |
 | `NotSelfReceiver` | a constructor store whose receiver is not `self` |
+| `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or the base constructor for a field a base class declares |
 
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
 rewritten. A field qualifies when it is a single-owner owned slot of a standalone
@@ -160,6 +161,11 @@ receiver: only a store through `self` is about this object's `zero_init` value. 
 store through another object's receiver (`parent.next = …`) neither displaces a
 value this constructor placed nor marks the pair as stored, so the first `self`
 store of that field is still its initialisation.
+
+"Nothing displaced" is filed as `StoreReclaims`, a store releasing nothing, only when
+no store of `self` reached the field before in any position and the field is the
+constructor's own class's. A base field, or one a branch already stored, may hold a
+value: that store is a declared leak (`EarlierWriteUnplaced`), never a silent one.
 
 ### A `Shared<T>` field
 

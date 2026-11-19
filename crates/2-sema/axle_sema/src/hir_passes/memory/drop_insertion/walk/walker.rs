@@ -47,7 +47,7 @@ use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     FieldElementOwners, LocalElementOwners,
 };
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
-use crate::hir_passes::memory::drop_insertion::fields::field_store::FieldStoreRule;
+use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
 use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
 use crate::hir_passes::memory::drop_insertion::handles::stores::HandleStores;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
