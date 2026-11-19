@@ -105,27 +105,28 @@ fn spine_stored_fields(f: &HirFunction) -> HashSet<u32> {
     let Some(class) = f.kind.class() else {
         return HashSet::new();
     };
-    f.body
-        .stmts
-        .iter()
-        .filter_map(|stmt| match &stmt.kind {
-            HirStmtKind::Expression(expr) => Some(expr),
-            _ => None,
-        })
-        .filter_map(|expr| match &expr.kind {
-            HirExprKind::Assign(assign) => Some(&assign.target),
-            _ => None,
-        })
-        .filter_map(|target| match target {
-            HirLValue::Field {
-                receiver,
-                index,
-                origin,
-                ..
-            } if matches!(receiver.kind, HirExprKind::SelfExpr) && *origin == class => Some(*index),
-            _ => None,
-        })
-        .collect()
+    let mut stored = HashSet::new();
+    for stmt in &f.body.stmts {
+        let HirStmtKind::Expression(expr) = &stmt.kind else {
+            continue;
+        };
+        let HirExprKind::Assign(assign) = &expr.kind else {
+            continue;
+        };
+        let HirLValue::Field {
+            receiver,
+            index,
+            origin,
+            ..
+        } = &assign.target
+        else {
+            continue;
+        };
+        if matches!(receiver.kind, HirExprKind::SelfExpr) && *origin == class {
+            stored.insert(*index);
+        }
+    }
+    stored
 }
 
 impl Walker<'_> {

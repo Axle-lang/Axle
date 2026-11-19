@@ -47,7 +47,7 @@ pub(super) type FieldKey = (TypeId, u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ViewSource {
     /// The result of a call to this named function.
-    Callee(u32),
+    Callee(FunctionId),
     /// The result of a call no body can be named for.
     Unnamed,
     /// A whole field read out of a place that outlives the statement.
@@ -65,7 +65,7 @@ impl ViewSource {
             return None;
         }
         if let Some(callee) = callees.facts.resolve(&call.target) {
-            return Some(ViewSource::Callee(callee));
+            return Some(ViewSource::Callee(FunctionId::new(callee)));
         }
         match &call.target {
             // Each may run a user body, one a failed lookup could not name.
@@ -86,7 +86,7 @@ impl ViewSource {
 /// The views one local of a function holds.
 struct HeldViews {
     /// The function whose frame holds the local.
-    function: u32,
+    function: FunctionId,
     sources: Vec<ViewSource>,
     /// The local is read as something other than an array in place.
     escapes: bool,
@@ -96,19 +96,19 @@ struct HeldViews {
 #[derive(Default)]
 pub(super) struct AccessorViews {
     /// The fields each function returns bare, by function id.
-    returned_by: HashMap<u32, HashSet<FieldKey>>,
+    returned_by: HashMap<FunctionId, HashSet<FieldKey>>,
     /// The sources some holder keeps past its function.
     kept: HashSet<ViewSource>,
     /// The locals that hold a view, by `(function, local)`.
-    held: HashMap<(u32, u32), HeldViews>,
+    held: HashMap<(FunctionId, LocalId), HeldViews>,
     /// The views a loop iterates, as `(function, source)`.
-    iterated: Vec<(u32, ViewSource)>,
+    iterated: Vec<(FunctionId, ViewSource)>,
 }
 
 impl AccessorViews {
     /// `function` returns field `key` as a view of its receiver.
     pub(super) fn record_return(&mut self, function: FunctionId, key: FieldKey) {
-        self.returned_by.entry(function.0).or_default().insert(key);
+        self.returned_by.entry(function).or_default().insert(key);
     }
 
     /// `expr` sits where a value outlives its expression: every call whose
@@ -161,7 +161,7 @@ impl AccessorViews {
         scrutinee: LocalId,
         binders: &[LocalId],
     ) {
-        let Some(held) = self.held.get(&(function.0, scrutinee.0)) else {
+        let Some(held) = self.held.get(&(function, scrutinee)) else {
             return;
         };
         let sources = held.sources.clone();
@@ -176,9 +176,9 @@ impl AccessorViews {
     /// The views `local` of `function` holds, opened on first use.
     fn held_by(&mut self, function: FunctionId, local: LocalId) -> &mut HeldViews {
         self.held
-            .entry((function.0, local.0))
+            .entry((function, local))
             .or_insert_with(|| HeldViews {
-                function: function.0,
+                function,
                 sources: Vec::new(),
                 escapes: false,
             })
@@ -194,7 +194,7 @@ impl AccessorViews {
     ) {
         for leaf in iterable.value_leaves_through_casts() {
             if let Some(source) = ViewSource::of_call(callees, leaf) {
-                self.iterated.push((function.0, source));
+                self.iterated.push((function, source));
             }
         }
     }
@@ -202,7 +202,7 @@ impl AccessorViews {
     /// `local` of `function` is read as something other than an array in place,
     /// so a view it holds can leave the function.
     pub(super) fn local_escapes(&mut self, function: FunctionId, local: LocalId) {
-        if let Some(held) = self.held.get_mut(&(function.0, local.0)) {
+        if let Some(held) = self.held.get_mut(&(function, local)) {
             held.escapes = true;
         }
     }
@@ -262,9 +262,9 @@ impl AccessorViews {
                     .entry(key)
                     .or_insert_with(|| writers.may_rebind(program, key));
                 // A function the mask does not cover is a doubt.
-                let may_rebind = mask.get(function as usize).copied().unwrap_or(true);
+                let may_rebind = mask.get(function.0 as usize).copied().unwrap_or(true);
                 let outlives_holder = matches!(source, ViewSource::Field(_))
-                    && releasers.get(function as usize).copied().unwrap_or(true);
+                    && releasers.get(function.0 as usize).copied().unwrap_or(true);
                 if escapes || may_rebind || outlives_holder {
                     keys.insert(key);
                 }

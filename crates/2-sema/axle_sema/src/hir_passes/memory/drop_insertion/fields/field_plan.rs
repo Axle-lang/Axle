@@ -54,8 +54,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::walk_hir_function;
 use axle_hir::{
-    ArrayElementCleanup, ElementOwnership, HirFunctionKind, HirProgram, HirType, HirTypeDef,
-    LocalRole, SlotOwnership, TypeId,
+    ArrayElementCleanup, ElementOwnership, FunctionId, HirFunctionKind, HirProgram, HirType,
+    HirTypeDef, LocalRole, SlotOwnership, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::CleanMoveIns;
@@ -217,10 +217,10 @@ impl FieldPlan {
             .map(|(id, _)| *id)
             .collect();
         // Moved into the writers, which hand the set back once the walk is done.
-        let constructors: HashSet<u32> = program
+        let constructors: HashSet<FunctionId> = program
             .iter_user_functions()
             .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
-            .map(|f| f.id.0)
+            .map(|f| f.id)
             .collect();
         let mut writers = FieldWriters::over(is_a_base, constructors);
         for f in program.iter_user_functions() {

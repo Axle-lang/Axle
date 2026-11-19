@@ -187,12 +187,14 @@ impl FieldDisqualifier<'_> {
         init.value_leaves_through_casts()
             .into_iter()
             .filter(|leaf| matches!(&leaf.ty, HirType::User(id) if self.enum_types.contains(id)))
-            .filter(|leaf| match &leaf.kind {
-                HirExprKind::Field(field) => matches!(
+            .filter(|leaf| {
+                let HirExprKind::Field(field) = &leaf.kind else {
+                    return false;
+                };
+                matches!(
                     field.receiver.peel_casts().kind,
                     HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
-                ),
-                _ => false,
+                )
             })
             .filter_map(HirExpr::whole_field_key)
             .collect()

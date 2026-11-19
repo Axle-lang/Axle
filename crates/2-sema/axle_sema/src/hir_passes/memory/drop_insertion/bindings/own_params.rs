@@ -99,10 +99,12 @@ fn owned_param_verdicts(
     owning_enums: &HashSet<TypeId>,
     facts: &OwnershipFacts,
 ) -> Vec<OwnedParam> {
-    let captured = captured_by_body(f, facts);
-    let captured_past_matches = captured_by_body_reading_matches(f, facts);
+    let captured = captured_by_body(f, facts, MatchOverParam::HandsItOn);
+    let captured_past_matches = captured_by_body(f, facts, MatchOverParam::ReadsTheTag);
     let written = collect_binding_writes(&f.body).params;
     let surrendered = SurrenderedScrutinees::of(f);
+    let is_owning_enum =
+        |ty: &HirType| matches!(ty, HirType::User(id) if owning_enums.contains(id));
     let transferred = f
         .params
         .iter()
@@ -111,15 +113,15 @@ fn owned_param_verdicts(
             p.ty.is_dynamic_array()
                 || is_drop_owned_object(&p.ty, |id| trait_ids.contains(&id))
                 || matches!(&p.ty, HirType::User(id) if value_destructors.contains(id))
-                || matches!(&p.ty, HirType::User(id) if owning_enums.contains(id))
+                || is_owning_enum(&p.ty)
         })
         .map(|p| OwnedParam {
             id: p.id,
             ty: p.ty.clone(),
             name: p.name.clone(),
-            handed_on: match matches!(&p.ty, HirType::User(id) if owning_enums.contains(id)) {
-                true => captured_past_matches.contains(&p.id.0),
-                false => captured.contains(&p.id.0),
+            handed_on: match is_owning_enum(&p.ty) {
+                true => captured_past_matches.contains(&p.id),
+                false => captured.contains(&p.id),
             },
             naming: match written.contains(&p.id) {
                 true => ParamNaming::Written,
@@ -146,34 +148,35 @@ fn owned_param_verdicts(
 /// An argument a proven non-retaining parameter lends is a read, not a
 /// hand-off: counting it as one withheld the release of every value the body
 /// so much as passed to a getter — a trait method's receiver included.
-pub(super) fn captured_by_body(f: &HirFunction, facts: &OwnershipFacts) -> HashSet<u32> {
+pub(super) fn captured_by_body(
+    f: &HirFunction,
+    facts: &OwnershipFacts,
+    matches: MatchOverParam,
+) -> HashSet<ParamId> {
     capture::captured_params_policy(
         &f.body,
         f.receiver_param().map(|p| p.0),
         CapturePolicy {
             arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
             decl_rebind_is_alias: true,
+            match_scrutinee_is_read: matches == MatchOverParam::ReadsTheTag,
             ..CapturePolicy::default()
         },
     )
+    .into_iter()
+    .map(ParamId::new)
+    .collect()
 }
 
-/// [`captured_by_body`], with a `match` over a bare parameter counted as a read.
-///
-/// Asked of an owning-enum parameter only: the arms' payload binders copy slots
-/// out of the inline value, and a binder that handed one on is refused by the
-/// ownership check, so what the `match` itself does is read the tag.
-fn captured_by_body_reading_matches(f: &HirFunction, facts: &OwnershipFacts) -> HashSet<u32> {
-    capture::captured_params_policy(
-        &f.body,
-        f.receiver_param().map(|p| p.0),
-        CapturePolicy {
-            arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
-            decl_rebind_is_alias: true,
-            match_scrutinee_is_read: true,
-            ..CapturePolicy::default()
-        },
-    )
+/// What a `match` over a bare parameter does to it, for [`captured_by_body`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MatchOverParam {
+    /// The match may hand the parameter on.
+    HandsItOn,
+    /// The match reads the tag. True of an owning-enum parameter only: the
+    /// arms' payload binders copy slots out of the inline value, and a binder
+    /// that handed one on is refused by the ownership check.
+    ReadsTheTag,
 }
 
 /// How the body names a parameter this scope releases.

@@ -34,7 +34,7 @@ use axle_hir::{
 };
 
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::{
-    captured_by_body, EntryBindings, RetargetedParam,
+    captured_by_body, EntryBindings, MatchOverParam, RetargetedParam,
 };
 use crate::hir_passes::memory::drop_insertion::bindings::surrendered_scrutinees::SurrenderedScrutinees;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
@@ -53,14 +53,14 @@ impl Walker<'_> {
             return;
         }
         let written = collect_binding_writes(&f.body).params;
-        let captured = captured_by_body(f, self.exit_retention.facts);
+        let captured = captured_by_body(f, self.exit_retention.facts, MatchOverParam::HandsItOn);
         let surrendered = SurrenderedScrutinees::of(f);
         let receiver = f.receiver_param();
         for p in &f.params {
             let borrowed = matches!(p.ownership, OwnershipKind::Borrowed);
             let releasable = p.ty.is_dynamic_array() || self.owned_object_drop(&p.ty).is_some();
             let overwritten_here = written.contains(&p.id)
-                && !captured.contains(&p.id.0)
+                && !captured.contains(&p.id)
                 && !surrendered.contains(&p.id)
                 && receiver != Some(p.id);
             if !(borrowed && releasable && overwritten_here) {
