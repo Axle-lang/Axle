@@ -45,9 +45,8 @@ use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 use axle_hir_facts::cfg::loop_parts::LoopParts;
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
+use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
-
-use loops::{Jump, LoopJumps};
 
 /// A place in the body that may assign a key.
 pub(in crate::hir_checks) enum Definition<'a> {
@@ -94,7 +93,7 @@ pub(in crate::hir_checks) struct AssignmentFlow<F: AssignmentFacts> {
     assigned: MustAssigned<F::Key>,
     /// The loops the walk is inside, innermost last, each collecting the
     /// states its body's jumps leave with.
-    loops: Vec<LoopJumps<F::Key>>,
+    loops: LoopJumps<MustAssigned<F::Key>>,
 }
 
 impl<F: AssignmentFacts> AssignmentFlow<F> {
@@ -103,7 +102,7 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
         Self {
             facts,
             assigned: MustAssigned::nothing_assigned(),
-            loops: Vec::new(),
+            loops: LoopJumps::default(),
         }
     }
 

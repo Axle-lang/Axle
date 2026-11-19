@@ -23,37 +23,12 @@
 //! walked outside its frame, so the jump reaches the enclosing loop, as
 //! [`LoopParts`] says it does.
 
-use std::hash::Hash;
-
 use axle_hir::visitor::HirVisit;
 use axle_hir_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
+use axle_sema_kernel::dataflow::loop_jumps::Jump;
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
 use super::{AssignmentFacts, AssignmentFlow};
-
-/// How control leaves a loop body early.
-#[derive(Clone, Copy)]
-pub(super) enum Jump {
-    Break,
-    Continue,
-}
-
-/// The states the early exits of one loop body carry to their targets.
-pub(super) struct LoopJumps<K: Copy + Eq + Hash> {
-    /// One state per `break`: each is a way out of the loop.
-    breaks: Vec<MustAssigned<K>>,
-    /// One state per `continue`: each is a way into the latch.
-    continues: Vec<MustAssigned<K>>,
-}
-
-impl<K: Copy + Eq + Hash> Default for LoopJumps<K> {
-    fn default() -> Self {
-        Self {
-            breaks: Vec::new(),
-            continues: Vec::new(),
-        }
-    }
-}
 
 impl<F: AssignmentFacts> AssignmentFlow<F> {
     /// Walk one loop; the state after it is the meet of every way out.
@@ -70,9 +45,9 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
             exits.push(header.clone());
         }
 
-        self.loops.push(LoopJumps::default());
+        self.loops.open(());
         self.visit_scope(parts.body);
-        let jumps = self.loops.pop().unwrap_or_default();
+        let jumps = self.loops.close().unwrap_or_default();
         exits.extend(jumps.breaks);
 
         let mut into_the_latch = jumps.continues;
@@ -98,12 +73,6 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
     /// exit or latch. Outside every loop it reaches nothing — the jump is
     /// refused by `break_continue`.
     pub(super) fn leave_loop(&mut self, jump: Jump) {
-        let state = self.assigned.clone();
-        if let Some(target) = self.loops.last_mut() {
-            match jump {
-                Jump::Break => target.breaks.push(state),
-                Jump::Continue => target.continues.push(state),
-            }
-        }
+        let _ = self.loops.record(jump, self.assigned.clone());
     }
 }

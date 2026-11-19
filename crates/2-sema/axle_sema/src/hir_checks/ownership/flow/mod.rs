@@ -82,6 +82,8 @@ use axle_hir::{HirFunction, HirProgram};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::result_sources::ResultSources;
 
+use axle_sema_kernel::dataflow::loop_jumps::LoopJumps;
+
 use crate::error::SemanticError;
 
 /// Run the flow-sensitive ownership tracker on a single function.
@@ -114,7 +116,7 @@ pub(super) fn check_function(
         errors,
         deferred_frames: Vec::new(),
         raise_scopes: Vec::new(),
-        loop_jumps: Vec::new(),
+        loop_jumps: LoopJumps::default(),
         reported_charges: Vec::new(),
         scrutinee_owned_binders: binders::ScrutineeOwnedBinders::collect(
             program, &f.body, &f.locals,

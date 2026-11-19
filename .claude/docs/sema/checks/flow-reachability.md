@@ -117,7 +117,10 @@ So a `while (true)` whose every `break` follows an assignment leaves it
 assigned, a `do-while` body's assignments survive through its test, and a
 `for` update reached by a `continue` that skipped an assignment reads the local
 unassigned. A jump written in the test or the update belongs to the enclosing
-loop and is recorded there.
+loop and is recorded there. The stack of loops and the rule that picks the
+frame of a jump are `axle_sema_kernel::dataflow::loop_jumps::LoopJumps`, the
+same engine the ownership and closeable walks use; this walk opens a frame
+around the body alone.
 
 Only SSA-fitting scalar / pointer locals are
 tracked (the bindings `slot_class` can make `Direct`); aggregate buffers

@@ -158,6 +158,7 @@ panic. Design: [`pass-scheduler.md`](../../../.claude/docs/overview/kernels/pass
 | `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` | downward | refines a candidate set to its largest self-consistent subset |
 | `conjunctive::Requirements` | downward | the same largest subset when each verdict is "everything it needs holds": one propagation from the refuted nodes |
 | `assume_verify_loop_invariants` → `LoopInvariants` | downward | assume at the header, verify at the back edge, drop what does not survive |
+| `loop_jumps::LoopJumps` | — | the frames of the loops a flow walk is inside, the state at each `break` / `continue` of the innermost one, a frame that can be suspended for a loop's test and update, and a jump outside every loop refused as `Recorded::OutsideEveryLoop` |
 
 The downward engines exist for facts that are **mutually inductive with no base
 case**: a least fixpoint from "nothing proven" can never bootstrap them. A

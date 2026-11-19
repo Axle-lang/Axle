@@ -11,8 +11,7 @@ use std::mem;
 
 use axle_hir::HirExpr;
 use axle_hir_facts::cfg::loop_parts::{LoopExit, LoopParts, TestOrder};
-
-use axle_sema_kernel::dataflow;
+use axle_sema_kernel::dataflow::{self, loop_jumps::Jump};
 
 use super::{Path, Walk};
 
@@ -27,35 +26,22 @@ use super::{Path, Walk};
 /// reaches at the header, so it can miss a refusal and never invents one.
 const LOOP_TURN_MARGIN: u32 = 2;
 
-/// How control leaves a loop body early.
-#[derive(Clone, Copy)]
-pub(super) enum Jump {
-    Break,
-    Continue,
-}
-
-/// A loop the walk is inside: where its frames and handlers start, and the
-/// states its early exits carry to their targets.
-pub(super) struct LoopFrame {
+/// Where a loop's frames and handlers start: a jump out of it must release what
+/// the loop opened above these and nothing below.
+pub(super) struct LoopFloors {
     /// Frames at or above this index were opened inside the loop.
     frame_floor: usize,
     /// Handlers at or above this index were entered inside the loop.
     handler_floor: usize,
-    /// The join of the states at every `break`.
-    breaks: Path,
-    /// The join of the states at every `continue`.
-    continues: Path,
 }
 
 impl Walk<'_> {
     /// Walks `shape` as a cycle. The loop frame is opened here and closed here:
     /// the exits recorded inside it are what the state after the loop joins.
     pub(super) fn looping(&mut self, shape: LoopParts<'_>) {
-        self.loops.push(LoopFrame {
+        self.loops.open(LoopFloors {
             frame_floor: self.frames.len(),
             handler_floor: self.finally_releases.len(),
-            breaks: Path::unreached(),
-            continues: Path::unreached(),
         });
         let entry = self.path.clone();
         let turn_cap = self.loop_turn_cap();
@@ -78,8 +64,11 @@ impl Walk<'_> {
             LoopExit::ByTest => mem::replace(&mut self.path, Path::unreached()),
             LoopExit::OnlyByBreak => Path::unreached(),
         };
-        self.path = match self.loops.pop() {
-            Some(finished) => normal_exit.join(&finished.breaks),
+        self.path = match self.loops.close() {
+            Some(finished) => finished
+                .breaks
+                .iter()
+                .fold(normal_exit, |exit, broken| exit.join(broken)),
             None => normal_exit,
         };
     }
@@ -111,18 +100,18 @@ impl Walk<'_> {
     /// `continue` in the test or the update leaves the enclosing loop
     /// ([`LoopParts`]), and must release what that loop's body holds.
     fn outside_the_loop(&mut self, part: &HirExpr) {
-        let this_loop = self.loops.pop();
+        let this_loop = self.loops.suspend();
         self.expr(part);
-        if let Some(frame) = this_loop {
-            self.loops.push(frame);
-        }
+        self.loops.resume(this_loop);
     }
 
     fn merge_continues(&mut self) {
-        let merged = self
-            .loops
-            .last()
-            .map(|frame| self.path.join(&frame.continues));
+        let merged = self.loops.innermost().map(|frame| {
+            frame
+                .continues
+                .iter()
+                .fold(self.path.clone(), |path, continued| path.join(continued))
+        });
         if let Some(merged) = merged {
             self.path = merged;
         }
@@ -131,20 +120,15 @@ impl Walk<'_> {
     /// A `break` or `continue`: the resources declared inside the loop must be
     /// released here, and the state carries to the loop's exit or to its latch.
     pub(super) fn leave_loop(&mut self, jump: Jump) {
-        let Some(target) = self.loops.last() else {
+        let Some(target) = self.loops.innermost() else {
             self.path.diverge();
             return;
         };
-        let frame_floor = target.frame_floor;
-        let handler_floor = target.handler_floor;
+        let frame_floor = target.payload.frame_floor;
+        let handler_floor = target.payload.handler_floor;
         let view = self.path_after_finally(handler_floor);
         self.report_held(&view, frame_floor);
-        if let Some(target) = self.loops.last_mut() {
-            match jump {
-                Jump::Break => target.breaks = target.breaks.join(&view),
-                Jump::Continue => target.continues = target.continues.join(&view),
-            }
-        }
+        let _ = self.loops.record(jump, view);
         self.path.diverge();
     }
 }

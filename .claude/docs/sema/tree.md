@@ -1085,7 +1085,7 @@ src/
       tests.rs                               303  [test]
     visibility/                              184  (1 fichiers)
       mod.rs                                 184
-  hir_checks/                              12853  (88 fichiers)
+  hir_checks/                              12786  (88 fichiers)
     allocation_count.rs                       94
     harness.rs                                28
     impl_method_ambiguity.rs                  29
@@ -1126,19 +1126,19 @@ src/
       catalogued_import.rs                   149
       extern_layout.rs                       219
       mod.rs                                   9
-    flow/                                   1109  (9 fichiers)
-      assignment_flow.rs                     432
+    flow/                                   1077  (9 fichiers)
+      assignment_flow.rs                     431
       bare_return.rs                          32
       bool_condition.rs                       95
       break_continue.rs                      114
       mod.rs                                  45
       reachable_return.rs                     35
-      assignment_flow/                       109  (1 fichiers)
-        loops.rs                             109
+      assignment_flow/                        78  (1 fichiers)
+        loops.rs                              78
       definite_assignment/                   247  (2 fichiers)
         collect.rs                           144
         mod.rs                               103
-    ownership/                              6312  (31 fichiers)
+    ownership/                              6277  (31 fichiers)
       borrow_escape.rs                       301
       closeable_check.rs                     262
       launch_borrow.rs                       161
@@ -1149,14 +1149,14 @@ src/
       projection.rs                           40
       receiver_move.rs                       242
       receiver_mut.rs                        226
-      closeable_check/                      1000  (5 fichiers)
-        flow.rs                              303
+      closeable_check/                       985  (5 fichiers)
+        flow.rs                              304
         release.rs                           217
         resource.rs                          183
-        flow/                                297  (2 fichiers)
+        flow/                                281  (2 fichiers)
           expressions.rs                     147
-          loops.rs                           150
-      flow/                                 3425  (16 fichiers)
+          loops.rs                           134
+      flow/                                 3405  (16 fichiers)
         binders.rs                           215
         binding_state.rs                     238
         dependents.rs                        182
@@ -1165,9 +1165,9 @@ src/
         explicit_drops.rs                     56
         field_aliases.rs                     145
         field_chain.rs                        96
-        mod.rs                               158
+        mod.rs                               160
         state.rs                             256
-        tracker.rs                           283
+        tracker.rs                           261
         transfers.rs                         382
         walk/                               1051  (4 fichiers)
           branches.rs                        203

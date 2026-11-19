@@ -42,6 +42,9 @@
 //! - **Handler entry** ([`handler_entry`]) — which state a `catch` starts from,
 //!   stated once per lattice as the policy its question calls for, and built
 //!   from what the walk of the protected block observed.
+//! - **Loop jumps** ([`loop_jumps`]) — the stack of enclosing loops and the state at
+//!   each `break` / `continue` of the innermost one, shared by the three flow walks
+//!   that join those states at a loop's exit and latch.
 //! - **Pending obligations** ([`pending`]) — which things a point has opened
 //!   and not settled, and whether every normal exit finds them settled: the
 //!   proof behind a release placed after a join.
@@ -62,6 +65,7 @@ pub mod gfp;
 pub mod handler_entry;
 pub mod lattice;
 pub mod loop_invariant;
+pub mod loop_jumps;
 pub mod must_assigned;
 pub mod ordered;
 pub mod pending;

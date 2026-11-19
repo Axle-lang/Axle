@@ -36,8 +36,9 @@ use axle_hir::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirTryCatchSt
 use axle_hir_facts::cfg::loop_parts::LoopParts;
 
 use axle_sema_kernel::dataflow::handler_entry::ProtectedBlock;
+use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};
 
-use self::loops::{Jump, LoopFrame};
+use self::loops::LoopFloors;
 use super::release::{FlatReleases, ReleaseRules};
 use super::resource::{Path, Resolver, Resource, Tracked};
 
@@ -49,7 +50,7 @@ pub(super) struct Walk<'a> {
     path: Path,
     /// The resources each open block declared, innermost last.
     frames: Vec<Vec<Resource>>,
-    loops: Vec<LoopFrame>,
+    loops: LoopJumps<Path, LoopFloors>,
     /// The releases of each enclosing `finally`, innermost last.
     finally_releases: Vec<Vec<Resource>>,
     unreleased: HashSet<Resource>,
@@ -64,7 +65,7 @@ impl<'a> Walk<'a> {
             aliases: HashMap::new(),
             path: Path::entry(),
             frames: Vec::new(),
-            loops: Vec::new(),
+            loops: LoopJumps::default(),
             finally_releases: Vec::new(),
             unreleased: HashSet::new(),
         }

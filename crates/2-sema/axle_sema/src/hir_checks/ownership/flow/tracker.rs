@@ -25,6 +25,7 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::result_sources::ResultSources;
+use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps};
 
 use super::binders::ScrutineeOwnedBinders;
 use super::element_views::plain_binding;
@@ -33,15 +34,6 @@ use super::explicit_drops::ExplicitDrops;
 use super::field_aliases::FieldAliases;
 use super::state::{BindingKey, BindingState, State};
 use crate::error::SemanticError;
-
-/// The states at the `break` and `continue` statements of one loop turn.
-#[derive(Default)]
-pub(super) struct LoopJumps {
-    /// Where each `break` left, to be joined into the loop's exit.
-    pub(super) breaks: Vec<State>,
-    /// Where each `continue` left, to be joined into the loop's latch.
-    pub(super) continues: Vec<State>,
-}
 
 pub(super) struct Tracker<'a> {
     pub(super) facts: &'a OwnershipFacts,
@@ -71,7 +63,7 @@ pub(super) struct Tracker<'a> {
     /// `break` is a way to the loop's exit and a `continue` a way to its latch,
     /// so each is collected where the loop joins that side instead of flowing
     /// on into the statements after it.
-    pub(super) loop_jumps: Vec<LoopJumps>,
+    pub(super) loop_jumps: LoopJumps<State>,
     /// Every field charge already reported as E0502. A branch that returns
     /// reports and clears its charges, but the join drops that branch, so the
     /// other path still holds a charge made before the branch and would report
@@ -161,29 +153,15 @@ impl<'a> Tracker<'a> {
         }
     }
 
-    /// Open the jump collector of a loop turn.
-    pub(super) fn open_loop_scope(&mut self) {
-        self.loop_jumps.push(LoopJumps::default());
-    }
-
-    /// Close the innermost collector, handing back the jumps the turn made.
-    pub(super) fn close_loop_scope(&mut self) -> LoopJumps {
-        self.loop_jumps.pop().unwrap_or_default()
-    }
-
     /// A `break`: the state here reaches the loop's exit, and the path ends.
     pub(super) fn leave_by_break(&mut self, state: &mut State) {
-        if let Some(scope) = self.loop_jumps.last_mut() {
-            scope.breaks.push(state.clone());
-        }
+        let _ = self.loop_jumps.record(Jump::Break, state.clone());
         state.leave_path();
     }
 
     /// A `continue`: the state here reaches the loop's latch, and the path ends.
     pub(super) fn leave_by_continue(&mut self, state: &mut State) {
-        if let Some(scope) = self.loop_jumps.last_mut() {
-            scope.continues.push(state.clone());
-        }
+        let _ = self.loop_jumps.record(Jump::Continue, state.clone());
         state.leave_path();
     }
 

@@ -100,9 +100,9 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
         if let (Some(test), TestOrder::BeforeBody) = (cycle.test, cycle.order) {
             walk_expr(t, test, &mut next);
         }
-        t.open_loop_scope();
+        t.loop_jumps.open(());
         walk_block(t, cycle.body, &mut next);
-        let jumps = t.close_loop_scope();
+        let jumps = t.loop_jumps.close().unwrap_or_default();
         exits.extend(jumps.breaks);
 
         // A `continue` reaches the latch, a `break` does not: the body's end and
