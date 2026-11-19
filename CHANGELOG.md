@@ -78,6 +78,11 @@ under **Breaking**.
   nobody, with every buffer it owned. A call that only lends `self` no longer counts as a copy;
   a callee that keeps its argument, or returns it, still does.
 
+- **A struct method is read for what it does with its arguments.** A call to a method of a
+  `struct` was treated as one whose callee could not be found, so every argument handed to it
+  was assumed kept: a value passed to `spot.measure(buffer)` was never released by its caller.
+  The method's body and parameters now answer, as they do for a class method.
+
 - **A value dropped on one path, then replaced, is freed on the other.** `let mut a = new
   Node(c); if (c > 5) { drop a; } a = new Node(2);` leaked the first object on the path that
   skipped the `drop`, and so did the same with a second name (`let b = a;`) dropped in the

@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// An object handed to a struct method that only reads it is still the
+// caller's: the method keeps nothing, so the caller releases it after the
+// call, every iteration.
+
+class Buf {
+    pub n    : i32;
+    pub vals : i32[];
+
+    constructor(n : i32) {
+        self.n = n;
+        self.vals = new i32[4];
+    }
+}
+
+struct Spot {
+    pub k : i32 = 1;
+
+    pub fn measure(self, b : Buf) : i32 {
+        return b.n + self.k;
+    }
+}
+
+fn useIt(s : Spot, i : i32) : i32 {
+    let b : Buf = new Buf(i);
+    let r : i32 = s.measure(b);
+    if (b.n != i) {
+        return -1000;
+    }
+    return r;
+}
+
+fn main() : i32 {
+    let s : Spot = Spot { k: 1 };
+    let mut total : i32 = 0;
+    for (let mut i : i32 = 0; i < 100; i = i + 1) {
+        total = total + useIt(s, i);
+    }
+    return total - 5050;
+}

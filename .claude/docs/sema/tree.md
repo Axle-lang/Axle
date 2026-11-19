@@ -1713,7 +1713,7 @@ src/
     cursor.rs                                259
     mod.rs                                    31
     tests.rs                                 313  [test]
-  ownership/                                4569  (25 fichiers)
+  ownership/                                4565  (25 fichiers)
     clean_move_ins.rs                        322
     clean_move_ins_tests.rs                  120
     escape.rs                                104
@@ -1723,7 +1723,7 @@ src/
     rc.rs                                    409
     reclaim.rs                               377
     released_elsewhere.rs                    226
-    retention.rs                             389
+    retention.rs                             385
     strings.rs                               114
     param/                                  1729  (10 fichiers)
       keep.rs                                207
