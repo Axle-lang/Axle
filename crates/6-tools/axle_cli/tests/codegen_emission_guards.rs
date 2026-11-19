@@ -8,11 +8,16 @@
 //! got wrong.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
+
+/// Joined to the clock in a scratch name: two tests of one process can read the
+/// same nanosecond, and would then write and read each other's file.
+static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 const INLINED_WRITE: &str =
     "tests/samples/compile_pass/types/inlined_field_write_invalidates_parent_cache.axle";
@@ -33,10 +38,12 @@ fn workspace_root() -> PathBuf {
 fn scratch_path(tag: &str, ext: &str) -> PathBuf {
     let dir = env::temp_dir().join("axle_codegen_emission_guards");
     let _ = fs::create_dir_all(&dir);
-    let nonce = SystemTime::now()
+    let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
+    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("{nanos}_{sequence}");
     dir.join(format!("{tag}_{nonce}.{ext}"))
 }
 

@@ -27,6 +27,7 @@
 
 use std::path::Path;
 use std::process::{self, Command};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{self, SystemTime};
 use std::{env, fs};
 
@@ -35,6 +36,10 @@ use axle_codegen::OptLevel;
 use axle_common::abi::alloc_report::{self, ALLOCS, FREES, LINE_PREFIX};
 
 use super::support::workspace_root;
+
+/// Joined to the clock in a scratch name: two tests of one process can read the
+/// same nanosecond, and would then write and read each other's file.
+static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// A loop whose body builds a `Pair` holding two `Wrap`s, handed back across a
 /// call boundary so nothing can scalarise it away.
@@ -155,10 +160,12 @@ impl StatsBuild<'_> {
     fn run(&self) -> Option<(Option<i32>, String)> {
         let out_dir = env::temp_dir().join("axle_alloc_stats");
         let _ = fs::create_dir_all(&out_dir);
-        let nonce = SystemTime::now()
+        let nanos = SystemTime::now()
             .duration_since(time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
-            .unwrap_or(0);
+            .unwrap_or_default();
+        let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let nonce = format!("{nanos}_{sequence}");
         let exe = out_dir.join(if cfg!(windows) {
             format!("churn_{}_{}_{nonce}.exe", self.tag, process::id())
         } else {

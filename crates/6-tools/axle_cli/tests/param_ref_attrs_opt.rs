@@ -27,6 +27,7 @@
 
 use std::path::Path;
 use std::process::{self, Command};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{self, SystemTime};
 use std::{env, fs};
 
@@ -40,16 +41,22 @@ use scratch::ScratchExe;
 #[path = "integration/scratch.rs"]
 mod scratch;
 
+/// Joined to the clock in a scratch name: two tests of one process can read the
+/// same nanosecond, and would then write and read each other's file.
+static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
 /// Compile `source` at `opt` to a fresh executable, owned by a
 /// [`ScratchExe`] so the artefact leaves the temp dir when the caller
 /// drops it — including on the panic a failed assertion raises.
 fn compile_at(tag: &str, source: &str, opt: OptLevel) -> ScratchExe {
     let out_dir = env::temp_dir().join("axle_param_ref_opt");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
+    let nanos = SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .unwrap_or_default();
+    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("{nanos}_{sequence}");
     let stem = format!("{}_{}_{}", tag, process::id(), nonce);
     let exe_name = if cfg!(windows) {
         format!("{stem}.exe")
@@ -240,10 +247,12 @@ fn main() : i32 {
 fn compile_ir(tag: &str, source: &str, opt: OptLevel, emit: EmitKind) -> String {
     let out_dir = env::temp_dir().join("axle_param_ref_opt");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
+    let nanos = SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .unwrap_or_default();
+    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("{nanos}_{sequence}");
     let out = out_dir.join(format!("{}_{}_{}.ll", tag, process::id(), nonce));
     let opts = PipelineOptions {
         opt_level: opt,

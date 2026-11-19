@@ -21,6 +21,7 @@
 //!   the stamped half flips.
 
 use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{self, SystemTime};
 use std::{env, fs};
 
@@ -30,6 +31,10 @@ use axle_codegen::OptLevel;
 use super::run::{run_under_watchdog, RunOutcome, RUN_TIMEOUT};
 use super::scratch::ScratchExe;
 use super::support::{emit_ir, emit_ir_raw, workspace_root};
+
+/// Joined to the clock in a scratch name: two tests of one process can read the
+/// same nanosecond, and would then write and read each other's file.
+static SCRATCH_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 fn count(ir: &str, needle: &str) -> usize {
     ir.matches(needle).count()
@@ -106,10 +111,12 @@ fn unstamped_param_division_stays_signed_at_o0() {
 fn build_at(name: &str, source: &str, source_path: &str, opt: OptLevel) -> ScratchExe {
     let out_dir = env::temp_dir().join("axle_nonneg_param_exec");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
+    let nanos = SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .unwrap_or_default();
+    let sequence = SCRATCH_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("{nanos}_{sequence}");
     let ext = if cfg!(windows) { ".exe" } else { "" };
     let exe =
         ScratchExe::new(out_dir.join(format!("{name}_{opt:?}_{}_{nonce}{ext}", process::id())));
