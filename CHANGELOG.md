@@ -48,6 +48,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **An object whose constructor calls one of its own methods is released again.** A
+  constructor such as `constructor(n : i32) { ...; self.fill(i); }` was read as keeping a copy of
+  `self` in the method it called, so the object was moved off the stack and then released by
+  nobody, with every buffer it owned. A call that only lends `self` no longer counts as a copy;
+  a callee that keeps its argument, or returns it, still does.
+
 - **A function returning one object out of an array releases the rest.** `return items[1]` out
   of an array of objects (built in the function, or received as an `own` parameter) kept the
   whole array and every object in it alive. The returned object is now taken out of the array,

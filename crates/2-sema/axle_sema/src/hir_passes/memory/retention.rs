@@ -124,29 +124,73 @@ fn main() : i32 { let g = new Gauge(1); return g.level; }
     }
 
     const ESCAPES_THROUGH_A_CALL: &str = "\
+class Registry {
+    pub last : Node;
+}
 class Node {
     pub tag : i32;
-    constructor() { self.tag = 1; let seen = observe(self); }
+    constructor(mut reg : Registry) { self.tag = 1; park(reg, self); }
 }
 @inline(never)
-fn observe(n : Node) : i32 { return n.tag; }
+fn park(mut reg : Registry, n : Node) : void { reg.last = n; }
 class Gauge {
     pub level : i32;
     constructor(level : i32) { self.level = level; }
 }
-fn main() : i32 { let n = new Node(); let g = new Gauge(1); return n.tag + g.level; }
+fn main() : i32 { let g = new Gauge(1); return g.level; }
 ";
 
-    /// A constructor that hands `self` to a call keeps it as far as the walk can
-    /// tell, and an unrelated constructor of the same program stays contained.
+    /// A constructor that hands `self` to a callee parking it keeps it there,
+    /// and an unrelated constructor of the same program stays contained.
     #[test]
-    fn test_retention_self_passed_to_a_call_kept_at_callee() {
-        let program = analyze_code(ESCAPES_THROUGH_A_CALL).expect("the fixture compiles");
+    fn test_retention_self_passed_to_a_parking_call_kept_at_callee() {
+        let (program, _refused) = analyze_code_recovering(ESCAPES_THROUGH_A_CALL);
         assert_eq!(
             retention_of(&program, "Node"),
             Retention::Kept { at: KeptAt::Callee }
         );
         assert_eq!(retention_of(&program, "Gauge"), Retention::Contained);
+    }
+
+    const CALLS_ITS_OWN_METHOD: &str = "\
+class Table {
+    vals : i32[];
+    constructor(n : i32) {
+        self.vals = new i32[n as i64];
+        for (i of 0..n) { self.fill(i); }
+    }
+    fn fill(mut self, i : i32) : void { self.vals[i as i64] = i; }
+    pub fn at(self, i : i32) : i32 { return self.vals[i as i64]; }
+}
+fn main() : i32 { let t = new Table(4); return t.at(1) - 1; }
+";
+
+    /// A constructor that calls a method of its own, which only writes the
+    /// receiver's fields, keeps no copy of it: the call lends `self`.
+    #[test]
+    fn test_retention_ctor_calling_its_own_method_contained() {
+        let program = analyze_code(CALLS_ITS_OWN_METHOD).expect("the fixture compiles");
+        assert_eq!(retention_of(&program, "Table"), Retention::Contained);
+    }
+
+    const RESULT_NAMES_THE_RECEIVER: &str = "\
+class Node {
+    pub tag : i32;
+    constructor() { self.tag = 1; let mut me = self.me(); me.tag = 2; }
+    fn me(self) : Node { return self; }
+}
+fn main() : i32 { let n = new Node(); return n.tag - 2; }
+";
+
+    /// A callee that keeps nothing but returns its receiver hands the caller a
+    /// copy of `self` through the result, so the call is not a lending.
+    #[test]
+    fn test_retention_ctor_call_whose_result_names_self_kept_at_callee() {
+        let program = analyze_code(RESULT_NAMES_THE_RECEIVER).expect("the fixture compiles");
+        assert_eq!(
+            retention_of(&program, "Node"),
+            Retention::Kept { at: KeptAt::Callee }
+        );
     }
 
     const STORED_IN_AN_ARGUMENT: &str = "\
@@ -207,23 +251,26 @@ fn main() : i32 { let d = new Derived(2); return d.a; }
     }
 
     const SUPER_INTO_A_KEEPER: &str = "\
+class Registry {
+    pub last : Base;
+}
 class Base {
     pub a : i32;
-    constructor() { self.a = 1; let seen = observe(self); }
+    constructor(mut reg : Registry) { self.a = 1; park(reg, self); }
 }
 @inline(never)
-fn observe(b : Base) : i32 { return b.a; }
+fn park(mut reg : Registry, b : Base) : void { reg.last = b; }
 class Derived : Base {
-    constructor() { super(); }
+    constructor(mut reg : Registry) { super(reg); }
 }
-fn main() : i32 { let d = new Derived(); return d.a; }
+fn main() : i32 { return 0; }
 ";
 
     /// `super(…)` into a constructor that keeps the receiver keeps it too: the
     /// verdict follows the chain, not the spelling of the derived body.
     #[test]
     fn test_retention_super_into_a_keeper_kept() {
-        let program = analyze_code(SUPER_INTO_A_KEEPER).expect("the fixture compiles");
+        let (program, _refused) = analyze_code_recovering(SUPER_INTO_A_KEEPER);
         assert!(matches!(
             retention_of(&program, "Base"),
             Retention::Kept { .. }

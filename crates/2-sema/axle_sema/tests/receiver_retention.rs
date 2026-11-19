@@ -25,7 +25,12 @@ use axle_sema::{analyze_recovering, AnalyzeOptions};
 
 /// Fewer stamped-contained constructors than this across the corpus means the
 /// harness stopped reaching them, and a pass over nothing would read as green.
-const CONTAINED_FLOOR: usize = 50;
+///
+/// It sits just under what the corpus holds, so it is also a tripwire on the
+/// verdict itself: a walk that starts reading lent calls as copies moves
+/// constructors to kept by the thousand, and every one of them is an object
+/// kept off the stack with no holder left to release it.
+const CONTAINED_FLOOR: usize = 40_000;
 
 #[test]
 fn test_corpus_stamped_contained_constructor_stays_contained_after_transforms() {

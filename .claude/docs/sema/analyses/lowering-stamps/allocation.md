@@ -308,11 +308,19 @@ callee that may keep it would otherwise leave a reference to freed memory. The v
 `drop_insertion` stamps it (`program/unwind_owners.rs`), not this pass.
 
 The walk is the capture walk `nocapture` already reads
-(`axle_hir_facts::ownership::param::capture`), relaxed at `super(…)` alone: the
-receiver handed to a base constructor is kept nothing when that base constructor is
-itself contained. `ReceiverWalk` (`axle_hir_facts::ownership::param::receiver`) is the
-walk; the ownership kernel's `RetentionTable` solves the greatest fixpoint over the
-base chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
+(`axle_hir_facts::ownership::param::capture`), relaxed at two positions:
+
+| Position | Cleared when |
+|---|---|
+| `super(…)` | the base constructor the node names is itself contained |
+| a call argument | the call only lends it (`OwnershipFacts::lends_arg`): no party holds it once the call returns, and the call's value cannot name it |
+
+The second is what keeps `self.fill(i)` in a constructor from counting as a copy. Read
+as one, it kept every object whose constructor calls one of its own methods off the
+stack and the arena, and the escape analysis then left that object with no holder to
+release it. `ReceiverWalk` (`axle_hir_facts::ownership::param::receiver`) is the walk;
+the ownership kernel's `RetentionTable` solves the greatest fixpoint over the base
+chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
 the walk's capture channel) or `Unread` (native, body-less, `async`: outside the
 solve). A solve the kernel refuses as unconverged stamps every readable constructor
 `Kept { at: Unmodelled }`.

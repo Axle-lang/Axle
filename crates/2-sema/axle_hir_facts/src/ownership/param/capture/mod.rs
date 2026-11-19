@@ -63,13 +63,13 @@ mod walk;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
-use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirSuperCall};
+use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind, HirSuperCall, HirType};
 
 use axle_sema_kernel::ownership::decide::KeptAt;
 
 use self::walk::ParamCaptureWalk;
 
-/// Whether handing a parameter to argument slot `i` of `target` is a
+/// Whether handing a parameter to a call as a [`PassedArgument`] is a
 /// **read-through** rather than a capture.
 ///
 /// The walk's default answer is *no*: a call argument captures, because the
@@ -82,7 +82,19 @@ use self::walk::ParamCaptureWalk;
 /// argument passes its own policy through [`captured_params_with`]. The proof
 /// is the consumer's to make and to justify, because it is the consumer that
 /// pays for a wrong one.
-pub type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
+pub type ArgIsReadThrough<'a> = &'a dyn Fn(PassedArgument<'_>) -> bool;
+
+/// One argument a call receives, as the read-through question sees it.
+#[derive(Clone, Copy)]
+pub struct PassedArgument<'a> {
+    /// What the call runs.
+    pub target: &'a HirCallTarget,
+    /// The argument's position among the call's arguments.
+    pub slot: usize,
+    /// The type of the value the call produces: a result that can name the
+    /// argument hands the caller a second copy of it.
+    pub call_value: &'a HirType,
+}
 
 /// What a consumer can prove about two positions the default walk refuses to
 /// let go of.
@@ -93,7 +105,7 @@ pub type ArgIsReadThrough<'a> = &'a dyn Fn(&HirCallTarget, usize) -> bool;
 /// that makes the relaxed case safe by construction.
 #[derive(Clone, Copy)]
 pub struct CapturePolicy<'a> {
-    /// Whether handing a parameter to argument slot `i` of `target` is a
+    /// Whether handing a parameter to a call as a [`PassedArgument`] is a
     /// read-through. Defaults to "no": the callee might keep it.
     pub arg_is_read_through: ArgIsReadThrough<'a>,
     /// Whether `let b = p` — a declaration whose initialiser is the bare
@@ -134,7 +146,7 @@ pub type SuperCallIsReadThrough<'a> = &'a dyn Fn(&HirSuperCall) -> bool;
 impl Default for CapturePolicy<'_> {
     fn default() -> Self {
         Self {
-            arg_is_read_through: &|_, _| false,
+            arg_is_read_through: &|_| false,
             decl_rebind_is_alias: false,
             super_call_is_read_through: &|_| false,
             match_scrutinee_is_read: false,
@@ -668,7 +680,7 @@ mod tests {
             axle_hir::SpawnRuntime::OsThread,
         )));
         let body = HirBlock::new(vec![expr_stmt(launch)], sp());
-        let cap = captured_params_with(&body, None, &|_, _| true);
+        let cap = captured_params_with(&body, None, &|_| true);
         assert!(
             cap.contains(&0),
             "the task reads the parameter after return"
@@ -680,7 +692,7 @@ mod tests {
     #[test]
     fn test_captured_params_read_through_policy_still_clears_a_plain_call() {
         let body = HirBlock::new(vec![expr_stmt(call_with(vec![param(0)]))], sp());
-        let cap = captured_params_with(&body, None, &|_, _| true);
+        let cap = captured_params_with(&body, None, &|_| true);
         assert!(!cap.contains(&0));
     }
 

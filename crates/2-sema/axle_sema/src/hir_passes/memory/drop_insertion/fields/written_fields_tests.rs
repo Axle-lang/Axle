@@ -61,7 +61,11 @@ class Node {
 fn raise_if(fail : bool) ! Boom {
     if (fail) { throw Boom(\"x\"); }
 }
-fn park(n : Holder) {}
+class Registry {
+    pub last : Holder | null;
+    constructor() { self.last = null; }
+}
+fn park(mut reg : Registry, n : Holder) { reg.last = n; }
 fn main() : i32 { return 0; }
 ";
 
@@ -150,9 +154,9 @@ fn test_written_field_of_a_parked_receiver_is_not_released() {
         "
 class Holder {
     pub a : Node;
-    constructor(fail : bool) ! Boom {
+    constructor(mut reg : Registry, fail : bool) ! Boom {
         self.a = new Node(1);
-        park(self);
+        park(reg, self);
         if (fail) { throw Boom(\"x\"); }
     }
 }",

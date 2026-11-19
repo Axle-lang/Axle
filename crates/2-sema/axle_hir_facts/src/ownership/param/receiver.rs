@@ -18,15 +18,20 @@
 //! The question is "does a copy of `self` leave the constructor", which
 //! [`super::capture`] already answers for the `nocapture` stamp: a field, an
 //! element, a global, a closure, a launch, a returned or thrown value, or any
-//! call argument it cannot clear counts as a copy. This walk relaxes exactly one
-//! position, `super(…)`, because a constructor chain is the shape every
-//! exception class has and `nocapture` must keep refusing it (the base
-//! constructor writes through the receiver).
+//! call argument it cannot clear counts as a copy. This walk relaxes two
+//! positions `nocapture` must keep refusing, because the callee writes through
+//! the receiver there:
 //!
-//! `super(…)` is cleared only when the base constructor the node names is itself
-//! contained in the solve so far, so the verdict is a greatest fixpoint over the
-//! base chain: the kernel starts every constructor contained and moves one to
-//! kept whenever its walk finds the receiver leaving.
+//! - `super(…)`, the shape every exception class has, cleared only when the
+//!   base constructor the node names is itself contained in the solve so far.
+//!   The verdict is a greatest fixpoint over the base chain: the kernel starts
+//!   every constructor contained and moves one to kept whenever its walk finds
+//!   the receiver leaving.
+//! - a call that only lends the receiver ([`OwnershipFacts::lends_arg`]): no
+//!   party holds the argument once the call returns, and the call's value
+//!   cannot name it. `self.fill(i)` in a constructor is that call; counted as a
+//!   copy, it would keep every object whose constructor calls one of its own
+//!   methods off the stack, with no holder left to release it.
 //!
 //! A constructor the walk cannot read — native, body-less, `async` — is outside
 //! the solve and answers [`Retention::Unread`]: the release reader refuses it
@@ -44,22 +49,27 @@ use axle_sema_kernel::ownership::decide::{
     CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged,
 };
 
-use super::capture::{capture_channels_policy, CapturePolicy};
+use super::capture::{capture_channels_policy, CapturePolicy, PassedArgument};
+use crate::ownership::retention::OwnershipFacts;
 
 /// The receiver walk over one program's constructors.
-#[derive(Clone, Copy)]
 pub struct ReceiverWalk<'a> {
     program: &'a HirProgram,
+    /// Who keeps an argument past a call: what clears a call that lends `self`.
+    facts: OwnershipFacts,
 }
 
 impl<'a> ReceiverWalk<'a> {
     /// The walk over `program`.
     pub fn of(program: &'a HirProgram) -> Self {
-        Self { program }
+        Self {
+            program,
+            facts: OwnershipFacts::build(program),
+        }
     }
 
     /// The constructors this walk can read, in id order: the solve's domain.
-    pub fn constructors(self) -> impl Iterator<Item = FunctionId> + 'a {
+    pub fn constructors(&self) -> impl Iterator<Item = FunctionId> + 'a {
         self.program
             .functions
             .iter()
@@ -68,8 +78,8 @@ impl<'a> ReceiverWalk<'a> {
     }
 
     /// Solve every readable constructor's retention of its receiver.
-    pub fn solve(self) -> Result<RetentionTable<FunctionId>, Unconverged> {
-        RetentionTable::solve(self.constructors(), &self)
+    pub fn solve(&self) -> Result<RetentionTable<FunctionId>, Unconverged> {
+        RetentionTable::solve(self.constructors(), self)
     }
 }
 
@@ -89,7 +99,10 @@ impl CaptureWalk<FunctionId> for ReceiverWalk<'_> {
             call.base_ctor
                 .is_some_and(|base| current.get(&base) == Retention::Contained)
         };
+        let call_lends =
+            |arg: PassedArgument<'_>| self.facts.lends_arg(arg.target, arg.slot, arg.call_value);
         let policy = CapturePolicy {
+            arg_is_read_through: &call_lends,
             super_call_is_read_through: &base_keeps_nothing,
             ..CapturePolicy::default()
         };

@@ -1388,7 +1388,7 @@ src/
           store_rule.rs                      184  [test]
           whole_values.rs                    217
           written_fields.rs                  228
-          written_fields_tests.rs            218  [test]
+          written_fields_tests.rs            222  [test]
         handles/                             560  (3 fichiers)
           abandoned.rs                       345
           mod.rs                               9
@@ -1470,7 +1470,7 @@ src/
         owned_graph.rs                       269
         owned_stack.rs                       124
         owned_util.rs                         92
-        parked_receiver_tests.rs              87  [test]
+        parked_receiver_tests.rs             133  [test]
         promoter.rs                          162  [test]
         seal.rs                              166
         stamp.rs                              65
@@ -1710,7 +1710,7 @@ src/
     cursor.rs                                259
     mod.rs                                    31
     tests.rs                                 313  [test]
-  ownership/                                4539  (25 fichiers)
+  ownership/                                4569  (25 fichiers)
     clean_move_ins.rs                        322
     clean_move_ins_tests.rs                  120
     escape.rs                                104
@@ -1722,14 +1722,14 @@ src/
     released_elsewhere.rs                    226
     retention.rs                             389
     strings.rs                               114
-    param/                                  1699  (10 fichiers)
+    param/                                  1729  (10 fichiers)
       keep.rs                                207
       mod.rs                                  26
-      receiver.rs                            110
+      receiver.rs                            123
       store_away.rs                          439
-      capture/                               681  (2 fichiers)
-        mod.rs                               321
-        walk.rs                              360
+      capture/                               698  (2 fichiers)
+        mod.rs                               333
+        walk.rs                              365
       store_away/                            236  (4 fichiers)
         forward.rs                            78
         launch.rs                             50

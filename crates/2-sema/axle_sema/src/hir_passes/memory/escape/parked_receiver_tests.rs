@@ -85,3 +85,49 @@ fn main() : i32 { return 0; }
 fn test_escape_constructor_keeping_nothing_is_still_stack_promoted() {
     assert_eq!(adopt_tiers(KEEPS_NOTHING), vec![STACK]);
 }
+
+const CALLS_ITS_OWN_METHOD: &str = "\
+class Table {
+    vals : i32[];
+    constructor(n : i32) {
+        self.vals = new i32[n as i64];
+        for (i of 0..n) { self.fill(i); }
+    }
+    fn fill(mut self, i : i32) : void { self.vals[i as i64] = i; }
+    pub fn at(self, i : i32) : i32 { return self.vals[i as i64]; }
+}
+fn adopt(n : i32) : i32 { let t = new Table(n); return t.at(0); }
+fn main() : i32 { return adopt(2); }
+";
+
+/// A constructor that calls a method of its own lends `self` to it and keeps no
+/// copy: the allocation stays where its frame releases it.
+#[test]
+fn test_escape_constructor_calling_its_own_method_is_stack_promoted() {
+    assert_eq!(adopt_tiers(CALLS_ITS_OWN_METHOD), vec![STACK]);
+}
+
+const HANDS_ITSELF_TO_A_KEEPER: &str = "\
+class Registry {
+    pub last : Pinned | null;
+    constructor() { self.last = null; }
+}
+@inline(never)
+fn park(mut reg : Registry, p : Pinned) : void { reg.last = p; }
+class Pinned {
+    pub tag : i32;
+    constructor(mut reg : Registry) {
+        self.tag = 7;
+        park(reg, self);
+    }
+}
+fn adopt(reg : Registry) : void { let p = new Pinned(reg); }
+fn main() : i32 { return 0; }
+";
+
+/// Control: a callee that stores the receiver it is lent is a holder, so the
+/// lending rule above clears no call that keeps `self`.
+#[test]
+fn test_escape_constructor_handing_itself_to_a_keeper_stays_on_the_heap() {
+    assert_eq!(adopt_tiers(HANDS_ITSELF_TO_A_KEEPER), vec![HEAP]);
+}

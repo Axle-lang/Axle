@@ -12,7 +12,7 @@ use axle_hir::{
     CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirSpawn, HirStmt, HirStmtKind,
 };
 
-use super::{place_root, CaptureChannel, CapturePolicy};
+use super::{place_root, CaptureChannel, CapturePolicy, PassedArgument};
 
 /// One body walk collecting the parameter ids whose reference escapes — the
 /// sole copy of the capture / escape enumeration the two consumer passes read.
@@ -188,7 +188,12 @@ impl HirVisit for ParamCaptureWalk<'_> {
                     self.visit_expr(callee);
                 }
                 for (i, arg) in c.args.iter().enumerate() {
-                    if (self.policy.arg_is_read_through)(&c.target, i) {
+                    let passed = PassedArgument {
+                        target: &c.target,
+                        slot: i,
+                        call_value: &expr.ty,
+                    };
+                    if (self.policy.arg_is_read_through)(passed) {
                         self.read_use(arg);
                     } else {
                         let outer =

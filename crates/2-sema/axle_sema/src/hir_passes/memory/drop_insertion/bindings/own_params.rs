@@ -157,7 +157,7 @@ pub(super) fn captured_by_body(
         &f.body,
         f.receiver_param().map(|p| p.0),
         CapturePolicy {
-            arg_is_read_through: &|target, i| !facts.retains_arg(target, i),
+            arg_is_read_through: &|arg| !facts.retains_arg(arg.target, arg.slot),
             decl_rebind_is_alias: true,
             match_scrutinee_is_read: matches == MatchOverParam::ReadsTheTag,
             ..CapturePolicy::default()
