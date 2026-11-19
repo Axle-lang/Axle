@@ -124,9 +124,12 @@ fn declared_fact<'a>(
         return None;
     }
     match enum_variants.get(target) {
+        // The longest variant prefix wins: `set_index_range_check` belongs to
+        // `IndexRange`, not to `Index` with a fact named `range_check`.
         Some(variants) => variants
             .iter()
-            .find_map(|variant| rest.strip_prefix(&format!("{}_", snake_case(variant)))),
+            .filter_map(|variant| rest.strip_prefix(&format!("{}_", snake_case(variant))))
+            .min_by_key(|fact| fact.len()),
         None => Some(rest),
     }
 }
@@ -317,5 +320,20 @@ fn collect(items: &[syn::Item], out: &mut BTreeSet<String>) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_declared_fact_variant_sharing_a_prefix_takes_the_longest() {
+        let variants = BTreeMap::from([(
+            "HirLValue".to_string(),
+            vec!["Index".to_string(), "IndexRange".to_string()],
+        )]);
+        let fact = declared_fact("HirLValue", "index_range_check", &variants);
+        assert_eq!(fact, Some("check"));
     }
 }
