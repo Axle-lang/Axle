@@ -27,7 +27,6 @@ use super::unwind_owners;
 use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
-use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
@@ -185,7 +184,6 @@ impl ProgramFacts {
             returns_owned_fresh: &returns_owned_fresh,
             dispatch: &trait_dispatch,
             clean_move_ins: &clean_move_ins,
-            owned_strings: &owned_string_fields(program, &string_facts),
         });
         let element_fields = FieldElementOwners::of(
             ElementProofInputs {

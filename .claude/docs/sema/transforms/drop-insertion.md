@@ -76,8 +76,12 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 
   | Table | Derived once, read by |
   |---|---|
-  | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass, and `owned_string_fields` |
-  | `CleanMoveIns` (`axle_hir_facts::ownership::reclaim`), the clean move-in temps of every body | `fields_with_shared_slots`, `FieldPlan::build`, both `FieldElementOwners` proofs |
+  | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass |
+  | `CleanMoveIns` (`axle_hir_facts::ownership::reclaim`), the clean move-in temps of every body | `FieldPlan::build`, both `FieldElementOwners` proofs |
+
+  What a field owns of its payload (an owned `string`, slots no other owner holds) is
+  not derived here: `FieldPlan::build` reads `HirProgram::ownership_proofs`, the
+  decision `synth_dtor` wrote the destructors from (`crates/2-sema/axle_sema/src/hir_builder/synth_dtor/field_payloads.rs`).
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
 - `walk/walker.rs` holds the per-function state the pass threads; `walk/for_function.rs`
   builds it.

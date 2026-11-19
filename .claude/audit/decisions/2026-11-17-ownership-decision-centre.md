@@ -381,11 +381,11 @@ corpus.
 
 #### 0.D.7 Left open
 
-- `owned_strings` and `shared_slots` are store-level facts the destructor still
-  takes early (`synth_dtor/mod.rs:94`, `:106`), while the plan recomputes them
-  late. If an early "owned" ever becomes a late "shared", the destructor frees
-  elements a copy holds. Same monotonicity as above, not measured. It wants the
-  same dump the enum case had before it becomes a step.
+- `owned_strings` and `shared_slots` are decided once (`synth_dtor/field_payloads.rs`)
+  and stamped on `HirProgram::ownership_proofs`; the field plan reads the stamp.
+  Before the move the plan recomputed both late, with other callee facts; over the
+  2601 `compile_pass`-lowering files of `tests/` the early and late sets were equal
+  in every file (owned non-empty in all, shared non-empty in 149).
 - Whether `iter_user_functions` (the solve) includes carried bodies decides
   whether a carried copy counts as a holder. Not read.
 - Owning-enum fields were held by two corpus samples. Twenty `owned_enum_field_*` samples
@@ -846,7 +846,7 @@ double free if the decider disagrees with the table.
 | 5 | Join / thread-result release | `hir_analyses/memory/join_release.rs`, `thread_result_release.rs`, `launch_result/*` | the result of a join is not an allocation site of this body | medium |
 | 6 | Counted release | `refcount_balance.rs`, `object_sharing` (`SharingLedger`) | a separate ledger; `Counted` is filed but the balance is not | medium: a miscount double-decrements |
 | 7 | String reclaim | store: `reclaim_reassigned_local` (moved in, files `StoreReclaims`); final value: `string_reclaim::after_declaration` via `register_cleanup` | strings are not allocation sites (`allocation_shape` counts concat, the verifier does not) | low (store decided in the centre; the scope-exit registration bypasses `file_release*`) |
-| 8 | Destructor field teardown by type | `synth_dtor` (`DropObject`, `FreeArray`, `FreeString`), `owned_strings` / `shared_slots` taken early (0.D.7) | by type, not by plan | low today (late ⊆ early held for enums only) |
+| 8 | Destructor field teardown by type | `synth_dtor` (`DropObject`, `FreeArray`, `FreeString`); the payload facts `owned_strings` / `shared_slots` are one stamp both it and the field plan read (0.D.7) | the teardown is chosen by type and the payload stamp, not filed per site | low |
 
 The consolidation follows the 0.C pattern. Each displaced value becomes a site keyed
 by its store node (`HirNodeId` of the `Assign`). Its facts become a `SiteFacts`

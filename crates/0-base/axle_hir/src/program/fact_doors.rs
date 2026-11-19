@@ -28,6 +28,13 @@ impl HirProgram {
         self.ownership_proofs.sharing_witnesses = witnesses;
     }
 
+    /// Record what each field owns of its payload — the one write door of
+    /// [`OwnershipProofs::field_payloads`]. Written once, by `synth_dtor`,
+    /// before the destructors that read it exist.
+    pub fn set_field_payloads(&mut self, payloads: crate::FieldPayloadOwnership) {
+        self.ownership_proofs.field_payloads = Some(payloads);
+    }
+
     /// Record the type arguments a class states for a generic trait it lists.
     /// The lowering of a class's `:` clause writes the rows, and generic
     /// instantiation copies a template's rows onto each instance with the

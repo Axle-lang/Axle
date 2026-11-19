@@ -1,9 +1,6 @@
-//! What the program proves about who owns an object: the sites that gave a
-//! class a second holder.
-//!
-//! Entry invariant: every table is empty until the pass that owns it ran, and
-//! empty is the safe answer for each reader, named on the field. Exit: written
-//! through the `HirProgram::set_*` doors, read bare.
+use std::collections::HashSet;
+
+use crate::ids::TypeId;
 
 /// The ownership claims sema concludes once and several passes and lowerers
 /// consult, kept together on [`crate::HirProgram::ownership_proofs`].
@@ -14,5 +11,74 @@ pub struct OwnershipProofs {
     /// obstacle to counting. Empty until `hir_passes::memory::object_sharing` ran,
     /// which reads as "no class was found to need a count". Written through
     /// [`HirProgram::set_sharing_witnesses`]; read by the introspection tools.
+    ///
+    /// [`HirProgram::set_sharing_witnesses`]: crate::HirProgram::set_sharing_witnesses
     pub sharing_witnesses: Vec<crate::SharingWitness>,
+    /// What each field owns of the payload it holds, decided once by
+    /// `synth_dtor` before it writes any destructor. `None` until it ran. Read
+    /// through [`Self::owns_string_field`] and [`Self::slots_may_be_shared`], so
+    /// the destructor and the overwrite reclaim of the same field cannot answer
+    /// differently. Written through [`HirProgram::set_field_payloads`].
+    ///
+    /// [`HirProgram::set_field_payloads`]: crate::HirProgram::set_field_payloads
+    pub field_payloads: Option<FieldPayloadOwnership>,
+}
+
+/// The two payload facts a field's teardown reads beyond its type, keyed by
+/// `(class, flattened field index)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FieldPayloadOwnership {
+    /// Every `string` field whose value is an allocation the object owns.
+    pub owned_strings: HashSet<(TypeId, u32)>,
+    /// Every array field some store fills with an element that is not a unique
+    /// owner, so the field's slots may sit in another owner too.
+    pub shared_slots: HashSet<(TypeId, u32)>,
+}
+
+impl OwnershipProofs {
+    /// `true` when the `string` field `key` owns its buffer. Before the
+    /// decision ran the answer is `false`: a leak, never a free of a literal.
+    pub fn owns_string_field(&self, key: (TypeId, u32)) -> bool {
+        self.field_payloads
+            .as_ref()
+            .is_some_and(|payloads| payloads.owned_strings.contains(&key))
+    }
+
+    /// `true` when a slot of the array field `key` may also sit in another
+    /// owner. Before the decision ran the answer is `true`: the walk is
+    /// withheld and the elements leak, never a second release.
+    pub fn slots_may_be_shared(&self, key: (TypeId, u32)) -> bool {
+        self.field_payloads
+            .as_ref()
+            .is_none_or(|payloads| payloads.shared_slots.contains(&key))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIELD: (TypeId, u32) = (TypeId::new(1), 0);
+
+    /// Before the decision ran, each door answers in its safe direction.
+    #[test]
+    fn test_field_payloads_undecided_answers_conservatively() {
+        let proofs = OwnershipProofs::default();
+        assert!(!proofs.owns_string_field(FIELD));
+        assert!(proofs.slots_may_be_shared(FIELD));
+    }
+
+    /// Once decided, each door reads the decision.
+    #[test]
+    fn test_field_payloads_decided_answers_from_the_decision() {
+        let proofs = OwnershipProofs {
+            field_payloads: Some(FieldPayloadOwnership {
+                owned_strings: HashSet::from([FIELD]),
+                shared_slots: HashSet::new(),
+            }),
+            ..Default::default()
+        };
+        assert!(proofs.owns_string_field(FIELD));
+        assert!(!proofs.slots_may_be_shared(FIELD));
+    }
 }

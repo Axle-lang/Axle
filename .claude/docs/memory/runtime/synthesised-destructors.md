@@ -239,6 +239,14 @@ one. Without the list, both destructors would release the same object.
 The direction this test errs is a leak. A store through a local alias of the buffer
 names no field and is not seen.
 
+**One decision for the destructor and the reclaim.** The shared-slot list and the
+owned-`string` fields are decided once, by `crates/2-sema/axle_sema/src/hir_builder/synth_dtor/field_payloads.rs`, and
+stamped on `HirProgram::ownership_proofs` (`set_field_payloads`). The overwrite
+reclaim (`drop_insertion`'s `FieldPlan::build`) reads that stamp through
+`owns_string_field` / `slots_may_be_shared` instead of asking again on the
+transformed program. Before the stamp exists the doors answer in the safe
+direction: no owned string, every slot possibly shared.
+
 ## Stdlib generic collections
 
 A `HashMap`, `HashSet` or `ArrayList` instance gets a field-freeing destructor per

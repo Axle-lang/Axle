@@ -2740,11 +2740,13 @@ Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu pa
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.
 
 Décideurs encore hors du centre : transfert côté tâche (`ArgHandover`),
-jointure et résultat de thread, `refcount_balance` / `object_sharing`,
-destructeur par type. Le stockage dans un accumulateur `string` est décidé par
-`reclaim_reassigned_local` ; reste que la libération de sa valeur finale
-s'enregistre par `register_cleanup`, hors de la porte `file_release*` (comme les
-26 autres appels de `register_cleanup`).
+jointure et résultat de thread, et :
+
+| Décideur | Ce qui reste |
+|---|---|
+| `refcount_balance` / `object_sharing` | l'équilibre des comptes (`SharingLedger`, les `RefcountInc` d'alias) n'est pas déposé dans la `DecisionTable` : seul `Counted` l'est. L'élision `Borrows` n'a plus qu'un décideur (sema), tenu par `axle_sema/tests/refcount_borrows_agreement.rs` |
+| accumulateur `string` | son stockage est décidé par `reclaim_reassigned_local` ; la libération de sa valeur finale s'enregistre par `register_cleanup`, hors des portes `file_release*`, comme les 26 autres appels de `register_cleanup` |
+| destructeur par type | `owned_strings` / `shared_slots` sont une seule décision (`synth_dtor/field_payloads.rs`) lue par le destructeur et par `FieldPlan` ; la forme de la libération d'un champ reste choisie par son type (`owned_field_cleanup`) et n'est pas déposée par site |
 
 **Garde** : corpus vert à chaque étape, échantillons `-O 0 --alloc-stats` et `-O 2`,
 marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.

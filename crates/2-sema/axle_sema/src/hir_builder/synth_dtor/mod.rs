@@ -40,15 +40,13 @@ use axle_hir::{
     ParamId, TypeId,
 };
 
-use axle_hir_facts::ownership::reclaim::CleanMoveIns;
-
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::ProgramCallees;
 use crate::hir_passes::LocalMinter;
 
 pub(crate) mod enum_teardown;
 mod explicit_tail;
 pub(crate) mod field_cleanup;
+pub(crate) mod field_payloads;
 pub(crate) mod owned_string_fields;
 mod plan;
 pub(crate) mod shared_slots;
@@ -88,24 +86,17 @@ fn class_crate_map(program: &HirProgram) -> HashMap<TypeId, CrateId> {
 /// each synthesised one, and the tail each explicit one gains.
 pub(crate) fn run(program: &mut HirProgram) {
     let string_facts = OwnedStringFacts::build(program);
-    let owned_strings = owned_string_fields::owned_string_fields(program, &string_facts);
-    let clean_move_ins = CleanMoveIns::of(program, string_facts.ownership());
-    let teardowns = TeardownSet::of(program, &owned_strings);
+    let payloads = field_payloads::decide(program, &string_facts);
+    let teardowns = TeardownSet::of(program, &payloads.owned_strings);
     let (plans, tails) = {
         let trait_ids = trait_ids(program);
-        let program_callees = ProgramCallees::of(program, string_facts.ownership());
-        let shared_slots = shared_slots::fields_with_shared_slots(
-            program,
-            &clean_move_ins,
-            program_callees.callees(),
-        );
         let facts = DtorFacts {
             explicit: teardowns.explicit(),
             all_dtors: teardowns.all(),
             owned_string: &program.owned_string_array_fields,
-            owned_strings: &owned_strings,
+            owned_strings: &payloads.owned_strings,
             trait_ids: &trait_ids,
-            shared_slots: &shared_slots,
+            shared_slots: &payloads.shared_slots,
             types: &program.types,
             handle_classes: &program.stdlib_handle_classes,
         };
@@ -113,6 +104,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let tails = ExplicitTail::of_program(program, &teardowns, &facts, string_facts.ownership());
         (plans, tails)
     };
+    program.set_field_payloads(payloads);
     // What the stamp reads to tell a synth-only destructor from a user one.
     let synthesised: HashSet<TypeId> = plans.iter().map(|plan| plan.class_id).collect();
 

@@ -63,7 +63,6 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::Arity;
 
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
-use crate::hir_builder::synth_dtor::shared_slots::fields_with_shared_slots;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
@@ -95,8 +94,6 @@ pub(in super::super) struct FieldPlanInputs<'a> {
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     pub(in super::super) dispatch: &'a TraitDispatch,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
-    /// The `string` fields that own their buffer.
-    pub(in super::super) owned_strings: &'a HashSet<(TypeId, u32)>,
 }
 
 impl<'a> FieldPlanInputs<'a> {
@@ -177,7 +174,6 @@ impl FieldPlan {
             returns_owned_fresh,
             dispatch,
             clean_move_ins,
-            owned_strings,
         } = inputs;
         let dtor_classes = program.destructor_classes();
 
@@ -195,7 +191,9 @@ impl FieldPlan {
             proven: returns_owned_fresh,
             dispatch,
         };
-        let shared_slots = fields_with_shared_slots(program, clean_move_ins, callees);
+        // What a field owns of its payload is the decision its destructor was
+        // written from; asking again here could answer differently.
+        let payloads = &program.ownership_proofs;
         let base_of: HashMap<TypeId, Option<TypeId>> = program
             .types
             .iter()
@@ -278,13 +276,13 @@ impl FieldPlan {
             };
             let elements = ElementOwnership {
                 strings: string_elem_ownership(program, origin, index),
-                objects: if shared_slots.contains(&key) {
+                objects: if payloads.slots_may_be_shared(key) {
                     SlotOwnership::Borrowed
                 } else {
                     SlotOwnership::Owned
                 },
             };
-            let owns_string = owned_strings.contains(&key);
+            let owns_string = payloads.owns_string_field(key);
             let Some(cleanup) = owned_field_cleanup(
                 &ty,
                 &dtor_classes,
@@ -397,17 +395,17 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, CastKind, FunctionId, HirAllocStrategy, HirAllocation,
-        HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirConditional,
-        HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr, HirLValue,
-        HirLocal, HirMatch, HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter, HirPattern,
-        HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId,
+        AccessBytes, ArraySize, CastKind, FieldPayloadOwnership, FunctionId, HirAllocStrategy,
+        HirAllocation, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr,
+        HirConditional, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirIndexExpr,
+        HirLValue, HirLocal, HirMatch, HirMatchArm, HirNodeId, HirNullCoalesce, HirParameter,
+        HirPattern, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId,
         ScalarSignedness, UnwindEdge, Visibility,
     };
 
     use super::*;
     use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-    use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
+    use crate::hir_builder::synth_dtor::field_payloads;
     use crate::hir_passes::memory::drop_insertion::program::returns_fresh;
 
     fn sp() -> Span {
@@ -502,7 +500,16 @@ mod tests {
         }
     }
 
+    /// Solve `p` as the pipeline does: a hand-built program has not been
+    /// through `synth_dtor`, so the payload decision is stamped here, by the
+    /// same decider, unless the test stamped its own.
     fn solve(p: &HirProgram) -> FieldPlan {
+        let mut stamped = p.clone();
+        if stamped.ownership_proofs.field_payloads.is_none() {
+            let decided = field_payloads::decide(p, &OwnedStringFacts::build(p));
+            stamped.set_field_payloads(decided);
+        }
+        let p = &stamped;
         let string_facts = OwnedStringFacts::build(p);
         let ownership = string_facts.ownership();
         let dispatch = TraitDispatch::of(p);
@@ -513,7 +520,6 @@ mod tests {
             returns_owned_fresh: &fresh,
             dispatch: &dispatch,
             clean_move_ins: &CleanMoveIns::of(p, ownership),
-            owned_strings: &owned_string_fields(p, &string_facts),
         })
     }
 
@@ -1642,5 +1648,53 @@ mod tests {
             vec![store_stmt(class, widened(opaque))],
         ));
         assert!(solve(&p).lookup(class, 0).is_none());
+    }
+
+    /// `class Label { text : string }` and a method storing a fresh concat
+    /// into it.
+    fn label_storing_a_concat() -> (HirProgram, TypeId) {
+        let mut p = HirProgram::new();
+        let label = p.push_type(HirTypeDef::Class {
+            name: "Label".to_string(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![HirField {
+                name: "text".to_string(),
+                ty: HirType::String,
+                span: sp(),
+                visibility: Visibility::Public,
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: sp(),
+            facts: Default::default(),
+        });
+        let concat = expr(HirType::String, HirExprKind::StringConcat { parts: vec![] });
+        p.push_function(fn_with_body("rename", vec![store_stmt(label, concat)]));
+        (p, label)
+    }
+
+    /// The overwrite reclaim of a `string` field reads the payload decision the
+    /// destructor was written from. With the decision saying the field owns no
+    /// buffer, no store may free one; deciding again here would answer
+    /// differently from the destructor of the same field.
+    #[test]
+    fn test_field_plan_string_field_reads_the_stamped_payload_decision() {
+        let (mut p, label) = label_storing_a_concat();
+        p.set_field_payloads(FieldPayloadOwnership {
+            owned_strings: HashSet::from([(label, 0)]),
+            shared_slots: HashSet::new(),
+        });
+        assert!(
+            solve(&p).lookup(label, 0).is_some(),
+            "control: the stamped decision owns the field, so its stores reclaim"
+        );
+        p.set_field_payloads(FieldPayloadOwnership::default());
+        assert!(
+            solve(&p).lookup(label, 0).is_none(),
+            "a field the stamp says owns no buffer must not be reclaimed"
+        );
     }
 }

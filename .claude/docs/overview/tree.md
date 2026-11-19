@@ -442,32 +442,32 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7398  (53 fichiers)
+  program/                                  7457  (53 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
-    fact_doors.rs                            213
-    fingerprint.rs                           431
+    fact_doors.rs                            220
+    fingerprint.rs                           443
     hir_program.rs                           425
     invariants.rs                            240
     mod.rs                                    71
-    facts/                                   284  (6 fichiers)
+    facts/                                   322  (6 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
       loop_guard.rs                           56
       mod.rs                                  12
-      ownership_proofs.rs                     18
+      ownership_proofs.rs                     56
       return_bound.rs                         22
     mint/                                    189  (3 fichiers)
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3718  (25 fichiers)
+    model/                                  3720  (25 fichiers)
       alloc_strategy.rs                      154
       analysis_doors.rs                      292
       annotation_value.rs                     92
       async_drop.rs                          207
-      binding.rs                             415
+      binding.rs                             416
       binding_doors.rs                       121
       body_keep.rs                            31
       caller_elements.rs                      19
@@ -482,7 +482,7 @@ src/
       mod.rs                                  31
       owned_children.rs                       45
       param_passing.rs                        23
-      param_rc_convention.rs                  41
+      param_rc_convention.rs                  42
       reach.rs                                20
       type_def.rs                            303
       type_def_accessors.rs                  196

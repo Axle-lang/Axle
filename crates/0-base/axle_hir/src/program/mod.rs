@@ -33,7 +33,7 @@ pub use error_mask::{ErrorMask, ErrorRanks};
 pub use facts::class_facts::ClassFacts;
 pub use facts::class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use facts::loop_guard::{GuardOperands, HirLoopGuardRanges};
-pub use facts::ownership_proofs::OwnershipProofs;
+pub use facts::ownership_proofs::{FieldPayloadOwnership, OwnershipProofs};
 pub use facts::return_bound::HirReturnBound;
 pub use fingerprint::hash_program;
 pub use hir_program::HirProgram;

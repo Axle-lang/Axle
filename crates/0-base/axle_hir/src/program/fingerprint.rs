@@ -3,7 +3,7 @@ use std::fmt::{Debug, Write as _};
 use std::hash::{Hash, Hasher};
 use std::{fmt, mem};
 
-use super::{HirProgram, OwnershipProofs};
+use super::{FieldPayloadOwnership, HirProgram, OwnershipProofs};
 use crate::decision::fields::for_each;
 use crate::program::{HirFunction, HirLambda};
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
@@ -151,7 +151,10 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         thread_local_shared_classes,
         ownership_proofs,
     } = program;
-    let OwnershipProofs { sharing_witnesses } = ownership_proofs;
+    let OwnershipProofs {
+        sharing_witnesses,
+        field_payloads,
+    } = ownership_proofs;
 
     // Declarations. The type table carries the layout a class was written
     // with, and an instantiation appended by lowering is a change to it.
@@ -185,6 +188,15 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(owned_string_array_fields, h);
     unordered(thread_local_shared_classes, h);
     ordered(sharing_witnesses, h);
+    field_payloads.is_some().hash(h);
+    if let Some(FieldPayloadOwnership {
+        owned_strings,
+        shared_slots,
+    }) = field_payloads
+    {
+        unordered(owned_strings, h);
+        unordered(shared_slots, h);
+    }
 
     // The proof tables: what a guard was allowed to drop, and on what bound.
     unordered(tail_call_sites, h);

@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              93
-  hir_codegen/                             48515  (328 fichiers)
+  hir_codegen/                             48484  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -330,7 +330,7 @@ src/
         layout.rs                             65
         mod.rs                                27
         repeat.rs                            201
-    alloc/                                  5721  (26 fichiers)
+    alloc/                                  5711  (26 fichiers)
       abandoned.rs                            72
       arena_alloc.rs                         371
       arena_alloc_tests.rs                   461
@@ -352,11 +352,11 @@ src/
       trait_drop_tests.rs                    433
       transitions.rs                         200
       transitions_tests.rs                   478
-      refcount/                              892  (5 fichiers)
+      refcount/                              882  (5 fichiers)
         count.rs                             145
         count_tests.rs                       270
-        dec.rs                               322
-        inc.rs                               106
+        dec.rs                               317
+        inc.rs                               101
         mod.rs                                49
     assignment/                              994  (7 fichiers)
       after_store.rs                         203
@@ -416,12 +416,12 @@ src/
       tests.rs                               542  [test]
       thunk.rs                               435
       thunk_cache.rs                          86
-    ctx/                                    3239  (23 fichiers)
+    ctx/                                    3230  (23 fichiers)
       cleanup_chain.rs                       178
       emit_fn_ctx.rs                          63
       emit_state.rs                          146
       llvm_helpers.rs                        318
-      local_index.rs                         101
+      local_index.rs                          92
       mod.rs                                  53
       module_cg.rs                           158
       module_target.rs                        28
@@ -610,14 +610,14 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2356  (18 fichiers)
+    read/                                   2344  (18 fichiers)
       function.rs                            322
       layout.rs                               40
       local.rs                                47
       memory.rs                               29
       mod.rs                                  36
       parameter.rs                            23
-      place.rs                                75
+      place.rs                                63
       program.rs                              98
       program_tests.rs                       217
       tests.rs                               322  [test]
