@@ -21,19 +21,10 @@ mod support;
 
 use std::fs;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, NodeEffect, TailPosition,
 };
-
-use axle_sema::{analyze_with_opts, AnalyzeOptions};
-
-fn lowered(source: &str, meta: &StdlibMetadata) -> Option<HirProgram> {
-    let tokens = axle_lexer::tokenize(source).ok()?;
-    let program = axle_parser::parse(tokens).ok()?;
-    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta)).ok()
-}
 
 /// Every `compile_pass` sample that lowers, with its corpus-relative name.
 fn corpus() -> Vec<(String, HirProgram)> {
@@ -43,7 +34,7 @@ fn corpus() -> Vec<(String, HirProgram)> {
         .filter(|(name, _)| support::expect_pass(name) == Some(true))
         .filter_map(|(name, path)| {
             let source = fs::read_to_string(&path).ok()?;
-            lowered(&source, &meta).map(|program| (name, program))
+            support::lowered(&source, &meta).map(|program| (name, program))
         })
         .collect()
 }

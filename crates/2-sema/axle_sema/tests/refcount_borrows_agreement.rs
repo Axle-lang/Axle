@@ -14,17 +14,8 @@ mod support;
 
 use std::fs;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, ParamId, ParamRcConvention};
-
-use axle_sema::{analyze_with_opts, AnalyzeOptions};
-
-fn lowered(source: &str, meta: &StdlibMetadata) -> Option<HirProgram> {
-    let tokens = axle_lexer::tokenize(source).ok()?;
-    let program = axle_parser::parse(tokens).ok()?;
-    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta)).ok()
-}
+use axle_hir::{HirExpr, HirExprKind, HirFunction, ParamId, ParamRcConvention};
 
 /// The bare parameters the count operations of one body name.
 #[derive(Default)]
@@ -63,7 +54,7 @@ fn test_no_count_operation_names_a_borrows_parameter() {
         }
         let Some(program) = fs::read_to_string(&path)
             .ok()
-            .and_then(|source| lowered(&source, &meta))
+            .and_then(|source| support::lowered(&source, &meta))
         else {
             continue;
         };

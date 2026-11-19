@@ -15,16 +15,7 @@ mod support;
 
 use std::fs;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{CalleeWrites, HirProgram};
-
-use axle_sema::{analyze_with_opts, AnalyzeOptions};
-
-fn lowered(source: &str, meta: &StdlibMetadata) -> Option<HirProgram> {
-    let tokens = axle_lexer::tokenize(source).ok()?;
-    let program = axle_parser::parse(tokens).ok()?;
-    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta)).ok()
-}
+use axle_hir::CalleeWrites;
 
 #[test]
 fn test_every_purity_proven_function_is_summarised_as_writing_nothing() {
@@ -40,7 +31,7 @@ fn test_every_purity_proven_function_is_summarised_as_writing_nothing() {
         let Ok(source) = fs::read_to_string(&path) else {
             continue;
         };
-        let Some(program) = lowered(&source, &meta) else {
+        let Some(program) = support::lowered(&source, &meta) else {
             continue;
         };
         for f in &program.functions {

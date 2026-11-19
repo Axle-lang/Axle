@@ -13,6 +13,9 @@ use std::path::PathBuf;
 use std::{fs, mem};
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::HirProgram;
+
+use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
 /// The workspace's `tests/samples` directory.
 ///
@@ -103,4 +106,16 @@ pub fn stdlib_metadata() -> StdlibMetadata {
         }
     }
     meta
+}
+
+/// `source` lexed, parsed and analysed under `meta`, or `None` when any stage
+/// refuses it.
+///
+/// Allowed unused: each harness compiles this module on its own, and the ones
+/// that only walk the corpus never lower a source themselves.
+#[allow(dead_code)]
+pub fn lowered(source: &str, meta: &StdlibMetadata) -> Option<HirProgram> {
+    let tokens = axle_lexer::tokenize(source).ok()?;
+    let program = axle_parser::parse(tokens).ok()?;
+    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta)).ok()
 }

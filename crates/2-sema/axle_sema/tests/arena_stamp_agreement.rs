@@ -19,16 +19,7 @@ mod support;
 
 use std::fs;
 
-use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
-
-use axle_sema::{analyze_with_opts, AnalyzeOptions};
-
-fn lowered(source: &str, meta: &StdlibMetadata) -> Option<HirProgram> {
-    let tokens = axle_lexer::tokenize(source).ok()?;
-    let program = axle_parser::parse(tokens).ok()?;
-    analyze_with_opts(&program, AnalyzeOptions::with_stdlib(meta)).ok()
-}
 
 /// The user functions of `program` whose body holds an arena allocation the
 /// stamp does not admit.
@@ -54,7 +45,7 @@ fn test_no_function_uses_an_arena_its_stamp_denies() {
         let Ok(source) = fs::read_to_string(&path) else {
             continue;
         };
-        let Some(program) = lowered(&source, &meta) else {
+        let Some(program) = support::lowered(&source, &meta) else {
             continue;
         };
         stamped_users += program
