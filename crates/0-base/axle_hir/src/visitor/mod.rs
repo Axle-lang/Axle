@@ -226,6 +226,7 @@ mod tests {
                 fill_byte: None,
                 headered: false,
                 count_proof: Default::default(),
+                data_init: Default::default(),
             },
         );
         // NullCoalesce(lhs=AwaitTimeout, rhs=ArrayRepeat)
@@ -282,6 +283,7 @@ mod tests {
                 fill_byte: None,
                 headered: false,
                 count_proof: Default::default(),
+                data_init: Default::default(),
             },
         );
         let mut c = IntCounter::default();

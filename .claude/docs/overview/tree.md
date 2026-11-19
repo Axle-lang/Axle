@@ -388,7 +388,7 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     7134  (46 fichiers)
+  expr/                                     7144  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
     allocation.rs                             76
@@ -405,7 +405,7 @@ src/
     field_write.rs                            68
     hand_off.rs                               99
     int_extremum.rs                           42
-    mod.rs                                   596
+    mod.rs                                   606
     new_array.rs                             140
     place_root.rs                             62
     predicates.rs                            306
@@ -442,7 +442,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7356  (52 fichiers)
+  program/                                  7364  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -462,9 +462,9 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3677  (24 fichiers)
+    model/                                  3685  (24 fichiers)
       alloc_strategy.rs                      154
-      analysis_doors.rs                      284
+      analysis_doors.rs                      292
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             409
@@ -608,13 +608,13 @@ src/
     sharing.rs                               101
     trait_release.rs                          34
     writes.rs                                102
-  visitor/                                  1351  (6 fichiers)
+  visitor/                                  1353  (6 fichiers)
     mod.rs                                    24
     rewrite.rs                               356
     visit.rs                                 294
     visit_mut.rs                             284
-    walk_expr.rs                             196
-    walk_expr_mut.rs                         197
+    walk_expr.rs                             197
+    walk_expr_mut.rs                         198
 ```
 
 `axle_sema_kernel`:

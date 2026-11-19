@@ -317,6 +317,16 @@ pub enum HirExprKind {
         /// re-stamped by the compile that consumes it.
         #[serde(skip)]
         count_proof: crate::ArrayCountProof,
+        /// What the buffer holds when the allocator hands it back: `Zeroed` when
+        /// the fill is the zero byte the allocation itself provides, `Unzeroed`
+        /// when a later fill covers every slot or `unzeroed_alloc` elided it.
+        /// Written through [`HirExprKind::set_array_repeat_data_init`] by
+        /// `hir_analyses::alloc_routing` alone, beside `fill_byte`; never
+        /// serialised, so a body carried in the stdlib metadata arrives `Zeroed`
+        /// (the conservative answer) and is re-stamped by the compile that
+        /// consumes it.
+        #[serde(skip)]
+        data_init: crate::program::DataInit,
     },
     /// `[a, ...b, c]` / `a + b` / `a.concat(b)` — build a fresh
     /// runtime-sized heap `T[]` (`Array { size: Dynamic }`) by

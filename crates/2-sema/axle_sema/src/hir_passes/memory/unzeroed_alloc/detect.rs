@@ -124,6 +124,7 @@ pub(super) fn decl_repeat_target(stmt: &HirStmt) -> Option<FillTarget> {
         fill_byte: _,
         headered: _,
         count_proof: _,
+        data_init: _,
     } = &init.kind
     else {
         return None;

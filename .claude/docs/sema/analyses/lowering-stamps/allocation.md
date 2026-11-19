@@ -38,6 +38,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `HirNewArray.data_init` | `DataInit` | `Zeroed` from the builder; `unzeroed_alloc`, through `HirNewArray::set_data_init`, relaxes it to `Unzeroed` | `mem::new_array`, `mem::frame_buffer` | what the payload holds on return; codegen clears it only when `Zeroed` and the tier does not zero it itself |
 | `HirNewArray.supersedes` | `Option<Box<HirReallocSource>>` | `realloc_idiom` | `mem::new_array` | this allocation replaces an older buffer; the copy and the free are gone |
 | `ArrayRepeat.strategy`, `ArrayRepeat.fill_byte` | `HirAllocStrategy`, `Option<u8>` | `alloc_routing` | `aggregates/array/{repeat,fill}.rs` | the tier, and the byte the memset uses (`None` selects the element loop) |
+| `ArrayRepeat.data_init` | `DataInit` | `alloc_routing`, through `HirExprKind::set_array_repeat_data_init`, beside `fill_byte`: `Zeroed` for a zero fill, `Unzeroed` for any other fill or an `unzeroed_alloc`-elided one; never serialised (a carried body arrives `Zeroed`) | `aggregates/array/repeat.rs`, handed to `mem::new_array` for the headered buffer | whether the allocation clears the block before the fill; a zeroed block with a zero fill needs no fill after it |
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 | `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
@@ -99,7 +100,9 @@ the classifier and the runtime huge-page allocator read the same constants.
   width (a zero, `-1` as `0xFF`, `+0.0`);
 - `None` otherwise. `-0.0` is excluded, because its sign bit breaks uniformity.
 
-Codegen reads the byte to pick the `memset` path or the element loop. The stack
+Codegen reads the byte to pick the `memset` path or the element loop, and the
+`data_init` stamped beside it (`Zeroed` exactly when the byte is `Some(0)` and the
+fill is not elided) to decide whether a headered block is cleared. The stack
 tier and the memset share one precondition (`fill_byte.is_some() &&
 total <= STACK_ALLOC_BYTES_MAX`), so the two decisions cannot disagree.
 

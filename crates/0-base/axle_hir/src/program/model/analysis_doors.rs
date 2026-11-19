@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
 
-use crate::program::AnalysesRun;
+use crate::program::{AnalysesRun, DataInit};
 use crate::stmt::LoopUnrollDirective;
 use crate::{
     ArrayCountCheck, BoundsCheckPolicy, BulkBounds, CallConvention, FailureRecord,
@@ -219,6 +219,14 @@ impl HirExprKind {
     pub fn set_array_repeat_fill_byte(&mut self, found: Option<u8>) {
         if let Self::ArrayRepeat { fill_byte, .. } = self {
             *fill_byte = found;
+        }
+    }
+
+    /// Stamp what an `ArrayRepeat`'s buffer holds on return; a no-op for every
+    /// other expression. `hir_analyses::alloc_routing` alone concludes it.
+    pub fn set_array_repeat_data_init(&mut self, found: DataInit) {
+        if let Self::ArrayRepeat { data_init, .. } = self {
+            *data_init = found;
         }
     }
 }

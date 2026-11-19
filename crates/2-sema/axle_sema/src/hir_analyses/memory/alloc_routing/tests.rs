@@ -450,6 +450,7 @@ mod router {
             fill_byte: None,
             headered: false,
             count_proof: Default::default(),
+            data_init: Default::default(),
         }
     }
 
@@ -485,6 +486,54 @@ mod router {
         };
         assert_eq!(fill_byte, Some(0), "a zero fill stamps the memset byte 0");
         assert_eq!(strategy, HirAllocStrategy::StackAlloca);
+    }
+
+    fn repeat_data_init(kind: HirExprKind) -> DataInit {
+        let HirExprKind::ArrayRepeat { data_init, .. } = route(kind).kind else {
+            panic!("expected ArrayRepeat");
+        };
+        data_init
+    }
+
+    /// The allocation provides the zero fill itself, so a zero fill is `Zeroed`;
+    /// every other fill is written over an unzeroed block.
+    #[test]
+    fn test_router_array_repeat_stamps_data_init_from_the_fill() {
+        let zero = array_repeat(int_lit(0, HirType::I32), int_lit(8, HirType::I64));
+        assert_eq!(repeat_data_init(zero), DataInit::Zeroed);
+        let nonzero = array_repeat(int_lit(-1, HirType::I32), int_lit(8, HirType::I64));
+        assert_eq!(repeat_data_init(nonzero), DataInit::Unzeroed);
+        let open_coded = array_repeat(int_lit(0x1234_5678, HirType::I32), int_lit(8, HirType::I64));
+        assert_eq!(repeat_data_init(open_coded), DataInit::Unzeroed);
+    }
+
+    /// A buffer `unzeroed_alloc` proved fully overwritten is never cleared.
+    #[test]
+    fn test_router_array_repeat_overwritten_before_read_is_unzeroed() {
+        let HirExprKind::ArrayRepeat {
+            value,
+            count,
+            strategy,
+            fill_byte,
+            headered,
+            count_proof,
+            data_init,
+            ..
+        } = array_repeat(int_lit(0, HirType::I32), int_lit(8, HirType::I64))
+        else {
+            panic!("expected ArrayRepeat");
+        };
+        let elided = HirExprKind::ArrayRepeat {
+            value,
+            count,
+            uninit_ok: true,
+            strategy,
+            fill_byte,
+            headered,
+            count_proof,
+            data_init,
+        };
+        assert_eq!(repeat_data_init(elided), DataInit::Unzeroed);
     }
 
     #[test]

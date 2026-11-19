@@ -200,6 +200,7 @@ fn array_repeat_impl(
             fill_byte: None,
             headered,
             count_proof: Default::default(),
+            data_init: Default::default(),
         },
     )
 }

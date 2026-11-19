@@ -288,6 +288,7 @@ mod tests {
                 fill_byte: None,
                 headered: false,
                 count_proof: Default::default(),
+                data_init: Default::default(),
             },
             arr_ty(),
         )

@@ -2,7 +2,7 @@
 //! with the strategy `strategy` decides, plus the zeroing every `new T[n]` promises.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{DataInit, HirAllocStrategy, HirExpr, HirExprKind, HirProgram};
 
 use super::strategy;
 
@@ -67,8 +67,15 @@ impl HirVisitMut for AllocRouter {
                 } else {
                     strategy::byte_replicable_fill_byte(value)
                 };
+                // The allocation provides the zero fill itself when the fill is the
+                // zero byte; any other fill, or none, writes every slot after it.
+                let data_init = match fill {
+                    Some(0) => DataInit::Zeroed,
+                    Some(_) | None => DataInit::Unzeroed,
+                };
                 expr.kind.set_array_form_strategy(strat);
                 expr.kind.set_array_repeat_fill_byte(fill);
+                expr.kind.set_array_repeat_data_init(data_init);
             }
             HirExprKind::HeapArrayInit { .. } => {
                 // A dynamic `T[]` literal is always a header-bearing libc-heap

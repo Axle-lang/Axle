@@ -310,18 +310,18 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              93
-  hir_codegen/                             48519  (328 fichiers)
+  hir_codegen/                             48520  (328 fichiers)
     mod.rs                                   213
-    aggregates/                             1594  (16 fichiers)
+    aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
       enum_layout.rs                          64
       enum_tag.rs                             23
       mod.rs                                  31
       scoped_path.rs                          49
       self_expr.rs                            32
-      tests.rs                              1149  [test]
+      tests.rs                              1197  [test]
       tuple.rs                                53
-      array/                                1242  (8 fichiers)
+      array/                                1241  (8 fichiers)
         alloc.rs                             262
         concat.rs                            346
         fill.rs                              145
@@ -329,7 +329,7 @@ src/
         init.rs                               76
         layout.rs                             65
         mod.rs                                27
-        repeat.rs                            202
+        repeat.rs                            201
     alloc/                                  5721  (26 fichiers)
       abandoned.rs                            72
       arena_alloc.rs                         371
@@ -462,13 +462,13 @@ src/
       mod.rs                                  16
       termination.rs                          38
       tests.rs                               145  [test]
-    expr/                                   4106  (28 fichiers)
+    expr/                                   4108  (28 fichiers)
       args.rs                                233
       args_tests.rs                          349
       calls.rs                               331
       casts.rs                               313
       control.rs                             202
-      dispatcher.rs                          218
+      dispatcher.rs                          220
       fn_value.rs                            142
       int_width.rs                            48
       layout_query.rs                         67

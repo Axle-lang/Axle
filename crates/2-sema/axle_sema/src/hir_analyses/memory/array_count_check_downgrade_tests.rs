@@ -58,6 +58,7 @@ fn array_repeat() -> HirExpr {
             fill_byte: None,
             headered: true,
             count_proof: ArrayCountProof::default(),
+            data_init: Default::default(),
         },
     )
 }

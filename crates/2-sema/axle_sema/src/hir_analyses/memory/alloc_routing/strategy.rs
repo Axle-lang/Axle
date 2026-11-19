@@ -357,6 +357,7 @@ mod tests {
                 fill_byte: None,
                 headered: true,
                 count_proof: Default::default(),
+                data_init: Default::default(),
             },
         );
         assert_eq!(
@@ -460,6 +461,7 @@ mod tests {
                 fill_byte: None,
                 headered: false,
                 count_proof: Default::default(),
+                data_init: Default::default(),
             },
         )
     }

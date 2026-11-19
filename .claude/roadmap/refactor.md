@@ -2731,11 +2731,20 @@ contrôles de compte de `new T[n]` et `[v; n]` sont un seul décideur posé sur 
 interdit au codegen de lire une table indexée par `HirNodeId` ; la longueur d'un accès
 de voie vectorielle est posée par sema (`CallEffect::buffer_len`) ; la résolution
 d'adresse de receveur nomme toutes les variantes ; l'éligibilité au transport d'échec
-est un fait (`HirFunction::failure_record`).
+est un fait (`HirFunction::failure_record`) ; le verdict de retour `nonnull` / `noundef`
+(`HirFunction::return_pointer_claim`), le rôle de répartiteur de la fonction de libération d'un trait
+(`HirFunction::trait_release_body`) et l'initialisation du tampon d'un `T[n](v)`
+(`ArrayRepeat.data_init`) sont des faits posés par sema ; `field_inline` supprime les libérations
+d'un enfant replié et le codegen les refuse (`HirStmtKind::released_object`).
 
-Reste : les constats 11, 13 et 14 de l'audit, chacun avec son obstacle dans la section
-*Status* (11 et 14 un champ sur un nœud dont la taille ou le format est figé, 13 un modèle
-d'alias). Les constats 15 à 18 et la table « defaults »
+Reste, dans l'ordre :
+
+| # | Constat | Obstacle |
+|---|---|---|
+| 11 | la lecture d'un champ d'un struct stocké en ligne dans un élément de tableau (`read/place.rs::is_inline_struct_element`, récursif) | le fait se pose sur `HirFieldExpr`, que ~55 sites construisent en littéral (dont `drop_insertion`, `hir_checks`, `axle_hir_facts`) : un champ `#[serde(skip)]` demande de les toucher tous, et `HirExpr` a sa taille figée. Un classeur dans `axle_hir` (à côté de `HirLValue::inline_index_root`) déplacerait la fonction sans la décider |
+| 13 | les caches par bloc du pointeur de tas d'un local (`ctx/cache/*`, 37 sites) | la règle « seuls `addr_of` ou un appel atteignent l'alloca » n'a pas de décideur sema : `AddressTaken` ne voit que `&x` explicite, pas le passage par adresse d'un struct `mut`, la capture d'environnement ni les arguments de `spawn`. Le modèle d'alias d'ownership range des valeurs (`BackingId`), pas des emplacements. La piste est `CalleeWrites` : `Nothing` et `ScalarStores` prouvent déjà qu'aucun tableau ne bouge, d'où un fait « cet appel ne déplace aucun tampon » posé sur l'appel, comme `preserves_caller_locals` |
+
+Les constats 15 à 18 et la table « defaults »
 sont jugés : chaque défaut va dans le sens sûr.
 
 **Garde** : un test IR vu rouge par point ; une règle `axle_internal_lint` quand la

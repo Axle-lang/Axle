@@ -88,6 +88,9 @@ pub(in crate::hir_codegen) struct ArrayRepeatPlan {
     pub layout: BufferLayout,
     /// What sema proved about `count`: the guards the headered path emits.
     pub count_proof: ArrayCountProof,
+    /// What the headered buffer holds when the allocation returns: `Zeroed` is
+    /// the whole zero fill, so no fill follows it.
+    pub data_init: DataInit,
 }
 
 /// `T[count]` / `T[count](value)`: routes the sema-finalised plan to the
@@ -104,6 +107,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
         content,
         layout,
         count_proof: _,
+        data_init: _,
     } = plan;
     match layout {
         BufferLayout::Headered => return array_repeat_headered(cg, value, count, plan),
@@ -173,17 +177,12 @@ fn array_repeat_headered<'ctx, 'hir>(
         content,
         layout: _,
         count_proof,
+        data_init,
     } = plan;
-    let zero_fill = fill_byte == Some(0);
-    // A buffer a following loop fully overwrites needs no zeroing.
-    let init = if zero_fill && content == InitialContent::Filled {
-        DataInit::Zeroed
-    } else {
-        DataInit::Unzeroed
-    };
-    let buffer = mem::new_array(cg, &value.ty, count, strategy, count_proof, init, None)?;
-    // A zero fill was handled by `init`; only a non-zero fill remains.
-    if content == InitialContent::OverwrittenBeforeRead || zero_fill {
+    let buffer = mem::new_array(cg, &value.ty, count, strategy, count_proof, data_init, None)?;
+    // A zeroed buffer already holds the zero fill; only a non-zero fill remains.
+    let zero_filled = data_init == DataInit::Zeroed && fill_byte == Some(0);
+    if content == InitialContent::OverwrittenBeforeRead || zero_filled {
         return Ok(buffer);
     }
     let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;
