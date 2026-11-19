@@ -202,6 +202,18 @@ fn test_prune_leaves_a_carried_body_alone() {
 }
 
 #[test]
+fn test_verify_leaves_a_carried_bodys_unproven_teardown_to_its_own_compilation() {
+    let (mut program, _) = program_with_candidate();
+    program.functions[0].carried_body = true;
+    let unproven = FieldClaims::new();
+    prune(&mut program, &unproven);
+    assert!(
+        check_of(&program, &unproven).is_consistent(),
+        "prune keeps the carried teardown, so verify must not hold it against this plan"
+    );
+}
+
+#[test]
 fn test_verify_accepts_a_surviving_candidate_the_plan_proves() {
     let (program, holder) = program_with_candidate();
     assert!(check_of(&program, &proven_fields(holder)).is_consistent());

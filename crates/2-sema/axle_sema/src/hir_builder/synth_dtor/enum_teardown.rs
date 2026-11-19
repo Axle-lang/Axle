@@ -110,13 +110,19 @@ fn is_candidate_statement(stmt: &HirStmt, locals: &HashSet<LocalId>) -> bool {
     }
 }
 
+/// `true` for a destructor whose candidates this compilation settles. A body
+/// compiled elsewhere (`carried_body`) had its teardowns proved by its own
+/// compilation, and the drop walk skips it too: [`prune`] leaves it alone and
+/// [`TeardownClaims::of`] does not hold it against this plan.
+fn settles_its_candidates_here(destructor: &HirFunction) -> bool {
+    !destructor.carried_body
+}
+
 /// Delete every candidate teardown whose field `proven` does not hold.
-///
-/// A body compiled elsewhere (`carried_body`) is left alone: its releases were
-/// proved by its own compilation, and the drop walk skips it too.
 pub(crate) fn prune(program: &mut HirProgram, proven: &FieldClaims<TypeId, u32>) {
     for destructor in &mut program.functions {
-        if destructor.kind.destructor_class().is_none() || destructor.carried_body {
+        if destructor.kind.destructor_class().is_none() || !settles_its_candidates_here(destructor)
+        {
             continue;
         }
         let refused: HashSet<LocalId> = candidates(destructor)
@@ -140,8 +146,9 @@ pub(crate) struct TeardownClaims {
 }
 
 impl TeardownClaims {
-    /// The claims of `program`'s destructors: every candidate still in a body,
-    /// and every proven field an author's `drop()` keeps, whose fate is then the
+    /// The claims of `program`'s destructors: every candidate still in a body
+    /// this compilation settles, every proven candidate of a carried one, and
+    /// every proven field an author's `drop()` keeps, whose fate is then the
     /// author's and not a release left out.
     pub(crate) fn of(
         program: &HirProgram,
@@ -153,8 +160,11 @@ impl TeardownClaims {
             let HirFunctionKind::Destructor { class, self_param } = destructor.kind else {
                 continue;
             };
+            let settled_here = settles_its_candidates_here(destructor);
             for candidate in candidates(destructor) {
-                claims.claim_field(candidate.holder, candidate.index);
+                if settled_here || proven.holds(&candidate.holder, &candidate.index) {
+                    claims.claim_field(candidate.holder, candidate.index);
+                }
             }
             for index in kept_by_author(destructor, self_param, ownership) {
                 if proven.holds(&class, &index) {
