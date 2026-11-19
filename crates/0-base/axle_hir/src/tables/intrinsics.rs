@@ -25,8 +25,8 @@ use axle_common::abi::libm_symbol;
 ///
 /// Scope is deliberately narrow: only the faithful, single-argument
 /// rounding / sign / root operations — in `f64`, plus the `f32` `floor` and
-/// `ceil` that an `f32` rounding-to-integer converts from directly. The transcendental symbols
-/// (`sin` / `exp` / `pow` / …) are excluded — their `@llvm.*` forms
+/// `ceil` that an `f32` rounding-to-integer converts from directly. The
+/// transcendental symbols (`sin` / `exp` / `pow` / …) are excluded — their `@llvm.*` forms
 /// still lower to a libm call *and* carry a different precision contract, so
 /// there is no speed win and a real risk of semantic drift. Their
 /// declaration's memory effect is sema's `purity` stamp, not this table's.
@@ -73,6 +73,36 @@ impl IntrinsicLowering {
             libm_symbol::FLOORF => Some(Self::FloorF32),
             libm_symbol::CEILF => Some(Self::CeilF32),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The symbols the whitelist lowers, as `libm_symbol` names them.
+    const LOWERED: [&str; 7] = [
+        libm_symbol::SQRT,
+        libm_symbol::FABS,
+        libm_symbol::FLOOR,
+        libm_symbol::CEIL,
+        libm_symbol::TRUNC,
+        libm_symbol::FLOORF,
+        libm_symbol::CEILF,
+    ];
+
+    /// The lowering whitelist and `libm_symbol`'s memory-effect list name the
+    /// same seven symbols: each lowered one claims no memory effect, and none of
+    /// the errno-only routines is lowered.
+    #[test]
+    fn test_for_symbol_lowers_exactly_the_effect_free_libm_roots() {
+        for symbol in LOWERED {
+            assert!(IntrinsicLowering::for_symbol(symbol).is_some(), "{symbol}");
+            assert!(libm_symbol::claims_no_memory_effect(symbol), "{symbol}");
+        }
+        for symbol in libm_symbol::ERRNO_ONLY {
+            assert!(IntrinsicLowering::for_symbol(symbol).is_none(), "{symbol}");
         }
     }
 }

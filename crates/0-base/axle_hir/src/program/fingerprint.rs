@@ -346,7 +346,8 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     unordered(nonneg_locals, h);
     debug_hash(span, h);
     debug_hash(fp_mode, h);
-    debug_hash(&!escapes.is_empty(), h);
+    let may_throw = !escapes.is_empty();
+    debug_hash(&may_throw, h);
     debug_hash(returns_owned_string, h);
     debug_hash(returns_fresh_alloc, h);
     debug_hash(uses_arena, h);

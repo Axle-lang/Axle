@@ -280,23 +280,6 @@ impl Complete {
     }
 }
 
-impl Complete {
-    /// The length of the buffer a vector `load` / `store` / `storeCompressed`
-    /// addresses through `args[0]`.
-    ///
-    /// Only a constant is stamped: the lanes are unchecked, so a header answer
-    /// would guard nothing and would address the buffer through the same flat
-    /// pointer [`HirLenSource::Unknown`] does. A re-bound local's count belongs
-    /// to its first buffer, so it reads `Unknown`, as does a receiver with no
-    /// declaring count.
-    fn lane_buffer_len(&self, buffer: &HirExpr) -> HirLenSource {
-        match self.buffer_len(buffer) {
-            Some(HirLenSource::Const(count)) => HirLenSource::Const(count),
-            Some(HirLenSource::Header | HirLenSource::Unknown) | None => HirLenSource::Unknown,
-        }
-    }
-}
-
 impl HirVisitMut for Complete {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Index(i) = &mut expr.kind {
@@ -307,9 +290,12 @@ impl HirVisitMut for Complete {
         if let HirExprKind::Call(call) = &mut expr.kind {
             if let HirCallTarget::VectorBuiltin { op, .. } = &call.target {
                 if op.addresses_buffer() {
-                    let stamped = call.args.first().map(|buffer| self.lane_buffer_len(buffer));
+                    // The door keeps a constant alone: the lanes are unchecked,
+                    // so a header answer would guard nothing.
+                    let stamped = call.args.first().map(|buffer| self.buffer_len(buffer));
                     if let Some(len) = stamped {
-                        call.effect.set_buffer_len(len);
+                        call.effect
+                            .set_buffer_len(len.unwrap_or(HirLenSource::Unknown));
                     }
                 }
             }

@@ -81,7 +81,7 @@ impl StableCallees {
             .filter(|f| proven.contains(&f.id) || returns_without_unwinding(program, f))
             .filter_map(|f| {
                 let stored = f.writes_when_called.stored_slots()?;
-                Some((f.id, stored.into_iter().collect()))
+                Some((f.id, stored.iter().copied().collect()))
             })
             .collect();
         Self { slots }

@@ -344,8 +344,8 @@ impl HirFunction {
 
     /// Stamp [`Self::trait_release_body`] — the fact's one write door.
     /// `hir_passes::dispatch::shared_trait_destroy` is the single pass that concludes it.
-    pub fn set_trait_release_body(&mut self, role: crate::TraitReleaseBody) {
-        self.trait_release_body = role;
+    pub fn set_trait_release_body(&mut self, trait_release_body: crate::TraitReleaseBody) {
+        self.trait_release_body = trait_release_body;
     }
 
     /// Stamp [`Self::return_pointer_claim`] — the fact's one write door.

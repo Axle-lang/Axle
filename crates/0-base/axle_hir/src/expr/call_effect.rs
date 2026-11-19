@@ -17,8 +17,7 @@
 use std::num::NonZeroU32;
 
 use super::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
-use super::IntExtremum;
-use super::{AccessBytes, HirLenSource};
+use super::{AccessBytes, HirLenSource, IntExtremum};
 use crate::stmt::HirStmt;
 use crate::tables::vector_math::VectorMath;
 use crate::verdict::ProvenRange;
@@ -134,11 +133,11 @@ pub struct CallEffect {
     /// so every call in the program does not grow for a fact a few carry.
     /// Not persisted: it rests on the declaring local of one build.
     #[serde(skip)]
-    pub buffer_lanes: LaneCount,
+    pub buffer_elements: BufferElementCount,
     /// For a vector builtin that addresses a buffer (`load`, `store`,
     /// `storeCompressed`): what its lanes may claim about the bytes of
-    /// `args[0]` — the verdict an index into that buffer carries, for the same
-    /// reason. Stamped by `axle_sema::hir_analyses::access_bytes` and read by
+    /// `args[0]` — the verdict an index into that buffer carries in its own
+    /// `bytes`. Stamped by `axle_sema::hir_analyses::access_bytes` and read by
     /// codegen's alias tag; every other call keeps the default, unread.
     ///
     /// Defaults to [`AccessBytes::Reinterpreted`], which states nothing.
@@ -278,14 +277,16 @@ impl CallEffect {
     }
 
     /// Stamp [`Self::buffer_len`]; `hir_analyses::len_source` alone concludes
-    /// it.
+    /// it. Only a constant is kept: the lanes are unchecked, so a header answer
+    /// would guard nothing and address the buffer as `Unknown` does, and a
+    /// count past 32 bits reads as unknown too.
     pub fn set_buffer_len(&mut self, buffer_len: HirLenSource) {
-        self.buffer_lanes = LaneCount::of(buffer_len);
+        self.buffer_elements = BufferElementCount::of(buffer_len);
     }
 
     /// Where the element count of a lane access's buffer comes from.
     pub fn buffer_len(&self) -> HirLenSource {
-        self.buffer_lanes.len_source()
+        self.buffer_elements.len_source()
     }
 
     /// Stamp whether control comes back from this call. The one writer of
@@ -372,11 +373,11 @@ impl CallEffect {
 /// or one that does not fit in 32 bits, reads as unknown: the direction that
 /// keeps the flat address and its guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct LaneCount {
+pub struct BufferElementCount {
     count: Option<NonZeroU32>,
 }
 
-impl LaneCount {
+impl BufferElementCount {
     /// The compact form of `source`; anything but a representable constant is
     /// unknown.
     fn of(source: HirLenSource) -> Self {
@@ -384,7 +385,7 @@ impl LaneCount {
             HirLenSource::Const(n) => u32::try_from(n).ok().and_then(NonZeroU32::new),
             HirLenSource::Unknown | HirLenSource::Header => None,
         };
-        LaneCount { count }
+        BufferElementCount { count }
     }
 
     /// The count as the length source an element access reads.

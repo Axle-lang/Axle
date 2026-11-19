@@ -25,6 +25,9 @@ pub struct FieldSlot {
     pub index: u32,
 }
 
+/// The slots of a summary that stores none, borrowed by [`CalleeWrites::stored_slots`].
+static NO_SLOTS: BTreeSet<FieldSlot> = BTreeSet::new();
+
 /// What running a function's body may write outside its own frame,
 /// transitively over everything it calls.
 ///
@@ -77,10 +80,10 @@ impl CalleeWrites {
 
     /// The field slots a call may store scalars into, or `None` when it may
     /// write anything. Empty for a function that writes nothing.
-    pub fn stored_slots(&self) -> Option<BTreeSet<FieldSlot>> {
+    pub fn stored_slots(&self) -> Option<&BTreeSet<FieldSlot>> {
         match self {
-            CalleeWrites::Nothing => Some(BTreeSet::new()),
-            CalleeWrites::ScalarStores { slots } => Some(slots.clone()),
+            CalleeWrites::Nothing => Some(&NO_SLOTS),
+            CalleeWrites::ScalarStores { slots } => Some(slots),
             CalleeWrites::Anything => None,
         }
     }
@@ -127,7 +130,7 @@ mod tests {
         let joined = CalleeWrites::scalar_field(slot(1)).join(&CalleeWrites::scalar_field(slot(2)));
         assert_eq!(
             joined.stored_slots(),
-            Some(BTreeSet::from([slot(1), slot(2)]))
+            Some(&BTreeSet::from([slot(1), slot(2)]))
         );
     }
 
@@ -154,10 +157,10 @@ mod tests {
 
     #[test]
     fn test_stored_slots_of_nothing_is_empty_and_an_element_store_names_no_slot() {
-        assert_eq!(CalleeWrites::Nothing.stored_slots(), Some(BTreeSet::new()));
+        assert_eq!(CalleeWrites::Nothing.stored_slots(), Some(&BTreeSet::new()));
         assert_eq!(
             CalleeWrites::scalar_element().stored_slots(),
-            Some(BTreeSet::new())
+            Some(&BTreeSet::new())
         );
         assert!(!CalleeWrites::scalar_element().is_nothing());
     }

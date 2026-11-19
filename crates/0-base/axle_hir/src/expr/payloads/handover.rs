@@ -54,8 +54,9 @@ impl ArgHandover {
     pub fn frame_gives_up(&self) -> bool {
         match self {
             ArgHandover::Transferred(_) | ArgHandover::Abandoned => true,
-            ArgHandover::RootTransferred { .. } => false,
-            ArgHandover::Lent | ArgHandover::CoOwned { .. } => false,
+            ArgHandover::RootTransferred { .. }
+            | ArgHandover::Lent
+            | ArgHandover::CoOwned { .. } => false,
         }
     }
 

@@ -260,12 +260,13 @@ pub struct HirNewArray {
     pub count_ceiling: Box<CountCeiling>,
     /// What the data region holds on return — see [`DataInit`]. Zeroed unless
     /// the author wrote `new unzeroed T[n]` or `unzeroed_alloc` proved the buffer
-    /// fully written before any read or teardown. Written through
-    /// [`Self::set_data_init`] by three callers that run before `alloc_routing`
-    /// derives the tier from it: the builder (the written request),
-    /// `unzeroed_alloc` and the calloc elision of `array_idioms` (the proofs, which
-    /// only move toward `Unzeroed`), and `settle_unzeroed_request` (which moves a
-    /// request back to `Zeroed` for an element that owns something).
+    /// fully written before any read or teardown. The builder states the written
+    /// request in the literal; after it, [`Self::set_data_init`] has two callers,
+    /// both run before `alloc_routing` derives the tier from it:
+    /// [`crate::HirStmt::set_declared_array_uninit_ok`], the door of the proofs
+    /// (`unzeroed_alloc` and the calloc elision of `array_idioms`, which only move
+    /// toward `Unzeroed`), and [`Self::settle_unzeroed_request`], which moves a
+    /// request back to `Zeroed` for an element that owns something.
     ///
     /// The header records `length = count`, so the scope-exit per-element walk
     /// over an owning-element buffer visits every slot: zeroed slots read as

@@ -20,7 +20,7 @@ use crate::stmt::ColdArm;
 
 impl HirProgram {
     /// Replace the sites behind every class's sharing verdict — the one write
-    /// door of [`OwnershipProofs::sharing_witnesses`]. The list is sorted here, so a report
+    /// door of [`crate::OwnershipProofs::sharing_witnesses`]. The list is sorted here, so a report
     /// read from it is byte-stable whatever order the analysis found the sites.
     pub fn set_sharing_witnesses(&mut self, mut witnesses: Vec<crate::SharingWitness>) {
         witnesses.sort();
@@ -29,7 +29,7 @@ impl HirProgram {
     }
 
     /// Record what each field owns of its payload — the one write door of
-    /// [`OwnershipProofs::field_payloads`]. Written once, by `synth_dtor`,
+    /// [`crate::OwnershipProofs::field_payloads`]. Written once, by `synth_dtor`,
     /// before the destructors that read it exist.
     pub fn set_field_payloads(&mut self, payloads: crate::FieldPayloadOwnership) {
         self.ownership_proofs.field_payloads = Some(payloads);
