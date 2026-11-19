@@ -7,8 +7,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    visitor, ArraySize, CastKind, DataInit, FunctionId, HirCallTarget, HirForOfStmt, HirForPattern,
-    HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
+    visitor, ArraySize, BoundsCheckPolicy, CastKind, DataInit, FunctionId, HirCallTarget,
+    HirForOfStmt, HirForPattern, HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
 };
 
 use super::*;
@@ -204,11 +204,7 @@ fn test_gather_prefetch_clamps_the_lookahead() {
     );
     assert_eq!(
         inner.check,
-        Stamped::new(
-            BoundsCheckPolicy::Elided,
-            PassId::Lowering,
-            Reason::SynthesisedInBounds
-        ),
+        Stamped::synthesised_in_bounds(),
         "the clamp is the proof, so the read carries no guard"
     );
 }

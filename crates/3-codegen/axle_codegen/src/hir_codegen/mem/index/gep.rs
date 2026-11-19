@@ -373,7 +373,8 @@ mod tests {
         AccessBytes, ArithOp, ArrayCountCheck, BoundsCheckPolicy, DataInit, HirAllocStrategy,
         HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLenSource,
         HirNewArray, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, IndexSignedness, LocalId, ParamId, ScalarSignedness,
+        HirVariableDecl, IndexSignedness, LocalId, ParamId, PassId, Reason, ScalarSignedness,
+        Stamped,
     };
 
     use axle_codegen_kernel::ir::Context;
@@ -425,11 +426,7 @@ mod tests {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::Stamped::new(
-                    check,
-                    axle_hir::PassId::Lowering,
-                    axle_hir::Reason::SynthesisedInBounds,
-                ),
+                check: Stamped::new(check, PassId::Lowering, Reason::SynthesisedInBounds),
                 len_source,
                 bytes: AccessBytes::default(),
             }),

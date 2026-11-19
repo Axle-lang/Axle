@@ -60,11 +60,10 @@ use axle_common::limits::PREFETCH_DISTANCE;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
-    refresh_subtree_ids, visitor, AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, CmpOp,
-    HirArithBinary, HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr,
-    HirExprKind, HirForPattern, HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind,
-    HirType, IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, PassId, Reason,
-    ScalarSignedness, Stamped,
+    refresh_subtree_ids, visitor, AccessBytes, ArithOp, CastKind, CmpOp, HirArithBinary,
+    HirArrayLen, HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind,
+    HirForPattern, HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType,
+    IndexSignedness, LocalId, NodeBuilder, NodeIdAllocator, Reason, ScalarSignedness, Stamped,
 };
 
 use recognise::Gather;
@@ -237,11 +236,7 @@ impl Prefetcher<'_> {
                 // whenever `len > 0`. A program reaching `len == 0` next does an
                 // out-of-range read that traps, so the hint only precedes the
                 // fault. `Checked` would trap on the hint.
-                check: Stamped::new(
-                    BoundsCheckPolicy::Elided,
-                    PassId::Lowering,
-                    Reason::SynthesisedInBounds,
-                ),
+                check: Stamped::synthesised_in_bounds(),
                 len_source: g.inner_len,
                 bytes: AccessBytes::default(),
             }),
@@ -265,11 +260,7 @@ impl Prefetcher<'_> {
                 // Addressed without a guard: an out-of-range prefetch is a
                 // hardware no-op, and codegen forms the address without an
                 // `inbounds` claim so no fold rests on it.
-                check: Stamped::new(
-                    BoundsCheckPolicy::Elided,
-                    PassId::Lowering,
-                    Reason::SynthesisedInBounds,
-                ),
+                check: Stamped::synthesised_in_bounds(),
                 len_source: g.base_len,
                 bytes: AccessBytes::default(),
             }),

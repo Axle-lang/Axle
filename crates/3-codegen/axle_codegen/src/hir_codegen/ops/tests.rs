@@ -11,9 +11,9 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    AccessBytes, ArithExactness, ArithOp, BitOp, BoundsCheckPolicy, CmpOp, DivFacts, DivGuard,
-    FpMode, HirExpr, HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram,
-    HirStmt, HirStmtKind, HirType, IndexSignedness, Interval, ParamAbiAttrs, ParamId, ProvenRange,
+    AccessBytes, ArithExactness, ArithOp, BitOp, CmpOp, DivFacts, DivGuard, FpMode, HirExpr,
+    HirExprKind, HirFunction, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
+    HirStmtKind, HirType, IndexSignedness, Interval, ParamAbiAttrs, ParamId, ProvenRange,
     ScalarSignedness, SlotClass, Stamped, UnaryOp,
 };
 
@@ -267,7 +267,7 @@ fn unary_logical_not_bool_compiles() {
 /// erase fires and the module stays well-formed.
 #[test]
 fn unary_logical_not_over_bool_index_verifies() {
-    use axle_hir::{ArraySize, HirParameter, ParamId, PassId, Reason};
+    use axle_hir::{ArraySize, HirParameter, ParamId};
     let ctx = Context::new();
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
@@ -287,11 +287,7 @@ fn unary_logical_not_over_bool_index_verifies() {
             )),
             idx: Box::new(int_lit(0)),
             idx_signedness: IndexSignedness::default(),
-            check: Stamped::new(
-                BoundsCheckPolicy::Elided,
-                PassId::Lowering,
-                Reason::SynthesisedInBounds,
-            ),
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),
@@ -1611,7 +1607,7 @@ fn test_logical_not_of_plain_bool_is_xor_with_true() {
 /// flipping the truncated bit, so no `xor i1` survives.
 #[test]
 fn test_logical_not_over_bool_element_compares_the_stored_byte() {
-    use axle_hir::{ArraySize, PassId, Reason};
+    use axle_hir::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
         size: ArraySize::Static(4),
@@ -1634,11 +1630,7 @@ fn test_logical_not_over_bool_element_compares_the_stored_byte() {
                 HirExprKind::IntLiteral(0),
             )),
             idx_signedness: IndexSignedness::default(),
-            check: Stamped::new(
-                BoundsCheckPolicy::Elided,
-                PassId::Lowering,
-                Reason::SynthesisedInBounds,
-            ),
+            check: Stamped::synthesised_in_bounds(),
             len_source: HirLenSource::Unknown,
             bytes: AccessBytes::default(),
         }),

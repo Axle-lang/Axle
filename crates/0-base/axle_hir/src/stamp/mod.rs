@@ -51,6 +51,8 @@ pub use pass::PassId;
 pub use reason::Reason;
 use serde::{Deserialize, Serialize};
 
+use crate::expr::BoundsCheckPolicy;
+
 /// A fact, the pass that proved it, and the rule it proved it under.
 ///
 /// Read through [`value`](Self::value) at a consumer; construct through
@@ -92,6 +94,18 @@ impl<T> Stamped<T> {
             return None;
         }
         Some(format!("[{:?}: {:?}]", self.by, self.why))
+    }
+}
+
+impl Stamped<BoundsCheckPolicy> {
+    /// An access the compiler built over an index it chose inside a buffer it
+    /// chose: no guard, concluded at lowering.
+    pub fn synthesised_in_bounds() -> Self {
+        Self::new(
+            BoundsCheckPolicy::Elided,
+            PassId::Lowering,
+            Reason::SynthesisedInBounds,
+        )
     }
 }
 
