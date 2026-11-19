@@ -22,7 +22,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt};
+use axle_hir::{
+    naming, CalleeReceiver, HirCallExpr, HirParameter, HirProgram, HirStmt, LocalId, ParamId,
+};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::result_sources::ResultSources;
 use axle_sema_kernel::dataflow::loop_jumps::{Jump, LoopJumps, Recorded};
@@ -38,8 +40,8 @@ use crate::error::SemanticError;
 pub(super) struct Tracker<'a> {
     pub(super) facts: &'a OwnershipFacts,
     pub(super) program: &'a HirProgram,
-    pub(super) local_names: &'a HashMap<u32, String>,
-    pub(super) param_names: &'a HashMap<u32, String>,
+    pub(super) local_names: &'a HashMap<LocalId, String>,
+    pub(super) param_names: &'a HashMap<ParamId, String>,
     /// The current function's parameters, for the one question the name
     /// map cannot answer: was this binding **transferred** to us? A
     /// `drop p` is legitimate exactly when `p` is `own`.
@@ -101,12 +103,12 @@ impl<'a> Tracker<'a> {
                 .local_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| naming::fallback_local_label(id)),
+                .unwrap_or_else(|| naming::fallback_local_label(id.0)),
             BindingKey::Param(id) => self
                 .param_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| naming::fallback_param_label(id)),
+                .unwrap_or_else(|| naming::fallback_param_label(id.0)),
             BindingKey::Element { root, index } => {
                 format!("{}[{index}]", self.name_of(root.key()))
             }
@@ -189,7 +191,7 @@ impl<'a> Tracker<'a> {
     ///
     /// Reporting only at [`Self::leave_function`] would miss these: the forget
     /// erases the charge before the exit is reached.
-    pub(super) fn leave_scope(&mut self, state: &mut State, locals: &[u32]) {
+    pub(super) fn leave_scope(&mut self, state: &mut State, locals: &[LocalId]) {
         self.report_partial_drops(
             state,
             |key| matches!(key, BindingKey::Local(id) if locals.contains(&id)),

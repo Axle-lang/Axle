@@ -7,6 +7,7 @@
 //! diagnostic a merge reports does not depend on the order the arms were met.
 
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
+use axle_hir::{LocalId, ParamId};
 
 use super::field_chain::FieldChain;
 
@@ -16,8 +17,8 @@ use super::field_chain::FieldChain;
 // `Ord` so diagnostics keyed by binding come out in a deterministic order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum BindingKey {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
     /// A **field** of a local or parameter, keyed by the root it belongs to
     /// and the whole chain of fields read out of it (`n.l.buf` is `n` then
     /// `l` then `buf`, never `n` and `buf`).
@@ -52,8 +53,8 @@ pub(super) enum BindingKey {
 /// could not be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum BindingRoot {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
 }
 
 impl BindingRoot {
@@ -65,21 +66,21 @@ impl BindingRoot {
         }
     }
 
-    fn is_local_of(self, locals: &[u32]) -> bool {
+    fn is_local_of(self, locals: &[LocalId]) -> bool {
         matches!(self, BindingRoot::Local(id) if locals.contains(&id))
     }
 }
 
 impl BindingKey {
     /// Whether this key addresses a field read out of one of `locals`.
-    pub(super) fn is_field_of(&self, locals: &[u32]) -> bool {
+    pub(super) fn is_field_of(&self, locals: &[LocalId]) -> bool {
         matches!(self, BindingKey::Field { root, .. } if root.is_local_of(locals))
     }
 
     /// Whether this key addresses `Local(id)` for one of `locals`, or a field
     /// read out of such a local. Used to drop a scope's bindings — and the
     /// fields of the objects they hold — before a branch or loop join.
-    pub(super) fn is_local_or_field_of(&self, locals: &[u32]) -> bool {
+    pub(super) fn is_local_or_field_of(&self, locals: &[LocalId]) -> bool {
         match self {
             BindingKey::Local(id) => locals.contains(id),
             BindingKey::Field { root, .. } | BindingKey::Element { root, .. } => {

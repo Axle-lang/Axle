@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::HirParameter;
+use axle_hir::{HirParameter, LocalId};
 
 use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
 
@@ -74,7 +74,7 @@ impl State {
     /// tracker reports a field still charged on a scope's locals *before*
     /// calling this (the tracker's `leave_scope`): `b`'s destructor runs at this
     /// point and releases that field a second time.
-    pub(super) fn forget_local_keys(&mut self, locals: &[u32]) {
+    pub(super) fn forget_local_keys(&mut self, locals: &[LocalId]) {
         self.binds
             .retain(|key, _| !key.is_local_or_field_of(locals));
         self.dependents.forget_locals(locals);
@@ -226,7 +226,7 @@ pub(super) fn seed_params(params: &[HirParameter], state: &mut State) {
             OwnershipKind::Owned => BindingState::LiveOwned,
             OwnershipKind::Mutable | OwnershipKind::Borrowed => BindingState::LiveBorrow,
         };
-        state.set(BindingKey::Param(p.id.0), s);
+        state.set(BindingKey::Param(p.id), s);
     }
 }
 
@@ -282,7 +282,7 @@ mod tests {
 
     fn element_key(local: u32, index: i128) -> BindingKey {
         BindingKey::Element {
-            root: BindingRoot::Local(local),
+            root: BindingRoot::Local(LocalId::new(local)),
             index,
         }
     }
@@ -348,7 +348,7 @@ mod tests {
     /// both paths; the meet keeps the drop, not the move, as the state.
     #[test]
     fn test_meet_of_a_consume_and_a_drop_on_the_two_arms_is_dropped() {
-        let key = BindingKey::Local(0);
+        let key = BindingKey::Local(LocalId::new(0));
         let mut then_arm = State::default();
         then_arm.set(key, BindingState::Consumed { at: at(10) });
         let mut else_arm = State::default();
@@ -364,22 +364,22 @@ mod tests {
     #[test]
     fn test_forget_local_keys_drops_a_local_and_its_fields_only() {
         let mut state = State::default();
-        state.set(BindingKey::Local(0), BindingState::LiveOwned);
-        state.set(BindingKey::Local(1), BindingState::LiveOwned);
-        state.set(BindingKey::Param(0), BindingState::LiveBorrow);
+        state.set(BindingKey::Local(LocalId::new(0)), BindingState::LiveOwned);
+        state.set(BindingKey::Local(LocalId::new(1)), BindingState::LiveOwned);
+        state.set(BindingKey::Param(ParamId::new(0)), BindingState::LiveBorrow);
         state.set(field_key(0, 2), BindingState::LiveOwned);
         state.set(field_key(1, 2), BindingState::LiveOwned);
         state.set(element_key(0, 3), BindingState::LiveOwned);
-        state.forget_local_keys(&[0]);
-        assert_eq!(state.get(BindingKey::Local(0)), None);
+        state.forget_local_keys(&[LocalId::new(0)]);
+        assert_eq!(state.get(BindingKey::Local(LocalId::new(0))), None);
         assert_eq!(state.get(field_key(0, 2)), None);
         assert_eq!(state.get(element_key(0, 3)), None);
         assert_eq!(
-            state.get(BindingKey::Local(1)),
+            state.get(BindingKey::Local(LocalId::new(1))),
             Some(BindingState::LiveOwned)
         );
         assert_eq!(
-            state.get(BindingKey::Param(0)),
+            state.get(BindingKey::Param(ParamId::new(0))),
             Some(BindingState::LiveBorrow)
         );
         assert_eq!(state.get(field_key(1, 2)), Some(BindingState::LiveOwned));
@@ -390,18 +390,21 @@ mod tests {
     #[test]
     fn test_forget_field_keys_drops_the_fields_of_one_root_only() {
         let mut state = State::default();
-        state.set(BindingKey::Local(0), BindingState::Consumed { at: at(1) });
+        state.set(
+            BindingKey::Local(LocalId::new(0)),
+            BindingState::Consumed { at: at(1) },
+        );
         state.set(field_key(0, 2), BindingState::Consumed { at: at(2) });
         state.set(field_key(1, 2), BindingState::Consumed { at: at(3) });
         state.set(element_key(0, 3), BindingState::Consumed { at: at(4) });
-        state.forget_field_keys(BindingRoot::Local(0));
+        state.forget_field_keys(BindingRoot::Local(LocalId::new(0)));
         assert_eq!(state.get(field_key(0, 2)), None);
         assert_eq!(
             state.get(field_key(1, 2)),
             Some(BindingState::Consumed { at: at(3) })
         );
         assert_eq!(
-            state.get(BindingKey::Local(0)),
+            state.get(BindingKey::Local(LocalId::new(0))),
             Some(BindingState::Consumed { at: at(1) })
         );
         assert_eq!(
@@ -415,11 +418,11 @@ mod tests {
     #[test]
     fn test_forget_element_keys_drops_the_slots_of_one_root_only() {
         let mut state = State::default();
-        state.set(BindingKey::Local(0), BindingState::LiveOwned);
+        state.set(BindingKey::Local(LocalId::new(0)), BindingState::LiveOwned);
         state.set(field_key(0, 2), BindingState::LiveOwned);
         state.set(element_key(0, 3), BindingState::Dropped { at: at(4) });
         state.set(element_key(1, 3), BindingState::Dropped { at: at(5) });
-        state.forget_element_keys(BindingRoot::Local(0));
+        state.forget_element_keys(BindingRoot::Local(LocalId::new(0)));
         assert_eq!(state.get(element_key(0, 3)), None);
         assert_eq!(
             state.get(element_key(1, 3)),
@@ -427,7 +430,7 @@ mod tests {
         );
         assert_eq!(state.get(field_key(0, 2)), Some(BindingState::LiveOwned));
         assert_eq!(
-            state.get(BindingKey::Local(0)),
+            state.get(BindingKey::Local(LocalId::new(0))),
             Some(BindingState::LiveOwned)
         );
     }
@@ -442,8 +445,11 @@ mod tests {
         state.set(field_key(0, 3), BindingState::Consumed { at: at(2) });
         state.set(element_key(0, 1), BindingState::Dropped { at: at(3) });
         state.set(field_key(1, 2), BindingState::Dropped { at: at(4) });
-        state.set(BindingKey::Local(0), BindingState::Dropped { at: at(5) });
-        state.forget_dropped_places(BindingRoot::Local(0));
+        state.set(
+            BindingKey::Local(LocalId::new(0)),
+            BindingState::Dropped { at: at(5) },
+        );
+        state.forget_dropped_places(BindingRoot::Local(LocalId::new(0)));
         assert_eq!(state.get(field_key(0, 2)), None);
         assert_eq!(state.get(element_key(0, 1)), None);
         assert_eq!(
@@ -455,7 +461,7 @@ mod tests {
             Some(BindingState::Dropped { at: at(4) })
         );
         assert_eq!(
-            state.get(BindingKey::Local(0)),
+            state.get(BindingKey::Local(LocalId::new(0))),
             Some(BindingState::Dropped { at: at(5) })
         );
     }
@@ -488,7 +494,7 @@ mod tests {
             BindingState::Consumed { at: at(4) },
         );
         state.set(field_key(0, 3), BindingState::Consumed { at: at(6) });
-        state.forget_fields_inside(BindingRoot::Local(0), &outer);
+        state.forget_fields_inside(BindingRoot::Local(LocalId::new(0)), &outer);
         assert_eq!(state.get(BindingKey::Field { root, chain: inner }), None);
         assert_eq!(state.get(field_key(0, 2)), Some(BindingState::LiveOwned));
         assert_eq!(
@@ -505,13 +511,16 @@ mod tests {
         state.set(field_key(0, 2), BindingState::Consumed { at: at(10) });
         state.set(field_key(0, 3), BindingState::MaybeConsumed { at: at(20) });
         state.set(field_key(0, 4), BindingState::LiveOwned);
-        state.set(BindingKey::Local(0), BindingState::Consumed { at: at(50) });
+        state.set(
+            BindingKey::Local(LocalId::new(0)),
+            BindingState::Consumed { at: at(50) },
+        );
         state.forget_charged_fields();
         assert_eq!(state.get(field_key(0, 2)), None);
         assert_eq!(state.get(field_key(0, 3)), None);
         assert_eq!(state.get(field_key(0, 4)), Some(BindingState::LiveOwned));
         assert_eq!(
-            state.get(BindingKey::Local(0)),
+            state.get(BindingKey::Local(LocalId::new(0))),
             Some(BindingState::Consumed { at: at(50) })
         );
     }
@@ -525,7 +534,10 @@ mod tests {
         state.set(field_key(0, 3), BindingState::MaybeConsumed { at: at(20) });
         state.set(field_key(0, 4), BindingState::Dropped { at: at(30) });
         state.set(element_key(0, 1), BindingState::Consumed { at: at(40) });
-        state.set(BindingKey::Local(0), BindingState::Consumed { at: at(50) });
+        state.set(
+            BindingKey::Local(LocalId::new(0)),
+            BindingState::Consumed { at: at(50) },
+        );
         let mut charged: Vec<Span> = state.charged_fields().map(|(_, span)| span).collect();
         charged.sort_by_key(|span| span.start());
         assert_eq!(charged, vec![at(10), at(20)]);
@@ -536,14 +548,14 @@ mod tests {
     #[test]
     fn test_whole_bindings_lists_locals_and_params_and_no_field_or_slot() {
         let mut state = State::default();
-        state.set(BindingKey::Local(0), BindingState::LiveOwned);
-        state.set(BindingKey::Param(0), BindingState::LiveBorrow);
+        state.set(BindingKey::Local(LocalId::new(0)), BindingState::LiveOwned);
+        state.set(BindingKey::Param(ParamId::new(0)), BindingState::LiveBorrow);
         state.set(field_key(0, 2), BindingState::LiveOwned);
         state.set(element_key(0, 1), BindingState::LiveOwned);
         let keys: Vec<BindingKey> = state.whole_bindings().map(|(key, _)| key).collect();
         assert_eq!(keys.len(), 2);
-        assert!(keys.contains(&BindingKey::Local(0)));
-        assert!(keys.contains(&BindingKey::Param(0)));
+        assert!(keys.contains(&BindingKey::Local(LocalId::new(0))));
+        assert!(keys.contains(&BindingKey::Param(ParamId::new(0))));
     }
 
     /// An owned parameter starts live and owned; a mutable or borrowed one starts
@@ -566,15 +578,15 @@ mod tests {
         let mut state = State::default();
         seed_params(&params, &mut state);
         assert_eq!(
-            state.get(BindingKey::Param(0)),
+            state.get(BindingKey::Param(ParamId::new(0))),
             Some(BindingState::LiveOwned)
         );
         assert_eq!(
-            state.get(BindingKey::Param(1)),
+            state.get(BindingKey::Param(ParamId::new(1))),
             Some(BindingState::LiveBorrow)
         );
         assert_eq!(
-            state.get(BindingKey::Param(2)),
+            state.get(BindingKey::Param(ParamId::new(2))),
             Some(BindingState::LiveBorrow)
         );
     }
@@ -616,7 +628,7 @@ mod tests {
     /// resurrect the binding to `LiveBorrow`) and keep the earliest span.
     #[test]
     fn meet_consumed_both_branches_stays_consumed() {
-        let key = BindingKey::Local(0);
+        let key = BindingKey::Local(LocalId::new(0));
         let mut then_branch = State::default();
         then_branch.set(
             key,
@@ -776,7 +788,7 @@ mod tests {
     /// sets up would go undiagnosed.
     #[test]
     fn test_meet_keeps_a_binding_present_on_one_branch_only() {
-        let key = BindingKey::Local(1);
+        let key = BindingKey::Local(LocalId::new(1));
         let mut consumed_side = State::default();
         consumed_side.set(key, BindingState::Consumed { at: at(9) });
 

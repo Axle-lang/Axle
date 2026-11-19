@@ -2768,7 +2768,6 @@ présent à `ceee8feca` :
 | `drop_insertion` | la correspondance refus → fuite en trois endroits (`file_displaced_field_leak` + `Decline::leak_reason`, `UnreleasedDisplaced::facts`) | une seule, dans `decision/facts.rs` |
 | `drop_insertion` | les tables de `walk/for_function.rs` reconstruites à la main dans les tests (`flag_candidates/tests.rs`, `moved_out.rs`) | un constructeur de test partagé |
 | `drop_insertion` | `let _ = repoint(..)` jette un `Repointed` `#[must_use]` (`flagged_stores.rs`) ; aucun programme valide n'atteint `successor = Some` | un test qui le prouve, puis l'assertion |
-| `hir_checks/ownership` | `BindingKey` / `BindingRoot` en `u32` nus (~60 sites) | `LocalId` / `ParamId` |
 | `synth_dtor` | `ProgramCallees` / `CleanMoveIns` calculés avant et après les inliners | une estampille lue, ou une vérification d'accord sur le corpus |
 | frontière A/B | `Refusal::describe` (prose dans le kernel L0), ré-export `axle_hir_facts::place::root`, `match_scrutinee_is_read: bool`, clés `(TypeId, u32)` au lieu de `FieldSlot`, `HirPattern::bound_locals` vs `HirBlock::bound_locals` | porter chaque fait sur son propriétaire |
 | divers | les S3 restants de `report1`/`report3` (vocabulaire « departure », en-têtes `//!` de 30+ lignes, noms) | au fil des passages |

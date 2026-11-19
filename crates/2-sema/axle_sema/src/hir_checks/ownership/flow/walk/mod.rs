@@ -18,7 +18,7 @@ mod branches;
 mod expr;
 mod stmt;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, LocalId};
 
 use axle_sema_kernel::dataflow::handler_entry::HandlerLattice;
 
@@ -50,7 +50,7 @@ pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut Stat
 /// match forces handling the walk, but cannot force the forget tail.
 pub(crate) fn walk_scoped_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
     walk_block(t, block, state);
-    let mut locals: Vec<u32> = Vec::new();
+    let mut locals: Vec<LocalId> = Vec::new();
     branches::collect_block_locals(block, &mut locals);
     t.leave_scope(state, &locals);
 }
@@ -65,7 +65,7 @@ pub(crate) fn walk_scoped_block(t: &mut Tracker<'_>, block: &HirBlock, state: &m
 pub(crate) fn walk_branch_body(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     expr::walk_expr(t, expr, state);
     if let HirExprKind::Block(b) = &expr.kind {
-        let mut locals: Vec<u32> = Vec::new();
+        let mut locals: Vec<LocalId> = Vec::new();
         branches::collect_block_locals(b, &mut locals);
         t.leave_scope(state, &locals);
     }
@@ -92,7 +92,7 @@ pub(crate) fn walk_protected_block(
     t.open_raise_scope();
     walk_scoped_block(t, block, state);
     let mut raises = t.close_raise_scope();
-    let mut locals: Vec<u32> = Vec::new();
+    let mut locals: Vec<LocalId> = Vec::new();
     branches::collect_block_locals(block, &mut locals);
     for raise in &mut raises {
         raise.forget_local_keys(&locals);

@@ -23,7 +23,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType, PlaceRef};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType, LocalId, PlaceRef};
 use axle_hir_facts::ownership::escape::for_each_value_out;
 use axle_hir_facts::place::result_sources::Containment;
 use axle_hir_facts::place::storage_names::{may_name_storage, StorageName};
@@ -81,7 +81,7 @@ impl Dependents {
     }
 
     /// End every edge that names one of `locals`: their scope is over.
-    pub(super) fn forget_locals(&mut self, locals: &[u32]) {
+    pub(super) fn forget_locals(&mut self, locals: &[LocalId]) {
         let gone = |key: &BindingKey| matches!(key, BindingKey::Local(id) if locals.contains(id));
         self.edges
             .retain(|(dependent, owner)| !gone(dependent) && !gone(owner));
@@ -109,12 +109,12 @@ pub(super) fn owning_bindings(program: &HirProgram, f: &HirFunction) -> HashSet<
         .locals
         .iter()
         .filter(|local| owns(&local.ty))
-        .map(|local| BindingKey::Local(local.id.0));
+        .map(|local| BindingKey::Local(local.id));
     let params = f
         .params
         .iter()
         .filter(|param| owns(&param.ty))
-        .map(|param| BindingKey::Param(param.id.0));
+        .map(|param| BindingKey::Param(param.id));
     locals.chain(params).collect()
 }
 
@@ -160,8 +160,8 @@ fn sources_of(t: &Tracker<'_>, value: &HirExpr, out: &mut Vec<(BindingKey, Conta
         return;
     }
     let key = match StorageName::root_of(leaf) {
-        Some(StorageName::Param(id)) => BindingKey::Param(id.0),
-        Some(StorageName::Local(id)) => BindingKey::Local(id.0),
+        Some(StorageName::Param(id)) => BindingKey::Param(id),
+        Some(StorageName::Local(id)) => BindingKey::Local(id),
         Some(StorageName::SelfValue) | None => return,
     };
     let itself = matches!(
@@ -180,9 +180,9 @@ fn sources_of(t: &Tracker<'_>, value: &HirExpr, out: &mut Vec<(BindingKey, Conta
 mod tests {
     use super::*;
 
-    const OWNER: BindingKey = BindingKey::Local(0);
-    const VIEW: BindingKey = BindingKey::Local(1);
-    const SECOND_VIEW: BindingKey = BindingKey::Local(2);
+    const OWNER: BindingKey = BindingKey::Local(LocalId::new(0));
+    const VIEW: BindingKey = BindingKey::Local(LocalId::new(1));
+    const SECOND_VIEW: BindingKey = BindingKey::Local(LocalId::new(2));
 
     #[test]
     fn test_released_with_follows_an_inside_edge_one_way() {
@@ -239,7 +239,7 @@ mod tests {
     fn test_forget_locals_ends_the_edges_of_a_scope() {
         let mut edges = Dependents::default();
         edges.rebind(VIEW, &[(OWNER, Containment::Whole)]);
-        edges.forget_locals(&[1]);
+        edges.forget_locals(&[LocalId::new(1)]);
         assert!(edges.released_with(OWNER).is_empty());
     }
 }

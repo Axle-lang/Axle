@@ -22,7 +22,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_lvalue, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirLValue, HirStmt, HirStmtKind, PlaceRef};
+use axle_hir::{HirBlock, HirExpr, HirLValue, HirStmt, HirStmtKind, LocalId, PlaceRef};
 
 use super::diagnostics::field_path_of;
 use super::state::BindingKey;
@@ -32,7 +32,7 @@ use crate::hir_checks::ownership::place_aliases::{AliasWalk, PlaceAliases};
 /// Local id → the field place it is a second name for.
 #[derive(Default)]
 pub(super) struct FieldAliases {
-    places: HashMap<u32, BindingKey>,
+    places: HashMap<LocalId, BindingKey>,
 }
 
 impl FieldAliases {
@@ -47,18 +47,18 @@ impl FieldAliases {
             .aliases
             .sole_places()
             .filter(|(_, place)| !scan.stored_places.contains(*place))
-            .map(|(local, place)| (local.0, *place))
+            .map(|(local, place)| (local, *place))
             .collect();
         Self { places }
     }
 
     /// The field place `local` names, if it is an alias of one.
-    pub(super) fn place_of(&self, local: u32) -> Option<BindingKey> {
+    pub(super) fn place_of(&self, local: LocalId) -> Option<BindingKey> {
         self.places.get(&local).copied()
     }
 
     /// Every alias of `place`, in no particular order.
-    pub(super) fn locals_of(&self, place: BindingKey) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn locals_of(&self, place: BindingKey) -> impl Iterator<Item = LocalId> + '_ {
         self.places
             .iter()
             .filter(move |(_, p)| **p == place)

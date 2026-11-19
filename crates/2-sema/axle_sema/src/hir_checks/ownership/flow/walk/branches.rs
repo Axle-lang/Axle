@@ -9,7 +9,7 @@
 
 use std::env;
 
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirStmt, HirStmtKind, LocalId};
 use axle_hir_facts::cfg::loop_parts::{LoopParts, TestOrder};
 
 use axle_sema_kernel::dataflow;
@@ -85,7 +85,7 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
     // `let b = make_box(); consume(b);` rebinds `b` each turn, so iter N's
     // `Consumed` must not leak into iter N+1 via the meet. Collect the
     // body-locals once, forget them before each meet.
-    let mut body_locals: Vec<u32> = Vec::new();
+    let mut body_locals: Vec<LocalId> = Vec::new();
     collect_block_locals(cycle.body, &mut body_locals);
 
     // One full turn: the test on the joined header, the body from what the test
@@ -180,17 +180,17 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
 /// `HirExpr` reachable from the body is visited automatically —
 /// adding a new HIR variant that can carry a `VariableDecl`
 /// inherits coverage without touching this collector.
-pub(super) fn collect_block_locals(block: &HirBlock, out: &mut Vec<u32>) {
+pub(super) fn collect_block_locals(block: &HirBlock, out: &mut Vec<LocalId>) {
     use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 
     struct Collector<'a> {
-        out: &'a mut Vec<u32>,
+        out: &'a mut Vec<LocalId>,
     }
 
     impl<'a> HirVisit for Collector<'a> {
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-                self.out.push(v.local.0);
+                self.out.push(v.local);
             }
             walk_hir_stmt(self, stmt);
         }

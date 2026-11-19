@@ -56,8 +56,8 @@ impl FieldChain {
                 continue;
             }
             match at.as_place()? {
-                PlaceRef::Local(id) => break BindingRoot::Local(id.0),
-                PlaceRef::Param(id) => break BindingRoot::Param(id.0),
+                PlaceRef::Local(id) => break BindingRoot::Local(*id),
+                PlaceRef::Param(id) => break BindingRoot::Param(*id),
                 PlaceRef::Field(f) | PlaceRef::SafeField(f) => {
                     // A chain past the bound has no slot left: not keyed.
                     *steps.get_mut(len)? = Some(FieldStep {
@@ -178,8 +178,8 @@ mod tests {
             FieldChain::of(&parameter, TypeId::new(1), 0).expect("a field of a parameter is keyed");
         let (local_root, _) = FieldChain::of(&field(local(3), 1, 0), TypeId::new(2), 5)
             .expect("a field of a local is keyed");
-        assert_eq!(param_root, BindingRoot::Param(4));
-        assert_eq!(local_root, BindingRoot::Local(3));
+        assert_eq!(param_root, BindingRoot::Param(ParamId::new(4)));
+        assert_eq!(local_root, BindingRoot::Local(LocalId::new(3)));
     }
 
     /// `a.b` is inside `a` only when the chain of `a` is its prefix. Two chains of

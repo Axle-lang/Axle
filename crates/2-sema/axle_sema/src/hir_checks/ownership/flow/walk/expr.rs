@@ -23,8 +23,8 @@ use crate::hir_checks::ownership::flow::transfers::{
 /// carries no single tracked binding to check for readability here.
 fn rmw_target_key(lv: &HirLValue) -> Option<BindingKey> {
     match lv {
-        HirLValue::Local(id) => Some(BindingKey::Local(id.0)),
-        HirLValue::Param(id) => Some(BindingKey::Param(id.0)),
+        HirLValue::Local(id) => Some(BindingKey::Local(*id)),
+        HirLValue::Param(id) => Some(BindingKey::Param(*id)),
         HirLValue::Field { .. }
         | HirLValue::Index { .. }
         | HirLValue::Deref(_)
@@ -39,10 +39,10 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         // is walked below with everything else.
         HirExprKind::Prefetch(_) => {}
         HirExprKind::Local(id) => {
-            check_readable(t, BindingKey::Local(id.0), expr.span, state);
+            check_readable(t, BindingKey::Local(*id), expr.span, state);
         }
         HirExprKind::Param(id) => {
-            check_readable(t, BindingKey::Param(id.0), expr.span, state);
+            check_readable(t, BindingKey::Param(*id), expr.span, state);
         }
         HirExprKind::Call(c) => {
             // Walk args first so reads on the args (themselves Local/

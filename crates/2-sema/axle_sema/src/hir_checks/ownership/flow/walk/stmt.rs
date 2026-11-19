@@ -48,8 +48,8 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             if let Some(init) = &v.init {
                 walk_expr(t, init, state);
             }
-            state.set(BindingKey::Local(v.local.0), BindingState::LiveOwned);
-            dependents::rebind(t, BindingKey::Local(v.local.0), v.init.as_ref(), state);
+            state.set(BindingKey::Local(v.local), BindingState::LiveOwned);
+            dependents::rebind(t, BindingKey::Local(v.local), v.init.as_ref(), state);
         }
         HirStmtKind::Expression(e) => walk_expr(t, e, state),
         HirStmtKind::Return(value) => {
@@ -279,7 +279,7 @@ fn reject_escaping_binder(t: &mut Tracker<'_>, value: &HirExpr, span: Span, stat
     let HirExprKind::Local(id) = &value.peel_transparent().kind else {
         return;
     };
-    charge_scrutinee_owned_binder(t, BindingKey::Local(id.0), span, state);
+    charge_scrutinee_owned_binder(t, BindingKey::Local(*id), span, state);
 }
 
 /// Charges a `drop target` to the place it releases: the binding itself and
@@ -354,7 +354,7 @@ fn end_dependents(t: &mut Tracker<'_>, owner: BindingKey, span: Span, state: &mu
 /// right and suppresses the caller's teardown, so the fix is one keyword.
 fn reject_drop_of_borrowed_param(t: &mut Tracker<'_>, key: BindingKey, span: Span) {
     let BindingKey::Param(id) = key else { return };
-    let Some(p) = t.params.iter().find(|p| p.id.0 == id) else {
+    let Some(p) = t.params.iter().find(|p| p.id == id) else {
         return;
     };
     if p.ownership == OwnershipKind::Owned {

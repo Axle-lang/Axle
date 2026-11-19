@@ -347,7 +347,7 @@ pub(super) fn note_scrutinee_payload_move(
         _ => false,
     });
     if moves {
-        state.set(BindingKey::Local(id.0), BindingState::Consumed { at: span });
+        state.set(BindingKey::Local(*id), BindingState::Consumed { at: span });
     }
 }
 

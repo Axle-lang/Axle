@@ -78,7 +78,7 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::{HirFunction, HirProgram, LocalId, ParamId};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::result_sources::ResultSources;
 
@@ -98,10 +98,10 @@ pub(super) fn check_function(
     errors: &mut Vec<SemanticError>,
 ) {
     // Build (id → name) maps for nicer diagnostics.
-    let local_names: HashMap<u32, String> =
-        f.locals.iter().map(|l| (l.id.0, l.name.clone())).collect();
-    let param_names: HashMap<u32, String> =
-        f.params.iter().map(|p| (p.id.0, p.name.clone())).collect();
+    let local_names: HashMap<LocalId, String> =
+        f.locals.iter().map(|l| (l.id, l.name.clone())).collect();
+    let param_names: HashMap<ParamId, String> =
+        f.params.iter().map(|p| (p.id, p.name.clone())).collect();
 
     let mut state = state::State::default();
     state::seed_params(&f.params, &mut state);
