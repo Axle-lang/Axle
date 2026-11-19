@@ -525,6 +525,9 @@ mod drop_releases;
 #[path = "integration/drop_shared.rs"]
 mod drop_shared;
 
+#[path = "integration/drop_aliases_and_deferred.rs"]
+mod drop_aliases_and_deferred;
+
 #[path = "integration/shared_field_handle_release.rs"]
 mod shared_field_handle_release;
 

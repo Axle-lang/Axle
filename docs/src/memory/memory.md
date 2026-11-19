@@ -579,7 +579,10 @@ all. A branch that drops and then leaves (`if (c) { drop buf; return 0; }`) is
 fine for a name, or a copy of it (`let b = a;`), never reassigned: the path that skipped
 the branch still releases the buffer at its scope exit. A `return` written
 *before* the `drop` is fine too: that exit still releases the buffer, and the
-`drop` releases it for the exits after.
+`drop` releases it for the exits after. The same holds for a `drop` written in
+a `defer` or a `finally` of the block that declared the variable: an exit taken
+before the `defer` (or before the `try`) still releases it, and the exits after
+leave the release to the deferred body.
 
 **Releasing on one path: `x = null`.** A variable that may be released early
 says so in its type. A `T | null` owns what it holds while it is not null, and

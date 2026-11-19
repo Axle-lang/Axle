@@ -58,6 +58,7 @@ impl OwnershipFacts {
             trait_rows: Default::default(),
             implementers: ImplementerSet::Closed,
             receivers: Vec::new(),
+            results: Vec::new(),
         }
     }
 }

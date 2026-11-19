@@ -42,6 +42,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
 };
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
+use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
@@ -105,7 +106,7 @@ impl<'a> Walker<'a> {
             handle_classes: tables.handle_teardowns,
         };
         let MovedLocals {
-            all: moved_out,
+            all: mut moved_out,
             rebindable: rebindable_moves,
             flaggable: flaggable_moves,
             kinds: departure_kinds,
@@ -117,6 +118,13 @@ impl<'a> Walker<'a> {
                 rebound_locals: &rebound_locals,
             },
         );
+        let callee_results = CalleeReturns {
+            facts: retention.facts,
+            proven: tables.returns_owned_fresh,
+            dispatch: tables.trait_dispatch,
+        };
+        let taken_along = withheld_through_results(&f.body, callee_results, &moved_out);
+        moved_out.extend(taken_along);
         let reclaim = ReclaimInputs {
             facts: retention.facts,
             returns_owned_fresh: tables.returns_owned_fresh,

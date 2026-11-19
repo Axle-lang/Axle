@@ -32,13 +32,14 @@ use axle_hir::{
     HirTypeDef,
 };
 
-use axle_sema_kernel::ownership::decide::Retention;
+use axle_sema_kernel::ownership::decide::{ResultAlias, Retention};
 
 use crate::call::resolve::ALLOC_SELF_OFFSET;
 use crate::call::trait_rows::TraitRows;
 use crate::ownership::param::keep::Keep;
 use crate::ownership::param::store_away;
 
+mod aliases;
 mod kept;
 mod stored_types;
 #[cfg(any(test, feature = "testing"))]
@@ -89,6 +90,10 @@ pub struct OwnershipFacts {
     /// ([`HirFunction::receiver_retention`]),
     /// read here rather than solved again.
     receivers: Vec<Retention>,
+    /// Which argument each function's result names, indexed by `FunctionId.0`:
+    /// the stamp `hir_passes::memory::result_alias` wrote
+    /// ([`HirFunction::result_alias`]).
+    results: Vec<ResultAlias>,
 }
 
 /// One value argument of a `new Class(..)` site, with what the constructor
@@ -149,6 +154,7 @@ impl OwnershipFacts {
             .iter()
             .map(|f| f.receiver_retention)
             .collect();
+        let results = program.functions.iter().map(|f| f.result_alias).collect();
         let container_move = program
             .functions
             .iter()
@@ -176,6 +182,7 @@ impl OwnershipFacts {
             trait_rows,
             implementers: ImplementerSet::of(program),
             receivers,
+            results,
         }
     }
 

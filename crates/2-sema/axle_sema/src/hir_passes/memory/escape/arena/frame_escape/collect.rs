@@ -27,7 +27,7 @@ pub(in crate::hir_passes::memory::escape::arena) fn collect_frame_escape(
     facts: &OwnershipFacts,
     child_hosts: &HashSet<LocalId>,
 ) -> HashSet<HirNodeId> {
-    let local_origins = OriginMap::build(block, OriginVariants::AllFour);
+    let local_origins = OriginMap::build(block, OriginVariants::AllFour, facts);
     let mut walker = FrameWalker::new(&local_origins, facts, child_hosts);
     walker.visit_block(block);
     let FrameWalker {

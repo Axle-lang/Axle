@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 
-use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
+use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
 use super::async_drop::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 use super::binding::{self, HirParameter};
@@ -120,6 +120,12 @@ pub struct HirFunction {
     /// over every body of each compilation, a carried body included.
     #[serde(skip)]
     pub receiver_retention: Retention,
+    /// Which argument the result names (`return self`), so a caller moving or
+    /// escaping the result does so to that argument. Stamped by
+    /// `hir_passes::memory::result_alias` ([`Self::set_result_alias`]);
+    /// `Unread` leaves callers to their own rule. Not serialised.
+    #[serde(skip)]
+    pub result_alias: ResultAlias,
     /// Who releases the block an allocation obtained when this constructor
     /// raises, and which of its fields the constructor releases first: the
     /// allocation itself, or nobody, declared. A field is named by its

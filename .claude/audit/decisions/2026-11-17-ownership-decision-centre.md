@@ -33,7 +33,7 @@ What remains after those (all in `.claude/roadmap/`):
 | Entry | What |
 |---|---|
 | `§716` | the two §696 forms still withheld: a store into an alias set under a branch or twice, a hand-dropped set that receives a store (`hand_release` re-arms by name, not by backing) |
-| `§696`, `§482` | a call result that may alias (withheld by design; only a `ReturnedStorage::Param { index }` verdict would prove part of it); a `drop` in a `defer` / `finally` |
+| `§696`, `§482` | a call result that may name one of several arguments, or stored by an assignment (withheld; `HirFunction::result_alias` serves the one-argument form); a `drop` nested in a branch of a `defer` / `finally` body (the direct form is served) |
 | — | deciders still outside the decision table after G.5b: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` / `object_sharing`, `string_reclaim`, the destructor by type |
 
 Working rules learnt this session (the ones that cost time when broken):

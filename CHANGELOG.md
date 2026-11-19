@@ -58,6 +58,18 @@ under **Breaking**.
   a = mk();` the old array was freed by nobody. `b` now frees it, with its objects, and `a`
   frees the new one. A re-binding under a branch or in a loop keeps the leak.
 
+- **A method that returns `self` no longer frees its receiver twice.** `let b = a.me();
+  eat(b);`, where `me` hands back its receiver and `eat` takes an `own` parameter, released `a`
+  at its scope exit after `eat` had released it, and `return a.me();` could hand out an object
+  living in the returning function's frame. The compiler now reads such a result as a second
+  name for the receiver: moving it moves the receiver, on every path or on one, and returning
+  it keeps the receiver alive. A result that may be one of several arguments is never released
+  through any of them when it moves on (a leak rather than a double free).
+- **A `drop` in a `defer` or a `finally` releases on the exits before it.** `let a = new
+  Node(); if (c) { return 1; } defer { drop a; }` leaked `a` on the early `return`, and so did
+  the same `drop` in a `finally` for an exit taken before the `try`. When the variable is
+  declared in the block holding the `defer` or the `try` and never reassigned, an exit taken
+  before that point releases it, and the deferred body releases it on every exit after.
 - **An array of objects passed to an `own` parameter, or re-bound to a new array, releases its
   objects.** `fn total(own items : Item[])` freed the array but not the `Item`s in it, and
   `a = mk();` on an array of objects freed the old array without its objects. When every caller

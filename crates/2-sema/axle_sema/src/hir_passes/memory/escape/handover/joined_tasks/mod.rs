@@ -120,7 +120,7 @@ fn joined_launches(
         locals: HashSet::new(),
     };
     let survey = Survey::of(body, cx);
-    let origins = OriginMap::build(body, OriginVariants::HeapOnly);
+    let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
     let rebound = collect_binding_writes(body).locals;
     let allocations = allocation_candidates(&survey, &origins, beyond);
     let locals = reassigned_candidates(&survey, &rebound);
@@ -173,7 +173,7 @@ fn settled<Subject>(flow: &PendingFlow, candidates: Vec<Candidate<Subject>>) -> 
 /// The allocations that pass every check but the flow one.
 fn allocation_candidates(
     survey: &Survey,
-    origins: &OriginMap,
+    origins: &OriginMap<'_>,
     beyond: &HashSet<HirNodeId>,
 ) -> Vec<Candidate<HirNodeId>> {
     let mut found = Vec::new();

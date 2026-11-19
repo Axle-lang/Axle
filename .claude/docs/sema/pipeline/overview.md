@@ -120,7 +120,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    param_passing (HirParameter::passing, lent `&place`)    │
 │    → const_fold                                            │
 │    → peephole + abs_idiom + array_idioms                   │
-│    → retention (stamps receiver_retention on each ctor)    │
+│    → retention (stamps receiver_retention on each ctor,    │
+│      result_alias on every function)                       │
 │    → factory_inline                                        │
 │    → ctor_inline                                           │
 │    → escape_analyse (stamps AllocEscape on every alloc)    │

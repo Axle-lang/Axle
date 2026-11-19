@@ -1,0 +1,79 @@
+//! What [`OwnershipFacts`] answers about a call's **result**: which argument it
+//! names, read off the callee's stamp.
+//!
+//! Entry: a call target and the per-function table the facts were built with.
+//! Exit: one [`ResultAlias`]; a target the table does not reach answers
+//! [`ResultAlias::Unread`].
+
+use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirType};
+
+use axle_sema_kernel::ownership::decide::ResultAlias;
+
+use super::OwnershipFacts;
+
+impl OwnershipFacts {
+    /// Which argument of a call to `target` its result names.
+    ///
+    /// A call through a trait slot runs one of the slot's bodies, chosen at run
+    /// time, so its answer is the join over all of them: a precise verdict only
+    /// when every implementer agrees.
+    pub fn result_alias(&self, target: &HirCallTarget) -> ResultAlias {
+        if let Some(bodies) = self.slot_bodies(target) {
+            let mut verdicts = bodies.into_iter().map(|body| self.stamped_alias(body));
+            let Some(first) = verdicts.next() else {
+                return ResultAlias::Unread;
+            };
+            return verdicts.fold(first, ResultAlias::join);
+        }
+        match self.resolve(target) {
+            Some(fid) => self.stamped_alias(FunctionId::new(fid)),
+            None => ResultAlias::Unread,
+        }
+    }
+
+    /// The arguments of `call` whose storage its result, typed `result_ty`,
+    /// may name: the one argument a precise verdict names, every argument a
+    /// read body could not narrow, none otherwise. An argument holding no
+    /// pointer is never one.
+    ///
+    /// The one answer the escape walk and the release side read, so a result
+    /// one of them follows back to an argument the other cannot read as
+    /// unrelated. Listing too many costs a tier (an argument kept off the
+    /// stack) or a leak (an argument withheld); listing too few frees one value
+    /// twice.
+    ///
+    /// Two results are left to the decisions made without this answer: a
+    /// `string`, whose copies the string-ownership passes decide, and the
+    /// result of a callee no walk read ([`ResultAlias::Unread`]: a native, a
+    /// builtin, a constructor), whose readers keep their own rule for it.
+    pub fn arguments_named_by_result<'e>(
+        &self,
+        call: &'e HirCallExpr,
+        result_ty: &HirType,
+    ) -> Vec<&'e HirExpr> {
+        let value = result_ty.peel_nullable();
+        let decided_elsewhere = matches!(value, HirType::String) || value.is_strong_refcounted();
+        if !value.can_carry_storage() || decided_elsewhere {
+            return Vec::new();
+        }
+        let named: Vec<&HirExpr> = match self.result_alias(&call.target) {
+            ResultAlias::NoInput | ResultAlias::Unread => Vec::new(),
+            ResultAlias::Input { index } => match call.args.get(index) {
+                Some(arg) => vec![arg],
+                None => call.args.iter().collect(),
+            },
+            ResultAlias::AnyInput => call.args.iter().collect(),
+        };
+        named
+            .into_iter()
+            .filter(|arg| !arg.ty.holds_no_pointer())
+            .collect()
+    }
+
+    fn stamped_alias(&self, function: FunctionId) -> ResultAlias {
+        self.results
+            .get(function.0 as usize)
+            .copied()
+            .unwrap_or(ResultAlias::Unread)
+    }
+}

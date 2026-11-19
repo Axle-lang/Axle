@@ -18,7 +18,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§580` | Une fonction native qui remplit un tampon n'est tenue à `mut` que par sa déclaration | 🟢 | stdlib · déclarations natives |
 | `§581` | `tests/programs/taskman` ne compile plus depuis le retrait de `malloc` | 🟢 | tests · programmes |
 | `§641` | Le même mauvais usage est signalé deux fois : un E0501 sur l'appel et un sur son argument | 🟢 | sema · hir_checks/ownership |
-| `§482` | Un `drop` dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
+| `§482` | Un `drop` imbriqué dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas | 🟡 | sema · drop_insertion |
 | `§524` | `mut` est accepté sur un paramètre scalaire ou énum, où il ne change rien | 🟢 | sema · hir_checks/ownership |
 | `§526` | Réassigner un paramètre `mut` n'a pas le même effet pour une classe et pour un struct | 🟢 | sema · paramètres |
 | `§527` | Une variable de `for … of` ou de ressource de `try` ne peut pas être écrite | 🟢 | sema · loops / try |
@@ -59,8 +59,11 @@ if (log.n == 7) { eat(b); }      // déplacé sur un chemin seulement
 que de libérations. Le drapeau de libération (`bindings/drop_flags`) sert le `let` d'une allocation
 nue (`new T(..)`, `new T[n]`) ou d'un appel dont le callee rend son résultat en propriété unique
 (`CalleeReturns::hands_over`), dans une `async fn` comme ailleurs, et un `drop` dans une branche
-qui sort. Restent retenus par nom : un local initialisé par un appel qui peut rendre un alias, ou
-par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
+qui sort. Un appel dont le résultat est un de ses arguments (`HirFunction::result_alias` vaut
+`Input`, `return self`) joint le support de cet argument à la déclaration, comme `let b = a;`, et
+le drapeau le sert. Restent retenus par nom : un local initialisé par un appel qui peut rendre
+l'un de plusieurs arguments (`AnyInput`) ou affecté depuis un tel appel (tous les arguments sont
+retenus, `bindings::result_names`), ou par un autre nom, un nom assigné depuis un autre hors du cas prouvé (un store sur la colonne
 vertébrale du bloc déclarant, une cible stockée une fois et jamais déplacée avant, une source
 jamais stockée), un membre d'un ensemble d'alias stocké hors d'une instruction du bloc du
 propriétaire ou plus d'une fois, et un ensemble nommé par un `drop` qui reçoit un store.
@@ -79,7 +82,7 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 
 | Forme retenue | Clause qui la retient | Ce que lever demande |
 |---|---|---|
-| résultat d'appel pouvant rendre un alias | `CalleeReturns::hands_over` faux | par conception : le résultat nomme du stockage que l'appelant possède déjà sous un autre nom, et aucune preuve d'unicité n'existe sans suivre l'ensemble d'alias ; reste retenu |
+| résultat d'appel pouvant rendre l'un de plusieurs arguments, ou stocké par une affectation | `ResultAlias::AnyInput`, ou aucune déclaration où joindre | un enregistrement par chemin de l'argument que le résultat était ; reste retenu (fuite, jamais double libération) |
 | ensemble d'alias dont un membre reçoit un store sous une branche, ou deux | `Scan::store_splits_the_value` | la coupe de la valeur n'a lieu que sur les chemins qui passent par le store : il faut un ordre de libération qui suive le chemin, pas celui de la marche |
 | ensemble nommé par un `drop` qui reçoit un store | `Scan::drops_leave_the_set_alone` | un store après un `drop` est réarmé par nom par `hand_release`, et un drapeau répondrait deux fois de la même valeur : il faut que le réarmement suive le support, comme le drapeau |
 
@@ -88,7 +91,9 @@ exactement « encore possédée » ». Chaque forme retenue tient à une clause 
 `.../drop_in_a_branch_releases_on_the_other_path.axle`,
 `.../async_binding_moved_on_one_path_releases_on_the_other.axle`,
 `.../alias_set_with_a_store_releases_both_values.axle`,
-`.../drop_in_alias_set_releases_on_the_other_path.axle` et les cas
+`.../drop_in_alias_set_releases_on_the_other_path.axle`,
+`.../call_result_naming_its_receiver_releases_once.axle`, les cas
+`test_call_result_*` de `drop_aliases_and_deferred.rs`, et les cas
 `test_own_move_in_a_*` / `test_own_move_of_a_call_result_*` / `test_own_move_of_*alias*` de
 `drop_releases.rs` et `test_drop_flag_*` de `drop_flags.rs` tiennent les formes servies ; un cas
 par forme retenue s'ajoute à l'extension.
@@ -344,14 +349,18 @@ règle (n'interdire que l'élément struct).
 
 **Sévérité** : 🟢.
 
-### §482 — Un `drop` dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas 🟡
+### §482 — Un `drop` imbriqué dans un `defer` / `finally`, ou un consommateur `own` sous condition, fuit sur le chemin qui ne l'exécute pas 🟡
 
 Un `drop` retire la libération de portée du binding à l'endroit où il se trouve dans le
 parcours (`Walker::free_stmt`) ; un nom seul, non réassigné, porte un drapeau de libération et
-libère sur le chemin qui saute le `drop`. Restent deux formes qui fuient en silence :
+libère sur le chemin qui saute le `drop`. Un `drop local` écrit directement dans un `defer` ou un
+`finally` du bloc qui déclare le local, jamais réassigné, prend effet là où le corps s'enregistre
+(`Walker::lower_deferred_drops`, `Walker::settle_finally_drops`). Restent deux formes qui fuient
+en silence :
 
-- un `drop` dans un `defer` ou un `finally` : le corps est émis à plusieurs sorties, donc le
-  binding reste retenu partout (`ReleasedElsewhere::freed_by_deferred_body`) ;
+- un `drop` imbriqué dans une branche d'un corps `defer` / `finally`, d'un local déclaré hors du
+  bloc qui le porte, ou d'un nom réassigné : le binding reste retenu partout
+  (`ReleasedElsewhere::freed_by_deferred_body`) ;
 - `share local` et le passage à un consommateur `own` sous condition quand aucun drapeau ne
   sert le nom (`collect_moved_out`, `ReleasedElsewhere::consumed_by_transition` retiennent le
   backing quel que soit le chemin).
@@ -363,7 +372,9 @@ libère sur le chemin qui saute le `drop`. Restent deux formes qui fuient en sil
 **Docs** : `.claude/docs/sema/transforms/drop-insertion.md` (« Limits »),
 `.claude/docs/memory/runtime/explicit-drop.md`, `docs/src/memory/memory.md`.
 
-**Garde** : un échantillon `compile_pass` équilibré par forme restante.
+**Garde** : `tests/samples/compile_pass/memory/drop_in_a_defer_or_finally_releases_on_the_exit_before_it.axle`
+et les cas `test_drop_in_a_*` de `drop_aliases_and_deferred.rs` tiennent la forme servie ; un
+échantillon `compile_pass` équilibré par forme restante.
 
 **Sévérité** : 🟡 (fuite sur une branche, jamais un double free).
 

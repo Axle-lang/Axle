@@ -69,7 +69,7 @@ fn collect_escaped_block_with(
     torn_down: &HashSet<TypeId>,
     launches: LaunchArguments,
 ) -> EscapeSets {
-    let local_origins = OriginMap::build(block, OriginVariants::HeapOnly);
+    let local_origins = OriginMap::build(block, OriginVariants::HeapOnly, facts);
     let mut collector = EscapeCollector {
         escaped: HashSet::new(),
         escaped_locals: HashSet::new(),

@@ -24,6 +24,7 @@ pub(super) mod own_params;
 pub(super) mod owner_set;
 pub(super) mod parked_locals;
 pub(super) mod reclaimable_ty;
+pub(super) mod result_names;
 pub(super) mod sole_use_temps;
 pub(super) mod split_store;
 pub(super) mod surrendered_scrutinees;

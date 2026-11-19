@@ -16,7 +16,7 @@
 //! missing its slot answers `Unproven`. That withholds a release — a leak —
 //! where guessing would release storage somebody else still owns.
 
-use axle_hir::{HirCallTarget, HirProgram};
+use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, LocalId};
 
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -99,6 +99,14 @@ impl<'a> ProgramCallees<'a> {
         }
     }
 
+    /// `true` when the caller of `function` is its result's only owner, as a
+    /// call resolved to it would read.
+    pub(crate) fn function_hands_over(&self, function: FunctionId) -> bool {
+        self.proven
+            .get(function.0 as usize)
+            .is_some_and(|verdict| verdict.caller_solely_owns())
+    }
+
     /// The view every reader asks through.
     pub(crate) fn callees(&self) -> CalleeReturns<'_> {
         CalleeReturns {
@@ -135,6 +143,42 @@ impl CalleeReturns<'_> {
     /// `true` when the caller is the call's only owner and owes its release.
     pub(crate) fn hands_over(&self, target: &HirCallTarget) -> bool {
         self.verdict(target).caller_solely_owns()
+    }
+
+    /// The arguments whose storage the value of `expr` may name, when `expr`
+    /// is a call whose result the caller does not own alone
+    /// ([`OwnershipFacts::arguments_named_by_result`]); empty for any other
+    /// expression.
+    ///
+    /// A handed-over result is the caller's whatever the stamp says: the
+    /// returns-fresh verdict is solved over the program as it stands here, and
+    /// a function synthesised after the stamp carries none.
+    pub(in crate::hir_passes) fn arguments_named_by<'e>(
+        &self,
+        expr: &'e HirExpr,
+    ) -> Vec<&'e HirExpr> {
+        let HirExprKind::Call(call) = &expr.peel_transparent().kind else {
+            return Vec::new();
+        };
+        if self.hands_over(&call.target) {
+            return Vec::new();
+        }
+        self.facts.arguments_named_by_result(call, &expr.ty)
+    }
+
+    /// The local a binding initialised by `init` names a second time: `init`
+    /// itself, or the one argument a call's result may name.
+    ///
+    /// A result that may name several arguments is no single local's second
+    /// name; [`Self::arguments_named_by`] is the reader that withholds them all.
+    pub(in crate::hir_passes) fn local_named_by(&self, init: &HirExpr) -> Option<LocalId> {
+        if let Some(local) = init.peel_to_local() {
+            return Some(local);
+        }
+        match self.arguments_named_by(init).as_slice() {
+            [argument] => argument.peel_to_local(),
+            _ => None,
+        }
     }
 
     /// `true` when the callee keeps argument `i` past the call

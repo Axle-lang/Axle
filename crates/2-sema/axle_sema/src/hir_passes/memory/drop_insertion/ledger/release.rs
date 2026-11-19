@@ -276,7 +276,7 @@ impl Walker<'_> {
         local: LocalId,
         init: Option<&HirExpr>,
     ) -> bool {
-        if let Some(src) = init.and_then(|e| peel_to_backed(e, self.self_param)) {
+        if let Some(src) = init.and_then(|e| self.backing_named_by(e)) {
             let displaced = self.releases.alias(Backed::Local(local), src);
             self.honour(displaced);
             if let Backed::Local(source) = src {
@@ -301,6 +301,20 @@ impl Walker<'_> {
             return true;
         }
         false
+    }
+
+    /// The backing a binding initialised by `init` names a second time: the
+    /// place `init` reads, or the one argument a call's result may be
+    /// (`return self` hands the receiver back), so moving the binding moves
+    /// that argument and the ledger cannot read it as a fresh owner.
+    fn backing_named_by(&self, init: &HirExpr) -> Option<Backed> {
+        if let Some(src) = peel_to_backed(init, self.self_param) {
+            return Some(src);
+        }
+        match self.callee_returns().arguments_named_by(init).as_slice() {
+            [argument] => peel_to_backed(argument, self.self_param),
+            _ => None,
+        }
     }
 
     /// File the release of the value a store into `field` displaces, answering

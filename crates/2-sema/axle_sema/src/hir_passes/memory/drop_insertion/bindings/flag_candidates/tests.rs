@@ -197,16 +197,41 @@ fn caller(n : i64) : i64 {{
 }
 
 /// A callee that hands back its argument delivers storage the caller's own
-/// binding already names: no flag stands for a release the caller does not
-/// owe.
+/// binding already names: the result is a second name of that binding, in its
+/// set, and the one flag of the set answers a move through either name.
 #[test]
-fn test_flag_candidates_refuses_a_call_result_that_aliases_an_argument() {
+fn test_flag_candidates_joins_a_call_result_naming_its_argument_to_that_set() {
     let source = format!(
         "{SINK}fn same(xs : i64[]) : i64[] {{ return xs; }}
 fn caller(n : i64) : i64 {{
     let mut base : i64[] = new i64[4];
     base[0] = 1;
     let a : i64[] = same(base);
+    if (n > 0) {{ sink(a); }}
+    return 0;
+}}
+"
+    );
+    assert_eq!(
+        candidate_names(&source),
+        vec!["base".to_string(), "a".to_string()]
+    );
+}
+
+/// A callee that may hand back either of two arguments names no single one:
+/// its result is no member of either set, and moving it withholds both.
+#[test]
+fn test_flag_candidates_refuses_a_call_result_naming_one_of_two_arguments() {
+    let source = format!(
+        "{SINK}fn either(xs : i64[], ys : i64[], first : bool) : i64[] {{
+    if (first) {{ return xs; }}
+    return ys;
+}}
+fn caller(n : i64) : i64 {{
+    let mut base : i64[] = new i64[4];
+    let mut other : i64[] = new i64[4];
+    base[0] = 1;
+    let a : i64[] = either(base, other, n > 1);
     if (n > 0) {{ sink(a); }}
     return 0;
 }}

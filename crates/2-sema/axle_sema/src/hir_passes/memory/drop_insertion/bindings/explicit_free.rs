@@ -16,10 +16,12 @@
 //!   written once per class and cannot know that one instance's field was
 //!   released by hand; the slot is where that fact can live.
 
+use std::mem;
+
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
-    NodeBuilder,
+    AccessBytes, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirTryCatchStmt, LocalId, NodeBuilder,
 };
 
 use super::drop_flags::FlagState;
@@ -74,6 +76,74 @@ impl Walker<'_> {
         }
         out.push(release);
         out.extend(clear);
+    }
+
+    /// The body of a `defer`, with each `drop local` written directly in it
+    /// lowered here, where the `defer` registers.
+    ///
+    /// From that point every exit of the frame runs the body, so the drop
+    /// takes effect there for the exit chain: the local's own scope release
+    /// is withdrawn (or its flag set) exactly as a `drop` written at that
+    /// statement would do, and an exit taken before the `defer` still
+    /// releases the local. A drop nested deeper in the body runs on some
+    /// exits only; the pre-walk withholds its local outright
+    /// (`ReleasedElsewhere::freed_by_deferred_body`) and it is left as written.
+    pub(in super::super) fn lower_deferred_drops(&mut self, body: HirStmt) -> HirStmt {
+        let span = body.span;
+        match body.kind {
+            HirStmtKind::Free(ptr) if ptr.peel_to_local().is_some() => {
+                let mut out = Vec::new();
+                self.free_stmt(ptr, span, &mut out);
+                HirStmt::new(HirStmtKind::Block(HirBlock::new(out, span)), span)
+            }
+            HirStmtKind::Block(mut block) => {
+                for stmt in mem::take(&mut block.stmts) {
+                    match stmt.kind {
+                        HirStmtKind::Free(ptr) if ptr.peel_to_local().is_some() => {
+                            self.free_stmt(ptr, stmt.span, &mut block.stmts);
+                        }
+                        kind => block.stmts.push(HirStmt::new(kind, stmt.span)),
+                    }
+                }
+                HirStmt::new(HirStmtKind::Block(block), span)
+            }
+            kind => HirStmt::new(kind, span),
+        }
+    }
+
+    /// Settle, ahead of a `try`, each `drop local` written directly in its
+    /// `finally` whose local the pre-walk left to this walk.
+    ///
+    /// The `finally` runs on every way out of the `try`, after the exit chain
+    /// of a `return` inside it, so the local's scope release must be gone
+    /// before the `try` body is walked: withdrawn, or its flag set. An exit
+    /// taken before the `try` still releases the local. The drop itself is
+    /// lowered where the walk meets it, inside the `finally`.
+    pub(in super::super) fn settle_finally_drops(
+        &mut self,
+        tc: &HirTryCatchStmt,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let Some(finally_block) = &tc.finally_block else {
+            return;
+        };
+        let dropped = finally_block
+            .stmts
+            .iter()
+            .filter_map(|stmt| match &stmt.kind {
+                HirStmtKind::Free(operand) => operand.peel_to_local(),
+                _ => None,
+            });
+        let unsettled: Vec<LocalId> = dropped
+            .filter(|local| !self.releases.is_withheld(&Backed::Local(*local)))
+            .collect();
+        for local in unsettled {
+            match self.flag_of(local) {
+                Some(flag) => out.push(self.flag_assignment(flag, FlagState::Set, span)),
+                None => self.withdraw_release(local, Withheld::ReleasedByHand),
+            }
+        }
     }
 
     /// The scope-exit statement for the local `ptr` names, when it is a type a

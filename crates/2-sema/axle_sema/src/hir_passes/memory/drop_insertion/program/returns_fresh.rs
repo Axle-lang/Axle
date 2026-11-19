@@ -36,8 +36,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::query::BindingWrites;
 use axle_hir::{
-    collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
-    HirMatch, HirPattern, HirProgram, HirType, LocalId,
+    collect_binding_writes, visitor, ArraySize, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
+    HirFunction, HirMatch, HirPattern, HirProgram, HirType, LocalId, ResultAlias,
 };
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
@@ -372,9 +372,31 @@ pub(super) fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
         {
             ReturnedStorage::SoleOwner
         }
-        HirExprKind::Call(call) => ctx.callees.verdict(&call.target),
+        HirExprKind::Call(call) => call_storage(call, ctx),
         HirExprKind::Match(m) => match_storage(m, ctx),
         _ => ReturnedStorage::Unproven,
+    }
+}
+
+/// What a call hands back: the callee's own verdict, or, for a callee whose
+/// result is one of its arguments (`return self`), what that argument is
+/// here. A fresh local handed through `me()` is still this body's alone; the
+/// pointer existed before the call, so the verdict is at most `SoleOwner`.
+fn call_storage(call: &HirCallExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
+    let verdict = ctx.callees.verdict(&call.target);
+    if verdict.caller_solely_owns() {
+        return verdict;
+    }
+    let ResultAlias::Input { index } = ctx.callees.facts.result_alias(&call.target) else {
+        return verdict;
+    };
+    match call
+        .args
+        .get(index)
+        .map(|argument| path_storage(argument, ctx))
+    {
+        Some(handed) if handed.caller_solely_owns() => ReturnedStorage::SoleOwner,
+        _ => verdict,
     }
 }
 

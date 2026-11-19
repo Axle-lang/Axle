@@ -12,6 +12,9 @@
 //!   ([`Retention`]), and the greatest fixpoint of that answer over a call
 //!   graph ([`RetentionTable`]). The kernel owns the fixpoint; the caller owns
 //!   the walk that reads one body ([`CaptureWalk`]).
+//! * [`result_alias`] — which input a function's result may name
+//!   ([`ResultAlias`]), solved over a call graph from the return sources the
+//!   caller states ([`ResultAliasTable`]).
 //! * [`release`] — who owes the release of one allocation ([`ReleaseOwner`]).
 //!   No variant means "nobody": a site no rule claims is
 //!   [`ReleaseOwner::Unproven`], a refusal a verifier rejects.
@@ -33,6 +36,7 @@
 pub mod claims;
 pub mod facts;
 pub mod release;
+pub mod result_alias;
 pub mod retention;
 pub mod rules;
 pub mod table;
@@ -44,6 +48,7 @@ pub use facts::{
     ConstructorRaising, Departure, DepartureKind, DepartureReach, Departures, Escape, SiteFacts,
 };
 pub use release::{Decision, LeakReason, ReclaimingTier, Refusal, ReleaseOwner, UnwindOwner};
+pub use result_alias::{ResultAlias, ResultAliasTable, ReturnShape, ReturnSource};
 pub use retention::{CaptureWalk, KeptAt, Retention, RetentionTable, Unconverged};
 pub use rules::{decide, decide_unwind};
 pub use table::{DecisionTable, Filed};

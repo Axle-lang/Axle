@@ -245,7 +245,7 @@ impl Scan<'_> {
         if self.delivers_owned_storage(init) {
             self.acquired.push(decl.local);
         }
-        if let Some(source) = init.peel_to_local() {
+        if let Some(source) = self.results.local_named_by(init) {
             self.copies.insert(decl.local, source);
         }
     }

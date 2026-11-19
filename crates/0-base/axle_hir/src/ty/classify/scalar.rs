@@ -153,6 +153,12 @@ impl HirType {
         self.is_integer() || self.is_float()
     }
 
+    /// `true` for a number, a truth value or a character: a value that cannot
+    /// hold a pointer to an allocation, whatever it was read from.
+    pub fn holds_no_pointer(&self) -> bool {
+        self.is_numeric() || self.is_bool() || matches!(self, HirType::Char)
+    }
+
     /// `true` for `Bool`.
     ///
     /// Enumerated (no `matches!`) so a new variant cannot silently

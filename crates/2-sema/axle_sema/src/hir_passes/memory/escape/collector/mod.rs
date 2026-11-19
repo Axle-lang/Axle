@@ -52,7 +52,7 @@ struct EscapeCollector<'a> {
     facts: &'a OwnershipFacts,
     /// The classes whose objects run a destructor when they die.
     torn_down: &'a HashSet<TypeId>,
-    local_origins: &'a OriginMap,
+    local_origins: &'a OriginMap<'a>,
     launches: LaunchArguments,
 }
 
@@ -105,6 +105,13 @@ impl<'a> EscapeCollector<'a> {
                 self.escaped.insert(expr.id);
             }
             HirExprKind::Cast(c) => self.mark_reaching_allocs(&c.expr),
+            // A result that may be an argument escapes that argument with it:
+            // `return a.me()` hands `a` out.
+            HirExprKind::Call(_) => {
+                for arg in self.local_origins.arguments_named_by(expr) {
+                    self.mark_reaching_allocs(arg);
+                }
+            }
             HirExprKind::Local(id) => {
                 // The binding's `let`-init origins (every arm of a branching
                 // init) escape — and
@@ -182,7 +189,7 @@ impl<'a> EscapeCollector<'a> {
                 collector.keep_declaration_with_stores(target, rhs);
             });
         }
-        for source in reassign_sources(rhs) {
+        for source in reassign_sources(rhs, self.facts) {
             self.reassigns.push((target_local, source));
         }
     }
@@ -232,7 +239,7 @@ impl<'a> EscapeCollector<'a> {
         let HirLValue::Local(slot) = target else {
             return;
         };
-        let stores_allocation = reassign_sources(rhs)
+        let stores_allocation = reassign_sources(rhs, self.facts)
             .iter()
             .any(|source| self.source_holds_allocation(source));
         if stores_allocation {
@@ -331,10 +338,10 @@ impl<'a> EscapeCollector<'a> {
 ///
 /// A strong handle read through a pure projection carries its own count
 /// (`HirExpr::is_counted_projection`), so it records no edge to its container.
-fn reassign_sources(rhs: &HirExpr) -> Vec<ReassignSource> {
+fn reassign_sources(rhs: &HirExpr, facts: &OwnershipFacts) -> Vec<ReassignSource> {
     let mut sources = Vec::new();
     if !rhs.is_counted_projection() {
-        collect_reassign_sources(rhs, &mut sources);
+        collect_reassign_sources(rhs, facts, &mut sources);
     }
     sources
 }
@@ -342,22 +349,31 @@ fn reassign_sources(rhs: &HirExpr) -> Vec<ReassignSource> {
 /// The walk under [`reassign_sources`]: receivers are peeled to their
 /// container without being asked about their own count; each conditional arm
 /// is asked about its own.
-fn collect_reassign_sources(rhs: &HirExpr, sources: &mut Vec<ReassignSource>) {
+fn collect_reassign_sources(
+    rhs: &HirExpr,
+    facts: &OwnershipFacts,
+    sources: &mut Vec<ReassignSource>,
+) {
     if let Some(recv) = super::peel_escape_receiver(rhs) {
-        return collect_reassign_sources(recv, sources);
+        return collect_reassign_sources(recv, facts, sources);
     }
     match &rhs.kind {
         HirExprKind::HeapAlloc(_) | HirExprKind::Closure(_) => {
             sources.push(ReassignSource::Origin(rhs.id));
         }
-        HirExprKind::Cast(c) => collect_reassign_sources(&c.expr, sources),
-        HirExprKind::AddrOf(inner) => collect_reassign_sources(inner, sources),
+        HirExprKind::Cast(c) => collect_reassign_sources(&c.expr, facts, sources),
+        HirExprKind::AddrOf(inner) => collect_reassign_sources(inner, facts, sources),
         HirExprKind::Block(b) => {
             if let Some(tail) = b.result.as_deref() {
-                collect_reassign_sources(tail, sources);
+                collect_reassign_sources(tail, facts, sources);
             }
         }
         HirExprKind::Local(id) => sources.push(ReassignSource::Alias(*id)),
+        HirExprKind::Call(call) => {
+            for arg in facts.arguments_named_by_result(call, &rhs.ty) {
+                collect_reassign_sources(arg, facts, sources);
+            }
+        }
         HirExprKind::Ternary(_)
         | HirExprKind::Match(_)
         | HirExprKind::MatchType(_)
@@ -365,7 +381,7 @@ fn collect_reassign_sources(rhs: &HirExpr, sources: &mut Vec<ReassignSource>) {
             if let Some(cf) = rhs.as_control_flow() {
                 cf.for_each_branch(|arm| {
                     if !arm.is_counted_projection() {
-                        collect_reassign_sources(arm, sources);
+                        collect_reassign_sources(arm, facts, sources);
                     }
                 });
             }

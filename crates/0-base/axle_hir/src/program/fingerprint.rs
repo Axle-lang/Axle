@@ -274,6 +274,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         visibility,
         accessor,
         receiver_retention,
+        result_alias,
         unwind_owner,
         failure_record,
         call_convention,
@@ -333,6 +334,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(visibility, h);
     debug_hash(accessor, h);
     debug_hash(receiver_retention, h);
+    debug_hash(result_alias, h);
     debug_hash(unwind_owner, h);
     debug_hash(failure_record, h);
     debug_hash(call_convention, h);

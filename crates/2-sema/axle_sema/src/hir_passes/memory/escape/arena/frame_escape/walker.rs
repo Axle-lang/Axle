@@ -5,6 +5,7 @@
 //! store classification is [`super::assign`].
 
 use std::collections::{HashMap, HashSet};
+use std::iter;
 
 use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType, LocalId};
 
@@ -31,7 +32,7 @@ pub(super) struct FrameWalker<'a> {
     /// `(target_local, source)` for every reassignment to a local slot — the
     /// allocations its RHS materialises and any alias source local.
     pub(super) reassigns: Vec<(LocalId, ReassignSource)>,
-    pub(super) local_origins: &'a OriginMap,
+    pub(super) local_origins: &'a OriginMap<'a>,
     pub(super) facts: &'a OwnershipFacts,
     /// Bindings of the inlined containers whose owned children live in the arena
     /// with them. An owned object stored through one is held by the container
@@ -110,6 +111,11 @@ impl<'a> FrameWalker<'a> {
             HirExprKind::Local(id) => {
                 set.extend(origins.origins_of_local(*id));
             }
+            HirExprKind::Call(_) => {
+                for arg in origins.arguments_named_by(expr) {
+                    Self::collect_reached_alloc_ids(set, arg, origins);
+                }
+            }
             // A block's tail escapes with the block; `visit_block` does not mark
             // a nested tail, so `is_fn_body_tail` stays sound only by this peel.
             HirExprKind::Block(b) => {
@@ -152,6 +158,11 @@ impl<'a> FrameWalker<'a> {
             }
             HirExprKind::Cast(c) => self.record_reached_slot(&c.expr),
             HirExprKind::AddrOf(inner) => self.record_reached_slot(inner),
+            HirExprKind::Call(_) => {
+                for arg in self.local_origins.arguments_named_by(expr) {
+                    self.record_reached_slot(arg);
+                }
+            }
             // Parity with `collect_alloc_ids`: a slot read through a
             // value-position block's tail is recorded.
             HirExprKind::Block(b) => {
@@ -172,7 +183,11 @@ impl<'a> FrameWalker<'a> {
         for a in allocs {
             self.reassigns.push((target, ReassignSource::Origin(a)));
         }
-        if let Some(src) = rhs.peel_to_local() {
+        let named = self
+            .local_origins
+            .arguments_named_by(rhs.peel_transparent());
+        let sources = iter::once(rhs).chain(named);
+        for src in sources.filter_map(HirExpr::peel_to_local) {
             self.reassigns.push((target, ReassignSource::Alias(src)));
         }
     }

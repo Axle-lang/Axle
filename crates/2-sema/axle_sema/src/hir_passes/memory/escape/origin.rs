@@ -28,6 +28,7 @@ use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, LocalId};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 /// Which `HirExprKind::*Alloc` variants count as origin nodes for
 /// the consuming pass.
@@ -47,7 +48,7 @@ pub(in crate::hir_passes) enum OriginVariants {
 ///
 /// Build once with [`OriginMap::build`] ; query as many times as
 /// needed through [`OriginMap::origins_of_local`].
-pub(in crate::hir_passes) struct OriginMap {
+pub(in crate::hir_passes) struct OriginMap<'f> {
     /// Every origin a local's initialiser can hold, at *every* use of the
     /// local, even one later reassigned after a move (`consume(p); p = new
     /// U();`): the first use must still escape the original alloc, so a
@@ -61,15 +62,24 @@ pub(in crate::hir_passes) struct OriginMap {
     /// them all. Never empty for a recorded local.
     origins: HashMap<LocalId, Vec<HirNodeId>>,
     variants: OriginVariants,
+    /// Which arguments a call's result may name
+    /// ([`OwnershipFacts::arguments_named_by_result`]): a binding of such a
+    /// result holds those arguments' allocations under its own name.
+    facts: &'f OwnershipFacts,
 }
 
-impl OriginMap {
+impl<'f> OriginMap<'f> {
     /// Walk `block` and record the origins of every `VariableDecl`
     /// whose init resolves to at least one recognised alloc node.
-    pub(in crate::hir_passes) fn build(block: &HirBlock, variants: OriginVariants) -> Self {
+    pub(in crate::hir_passes) fn build(
+        block: &HirBlock,
+        variants: OriginVariants,
+        facts: &'f OwnershipFacts,
+    ) -> Self {
         let mut m = OriginMap {
             origins: HashMap::new(),
             variants,
+            facts,
         };
         m.visit_block(block);
         m
@@ -81,6 +91,19 @@ impl OriginMap {
     /// does not lead back to an alloc.
     pub(in crate::hir_passes) fn origins_of_local(&self, local: LocalId) -> &[HirNodeId] {
         self.origins.get(&local).map_or(&[], Vec::as_slice)
+    }
+
+    /// The arguments whose allocations the value of `expr` may hold when it is
+    /// a call: the one door every escape walk reads, so a result followed back
+    /// to its arguments by one walk is followed by all of them.
+    pub(in crate::hir_passes) fn arguments_named_by<'e>(
+        &self,
+        expr: &'e HirExpr,
+    ) -> Vec<&'e HirExpr> {
+        match &expr.kind {
+            HirExprKind::Call(call) => self.facts.arguments_named_by_result(call, &expr.ty),
+            _ => Vec::new(),
+        }
     }
 
     /// `true` when `local_id` was recorded as pointing at a known
@@ -135,6 +158,13 @@ impl OriginMap {
                 push_unique(found, expr.id);
             }
             HirExprKind::Cast(c) => self.collect_reached(&c.expr, found),
+            // A result that may be an argument holds that argument's
+            // allocation: `let b = a.me()` returns `a` under a second name.
+            HirExprKind::Call(_) => {
+                for arg in self.arguments_named_by(expr) {
+                    self.collect_reached(arg, found);
+                }
+            }
             HirExprKind::Local(id) => {
                 for origin in self.origins_of_local(*id) {
                     push_unique(found, *origin);
@@ -182,10 +212,13 @@ fn push_unique(found: &mut Vec<HirNodeId>, origin: HirNodeId) {
     }
 }
 
-impl HirVisit for OriginMap {
+impl HirVisit for OriginMap<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-            if let Some(init) = &v.init {
+            // A number or a truth value holds no pointer, so `let t = b.n`
+            // reads `b`'s field without keeping `b`'s allocation: recording the
+            // origin would escape the object the moment `t` is returned.
+            if let Some(init) = v.init.as_ref().filter(|init| !init.ty.holds_no_pointer()) {
                 let origins = self.resolve_all(init);
                 if !origins.is_empty() {
                     self.origins.insert(v.local, origins);
@@ -206,7 +239,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirAssignExpr, HirConditional, HirFieldExpr, HirIndexExpr,
-        HirLValue, HirType, HirVariableDecl, TypeId,
+        HirLValue, HirProgram, HirType, HirVariableDecl, TypeId,
     };
 
     use super::*;
@@ -262,8 +295,11 @@ mod tests {
         )
     }
 
-    fn origins_of(stmts: Vec<HirStmt>, variants: OriginVariants) -> OriginMap {
-        OriginMap::build(&HirBlock::new(stmts, Span::dummy()), variants)
+    /// A map over `stmts`, reading calls through the facts of an empty
+    /// program: no fixture here binds a call result.
+    fn origins_of(stmts: Vec<HirStmt>, variants: OriginVariants) -> OriginMap<'static> {
+        let facts = Box::leak(Box::new(OwnershipFacts::build(&HirProgram::new())));
+        OriginMap::build(&HirBlock::new(stmts, Span::dummy()), variants, facts)
     }
 
     /// Bind `projection` to `ALIAS` after `CONTAINER` is bound to allocation node 10,

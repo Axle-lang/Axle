@@ -91,6 +91,7 @@ impl Walker<'_> {
     /// `defer b.close()` written under `let b` runs while `b` is still
     /// whole. Codegen sees no `Defer` statement at all.
     fn register_defer(&mut self, body: HirStmt) {
+        let body = self.lower_deferred_drops(body);
         if self
             .exits
             .register(CleanupEntry::Defer(Box::new(body)))
@@ -236,6 +237,7 @@ impl Walker<'_> {
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
             HirStmtKind::TryCatch(mut tc) => {
+                self.settle_finally_drops(&tc, span, out);
                 self.rewrite_try_catch(&mut tc);
                 out.push(HirStmt::new(HirStmtKind::TryCatch(tc), span));
             }

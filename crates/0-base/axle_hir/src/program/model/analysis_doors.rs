@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use axle_sema_kernel::ownership::decide::{Retention, UnwindOwner};
+use axle_sema_kernel::ownership::decide::{ResultAlias, Retention, UnwindOwner};
 
 use crate::program::{AnalysesRun, DataInit};
 use crate::stmt::LoopUnrollDirective;
@@ -44,6 +44,12 @@ impl HirFunction {
     /// alone concludes it.
     pub fn set_receiver_retention(&mut self, receiver_retention: Retention) {
         self.receiver_retention = receiver_retention;
+    }
+
+    /// Stamp [`Self::result_alias`]; `hir_passes::memory::result_alias` alone
+    /// concludes it.
+    pub fn set_result_alias(&mut self, result_alias: ResultAlias) {
+        self.result_alias = result_alias;
     }
 
     /// Stamp [`Self::unwind_owner`]; `drop_insertion`'s prologue

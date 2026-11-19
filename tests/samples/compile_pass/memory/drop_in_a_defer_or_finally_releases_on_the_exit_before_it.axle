@@ -1,0 +1,85 @@
+// EXPECTED_EXIT: 0
+// A `drop` written in a `defer` takes effect where the `defer` registers, and
+// one written in a `finally` where its `try` begins. An exit taken before that
+// point still releases the object; an exit after it leaves the release to the
+// deferred body. Each object is released exactly once.
+//
+// exit codes: 1 defer · 2 finally · 3 finally, raising
+
+class Node {
+    pub n : i64;
+    constructor(n : i64) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+exception Boom {
+    constructor(m : string) { super(m); }
+}
+
+fn deferred(x : i64) : i64 {
+    let a : Node = new Node(x);
+    if (x > 5) {
+        return 1;
+    }
+    defer { drop a; }
+    return a.n;
+}
+
+fn finally_dropped(x : i64) : i64 {
+    let mut a : Node = new Node(x);
+    if (x > 5) {
+        return 1;
+    }
+    try {
+        if (x == 3) {
+            return 7;
+        }
+        a.n = a.n + 1;
+    } finally {
+        drop a;
+    }
+    return 0;
+}
+
+fn finally_raising(x : i64) : i64 ! Boom {
+    let mut a : Node = new Node(x);
+    if (x > 7) {
+        return 1;
+    }
+    try {
+        if (x > 4) {
+            throw Boom("late");
+        }
+        a.n = a.n + 1;
+    } finally {
+        drop a;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let mut round : i64 = 0;
+    let mut total : i64 = 0;
+    let mut finals : i64 = 0;
+    let mut raised : i64 = 0;
+    while (round < 10) {
+        total = total + deferred(round);
+        finals = finals + finally_dropped(round);
+        try {
+            raised = raised + finally_raising(round);
+        } catch e : Boom {
+            raised = raised + 100;
+        }
+        round = round + 1;
+    }
+    if (total != 19) {
+        return 1;
+    }
+    if (finals != 11) {
+        return 2;
+    }
+    if (raised != 302) {
+        return 3;
+    }
+    return 0;
+}

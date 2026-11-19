@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// A method that hands its receiver back gives the caller the receiver under a
+// second name. Moving that name moves the receiver, on every path or on one;
+// keeping it keeps the receiver in its frame; returning it hands the receiver
+// out. Each object is released exactly once.
+//
+// `me` loops so no inliner turns the call into a plain copy.
+//
+// exit codes: 1 moved always · 2 moved on one path · 3 kept · 4 returned
+
+class Node {
+    pub n : i64;
+    constructor(n : i64) { self.n = n; }
+    drop() { self.n = 0; }
+    pub fn me(self) : Node {
+        let mut k : i64 = 0;
+        while (k < self.n) { k = k + 1; }
+        return self;
+    }
+}
+
+fn eat(own node : Node) : i64 {
+    return node.n;
+}
+
+fn moved_always(x : i64) : i64 {
+    let a : Node = new Node(x);
+    let b : Node = a.me();
+    return eat(b);
+}
+
+fn moved_when(x : i64) : i64 {
+    let a : Node = new Node(x);
+    let b : Node = a.me();
+    let mut total : i64 = 0;
+    if (x > 5) {
+        total = eat(b);
+    }
+    return total;
+}
+
+fn kept(x : i64) : i64 {
+    let a : Node = new Node(x);
+    let b : Node = a.me();
+    let seen : i64 = b.n;
+    return seen;
+}
+
+fn handed_out(x : i64) : Node {
+    let a : Node = new Node(x);
+    return a.me();
+}
+
+fn main() : i32 {
+    let mut round : i64 = 0;
+    while (round < 10) {
+        if (moved_always(round) != round) {
+            return 1;
+        }
+        let expected : i64 = round > 5 ? round : 0;
+        if (moved_when(round) != expected) {
+            return 2;
+        }
+        if (kept(round) != round) {
+            return 3;
+        }
+        let out : Node = handed_out(round);
+        if (out.n != round) {
+            return 4;
+        }
+        round = round + 1;
+    }
+    return 0;
+}

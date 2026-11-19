@@ -42,6 +42,7 @@ zero_init     ───▶ HirProgram.requires_zero_init                     ─
 | `ArrayRepeat.headered` | `bool` | `hir_builder` (the slot decides) | `aggregates/array/repeat.rs` | the buffer carries the `[capacity \| length]` header |
 | `HirProgram.requires_zero_init` | `HashMap<TypeId, bool>` | `zero_init` | `read/class/policy.rs::needs_zero_init` | a fresh instance needs `memset(self, 0)` before its constructor |
 | `HirFunction.receiver_retention` | `Retention` | `retention` (pre-check) | escape through `OwnershipFacts::allocation_may_park_receiver` | `Kept`: the constructor leaves a copy of `self` behind, so its allocation is neither stack- nor arena-promoted |
+| `HirFunction.result_alias` | `ResultAlias` | `retention` (pre-check), `memory/result_alias.rs` | `OwnershipFacts::arguments_named_by_result`: escape (`OriginMap`, `collector`, arena `frame_escape`), `drop_insertion` (`join_backing`, the flag candidates, `bindings::result_names`, `returns_fresh`) | which argument the result names: `Input { index }` (the receiver handed back, a parameter returned whole), `NoInput`, `AnyInput`; `Unread` for a native |
 | `HirFunction.unwind_owner` | `Option<UnwindOwner<u32>>` | `drop_insertion` prologue (`program/unwind_owners.rs`), the kernel's `decide_unwind` over `receiver_retention` and the field plan | `abandoned_release` (below), which folds it into the edge's release; the `drop_insertion` walk, which files the field releases | `Some(Allocation { fields })`: a block the constructor abandons by raising is freed on the unwind edge, after the constructor released each of `fields` it had written; `Some(Leaked { reason })` and `None` leave both |
 | the block release of an allocation's `UnwindEdge`, read as `UnwindReplay::abandoned` | `AbandonedBlockRelease` | `abandoned_release` (analyses), through `UnwindEdge::set_abandoned_block_release`; never serialised | `alloc/heap.rs::lower_alloc` (through `BlockOwner::of`) and the `spawn new` thunk (`ConstructorLaunch::abandoned`) | what the raised constructor edge releases of the block: `HeapFree`, `SharedRelease`, or `Withheld` (the default, a leak) |
 
@@ -336,6 +337,32 @@ walk over every `compile_pass` sample's final program and holds that direction.
 |---|---|
 | `hir_analyses::abandoned_release` | only `unwind_owner == Some(Allocation { .. })` lets the tier's release onto the edge, whatever fields it names: a declared leak or an unstamped constructor leaves the block on the throwing path |
 | `OwnershipFacts::allocation_may_park_receiver` (escape `collector::mark_retained_ctor_args`, arena `frame_escape`) | a `Kept` constructor escapes its own allocation: never `stack`, never arena, released by the holder; an `Unread` one is left where it was, a native constructor building a handle the runtime owns |
+
+### The result alias
+
+The same row stamps `HirFunction::result_alias`: which argument a function's result
+names, when it is one. A method returning `self` hands the caller its receiver back
+under a second name, so a caller that moves the result moves the receiver, and a
+result that escapes escapes the receiver.
+
+| Verdict | When | What a caller reads |
+|---|---|---|
+| `NoInput` | the returns-fresh proof says the caller owns the result alone, or the result carries no storage | no argument |
+| `Input { index }` | every return path is the receiver or one borrowed parameter, whole, or a call whose verdict maps to it | that argument: the binding is its second name |
+| `AnyInput` | a body the solve read and could not narrow (a returned field, two parameters on two paths) | every argument holding a pointer |
+| `Unread` | a native, a builtin, a function synthesised after the stamp | nothing: the reader keeps its own rule for an unknown call |
+
+The walk (`hir_passes::memory::result_alias`) states each body's return sources; the
+ownership kernel's `ResultAliasTable` solves them over the call graph, from `AnyInput`
+down, so every round is a sound answer. A `string` result is left to the
+string-ownership passes, and a strong-refcounted one carries its own count.
+
+| Reader | Behaviour |
+|---|---|
+| escape (`OriginMap`, `collector::mark_reaching_allocs`, `reassign_sources`, arena `frame_escape`) | a binding of the result holds the named arguments' allocations: when it escapes, they escape |
+| `drop_insertion` `join_backing` and the flag candidates | a result naming one argument joins that argument's backing at the declaration, exactly as `let b = a;` does: moving `b` withholds `a`, and a flag serves a move on one path |
+| `drop_insertion` `bindings::result_names` | a result naming several arguments, or stored by an assignment, withholds every named argument when the name moves: a leak, never a second release |
+| `returns_fresh` | a callee handing back the argument it was given returns what that argument is in the caller: a fresh local through `me()` stays `SoleOwner` |
 
 ## See also
 

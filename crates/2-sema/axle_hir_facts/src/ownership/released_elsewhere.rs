@@ -8,7 +8,15 @@
 //!
 //! * a `drop` written inside a `defer` or a `finally`: that body runs at every
 //!   exit that leaves its frame, so no position in the statement order says
-//!   where the `drop` takes effect;
+//!   where the `drop` takes effect. One shape is left out, because a position
+//!   does say it: a `drop local` written directly in a `defer` body, of a
+//!   local declared earlier in the block holding the `defer`, freed by no other
+//!   deferred body and never stored into. The `defer` registers where it
+//!   stands, so the drop takes effect there for every later exit, and the walk
+//!   lowers it at that point (`Walker::lower_deferred_drops`). A `finally`
+//!   written in that block is the same shape: it runs on every way out of its
+//!   `try`, so the drop takes effect where the `try` begins
+//!   (`Walker::settle_finally_drops`);
 //! * the operand of an `own ↔ Shared` transition (`ShareOwned`,
 //!   `TryUnwrapShared`), whose lowering releases the storage itself;
 //! * the receiver of a raw-index read (`inp.rawHandle()`): past that call the
@@ -32,17 +40,18 @@
 //! reader hands the same `i64` back twice — a double free — so the raw-index
 //! verdict errs the same way.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
 use super::retention::OwnershipFacts;
 
 /// What one walk of a body found; see the module doc for each set.
 #[derive(Debug, Default)]
 pub struct ReleasedElsewhere {
-    /// Released by a `drop` inside a `defer` or a `finally`.
+    /// Released by a `drop` inside a `defer` or a `finally`, except the drops
+    /// the walk places where their `defer` registers (see the module doc).
     pub freed_by_deferred_body: HashSet<LocalId>,
     /// Consumed by an `own ↔ Shared` transition.
     pub consumed_by_transition: HashSet<LocalId>,
@@ -60,9 +69,25 @@ impl ReleasedElsewhere {
             found: Self::default(),
             facts,
             raw_index_fns,
+            deferred_frees: HashMap::new(),
+            in_place: HashSet::new(),
+            stored: HashSet::new(),
         };
         walk.visit_block(body);
-        walk.found
+        let placed: HashSet<LocalId> = walk
+            .in_place
+            .iter()
+            .copied()
+            .filter(|local| walk.deferred_frees.get(local) == Some(&1))
+            .filter(|local| !walk.stored.contains(local))
+            .collect();
+        let mut found = walk.found;
+        found.freed_by_deferred_body = walk
+            .deferred_frees
+            .into_keys()
+            .filter(|local| !placed.contains(local))
+            .collect();
+        found
     }
 }
 
@@ -70,23 +95,49 @@ struct BodyWalk<'a> {
     found: ReleasedElsewhere,
     facts: &'a OwnershipFacts,
     raw_index_fns: &'a HashSet<u32>,
+    /// How many `drop`s inside deferred bodies name each local.
+    deferred_frees: HashMap<LocalId, usize>,
+    /// The locals a `drop` written directly in a `defer` body names, declared
+    /// earlier in the block holding that `defer`.
+    in_place: HashSet<LocalId>,
+    /// The locals some store writes after their declaration.
+    stored: HashSet<LocalId>,
 }
 
 impl HirVisit for BodyWalk<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::Defer(body) => self.collect_frees_in_stmt(body),
-            HirStmtKind::TryCatch(tc) => {
-                if let Some(finally_block) = &tc.finally_block {
-                    self.collect_frees_in_block(finally_block);
+    fn visit_block(&mut self, block: &HirBlock) {
+        let mut declared = HashSet::new();
+        for stmt in &block.stmts {
+            match &stmt.kind {
+                HirStmtKind::VariableDecl(decl) => {
+                    declared.insert(decl.local);
                 }
+                HirStmtKind::Defer(body) => {
+                    let direct = direct_frees(body);
+                    self.in_place
+                        .extend(direct.into_iter().filter(|local| declared.contains(local)));
+                    self.collect_frees_in_stmt(body);
+                }
+                HirStmtKind::TryCatch(tc) => {
+                    if let Some(finally_block) = &tc.finally_block {
+                        let direct = finally_block.stmts.iter().filter_map(freed_by);
+                        self.in_place
+                            .extend(direct.filter(|local| declared.contains(local)));
+                        self.collect_frees_in_block(finally_block);
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
-        walk_hir_stmt(self, stmt);
+        walk_hir_block(self, block);
     }
 
     fn visit_expr_post(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Assign(assign) = &expr.kind {
+            if let HirLValue::Local(target) = &assign.target {
+                self.stored.insert(*target);
+            }
+        }
         let transition = match &expr.kind {
             HirExprKind::ShareOwned(inner) => Some(inner.as_ref()),
             HirExprKind::TryUnwrapShared(unwrap) => Some(unwrap.inner.as_ref()),
@@ -122,27 +173,51 @@ impl BodyWalk<'_> {
     fn collect_frees_in_stmt(&mut self, stmt: &HirStmt) {
         let mut frees = FreedLocals::default();
         frees.visit_stmt(stmt);
-        self.found.freed_by_deferred_body.extend(frees.freed);
+        self.count_deferred_frees(frees.freed);
     }
 
     fn collect_frees_in_block(&mut self, block: &HirBlock) {
         let mut frees = FreedLocals::default();
         frees.visit_block(block);
-        self.found.freed_by_deferred_body.extend(frees.freed);
+        self.count_deferred_frees(frees.freed);
+    }
+
+    fn count_deferred_frees(&mut self, freed: Vec<LocalId>) {
+        for local in freed {
+            *self.deferred_frees.entry(local).or_default() += 1;
+        }
     }
 }
 
-/// Every local a `drop` names, anywhere under the node it is pointed at.
+/// The locals a `drop` written as a statement of the deferred `body` itself
+/// names: the body, or one of the statements of the block it is.
+fn direct_frees(body: &HirStmt) -> Vec<LocalId> {
+    match &body.kind {
+        HirStmtKind::Block(block) => block.stmts.iter().filter_map(freed_by).collect(),
+        _ => freed_by(body).into_iter().collect(),
+    }
+}
+
+/// The local `stmt` drops, when it is a `drop local`.
+fn freed_by(stmt: &HirStmt) -> Option<LocalId> {
+    match &stmt.kind {
+        HirStmtKind::Free(operand) => operand.peel_to_local(),
+        _ => None,
+    }
+}
+
+/// Every local a `drop` names, anywhere under the node it is pointed at, once
+/// per `drop`.
 #[derive(Default)]
 struct FreedLocals {
-    freed: HashSet<LocalId>,
+    freed: Vec<LocalId>,
 }
 
 impl HirVisit for FreedLocals {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Free(operand) = &stmt.kind {
             if let Some(local) = operand.peel_to_local() {
-                self.freed.insert(local);
+                self.freed.push(local);
             }
         }
         walk_hir_stmt(self, stmt);
@@ -154,7 +229,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
-        LocalId,
+        HirVariableDecl, LocalId,
     };
 
     use std::collections::HashSet;
@@ -226,6 +301,76 @@ mod tests {
         assert!(!found
             .freed_by_deferred_body
             .contains(&LocalId::new(PLAIN_LOCAL)));
+    }
+
+    fn staged_decl(local: u32) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(local),
+                name: format!("v{local}"),
+                ty: HirType::I32,
+                mutability: Default::default(),
+                init: None,
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn staged_defer(body: HirStmt) -> HirStmt {
+        HirStmt::new(HirStmtKind::Defer(Box::new(body)), Span::dummy())
+    }
+
+    fn staged_block(stmts: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Block(HirBlock {
+                stmts,
+                ..HirBlock::default()
+            }),
+            Span::dummy(),
+        )
+    }
+
+    fn walk_body(stmts: Vec<HirStmt>) -> ReleasedElsewhere {
+        walk_staged(&HirBlock {
+            stmts,
+            ..HirBlock::default()
+        })
+    }
+
+    /// A `drop` written directly in a `defer` of the block declaring its local
+    /// takes effect where the `defer` registers: the walk places it, and the
+    /// pre-walk withholds nothing.
+    #[test]
+    fn test_drop_directly_in_a_defer_of_the_declaring_block_is_left_to_the_walk() {
+        let found = walk_body(vec![
+            staged_decl(DEFERRED_LOCAL),
+            staged_defer(staged_block(vec![staged_free(DEFERRED_LOCAL)])),
+        ]);
+        assert!(found.freed_by_deferred_body.is_empty());
+    }
+
+    /// A `drop` nested deeper in the deferred body runs on some exits only.
+    #[test]
+    fn test_drop_nested_in_a_deferred_body_is_reported() {
+        let nested = staged_block(vec![staged_block(vec![staged_free(DEFERRED_LOCAL)])]);
+        let found = walk_body(vec![staged_decl(DEFERRED_LOCAL), staged_defer(nested)]);
+        assert!(found
+            .freed_by_deferred_body
+            .contains(&LocalId::new(DEFERRED_LOCAL)));
+    }
+
+    /// Two deferred bodies dropping one local leave no single point where its
+    /// release ends.
+    #[test]
+    fn test_drop_in_two_deferred_bodies_is_reported() {
+        let found = walk_body(vec![
+            staged_decl(DEFERRED_LOCAL),
+            staged_defer(staged_free(DEFERRED_LOCAL)),
+            staged_defer(staged_free(DEFERRED_LOCAL)),
+        ]);
+        assert!(found
+            .freed_by_deferred_body
+            .contains(&LocalId::new(DEFERRED_LOCAL)));
     }
 
     #[test]
