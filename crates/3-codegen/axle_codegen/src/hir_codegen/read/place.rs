@@ -61,15 +61,3 @@ pub(in crate::hir_codegen) fn indexed_element(expr: &HirExpr) -> Option<&HirInde
         _ => None,
     }
 }
-
-/// Whether `expr` names a parameter sema proved `Borrows`: it never received a
-/// co-ownership bump, so a count operation on it is net zero and is skipped.
-pub(in crate::hir_codegen) fn is_borrowed_param(
-    cg: &ProgramCodegen<'_, '_>,
-    expr: &HirExpr,
-) -> bool {
-    match &expr.kind {
-        HirExprKind::Param(id) => cg.param_is_borrows(*id),
-        _ => false,
-    }
-}

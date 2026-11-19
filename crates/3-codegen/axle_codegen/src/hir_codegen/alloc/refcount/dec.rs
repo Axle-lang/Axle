@@ -49,11 +49,6 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    // A `Borrows` param never received a co-ownership inc, so its matching dec
-    // is net-zero too.
-    if read::place::is_borrowed_param(cg, inner) {
-        return Ok(val);
-    }
     let ptr = val.expect_pointer("refcount_dec")?;
     // A co-owner released later in the same batch keeps the count above one
     // here, so the last-drop test would be a constant `false` and its arm a
@@ -604,22 +599,20 @@ mod tests {
         );
     }
 
-    /// A parameter the callee borrows carries no co-ownership to undo, so its
-    /// decrement is elided on both sides.
+    /// A decrement sema emitted is transcribed whatever the parameter's
+    /// convention: whether a count operation is due is sema's verdict alone, and
+    /// it never emits one over a `Borrows` parameter. A second elision here would
+    /// be a decider that disagrees with it the day sema's answer changes.
     #[test]
-    fn test_refcount_dec_borrowed_parameter_emits_nothing() {
+    fn test_refcount_dec_on_a_borrowed_parameter_is_transcribed() {
         let body = touch_body(&TouchSite {
             param_convention: ParamRcConvention::Borrows,
             names_class: true,
             ..Default::default()
         });
         assert!(
-            !body.contains("atomicrmw"),
-            "a borrowed parameter's decrement is elided — body:\n{body}"
-        );
-        assert!(
-            !body.contains(&format!("@{}(", symbol::SHARED_FREE)),
-            "a borrowed parameter is never released here — body:\n{body}"
+            body.contains(&format!("@{}(", symbol::SHARED_FREE)),
+            "the decrement sema emitted reaches the release — body:\n{body}"
         );
     }
 }

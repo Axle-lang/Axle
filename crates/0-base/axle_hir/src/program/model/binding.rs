@@ -91,7 +91,8 @@ pub struct HirParameter {
     /// refcount pair is elided).
     ///
     /// Stamped by `hir_passes::param_rc_convention`, read by `refcount_balance`
-    /// and the codegen refcount emitter. See [`ParamRcConvention`].
+    /// alone: codegen transcribes the count operations sema emitted. See
+    /// [`ParamRcConvention`].
     #[serde(default)]
     pub rc_convention: ParamRcConvention,
     /// What the body does with the argument past the call, for a declaration

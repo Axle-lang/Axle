@@ -86,9 +86,8 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         f.params.iter().map(|p| (p.id, p.nullability)).collect();
 
     // Parameters stamped `Borrows` by `param_rc_convention`: proven
-    // non-retaining and caller-dominated, so their co-ownership inc is net-zero
-    // and elided here — the identical skip codegen's refcount emitter applies to
-    // a `Borrows`-param operand, keeping the two sides in lockstep.
+    // non-retaining and caller-dominated, so their co-ownership inc is net-zero.
+    // This is the one place that elides it; codegen transcribes what is emitted.
     let borrows_params: HashSet<ParamId> = f
         .params
         .iter()
