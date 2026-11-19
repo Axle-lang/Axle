@@ -10,7 +10,6 @@
 mod support;
 
 use std::collections::HashSet;
-use std::fs;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, LocalId};
@@ -46,15 +45,7 @@ fn test_corpus_every_local_a_body_reads_is_bound_by_the_body() {
         if support::expect_pass(&name) != Some(true) {
             continue;
         }
-        let Ok(source) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(tokens) = axle_lexer::tokenize(&source) else {
-            continue;
-        };
-        let Ok(program) = axle_parser::parse(tokens) else {
-            continue;
-        };
+        let program = support::parsed_pass_sample(&name, &path);
         let (hir, _errors) = analyze_recovering(&program, AnalyzeOptions::with_stdlib(&meta));
         for f in hir.functions.iter().filter(|f| f.holds_a_body()) {
             let bound: HashSet<LocalId> = f.body.bound_locals();
@@ -69,7 +60,7 @@ fn test_corpus_every_local_a_body_reads_is_bound_by_the_body() {
 
     assert!(
         reads >= READ_FLOOR,
-        "only {reads} local reads were inspected; the harness no longer reaches the corpus"
+        "only {reads} local reads were inspected; the harness does not reach the corpus"
     );
     assert!(
         unbound.is_empty(),

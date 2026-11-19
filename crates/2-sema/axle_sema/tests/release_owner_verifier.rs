@@ -12,8 +12,6 @@
 
 mod support;
 
-use std::fs;
-
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{AllocationShape, HirExpr, HirExprKind, HirProgram};
 
@@ -64,15 +62,7 @@ fn test_corpus_every_owned_allocation_has_one_release_verdict() {
         if support::expect_pass(&name) != Some(true) {
             continue;
         }
-        let Ok(source) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(tokens) = axle_lexer::tokenize(&source) else {
-            continue;
-        };
-        let Ok(program) = axle_parser::parse(tokens) else {
-            continue;
-        };
+        let program = support::parsed_pass_sample(&name, &path);
         let (hir, errors) = analyze_recovering(&program, AnalyzeOptions::with_stdlib(&meta));
         allocations += allocations_in(&hir);
         for error in errors.iter().filter(|e| e.code == ErrorCode::E0001) {
@@ -82,8 +72,8 @@ fn test_corpus_every_owned_allocation_has_one_release_verdict() {
 
     assert!(
         allocations >= ALLOCATION_FLOOR,
-        "only {allocations} allocation nodes were reached; the harness no longer \
-         analyses the corpus"
+        "only {allocations} allocation nodes were reached; the harness does not \
+         analyse the corpus"
     );
     assert!(
         refused.is_empty(),

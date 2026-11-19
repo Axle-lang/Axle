@@ -12,8 +12,6 @@
 
 mod support;
 
-use std::fs;
-
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, ParamId, ParamRcConvention};
 
@@ -52,12 +50,7 @@ fn test_no_count_operation_names_a_borrows_parameter() {
         if support::expect_pass(&name) != Some(true) {
             continue;
         }
-        let Some(program) = fs::read_to_string(&path)
-            .ok()
-            .and_then(|source| support::lowered(&source, &meta))
-        else {
-            continue;
-        };
+        let program = support::lowered_pass_sample(&name, &path, &meta);
         for f in &program.functions {
             borrows_params += f
                 .params

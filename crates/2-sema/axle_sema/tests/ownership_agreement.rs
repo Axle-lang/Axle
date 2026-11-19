@@ -19,8 +19,6 @@
 
 mod support;
 
-use std::fs;
-
 use axle_hir::{HirProgram, HirStmtKind, HirType, LocalRole};
 
 use axle_sema::{analyze_recovering, AnalyzeOptions, ErrorCode};
@@ -81,13 +79,7 @@ fn test_corpus_dtor_enum_teardown_equals_final_plan() {
         if support::expect_pass(&relative) != Some(true) {
             continue;
         }
-        let source = fs::read_to_string(&path).expect("a listed sample is readable");
-        let Ok(tokens) = axle_lexer::tokenize(&source) else {
-            continue;
-        };
-        let Ok(parsed) = axle_parser::parse(tokens) else {
-            continue;
-        };
+        let parsed = support::parsed_pass_sample(&relative, &path);
         let (program, errors) = analyze_recovering(&parsed, AnalyzeOptions::with_stdlib(&meta));
         failures.extend(
             errors
@@ -103,7 +95,7 @@ fn test_corpus_dtor_enum_teardown_equals_final_plan() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(
         fields >= OWNING_ENUM_FIELDS_THE_CORPUS_MUST_HOLD,
-        "only {fields} owning-enum fields: the corpus no longer exercises the agreement"
+        "only {fields} owning-enum fields: the corpus does not exercise the agreement"
     );
     assert!(
         teardowns >= ENUM_TEARDOWNS_THE_CORPUS_MUST_KEEP,

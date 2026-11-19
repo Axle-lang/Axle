@@ -9,16 +9,14 @@
 
 mod support;
 
-use std::fs;
-
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, SlotFill, StorageOrigin};
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 
 use axle_sema::{analyze_recovering, AnalyzeOptions};
 
-/// Fewer expressions of each kind than these means the corpus no longer
-/// exercises the storage projections the agreement holds them to.
+/// Fewer expressions of each kind than these means the corpus does not
+/// exercise the storage projections the agreement holds them to.
 const SHAPED_ALLOCATIONS_THE_CORPUS_MUST_HOLD: usize = 2000;
 const FRESH_STRUCT_LITERALS_THE_CORPUS_MUST_HOLD: usize = 100;
 const FRESH_BRANCHES_THE_CORPUS_MUST_HOLD: usize = 2;
@@ -107,13 +105,7 @@ fn test_corpus_storage_projections_agree_with_the_origin() {
         if support::expect_pass(&relative) != Some(true) {
             continue;
         }
-        let source = fs::read_to_string(&path).expect("a listed sample is readable");
-        let Ok(tokens) = axle_lexer::tokenize(&source) else {
-            continue;
-        };
-        let Ok(parsed) = axle_parser::parse(tokens) else {
-            continue;
-        };
+        let parsed = support::parsed_pass_sample(&relative, &path);
         let (program, _) = analyze_recovering(&parsed, AnalyzeOptions::with_stdlib(&meta));
         for function in &program.functions {
             total.visit_function(function);

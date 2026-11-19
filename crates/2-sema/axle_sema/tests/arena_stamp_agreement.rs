@@ -17,8 +17,6 @@
 
 mod support;
 
-use std::fs;
-
 use axle_hir::HirProgram;
 
 /// The user functions of `program` whose body holds an arena allocation the
@@ -42,12 +40,7 @@ fn test_no_function_uses_an_arena_its_stamp_denies() {
         if support::expect_pass(&name) != Some(true) {
             continue;
         }
-        let Ok(source) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Some(program) = support::lowered(&source, &meta) else {
-            continue;
-        };
+        let program = support::lowered_pass_sample(&name, &path, &meta);
         stamped_users += program
             .iter_user_functions()
             .filter(|f| f.uses_arena)

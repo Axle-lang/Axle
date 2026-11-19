@@ -88,6 +88,6 @@ fn test_reach_before_the_checks_keeps_every_body_the_program_reaches() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(
         dropping >= SAMPLES_THAT_MUST_DROP_A_BODY,
-        "only {dropping} samples drop a body: the corpus no longer exercises the pruning"
+        "only {dropping} samples drop a body: the corpus does not exercise the pruning"
     );
 }

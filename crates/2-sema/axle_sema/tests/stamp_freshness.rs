@@ -19,8 +19,6 @@
 
 mod support;
 
-use std::fs;
-
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, NodeEffect, TailPosition,
@@ -32,9 +30,9 @@ fn corpus() -> Vec<(String, HirProgram)> {
     support::collect_samples()
         .into_iter()
         .filter(|(name, _)| support::expect_pass(name) == Some(true))
-        .filter_map(|(name, path)| {
-            let source = fs::read_to_string(&path).ok()?;
-            support::lowered(&source, &meta).map(|program| (name, program))
+        .map(|(name, path)| {
+            let program = support::lowered_pass_sample(&name, &path, &meta);
+            (name, program)
         })
         .collect()
 }

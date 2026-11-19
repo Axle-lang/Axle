@@ -16,8 +16,6 @@
 
 mod support;
 
-use std::fs;
-
 use axle_hir::Retention;
 use axle_hir_facts::ownership::param::receiver::ReceiverWalk;
 
@@ -42,15 +40,7 @@ fn test_corpus_stamped_contained_constructor_stays_contained_after_transforms() 
         if support::expect_pass(&name) != Some(true) {
             continue;
         }
-        let Ok(source) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(tokens) = axle_lexer::tokenize(&source) else {
-            continue;
-        };
-        let Ok(program) = axle_parser::parse(tokens) else {
-            continue;
-        };
+        let program = support::parsed_pass_sample(&name, &path);
         let (hir, _errors) = analyze_recovering(&program, AnalyzeOptions::with_stdlib(&meta));
         let Ok(final_walk) = ReceiverWalk::of(&hir).solve() else {
             broken.push(format!(
@@ -76,7 +66,7 @@ fn test_corpus_stamped_contained_constructor_stays_contained_after_transforms() 
     assert!(
         contained >= CONTAINED_FLOOR,
         "only {contained} stamped-contained constructors were inspected; the harness \
-         no longer reaches the corpus"
+         does not reach the corpus"
     );
     assert!(
         broken.is_empty(),

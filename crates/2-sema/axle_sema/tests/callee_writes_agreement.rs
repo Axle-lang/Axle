@@ -3,7 +3,7 @@
 //!
 //! The write summary (`HirFunction::writes_when_called`) is floored by the
 //! purity proof: a reader that lifts a field barrier on it must never see a
-//! callee it used to trust read as writing something. The check compares in
+//! callee the reader trusts read as writing something. The check compares in
 //! that one direction; the summary is meant to say `Nothing` of more bodies
 //! than purity does, since it admits loops and branches.
 //!
@@ -12,8 +12,6 @@
 //! prove, and at least one summarised as scalar stores.
 
 mod support;
-
-use std::fs;
 
 use axle_hir::CalleeWrites;
 
@@ -28,12 +26,7 @@ fn test_every_purity_proven_function_is_summarised_as_writing_nothing() {
         if support::expect_pass(&name) != Some(true) {
             continue;
         }
-        let Ok(source) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let Some(program) = support::lowered(&source, &meta) else {
-            continue;
-        };
+        let program = support::lowered_pass_sample(&name, &path, &meta);
         for f in &program.functions {
             let proven = program
                 .purity
