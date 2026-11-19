@@ -125,7 +125,7 @@ pub(super) enum BindingState {
 /// **Commutative and associative**, both checked exhaustively: the walker folds
 /// a branch's arms in no stated order and the fixpoint compares rounds with
 /// `==`, so an order-dependent answer never settles. The span comparison
-/// carries that property — see [`earliest`].
+/// carries that property — see [`earlier`].
 ///
 /// The order runs from most to least permission, and it is a **diamond** rather
 /// than a chain: [`BindingState::LiveOwned`] at the bottom (the binding is the
@@ -148,9 +148,7 @@ impl BindingState {
             // one, which would report a move as the release.
             (MaybeDropped { at: a }, MaybeDropped { at: b })
             | (MaybeDropped { at: a }, Dropped { at: b })
-            | (Dropped { at: a }, MaybeDropped { at: b }) => MaybeDropped {
-                at: earliest(Some(a), Some(b)).unwrap_or(a),
-            },
+            | (Dropped { at: a }, MaybeDropped { at: b }) => MaybeDropped { at: earlier(a, b) },
             (
                 MaybeDropped { at },
                 LiveOwned | LiveBorrow | Consumed { .. } | MaybeConsumed { .. },
@@ -159,9 +157,7 @@ impl BindingState {
                 LiveOwned | LiveBorrow | Consumed { .. } | MaybeConsumed { .. },
                 MaybeDropped { at },
             ) => MaybeDropped { at },
-            (Dropped { at: a }, Dropped { at: b }) => Dropped {
-                at: earliest(Some(a), Some(b)).unwrap_or(a),
-            },
+            (Dropped { at: a }, Dropped { at: b }) => Dropped { at: earlier(a, b) },
             // Released on both paths, by a drop and by a move: gone either way.
             (Dropped { at }, Consumed { .. }) | (Consumed { .. }, Dropped { at }) => Dropped { at },
             (Dropped { at }, LiveOwned | LiveBorrow | MaybeConsumed { .. })
@@ -175,13 +171,11 @@ impl BindingState {
             (Consumed { at }, LiveOwned | LiveBorrow)
             | (LiveOwned | LiveBorrow, Consumed { at }) => MaybeConsumed { at },
             (MaybeConsumed { at }, other) | (other, MaybeConsumed { at }) => MaybeConsumed {
-                at: earliest(Some(at), other.span()).unwrap_or(at),
+                at: other.span().map_or(at, |span| earlier(at, span)),
             },
             // Consumed on both paths: the binding is gone whichever way
             // control went, and the earliest span is the first move.
-            (Consumed { at: a }, Consumed { at: b }) => Consumed {
-                at: earliest(Some(a), Some(b)).unwrap_or(a),
-            },
+            (Consumed { at: a }, Consumed { at: b }) => Consumed { at: earlier(a, b) },
             (LiveOwned, LiveOwned) => LiveOwned,
             // An owned and a borrowed view of one binding meet as borrowed:
             // the weaker claim, so the next consume is what reports.
@@ -214,11 +208,10 @@ impl BindingState {
 /// comparing across files by it alone answers about nothing. Across files the
 /// order is arbitrary but stable, which is what the fold needs; within one, it
 /// is source order.
-fn earliest(a: Option<Span>, b: Option<Span>) -> Option<Span> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if order_key(b) < order_key(a) { b } else { a }),
-        (Some(x), None) | (None, Some(x)) => Some(x),
-        (None, None) => None,
+fn earlier(a: Span, b: Span) -> Span {
+    match order_key(b) < order_key(a) {
+        true => b,
+        false => a,
     }
 }
 

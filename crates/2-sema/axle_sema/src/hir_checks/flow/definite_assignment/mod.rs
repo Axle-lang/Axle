@@ -507,9 +507,14 @@ fn choose(n : i32) : i32 {\n\
 }\n\
 ";
         let errs = analyze_code(src).expect_err("must reject the match");
+        let codes = codes_of(&errs);
         assert!(
-            !codes_of(&errs).contains(&ErrorCode::E0010),
+            codes.contains(&ErrorCode::E0001) && format!("{errs:?}").contains("not exhaustive"),
             "the refusal comes from exhaustiveness, got {errs:?}"
+        );
+        assert!(
+            !codes.contains(&ErrorCode::E0010),
+            "the flow check never sees the refused match, got {errs:?}"
         );
     }
 

@@ -8,7 +8,7 @@ use axle_hir::{
     HirFunctionKind, HirLocal, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
     HirTypeDef, HirVariableDecl, LocalId, LocalRole, ParamId, TypeId, Visibility,
 };
-use axle_sema_kernel::ownership::decide::FieldClaims;
+use axle_sema_kernel::ownership::decide::{FieldClaimCheck, FieldClaims};
 
 use super::{prune, TeardownClaims};
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
@@ -151,7 +151,7 @@ fn body_len(program: &HirProgram) -> usize {
 fn check_of(
     program: &HirProgram,
     proven: &FieldClaims<TypeId, u32>,
-) -> axle_sema_kernel::ownership::decide::FieldClaimCheck<TypeId, u32> {
+) -> FieldClaimCheck<TypeId, u32> {
     let facts = OwnedStringFacts::build(program);
     TeardownClaims::of(program, facts.ownership(), proven).verify(proven)
 }

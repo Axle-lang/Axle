@@ -52,13 +52,11 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             dependents::rebind(t, BindingKey::Local(v.local.0), v.init.as_ref(), state);
         }
         HirStmtKind::Expression(e) => walk_expr(t, e, state),
-        HirStmtKind::Return(Some(e)) => {
-            walk_expr(t, e, state);
-            reject_escaping_binder(t, e, stmt.span, state);
-            t.leave_function(state);
-            state.leave_path();
-        }
-        HirStmtKind::Return(None) => {
+        HirStmtKind::Return(value) => {
+            if let Some(e) = value {
+                walk_expr(t, e, state);
+                reject_escaping_binder(t, e, stmt.span, state);
+            }
             t.leave_function(state);
             state.leave_path();
         }
