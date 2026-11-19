@@ -235,8 +235,8 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | Where | What the flag does |
 |---|---|
 | declaration | declared clear right after the `let`; the release is filed under the name's own backing, which the pre-walk's withholding no longer takes |
-| a spine call that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
-| a call off the spine (a condition, `&&`, a ternary) | the argument `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the call is reached |
+| a spine call of an expression statement or a block's tail that moves the name | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
+| a call off the spine (a condition, `&&`, a ternary), or any call in a `let` initialiser or a `return` value | the argument `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the call is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
 | a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name now holds a value of its own. When another name still reaches the old value the store splits it instead (below) |
 | a store of any other value | the flag is set after the store, so the exit does not release a value another owner frees |

@@ -1,12 +1,18 @@
-//! A flagged name handed on off a statement's spine is marked at the argument.
+//! A flagged name handed on anywhere but the spine of an expression statement
+//! or a block's tail is marked at the argument.
 //!
-//! `flag_moves_before` marks a move that sits on the spine of a statement (the
-//! statement's own call, a call nested in its arguments, the call a store
-//! keeps) with `flag = true;` written ahead of the statement: the statement
-//! evaluates that call whenever it runs. A call anywhere else (in a condition,
-//! behind `&&`, in a declaration's initialiser, in a `return`) runs on some of
-//! the statement's paths only, and a mark ahead of the statement would claim
-//! the value left on the paths where the call never ran.
+//! The spine of an expression is the set of calls it evaluates whenever it runs
+//! (`CallMoves::spine_moves`): its own call, a call nested in its arguments or
+//! in an operand of a non-short-circuit operator, the call a store keeps. A call
+//! in a condition or behind `&&` is off it, and runs on some paths only.
+//!
+//! `flag_moves_before` marks the spine of an expression statement and of a
+//! block's tail with `flag = true;` written ahead of it. A `let` initialiser
+//! and a `return` value have a spine too — the candidate scan counts a move
+//! there as unconditional at its depth — but nothing marks ahead of those
+//! statements, so their moves are marked here, with every move off a spine. A
+//! mark ahead of a statement for a call off its spine would claim the value
+//! left on the paths where the call never ran.
 //!
 //! Such a move is marked where it happens: the argument `a` becomes
 //! `{ flag = true; a }`, so the flag is set exactly when the argument is
@@ -18,8 +24,8 @@
 //! marked when `rewrite_block` reaches them.
 //!
 //! Entry: one statement or tail of the block being rewritten, with the flags its
-//! declarations minted. Exit: every off-spine move of a flagged name sets the
-//! flag at its argument.
+//! declarations minted. Exit: every move of a flagged name `flag_moves_before`
+//! does not mark sets the flag at its argument.
 
 use std::collections::HashSet;
 
@@ -33,7 +39,8 @@ use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
-    /// Mark the off-spine moves of flagged names in `stmt`.
+    /// Mark the moves of flagged names in `stmt` that no mark ahead of it
+    /// covers: all of them, unless `stmt` is an expression statement.
     pub(in super::super) fn flag_moves_in_place(&mut self, stmt: &mut HirStmt) {
         if self.drop_flags.is_idle() {
             return;

@@ -7,8 +7,8 @@
 //!
 //! * the name leaves **only** as a call argument in code the walk reads in
 //!   place (`MovedLocals::flaggable`), so the walk marks each departure: ahead of
-//!   the statement for a call on its spine, at the argument itself for any other
-//!   (`bindings::flag_in_place`);
+//!   an expression statement or a block's tail for a call on its spine, at the
+//!   argument itself for any other (`bindings::flag_in_place`);
 //! * the binding is a `let` in a block, whose initialiser delivers storage this
 //!   body solely owns — a fresh allocation, or a call whose callee provably
 //!   hands its result over (`CalleeReturns::hands_over`): the storage the

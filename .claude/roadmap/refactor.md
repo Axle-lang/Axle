@@ -2767,7 +2767,6 @@ présent à `ceee8feca` :
 | `drop_insertion` | la remise en jeu d'une libération écrite cinq fois (`rearm_caller_owned_store`, `rearm_after_hand_release`, `hand_displaced_to_alias`, `hand_release_to_snapshot`, `release_displaced_after_tasks`) | une porte du walker, la garde de portée dite une fois |
 | `drop_insertion` | la correspondance refus → fuite en trois endroits (`file_displaced_field_leak` + `Decline::leak_reason`, `UnreleasedDisplaced::facts`) | une seule, dans `decision/facts.rs` |
 | `drop_insertion` | les tables de `walk/for_function.rs` reconstruites à la main dans les tests (`flag_candidates/tests.rs`, `moved_out.rs`) | un constructeur de test partagé |
-| `drop_insertion` | `flag_in_place.rs` et `flag_candidates/scan.rs` disent l'inverse sur la « spine » | aligner les deux docs |
 | `drop_insertion` | `let _ = repoint(..)` jette un `Repointed` `#[must_use]` (`flagged_stores.rs`) ; aucun programme valide n'atteint `successor = Some` | un test qui le prouve, puis l'assertion |
 | `hir_checks/ownership` | `BindingKey` / `BindingRoot` en `u32` nus (~60 sites) | `LocalId` / `ParamId` |
 | `synth_dtor` | `ProgramCallees` / `CleanMoveIns` calculés avant et après les inliners | une estampille lue, ou une vérification d'accord sur le corpus |
