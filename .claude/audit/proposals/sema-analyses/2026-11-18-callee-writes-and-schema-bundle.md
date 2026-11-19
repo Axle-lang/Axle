@@ -1,6 +1,10 @@
-**Statut** : en cours d'exécution le 2026-11-18, section 1 (ledger §718 ligne 5c) et section 2
-(§717 ligne 4, §718 lignes 3 et 7, `cleanup.md` HIR-10) chacune sur sa branche. Ce qui atterrit
-est retiré du ledger ; ce plan reste la référence de ce qui n'a pas atterri.
+**Statut** : section 2, B1 (le masque d'erreurs porte seul « peut lever »), B2 (les sites
+terminaux recalculés après les réécritures, `tests/stamp_freshness.rs`) et B3 (le lint suit les
+liants de motif) ont atterri. Reste B4, le passage au schéma 85 (`check: Stamped<…>`, le booléen
+`may_throw` supprimé) : il touche aussi `drop_insertion/walk/inline_elements.rs` (un littéral
+`HirIndexExpr`), une soixantaine de fixtures de test, le re-pin d'`ffi_symbols`, et des écrivains
+que le tableau de provenance ci-dessous oublie (`access_grp/lvalue.rs`, `mem/collections.rs`,
+`value_gestures/array_copy.rs`, `copy_source.rs`). Section 1 (§718 ligne 5c) en cours.
 
 # Design — §718 row 5c (one write summary) and the schema-bump bundle (§717-4, §718-3, §718-7)
 

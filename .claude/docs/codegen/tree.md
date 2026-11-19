@@ -413,7 +413,7 @@ src/
       spawn.rs                               334
       spawn_args_layout.rs                    45
       spawn_door.rs                           88
-      tests.rs                               544  [test]
+      tests.rs                               542  [test]
       thunk.rs                               435
       thunk_cache.rs                          86
     ctx/                                    3238  (23 fichiers)

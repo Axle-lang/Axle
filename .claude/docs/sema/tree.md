@@ -382,10 +382,10 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43567  (304 fichiers)
+  hir_analyses/                            43568  (304 fichiers)
     mod.rs                                   145
     schedule.rs                              406
-    schedule_bounds.rs                       108
+    schedule_bounds.rs                       118
     schedule_row.rs                           94
     abi/                                    1206  (7 fichiers)
       call_convention.rs                      57
@@ -574,15 +574,15 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2873  (20 fichiers)
+    effects/                                2865  (20 fichiers)
       arena_usage.rs                          47
-      call_effects.rs                        446
+      call_effects.rs                        448
       cold_fn.rs                             226
       error_numbering.rs                      33
       failure_record.rs                       63
       failure_record_tests.rs                132  [test]
       hash_key_usage.rs                       94
-      may_throw.rs                           347
+      may_throw.rs                           337
       mod.rs                                  23
       nofree.rs                              282
       purity.rs                              362
@@ -624,13 +624,13 @@ src/
         tests.rs                             578  [test]
       len_source/                              0  (1 fichiers)
         tests.rs                             488  [test]
-    loops/                                  4637  (34 fichiers)
+    loops/                                  4636  (34 fichiers)
       loop_shape.rs                          106
       mod.rs                                  18
       short_trip.rs                          221
       trip_count.rs                          157
       unpredictable_branch.rs                 72
-      loop_bounds_hoist/                    2823  (16 fichiers)
+      loop_bounds_hoist/                    2822  (16 fichiers)
         base.rs                              190
         bound_invariance.rs                   86
         callee_stores.rs                     135
@@ -642,7 +642,7 @@ src/
         run.rs                               203
         scan.rs                              280
         sites.rs                             243
-        stable_callees.rs                    194
+        stable_callees.rs                    193
         unconditional.rs                     222
         verdict.rs                            87
         writes.rs                             94
@@ -1191,7 +1191,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              50885  (306 fichiers)
+  hir_passes/                              50892  (306 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1257,7 +1257,7 @@ src/
         shape.rs                             170
         slot_preserving.rs                   325
         tests.rs                            1190  [test]
-    loops/                                  4523  (24 fichiers)
+    loops/                                  4530  (24 fichiers)
       mod.rs                                   9
       auto_vectorize/                       1798  (8 fichiers)
         bounds.rs                            197
@@ -1273,10 +1273,10 @@ src/
         mod.rs                               323
         recognise.rs                         339
         tests.rs                            1023  [test]
-      licm/                                  812  (3 fichiers)
+      licm/                                  819  (3 fichiers)
         invariance.rs                        371
         load_hoist.rs                         48
-        mod.rs                               393
+        mod.rs                               400
       monotonic_break/                       458  (3 fichiers)
         mod.rs                               170
         pattern.rs                           224

@@ -441,13 +441,13 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7329  (52 fichiers)
+  program/                                  7317  (52 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
-    fact_doors.rs                            218
-    fingerprint.rs                           427
-    hir_program.rs                           436
+    fact_doors.rs                            213
+    fingerprint.rs                           425
+    hir_program.rs                           425
     invariants.rs                            240
     mod.rs                                    70
     facts/                                   284  (6 fichiers)
@@ -461,7 +461,7 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3636  (24 fichiers)
+    model/                                  3644  (24 fichiers)
       alloc_strategy.rs                      154
       analysis_doors.rs                      284
       annotation_value.rs                     92
@@ -471,11 +471,11 @@ src/
       body_keep.rs                            31
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            427
+      function.rs                            424
       function_hints.rs                      128
       function_inline_gate.rs                 51
       function_kind.rs                        90
-      function_methods.rs                    379
+      function_methods.rs                    390
       lambda.rs                               20
       mod.rs                                  30
       owned_children.rs                       45
@@ -486,7 +486,7 @@ src/
       type_def_accessors.rs                  196
       upsert.rs                               88
       value_type.rs                          362
-    query/                                  1291  (11 fichiers)
+    query/                                  1289  (11 fichiers)
       accessor.rs                             77
       binding_queries.rs                     123
       call_resolve.rs                        230
@@ -495,7 +495,7 @@ src/
       hierarchy.rs                            99
       launch_storage.rs                       30
       mod.rs                                  17
-      queries.rs                             403
+      queries.rs                             401
       spelled_names.rs                        31
       trait_queries.rs                       112
   query/                                    2160  (18 fichiers)
