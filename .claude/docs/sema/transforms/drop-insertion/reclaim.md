@@ -375,8 +375,11 @@ fact carried to it first.
 
 ## String accumulators
 
-A `string` is off the reclaim path above, because its superseded value may be read by
-the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_reclaim.rs`.
+A string accumulator is reclaimed by the same store decision as any owned local,
+`reclaim_reassigned_local`. The accumulator set is its proof of sole ownership in
+place of the floor and the flow sites, and the store files `StoreReclaims` like
+any other released store. `reclaim/string_reclaim.rs` owns the set, the
+scope-exit registration of the final value and the returned copy.
 
 - **Qualifies:** a **string accumulator**. The predicate
   `hir_analyses::memory::string_accumulator` states the rule once
@@ -393,10 +396,11 @@ the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_recla
   (`kept = e.message`; [`../../../memory/runtime/propagated-exception.md`](../../../memory/runtime/propagated-exception.md#a-handlers-message-kept-in-a-nullable)).
   A nullable read through `??`, `?.` or `!` is a view the predicate does not follow,
   so it stays unreleased.
-- **Rewrite:** at each store, `let old = s; s = V; StringFree(old)`, which is what
-  `release_superseded` emits. The old value is registered for a scope-exit
-  `StringFree` as well. The new value is computed first, so `s = s + s` reads the
-  old buffer before it is freed.
+- **Rewrite:** at each store, `let old = s; s = V; StringFree(old)`: the snapshot
+  path `release_over_snapshot`, whose release `mk_dec_stmt_over` shapes from the
+  local's type. The final value is registered for a scope-exit `StringFree` when
+  the accumulator is declared. The new value is computed first, so `s = s + s`
+  reads the old buffer before it is freed.
 - **Otherwise:** any other read, write, capture, launch or async body leaves the
   local alone.
 
@@ -422,4 +426,3 @@ the store itself (`s = s + s`). It has its own reclaim, in `reclaim/string_recla
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
 | The floor admits a local whose every assigned value is "a direct fresh allocation of a tier the free matches" | The floor gate is `!non_fresh_def`, which also admits a `null` store and a call whose callee hands its result over (`owns_result`, `caller_solely_owns`). The tier check (`wrong_tier_def`) is the only extra condition | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/local_reclaim.rs`: `note_assigned`, `floor_of` |
-| String accumulator: "The old value is registered for a scope-exit `StringFree` as well" | The scope-exit `StringFree` is registered by `after_declaration` for the accumulator local, so it frees the final value. `release_superseded` frees the superseded value at the store and registers nothing for it | wrong | `crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion/reclaim/string_reclaim.rs`: `after_declaration`, `release_superseded` |

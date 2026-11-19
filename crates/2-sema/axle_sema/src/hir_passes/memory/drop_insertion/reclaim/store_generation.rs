@@ -171,6 +171,10 @@ impl Walker<'_> {
         if self.handed_on.contains(&e.id) || self.drop_flags.join_source(*local).is_some() {
             return;
         }
+        if self.string_accumulators.contains(*local) {
+            self.release_accumulator_displaced(e, *local, span, out);
+            return;
+        }
         let unreleased = UnreleasedDisplaced {
             alone: self.holds_its_value_alone(*local),
             survives: self.new_value_survives_the_release(&assign.value, *local),
@@ -227,6 +231,24 @@ impl Walker<'_> {
             Some(_) => out.push(release),
             None => self.store_epilogue.push(release),
         }
+    }
+
+    /// `s = v` on a string accumulator: `let old = s; s = v; release(old)`.
+    ///
+    /// The accumulator scan is the proof the floor and the flow sites give any
+    /// other local: every value `s` holds is a buffer of its own and every read
+    /// copies it, so the store is its sole owner. The release follows the store
+    /// because `v` may read `s` (`s = s + x`).
+    fn release_accumulator_displaced(
+        &mut self,
+        store: &HirExpr,
+        local: LocalId,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let release = self.release_over_snapshot(local, span, out);
+        self.file_displaced_store(DisplacedStore::of(store), &displaced_released_site());
+        self.store_epilogue.push(release);
     }
 
     /// `true` when `local` is the sole owner of the value a store displaces and
@@ -399,8 +421,11 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, LocalId};
+    use axle_hir::{
+        HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+    };
 
+    use axle_sema_kernel::ownership::decide::ReleaseOwner;
     use axle_sema_kernel::ownership::Origin;
 
     use super::{DisplacedBacking, StoreSite};
@@ -408,6 +433,7 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan};
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
     use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
+    use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
     use crate::hir_passes::memory::drop_insertion::test_support::{
         local_operand, owned_buffer, with_walker,
     };
@@ -785,6 +811,53 @@ mod tests {
             let source = Backed::Local(LocalId::new(SOURCE));
             assert_eq!(w.releases.holder(&source), Some(&source));
             assert!(!pending(w).contains(&LocalId::new(TARGET)));
+        });
+    }
+
+    /// A string accumulator's store is decided where every other local store
+    /// is: the value it displaces is copied out, released after the store, and
+    /// the store is filed as releasing it. Left to a second decider, the table
+    /// recorded the store as handed on while that decider freed the value.
+    #[test]
+    fn test_accumulator_store_releases_the_displaced_value_and_files_it_released() {
+        with_walker(|w| {
+            open_scope(w);
+            w.local_tys.insert(LocalId::new(TARGET), HirType::String);
+            w.register_cleanup(LocalId::new(TARGET));
+            w.string_accumulators = StringAccumulators::of_locals([LocalId::new(TARGET)]);
+            let concat = HirExpr::new(
+                HirNodeId::new(300),
+                Span::new(0, 1),
+                HirType::String,
+                HirExprKind::StringConcat { parts: vec![] },
+            );
+            let before = run_store(w, concat);
+            assert!(
+                matches!(
+                    before[..],
+                    [HirStmt {
+                        kind: HirStmtKind::VariableDecl(_),
+                        ..
+                    }]
+                ),
+                "only the snapshot precedes the store: {before:?}"
+            );
+            assert!(
+                matches!(
+                    w.store_epilogue[..],
+                    [HirStmt {
+                        kind: HirStmtKind::StringFree(_),
+                        ..
+                    }]
+                ),
+                "one string release follows the store: {:?}",
+                w.store_epilogue
+            );
+            let filed = w
+                .decisions
+                .get(HirNodeId::new(STORE))
+                .map(|d| d.normal.clone());
+            assert_eq!(filed, Some(ReleaseOwner::StoreReclaims));
         });
     }
 }

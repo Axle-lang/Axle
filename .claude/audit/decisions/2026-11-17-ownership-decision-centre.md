@@ -845,7 +845,7 @@ double free if the decider disagrees with the table.
 | 4 | Task-side release | `escape/handover/*` → `ArgHandover` | filed as `Launch` departure on the frame side only; the task side's release is its own decision | medium |
 | 5 | Join / thread-result release | `hir_analyses/memory/join_release.rs`, `thread_result_release.rs`, `launch_result/*` | the result of a join is not an allocation site of this body | medium |
 | 6 | Counted release | `refcount_balance.rs`, `object_sharing` (`SharingLedger`) | a separate ledger; `Counted` is filed but the balance is not | medium: a miscount double-decrements |
-| 7 | String reclaim | `reclaim/string_reclaim.rs` | strings are not sites (`allocation_shape` counts concat, the verifier does not) | low-medium |
+| 7 | String reclaim | store: `reclaim_reassigned_local` (moved in, files `StoreReclaims`); final value: `string_reclaim::after_declaration` via `register_cleanup` | strings are not allocation sites (`allocation_shape` counts concat, the verifier does not) | low (store decided in the centre; the scope-exit registration bypasses `file_release*`) |
 | 8 | Destructor field teardown by type | `synth_dtor` (`DropObject`, `FreeArray`, `FreeString`), `owned_strings` / `shared_slots` taken early (0.D.7) | by type, not by plan | low today (late ⊆ early held for enums only) |
 
 The consolidation follows the 0.C pattern. Each displaced value becomes a site keyed

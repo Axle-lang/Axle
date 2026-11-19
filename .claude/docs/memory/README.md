@@ -223,8 +223,8 @@ Each point below is an invariant the memory subsystem keeps end to end.
   - A dropped flag leaks, which is memory-safe. It never dangles.
   - A reassigned local loses the flag. The one reassigned shape whose values
     are all provably its own is a **string accumulator** (`s = s + x`). That
-    shape belongs to `drop_insertion` instead (`string_reclaim`): each store
-    releases the value it superseded, and the final value is released at scope
+    shape belongs to `drop_insertion` instead: each store releases the value it
+    superseded, decided with every other local store, and the final value is released at scope
     exit (`StringFree`), unless a `return` hands it out.
 - **Refcounted and owned-string array elements.** A `T[]` whose element is
   `Shared<U>` or a heap class (with or without a `drop()`) walks the elements

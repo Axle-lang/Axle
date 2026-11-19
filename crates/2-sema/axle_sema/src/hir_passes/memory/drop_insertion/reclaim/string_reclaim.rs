@@ -8,9 +8,10 @@
 //!
 //! The local taken over is the one shape where every value it holds is
 //! provably its own — the predicate `hir_analyses::memory::string_accumulator` states
-//! once, for this pass and for `returns_owned_string`. Each store snapshots
-//! the old pointer, runs, and frees the snapshot: the new value is computed
-//! first, so `s = s + s` reads the old buffer before it goes. The final value
+//! once, for this pass and for `returns_owned_string`. What a store displaces
+//! is released where every local store is decided,
+//! `Walker::reclaim_reassigned_local`, which reads this set as its proof of
+//! sole ownership and files the store's verdict. The final value
 //! is released at scope exit like any owning binding, and a `return` of the
 //! local skips it, as for any binding the exit value reads — the caller
 //! releases it, `returns_owned_string` having counted the returned
@@ -24,9 +25,9 @@
 //! `null` releases nothing.
 //!
 //! Entry: the author's body, before any cleanup is inserted. Exit: every
-//! accumulator store is followed by the release of what it superseded, and
-//! every accumulator declaration walked by the block rewrite is registered for
-//! its scope-exit release.
+//! accumulator declaration walked by the block rewrite is registered for its
+//! scope-exit release, and a returned copy out of one is bound ahead of the
+//! exit releases.
 
 use std::collections::HashSet;
 use std::mem;
@@ -37,7 +38,6 @@ use axle_hir::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
-use crate::error::SemanticError;
 use crate::hir_analyses::memory::string_accumulator::{
     accumulator_locals, call_only_reads, StringCallees,
 };
@@ -77,6 +77,14 @@ impl StringAccumulators {
     pub(in super::super) fn of(f: &HirFunction, callees: CalleeFacts<'_>) -> Self {
         Self {
             ids: accumulator_locals(f, &callees),
+        }
+    }
+
+    /// A set naming `locals`, for a fixture that seeds the walker by hand.
+    #[cfg(test)]
+    pub(in super::super) fn of_locals(locals: impl IntoIterator<Item = LocalId>) -> Self {
+        Self {
+            ids: locals.into_iter().collect(),
         }
     }
 
@@ -120,12 +128,6 @@ impl Walker<'_> {
             self.after_declaration(local);
             return;
         }
-        if let HirStmtKind::Expression(expr) = &stmt.kind {
-            if let Some(local) = self.string_accumulators.store_target(expr) {
-                self.release_superseded(local, stmt, out);
-                return;
-            }
-        }
         self.bind_returned_copy(&mut stmt, out);
         self.handle_stmt(stmt, out);
     }
@@ -141,28 +143,6 @@ impl Walker<'_> {
         let accumulators = &self.string_accumulators;
         self.borrow_aliases
             .withdraw(&local, |source| accumulators.contains(*source));
-    }
-
-    /// `s = v;` → `let old = s; s = v; drop old;`.
-    fn release_superseded(&mut self, local: LocalId, store: HirStmt, out: &mut Vec<HirStmt>) {
-        let span = store.span;
-        // The snapshot and its release keep the local's own type: a
-        // `string | null` stays nullable, so the null the first store displaces
-        // is released as the null it is.
-        let Some(ty) = self.local_tys.get(&local).cloned() else {
-            self.errors.push(SemanticError::cleanup_local_type_missing(
-                local.0,
-                self.fn_span,
-            ));
-            self.handle_stmt(store, out);
-            return;
-        };
-        let held = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
-        let (superseded, snapshot) = self.hoist_into_temp(held, span);
-        out.push(snapshot);
-        self.handle_stmt(store, out);
-        let released = self.build_expr(span, ty, HirExprKind::Local(superseded));
-        out.push(HirStmt::new(HirStmtKind::StringFree(released), span));
     }
 
     /// Bind a returned value that copies out of an accumulator before the

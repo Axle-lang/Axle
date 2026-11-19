@@ -2741,7 +2741,10 @@ verdict `ReturnedStorage::Param { index }` en prouverait une partie.
 
 Décideurs encore hors du centre : transfert côté tâche (`ArgHandover`),
 jointure et résultat de thread, `refcount_balance` / `object_sharing`,
-`string_reclaim`, destructeur par type.
+destructeur par type. Le stockage dans un accumulateur `string` est décidé par
+`reclaim_reassigned_local` ; reste que la libération de sa valeur finale
+s'enregistre par `register_cleanup`, hors de la porte `file_release*` (comme les
+26 autres appels de `register_cleanup`).
 
 **Garde** : corpus vert à chaque étape, échantillons `-O 0 --alloc-stats` et `-O 2`,
 marqueurs `ALLOC_UNBALANCED` retirés quand ils deviennent faux.
