@@ -832,8 +832,15 @@ fn test_alloc_stats_returned_object_releases_a_read_only_constructor_argument() 
 /// The same object bound to a local and then returned takes the same door.
 #[test]
 fn test_alloc_stats_bound_object_releases_a_read_only_constructor_argument() {
+    const RETURNED: &str = "return new Tree(bounds, n);";
+    assert_eq!(
+        READ_ONLY_CONSTRUCTOR_ARGUMENT.matches(RETURNED).count(),
+        1,
+        "the bound-object variant rewrites the one returned allocation, or it runs its \
+         sibling's program"
+    );
     let source = READ_ONLY_CONSTRUCTOR_ARGUMENT.replace(
-        "return new Tree(bounds, n);",
+        RETURNED,
         "let t : Tree = new Tree(bounds, n);\n    return t;",
     );
     let (allocs, frees) = tally_at(&source, "ctor_read_only_arg_bound", OptLevel::O0);
