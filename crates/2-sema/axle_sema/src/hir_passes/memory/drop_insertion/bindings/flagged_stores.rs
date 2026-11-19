@@ -127,8 +127,8 @@ mod tests {
     use axle_hir::{naming, HirStmtKind};
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::test_support::function;
     use crate::tests;
+    use crate::tests::user_fn;
 
     /// The flag assignments of a body, in order, as the literal each stores.
     #[derive(Default)]
@@ -179,7 +179,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         let mut writes = FlagWrites::default();
         writes.visit_block(&f.body);
         assert_eq!(
@@ -214,7 +214,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         let mut writes = FlagWrites::default();
         writes.visit_block(&f.body);
         assert_eq!(
@@ -242,7 +242,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         let mut writes = FlagWrites::default();
         writes.visit_block(&f.body);
         assert!(writes.values.is_empty());
@@ -257,7 +257,7 @@ fn caller(n : i64) : i64 {
         let source = format!("{SINK}fn caller(n : i64) : i64 {{\n{body}\n}}\n");
         let program = tests::analyze_code_uninlined(&source);
         let mut writes = FlagWrites::default();
-        writes.visit_block(&function(&program, "caller").body);
+        writes.visit_block(&user_fn(&program, "caller").body);
         writes
     }
 
@@ -296,7 +296,7 @@ fn caller(n : i64) : i64 {
 "
         );
         let program = tests::analyze_code_uninlined(&source);
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         let a = f
             .locals
             .iter()

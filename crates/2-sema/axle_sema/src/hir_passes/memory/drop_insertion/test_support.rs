@@ -152,15 +152,6 @@ impl Fixture {
     }
 }
 
-/// The function `name` of a front-end fixture program.
-pub(super) fn function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
-    program
-        .functions
-        .iter()
-        .find(|f| f.name == name)
-        .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
-}
-
 /// Hand `body` a bare walker and return the diagnostics it recorded.
 pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticError> {
     with_field_plan(FieldPlan::default(), body)

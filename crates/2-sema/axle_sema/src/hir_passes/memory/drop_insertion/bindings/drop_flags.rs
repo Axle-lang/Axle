@@ -425,8 +425,9 @@ mod tests {
     use axle_hir::HirFunction;
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::test_support::{function, with_walker};
+    use crate::hir_passes::memory::drop_insertion::test_support::with_walker;
     use crate::tests;
+    use crate::tests::user_fn;
 
     /// What a flag-bearing body contains, in the order the walk meets it.
     #[derive(Default)]
@@ -510,7 +511,7 @@ fn caller(n : i64) : i64 {
     #[test]
     fn test_drop_flag_is_declared_clear_set_before_the_move_and_guards_the_release() {
         let program = tests::analyze_code_uninlined(MOVED_IN_A_BRANCH);
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         let flags = flags_of(f);
         assert_eq!(flags.len(), 1, "one conditional move, one flag");
         let mut shape = Shape::default();
@@ -541,7 +542,7 @@ fn caller() : i64 {
 }
 ",
         );
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         assert!(flags_of(f).is_empty());
         let mut shape = Shape::default();
         shape.visit_block(&f.body);
@@ -562,7 +563,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         assert!(flags_of(f).is_empty());
     }
 
@@ -579,7 +580,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        let f = function(&program, "caller");
+        let f = user_fn(&program, "caller");
         let flags = flags_of(f);
         assert_eq!(flags.len(), 1, "one conditional drop, one flag");
         let mut shape = Shape::default();
@@ -605,7 +606,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        assert!(flags_of(function(&program, "caller")).is_empty());
+        assert!(flags_of(user_fn(&program, "caller")).is_empty());
     }
 
     /// A dropped name another name copies is one value under two names, and
@@ -624,7 +625,7 @@ fn caller(n : i64) : i64 {
 }}
 "
             ));
-            let f = function(&program, "caller");
+            let f = user_fn(&program, "caller");
             let flags = flags_of(f);
             assert_eq!(flags.len(), 1, "one value, one flag, dropping `{dropped}`");
             let mut shape = Shape::default();
@@ -649,7 +650,7 @@ fn caller(n : i64) : i64 {
 }
 ",
         );
-        assert!(flags_of(function(&program, "caller")).is_empty());
+        assert!(flags_of(user_fn(&program, "caller")).is_empty());
     }
 
     /// The slots the backing-keyed case below names.
@@ -691,7 +692,7 @@ async fn caller(n : i64) : i64 {
 }
 ",
         );
-        let flags = flags_of(function(&program, "caller"));
+        let flags = flags_of(user_fn(&program, "caller"));
         assert_eq!(flags.len(), 1, "one conditional move, one flag");
     }
 }
