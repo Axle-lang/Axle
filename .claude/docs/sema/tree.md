@@ -1195,7 +1195,7 @@ src/
       range_check.rs                          85
       return_type.rs                          96
       shared_value_type.rs                    58
-  hir_passes/                              53177  (320 fichiers)
+  hir_passes/                              52859  (320 fichiers)
     mod.rs                                    58
     pipeline.rs                              275
     temp_local.rs                            128
@@ -1291,7 +1291,7 @@ src/
         mod.rs                                73
         rewrite.rs                           304
         transform.rs                         221
-    memory/                                32850  (208 fichiers)
+    memory/                                32532  (208 fichiers)
       alias_pair_journal.rs                   86
       arg_owner.rs                           152
       exception_message.rs                   323
@@ -1304,7 +1304,7 @@ src/
       refcount_balance.rs                    443
       result_alias.rs                        103
       retention.rs                            80
-      drop_insertion/                      22390  (138 fichiers)
+      drop_insertion/                      22072  (138 fichiers)
         awaited_tests.rs                     190  [test]
         driver.rs                            142
         exit_paths_tests.rs                  871  [test]
@@ -1342,21 +1342,19 @@ src/
             mod.rs                            54
             scan.rs                          373
             tests.rs                         353  [test]
-        decision/                            639  (6 fichiers)
+        decision/                            646  (6 fichiers)
           facts.rs                            95
-          heap_site.rs                       111
+          heap_site.rs                       118
           mod.rs                              50
           sites.rs                           192
           store_sites.rs                      77
           table.rs                           114
-        elements/                           3364  (19 fichiers)
-          appearance_modes.rs                 41
+        elements/                           3049  (19 fichiers)
+          appearance_modes.rs                 50
           array_aliases.rs                    97
           binding_life.rs                    172
           deferred_buffer.rs                  89
-          elem_disqualifier.rs               386
-          elem_disqualifier_stores.rs        100
-          elem_disqualifier_tests.rs         175
+          elem_disqualifier.rs               384
           elem_ownership.rs                  393
           element_reclaim.rs                 343
           fresh_arrays.rs                     57
@@ -1367,8 +1365,12 @@ src/
           reclaim_proof.rs                   430
           slot_shapes.rs                     111
           taken_element.rs                   108
-          unique_array_params.rs             373
-          unique_array_params_tests.rs       146
+          unique_array_params.rs             372
+          elem_disqualifier/                 100  (2 fichiers)
+            stores.rs                        100
+            tests.rs                         175  [test]
+          unique_array_params/                 0  (1 fichiers)
+            tests.rs                         146  [test]
         fields/                             1891  (15 fichiers)
           accessor_views.rs                  275
           decline.rs                          51
@@ -1435,11 +1437,11 @@ src/
           unwind_reach.rs                    185
           unwind_stamp.rs                     46
           unwind_withheld.rs                  95
-        walk/                               4335  (19 fichiers)
+        walk/                               4325  (19 fichiers)
           block_tail.rs                      377
-          branch_owner.rs                    122
+          branch_owner.rs                    116
           decl.rs                            433
-          element_store.rs                   231
+          element_store.rs                   227
           emit_dec.rs                        299
           exit_retention.rs                  289
           exit_value.rs                      181

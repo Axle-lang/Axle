@@ -369,5 +369,4 @@ impl HirVisit for Sites<'_, '_, '_, '_> {
 }
 
 #[cfg(test)]
-#[path = "unique_array_params_tests.rs"]
 mod tests;

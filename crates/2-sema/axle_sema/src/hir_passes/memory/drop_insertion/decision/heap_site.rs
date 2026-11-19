@@ -12,6 +12,7 @@ use axle_sema_kernel::ownership::decide::{
     LeakReason,
 };
 
+use super::table::exits_owed_by;
 use super::{SiteDecision, SiteFacts};
 
 /// On which paths a value that leaves its frame goes.
@@ -78,6 +79,12 @@ impl HeapSite {
     /// The decision those facts earn.
     pub(in super::super) fn decision(&self) -> SiteDecision {
         decide(&self.facts())
+    }
+
+    /// `true` when the frame releases this site's object on some exit path —
+    /// the one rule a branch arm and a binding both read.
+    pub(in super::super) fn frame_releases(&self) -> bool {
+        exits_owed_by(&self.decision().normal).is_some()
     }
 
     fn departure(&self) -> Departure<LocalId, HirNodeId> {

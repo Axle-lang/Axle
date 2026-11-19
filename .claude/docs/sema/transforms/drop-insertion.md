@@ -66,7 +66,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 | `reclaim/` | the value a reassignment supersedes | `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`, `shared_reclaim`, `string_reclaim`, `reassign`, `alias_handoff` |
 | `fields/` | the value a field store displaces | `field_plan`, `field_store`, `field_writers`, `snapshot` |
 | `handles/` | `Future<T>` launch handles | `abandoned`, `stores` |
-| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `elem_disqualifier_stores`, `appearance_modes`, `array_aliases`, `taken_element`, `deferred_buffer`, `owned_array_producers`, `param_elements`, `unique_array_params`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
+| `elements/` | objects held in `T[]` slots | `elem_ownership`, `elem_disqualifier`, `elem_disqualifier::stores`, `appearance_modes`, `array_aliases`, `taken_element`, `deferred_buffer`, `owned_array_producers`, `param_elements`, `unique_array_params`, `element_reclaim`, `reclaim_proof`, `fresh_arrays` |
 | `unwind/` | which `try` receives a raised class, and what each raising site replays | `unwind_reach`, `unwind_stamp`, `unwind_withheld` |
 
 - `driver.rs` computes the program-level facts under a shared borrow, then makes one

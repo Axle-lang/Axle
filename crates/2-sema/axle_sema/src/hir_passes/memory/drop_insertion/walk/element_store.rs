@@ -117,29 +117,17 @@ impl Walker<'_> {
                 | ArrayElementCleanup::ValueDtor(_)
         ) {
             // The per-slot walk has no release for this element kind.
-            self.file_displaced_store(
-                store_site,
-                &displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
-            );
-            return;
+            return self.leave_displaced_element(store_site, LeakReason::DisplacedOwnerUnproven);
         }
 
         // A computed index is read twice like a named one, as long as reading
         // it is arithmetic over names and literals and nothing else.
         let index_reads_twice = re_evaluable(idx) || idx.is_pure_arith_leaf();
         if !self.element_place_owned(receiver) {
-            self.file_displaced_store(
-                store_site,
-                &displaced_leaked_site(LeakReason::DisplacedValueShared),
-            );
-            return;
+            return self.leave_displaced_element(store_site, LeakReason::DisplacedValueShared);
         }
         if !re_evaluable(receiver) || !index_reads_twice {
-            self.file_displaced_store(
-                store_site,
-                &displaced_leaked_site(LeakReason::DisplacedStoreUnplaced),
-            );
-            return;
+            return self.leave_displaced_element(store_site, LeakReason::DisplacedStoreUnplaced);
         }
         self.file_displaced_store(store_site, &displaced_released_site());
 
@@ -227,5 +215,13 @@ fn re_evaluable(expr: &HirExpr) -> bool {
         | HirExprKind::Param(_)
         | HirExprKind::Local(_) => true,
         _ => false,
+    }
+}
+
+impl Walker<'_> {
+    /// A store whose displaced element this walk cannot release: the value it
+    /// overwrites is declared leaked, for `reason`.
+    fn leave_displaced_element(&mut self, store: DisplacedStore, reason: LeakReason) {
+        self.file_displaced_store(store, &displaced_leaked_site(reason));
     }
 }

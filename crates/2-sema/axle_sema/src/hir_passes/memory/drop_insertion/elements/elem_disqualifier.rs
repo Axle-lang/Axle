@@ -219,7 +219,7 @@ impl HirVisit for Disqualifier<'_> {
                     Some((arr, idx)) => {
                         // A second name outlives a hand-over, and the callee
                         // then releases the object it names.
-                        if matches!(self.own_args, OwnArgs::HandOver(_)) {
+                        if self.own_args.may_hand_over() {
                             self.out.insert(arr);
                         }
                         self.elem_alias.insert(d.local, arr);
@@ -378,9 +378,7 @@ impl HirVisit for Disqualifier<'_> {
     }
 }
 
-#[path = "elem_disqualifier_stores.rs"]
 mod stores;
 
 #[cfg(test)]
-#[path = "elem_disqualifier_tests.rs"]
 mod tests;

@@ -38,4 +38,13 @@ impl OwnArgs<'_> {
             OwnArgs::HandOver(slot) => slot(target, position),
         }
     }
+
+    /// `true` when some call may take a candidate over, so a second name of an
+    /// element can outlive the buffer it was read from.
+    pub(super) fn may_hand_over(self) -> bool {
+        match self {
+            OwnArgs::Keep => false,
+            OwnArgs::HandOver(_) => true,
+        }
+    }
 }

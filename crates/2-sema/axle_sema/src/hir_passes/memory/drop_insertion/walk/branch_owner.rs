@@ -10,11 +10,10 @@
 //! stack arm beside a heap one would reach `free` with a frame address. Either
 //! is refused and the binding leaks, which is the direction that stays safe.
 
-use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirVariableDecl, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirVariableDecl, TypeId};
 
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::HeapSite;
-use crate::hir_passes::memory::drop_insertion::decision::table::exits_owed_by;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 
 /// The tier a branch's objects live in, as far as one release can serve them.
@@ -96,19 +95,14 @@ impl Walker<'_> {
         owes_destructor.then_some(ReleasePlan::StackDtor(class))
     }
 
-    /// Does the frame release the heap object `arm` allocates? Asked of the
-    /// decision the arm's facts earn, so a branch and a binding read one rule.
-    fn frame_owns_arm(&self, arm: &HirExpr, escape: AllocEscape) -> bool {
-        let decision = HeapSite::arm(arm.id, escape).decision();
-        exits_owed_by(&decision.normal).is_some()
-    }
-
     fn arm_storage(&self, arm: &HirExpr) -> ArmStorage {
         let arm = arm.peel_casts();
         match &arm.kind {
             HirExprKind::NullLiteral => ArmStorage::Nothing,
             HirExprKind::StackAlloc(alloc) => ArmStorage::Stack(alloc.ty),
-            HirExprKind::HeapAlloc(alloc) if self.frame_owns_arm(arm, alloc.escape) => {
+            HirExprKind::HeapAlloc(alloc)
+                if HeapSite::arm(arm.id, alloc.escape).frame_releases() =>
+            {
                 ArmStorage::Heap
             }
             HirExprKind::Call(_) if self.call_returns_fresh_owned(Some(arm)) => ArmStorage::Heap,
