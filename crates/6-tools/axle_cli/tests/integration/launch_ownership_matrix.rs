@@ -14,7 +14,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::alloc_stats::build_source_and_run_at;
+use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 use super::drop_support::assert_drop_count;
 
 /// An `own` object the launching function hands to a thread is released by the
@@ -326,7 +326,8 @@ fn main() : i32 {
 "#;
     for opt_level in [OptLevel::O0, OptLevel::O2] {
         let tag = "own_param_used_after_the_launch";
-        let (code, stderr) = build_source_and_run_at(source, false, tag, opt_level);
+        let (code, stderr) =
+            build_source_and_run_at(source, AllocCounter::Uncounted, tag, opt_level);
         assert_eq!(
             code,
             Some(0),

@@ -97,6 +97,16 @@ fn function_body(ir: &str, name: &str) -> String {
     body
 }
 
+/// The basic block `label` of a function body, from its label line to the
+/// blank line LLVM writes before the next block.
+fn block_of<'a>(body: &'a str, label: &str) -> &'a str {
+    let opening = format!("\n{label}:");
+    body.split(opening.as_str())
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next())
+        .unwrap_or_else(|| panic!("no block `{label}` in:\n{body}"))
+}
+
 /// A callee that may throw leaves an armed exception nothing polls on the tail
 /// path, and a `tail call` promises the caller's frame is gone before the poll
 /// reads it. The site must therefore be a plain call.
@@ -286,12 +296,7 @@ fn main() : i32 {
         OptLevel::O2,
     );
     let body = function_body(&ir, "total");
-    let loop_body: String = body
-        .split("\nfor.body:")
-        .nth(1)
-        .and_then(|rest| rest.split("\n\n").next())
-        .expect("the loop has a body block")
-        .to_string();
+    let loop_body = block_of(&body, "for.body");
     assert!(
         loop_body.contains("call fastcc i32 @bump("),
         "the loop body must hold the call:\n{body}"

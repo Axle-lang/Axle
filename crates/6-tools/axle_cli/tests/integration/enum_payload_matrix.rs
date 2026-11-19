@@ -9,7 +9,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::alloc_stats::build_source_and_run_at;
+use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 use super::drop_support::assert_drop_count;
 
 /// The enum every scenario stores through.
@@ -220,8 +220,12 @@ fn main() : i32 {
 }
 "#;
     const MOST_RELEASES: i32 = 2;
-    let (code, stderr) =
-        build_source_and_run_at(SOURCE, false, "enum_payload_second_name", OptLevel::O0);
+    let (code, stderr) = build_source_and_run_at(
+        SOURCE,
+        AllocCounter::Uncounted,
+        "enum_payload_second_name",
+        OptLevel::O0,
+    );
     let released = code.expect("the program exits");
     assert!(
         (0..=MOST_RELEASES).contains(&released),
@@ -399,8 +403,12 @@ fn main() : i32 {
     const COPY_READS: i32 = 1;
     /// The copy releasing the payload it took from the displaced field value.
     const COPY_RELEASES_ITS_PAYLOAD: i32 = 1;
-    let (code, stderr) =
-        build_source_and_run_at(SOURCE, false, "enum_field_copied_out", OptLevel::O0);
+    let (code, stderr) = build_source_and_run_at(
+        SOURCE,
+        AllocCounter::Uncounted,
+        "enum_field_copied_out",
+        OptLevel::O0,
+    );
     let exit = code.expect("the program exits");
     assert!(
         (COPY_READS..=COPY_READS + COPY_RELEASES_ITS_PAYLOAD).contains(&exit),

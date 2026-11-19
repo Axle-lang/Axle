@@ -20,7 +20,7 @@
 //! taken off rather than folded into the expectation. The shapes differ in one
 //! element expression and in nothing else, so the numbers are comparable.
 
-use super::alloc_stats::{build_source_and_run, releases_excluding_exceptions};
+use super::alloc_stats::{build_source_and_run, releases_excluding_exceptions, AllocCounter};
 
 /// Turns of the loop every shape runs. The buffers owed are this many and
 /// nothing else — one literal per turn.
@@ -93,7 +93,7 @@ fn frees_of(raise: Raise) -> u64 {
     let source = PROGRAM
         .replace("@TURNS@", &TURNS.to_string())
         .replace("@ELEMENT@", raise.element());
-    let (code, report) = build_source_and_run(&source, true, raise.tag());
+    let (code, report) = build_source_and_run(&source, AllocCounter::Counted, raise.tag());
     assert_eq!(
         code,
         Some(0),

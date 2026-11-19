@@ -26,7 +26,7 @@ use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
 use axle_codegen::{labels, OptLevel};
 use axle_common::abi::symbol;
 
-use super::alloc_stats::{build_source_and_run_at, tally_at};
+use super::alloc_stats::{build_source_and_run_at, tally_at, AllocCounter};
 use super::drop_support::assert_drop_count;
 use super::support::{call_needle, function_body, workspace_root};
 
@@ -98,7 +98,7 @@ pub(super) fn raw_ir_of(source: &str, tag: &str, opt: OptLevel) -> String {
 /// both. The program checks its own values, so a non-zero code is a wrong one.
 pub(super) fn assert_runs(tag: &str, source: &str) {
     for level in [OptLevel::O0, OptLevel::O2] {
-        let (code, stderr) = build_source_and_run_at(source, false, tag, level);
+        let (code, stderr) = build_source_and_run_at(source, AllocCounter::Uncounted, tag, level);
         assert_eq!(
             code,
             Some(0),
@@ -116,7 +116,8 @@ pub(super) fn assert_balanced_run(tag: &str, source: &str) {
         allocs, frees,
         "{tag}: {allocs} allocations, {frees} releases at O0"
     );
-    let (code, stderr) = build_source_and_run_at(source, false, tag, OptLevel::O2);
+    let (code, stderr) =
+        build_source_and_run_at(source, AllocCounter::Uncounted, tag, OptLevel::O2);
     assert_eq!(
         code,
         Some(0),

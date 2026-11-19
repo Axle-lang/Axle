@@ -12,7 +12,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::alloc_stats::{build_source_and_run_at, tally_at};
+use super::alloc_stats::{build_source_and_run_at, tally_at, AllocCounter};
 
 /// The classes every scenario counts through.
 ///
@@ -60,7 +60,8 @@ pub(super) fn assert_drop_count(tag: &str, expected: i32, scenario: &str) {
         allocs, frees,
         "{tag}: {allocs} allocations, {frees} releases at O0"
     );
-    let (code, stderr) = build_source_and_run_at(&source, false, tag, OptLevel::O2);
+    let (code, stderr) =
+        build_source_and_run_at(&source, AllocCounter::Uncounted, tag, OptLevel::O2);
     assert_eq!(
         code,
         Some(0),
@@ -77,7 +78,7 @@ pub(super) fn assert_drop_count(tag: &str, expected: i32, scenario: &str) {
 pub(super) fn assert_drop_count_withheld(tag: &str, expected: i32, scenario: &str) {
     let source = program(expected, scenario);
     for level in [OptLevel::O0, OptLevel::O2] {
-        let (code, stderr) = build_source_and_run_at(&source, false, tag, level);
+        let (code, stderr) = build_source_and_run_at(&source, AllocCounter::Uncounted, tag, level);
         assert_eq!(
             code,
             Some(0),

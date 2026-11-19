@@ -23,7 +23,7 @@
 
 use axle_common::limits;
 
-use super::alloc_stats::{build_source_and_run, releases_excluding_exceptions};
+use super::alloc_stats::{build_source_and_run, releases_excluding_exceptions, AllocCounter};
 
 /// Exceptions each program below raises: one `boom()` call, once.
 const RAISES: u64 = 1;
@@ -80,7 +80,7 @@ fn program(clause_class: &str) -> String {
 
 /// How many buffers the program handed back: every release but its exception.
 fn frees_of(clause_class: &str, tag: &str) -> u64 {
-    let (code, report) = build_source_and_run(&program(clause_class), true, tag);
+    let (code, report) = build_source_and_run(&program(clause_class), AllocCounter::Counted, tag);
     assert_eq!(
         code,
         Some(0),
@@ -166,7 +166,7 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
              return 0;
          }
 ";
-    let (code, report) = build_source_and_run(source, true, "unwind_base_clause");
+    let (code, report) = build_source_and_run(source, AllocCounter::Counted, "unwind_base_clause");
     assert_eq!(
         code,
         Some(0),
@@ -223,7 +223,8 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
              return 0;
          }
 ";
-    let (code, report) = build_source_and_run(source, true, "unwind_derived_clause");
+    let (code, report) =
+        build_source_and_run(source, AllocCounter::Counted, "unwind_derived_clause");
     assert_eq!(
         code,
         Some(0),
@@ -293,7 +294,7 @@ fn test_a_finally_releases_what_the_try_was_entered_with_after_the_finally() {
          }}\n",
         huge = limits::HUGE_PAGE_MIN_BYTES
     );
-    let (code, report) = build_source_and_run(&source, true, "unwind_finally");
+    let (code, report) = build_source_and_run(&source, AllocCounter::Counted, "unwind_finally");
     assert_eq!(
         code,
         Some(0),

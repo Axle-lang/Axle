@@ -9,7 +9,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::alloc_stats::{build_source_and_run_at, tally_at};
+use super::alloc_stats::{build_source_and_run_at, tally_at, AllocCounter};
 use super::drop_support::assert_drop_count;
 
 /// The exit code a program answers when every value it checks is right.
@@ -40,7 +40,7 @@ fn assert_released_at_most_once(tag: &str, source: &str) {
 
 fn assert_answers(tag: &str, source: &str) {
     for level in [OptLevel::O0, OptLevel::O2] {
-        let (code, stderr) = build_source_and_run_at(source, false, tag, level);
+        let (code, stderr) = build_source_and_run_at(source, AllocCounter::Uncounted, tag, level);
         assert_eq!(
             code,
             Some(ANSWER),

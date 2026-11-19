@@ -9,7 +9,7 @@
 
 use axle_codegen::OptLevel;
 
-use super::alloc_stats::build_source_and_run_at;
+use super::alloc_stats::{build_source_and_run_at, AllocCounter};
 use super::soundness_matrix_support::{assert_sound, Expect};
 
 #[test]
@@ -113,7 +113,7 @@ fn test_buffer_view_held_across_a_growth_reads_the_old_contents() {
     for level in [OptLevel::O0, OptLevel::O2] {
         let (code, stderr) = build_source_and_run_at(
             HELD_VIEW_ACROSS_GROWTH,
-            false,
+            AllocCounter::Uncounted,
             "sm_arr_view_held_across_grow",
             level,
         );

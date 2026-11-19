@@ -71,8 +71,17 @@ fn main() : i32 {
 }
 "#;
 
-/// Build `CHURN` with the given flag and return `(exit code, stderr)`.
-fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
+/// Whether a build links the allocation counter (`--alloc-stats`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AllocCounter {
+    /// The counter is linked and prints its tally at exit.
+    Counted,
+    /// An ordinary build.
+    Uncounted,
+}
+
+/// Build `CHURN` with the given counter and return `(exit code, stderr)`.
+fn build_and_run(alloc_stats: AllocCounter, tag: &str) -> (Option<i32>, String) {
     build_source_and_run(CHURN, alloc_stats, tag)
 }
 
@@ -85,7 +94,7 @@ fn build_and_run(alloc_stats: bool, tag: &str) -> (Option<i32>, String) {
 /// compiler's release plan instead.
 pub(super) fn build_source_and_run(
     source: &str,
-    alloc_stats: bool,
+    alloc_stats: AllocCounter,
     tag: &str,
 ) -> (Option<i32>, String) {
     build_source_and_run_at(source, alloc_stats, tag, OptLevel::O2)
@@ -100,7 +109,7 @@ pub(super) fn build_source_and_run(
 /// count is the release plan sema and codegen emitted.
 pub(super) fn build_source_and_run_at(
     source: &str,
-    alloc_stats: bool,
+    alloc_stats: AllocCounter,
     tag: &str,
     opt_level: OptLevel,
 ) -> (Option<i32>, String) {
@@ -114,7 +123,7 @@ pub(super) fn build_source_and_run_at(
     };
     build
         .run()
-        .unwrap_or_else(|| panic!("compile failed with alloc_stats={alloc_stats}"))
+        .unwrap_or_else(|| panic!("compile failed with {alloc_stats:?}"))
 }
 
 /// Build the sample at `path` with the allocation counter, at the level a
@@ -131,7 +140,7 @@ pub(super) fn build_sample_and_run(
     let build = StatsBuild {
         source,
         source_name: &path.to_string_lossy(),
-        alloc_stats: true,
+        alloc_stats: AllocCounter::Counted,
         tag,
         opt_level: OptLevel::O2,
     };
@@ -143,7 +152,7 @@ struct StatsBuild<'a> {
     source: &'a str,
     /// The path the compiler is told the source lives at.
     source_name: &'a str,
-    alloc_stats: bool,
+    alloc_stats: AllocCounter,
     /// What tells this build's executable from a concurrent one's.
     tag: &'a str,
     opt_level: OptLevel,
@@ -162,7 +171,7 @@ impl StatsBuild<'_> {
         });
         let opts = PipelineOptions {
             opt_level: self.opt_level,
-            alloc_stats: self.alloc_stats,
+            alloc_stats: self.alloc_stats == AllocCounter::Counted,
             ..Default::default()
         };
         compile_to_binary_with_opts(self.source, self.source_name, &exe.to_string_lossy(), opts)
@@ -224,7 +233,7 @@ pub(super) fn releases_excluding_exceptions(report: &str, raised: u64) -> u64 {
 /// one object per iteration — not the three it declares — and every one freed.
 #[test]
 fn test_alloc_stats_build_reports_the_programs_allocations() {
-    let (code, stderr) = build_and_run(true, "on");
+    let (code, stderr) = build_and_run(AllocCounter::Counted, "on");
     assert_eq!(code, Some(0), "the program itself must still be correct");
     let report = stderr
         .lines()
@@ -275,7 +284,8 @@ fn main() : i32 {
     return 0;
 }
 "#;
-    let (code, stderr) = build_source_and_run(NOTHING_TO_COUNT, true, "nothing_to_count");
+    let (code, stderr) =
+        build_source_and_run(NOTHING_TO_COUNT, AllocCounter::Counted, "nothing_to_count");
     assert_eq!(code, Some(0), "the program itself must still be correct");
     let report = stderr
         .lines()
@@ -298,7 +308,7 @@ fn main() : i32 {
 /// what must not happen is their being *reached*.
 #[test]
 fn test_plain_build_reports_nothing() {
-    let (code, stderr) = build_and_run(false, "off");
+    let (code, stderr) = build_and_run(AllocCounter::Uncounted, "off");
     assert_eq!(code, Some(0));
     assert!(
         !stderr.contains(LINE_PREFIX),
@@ -322,7 +332,7 @@ pub(super) fn tally(source: &str, tag: &str) -> (u64, u64) {
 /// optimiser has also acted on it, and the count is what it left — see the
 /// module header.
 pub(super) fn tally_at(source: &str, tag: &str, opt_level: OptLevel) -> (u64, u64) {
-    let (code, stderr) = build_source_and_run_at(source, true, tag, opt_level);
+    let (code, stderr) = build_source_and_run_at(source, AllocCounter::Counted, tag, opt_level);
     assert_eq!(code, Some(0), "{tag}: the program itself must be correct");
     let report = stderr
         .lines()
