@@ -80,6 +80,16 @@ holds the purity floor over the corpus — a function purity proves to write and
 free nothing is summarised `Nothing` — with two floors (one `Nothing` purity does
 not prove, one `ScalarStores`).
 
+## Who reads which level
+
+| Reader | `Nothing` | `ScalarStores { slots }` | `Anything` |
+|---|---|---|---|
+| relational field barrier (`WriteFacts::proves_no_write`) | the barrier lifts | kept: a scalar store may be the field the relation reads | kept |
+
+Each reader lifts a snapshot of the field before it walks bodies mutably: the
+relational pass a `HashSet<FunctionId>` of the functions summarised `Nothing`
+(`RelationalInputs::writes_nothing`).
+
 ## What it does not answer
 
 Whether the call **returns**. A recursion that stores nothing is `Nothing`; `termination`'s `will_return` and `may_throw` are the control half, and a reader that needs the call to come back asks them of the callee it calls.

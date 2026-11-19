@@ -57,13 +57,12 @@ pub(super) fn fault_rows() -> Vec<Row> {
             requires = &["purity", "arena_usage", "nofree", "template_body"]
         )),
         // Difference-bound elision where `range`'s intervals fall short. Reads
-        // `purity`'s per-function memory-effect / `no_free` stamps to lift a field
-        // barrier a call no longer justifies; the `nofree` half of `no_free` is
-        // optional, and its absence is the conservative (barrier kept) answer.
+        // the write summary to lift a field barrier a call no longer justifies;
+        // an absent summary is the conservative (barrier kept) answer.
         optional(analysis!(
             "relational",
             relational::run,
-            requires = &["range", "purity", "index_signedness"]
+            requires = &["range", "callee_writes", "index_signedness"]
         )),
         // Container-accessor shapes; just before its readers (`fault_lower` and
         // `accessor_coalesce`), since the stamp holds cloned subtrees.

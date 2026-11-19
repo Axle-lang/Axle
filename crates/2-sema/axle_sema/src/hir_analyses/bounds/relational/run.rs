@@ -16,7 +16,6 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir::analysis::PurityInfo;
 use axle_hir::{FunctionId, HirNodeId, HirProgram, TypeId};
 
 use super::container::grow::{grow_helpers, GrowHelper};
@@ -51,11 +50,12 @@ pub(super) struct RelationalInputs {
     invariants: HashMap<TypeId, Vec<InvEdge>>,
     helper_preconditions: HelperPreconditions,
     effects: SizeEffects,
-    /// The per-function purity summary, lifted out of the program so the units can
-    /// hold it: the units outlive the mutable stamping walk, and a borrow of
-    /// `program.purity` would keep the program shared while it is stamped. Read
-    /// through [`WriteFacts`] to lift a field barrier a call no longer justifies.
-    purity: HashMap<FunctionId, PurityInfo>,
+    /// The functions summarised as writing nothing in their callers' memory,
+    /// lifted out of the program so the units can hold them: the units outlive
+    /// the mutable stamping walk, and a borrow of `program.functions` would keep
+    /// the program shared while it is stamped. Read through [`WriteFacts`] to
+    /// lift a field barrier a call no longer justifies.
+    writes_nothing: HashSet<FunctionId>,
 }
 
 impl RelationalInputs {
@@ -70,14 +70,19 @@ impl RelationalInputs {
         // Owned copy: the units must not borrow `program` (they are re-solved while
         // `program` is stamped mutably), exactly as `effects` and `table` are lifted
         // rather than borrowed.
-        let purity = program.purity.clone();
+        let writes_nothing = program
+            .functions
+            .iter()
+            .filter(|f| f.writes_when_called.is_nothing())
+            .map(|f| f.id)
+            .collect();
         Self {
             helpers,
             table,
             invariants,
             helper_preconditions,
             effects,
-            purity,
+            writes_nothing,
         }
     }
 
@@ -102,7 +107,7 @@ impl RelationalInputs {
             size_ctx,
             invariants: &self.invariants,
             helper_preconditions: &self.helper_preconditions,
-            write_facts: WriteFacts::new(&self.table, &self.purity),
+            write_facts: WriteFacts::new(&self.table, &self.writes_nothing),
         };
         sources.units(program, tier)
     }

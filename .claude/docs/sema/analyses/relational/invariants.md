@@ -375,10 +375,13 @@ the locals transitively bound to `self`, over-approximated, since over-killing
 only keeps a check. The set is applied symmetrically:
 
 1. A **call** that passes a self, alias or reference-typed bare binding is a
-   barrier (`contains_field_barrier`). The exception is a callee whose stamped
-   purity proves it writes nothing and frees nothing (`memory_effect.writes_nothing()`
-   and `no_free`). Such a callee cannot rebind a field through what it was handed,
-   so the barrier falls only where a proof is available.
+   barrier (`contains_field_barrier`). The exception is a callee summarised as
+   writing nothing in its caller's memory and freeing nothing
+   (`HirFunction::writes_when_called` is `CalleeWrites::Nothing`, transitively
+   over its callees and floored by `purity`). Such a callee cannot rebind a
+   field through what it was handed, so the barrier falls only where a proof is
+   available. A callee that stores scalars keeps the barrier: the field it
+   stores may be the one the relation reads.
 2. A **field store** through self or a self-alias seeds the relation
    (`lvalue_term`). A store through **any** bare-local receiver also kills it
    (`lvalue_binding`), and marks the method a rebinder (`rebound_fields`). An

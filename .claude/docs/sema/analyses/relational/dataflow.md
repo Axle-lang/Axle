@@ -100,7 +100,7 @@ as follows:
 | a call that receives `self`, as method receiver or direct argument | yes |
 | a call that receives a **reference-typed** bare binding (a handle or a buffer) | yes, since it may alias a tracked place |
 | a call that receives only a **scalar** binding or **field values** (`self.meta`) | no |
-| a call to a callee whose stamped purity writes nothing and frees nothing | no, whatever it was handed |
+| a call to a callee summarised as writing nothing in its caller's memory (`CalleeWrites::Nothing`) | no, whatever it was handed |
 | an indirect (closure) call | yes, conservatively |
 | a closure capture, or an escaping `&x` | yes |
 | a launch or suspension | yes |
@@ -487,5 +487,5 @@ bounded-accessor call is never in the set.
 |---|---|---|
 | Function with an unmodelled statement (`try`, `synchronized`, `defer`, super-call, nested item) | Bails the whole function; every guard stays `Checked` | Modelling the statement as a CFG shape in `graph/cfg/stmt.rs` |
 | `for-of` whose bound is a field or length | No induction seed on the guard-true edges: the bound may move between iterations | Would need a term the body cannot move; not wired |
-| Call that hands a reference to a callee without a proven no-write purity | Treated as a field barrier; the relations it could rebind are dropped | `graph/field_barrier.rs`, fed by the purity stamp |
+| Call that hands a reference to a callee not summarised as writing nothing | Treated as a field barrier; the relations it could rebind are dropped. A callee that stores scalars is one: it may store the field the relation reads | `graph/field_barrier.rs`, fed by `HirFunction::writes_when_called` ([callee writes](../effects/callee-writes.md)) |
 | Indirect (closure) call | Always a field barrier, however its arguments read | Not planned: the target is unknown |

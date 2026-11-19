@@ -84,7 +84,7 @@ the bounds rows (`range`, `bounds_dom`, `bounds_redundancy`) and after
 
 | Row | Function | Requires (must run first) |
 |---|---|---|
-| `relational` | `relational::run` | `range`, `purity`, `index_signedness` |
+| `relational` | `relational::run` | `range`, `callee_writes`, `index_signedness` |
 | `accessor_shape` | `relational::stamp_accessor_shapes` | `relational` |
 | `fault_lower` | `relational::elide_conditional_faults` | `relational`, `accessor_shape`, `index_signedness` |
 

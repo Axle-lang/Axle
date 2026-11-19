@@ -11,11 +11,11 @@
 //! **Which way it errs**: an unclassified construct is a barrier or a kept check,
 //! never a silently trusted relation — the node classification is exhaustive, so
 //! a new expression kind must be placed explicitly. A call the caller cannot
-//! resolve, or whose summary is absent or unproven, keeps the barrier.
+//! resolve, or whose callee is not summarised as writing nothing, keeps the
+//! barrier.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use axle_hir::analysis::PurityInfo;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, ParamId};
 
@@ -26,45 +26,43 @@ use crate::hir_analyses::relational::methods::MethodTable;
 ///
 /// A call is a barrier because it was *handed* the receiver or a reference
 /// binding that may alias a tracked place — the scan cannot see whether the
-/// callee rebinds a field through it. The `purity` analysis already answers
-/// that for a resolved callee: a `memory_effect` that writes nothing, with
-/// `no_free`, provably leaves every field alone. Reading that stamp lets the
-/// barrier fall where it stood only for a missing proof — handing the receiver
-/// to a callee proven to write nothing cannot rebind the field the guard names.
+/// callee rebinds a field through it. The write summary answers that for a
+/// resolved callee: one summarised `CalleeWrites::Nothing` stores nothing
+/// outside its frame and frees nothing, transitively, so handing it the
+/// receiver cannot rebind the field the guard names.
 ///
+/// Only `Nothing` lifts. A callee that stores scalars may store the very field
+/// a relation reads (`self.cap = …`), and the barrier does not ask which slot.
 /// A callee the table does not resolve (an indirect call, a trait dispatch, a
-/// builtin), one the purity pass declined to classify, or one whose `no_free`
-/// is unproven keeps the barrier: the empty answer is the conservative one.
+/// builtin), or one whose summary is not `Nothing`, keeps the barrier: the
+/// empty set is the conservative answer.
 #[derive(Clone, Copy)]
 pub(crate) struct WriteFacts<'a> {
     table: &'a MethodTable,
-    purity: &'a HashMap<FunctionId, PurityInfo>,
+    writes_nothing: &'a HashSet<FunctionId>,
 }
 
 impl<'a> WriteFacts<'a> {
-    /// Pair the method table with the per-function purity summary the caller
-    /// lifted off the program, so a call site can resolve its callee and read its
-    /// stamped proof.
+    /// Pair the method table with the functions the caller lifted off the
+    /// program as writing nothing, so a call site can resolve its callee and
+    /// read its summary.
     pub(crate) fn new(
         table: &'a MethodTable,
-        purity: &'a HashMap<FunctionId, PurityInfo>,
+        writes_nothing: &'a HashSet<FunctionId>,
     ) -> WriteFacts<'a> {
-        WriteFacts { table, purity }
+        WriteFacts {
+            table,
+            writes_nothing,
+        }
     }
 
-    /// `true` when `call` resolves to a function whose stamped summary proves it
-    /// writes no memory and frees none — the one condition under which receiving
-    /// the receiver or a reference argument cannot rebind a field.
-    ///
-    /// `no_free` is required beside `writes_nothing`: the memory-effect summary
-    /// composes a direct callee's *reads*, but the free-ness of a nested callee
-    /// travels only as `no_free`, so a read-shaped callee that frees the buffer a
-    /// relation rests on is a barrier here.
+    /// `true` when `call` resolves to a function summarised as writing nothing
+    /// and freeing nothing — the one condition under which receiving the
+    /// receiver or a reference argument cannot rebind a field.
     pub(crate) fn proves_no_write(&self, call: &HirCallExpr) -> bool {
         self.table
             .callee(call)
-            .and_then(|fid| self.purity.get(&fid))
-            .is_some_and(|p| p.memory_effect.writes_nothing() && p.no_free)
+            .is_some_and(|fid| self.writes_nothing.contains(&fid))
     }
 }
 
@@ -94,8 +92,8 @@ impl<'a> WriteFacts<'a> {
 /// coroutine hand-off, which may run another task before the guarded access),
 /// and an escaping `&x`.
 ///
-/// A call the caller can resolve to a function whose stamped purity writes
-/// nothing and frees none is not a barrier whatever it was handed — see
+/// A call the caller can resolve to a function summarised as writing nothing
+/// and freeing nothing is not a barrier whatever it was handed — see
 /// [`WriteFacts`].
 pub(crate) fn contains_field_barrier<'a>(
     expr: &HirExpr,
@@ -159,7 +157,7 @@ struct FieldBarrierScan<'a> {
     recv: Option<ParamId>,
     /// The stamped no-write proofs, when the caller has them. `None` keeps every
     /// call a barrier — the conservative direction, and what a build path with no
-    /// purity table (the invariant-verification tier) passes.
+    /// write summary (the invariant-verification tier) passes.
     write_facts: Option<WriteFacts<'a>>,
 }
 
@@ -223,11 +221,10 @@ impl HirVisit for FieldBarrierScan<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
         CallEffect, FunctionId, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr,
         HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirFunction, HirJoinCreate, HirLValue,
@@ -389,10 +386,10 @@ mod tests {
     }
 
     /// A call handed a reference binding is lifted from a barrier exactly when the
-    /// callee's stamped purity proves it writes nothing and frees nothing. The
-    /// three assertions pin the reading: the same call is a barrier with no facts,
-    /// still a barrier with a writing callee, and a non-barrier only with the
-    /// proven-no-write summary. Without the fact the barrier must stand, or a
+    /// callee is summarised as writing nothing and freeing nothing. The three
+    /// assertions pin the reading: the same call is a barrier with no facts,
+    /// still a barrier with a callee outside the set, and a non-barrier only with
+    /// the callee in it. Without the fact the barrier must stand, or a
     /// callee that writes through the reference would leave a stale field relation
     /// alive — the silent OOB the whole scan exists to prevent.
     #[test]
@@ -419,14 +416,7 @@ mod tests {
             "with no facts a reference-binding call stays a barrier"
         );
 
-        let pure = HashMap::from([(
-            fid,
-            PurityInfo {
-                memory_effect: MemoryEffect::None,
-                no_free: true,
-                no_sync: true,
-            },
-        )]);
+        let pure = HashSet::from([fid]);
         assert!(
             !contains_field_barrier(
                 &call,
@@ -437,14 +427,7 @@ mod tests {
             "a callee proven to write and free nothing cannot rebind a field"
         );
 
-        let writing = HashMap::from([(
-            fid,
-            PurityInfo {
-                memory_effect: MemoryEffect::Unknown,
-                no_free: true,
-                no_sync: true,
-            },
-        )]);
+        let writing = HashSet::new();
         assert!(
             contains_field_barrier(
                 &call,
@@ -519,7 +502,7 @@ mod tests {
     }
 
     /// An indirect call is opaque: its callee is unknown, so it stays a barrier
-    /// whatever its arguments are, even with a purity table in hand. Reddens when
+    /// whatever its arguments are, even with a write summary in hand. Reddens when
     /// the `Indirect` short-circuit is dropped, since its scalar arguments would
     /// then read as harmless.
     #[test]
@@ -531,31 +514,8 @@ mod tests {
             effect: CallEffect::default(),
         }));
         let table = MethodTable::default();
-        let pure = HashMap::new();
+        let pure = HashSet::new();
         assert!(contains_field_barrier(&call, &HashSet::new(), None, None));
-        assert!(contains_field_barrier(
-            &call,
-            &HashSet::new(),
-            None,
-            Some(WriteFacts::new(&table, &pure))
-        ));
-    }
-
-    /// A proven no-write callee that may still free is not lifted: `no_free` is
-    /// the other half of the proof. Reddens when `proves_no_write` drops `no_free`.
-    #[test]
-    fn test_field_barrier_writes_nothing_without_no_free_keeps_the_barrier() {
-        let fid = FunctionId::new(0);
-        let table = MethodTable::default();
-        let pure = HashMap::from([(
-            fid,
-            PurityInfo {
-                memory_effect: MemoryEffect::None,
-                no_free: false,
-                no_sync: true,
-            },
-        )]);
-        let call = self_alias_call(handle_local(7));
         assert!(contains_field_barrier(
             &call,
             &HashSet::new(),
@@ -570,14 +530,7 @@ mod tests {
     #[test]
     fn test_field_barrier_no_write_proof_for_another_callee_keeps_the_barrier() {
         let table = MethodTable::default();
-        let pure = HashMap::from([(
-            FunctionId::new(0),
-            PurityInfo {
-                memory_effect: MemoryEffect::None,
-                no_free: true,
-                no_sync: true,
-            },
-        )]);
+        let pure = HashSet::from([FunctionId::new(0)]);
         let call = node(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(1)),
             args: vec![handle_local(7)],
