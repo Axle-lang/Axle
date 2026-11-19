@@ -76,7 +76,9 @@ pub enum CountDirection {
 /// `first, first - step, …` while `i > limit`.
 #[derive(Clone, Debug)]
 pub struct CountedFor<'h> {
+    /// Which way the induction variable moves.
     pub direction: CountDirection,
+    /// The loop read as an upward count, mirrored when `direction` is down.
     pub shape: CountedShape<'h>,
 }
 

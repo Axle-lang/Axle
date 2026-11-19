@@ -33,29 +33,8 @@ pub enum HandlerEntry {
     /// From after every release the block writes: the state before the block
     /// with each of them applied, as though the raise came last. A release
     /// written after a call that may throw is not a leak on the handler's
-    /// path; the language form that covers that case is `try (…)`.
+    /// path; covering that case is the front end's business.
     AfterEveryRelease,
-}
-
-/// Which way a policy errs when the handler's real entry differs from it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Leaning {
-    /// A program some path keeps correct may be refused; none is missed.
-    TowardRefusing,
-    /// A program some path gets wrong may be accepted; none is refused for it.
-    TowardAccepting,
-}
-
-impl HandlerEntry {
-    /// Which way the policy errs.
-    pub const fn leaning(self) -> Leaning {
-        match self {
-            HandlerEntry::JoinOfRaisingSites | HandlerEntry::StartOfTheBlock => {
-                Leaning::TowardRefusing
-            }
-            HandlerEntry::AfterEveryRelease => Leaning::TowardAccepting,
-        }
-    }
 }
 
 /// A flow lattice a handler can be entered on.
@@ -236,22 +215,6 @@ mod tests {
             Err(Unobserved {
                 policy: HandlerEntry::AfterEveryRelease
             })
-        );
-    }
-
-    #[test]
-    fn test_handler_entry_leaning_names_the_one_optimistic_policy() {
-        assert_eq!(
-            HandlerEntry::JoinOfRaisingSites.leaning(),
-            Leaning::TowardRefusing
-        );
-        assert_eq!(
-            HandlerEntry::StartOfTheBlock.leaning(),
-            Leaning::TowardRefusing
-        );
-        assert_eq!(
-            HandlerEntry::AfterEveryRelease.leaning(),
-            Leaning::TowardAccepting
         );
     }
 }

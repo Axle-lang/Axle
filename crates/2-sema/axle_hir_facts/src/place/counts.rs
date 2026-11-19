@@ -98,8 +98,12 @@ impl BufferCounts {
         self.declared.is_empty()
     }
 
-    /// The [`BufferCount::Trusted`] counts alone, as a `LocalId → element
-    /// count` map.
+    /// The [`BufferCount::Trusted`] counts alone, as the `LocalId → element
+    /// count` map a pass may prove ranges with.
+    ///
+    /// Only locals with a constant count (a `T[N]` / `new T[N]` binding) whose
+    /// binding the body never re-binds appear; absent is what a consumer must
+    /// read as "no length proven here".
     pub fn trusted(&self) -> HashMap<LocalId, u64> {
         self.declared
             .iter()
@@ -107,16 +111,6 @@ impl BufferCounts {
             .map(|(local, count)| (*local, *count))
             .collect()
     }
-}
-
-/// The `LocalId → element count` map a pass may prove ranges with: the
-/// [`BufferCount::Trusted`] counts of `locals` against `body`.
-///
-/// Only locals with a constant count (a `T[N]` / `new T[N]` binding) whose
-/// binding the body never re-binds appear; every other buffer is absent, and
-/// absent is what a consumer must read as "no length proven here".
-pub fn trusted_buf_counts(body: &HirBlock, locals: &[HirLocal]) -> HashMap<LocalId, u64> {
-    BufferCounts::of(body, locals).trusted()
 }
 
 #[cfg(test)]

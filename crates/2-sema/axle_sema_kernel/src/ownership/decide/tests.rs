@@ -25,14 +25,36 @@ const ALL_KEPT_AT: [KeptAt; 11] = [
     KeptAt::Unmodelled,
 ];
 
-const ALL_LEAKS: [LeakReason; 6] = [
+const ALL_LEAKS: [LeakReason; 10] = [
     LeakReason::ReceiverParked,
     LeakReason::ReceiverUnread,
-    LeakReason::EscapeUnproven,
     LeakReason::OpenTraitSlot,
+    LeakReason::EscapeUnproven,
     LeakReason::NativeOwned,
     LeakReason::HandleAbandoned,
+    LeakReason::DisplacedValueShared,
+    LeakReason::DisplacedStoreUnplaced,
+    LeakReason::FieldWrittenOffSpine,
+    LeakReason::DisplacedOwnerUnproven,
 ];
+
+/// Breaks the build when `LeakReason` gains a variant [`ALL_LEAKS`] does not
+/// list: the combination tests would otherwise never enter it.
+#[allow(dead_code)]
+fn all_leaks_is_exhaustive(reason: LeakReason) {
+    match reason {
+        LeakReason::ReceiverParked
+        | LeakReason::ReceiverUnread
+        | LeakReason::OpenTraitSlot
+        | LeakReason::EscapeUnproven
+        | LeakReason::NativeOwned
+        | LeakReason::HandleAbandoned
+        | LeakReason::DisplacedValueShared
+        | LeakReason::DisplacedStoreUnplaced
+        | LeakReason::FieldWrittenOffSpine
+        | LeakReason::DisplacedOwnerUnproven => {}
+    }
+}
 
 // ---- retention fixpoint ----------------------------------------------------
 

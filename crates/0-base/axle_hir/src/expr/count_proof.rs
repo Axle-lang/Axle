@@ -16,7 +16,7 @@
 //! not allocate from a count.
 
 use super::{HirExpr, HirExprKind};
-use crate::program::{ArrayCountCheck, ArrayCountProof};
+use crate::program::ArrayCountProof;
 
 impl HirExprKind {
     /// The element-count expression of a counted array allocation, or `None` for

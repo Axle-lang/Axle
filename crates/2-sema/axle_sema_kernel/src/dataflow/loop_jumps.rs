@@ -93,6 +93,7 @@ impl<S, T> LoopJumps<S, T> {
     }
 
     /// Leave the innermost loop, handing back what its jumps collected.
+    #[must_use = "the jumps a loop collected are its exits; dropping them loses edges"]
     pub fn close(&mut self) -> Option<LoopFrame<S, T>> {
         self.frames.pop()
     }

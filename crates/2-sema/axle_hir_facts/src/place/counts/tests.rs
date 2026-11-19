@@ -8,7 +8,7 @@ use axle_hir::{
     HirStmtKind, HirType, HirWhileStmt, LocalId,
 };
 
-use super::{trusted_buf_counts, BufferCount, BufferCounts};
+use super::{BufferCount, BufferCounts};
 use crate::test_support::analyze_code;
 
 /// The count the buffer fixtures are declared with.
@@ -75,7 +75,11 @@ fn test_buffer_counts_refuse_the_count_of_a_rebound_local() {
     let counts = door(&locals, vec![rebind(0)]);
     assert_eq!(counts.count(LocalId::new(0)), Some(BufferCount::Rebound));
     assert!(counts.trusted().is_empty());
-    assert!(trusted_buf_counts(&HirBlock::new(vec![rebind(0)], Span::dummy()), &locals).is_empty());
+    assert!(
+        BufferCounts::of(&HirBlock::new(vec![rebind(0)], Span::dummy()), &locals)
+            .trusted()
+            .is_empty()
+    );
 }
 
 /// A write to one buffer must not cost its neighbour its count.

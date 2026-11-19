@@ -389,8 +389,8 @@ The readers:
 | Reader | Reads | Does with `Rebound` |
 |---|---|---|
 | `len_source` | `BufferCounts::with_declarations`, the field plus the frame-resident and array-literal counts it reads off the declarations | downgrades the access to `Header`, never `Unknown`, because the buffer still has a header |
-| `hir_passes::loops::auto_vectorize` | `trusted_buf_counts`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
-| `hir_passes::idioms::array_idioms` | `trusted_buf_counts` | settles no fill, copy or same-array move on the count |
+| `hir_passes::loops::auto_vectorize` | `BufferCounts::trusted`, the `Trusted` map | keeps the bounds precheck the vector lanes owe |
+| `hir_passes::idioms::array_idioms` | `BufferCounts::trusted` | settles no fill, copy or same-array move on the count |
 
 The door answers the same at every point of the pipeline. A transform running
 before every analysis and an analysis running after it read one answer, and no
