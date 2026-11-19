@@ -2768,6 +2768,13 @@ Reste, dans l'ordre :
 Restent retenus par §696 : un store dans un ensemble d'alias sous une branche ou deux fois, et un
 ensemble lâché à la main qui reçoit un store (`hand_release` réarme par nom, pas par support).
 
+Deux formes restent à mesurer, sans repro encore :
+
+| Forme | Doute | Sonde |
+|---|---|---|
+| coupe d'un tableau dont les éléments possèdent un stockage | l'instantané reçoit le tableau sans être compté comme seul détenteur des éléments : fuite des éléments (jamais un double free), écrite dans `memory/runtime/explicit-drop.md` | `let mut a : Node[] = …; let b = a; if (c) { return eat(b); } a = …;` sous `--alloc-stats` |
+| jointure dont la cible a déjà un alias | `let c = b; … b = a;` : la jointure peut libérer la valeur que `c` lit encore ; antérieur au modèle par support, inchangé par lui | la même forme en `-O 0`, lue `c.n` après la jointure ; un double free sort en code 127 |
+
 Un résultat d'appel qui peut être un alias (`hands_over` faux) reste retenu par conception ; seul un
 verdict `ReturnedStorage::Param { index }` en prouverait une partie.
 
