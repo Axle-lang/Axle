@@ -155,7 +155,7 @@ Four questions that look like syntax and are not.
   induction variable — fixed, affine, or unpredictable. The third is the access
   whose serial `index → load → store` dependence an unroll factor exists to
   overlap.
-- `counts::trusted_buf_counts` projects `HirLocal::static_buf_count` over the
+- `counts::BufferCounts::trusted` projects `HirLocal::static_buf_count` over the
   locals `axle_hir::collect_binding_writes` does not report — the bindings a
   body never re-binds, whose count therefore still names the buffer they hold.
   The analysis that clears the field runs after every transform, so a transform

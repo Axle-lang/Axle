@@ -381,13 +381,13 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43655  (308 fichiers)
+  hir_analyses/                            43652  (308 fichiers)
     mod.rs                                   146
     schedule.rs                              435
     schedule_bounds.rs                       127
     schedule_row.rs                           94
-    abi/                                    1240  (8 fichiers)
-      call_convention.rs                      57
+    abi/                                    1239  (8 fichiers)
+      call_convention.rs                      56
       load_abi_attrs.rs                      230
       main_signature.rs                       19
       mod.rs                                  12
@@ -574,7 +574,7 @@ src/
       trait_box_synth.rs                      38
       trait_dispatch_rows.rs                  41
       trait_impl_closure.rs                   51
-    effects/                                2969  (23 fichiers)
+    effects/                                2968  (23 fichiers)
       arena_usage.rs                          47
       call_effects.rs                        395
       call_effects_caches.rs                  76
@@ -582,7 +582,7 @@ src/
       callee_writes.rs                        48
       cold_fn.rs                             226
       error_numbering.rs                      33
-      failure_record.rs                       63
+      failure_record.rs                       62
       failure_record_tests.rs                132  [test]
       hash_key_usage.rs                       94
       may_throw.rs                           332
@@ -599,10 +599,10 @@ src/
         mod.rs                                53
         tests.rs                             849  [test]
         walker.rs                            275
-    layout/                                 1974  (13 fichiers)
+    layout/                                 1973  (13 fichiers)
       access_align.rs                        280
       access_bytes.rs                        225
-      field_receiver.rs                       67
+      field_receiver.rs                       66
       mod.rs                                  14
       rtti_layout.rs                         243
       field_inline/                          831  (5 fichiers)
@@ -1699,9 +1699,9 @@ src/
     mod.rs                                    38
     transfers.rs                             106
     ty_range.rs                               35
-  loops/                                     924  (5 fichiers)
+  loops/                                     926  (5 fichiers)
     canon.rs                                 262
-    counted.rs                               372
+    counted.rs                               374
     cursor.rs                                259
     mod.rs                                    31
     tests.rs                                 313  [test]
@@ -1735,9 +1735,9 @@ src/
       kept.rs                                210
       stored_types.rs                         73
       testing.rs                              64
-  place/                                    1322  (10 fichiers)
+  place/                                    1316  (10 fichiers)
     addr_taken.rs                            115
-    counts.rs                                123
+    counts.rs                                117
     escape.rs                                262
     index.rs                                 127
     mod.rs                                    61
@@ -1746,7 +1746,7 @@ src/
     root.rs                                    7
     storage_names.rs                         257
     counts/                                    0  (1 fichiers)
-      tests.rs                               180  [test]
+      tests.rs                               184  [test]
 ```
 
 ## Limits / Uncabled

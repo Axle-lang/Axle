@@ -388,17 +388,17 @@ src/
     mod.rs                                   138
     repair.rs                                236
     subject.rs                               120
-  expr/                                     7218  (46 fichiers)
+  expr/                                     7232  (46 fichiers)
     access_bytes.rs                          132
     aggregate_flow.rs                        108
-    allocation.rs                             76
+    allocation.rs                             79
     arena_placement.rs                        27
     arg_mem.rs                               155
     branching.rs                              40
     call_effect.rs                           398
     call_target.rs                           295
     closure.rs                               178
-    count_proof.rs                            54
+    count_proof.rs                            65
     effect.rs                                148
     evaluation.rs                             82
     field_leaves.rs                           58
@@ -442,7 +442,7 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7471  (53 fichiers)
+  program/                                  7494  (53 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
@@ -451,33 +451,33 @@ src/
     hir_program.rs                           425
     invariants.rs                            240
     mod.rs                                    71
-    facts/                                   322  (6 fichiers)
+    facts/                                   325  (6 fichiers)
       class_facts.rs                         122
       class_invariant.rs                      54
       loop_guard.rs                           56
       mod.rs                                  12
-      ownership_proofs.rs                     56
+      ownership_proofs.rs                     59
       return_bound.rs                         22
     mint/                                    189  (3 fichiers)
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3732  (25 fichiers)
-      alloc_strategy.rs                      154
+    model/                                  3752  (25 fichiers)
+      alloc_strategy.rs                      165
       analysis_doors.rs                      298
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             416
       binding_doors.rs                       121
       body_keep.rs                            31
-      caller_elements.rs                      19
+      caller_elements.rs                      21
       destructors.rs                          47
       dispatch_tables.rs                      95
       function.rs                            450
       function_hints.rs                      128
       function_inline_gate.rs                 51
       function_kind.rs                        90
-      function_methods.rs                    403
+      function_methods.rs                    410
       lambda.rs                               20
       mod.rs                                  31
       owned_children.rs                       45
@@ -645,22 +645,22 @@ src/
     window.rs                                 75
     facts/                                     0  (1 fichiers)
       tests.rs                               673  [test]
-  dataflow/                                 3087  (20 fichiers)
+  dataflow/                                 3068  (20 fichiers)
     conjunctive.rs                            84
     forward.rs                               418
     gfp.rs                                    93
-    handler_entry.rs                         109
+    handler_entry.rs                          88
     lattice.rs                               387
     loop_invariant.rs                        155
-    loop_jumps.rs                            132
+    loop_jumps.rs                            133
     mod.rs                                   333
     must_assigned.rs                          84
     ordered.rs                               160
     tests.rs                                 685  [test]
     transitive.rs                            123
-    pending/                                 381  (3 fichiers)
-      mod.rs                                 281
-      obligations.rs                         100
+    pending/                                 382  (3 fichiers)
+      mod.rs                                 277
+      obligations.rs                         105
       tests.rs                               281  [test]
     worklist/                                628  (5 fichiers)
       forward.rs                             245
@@ -715,7 +715,7 @@ src/
       retention.rs                           161
       rules.rs                               141
       table.rs                                74
-      tests.rs                               699  [test]
+      tests.rs                               721  [test]
     exits/                                   508  (5 fichiers)
       fault.rs                                96
       frames.rs                              214

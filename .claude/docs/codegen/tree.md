@@ -291,9 +291,9 @@ src/
     parallel.rs                              152
     pipeline.rs                              380
     vector_kernels.rs                        144
-  error/                                    2259  (16 fichiers)
+  error/                                    2263  (16 fichiers)
     mod.rs                                   173
-    msg/                                    2086  (15 fichiers)
+    msg/                                    2090  (15 fichiers)
       builtin.rs                             276
       cast.rs                                 43
       exception.rs                            94
@@ -302,15 +302,15 @@ src/
       linker.rs                              179
       mod.rs                                  47
       runtime.rs                             147
-      invariants/                           1118  (7 fichiers)
-        concurrency.rs                       137
+      invariants/                           1122  (7 fichiers)
+        concurrency.rs                       141
         control_flow.rs                      199
         hir_contract.rs                      183
         lowering_sites.rs                    218
         memory.rs                            247
         mod.rs                                41
         types.rs                              93
-  hir_codegen/                             48484  (328 fichiers)
+  hir_codegen/                             48480  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1593  (16 fichiers)
       enum_ctor.rs                           100
@@ -520,7 +520,7 @@ src/
         lower.rs                             171
         mod.rs                                19
         plan.rs                               51
-    mem/                                    4640  (25 fichiers)
+    mem/                                    4636  (25 fichiers)
       array_alloc_guards.rs                  180
       array_alloc_guards_tests.rs            365
       array_size.rs                          237
@@ -535,9 +535,9 @@ src/
       reclaim_slot.rs                        117
       struct_init.rs                          36
       tests.rs                              2012  [test]
-      index/                                1845  (9 fichiers)
+      index/                                1841  (9 fichiers)
         field_gep.rs                          59
-        gep.rs                               371
+        gep.rs                               367
         length.rs                            177
         length_tests.rs                      358
         mod.rs                                27
