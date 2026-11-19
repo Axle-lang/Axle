@@ -216,6 +216,28 @@ pub(crate) fn is_live(ptr: *mut c_void) -> bool {
     matches!(TRACKED.lock().get(&(ptr as usize)), Some(Slot::Live(_)))
 }
 
+/// Record a `Shared<T>` block the runtime's block cache handed out, in a
+/// profiling build only.
+///
+/// The cache is the runtime's own allocator, so no module-level redirect sees
+/// it: without this, a profile reports every object kept alive by a count that
+/// never returns to zero as memory nobody holds. Outside a profile it is one
+/// relaxed check and nothing else; the `--alloc-stats` tally never counts these
+/// blocks, so its balance is unchanged.
+pub(crate) fn trace_shared_block(base: *mut u8, bytes: usize) {
+    if profile::is_active() {
+        track_alloc(base.cast(), bytes as u64);
+    }
+}
+
+/// Forget a `Shared<T>` block the cache took back: the last release of its
+/// object. The partner of [`trace_shared_block`].
+pub(crate) fn untrace_shared_block(base: *mut u8) {
+    if profile::is_active() {
+        track_free(base.cast());
+    }
+}
+
 /// Record that `ptr` was returned, and abort if it was returned already.
 ///
 /// The abort is the point. A double free is undefined behaviour from the

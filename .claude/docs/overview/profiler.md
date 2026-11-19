@@ -82,6 +82,20 @@ allocators, which charge each block to the call path that asked for it. When bot
 are on, the profile's report supersedes the tally, so a run prints one reading and
 not two.
 
+**`Shared<T>` blocks are charged too.** They come from the runtime's own block
+cache (`mem/recycle/shared_cache.rs`), which no module-level redirect reaches, so
+the cache reports each block it hands out and takes back to the address tracker
+(`alloc_track::trace_shared_block` / `untrace_shared_block`) while a profile is
+running. An object kept alive by a count that never returns to zero then reads as
+memory still held by the path that ran its `share new`, instead of as memory nobody
+holds. Outside a profile the cache does one atomic read and nothing else, and the
+`--alloc-stats` tally never counts these blocks.
+
+**Read "still held at exit" off a run that reached its exit.** The deadline
+(`--timeout`, 30 s by default) stops a program mid-run, and everything alive at that
+moment is reported as held: a long load reads as a leak. Raise the deadline until
+the run ends by itself before reading the column as a leak.
+
 **The function table.** Codegen has the ids and not the source locations; the
 driver has both. So `axle_cli` writes `<binary>.axlemap` — one `id \t name \t file
 \t line` row per function — beside the artefact it just linked. A sidecar and not a
