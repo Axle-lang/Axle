@@ -62,6 +62,7 @@ pub use exception::raise;
 // build standalone; the asserts tie them to the canonical limits.
 mod string_free;
 pub use string_free::axle_string_free;
+pub(crate) use string_free::PoolBlock;
 const _: () = assert!(string_free::HEADER == limits::STRING_HEADER_SIZE as usize);
 const _: () = assert!(string_free::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_TAG);
 // The total a release keys its size class on — computed on both ends (the
@@ -69,41 +70,6 @@ const _: () = assert!(string_free::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_T
 // divergence returns a block to a class promising more room than it has, on
 // lengths that straddle a class boundary.
 const _: () = assert!(string_free::ALLOC_OVERHEAD == limits::STRING_ALLOC_OVERHEAD_BYTES as usize);
-
-/// The recycler block behind an owned string: where it begins and the size
-/// class it was taken from.
-pub(crate) struct PoolBlock {
-    /// First byte of the allocation, the length header.
-    pub(crate) base: *mut u8,
-    /// `HEADER + len + 1`, the total the allocation requested.
-    pub(crate) total: usize,
-}
-
-impl PoolBlock {
-    /// The block `axle_string_free` would return to the recycler for `ptr`, or
-    /// `None` where it frees nothing: a null pointer and a static literal.
-    /// Kept in step with that leaf so a counting stand-in releases exactly
-    /// when the real free does.
-    ///
-    /// # Safety
-    /// `ptr` is null or an owned-string data pointer, as for `axle_string_free`.
-    pub(crate) unsafe fn behind(ptr: *const c_char) -> Option<PoolBlock> {
-        if ptr.is_null() {
-            return None;
-        }
-        // SAFETY: header invariant — the length sits `HEADER` bytes before `ptr`.
-        let raw = unsafe { *(ptr.sub(string_free::HEADER) as *const i64) };
-        if (raw as u64) & string_free::STATIC_LEN_TAG != 0 {
-            return None;
-        }
-        let total = (raw as usize).checked_add(string_free::ALLOC_OVERHEAD)?;
-        Some(PoolBlock {
-            // SAFETY: the allocation begins `HEADER` bytes before `ptr`.
-            base: unsafe { ptr.sub(string_free::HEADER) } as *mut u8,
-            total,
-        })
-    }
-}
 
 // `axle_string_byte_len` — the O(1) header read — is likewise single-sourced in
 // `string_len` so the one body serves both the staticlib symbol and the

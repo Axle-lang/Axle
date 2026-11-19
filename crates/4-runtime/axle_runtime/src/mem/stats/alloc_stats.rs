@@ -60,12 +60,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use libc::c_void;
 
-use crate::alloc_track::{
-    is_live, note_counted_string, take_counted_string, track_alloc, track_free,
-};
+use crate::alloc_track::{note_counted_string, take_counted_string, track_alloc, track_free};
 use crate::marshal::PoolBlock;
-use crate::module_release::{ModuleRelease, MODULE_RELEASES};
+use crate::module_release::MODULE_RELEASES;
+
+mod module_release_count;
 use crate::{exception, memory, string_cache};
+use module_release_count::record_module_release;
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
 /// zero-byte request. Sizes at or above `2^(BUCKETS-1)` land in the last
@@ -356,38 +357,6 @@ fn note_string_release(base: *mut u8, total: usize) {
     }
 }
 
-/// Count a release the runtime makes of a block the module allocated, for the
-/// door in [`module_release`](crate::module_release).
-///
-/// Counted only for a block a shim counted out, the rule every other release in
-/// this file follows, so a block the module never counted (an allocation made
-/// before the redirect applied, or inside the staticlib) adds nothing on its way
-/// back. Runs before the release itself, while the block is still readable.
-fn record_module_release(release: ModuleRelease) {
-    match release {
-        ModuleRelease::Block(ptr) => {
-            if is_live(ptr) {
-                note_free();
-                track_free(ptr);
-            }
-        }
-        ModuleRelease::SizedBlock { base, bytes } => {
-            if is_live(base) {
-                note_free();
-                FREED_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
-                track_free(base);
-            }
-        }
-        ModuleRelease::String(ptr) => {
-            // SAFETY: the door's contract — null or an owned-string data
-            // pointer, still unreleased.
-            if let Some(block) = unsafe { PoolBlock::behind(ptr) } {
-                note_string_release(block.base, block.total);
-            }
-        }
-    }
-}
-
 /// Counting stand-in for `axle_exception_free`.
 ///
 /// A thrown exception is a module `malloc`, counted, and its release happens
@@ -414,6 +383,7 @@ mod tests {
 
     use super::*;
     use crate::alloc_track::FOREIGN_FREES;
+    use crate::module_release::ModuleRelease;
 
     /// The release tests read deltas of the process-wide counters, so they run
     /// one at a time.

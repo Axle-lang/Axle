@@ -69,20 +69,47 @@ pub(crate) const STATIC_LEN_TAG: u64 = 1 << 63;
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub unsafe extern "C" fn axle_string_free(ptr: *const c_char) {
-    if ptr.is_null() {
-        return;
+    // SAFETY: forwarded contract — `ptr` is null or an owned-string data pointer.
+    if let Some(block) = unsafe { PoolBlock::behind(ptr) } {
+        // SAFETY: `block` spans the exact total `alloc_string_uninit` (or
+        // codegen's clone fast path) requested from the pool.
+        unsafe { axle_string_pool_free(block.base, block.total) };
     }
-    // SAFETY: header invariant — the length sits `HEADER` bytes before `ptr`.
-    let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
-    // A static-literal buffer lives in read-only data, not the heap
-    // (`STATIC_LEN_TAG` set): releasing it is UB — skip it. It never came from
-    // the pool either, so it must not enter one.
-    if (raw as u64) & STATIC_LEN_TAG != 0 {
-        return;
+}
+
+/// The recycler block behind an owned string: where it begins and the size
+/// class it was taken from. The one reading of the header, shared by the free
+/// above and by the allocation counter's stand-in, so the two release exactly
+/// the same blocks.
+pub(crate) struct PoolBlock {
+    /// First byte of the allocation, the length header.
+    pub(crate) base: *mut u8,
+    /// `HEADER + len + 1`, the total the allocation requested.
+    pub(crate) total: usize,
+}
+
+impl PoolBlock {
+    /// The block behind `ptr`, or `None` where releasing frees nothing: a null
+    /// pointer, or a static literal (`STATIC_LEN_TAG` set), which lives in
+    /// read-only data and never came from the pool.
+    ///
+    /// # Safety
+    /// `ptr` is null or an owned-string data pointer, as for `axle_string_free`.
+    pub(crate) unsafe fn behind(ptr: *const c_char) -> Option<PoolBlock> {
+        if ptr.is_null() {
+            return None;
+        }
+        // SAFETY: header invariant — the length sits `HEADER` bytes before `ptr`.
+        let raw = unsafe { *(ptr.sub(HEADER) as *const i64) };
+        if (raw as u64) & STATIC_LEN_TAG != 0 {
+            return None;
+        }
+        // The tag bit is clear, so the length is below `2^63` and adding the
+        // overhead cannot wrap.
+        Some(PoolBlock {
+            // SAFETY: the allocation begins `HEADER` bytes before `ptr`.
+            base: unsafe { ptr.sub(HEADER) } as *mut u8,
+            total: raw as usize + ALLOC_OVERHEAD,
+        })
     }
-    // SAFETY: contract — `ptr` is an `alloc_string` data pointer; the
-    // allocation begins `HEADER` bytes before it and spans `HEADER + len + 1`,
-    // the exact total `alloc_string_uninit` (or codegen's clone fast path)
-    // requested from the pool.
-    unsafe { axle_string_pool_free(ptr.sub(HEADER) as *mut u8, raw as usize + ALLOC_OVERHEAD) };
 }
