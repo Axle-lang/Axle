@@ -215,6 +215,7 @@ mod tests {
         HirFunction {
             name: "f".into(),
             params: vec![HirParameter {
+                caller_elements: Default::default(),
                 id: ParamId::new(0),
                 name: "p".into(),
                 ty: HirType::Bool,

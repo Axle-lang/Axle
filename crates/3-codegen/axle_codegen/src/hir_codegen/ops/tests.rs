@@ -140,6 +140,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
     let mut f = fn_with("add64", HirType::I64, vec![ret]);
     f.params.push(HirParameter {
+        caller_elements: Default::default(),
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
@@ -201,6 +202,7 @@ fn arith_int_plus_float_converts_int_to_float() {
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
     let mut f = fn_with("addf", HirType::F64, vec![ret]);
     f.params.push(HirParameter {
+        caller_elements: Default::default(),
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
@@ -306,6 +308,7 @@ fn unary_logical_not_over_bool_index_verifies() {
     let ret = HirStmt::new(HirStmtKind::Return(Some(not)), Span::dummy());
     let mut f = fn_with("f", HirType::Bool, vec![ret]);
     f.params.push(HirParameter {
+        caller_elements: Default::default(),
         id: ParamId::new(0),
         name: "arr".into(),
         ty: arr_ty,
@@ -794,6 +797,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
     let ret = HirStmt::new(HirStmtKind::Return(Some(shr)), Span::dummy());
     let mut f = fn_with("shr", ty.clone(), vec![ret]);
     f.params.push(HirParameter {
+        caller_elements: Default::default(),
         id: ParamId::new(0),
         name: "a".into(),
         ty,
@@ -879,6 +883,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
     let ret = HirStmt::new(HirStmtKind::Return(Some(ushr)), Span::dummy());
     let mut f = fn_with("ushr", HirType::I32, vec![ret]);
     f.params.push(HirParameter {
+        caller_elements: Default::default(),
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
@@ -1077,6 +1082,7 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
     let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
     let mut f = fn_with("mask", HirType::U64, vec![ret]);
     f.params.push(HirParameter {
+        caller_elements: Default::default(),
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::U32,

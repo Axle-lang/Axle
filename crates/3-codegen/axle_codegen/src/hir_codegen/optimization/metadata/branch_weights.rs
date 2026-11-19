@@ -255,6 +255,7 @@ mod tests {
             name: "coalesce".into(),
             params: vec![
                 HirParameter {
+                    caller_elements: Default::default(),
                     id: ParamId::new(0),
                     name: "p".into(),
                     ty: HirType::Nullable(Box::new(HirType::String)),
@@ -269,6 +270,7 @@ mod tests {
                     passing: Default::default(),
                 },
                 HirParameter {
+                    caller_elements: Default::default(),
                     id: ParamId::new(1),
                     name: "fallback".into(),
                     ty: HirType::String,

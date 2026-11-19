@@ -233,6 +233,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
     let echo = HirFunction {
         name: "echo".into(),
         params: vec![HirParameter {
+            caller_elements: Default::default(),
             id: ParamId::new(0),
             name: "x".into(),
             ty: HirType::I32,

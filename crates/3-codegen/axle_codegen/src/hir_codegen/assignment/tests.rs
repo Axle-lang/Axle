@@ -319,6 +319,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
     let f = HirFunction {
         name: "f".into(),
         params: vec![HirParameter {
+            caller_elements: Default::default(),
             id: p_param,
             name: "p".into(),
             ty: HirType::HeapOwned(Box::new(HirType::User(point_id))),
