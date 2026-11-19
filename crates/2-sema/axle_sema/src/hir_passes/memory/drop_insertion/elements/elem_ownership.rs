@@ -157,15 +157,17 @@ impl ElementFacts<'_, '_> {
         own_args: OwnArgs<'_>,
     ) -> HashSet<LocalId> {
         let deferred = deferred_acquired(f, &|value| self.acquires_a_fresh_buffer(value));
-        let mut candidates = candidates(f, &self, &deferred);
-        candidates.extend(seeded.iter().copied());
-        if candidates.is_empty() {
+        let mut candidate_set = candidates(f, &self, &deferred);
+        candidate_set.extend(seeded.iter().copied());
+        if candidate_set.is_empty() {
             return HashSet::new();
         }
-        let aliases = ArrayAliases::of(f, &candidates);
-        candidates.extend(aliases.names());
+        // The aliases are found from the arrays themselves, then join the set
+        // so a store through one disqualifies the array it names.
+        let aliases = ArrayAliases::of(f, &candidate_set);
+        candidate_set.extend(aliases.names());
         let mut disqualified = disqualify(
-            &candidates,
+            &candidate_set,
             &self,
             f,
             returns,
@@ -174,7 +176,7 @@ impl ElementFacts<'_, '_> {
             &aliases,
         );
         aliases.spread_over_groups(&mut disqualified);
-        candidates.difference(&disqualified).copied().collect()
+        candidate_set.difference(&disqualified).copied().collect()
     }
 
     /// `true` when `value` is a buffer this scope acquired outright: an

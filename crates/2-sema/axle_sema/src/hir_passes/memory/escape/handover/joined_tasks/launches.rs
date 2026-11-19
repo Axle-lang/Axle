@@ -16,7 +16,7 @@ use axle_hir::{
 
 use axle_sema_kernel::dataflow::pending::ObligationId;
 
-use super::super::last_use::FunctionFacts;
+use crate::hir_passes::memory::escape::handover::last_use::FunctionFacts;
 
 /// What the task does with one value a launch names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

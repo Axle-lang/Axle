@@ -21,21 +21,23 @@ fn risky(flag : i32) : i32 ! IllegalStateException {
 /// The verdict of the first allocation `probe` makes, of the source `body`
 /// placed after [`PRELUDE`].
 fn verdict_of_probe(body: &str) -> AllocEscape {
-    struct First(Option<AllocEscape>);
+    struct First {
+        verdict: Option<AllocEscape>,
+    }
     impl HirVisit for First {
         fn visit_expr(&mut self, expr: &HirExpr) {
             // A confined site is rewritten to the stack and keeps its stamp.
             if let HirExprKind::HeapAlloc(alloc) | HirExprKind::StackAlloc(alloc) = &expr.kind {
-                self.0.get_or_insert(alloc.escape);
+                self.verdict.get_or_insert(alloc.escape);
             }
             walk_hir_expr(self, expr);
         }
     }
     let source = format!("{PRELUDE}{body}");
     let hir = tests::analyze_code(&source).expect("the fixture compiles");
-    let mut first = First(None);
+    let mut first = First { verdict: None };
     first.visit_block(&tests::user_fn(&hir, "probe").body);
-    first.0.expect("probe allocates an object")
+    first.verdict.expect("probe allocates an object")
 }
 
 /// An object launched on once and awaited before the body ends is the frame's

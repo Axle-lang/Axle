@@ -128,6 +128,14 @@ pub(in super::super) fn report_decisions(f: &HirFunction, decisions: &SiteDecisi
     );
 }
 
+/// Report a field the plan proves sole-held and releases by its type, on a
+/// holder with no destructor: its final value leaks.
+pub(in super::super) fn report_untorn_field(holder: &str, field: &str) {
+    eprintln!(
+        "[own] `{holder}.{field}` is sole-held and released by its type, but `{holder}` has no destructor"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use axle_hir::LocalId;

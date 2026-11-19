@@ -191,7 +191,7 @@ impl Walker<'_> {
                     self.reaching_value_blocks(|walker| {
                         visitor::rewrite_value_blocks_in_stmt(walker, &mut init);
                     });
-                    let mut scratch = Vec::with_capacity(2);
+                    let mut scratch = Vec::new();
                     self.handle_stmt(init, &mut scratch);
                     let mut produced = scratch.into_iter();
                     s.init = produced.next().map(Box::new);

@@ -1,7 +1,8 @@
 //! The decisions of one function, and the scope-exit question they answer.
 
-use axle_hir::{HirNodeId, LocalId};
 use std::collections::BTreeMap;
+
+use axle_hir::{HirNodeId, LocalId};
 
 use axle_sema_kernel::ownership::decide::{DecisionTable, Filed, Refusal, ReleaseOwner};
 

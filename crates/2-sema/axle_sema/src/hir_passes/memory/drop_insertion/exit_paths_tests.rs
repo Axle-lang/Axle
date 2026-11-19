@@ -840,11 +840,11 @@ fn pick(own xs : i64[], c : bool) : i64 {
     );
 }
 
-/// A hand `drop` inside a branch releases once, and the `return` that follows
-/// it in the same arm releases behind the flag the `drop` set, so it frees
+/// A hand `drop` inside a branch releases, and the `return` that follows it in
+/// the same arm releases again behind the flag the `drop` set, so it frees
 /// nothing more at run time.
 #[test]
-fn test_explicit_drop_in_a_branch_releases_once_before_the_return() {
+fn test_explicit_drop_in_a_branch_releases_again_only_behind_its_flag() {
     let program = analyze_code_uninlined(
         "
 fn dropThen(n : i64, c : bool) : i64 {

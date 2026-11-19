@@ -71,9 +71,9 @@ use frame_confinement::stamp_frame_confinement;
 use promoter::StackPromoter;
 use stamp::EscapeStamper;
 
+pub(in crate::hir_passes) use escaping_allocations::escaping_allocations;
 /// The `let`-init origin map both escape walkers key their reassignment
 /// reconciliation on, re-exported for the passes downstream of this one.
-pub(in crate::hir_passes) use escaping_allocations::escaping_allocations;
 pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 /// Peel a field / element read to the container it projects out of, when the

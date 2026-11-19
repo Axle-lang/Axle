@@ -137,36 +137,32 @@ impl SiteTier {
     /// The tier `expr` allocates in, or `None` when it allocates no owned
     /// storage.
     pub(in super::super) fn of(expr: &HirExpr) -> Option<Self> {
-        tier_of(expr)
+        if let HirExprKind::HeapAlloc(alloc) = &expr.kind {
+            return Some(SiteTier::HeapObject {
+                escape: alloc.escape,
+            });
+        }
+        if let HirExprKind::StackAlloc(_) = &expr.kind {
+            return Some(SiteTier::Frame);
+        }
+        if let HirExprKind::ArenaAlloc(_) = &expr.kind {
+            return Some(SiteTier::Arena);
+        }
+        if let HirExprKind::SharedAlloc(_) = &expr.kind {
+            return Some(SiteTier::Counted);
+        }
+        let strategy = array_buffer_strategy(expr)?;
+        Some(match strategy {
+            HirAllocStrategy::StackAlloca => SiteTier::Frame,
+            HirAllocStrategy::ArenaBump => SiteTier::Arena,
+            HirAllocStrategy::SharedAlloc => SiteTier::Counted,
+            HirAllocStrategy::LibcCalloc
+            | HirAllocStrategy::HugeCalloc
+            | HirAllocStrategy::LibcMalloc
+            | HirAllocStrategy::HugeAlloc
+            | HirAllocStrategy::StdlibFfiHandle => SiteTier::HeapBuffer,
+        })
     }
-}
-
-fn tier_of(expr: &HirExpr) -> Option<SiteTier> {
-    if let HirExprKind::HeapAlloc(alloc) = &expr.kind {
-        return Some(SiteTier::HeapObject {
-            escape: alloc.escape,
-        });
-    }
-    if let HirExprKind::StackAlloc(_) = &expr.kind {
-        return Some(SiteTier::Frame);
-    }
-    if let HirExprKind::ArenaAlloc(_) = &expr.kind {
-        return Some(SiteTier::Arena);
-    }
-    if let HirExprKind::SharedAlloc(_) = &expr.kind {
-        return Some(SiteTier::Counted);
-    }
-    let strategy = array_buffer_strategy(expr)?;
-    Some(match strategy {
-        HirAllocStrategy::StackAlloca => SiteTier::Frame,
-        HirAllocStrategy::ArenaBump => SiteTier::Arena,
-        HirAllocStrategy::SharedAlloc => SiteTier::Counted,
-        HirAllocStrategy::LibcCalloc
-        | HirAllocStrategy::HugeCalloc
-        | HirAllocStrategy::LibcMalloc
-        | HirAllocStrategy::HugeAlloc
-        | HirAllocStrategy::StdlibFfiHandle => SiteTier::HeapBuffer,
-    })
 }
 
 /// Collects every allocation node and the nodes a `let` binds.
@@ -187,7 +183,7 @@ impl HirVisit for SiteScan {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let Some(tier) = tier_of(expr) {
+        if let Some(tier) = SiteTier::of(expr) {
             self.found.push((expr.id, expr.span, tier));
         }
         walk_hir_expr(self, expr);

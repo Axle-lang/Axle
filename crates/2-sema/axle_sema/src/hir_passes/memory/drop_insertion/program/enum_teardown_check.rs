@@ -47,24 +47,49 @@ fn report(
     errors: &mut Vec<SemanticError>,
 ) {
     for claim in &check.claimed_not_sole {
-        let (holder, field, span) = describe(program, claim);
-        errors.push(SemanticError::enum_teardown_not_sole(holder, field, span));
+        let at = FieldDescription::of(program, claim);
+        errors.push(SemanticError::enum_teardown_not_sole(
+            at.holder, at.field, at.span,
+        ));
     }
     for claim in &check.sole_not_torn_down {
-        let (holder, field, span) = describe(program, claim);
-        errors.push(SemanticError::enum_teardown_missing(holder, field, span));
+        let at = FieldDescription::of(program, claim);
+        errors.push(SemanticError::enum_teardown_missing(
+            at.holder, at.field, at.span,
+        ));
     }
 }
 
-/// The holder's name, the field's name and its span, for a diagnostic.
-fn describe<'a>(
-    program: &'a HirProgram,
-    claim: &FieldClaim<TypeId, u32>,
-) -> (&'a str, &'a str, Span) {
-    let def = program.type_def(claim.class);
-    match def.declared_fields().get(claim.field as usize) {
-        Some(field) => (def.name(), field.name.as_str(), field.span),
-        None => (def.name(), UNNAMED_FIELD, Span::new(0, 0)),
+/// What a diagnostic names a claimed field by.
+struct FieldDescription<'a> {
+    holder: &'a str,
+    field: &'a str,
+    span: Span,
+}
+
+impl<'a> FieldDescription<'a> {
+    /// The holder's name, the field's name and its declaration. A field index
+    /// the holder does not declare is pointed at the holder's destructor, the
+    /// body the claim was read from.
+    fn of(program: &'a HirProgram, claim: &FieldClaim<TypeId, u32>) -> Self {
+        let def = program.type_def(claim.class);
+        if let Some(field) = def.declared_fields().get(claim.field as usize) {
+            return FieldDescription {
+                holder: def.name(),
+                field: field.name.as_str(),
+                span: field.span,
+            };
+        }
+        let destructor_span = program
+            .functions
+            .iter()
+            .find(|f| f.kind.destructor_class() == Some(claim.class))
+            .map_or(Span::new(0, 0), |destructor| destructor.span);
+        FieldDescription {
+            holder: def.name(),
+            field: UNNAMED_FIELD,
+            span: destructor_span,
+        }
     }
 }
 
@@ -84,11 +109,6 @@ fn trace_untorn_fields(program: &HirProgram, plan: &FieldPlan) {
             .declared_fields()
             .get(index as usize)
             .map_or(UNNAMED_FIELD, |field| field.name.as_str());
-        eprintln!(
-            "[own] `{}.{}` is sole-held and released by its type, but `{}` has no destructor",
-            def.name(),
-            field,
-            def.name(),
-        );
+        release_audit::report_untorn_field(def.name(), field);
     }
 }
