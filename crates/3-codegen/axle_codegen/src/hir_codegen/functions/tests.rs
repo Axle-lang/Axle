@@ -275,7 +275,6 @@ fn test_tail_returns_without_result_is_internal_err() {
 
 fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
     axle_hir::HirParameter {
-        caller_elements: Default::default(),
         id: ParamId::new(idx),
         name: name.into(),
         ty,
@@ -288,6 +287,7 @@ fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -405,7 +405,6 @@ fn param_passthrough_compiles() {
     let ctx = Context::new();
     let param_id = ParamId::new(0);
     let param = axle_hir::HirParameter {
-        caller_elements: Default::default(),
         id: param_id,
         name: "x".into(),
         ty: HirType::I32,
@@ -418,6 +417,7 @@ fn param_passthrough_compiles() {
         body_keep: Default::default(),
         nullability: Default::default(),
         passing: Default::default(),
+        ..Default::default()
     };
     let body = HirBlock::new(
         vec![HirStmt::new(

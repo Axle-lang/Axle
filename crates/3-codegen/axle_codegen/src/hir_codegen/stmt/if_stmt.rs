@@ -215,7 +215,6 @@ mod tests {
         HirFunction {
             name: "f".into(),
             params: vec![HirParameter {
-                caller_elements: Default::default(),
                 id: ParamId::new(0),
                 name: "p".into(),
                 ty: HirType::Bool,
@@ -228,6 +227,7 @@ mod tests {
                 body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
+                ..Default::default()
             }],
             return_type: HirType::I32,
             body: HirBlock::new(body, Span::dummy()),

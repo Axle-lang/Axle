@@ -110,10 +110,10 @@ mod tests {
             rc_convention: Default::default(),
             body_keep: Default::default(),
             nullability: Default::default(),
-            caller_elements: Default::default(),
             passing: Default::default(),
             slot_class: Default::default(),
             abi_attrs: Default::default(),
+            ..Default::default()
         }
     }
 

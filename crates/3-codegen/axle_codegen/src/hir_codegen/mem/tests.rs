@@ -143,7 +143,6 @@ fn heap_alloc_invokes_registered_constructor() {
         name: "Box::__ctor".into(),
         params: vec![
             HirParameter {
-                caller_elements: Default::default(),
                 id: ParamId::new(0),
                 name: naming::SELF_PARAM_NAME.into(),
                 ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
@@ -156,9 +155,9 @@ fn heap_alloc_invokes_registered_constructor() {
                 body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
+                ..Default::default()
             },
             HirParameter {
-                caller_elements: Default::default(),
                 id: ParamId::new(1),
                 name: "v".into(),
                 ty: HirType::I32,
@@ -171,6 +170,7 @@ fn heap_alloc_invokes_registered_constructor() {
                 body_keep: Default::default(),
                 nullability: Default::default(),
                 passing: Default::default(),
+                ..Default::default()
             },
         ],
         return_type: HirType::Unit,
@@ -1717,7 +1717,6 @@ mod struct_init_field_slot {
     /// (`coerce::into_slot`), so a literal would never reach the coercion.
     fn i32_param() -> axle_hir::HirParameter {
         axle_hir::HirParameter {
-            caller_elements: Default::default(),
             id: ParamId::new(0),
             name: "n".into(),
             ty: HirType::I32,
@@ -1730,6 +1729,7 @@ mod struct_init_field_slot {
             body_keep: Default::default(),
             nullability: Default::default(),
             passing: Default::default(),
+            ..Default::default()
         }
     }
 
