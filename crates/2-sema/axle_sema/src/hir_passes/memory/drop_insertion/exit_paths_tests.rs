@@ -21,10 +21,11 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirProgram,
-    HirStmt, HirStmtKind, LocalId,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirLValue, HirStmt,
+    HirStmtKind, LocalId,
 };
 
+use super::test_support::function;
 use crate::tests::analyze_code_uninlined;
 
 /// The local each release statement under a walk names, in the order it is met.
@@ -78,14 +79,6 @@ impl HirVisit for StampedCalls {
         }
         walk_hir_expr(self, expr);
     }
-}
-
-fn function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
-    program
-        .functions
-        .iter()
-        .find(|f| f.name == name)
-        .unwrap_or_else(|| panic!("the fixture declares `{name}`"))
 }
 
 fn local_named(f: &HirFunction, name: &str) -> LocalId {

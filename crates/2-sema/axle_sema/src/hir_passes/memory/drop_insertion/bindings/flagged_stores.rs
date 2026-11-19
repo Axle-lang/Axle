@@ -124,18 +124,11 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{naming, HirFunction, HirProgram, HirStmtKind};
+    use axle_hir::{naming, HirStmtKind};
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::test_support::function;
     use crate::tests;
-
-    fn function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
-        program
-            .functions
-            .iter()
-            .find(|f| f.name == name)
-            .expect("the fixture declares the function")
-    }
 
     /// The flag assignments of a body, in order, as the literal each stores.
     #[derive(Default)]

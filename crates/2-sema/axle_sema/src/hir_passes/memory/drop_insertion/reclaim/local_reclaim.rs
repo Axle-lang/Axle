@@ -109,12 +109,18 @@ impl<'a> ReclaimInputs<'a> {
         (reclaimable, scan)
     }
 
+    /// [`Self::scan`] over the body's own locals, with no retargeted parameter
+    /// and no joined launch.
+    fn scan_locals(self, f: &HirFunction) -> (HashSet<LocalId>, Scan<'a>) {
+        self.scan(f, &[], HashSet::new())
+    }
+
     /// The reassigned owned locals of `f` whose superseded value is safe to
     /// reclaim before **every** overwrite — the flow-insensitive floor. A local
     /// never aliased-out anywhere uniquely owns each value it holds, so all its
     /// reassignment stores are reclaim sites.
     pub(in super::super) fn eligible_reassigned_locals(self, f: &HirFunction) -> HashSet<LocalId> {
-        let (reclaimable, scan) = self.scan(f, &[], HashSet::new());
+        let (reclaimable, scan) = self.scan_locals(f);
         self.floor_of(&reclaimable, &scan, LaunchUse::Unlaunched)
     }
 
@@ -202,7 +208,7 @@ impl<'a> ReclaimInputs<'a> {
     /// initialiser, every assigned value a non-huge fresh allocation) —
     /// *including* aliased ones, which the flow analysis refines per store.
     pub(in super::super) fn flow_extra_sites(self, f: &HirFunction) -> HashSet<HirNodeId> {
-        let (reclaimable, scan) = self.scan(f, &[], HashSet::new());
+        let (reclaimable, scan) = self.scan_locals(f);
         // `non_fresh_def` is **not** consulted here, unlike the floor: it
         // describes a store's *out*-state (the slot may become an alias), not
         // the value the store **displaces** — `y = x` says nothing about the

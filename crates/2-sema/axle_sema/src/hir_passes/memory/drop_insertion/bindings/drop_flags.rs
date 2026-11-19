@@ -422,10 +422,10 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-    use axle_hir::{HirFunction, HirProgram};
+    use axle_hir::HirFunction;
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::test_support::with_walker;
+    use crate::hir_passes::memory::drop_insertion::test_support::{function, with_walker};
     use crate::tests;
 
     /// What a flag-bearing body contains, in the order the walk meets it.
@@ -494,14 +494,6 @@ mod tests {
             }
             walk_hir_stmt(self, stmt);
         }
-    }
-
-    fn function<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
-        program
-            .functions
-            .iter()
-            .find(|f| f.name == name)
-            .expect("the fixture declares the function")
     }
 
     const MOVED_IN_A_BRANCH: &str = "fn sink(own xs : i64[]) : void {}
