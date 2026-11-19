@@ -35,6 +35,9 @@ pub(super) enum TaskHold {
 pub(super) struct Launch {
     /// The node of the `spawn` expression.
     pub(super) node: HirNodeId,
+    /// The obligation the launch opens, numbered in launch order. A body with
+    /// more launches than an id can count gets one the pending engine refuses.
+    pub(super) obligation: ObligationId,
     /// The local that holds its future, when the launch is the whole
     /// initialiser of that `let`.
     pub(super) future: Option<LocalId>,
@@ -81,24 +84,18 @@ impl Survey {
     /// cannot name to wait for, or one that keeps what it is given, means the
     /// frame is not the last to read the value.
     pub(super) fn joinable_obligations_on(&self, local: LocalId) -> Option<Vec<ObligationId>> {
-        let touching: Vec<(usize, &Launch)> = self
+        let touching: Vec<&Launch> = self
             .launches
             .iter()
-            .enumerate()
-            .filter(|(_, launch)| launch.named.contains(&local))
+            .filter(|launch| launch.named.contains(&local))
             .collect();
-        let every_launch_is_joinable = touching.iter().all(|(_, launch)| {
+        let every_launch_is_joinable = touching.iter().all(|launch| {
             launch.joinable_future().is_some() && launch.hold_on(local) == TaskHold::Borrows
         });
         if touching.is_empty() || !every_launch_is_joinable {
             return None;
         }
-        Some(
-            touching
-                .iter()
-                .map(|(index, _)| ObligationId(*index as u32))
-                .collect(),
-        )
+        Some(touching.iter().map(|launch| launch.obligation).collect())
     }
 
     /// Describe every launch in `body` and pair the locals of
@@ -138,8 +135,10 @@ impl SurveyWalk<'_, '_> {
             }
             named.extend(read.locals);
         }
+        let launched_before = u32::try_from(self.survey.launches.len()).unwrap_or(u32::MAX);
         Launch {
             node: expr.id,
+            obligation: ObligationId(launched_before),
             future: self.futures.get(&expr.id).copied(),
             runtime: spawn.runtime,
             named,

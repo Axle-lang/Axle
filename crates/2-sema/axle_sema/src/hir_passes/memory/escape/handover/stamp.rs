@@ -19,9 +19,8 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut};
 use axle_hir::{ArgHandover, HirBlock, HirExpr, HirExprKind, HirSpawn, HirVisitMut, SpawnRuntime};
 
-use super::last_use::{
-    handed_at, top_launch_mut, BlockScope, FunctionFacts, Handed, RootedArgument,
-};
+use super::binding::BlockScope;
+use super::last_use::{handed_at, top_launch_mut, FunctionFacts, Handed, RootedArgument};
 
 /// Stamp every launch in `block`, nested blocks included. `scope` says whether
 /// `block` may run more than once per call.

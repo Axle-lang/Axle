@@ -15,7 +15,7 @@ use axle_hir::{
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
-use super::last_use::{Binding, BlockScope};
+use super::binding::{Binding, BlockScope};
 
 /// `true` when the launch at statement `k` of `block` is the last use of
 /// `binding`: a local by the positional rules above, a parameter by having no

@@ -43,11 +43,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    ArgHandover, CaptureSource, HandedRelease, HirBlock, HirExpr, HirExprKind, HirLValue, HirSpawn,
-    HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+    ArgHandover, HandedRelease, HirBlock, HirExpr, HirExprKind, HirSpawn, HirStmt, HirStmtKind,
+    HirType, LocalId, ParamId,
 };
 
 use super::appearances::{last_use_at, sole_appearance_at};
+use super::binding::{Binding, BlockScope};
 use super::fate::FateTables;
 
 /// What one function contributes to the question.
@@ -66,71 +67,6 @@ pub(super) struct FunctionFacts<'a> {
     /// argument, with their declared types: the frame owns each from its entry
     /// and nothing else in the body can read it, write it or capture it.
     pub(super) owned_params: HashMap<ParamId, HirType>,
-}
-
-/// What a launch argument names: a local, or an `own` parameter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Binding {
-    Local(LocalId),
-    Param(ParamId),
-}
-
-impl Binding {
-    /// The binding `expr` reads, when it reads one.
-    pub(super) fn read_by(expr: &HirExpr) -> Option<Self> {
-        match expr.kind {
-            HirExprKind::Local(local) => Some(Self::Local(local)),
-            HirExprKind::Param(param) => Some(Self::Param(param)),
-            _ => None,
-        }
-    }
-
-    pub(super) fn is_read_by(self, expr: &HirExpr) -> bool {
-        Self::read_by(expr) == Some(self)
-    }
-
-    pub(super) fn is_written_by(self, lvalue: &HirLValue) -> bool {
-        match (self, lvalue) {
-            (Self::Local(local), HirLValue::Local(written)) => local == *written,
-            (Self::Param(param), HirLValue::Param(written)) => param == *written,
-            (Self::Local(_) | Self::Param(_), _) => false,
-        }
-    }
-
-    pub(super) fn is_captured_from(self, source: &CaptureSource) -> bool {
-        match (self, source) {
-            (Self::Local(local), CaptureSource::Local(captured)) => local == *captured,
-            (Self::Param(param), CaptureSource::Param(captured)) => param == *captured,
-            (Self::Local(_) | Self::Param(_), _) => false,
-        }
-    }
-}
-
-/// Whether the block a launch sits in runs at most once per call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BlockScope {
-    /// No enclosing loop: the launch runs once, or not at all.
-    Once,
-    /// Inside a loop or a deferred statement: the launch may run again.
-    Repeating,
-}
-
-impl BlockScope {
-    /// The scope of the blocks nested in `stmt`, itself in `self`.
-    pub(super) fn within(self, stmt: &HirStmt) -> Self {
-        match (self, &stmt.kind) {
-            (Self::Repeating, _) => Self::Repeating,
-            (
-                Self::Once,
-                HirStmtKind::While(_)
-                | HirStmtKind::DoWhile(_)
-                | HirStmtKind::ForLoop(_)
-                | HirStmtKind::ForOf(_)
-                | HirStmtKind::Defer(_),
-            ) => Self::Repeating,
-            (Self::Once, _) => Self::Once,
-        }
-    }
 }
 
 /// The launch statement `stmt` is wholly made of, when it is one.

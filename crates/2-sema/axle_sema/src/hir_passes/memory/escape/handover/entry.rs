@@ -16,9 +16,10 @@ use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 use super::appearances;
+use super::binding::BlockScope;
 use super::fate::FateTables;
 use super::joined_tasks;
-use super::last_use::{BlockScope, FunctionFacts};
+use super::last_use::FunctionFacts;
 use super::stamp;
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;

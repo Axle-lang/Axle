@@ -1,46 +1,19 @@
-//! The frame's release of an object it launched tasks on and awaits.
+//! The frame's release of an object it launched tasks on and awaits:
+//! [`AllocEscape::EscapesToJoinedTasks`] on the allocation, and
+//! [`LaunchJoins::AwaitedAtEveryNormalExit`] on a reassigned local.
 //!
-//! An allocation whose only escape is a launch is released by nobody: the
-//! launching frame cannot free it under a task that may still read it, and the
-//! task releases only what the handover stamp gave it. When the frame awaits
-//! every task launched on the object on every path to its exits, the frame may
-//! release it after all of them — and that is the verdict this module writes,
-//! [`AllocEscape::EscapesToJoinedTasks`].
+//! Entry: a body whose launch handovers are written, its allocations carrying
+//! [`AllocEscape::Escapes`] where the escape walk found one. Exit: an
+//! allocation whose only escapes are launches of pooled tasks a `let` holds,
+//! each borrowing it and awaited on every path to a normal exit
+//! ([`axle_sema_kernel::dataflow::pending`]), is promoted; every refusal leaves
+//! it as it was, a leak and never a second release. The release is owed at
+//! normal exits only, so a throw before the join leaks instead of freeing under
+//! a task.
 //!
-//! Entry: a body whose launch handovers are written, in a function whose
-//! allocations carry [`AllocEscape::Escapes`] where the escape walk found one.
-//! Exit: an allocation is promoted only when all of the following hold, and
-//! each refusal leaves it as it was (a leak, never a second release).
-//!
-//! * It is the bare initialiser of a local never reassigned or address-taken,
-//!   and the escape walk finds no escape of it that is not a launch
-//!   (`collector::escapes_beyond_launches`).
-//! * Every launch that names the local, directly or through a field, is a
-//!   pooled task whose future a `let` holds, and the task only borrows the
-//!   argument that carries it (`TaskHold::Borrows`). No launch names an alias
-//!   of it.
-//! * On every path to a normal exit of the body, each of those tasks has been
-//!   awaited by a plain `await` of its future, none was launched again while
-//!   still running, and the future was never rebound
-//!   ([`axle_sema_kernel::dataflow::pending`]). `.timeout(ms)` and `isAlive()`
-//!   join nothing.
-//!
-//! The same proof, asked of a reassigned local, stamps
-//! [`LaunchJoins::AwaitedAtEveryNormalExit`] on it: every launch that reads the
-//! local is joined, so the value a reassignment displaces may be released once
-//! the awaits have run. Which stores displace a value the local alone holds is
-//! the reclaim proof's question, asked in `drop_insertion`.
-//!
-//! A body with a `try`/`catch` is not read at all ([`flow`]). A path that
-//! leaves by raising is not checked either: the release the verdict earns is
-//! filed for normal exits only (`drop_insertion`), so a throw between the
-//! launch and the join leaks the object instead of freeing it under a task.
-//!
-//! [`launches`] describes the body, [`flow`] gives it to the engine, and this
-//! module decides which allocations and locals pass and writes the stamps. It is
-//! the second writer of the verdict, after the escape walk, and runs in the same
-//! row; the escape promotion reads the result and keeps such an allocation on
-//! the heap.
+//! [`launches`] describes the body, [`flow`] gives it to the engine (and
+//! refuses a body with `try`/`catch`), and this module decides and stamps. It
+//! is the second writer of the verdict, after the escape walk, in the same row.
 
 use std::collections::{HashMap, HashSet};
 
@@ -129,14 +102,13 @@ fn joined_launches(
     }
     let mut opened_by = HashMap::new();
     let mut settled_by_awaiting = HashMap::new();
-    for (index, launch) in survey.launches.iter().enumerate() {
+    for launch in &survey.launches {
         let Some(future) = launch.joinable_future() else {
             continue;
         };
-        let obligation = ObligationId(index as u32);
-        opened_by.insert(launch.node, obligation);
+        opened_by.insert(launch.node, launch.obligation);
         if !rebound.contains(&future) {
-            settled_by_awaiting.insert(future, obligation);
+            settled_by_awaiting.insert(future, launch.obligation);
         }
     }
     let mut effects = JoinEffects {
