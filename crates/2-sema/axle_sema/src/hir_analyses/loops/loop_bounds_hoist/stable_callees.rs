@@ -711,4 +711,54 @@ mod tests {
         let program = program_of(vec![arena, function(1, vec![call(0)])]);
         assert_eq!(derive(&program).stored_slots(FunctionId::new(1)), None);
     }
+
+    /// The hoist samples, whose callees the hoist admits or refuses.
+    const HOIST_SAMPLES: &[&str] = &[
+        "loop_hoist_callee_stores.axle",
+        "loop_hoist_method_call.axle",
+        "loop_hoist_method_call_writes_keeps_guard.axle",
+        "loop_hoist_trait_method_call.axle",
+        "loop_hoist_trait_method_call_writes_keeps_guard.axle",
+    ];
+
+    /// Every callee this walk admits, the one write summary admits with the
+    /// same slots: the summary can replace the walk without refusing a callee
+    /// the hoist relies on, or forgetting a slot it files. Floored by one
+    /// admitted callee that stores a field.
+    #[test]
+    fn test_derive_and_the_write_summary_agree_on_every_admitted_callee_of_the_hoist_samples() {
+        let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/samples/compile_pass/optimize");
+        let mut storing = 0;
+        for name in HOIST_SAMPLES {
+            let source =
+                std::fs::read_to_string(samples.join(name)).expect("the sample is on disk");
+            let program = crate::tests::analyze_code(&source).expect("the sample compiles");
+            let mut facts = ProgramFacts {
+                methods: program.method_functions().collect(),
+                families: super::super::writes::ClassFamilies::of(&program),
+                trait_rows: TraitRows::of(&program),
+                ..ProgramFacts::default()
+            };
+            StableCallees::derive(&program, &mut facts);
+            for f in &program.functions {
+                let Some(walked) = facts.stable.stored_slots(f.id) else {
+                    continue;
+                };
+                let walked: std::collections::BTreeSet<FieldSlot> =
+                    walked.iter().copied().collect();
+                storing += usize::from(!walked.is_empty());
+                assert_eq!(
+                    f.writes_when_called.stored_slots(),
+                    Some(walked),
+                    "{name}: `{}`",
+                    f.name
+                );
+            }
+        }
+        assert!(
+            storing > 0,
+            "no admitted callee stores a field: the agreement is vacuous"
+        );
+    }
 }

@@ -262,6 +262,20 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             shared_weak_usage::run,
             flips = shared_weak_usage
         ),
+        // The write summary again, a trait call followed into every body its
+        // rows can run, on the bodies the hoist below reads.
+        optional(analysis!(
+            "callee_writes_final",
+            callee_writes::after_dispatch,
+            requires = &[
+                "purity",
+                "arena_usage",
+                "nofree",
+                "template_body",
+                "trait_box_synth",
+                "field_inline"
+            ]
+        )),
         // One preheader precheck for a counted loop's guard; after
         // `template_body`, so templates are skipped, and reads the access's
         // stamped `HirLenSource`. A callee is admitted on the final exception
@@ -438,6 +452,7 @@ mod tests {
         "bounds_redundancy",
         "template_body",
         "realloc_idiom",
+        "callee_writes",
         "relational",
         "accessor_shape",
         "fault_lower",
@@ -463,6 +478,7 @@ mod tests {
         "field_inline",
         "field_layout",
         "shared_weak_usage",
+        "callee_writes_final",
         "loop_bounds_hoist",
         "intrinsic_lowering",
         "atomic_lowering",

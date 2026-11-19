@@ -420,6 +420,15 @@ pub struct HirFunction {
     /// it, which is what makes an `async fn` reaching one E0767.
     #[serde(default)]
     pub wait: Wait,
+    /// What a call to this function may write in memory its caller can see,
+    /// transitively — see [`crate::CalleeWrites`]. Written through
+    /// [`Self::set_writes_when_called`] by `hir_analyses::callee_writes` alone.
+    ///
+    /// Not serialised: a summary is proved against one compilation's bodies,
+    /// the contract [`Self::escapes`] follows. The `Anything` default is what
+    /// every reader falls back to.
+    #[serde(skip)]
+    pub writes_when_called: crate::CalleeWrites,
 }
 
 #[cfg(test)]

@@ -52,6 +52,34 @@ What one body reaches by itself:
 
 A store through a pointer — a `Deref`, or a field or element on a raw pointer — is `Anything`: it can address any byte, an array header included. A whole-value store into a parameter passed by address (`ParamPassing::ByAddress`) writes the caller's struct, so it is `Anything` too.
 
+## Where it is stored, and when
+
+The summary is about one function, so the function holds it:
+`HirFunction::writes_when_called`, written through
+`HirFunction::set_writes_when_called` by `hir_analyses::effects::callee_writes`
+alone. Not serialised: a summary is proved against one compilation's bodies,
+as `escapes` is.
+
+Two rows of the analyses table, one writer module, the shape `may_throw` and
+`may_throw_post_fault` take. Each overwrites every function:
+
+| Row | After | Trait calls | Why there |
+|---|---|---|---|
+| `callee_writes` | `purity`, `arena_usage`, `nofree`, `template_body` (and `realloc_idiom`) | unknown (`TraitPolicy::Opaque`) | the pin needs `purity` and `nofree`; the dispatch rows are not whole until `trait_box_synth` |
+| `callee_writes_final` | `trait_box_synth`, `field_inline` | every body the rows can run (`TraitPolicy::Expand`) | immediately before `loop_bounds_hoist`, on the bodies it reads |
+
+Both rows are `PassTier::Optimise` and flip no `analyses_run` bit: an unstamped
+function reads `Anything`, which is every reader's conservative answer. The
+rows sit after `call_effects`, not before it: the pin needs `purity`, which runs
+after `call_effects`, so the first `call_effects` run sees every function at
+`Anything`. A call graph that cannot be built leaves every function at
+`Anything`.
+
+Guard beside the unit tests: `crates/2-sema/axle_sema/tests/callee_writes_agreement.rs`
+holds the purity floor over the corpus — a function purity proves to write and
+free nothing is summarised `Nothing` — with two floors (one `Nothing` purity does
+not prove, one `ScalarStores`).
+
 ## What it does not answer
 
 Whether the call **returns**. A recursion that stores nothing is `Nothing`; `termination`'s `will_return` and `may_throw` are the control half, and a reader that needs the call to come back asks them of the callee it calls.

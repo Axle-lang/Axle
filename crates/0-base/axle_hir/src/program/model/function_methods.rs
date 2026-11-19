@@ -341,6 +341,13 @@ impl HirFunction {
         self.wait = wait;
     }
 
+    /// Stamp [`Self::writes_when_called`] — the fact's one write door
+    /// (CONV-040). `hir_analyses::callee_writes` is the single pass that
+    /// concludes it, once per window, overwriting every function.
+    pub fn set_writes_when_called(&mut self, writes: crate::CalleeWrites) {
+        self.writes_when_called = writes;
+    }
+
     /// Stamp `effective_return_type` from the source return type and the
     /// C-runtime `void main() → i32 main()` promotion rule.
     ///

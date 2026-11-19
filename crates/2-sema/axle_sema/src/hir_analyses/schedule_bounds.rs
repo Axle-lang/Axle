@@ -42,10 +42,20 @@ pub(super) fn bounds_rows() -> Vec<Row> {
 }
 
 /// The relational proof and the accessor-fault elisions that read it: the
-/// accessor-shape stamp, the two rewrites that open a `??` read and drop its
-/// box, and the effect recomputation after those rewrites removed calls.
+/// callee write summary its field barrier reads, the accessor-shape stamp, the
+/// two rewrites that open a `??` read and drop its box, and the effect
+/// recomputation after those rewrites removed calls.
 pub(super) fn fault_rows() -> Vec<Row> {
     vec![
+        // What a call to each function may write in its caller's memory, a trait
+        // call read as unknown: the dispatch rows are not whole until
+        // `trait_box_synth`. Floored by `purity` and `nofree`, tainted by
+        // `arena_usage`; unrun, every function writes anything.
+        optional(analysis!(
+            "callee_writes",
+            callee_writes::before_dispatch,
+            requires = &["purity", "arena_usage", "nofree", "template_body"]
+        )),
         // Difference-bound elision where `range`'s intervals fall short. Reads
         // `purity`'s per-function memory-effect / `no_free` stamps to lift a field
         // barrier a call no longer justifies; the `nofree` half of `no_free` is

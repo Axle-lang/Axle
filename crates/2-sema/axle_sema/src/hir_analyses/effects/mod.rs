@@ -3,11 +3,13 @@
 //!
 //! Every module here answers a question about one function's *behaviour at its
 //! call sites*: does it throw, does it free, does it use the arena, does it
-//! terminate, is it pure, is it cold, is its call in tail position. The fact
+//! terminate, is it pure, what does it write in its caller's memory, is it
+//! cold, is its call in tail position. The fact
 //! lands on the function or on the call node.
 
 pub(crate) mod arena_usage;
 pub(crate) mod call_effects;
+pub(crate) mod callee_writes;
 pub(crate) mod cold_fn;
 pub(crate) mod error_numbering;
 pub(crate) mod failure_record;

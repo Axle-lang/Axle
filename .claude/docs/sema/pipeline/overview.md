@@ -222,6 +222,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    field_len · index_signedness                           │
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │
+│    callee_writes                                           │
 │    relational · accessor_shape · fault_lower               │
 │    accessor_coalesce                                       │
 │    narrowing_roundtrip                                     │
@@ -233,7 +234,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    inline_decision · subclass_closure · trait_dispatch_rows      │
 │    thread_locality · trait_box_synth · trait_impl_closure  │
 │    rtti_layout · field_inline · field_layout              │
-│    shared_weak_usage · loop_bounds_hoist                  │
+│    shared_weak_usage · callee_writes_final                │
+│    loop_bounds_hoist                                       │
 │    intrinsic_lowering · atomic_lowering · join_release     │
 │    thread_result_release · abandoned_release               │
 │    address_taken · call_convention · failure_record        │

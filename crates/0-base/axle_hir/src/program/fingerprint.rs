@@ -298,6 +298,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         heat,
         inline_request,
         wait,
+        writes_when_called,
         // Derived from the body and the classes, and ranked by a numbering that
         // belongs to one compilation.
         escapes: _,
@@ -365,6 +366,8 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(heat, h);
     debug_hash(inline_request, h);
     debug_hash(wait, h);
+    // A `BTreeSet` of slots, so its rendering is in a stable order.
+    debug_hash(writes_when_called, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.
