@@ -3,14 +3,20 @@
 //! Two expression kinds allocate an array from a run-time count: `new T[n]` and
 //! the headered `T[n](v)`. Each carries the same two guards in codegen (the
 //! sign test and the size-overflow trap), so each carries the same
-//! [`ArrayCountProof`], and `hir_analyses::array_count_check_downgrade` is the
-//! only writer of either.
+//! [`ArrayCountProof`].
+//!
+//! Two passes write it, in schedule order. `hir_analyses::alloc_routing` seeds a
+//! `new T[n]`'s sign guard from the count's shape (only a non-negative literal
+//! drops it); `hir_analyses::array_count_check_downgrade` then concludes the
+//! proof from `range`'s intervals through [`HirExprKind::set_array_count_proof`].
+//! That door only ever removes a sign guard, so a later proof cannot put back a
+//! guard an earlier one discharged, nor the reverse be undone by order.
 //!
 //! Entry: any expression kind. Exit: [`None`] / a no-op for every kind that does
 //! not allocate from a count.
 
 use super::{HirExpr, HirExprKind};
-use crate::program::ArrayCountProof;
+use crate::program::{ArrayCountCheck, ArrayCountProof};
 
 impl HirExprKind {
     /// The element-count expression of a counted array allocation, or `None` for
@@ -40,15 +46,33 @@ impl HirExprKind {
         None
     }
 
-    /// Conclude what is known about the allocation's count — the one write door
-    /// of the sign guard and the ceiling on both kinds (CONV-040). A kind that
+    /// Conclude what is known about the allocation's count (CONV-040). The sign
+    /// guard only moves toward [`ArrayCountCheck::None`]: a proof that cannot
+    /// discharge it leaves whatever the allocation already records. A kind that
     /// allocates from no count is left untouched.
     pub fn set_array_count_proof(&mut self, proof: ArrayCountProof) {
         if let HirExprKind::NewArray(array) = self {
-            array.runtime_check = proof.check;
+            array.runtime_check = array.runtime_check.discharged_by(proof.check);
             array.set_count_ceiling(proof.ceiling);
         } else if let HirExprKind::ArrayRepeat { count_proof, .. } = self {
-            *count_proof = proof;
+            *count_proof = ArrayCountProof {
+                check: count_proof.check.discharged_by(proof.check),
+                ceiling: proof.ceiling,
+            };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_discharged_by_never_puts_a_guard_back() {
+        let discharged = ArrayCountCheck::None;
+        let guarded = ArrayCountCheck::RequireNonNegative;
+        assert_eq!(discharged.discharged_by(guarded), ArrayCountCheck::None);
+        assert_eq!(guarded.discharged_by(discharged), ArrayCountCheck::None);
+        assert_eq!(guarded.discharged_by(guarded), guarded);
     }
 }

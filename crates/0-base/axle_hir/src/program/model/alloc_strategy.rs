@@ -110,6 +110,17 @@ pub enum ArrayCountCheck {
     RequireNonNegative,
 }
 
+impl ArrayCountCheck {
+    /// The guard left once `proof` is known: a guard is only ever discharged,
+    /// never put back.
+    pub fn discharged_by(self, proof: Self) -> Self {
+        match (self, proof) {
+            (Self::None, _) | (_, Self::None) => Self::None,
+            (Self::RequireNonNegative, Self::RequireNonNegative) => Self::RequireNonNegative,
+        }
+    }
+}
+
 impl Default for ArrayCountCheck {
     /// Conservative default: emit the guard. `alloc_routing::run`
     /// downgrades to [`Self::None`] when the count is provably
