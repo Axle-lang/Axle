@@ -63,6 +63,21 @@ impl<'a> PassPipeline<'a> {
     }
 }
 
+/// The function passes that fold what a transformation leaves behind: an
+/// `instcombine` that does not verify its fixpoint (see
+/// [`run_pipeline`](crate::machine::run_pipeline) for why the check stays off),
+/// then `simplifycfg`.
+///
+/// A macro rather than a `const` so a caller splices it into its own spec with
+/// `concat!`, and every pipeline that cleans up after itself spells the
+/// unverified instcombine through this one literal.
+#[macro_export]
+macro_rules! cleanup_function_passes {
+    () => {
+        "instcombine<no-verify-fixpoint>,simplifycfg"
+    };
+}
+
 /// The pass name whose textual form verifies its own fixpoint.
 const INSTCOMBINE: &str = "instcombine";
 
@@ -193,6 +208,14 @@ mod tests {
             "instcombine<max-iterations=2;no-verify-fixpoint>"
         ));
         assert!(!names_verifying_instcombine("default<O3>"));
+    }
+
+    /// The shared cleanup carries an instcombine, and one the door accepts.
+    #[test]
+    fn test_cleanup_function_passes_carry_an_unverified_instcombine() {
+        let cleanup = cleanup_function_passes!();
+        assert!(cleanup.contains(INSTCOMBINE));
+        assert!(!names_verifying_instcombine(cleanup));
     }
 
     /// A pass whose name only ends in `instcombine` is another pass: the door

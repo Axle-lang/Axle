@@ -33,10 +33,12 @@ use crate::hir_codegen::VectorKernels;
 use crate::TargetSpec;
 
 /// Inline the kernels into the loops that call them, then fold the constants
-/// and straighten the branches the inlined bodies bring. The instcombine does
-/// not verify its fixpoint, which would abort the compiler on valid input.
-const INLINE_KERNELS_TAIL: &str =
-    "always-inline,function(instcombine<no-verify-fixpoint>,simplifycfg)";
+/// and straighten the branches the inlined bodies bring.
+const INLINE_KERNELS_TAIL: &str = concat!(
+    "always-inline,function(",
+    machine::cleanup_function_passes!(),
+    ")"
+);
 
 /// Drop the kernel bodies nothing calls once they are inlined.
 const SWEEP_KERNELS: &str = "globaldce";

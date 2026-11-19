@@ -6,10 +6,12 @@
 use axle_codegen_kernel::machine::{self, MergeFunctions, PassPipeline};
 
 /// Loop vectorisation again, then the cleanup its output needs, after the
-/// `-O3` spec has run. The instcombine does not verify its fixpoint: missing it
-/// in one iteration would abort the compiler on valid input.
-const REVECTORISE_TAIL: &str =
-    "function(loop-vectorize,instcombine<no-verify-fixpoint>,simplifycfg)";
+/// `-O3` spec has run.
+const REVECTORISE_TAIL: &str = concat!(
+    "function(loop-vectorize,",
+    machine::cleanup_function_passes!(),
+    ")"
+);
 
 /// Optimisation level requested by the caller.
 ///
