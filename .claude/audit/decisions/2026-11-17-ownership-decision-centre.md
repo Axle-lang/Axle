@@ -24,18 +24,15 @@ abandoned-block release and `fastcc` as single stamps.
 In flight at this handoff (agent worktrees under `.claude/worktrees/`, each cut from
 `31ce2fa7f`; cherry-pick their commits, then remove the worktree and the branch):
 
-| Branch | Takes |
-|---|---|
-| `callWritesAndCodegenReaders` | `§718` row 5c (every "callee touches caller memory" answer reads `writes_when_called`) and the `§714` findings whose blocker is lifted |
-
-A full definition-of-done pass on `31ce2fa7f` was started through `guard` from the
-main checkout; if its verdict is lost, run it again before merging the branches above.
+No branch is in flight. `callWritesAndCodegenReaders` is merged (`a31cf4b26`…`c3ebd9996`):
+`§718` closed, `§714` findings 8, 9, 10 and 14 done. A full definition-of-done pass on
+`c3ebd9996` was started through `guard`; if its verdict is lost, run it again.
 
 What remains after those (all in `.claude/roadmap/`):
 
 | Entry | What |
 |---|---|
-| `§714` | the codegen-readers findings still blocked (see the audit's *Status*) |
+| `§714` | findings 11 (field-place stamp on `HirFieldExpr`, size-pinned) and 13 (a per-call "moves no buffer" fact beside `preserves_caller_locals`) |
 | `§716` | the two §696 forms still withheld: a store into an alias set under a branch or twice, a hand-dropped set that receives a store (`hand_release` re-arms by name, not by backing) |
 | `§696`, `§482` | a call result that may alias (withheld by design; only a `ReturnedStorage::Param { index }` verdict would prove part of it); a `drop` in a `defer` / `finally` |
 | — | deciders still outside the decision table after G.5b: the task-side `ArgHandover`, join and thread-result release, `refcount_balance` / `object_sharing`, `string_reclaim`, the destructor by type |
@@ -58,11 +55,11 @@ Ledger state per lot:
 
 | Entry | Lot | State |
 |---|---|---|
-| `§714` | A — codegen stops deciding | merged (items 1–6); S2/S3 remainder of the audit open |
+| `§714` | A — codegen stops deciding | merged (items 1–6, findings 8, 9, 10, 14); 11 and 13 open |
 | `§715` | C — hir_passes single deciders | closed |
 | `§716` | D — the four remaining leaks (§0.G) | G1–G4, G.5 and G.5b merged; G.5c (empty `DisplacedUnexamined`, then make the residual an error) open |
 | `§717` | B — checks and builder | closed: one `LoopJumps` engine in the kernel |
-| `§718` | E — analyses | all rows but 5c merged; 5c on `callWritesAndCodegenReaders` |
+| `§718` | E — analyses | closed (5c merged: both readers read `writes_when_called`) |
 
 The five scans of 2026-11-18 are `.claude/audit/decisions/2026-11-18-deciders-*.md`.
 Branches live in agent worktrees under `.claude/worktrees/`; a lost branch restarts
