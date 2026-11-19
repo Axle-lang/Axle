@@ -21,7 +21,7 @@ binding is an error.
 
 ## The lattice
 
-Each binding holds one of these `BindingState` values (`flow/state.rs`) at every program point :
+Each binding holds one of these `BindingState` values (`flow/binding_state.rs`) at every program point :
 
 ```
               ┌─────────┐   ┌───────────┐
@@ -47,7 +47,7 @@ Each binding holds one of these `BindingState` values (`flow/state.rs`) at every
 
 There is no separate `LiveShared` lattice state, and the walk does not count refcounts: the `RefcountInc` statements come from `hir_passes::refcount_balance` and the `RefcountDec` statements from `hir_passes::drop_insertion`, both of which run after this walk.
 
-A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, the lattice `meet` (`flow/state.rs`) resolves each key by these rules, tried in this order :
+A binding is **branch-aware** : it can be `Consumed` on one path and readable on the other. At the join point, `State::meet` (`flow/state.rs`) resolves each key through `BindingState::join` (`flow/binding_state.rs`), by these rules, tried in this order :
 
 | Left branch | Right branch | `meet` result | Why |
 |---|---|---|---|
@@ -61,8 +61,9 @@ A binding is **branch-aware** : it can be `Consumed` on one path and readable on
 | any state | missing (the binding exists on one path only) | kept as it is | a consume on one branch is not dropped by the join |
 
 The `Dropped`, `MaybeDropped` and `MaybeConsumed` rows read left to right, and the join is
-total and associative over the span it keeps (the earliest one); the unit
-tests in `flow/state.rs` pin both properties.
+total and associative over the span it keeps (the earliest one); the algebra
+lives in `flow/binding_state.rs`, and the unit tests in `flow/state.rs` pin both
+properties.
 
 ## Codes the walker emits
 
