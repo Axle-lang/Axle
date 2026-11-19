@@ -34,6 +34,8 @@ list, and never slices the stack itself. See
 | `raising` | a throwing site (a call, an allocation, an `await`, a launch) | the releases down to the floor of the innermost `try` that receives the raised class, and one `WithheldLevel` per enclosing `try`, innermost first |
 | `close` | the end of a block | pops the block's frame, so the block's entries are no longer offered to later exits |
 
+A `for` update lies outside its own loop's jump scope: the walk reaches its blocks after the loop's frame has closed, so a `break` or `continue` written there asks for the loop around the `for`.
+
 `raising` takes the innermost handler whose predicate accepts the raised class. On
 the path where that handler catches the exception, everything below its floor is
 still read. A site no handler receives leaves the body, so it releases every frame

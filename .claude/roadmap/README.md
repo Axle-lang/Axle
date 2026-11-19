@@ -68,7 +68,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§716` | Le plancher des stockages reste à construire (reste du lot D) | [`refactor.md`](refactor.md) |
 | `§718` | Les analyses ont encore des questions S2 tranchées à plusieurs endroits (reste du lot E) | [`refactor.md`](refactor.md) |
 | `§735` | Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne | [`bugs.md`](bugs.md) |
-| `§736` | Un `break` dans la mise à jour d'un `for` imbriqué ne libère pas ce que la boucle extérieure tenait | [`bugs.md`](bugs.md) |
+| `§737` | Les éléments d'un tableau d'objets réassigné ou possédé en paramètre fuient | [`bugs.md`](bugs.md) |
 | `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |

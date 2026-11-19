@@ -130,6 +130,19 @@ impl Walker<'_> {
         }
     }
 
+    /// Reach the blocks of a `for` update, walked after the loop's own frame
+    /// has closed.
+    ///
+    /// The update is outside the loop's jump scope (`LoopParts`): a `break` or
+    /// `continue` written there leaves the loop *around* the `for`, so the
+    /// cleanup it owes is that outer loop's, which only the enclosing frame
+    /// holds. Its value is discarded.
+    pub(super) fn reach_update_blocks(&mut self, update: &mut Option<HirExpr>) {
+        if let Some(update) = update {
+            self.reach_discarded_expr(update);
+        }
+    }
+
     /// [`Self::reach_discarded_expr`] for a `match`: the scrutinee and the
     /// guards are read, and an arm that is a block is not.
     fn reach_discarded_match(&mut self, discarded: &mut HirMatch) {

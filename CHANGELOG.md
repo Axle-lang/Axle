@@ -48,6 +48,10 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `break` or `continue` in a `for` update releases what the outer loop held.** The jump
+  leaves the loop around the `for`, but the objects that loop's body had declared were not
+  released on that path and leaked. They are now freed there.
+
 - **A `for` update reached by a `continue` is checked for unassigned reads.** In
   `for (…; …; i = i + step) { if (c) { continue; } step = 1; }`, the `continue` skips the
   assignment, yet the read of `step` in the update compiled and read an uninitialised value. It is

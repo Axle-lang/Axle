@@ -29,7 +29,7 @@ Une entrée reste ouverte tant que son blocage décrit ci-dessous n'est pas lev�
 | `§281` | Un mot réservé est réservé partout, sans contexte grammatical | 🟢 | front-end · lexer |
 | `§344` | Le récepteur fuit quand le résultat en est une projection | 🟢 | sema · drop_insertion |
 | `§735` | Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne | 🟡 | sema · drop_insertion (rétention de sortie) |
-| `§736` | Un `break` dans la mise à jour d'un `for` imbriqué ne libère pas ce que la boucle extérieure tenait | 🟡 | sema · drop_insertion (cadre de boucle) |
+| `§737` | Les éléments d'un tableau d'objets réassigné ou possédé en paramètre fuient : la preuve de propriété des éléments ne couvre ni l'un ni l'autre | 🟡 | sema · drop_insertion (preuve des éléments) |
 | `§345` | Supertraits génériques sans arguments de type ; slot de contrat sur une classe générique non lié | 🟢 | sema · traits |
 | `§351` | Un nom d'instance est une chaîne que le résolveur doit relire | 🟢 | sema · generics |
 | `§354` | Un défaut de trait d'une dépendance dont le corps nomme autre chose que `self`, ses paramètres et leurs membres est refusé | 🟡 | sema · traits |
@@ -745,47 +745,6 @@ si la classe n'a pas de destructeur qui lit ce champ.
 
 **Dépendances** : aucune.
 
-### §736 — Un `break` dans la mise à jour d'un `for` imbriqué ne libère pas ce que la boucle extérieure tenait 🟡
-
-```axle
-class Node {
-    pub n : i32;
-    constructor(n : i32) { self.n = n; }
-    drop() { self.n = 0; }
-}
-fn keep(own n : Node) : Node { return n; }
-fn main() : i32 {
-    let mut total : i32 = 0;
-    let mut k : i32 = 0;
-    while (k < 3) {
-        let held : Node = keep(new Node(k));
-        for (let mut i : i32 = 0; i < 2; match i { 1 => { break; } _ => { i = i + 1; } }) {
-            let inner : Node = keep(new Node(i));
-            total = total + inner.n;
-        }
-        total = total + held.n;
-        k = k + 1;
-    }
-    return total - 1;
-}
-```
-
-**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
-`allocs=3 frees=2`, exit 0. En `-O 2` la promotion sur la pile cache la fuite.
-
-**Cause** : un saut écrit dans la mise à jour d'un `for` sort de la boucle qui l'entoure (le
-corps seul est la portée des sauts de la boucle, `cfg::loop_parts`, et les vérifications le
-lisent ainsi). drop_insertion range encore ce `break` dans la boucle intérieure : la sortie
-qu'il dépose ne libère pas `held`, déclaré dans le corps de la boucle extérieure.
-
-**Piste** : que la marche de drop_insertion ouvre le cadre de la boucle sur le corps seul, comme
-`LoopParts` le dit ; le test et la mise à jour se lisent dans le cadre extérieur.
-
-**Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
-`alloc_balanced`.
-
-**Sévérité** : 🟡 (fuite, jamais une libération fautive).
-
 ### §735 — Un tableau d'objets possédé dont le corps renvoie un élément n'est libéré par personne 🟡
 
 ```axle
@@ -820,6 +779,52 @@ remettre à zéro (le démontage par emplacement saute un emplacement nul), puis
 tableau entier et rendre le temporaire.
 
 **Garde** : un échantillon `compile_pass/memory/` de cette forme, tenu par le balayage
+`alloc_balanced`.
+
+**Sévérité** : 🟡 (fuite, jamais une libération fautive).
+
+### §737 — Les éléments d'un tableau d'objets réassigné ou possédé en paramètre fuient 🟡
+
+```axle
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+fn mk() : Node[] {
+    let mut x : Node[] = new Node[2];
+    x[0] = new Node(5);
+    x[1] = new Node(6);
+    return x;
+}
+fn main() : i32 {
+    let mut a : Node[] = mk();
+    a = mk();
+    return a[0].n - 5;
+}
+```
+
+**Repro** : `axle build repro.axle -O 0 --alloc-stats`, puis lancer le binaire →
+`allocs=6 frees=2` : les deux tampons sont libérés, les quatre objets ne le sont pas. Le même
+défaut sans réaffectation : un paramètre `own items : Item[]` dont le corps ne fait que lire
+`items[0].v` libère le tampon (`free_array`, sans parcours des emplacements) et laisse les
+éléments. Avec un alias vivant (`let b = a; a = mk();`) l'ancien tampon n'est libéré par
+personne non plus.
+
+**Cause** : `bindings::classify_array_element` ne rend un parcours des éléments que pour un
+local de `sole_object_owners`. `elements::elem_ownership::candidates` n'y admet qu'un tampon
+acquis par la portée (allocation, résultat d'un producteur prouvé) : ni un paramètre — dont
+l'appelant seul sait si les éléments sont uniques —, ni un tampon dont une réaffectation
+(`__ret = a; a = mk()`) lit l'ancienne valeur. Le tampon part donc avec un `FreeArray` sans
+nettoyage d'éléments : fuite, jamais une libération fautive. C'est aussi la cause de §735, dont
+le retour d'un élément n'est qu'une des formes.
+
+**Piste** : un verdict de programme « paramètre `own` de tableau dont tout site d'appel passe un
+propriétaire unique » (`OwnedArrayProducers` en miroir, côté paramètres) fermé sur les appels
+indirects, les lancements et les méthodes de trait ; pour la réaffectation, que la preuve
+admette le snapshot de l'ancienne valeur comme dernier lecteur.
+
+**Garde** : un échantillon `compile_pass/memory/` par forme, tenu par le balayage
 `alloc_balanced`.
 
 **Sévérité** : 🟡 (fuite, jamais une libération fautive).

@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// A `break` or `continue` written in a `for` update leaves the loop around the
+// `for`, so it must release what that outer loop's body holds, not only what
+// the inner loop declared.
+class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+
+fn keep(own n : Node) : Node { return n; }
+
+fn leaves_the_outer_loop() : i32 {
+    let mut total : i32 = 0;
+    let mut k : i32 = 0;
+    while (k < 3) {
+        let held : Node = keep(new Node(k));
+        for (let mut i : i32 = 0; i < 2; match i { 1 => { break; } _ => { i = i + 1; } }) {
+            let inner : Node = keep(new Node(i));
+            total = total + inner.n;
+        }
+        total = total + held.n;
+        k = k + 1;
+    }
+    return total;
+}
+
+fn continues_the_outer_loop() : i32 {
+    let mut total : i32 = 0;
+    let mut k : i32 = 0;
+    while (k < 3) {
+        k = k + 1;
+        let held : Node = keep(new Node(k));
+        for (let mut i : i32 = 0; i < 2; match i { 1 => { continue; } _ => { i = i + 1; } }) {
+            let inner : Node = keep(new Node(i));
+            total = total + inner.n;
+        }
+        total = total + held.n * 100;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let mut bad : i32 = 0;
+    if (leaves_the_outer_loop() != 1) { bad = bad + 1; }
+    if (continues_the_outer_loop() != 3) { bad = bad + 1; }
+    return bad;
+}

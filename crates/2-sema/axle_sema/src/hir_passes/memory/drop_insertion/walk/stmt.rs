@@ -209,6 +209,7 @@ impl Walker<'_> {
                     self.stamp_throwing_calls(update, span);
                 }
                 self.walk_loop_body(&mut s.body);
+                self.reach_update_blocks(&mut s.update);
                 out.push(HirStmt::new(HirStmtKind::ForLoop(s), span));
             }
             HirStmtKind::ForOf(mut s) => {
