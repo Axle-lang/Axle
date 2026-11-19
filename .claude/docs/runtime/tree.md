@@ -312,7 +312,7 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5862  (38 fichiers)
+  ffi/                                      5855  (38 fichiers)
     contract_tests.rs                        148
     ffi.rs                                    97
     os_env.rs                                284
@@ -340,14 +340,14 @@ src/
         query.rs                             124
         walk.rs                               84
         wide.rs                              258
-    marshal/                                 960  (8 fichiers)
+    marshal/                                 953  (8 fichiers)
       byte_at.rs                              60
       char_count.rs                           61
       exception.rs                           197
-      mod.rs                                 376
+      mod.rs                                 342
       string_clone.rs                         60
       string_concat.rs                        64
-      string_free.rs                          88
+      string_free.rs                         115
       string_len.rs                           54
     process_args/                            483  (4 fichiers)
       abi.rs                                  75
@@ -363,7 +363,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   247
     mod.rs                                    27
-  mem/                                      6569  (28 fichiers)
+  mem/                                      6582  (29 fichiers)
     arena/                                  3714  (14 fichiers)
       bump.rs                                194
       chunk.rs                               123
@@ -393,11 +393,12 @@ src/
     shared/                                  539  (2 fichiers)
       refcount.rs                            191
       shared_obj.rs                          348
-    stats/                                  1002  (4 fichiers)
+    stats/                                  1015  (5 fichiers)
       alloc_report.rs                        143
-      alloc_stats.rs                         410
+      alloc_stats.rs                         379
       alloc_track.rs                         331
       module_release.rs                      118
+      module_release_count.rs                 44
   profile/                                   974  (8 fichiers)
     dump.rs                                  265
     hooks.rs                                 153

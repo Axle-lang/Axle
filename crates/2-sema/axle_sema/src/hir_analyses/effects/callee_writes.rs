@@ -37,10 +37,7 @@ pub(crate) fn after_dispatch(program: &mut HirProgram) {
 fn stamp(program: &mut HirProgram, traits: TraitPolicy<'_>) {
     // A graph that would not build summarises nothing: every function is then
     // read as writing anything, the answer that keeps every fact a call may end.
-    let summaries = match writes::summarise(program, traits) {
-        Ok(summaries) => summaries,
-        Err(_unbuildable) => Vec::new(),
-    };
+    let summaries = writes::summarise(program, traits).unwrap_or_default();
     for (node, function) in program.functions.iter_mut().enumerate() {
         let summary = summaries
             .get(node)
