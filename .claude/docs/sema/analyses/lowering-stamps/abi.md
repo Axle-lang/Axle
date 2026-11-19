@@ -236,11 +236,16 @@ heap pointers in `heap_ptr_cache`. It is `true` for:
 - a `Function` target whose error mask lets nothing out and whose arguments
   are all by-value scalars (no pointer could alias a caller local); an id the
   program holds no mask for refuses;
+- a `Function`, or a `Method` resolved through the method table, whose error
+  mask lets nothing out and whose write summary
+  (`HirFunction::writes_when_called`) is `Nothing`: it stores through no
+  argument, so a pointer argument is harmless;
 - a side-effect-free `Builtin`;
 - a pure `VectorBuiltin`.
 
-It is `false` for methods, constructors, throwing calls and calls with a
-pointer argument. Codegen clears the caches exactly when it is `false`
+It is `false` for trait methods, constructors, throwing calls and calls with a
+pointer argument to a callee the summary does not prove to write nothing.
+Codegen clears the caches exactly when it is `false`
 (`expr/calls.rs`).
 
 This is a per-call fact, because it depends on *this* call's arguments. So it
@@ -248,6 +253,9 @@ lives on the node, not on the callee. Sema stamps it so codegen reads the
 field instead of re-deriving the alias safety (CONV-001). The pass must run
 after `tail_call` and `may_throw`, and writes both stamps through their doors,
 `CallEffect::set_tail_position` and `CallEffect::set_preserves_caller_locals`.
+The first run precedes the `callee_writes` row, so every callee reads
+`Anything` and only the scalar-argument rule holds; `call_effects_post_fault`
+reads the summary.
 
 ## See also
 

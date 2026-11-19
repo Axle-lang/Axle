@@ -85,10 +85,12 @@ not prove, one `ScalarStores`).
 | Reader | `Nothing` | `ScalarStores { slots }` | `Anything` |
 |---|---|---|---|
 | relational field barrier (`WriteFacts::proves_no_write`) | the barrier lifts | kept: a scalar store may be the field the relation reads | kept |
+| `preserves_caller_locals` (`CallEffectPass`), on a callee whose mask lets nothing out | a `Function` or resolved `Method` keeps the caches, pointer arguments included | a `Function` keeps them only when every argument is a by-value scalar | same as `ScalarStores`; a `Method` is refused |
 
 Each reader lifts a snapshot of the field before it walks bodies mutably: the
-relational pass a `HashSet<FunctionId>` of the functions summarised `Nothing`
-(`RelationalInputs::writes_nothing`).
+relational pass and `call_effects` a `HashSet<FunctionId>` of the functions
+summarised `Nothing` (`RelationalInputs::writes_nothing`,
+`CallEffectPass::writes_nothing`).
 
 ## What it does not answer
 
