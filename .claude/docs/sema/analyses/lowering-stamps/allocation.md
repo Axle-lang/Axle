@@ -342,8 +342,9 @@ through answers `Possible`.
 the ownership kernel's `RetentionTable` solves the greatest fixpoint over the base
 chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
 the walk's capture channel) or `Unread` (native, body-less, `async`: outside the
-solve). A solve the kernel refuses as unconverged stamps every readable constructor
-`Kept { at: Unmodelled }`.
+solve). The solve always converges, so the pass holds it as an invariant: an
+unconverged answer, read as "every constructor keeps its receiver", would
+heap-allocate every object and release none.
 
 The raising-path owner is the ownership kernel's `decide_unwind` over that verdict:
 `Allocation` for a contained receiver, `Leaked { ReceiverParked }` for a kept one,

@@ -7,9 +7,11 @@
 //! cycle in a base chain answer `Contained` — a pessimistic start would let two
 //! functions justify each other's `Kept` with nothing parking anything.
 //!
-//! Verdicts only climb a three-step severity order, so the solve is bounded;
-//! the round cap is a refusal value ([`Unconverged`]) for a walk that breaks
-//! monotonicity, never a hang or a panic.
+//! Verdicts only climb a three-step severity order whatever the walk answers
+//! (a round keeps the worse of the old verdict and the new one, and the first
+//! place an input was found kept), so each function moves at most twice and
+//! the moving rounds fit the round cap. [`Unconverged`] is the cap's refusal
+//! value: no walk can make the solve return it.
 
 use std::collections::BTreeMap;
 
@@ -87,7 +89,9 @@ pub trait CaptureWalk<F: Ord + Clone> {
     fn capture(&self, function: &F, current: &RetentionTable<F>) -> Retention;
 }
 
-/// A walk that kept changing verdicts past the round bound.
+/// A walk that kept changing verdicts past the round bound. Unreachable: every
+/// round only climbs (see the module doc), so a caller may hold convergence as
+/// an invariant.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unconverged {

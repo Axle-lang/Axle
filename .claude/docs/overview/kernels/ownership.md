@@ -535,8 +535,12 @@ combination.
 input": it starts from every function contained and only moves toward unread or
 kept, so a cycle in a base chain stays contained. The kernel owns the loop; the
 caller's `CaptureWalk` reads one body. A function outside the solve answers
-`Unread`, a value rather than a guess, and a walk that would not converge is
-`Unconverged`. The receiver of a constructor is solved this way
+`Unread`, a value rather than a guess. Each round keeps the worse of the old
+verdict and the walk's answer, so no walk can keep the solve moving: the round
+cap's refusal, `Unconverged`, is never returned, and
+`test_retention_table_converges_under_a_walk_that_changes_its_answer` holds that
+against a walk that changes its answer every time. The receiver of a constructor
+is solved this way
 (`axle_hir_facts`' `ReceiverWalk`, stamped by `hir_passes::memory::retention`);
 a position the walk does not classify is `KeptAt::Unmodelled`, still a keep.
 

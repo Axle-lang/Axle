@@ -77,3 +77,43 @@ fn test_retention_table_unread_function_answers_unread() {
     assert_eq!(table.get(&1), Retention::Unread);
     assert_eq!(table.get(&99), Retention::Unread);
 }
+
+/// A walk that answers each question differently from the last time it was
+/// asked: contained, then unread, then each place in turn, then contained again.
+/// No walk the program supplies is this erratic, which is the point: it is the
+/// worst a caller can do to the solve.
+struct Fickle {
+    asked: std::cell::Cell<usize>,
+}
+
+impl CaptureWalk<u32> for Fickle {
+    fn capture(&self, _: &u32, _: &RetentionTable<u32>) -> Retention {
+        const ANSWERS: [Retention; 4] = [
+            Retention::Contained,
+            Retention::Unread,
+            Retention::Kept { at: KeptAt::Field },
+            Retention::Kept { at: KeptAt::Launch },
+        ];
+        let asked = self.asked.get();
+        self.asked.set(asked + 1);
+        ANSWERS[asked % ANSWERS.len()]
+    }
+}
+
+/// The solve converges whatever the walk answers: a verdict only climbs the
+/// severity order and keeps the first place it was found kept, so each function
+/// moves at most twice and the moving rounds fit the round cap. The refusal is
+/// therefore never returned, which is what lets a caller treat it as an
+/// invariant rather than as an answer to act on.
+#[test]
+fn test_retention_table_converges_under_a_walk_that_changes_its_answer() {
+    const FUNCTIONS: u32 = 7;
+    let walk = Fickle {
+        asked: std::cell::Cell::new(0),
+    };
+    let table = RetentionTable::solve(0..FUNCTIONS, &walk)
+        .expect("a verdict only climbs, so no walk can keep the solve moving");
+    assert!(table
+        .iter()
+        .all(|(_, retention)| matches!(retention, Retention::Kept { .. })));
+}

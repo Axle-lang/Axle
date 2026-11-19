@@ -8,10 +8,11 @@
 //! the body as the author wrote it rather than two taken at two points of the
 //! pipeline.
 //!
-//! A solve the kernel refuses as unconverged stamps every readable constructor
-//! as keeping its receiver: the safe direction for both readers (the object
-//! stays off the stack and the arena, and a raising constructor's block leaks
-//! instead of being freed under a holder).
+//! The solve always converges: the kernel climbs each verdict, so no walk can
+//! keep it moving past its round cap. A refusal would mean the kernel lost that
+//! property, and is an internal fault rather than an answer: read as "every
+//! constructor keeps its receiver", it would heap-allocate every object and
+//! release none of them.
 //!
 //! The raising-path owner, `HirFunction::unwind_owner`, is decided from this
 //! retention and from the field plan, which only `drop_insertion` holds, so it
@@ -21,55 +22,19 @@
 //! (`Unread` for one the walk cannot read); every other function keeps the
 //! default, `Unread`.
 
-use std::collections::HashSet;
-
-use axle_hir::{FunctionId, HirProgram};
+use axle_hir::HirProgram;
 use axle_hir_facts::ownership::param::receiver::ReceiverWalk;
 
-use axle_sema_kernel::ownership::decide::{KeptAt, Retention, RetentionTable};
-
-/// What an unconverged solve leaves on every readable constructor: kept, the
-/// direction neither reader can be hurt by.
-const UNCONVERGED: Retention = Retention::Kept {
-    at: KeptAt::Unmodelled,
-};
-
-/// Stamp every constructor's receiver retention.
+/// Stamp every constructor's receiver retention; one the walk cannot read is
+/// [`Retention::Unread`](axle_sema_kernel::ownership::decide::Retention::Unread).
 pub(crate) fn run(program: &mut HirProgram) {
-    let retentions = ReceiverRetentions::solve(program);
+    let retentions = ReceiverWalk::of(program).solve().expect(
+        "the retention solve converges: each verdict only climbs a three-step order, \
+         so the moving rounds fit the kernel's round cap",
+    );
     for f in program.functions.iter_mut().filter(|f| f.is_constructor()) {
-        let receiver = retentions.of(f.id);
+        let receiver = retentions.get(&f.id);
         f.set_receiver_retention(receiver);
-    }
-}
-
-/// The receiver verdicts of one program, solved or refused.
-enum ReceiverRetentions {
-    /// The kernel's fixpoint converged.
-    Solved(RetentionTable<FunctionId>),
-    /// It did not; the constructors it would have answered are kept.
-    Unconverged { readable: HashSet<FunctionId> },
-}
-
-impl ReceiverRetentions {
-    fn solve(program: &HirProgram) -> Self {
-        let walk = ReceiverWalk::of(program);
-        match walk.solve() {
-            Ok(table) => ReceiverRetentions::Solved(table),
-            Err(_unconverged) => ReceiverRetentions::Unconverged {
-                readable: walk.constructors().collect(),
-            },
-        }
-    }
-
-    /// The verdict for constructor `ctor`; one the walk cannot read is
-    /// [`Retention::Unread`] either way.
-    fn of(&self, ctor: FunctionId) -> Retention {
-        match self {
-            ReceiverRetentions::Solved(table) => table.get(&ctor),
-            ReceiverRetentions::Unconverged { readable } if readable.contains(&ctor) => UNCONVERGED,
-            ReceiverRetentions::Unconverged { .. } => Retention::Unread,
-        }
     }
 }
 
@@ -77,6 +42,8 @@ impl ReceiverRetentions {
 mod tests {
     use axle_hir::naming::ctor_of;
     use axle_hir::{HirFunction, LeakReason, UnwindOwner};
+
+    use axle_sema_kernel::ownership::decide::{KeptAt, Retention};
 
     use crate::tests::{analyze_code, analyze_code_recovering};
 
