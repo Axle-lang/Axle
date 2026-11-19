@@ -21,8 +21,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let structs: HashSet<TypeId> = program
         .types
         .iter()
-        .enumerate()
-        .map(|(index, _)| TypeId::new(index as u32))
+        .map(|(id, _)| *id)
         .filter(|id| program.is_struct_type(*id))
         .collect();
     let mut stamper = ReceiverStorageStamper { structs };

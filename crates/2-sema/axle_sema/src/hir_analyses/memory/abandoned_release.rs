@@ -106,12 +106,13 @@ mod tests {
         impl HirVisit for Find {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 walk_hir_expr(self, expr);
-                match &expr.kind {
-                    HirExprKind::HeapAlloc(a)
-                    | HirExprKind::StackAlloc(a)
-                    | HirExprKind::SharedAlloc(a) => self.found.push(a.unwind.replay().abandoned),
-                    HirExprKind::ArenaAlloc(a) => self.found.push(a.unwind.replay().abandoned),
-                    _ => {}
+                if let HirExprKind::HeapAlloc(a)
+                | HirExprKind::StackAlloc(a)
+                | HirExprKind::SharedAlloc(a) = &expr.kind
+                {
+                    self.found.push(a.unwind.replay().abandoned);
+                } else if let HirExprKind::ArenaAlloc(a) = &expr.kind {
+                    self.found.push(a.unwind.replay().abandoned);
                 }
             }
         }

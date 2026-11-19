@@ -399,6 +399,13 @@ impl HirFunction {
     pub fn is_program_entry(&self) -> bool {
         self.name == fn_name::MAIN
     }
+
+    /// `true` when every call to the function is a direct call this program
+    /// compiles: no foreign caller (native, C export, the program entry) and no
+    /// call through a function value, given whether its address is taken.
+    pub fn reachable_only_by_direct_calls(&self, address_taken: bool) -> bool {
+        !self.is_native && !self.c_export && !self.is_program_entry() && !address_taken
+    }
 }
 
 #[cfg(test)]

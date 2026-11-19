@@ -129,13 +129,13 @@ fn classify_local(
     trait_rows: &TraitRows,
     f: &HirFunction,
 ) -> LocalTermination {
-    let addr_taken = addr_taken::collect(&f.body);
+    let address_taken = addr_taken::collect(&f.body);
     let mut walker = TerminationWalker {
         program,
         ctors,
         dtor_lookup,
         trait_rows,
-        addr_taken: &addr_taken,
+        addr_taken: &address_taken,
         local: LocalTermination::default(),
         loop_depth: 0,
     };

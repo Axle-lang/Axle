@@ -65,7 +65,7 @@ impl HirExprKind {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::program::ArrayCountCheck;
 
     #[test]
     fn test_discharged_by_never_puts_a_guard_back() {

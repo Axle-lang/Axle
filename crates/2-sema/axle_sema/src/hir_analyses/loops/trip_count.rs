@@ -108,12 +108,12 @@ impl HirVisitMut for TripCountAnnotator {
 /// The verdict on the last step of `for x of lo..=hi`; an iterable that is not
 /// an integer range keeps the guarded default.
 fn inclusive_step_of(iterable: &HirExpr) -> InclusiveStep {
-    match (&iterable.kind, &iterable.ty) {
-        (HirExprKind::RangeBinary(range), HirType::Range(counter)) => {
-            InclusiveStep::for_range(range, counter)
-        }
-        _ => InclusiveStep::MayLeaveCounterType,
+    if let (HirExprKind::RangeBinary(range), HirType::Range(counter)) =
+        (&iterable.kind, &iterable.ty)
+    {
+        return InclusiveStep::for_range(range, counter);
     }
+    InclusiveStep::MayLeaveCounterType
 }
 
 /// File one loop's verdict.

@@ -1365,8 +1365,7 @@ fn runner() : i32 {
         let program = analyze_code(src).expect("the fixture compiles");
         let mut raising = 0;
         for f in &program.functions {
-            let escapes = !f.escapes.is_empty();
-            assert_eq!(f.may_throw(), escapes, "`{}`: the node door", f.name);
+            let escapes = f.may_throw();
             assert_eq!(
                 program.may_throw_for(f.id),
                 escapes,

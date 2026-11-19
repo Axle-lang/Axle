@@ -17,7 +17,7 @@
 
 use axle_hir::{CalleeWrites, HirProgram};
 
-use axle_hir_facts::call::sites::TraitPolicy;
+use axle_hir_facts::call::from_hir::TraitPolicy;
 use axle_hir_facts::call::trait_rows::TraitRows;
 use axle_hir_facts::call::writes;
 

@@ -39,8 +39,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 /// The verdict for one function, given whether its address is taken.
 fn verdict(f: &HirFunction, address_taken: bool) -> CallConvention {
-    let reachable_only_by_direct_calls =
-        !f.is_native && !f.c_export && !f.is_program_entry() && !address_taken;
+    let reachable_only_by_direct_calls = f.reachable_only_by_direct_calls(address_taken);
     let called_only_through_the_call_lowerer = match f.kind {
         HirFunctionKind::Free => true,
         HirFunctionKind::Constructor { .. }

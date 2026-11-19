@@ -124,7 +124,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "is_async": is_async,
         "is_native": is_native,
         "c_export": c_export,
-        "may_throw": !escapes.is_empty(),
+        "may_throw": f.may_throw(),
         "escapes": escapes_of(unit, escapes),
         "return_nullability": format!("{return_nullability:?}"),
         "returns_owned_string": returns_owned_string,
