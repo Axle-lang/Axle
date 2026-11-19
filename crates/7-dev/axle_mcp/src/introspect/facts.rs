@@ -85,6 +85,8 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         failure_record,
         call_convention,
         writes_when_called,
+        trait_release_body,
+        return_pointer_claim,
         self_abi,
         visibility,
         is_template_body,
@@ -165,6 +167,8 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     record["failure_record"] = json!(format!("{failure_record:?}"));
     record["call_convention"] = json!(format!("{call_convention:?}"));
     record["writes_when_called"] = json!(format!("{writes_when_called:?}"));
+    record["trait_release_body"] = json!(format!("{trait_release_body:?}"));
+    record["return_pointer_claim"] = json!(format!("{return_pointer_claim:?}"));
     record
 }
 
