@@ -369,7 +369,7 @@ src/
 src/
   analysis.rs                                120
   ids.rs                                     441
-  lib.rs                                     193
+  lib.rs                                     195
   naming.rs                                   58
   ops.rs                                     224
   pattern.rs                                 182
@@ -442,12 +442,12 @@ src/
     lang_names.rs                             97
     member_keys.rs                           242
     temporaries.rs                           199
-  program/                                  7457  (53 fichiers)
+  program/                                  7471  (53 fichiers)
     analyses_run.rs                          141
     doors.rs                                 192
     error_mask.rs                            205
     fact_doors.rs                            220
-    fingerprint.rs                           443
+    fingerprint.rs                           445
     hir_program.rs                           425
     invariants.rs                            240
     mod.rs                                    71
@@ -462,9 +462,9 @@ src/
       mod.rs                                   9
       node_id_alloc.rs                       114
       node_id_uniqueness.rs                   66
-    model/                                  3720  (25 fichiers)
+    model/                                  3732  (25 fichiers)
       alloc_strategy.rs                      154
-      analysis_doors.rs                      292
+      analysis_doors.rs                      298
       annotation_value.rs                     92
       async_drop.rs                          207
       binding.rs                             416
@@ -473,7 +473,7 @@ src/
       caller_elements.rs                      19
       destructors.rs                          47
       dispatch_tables.rs                      95
-      function.rs                            444
+      function.rs                            450
       function_hints.rs                      128
       function_inline_gate.rs                 51
       function_kind.rs                        90
@@ -566,7 +566,7 @@ src/
       mod.rs                                  16
       query.rs                               126
       table.rs                               367
-  ty/                                       4021  (23 fichiers)
+  ty/                                       4027  (23 fichiers)
     alias.rs                                 196
     dimension.rs                             268
     element_class.rs                         104
@@ -583,12 +583,12 @@ src/
     tier.rs                                  373
     tuple.rs                                 189
     user_id.rs                               129
-    classify/                               1357  (7 fichiers)
+    classify/                               1363  (7 fichiers)
       contents.rs                             95
       mod.rs                                  22
       ownership.rs                           422
       pointer.rs                             186
-      scalar.rs                              355
+      scalar.rs                              361
       storage.rs                             277
       tests.rs                               378  [test]
   verdict/                                  1517  (17 fichiers)
@@ -698,7 +698,7 @@ src/
     soundness_tests.rs                      1022  [test]
     tests.rs                                1071  [test]
     transfers.rs                             324
-  ownership/                                2964  (25 fichiers)
+  ownership/                                3122  (26 fichiers)
     backing.rs                               319
     close.rs                                  96
     handover.rs                              185
@@ -706,11 +706,12 @@ src/
     reach.rs                                 118
     resource.rs                              247
     sharing.rs                               244
-    decide/                                  813  (8 fichiers)
+    decide/                                  971  (9 fichiers)
       claims.rs                               79
       facts.rs                               136
-      mod.rs                                  49
+      mod.rs                                  54
       release.rs                             173
+      result_alias.rs                        153
       retention.rs                           161
       rules.rs                               141
       table.rs                                74
