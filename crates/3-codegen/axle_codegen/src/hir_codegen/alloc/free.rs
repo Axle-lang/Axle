@@ -102,7 +102,7 @@ pub(in crate::hir_codegen) fn lower_drop_trait_object<'ctx, 'hir>(
     // statement left is that function's own body, whose switch this lowers.
     let is_dispatcher = cg
         .current_fn()
-        .is_some_and(|f| read::class::trait_destroy_fn(cg, trait_id) == Some(f.id));
+        .is_some_and(read::function::is_trait_release_dispatcher);
     let nullability = if nullable {
         PointerNullability::MaybeNull
     } else {

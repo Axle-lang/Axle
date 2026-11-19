@@ -7,7 +7,7 @@ use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction,
     HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, ParamId, TypeId, Visibility,
+    HirTypeDef, ParamId, TraitReleaseBody, TypeId, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -157,7 +157,7 @@ fn trait_program(with_shared_destroy: bool) -> (HirProgram, TypeId) {
     let cell = add_cell_class(&mut hir);
     hir.trait_impl_closure.insert(shape, vec![cell]);
     if with_shared_destroy {
-        let destroy = hir.push_function(release_function(
+        let mut shared = release_function(
             SHARED_DESTROY,
             raw_pointer(),
             HirStmtKind::DropTraitObject {
@@ -165,7 +165,9 @@ fn trait_program(with_shared_destroy: bool) -> (HirProgram, TypeId) {
                 ptr: param_expr(raw_pointer()),
                 nullable: true,
             },
-        ));
+        );
+        shared.set_trait_release_body(TraitReleaseBody::Dispatcher);
+        let destroy = hir.push_function(shared);
         hir.trait_destroy_fns.insert(shape, destroy);
     }
     (hir, shape)

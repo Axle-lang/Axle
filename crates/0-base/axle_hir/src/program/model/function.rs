@@ -422,6 +422,15 @@ pub struct HirFunction {
     /// every reader falls back to.
     #[serde(skip)]
     pub writes_when_called: crate::CalleeWrites,
+    /// Whether this function is the shared release of a trait's objects — see
+    /// [`crate::TraitReleaseBody`]. Written through
+    /// [`Self::set_trait_release_body`] by `hir_passes::dispatch::shared_trait_destroy`
+    /// alone, on the function it synthesises.
+    ///
+    /// Not serialised: the transform does not run when the stdlib is compiled,
+    /// so no carried body is a dispatcher.
+    #[serde(skip)]
+    pub trait_release_body: crate::TraitReleaseBody,
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
     ClosureEnvLayout, FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind,
     HirParameter, HirType, InlineHint, InlineRequest, IntrinsicLowering, PointerNullability,
-    SelfAbiKind, TypeId,
+    SelfAbiKind, TraitReleaseBody, TypeId,
 };
 
 use crate::hir_codegen::optimization::attrs::call_conv;
@@ -221,6 +221,15 @@ pub(in crate::hir_codegen) fn return_nullability(f: &HirFunction) -> PointerNull
 /// aliases, which earns the return slot `noalias`.
 pub(in crate::hir_codegen) fn returns_fresh_alloc(f: &HirFunction) -> bool {
     *f.returns_fresh_alloc
+}
+
+/// Whether the function is the shared release of a trait's objects, whose
+/// `DropTraitObject` is the dispatch itself rather than a site that calls it.
+pub(in crate::hir_codegen) fn is_trait_release_dispatcher(f: &HirFunction) -> bool {
+    match f.trait_release_body {
+        TraitReleaseBody::Dispatcher => true,
+        TraitReleaseBody::Ordinary => false,
+    }
 }
 
 /// Whether the function's own body may propagate an exception to its caller —

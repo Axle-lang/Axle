@@ -162,7 +162,7 @@ pub use verdict::{
     AbandonedBlockRelease, AllocEscape, AnnouncedRange, ArithExactness, CalleeWrites, ClassOrigin,
     ClassSharing, CtorDisposition, DivFacts, DivGuard, DtorOrigin, FieldSlot, Finalization,
     FrameConfinement, LastDrop, MonitorExclusion, PointerNullability, ProvenRange, Rethrow,
-    RttiLayout, SelfAbiKind, SharingSite, SharingWitness, SharingWitnessKind,
+    RttiLayout, SelfAbiKind, SharingSite, SharingWitness, SharingWitnessKind, TraitReleaseBody,
 };
 
 pub use axle_common::VectorizeHint;

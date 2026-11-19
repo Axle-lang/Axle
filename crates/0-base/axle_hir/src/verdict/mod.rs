@@ -59,6 +59,7 @@ mod monitor;
 mod range;
 mod rethrow;
 mod sharing;
+mod trait_release;
 mod writes;
 
 pub use abandoned::AbandonedBlockRelease;
@@ -74,4 +75,5 @@ pub use monitor::MonitorExclusion;
 pub use range::{AnnouncedRange, ProvenRange};
 pub use rethrow::Rethrow;
 pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};
+pub use trait_release::TraitReleaseBody;
 pub use writes::{CalleeWrites, FieldSlot};

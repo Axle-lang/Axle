@@ -342,6 +342,12 @@ impl HirFunction {
         self.writes_when_called = writes;
     }
 
+    /// Stamp [`Self::trait_release_body`] — the fact's one write door.
+    /// `hir_passes::dispatch::shared_trait_destroy` is the single pass that concludes it.
+    pub fn set_trait_release_body(&mut self, role: crate::TraitReleaseBody) {
+        self.trait_release_body = role;
+    }
+
     /// Stamp `effective_return_type` from the source return type and the
     /// C-runtime `void main() → i32 main()` promotion rule.
     ///

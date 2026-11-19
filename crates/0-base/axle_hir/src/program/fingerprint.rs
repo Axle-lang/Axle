@@ -298,6 +298,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         inline_request,
         wait,
         writes_when_called,
+        trait_release_body,
         // Ranked by a numbering that belongs to one compilation, so only the
         // decision codegen reads off it is hashed: whether anything escapes.
         escapes,
@@ -367,6 +368,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(wait, h);
     // A `BTreeSet` of slots, so its rendering is in a stable order.
     debug_hash(writes_when_called, h);
+    debug_hash(trait_release_body, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.

@@ -121,8 +121,11 @@ buffer symbol, and they must never reach a heap-buffer free site.
    arm aborts through `axle_panic_msg`.
 
 Sema's `shared_trait_destroy` synthesises one shared release function per trait,
-recorded in `HirProgram::trait_destroy_fns`. Every release site calls it, so the
-switch exists once per trait and not once per site. `trait_drop::release` is the
+recorded in `HirProgram::trait_destroy_fns` and stamped
+`HirFunction::trait_release_body = Dispatcher`. Every release site calls it, so the
+switch exists once per trait and not once per site. The `DropTraitObject` in a
+function stamped `Dispatcher` lowers as the switch itself, read off the function
+(`read::function::is_trait_release_dispatcher`). `trait_drop::release` is the
 one door. It calls the shared function when one is recorded, and falls back to the
 inline switch otherwise. A generic trait keeps the inline switch at its sites,
 because its release is written over its arguments, and one bare-typed function

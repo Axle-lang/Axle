@@ -6,7 +6,7 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
     ArrayElementCleanup, ArraySize, CallConvention, HirBlock, HirExpr, HirExprKind, HirField,
     HirFunction, HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, ParamId, TypeId, Visibility,
+    HirType, HirTypeDef, ParamId, TraitReleaseBody, TypeId, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -158,6 +158,7 @@ fn shape_program(with_shared_destroy: bool) -> ShapeProgram {
         // Stamped as sema's `call_convention` stamps an internal free function.
         let mut shared = trait_release_function(SHARED_DESTROY, shape, true);
         shared.set_call_convention(CallConvention::Fast);
+        shared.set_trait_release_body(TraitReleaseBody::Dispatcher);
         let destroy = hir.push_function(shared);
         hir.trait_destroy_fns.insert(shape, destroy);
     }

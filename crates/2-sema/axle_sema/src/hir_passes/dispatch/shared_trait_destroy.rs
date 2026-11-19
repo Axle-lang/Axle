@@ -13,7 +13,8 @@
 //! traits from those statements and names them from the type table, rather than
 //! reading `trait_impl_closure`, which the analyses publish later and codegen
 //! reads at emission time. Exit: a `__axle_trait_destroy$<Trait>(object)`
-//! function for each trait a release site names, its body the single
+//! function for each trait a release site names, stamped
+//! `TraitReleaseBody::Dispatcher`, its body the single
 //! `DropTraitObject` codegen lowers into the switch; every other
 //! `DropTraitObject` is an ordinary call to it. A **generic trait** keeps the
 //! inline switch: its release is written over its arguments, so one bare-typed
@@ -24,9 +25,9 @@
 //! The body is deliberately a `DropTraitObject` statement: sema has already
 //! decided the release, and creating a second node for "the same release, but
 //! inlined" would be a second spelling of one decision. Codegen tells the two
-//! apart by the function the statement sits in — the dispatcher's own body —
-//! through `trait_destroy_fns`, so the switch is emitted there and a call
-//! everywhere else.
+//! apart by the function the statement sits in — the dispatcher's own body,
+//! stamped `TraitReleaseBody::Dispatcher` — so the switch is emitted there and
+//! a call everywhere else.
 //!
 //! The function is null-safe on purpose (`nullable: true`): a release site whose
 //! operand is a `Nullable<dyn Trait>` no longer has to carry its own guard, and
@@ -50,7 +51,7 @@ use axle_hir::visitor::{
 use axle_hir::{
     naming, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirFunctionKind, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    InlineRequest, NodeBuilder, NodeIdAllocator, ParamId, TypeId,
+    InlineRequest, NodeBuilder, NodeIdAllocator, ParamId, TraitReleaseBody, TypeId,
 };
 
 /// The parameter name the synthesized function binds.
@@ -152,7 +153,7 @@ fn destroy_function(
         object_ty.clone(),
         HirExprKind::Param(ParamId::new(0)),
     );
-    HirFunction {
+    let mut function = HirFunction {
         name: naming::trait_destroy(trait_name),
         kind: HirFunctionKind::Free,
         params: vec![HirParameter::new(
@@ -179,7 +180,9 @@ fn destroy_function(
         ),
         span,
         ..Default::default()
-    }
+    };
+    function.set_trait_release_body(TraitReleaseBody::Dispatcher);
+    function
 }
 
 /// Replaces each release statement with a call to its trait's dispatcher.
@@ -239,7 +242,7 @@ impl HirStmtRewrite for ToShared<'_> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirCallTarget, HirExprKind, HirFunctionKind, HirStmtKind};
+    use axle_hir::{HirCallTarget, HirExprKind, HirFunctionKind, HirStmtKind, TraitReleaseBody};
 
     use crate::tests::analyze_code_uninlined;
 
@@ -488,5 +491,42 @@ fn main() : i32 {
         assert!(program
             .trait_destroy_fns
             .contains_key(&trait_named("Shape")));
+    }
+
+    /// The dispatcher stamp and the program's table of shared functions name
+    /// the same set: a release site is lowered as the switch exactly where the
+    /// table says the shared function is.
+    #[test]
+    fn test_only_the_shared_functions_are_stamped_dispatchers() {
+        let source = r#"
+trait Shape { fn sides(self) : i32; }
+class Tile : Shape {
+    pad : i64[];
+    constructor() { self.pad = new i64[4]; }
+    pub fn sides(self) : i32 { return 4; }
+}
+fn makeShape() : Shape { return new Tile(); }
+fn main() : i32 {
+    let s : Shape = makeShape();
+    return s.sides();
+}
+"#;
+        let program = analyze_code_uninlined(source);
+        assert!(
+            !program.trait_destroy_fns.is_empty(),
+            "the fixture releases a trait object, so the set is not vacuous"
+        );
+        for function in program.functions.iter() {
+            let shared = program
+                .trait_destroy_fns
+                .values()
+                .any(|id| *id == function.id);
+            assert_eq!(
+                function.trait_release_body == TraitReleaseBody::Dispatcher,
+                shared,
+                "{}",
+                function.name
+            );
+        }
     }
 }
