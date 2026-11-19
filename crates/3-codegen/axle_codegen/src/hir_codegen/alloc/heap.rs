@@ -28,7 +28,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Pointer, Value};
 use axle_codegen_kernel::types::StructRepr;
 
-use super::abandoned::{AbandonedBlock, BlockOwner};
+use super::abandoned::AbandonedBlock;
 pub(in crate::hir_codegen) use super::site::AllocSite;
 use super::{arena_alloc, arena_finalizer};
 use crate::error::{internal_err, msg, CodegenError};
@@ -117,8 +117,7 @@ fn lower_alloc<'ctx, 'hir>(
     // refused allocation and `axle_shared_alloc` aborts in the runtime. A
     // throwing *ctor* is polled in `construct_into`.
     let finalizer = site.finalizer;
-    let abandoned =
-        BlockOwner::of(site.unwind.abandoned).map(|owner| AbandonedBlock { block: ptr, owner });
+    let abandoned = AbandonedBlock::owed(ptr, site.unwind.abandoned);
     construct_into(cg, ptr, st, site, pending, abandoned)?;
     // After the constructor, so a throw never leaves a half-built object listed
     // (see `arena_finalizer::emit_push`).
