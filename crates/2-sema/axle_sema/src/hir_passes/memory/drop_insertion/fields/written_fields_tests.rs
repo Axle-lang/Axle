@@ -190,7 +190,8 @@ class Holder {
 }
 
 /// A raise after the constructor's last store is the only exit that releases
-/// the field: the fall-through leaves it to the destructor.
+/// the field, and it does so through the verdict the caller's unwind arm reads:
+/// no statement anywhere in the body, fall-through included, releases it.
 #[test]
 fn test_written_field_not_released_on_the_normal_exit() {
     let program = program_with(
@@ -204,15 +205,13 @@ class Holder {
 }",
     );
     let ctor = constructor(&program, "Holder");
-    let tail_releases = {
-        let mut releases = FieldReleases::default();
-        for stmt in ctor.body.stmts.iter().rev().take(1) {
-            releases.visit_stmt(stmt);
-        }
-        releases.indices
-    };
     assert_eq!(
-        tail_releases,
+        ctor.unwind_owner,
+        Some(UnwindOwner::Allocation { fields: vec![0] }),
+        "the raising edge of `raise_if` releases the field"
+    );
+    assert_eq!(
+        field_releases_in(&program, "Holder"),
         Vec::<u32>::new(),
         "the fall-through carries no release of the field"
     );
