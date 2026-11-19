@@ -24,9 +24,16 @@ abandoned-block release and `fastcc` as single stamps.
 In flight at this handoff (agent worktrees under `.claude/worktrees/`, each cut from
 `31ce2fa7f`; cherry-pick their commits, then remove the worktree and the branch):
 
-No branch is in flight. `callWritesAndCodegenReaders` is merged (`a31cf4b26`…`c3ebd9996`):
-`§718` closed, `§714` findings 8, 9, 10 and 14 done. A full definition-of-done pass on
-`c3ebd9996` was started through `guard`; if its verdict is lost, run it again.
+No branch is in flight (handoff 2026-11-20, tip `ceee8feca`). Merged since the last handoff:
+`§735`, `§737`, `§738`, `§714` closed; `§716` G.5c and three deciders (string accumulator,
+Borrows refcount, field payloads) merged; `§696`/`§482` main forms merged (a call result naming
+its receiver, a deferred drop). Then an 8-lot review of `main..fix/ledger-sweep` and two fixers:
+every S1 settled (one heap corruption found and fixed: a branch-initialised slot reassigned into
+the arena), most S2/S3 fixed; the rest is `§753`. Deferred: `§751`, `§752`, `§750`.
+A full definition-of-done pass on `ceee8feca` was started through `guard`; its verdict was not
+read before the session ended: run it again first. Known: three ownership samples leak one more
+object at `-O0` only since the result-alias lot (a getter returning a field of its receiver is
+`AnyInput`); `euler.rs` is Windows-only and was edited without a Windows build.
 
 What remains after those (all in `.claude/roadmap/`):
 

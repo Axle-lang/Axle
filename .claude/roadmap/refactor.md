@@ -2798,3 +2798,27 @@ et la ré-épingle dans le même commit.
 `array_count_check_downgrade_tests` et `test_discharged_by_never_puts_a_guard_back` verts.
 
 **Taille** : S.
+
+## §753. Le nettoyage de la revue du diff de `fix/ledger-sweep` n'est pas fini 🟡
+
+Une revue en 8 lots du diff `main..fix/ledger-sweep` a relevé environ 350 constats ; les S1
+sont réglés ou réfutés, une grande partie des S2/S3 est corrigée. Le reste, vérifié encore
+présent à `ceee8feca` :
+
+| Zone | Constat | Correctif visé |
+|---|---|---|
+| `drop_insertion` | la remise en jeu d'une libération écrite cinq fois (`rearm_caller_owned_store`, `rearm_after_hand_release`, `hand_displaced_to_alias`, `hand_release_to_snapshot`, `release_displaced_after_tasks`) | une porte du walker, la garde de portée dite une fois |
+| `drop_insertion` | la correspondance refus → fuite en trois endroits (`file_displaced_field_leak` + `Decline::leak_reason`, `UnreleasedDisplaced::facts`) | une seule, dans `decision/facts.rs` |
+| `drop_insertion` | les tables de `walk/for_function.rs` reconstruites à la main dans les tests (`flag_candidates/tests.rs`, `moved_out.rs`) | un constructeur de test partagé |
+| `drop_insertion` | `flag_in_place.rs` et `flag_candidates/scan.rs` disent l'inverse sur la « spine » | aligner les deux docs |
+| `drop_insertion` | `let _ = repoint(..)` jette un `Repointed` `#[must_use]` (`flagged_stores.rs`) ; aucun programme valide n'atteint `successor = Some` | un test qui le prouve, puis l'assertion |
+| `hir_checks/ownership` | `BindingKey` / `BindingRoot` en `u32` nus (~60 sites) | `LocalId` / `ParamId` |
+| `synth_dtor` | `ProgramCallees` / `CleanMoveIns` calculés avant et après les inliners | une estampille lue, ou une vérification d'accord sur le corpus |
+| frontière A/B | `Refusal::describe` (prose dans le kernel L0), ré-export `axle_hir_facts::place::root`, `match_scrutinee_is_read: bool`, clés `(TypeId, u32)` au lieu de `FieldSlot`, `HirPattern::bound_locals` vs `HirBlock::bound_locals` | porter chaque fait sur son propriétaire |
+| divers | les S3 restants de `report1`/`report3` (vocabulaire « departure », en-têtes `//!` de 30+ lignes, noms) | au fil des passages |
+
+Les rapports de la revue ne sont pas versionnés ; ce tableau est la liste de travail.
+
+**Garde** : `axle_internal_lint`, `check_release_filed_through_one_door.sh`, et la passe complète.
+
+**Taille** : M.
