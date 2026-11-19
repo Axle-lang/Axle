@@ -8,7 +8,7 @@ use axle_hir::analysis::{PurityInfo, TerminationInfo};
 use axle_hir::{
     AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, AtomicLowering, CallConvention,
     ClosureEnvLayout, FailureRecord, FunctionId, HirBlock, HirFunction, HirFunctionKind,
-    HirParameter, HirType, InlineHint, InlineRequest, IntrinsicLowering, PointerNullability,
+    HirParameter, HirType, InlineHint, InlineRequest, IntrinsicLowering, ReturnPointerClaim,
     SelfAbiKind, TraitReleaseBody, TypeId,
 };
 
@@ -211,10 +211,14 @@ pub(in crate::hir_codegen) fn closure_env(f: &HirFunction) -> Option<&ClosureEnv
     f.closure_env.as_ref()
 }
 
-/// Whether a `return` in this function may claim `nonnull` on the returned
-/// pointer.
-pub(in crate::hir_codegen) fn return_nullability(f: &HirFunction) -> PointerNullability {
-    f.return_nullability
+/// Whether the declaration may state `nonnull` and `noundef` on the returned
+/// pointer — the verdict sema concluded from the frame's nullness proof, the
+/// effective return type and the exception set.
+pub(in crate::hir_codegen) fn return_claims_nonnull(f: &HirFunction) -> bool {
+    match f.return_pointer_claim {
+        ReturnPointerClaim::NonNull => true,
+        ReturnPointerClaim::Unclaimed => false,
+    }
 }
 
 /// Whether the returned value is provably a fresh allocation nothing else
@@ -230,12 +234,6 @@ pub(in crate::hir_codegen) fn is_trait_release_dispatcher(f: &HirFunction) -> bo
         TraitReleaseBody::Dispatcher => true,
         TraitReleaseBody::Ordinary => false,
     }
-}
-
-/// Whether the function's own body may propagate an exception to its caller —
-/// the node-held face of [`may_throw`]'s id-keyed question; both read the mask.
-pub(in crate::hir_codegen) fn body_may_throw(f: &HirFunction) -> bool {
-    f.may_throw()
 }
 
 /// Whether the function's body can reach an arena allocation, so codegen emits

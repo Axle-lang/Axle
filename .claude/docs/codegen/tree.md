@@ -310,7 +310,7 @@ src/
         memory.rs                            247
         mod.rs                                41
         types.rs                              93
-  hir_codegen/                             48521  (328 fichiers)
+  hir_codegen/                             48519  (328 fichiers)
     mod.rs                                   213
     aggregates/                             1594  (16 fichiers)
       enum_ctor.rs                           100
@@ -610,8 +610,8 @@ src/
           mod.rs                              39
           plan.rs                            121
           tree.rs                            386
-    read/                                   2379  (18 fichiers)
-      function.rs                            324
+    read/                                   2377  (18 fichiers)
+      function.rs                            322
       layout.rs                               40
       local.rs                                47
       memory.rs                               29
@@ -698,8 +698,8 @@ src/
     strings.rs                                35
     testing.rs                                 9  [test]
     tests.rs                                 377  [test]
-  tests/                                     780  (4 fichiers)  [test]
-    emission.rs                              287
+  tests/                                     784  (4 fichiers)  [test]
+    emission.rs                              291
     linkage.rs                               137
     linking.rs                                77
     target.rs                                279

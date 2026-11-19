@@ -338,6 +338,14 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             failure_record::run,
             requires = &["may_throw", "address_taken"]
         ),
+        // What a return may claim about its pointer — `Lower`: the declaration
+        // reads it, and unstamped is no claim. After `trait_box_synth`, whose
+        // shims it covers, and on the final exception sets.
+        analysis!(
+            "return_pointer_claim",
+            return_pointer_claim::run,
+            requires = &["main_signature", "trait_box_synth"]
+        ),
         // Parameter non-negativity from every visible call site's interval.
         optional(analysis!(
             "nonneg_params",
@@ -490,6 +498,7 @@ mod tests {
         "address_taken",
         "call_convention",
         "failure_record",
+        "return_pointer_claim",
         "nonneg_params",
         "short_trip",
         "unpredictable_branch",

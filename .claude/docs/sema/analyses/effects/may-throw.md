@@ -31,7 +31,7 @@ has two doors, both projections of it:
 
 | Door | Asked by |
 |---|---|
-| `HirFunction::may_throw()` — `!escapes.is_empty()` | a reader holding the node: `ctor_init`, `branch_outline`, the hoist gate, `licm`'s snapshot, `hir_dump`, codegen `read::function::body_may_throw` |
+| `HirFunction::may_throw()` — `!escapes.is_empty()` | a reader holding the node: `ctor_init`, `branch_outline`, the hoist gate, `licm`'s snapshot, `hir_dump`, `hir_analyses::abi::return_pointer_claim` |
 | `HirProgram::may_throw_for(id)` — the same answer for an id, `false` for one the program does not carry | codegen's post-call poll, `read::function::may_throw` |
 
 A function `push_function` copies under a fresh id keeps its source's mask, so

@@ -96,7 +96,8 @@ The gate itself is sema's non-null stamp, projected; `dereferenceable.rs` only
 The predicate is `PointerNullability::admits_nonnull_attr(ty)` in
 `axle_hir` (`verdict/abi.rs`) — the single source of truth that sema's
 `hir_analyses::abi::param_abi_attrs` reads to stamp `abi_attrs.nonnull`, and
-the return plan reads against `HirFunction::return_nullability`. It builds on
+`hir_analyses::abi::return_pointer_claim` reads against `HirFunction::return_nullability`
+to stamp `HirFunction::return_pointer_claim`, which the return plan reads. It builds on
 `HirType::is_nonnull_pointer()`, `true` for the five owning / borrowing
 pointer wrappers:
 
@@ -192,8 +193,8 @@ inspects HIR shape:
 
 | Attribute | When | Source |
 |---|---|---|
-| `nonnull` | `return_nullability.admits_nonnull_attr(effective_return_type)` **and** `!may_throw` — a non-null pointer wrapper (a `shared<T>` only when every returned value is proven) | `PointerNullability::admits_nonnull_attr` + `hir_passes::nullability::local_nullability` + `hir_analyses::effects::may_throw` |
-| `noundef` | same predicate, same `!may_throw` gate | as above |
+| `nonnull` | `HirFunction::return_pointer_claim == NonNull`: sema concluded `return_nullability.admits_nonnull_attr(effective_return_type)` **and** `!may_throw()` — a non-null pointer wrapper (a `shared<T>` only when every returned value is proven) | `hir_analyses::abi::return_pointer_claim` over `PointerNullability::admits_nonnull_attr` + `hir_passes::nullability::local_nullability` + `hir_analyses::effects::may_throw` |
+| `noundef` | same claim | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object. Exempt from the `may_throw` gate | `returns_fresh_alloc` read by `return_attrs::plan` (its sema writer is the freshness proof shared with `drop_insertion`) |
 | `dereferenceable(N)` | the `nonnull` predicate holds **and** `pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
 | `align(A)` | the same `nonnull` + layout proof: the pointee's ABI alignment, capped by the parameter door's claim ceiling | `pointee::layout_of` → `ProvenAlignment::from_abi_alignment` |
@@ -231,7 +232,8 @@ return-nullness / freshness is the FFI author's contract.
 - An out-of-memory `new` raises a catchable exception rather than answering null.
 - An "absent" value is typed `Nullable<T>`, for which `is_nonnull_pointer` is false.
 - A `shared<T>` can return null — a zeroed `new Shared<T>[n]` slot holds
-  one — so it earns `nonnull` only from the `return_nullability` proof.
+  one — so it earns `nonnull` only when `return_pointer_claim` rests on the
+  `return_nullability` proof.
 - `noundef` holds because Axle exposes no uninitialised or `poison` value.
 
 ### `noalias` on the return

@@ -2733,7 +2733,7 @@ de voie vectorielle est posée par sema (`CallEffect::buffer_len`) ; la résolut
 d'adresse de receveur nomme toutes les variantes ; l'éligibilité au transport d'échec
 est un fait (`HirFunction::failure_record`).
 
-Reste : les constats 8, 11, 13 et 14 de l'audit, chacun avec son obstacle dans la section
+Reste : les constats 11, 13 et 14 de l'audit, chacun avec son obstacle dans la section
 *Status* (11 et 14 un champ sur un nœud dont la taille ou le format est figé, 13 un modèle
 d'alias). Les constats 15 à 18 et la table « defaults »
 sont jugés : chaque défaut va dans le sens sûr.

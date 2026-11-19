@@ -381,19 +381,20 @@ src/
       tuple.rs                                55
       types.rs                               440
       unsupported.rs                         163
-  hir_analyses/                            43457  (305 fichiers)
-    mod.rs                                   145
-    schedule.rs                              422
+  hir_analyses/                            43512  (306 fichiers)
+    mod.rs                                   146
+    schedule.rs                              430
     schedule_bounds.rs                       127
     schedule_row.rs                           94
-    abi/                                    1206  (7 fichiers)
+    abi/                                    1240  (8 fichiers)
       call_convention.rs                      57
       load_abi_attrs.rs                      230
       main_signature.rs                       19
-      mod.rs                                  11
+      mod.rs                                  12
       param_abi_attrs.rs                     389
       param_ref_attrs.rs                     108
       param_ref_walk.rs                      392
+      return_pointer_claim.rs                 33
     arithmetic/                             2098  (20 fichiers)
       div_guard.rs                           131
       loop_invariant_divisor.rs              246
@@ -597,13 +598,13 @@ src/
         mod.rs                                53
         tests.rs                             849  [test]
         walker.rs                            275
-    layout/                                 1894  (12 fichiers)
+    layout/                                 1906  (12 fichiers)
       access_align.rs                        280
       access_bytes.rs                        225
       mod.rs                                  13
       rtti_layout.rs                         243
-      field_inline/                          819  (5 fichiers)
-        fold.rs                               96
+      field_inline/                          831  (5 fichiers)
+        fold.rs                              108
         gate.rs                              206
         mod.rs                                83
         run.rs                                54

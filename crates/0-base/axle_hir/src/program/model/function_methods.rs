@@ -348,6 +348,12 @@ impl HirFunction {
         self.trait_release_body = role;
     }
 
+    /// Stamp [`Self::return_pointer_claim`] — the fact's one write door.
+    /// `hir_analyses::return_pointer_claim` is the single pass that concludes it.
+    pub fn set_return_pointer_claim(&mut self, claim: crate::ReturnPointerClaim) {
+        self.return_pointer_claim = claim;
+    }
+
     /// Stamp `effective_return_type` from the source return type and the
     /// C-runtime `void main() → i32 main()` promotion rule.
     ///

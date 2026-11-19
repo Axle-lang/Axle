@@ -431,6 +431,15 @@ pub struct HirFunction {
     /// so no carried body is a dispatcher.
     #[serde(skip)]
     pub trait_release_body: crate::TraitReleaseBody,
+    /// Whether the declaration may claim `nonnull` and `noundef` on the returned
+    /// pointer — see [`crate::ReturnPointerClaim`]. Written through
+    /// [`Self::set_return_pointer_claim`] by `hir_analyses::return_pointer_claim`
+    /// alone, once the exception set and the effective return type have settled.
+    ///
+    /// Not serialised: it is concluded from facts that are themselves
+    /// per-compilation.
+    #[serde(skip)]
+    pub return_pointer_claim: crate::ReturnPointerClaim,
 }
 
 #[cfg(test)]
